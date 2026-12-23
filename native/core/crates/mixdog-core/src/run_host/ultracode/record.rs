@@ -1,5 +1,12 @@
 //! How a run stands: what its file `run.json` keeps, and the view of it that clients and the head get.
 
+use mixdog_app_protocol::v2::ultracode::UltracodeAgent;
+pub use mixdog_app_protocol::v2::ultracode::UltracodeAgentState as AgentState;
+use mixdog_app_protocol::v2::ultracode::UltracodeCounts;
+use mixdog_app_protocol::v2::ultracode::UltracodePhase;
+use mixdog_app_protocol::v2::ultracode::UltracodeRun;
+pub use mixdog_app_protocol::v2::ultracode::UltracodeRunState as State;
+use mixdog_core_api::ids::ThreadId;
 use mixdog_ultracode::AgentCall;
 use mixdog_ultracode::AgentFailure;
 use mixdog_ultracode::Event;
@@ -7,7 +14,6 @@ use mixdog_ultracode::Meta;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
-use serde_json::json;
 
 /// Log lines of a view, from the newest back.
 const LOG_LINES: usize = 50;
@@ -15,27 +21,6 @@ const LOG_LINES: usize = 50;
 pub(super) const PREVIEW: usize = 4_000;
 /// Characters of the prompt that name an agent without a label.
 const LABEL: usize = 60;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum State {
-    Running,
-    Done,
-    Failed,
-    Stopped,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AgentState {
-    Queued,
-    Running,
-    Done,
-    Failed,
-    Stopped,
-    /// Its answer was taken from the run this one started again from.
-    Kept,
-}
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -201,65 +186,49 @@ impl Record {
         self.agents.iter().filter(|agent| agent.state == state).count()
     }
 
-    /// The `run` of the protocol.
-    pub fn view(&self) -> Value {
-        let phases: Vec<Value> = self
-            .phases
-            .iter()
-            .map(|phase| {
-                let agents: Vec<Value> = self.agents.iter().filter(|agent| agent.phase == phase.title).map(agent_view).collect();
-                let mut view = json!({ "title": phase.title, "agents": agents });
-                if let Some(detail) = &phase.detail {
-                    view["detail"] = json!(detail);
-                }
-                view
-            })
-            .collect();
-        let mut view = json!({
-            "id": self.id,
-            "name": self.name,
-            "description": self.description,
-            "state": self.state,
-            "startedAt": self.started_at,
-            "phases": phases,
-            "agents": {
-                "queued": self.count(AgentState::Queued),
-                "running": self.count(AgentState::Running),
-                "done": self.count(AgentState::Done),
-                "failed": self.count(AgentState::Failed) + self.count(AgentState::Stopped),
-                "kept": self.count(AgentState::Kept),
+    /// The run as clients see it.
+    pub fn view(&self) -> UltracodeRun {
+        let phase = |phase: &Phase| UltracodePhase {
+            title: phase.title.clone(),
+            detail: phase.detail.clone(),
+            agents: self.agents.iter().filter(|agent| agent.phase == phase.title).map(Agent::view).collect(),
+        };
+        let count = |state: AgentState| u32::try_from(self.count(state)).unwrap_or(u32::MAX);
+        UltracodeRun {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            description: self.description.clone(),
+            state: self.state,
+            started_at: self.started_at,
+            ended_at: self.ended_at,
+            phases: self.phases.iter().map(phase).collect(),
+            agents: UltracodeCounts {
+                queued: count(AgentState::Queued),
+                running: count(AgentState::Running),
+                done: count(AgentState::Done),
+                failed: count(AgentState::Failed) + count(AgentState::Stopped),
+                kept: count(AgentState::Kept),
             },
-            "outputTokens": self.output_tokens(),
-            "log": self.log[self.log.len().saturating_sub(LOG_LINES)..],
-        });
-        let result = self.result.as_deref().map(|result| json!(start_of(result, PREVIEW)));
-        for (key, value) in [
-            ("endedAt", self.ended_at.map(|at| json!(at))),
-            ("budget", self.budget.map(|budget| json!(budget))),
-            ("result", result),
-            ("error", self.error.as_ref().map(|error| json!(error))),
-        ] {
-            if let Some(value) = value {
-                view[key] = value;
-            }
+            output_tokens: self.output_tokens(),
+            budget: self.budget,
+            log: self.log[self.log.len().saturating_sub(LOG_LINES)..].to_vec(),
+            result: self.result.clone(),
+            error: self.error.clone(),
         }
-        view
     }
 }
 
-fn agent_view(agent: &Agent) -> Value {
-    let mut view = json!({ "index": agent.index, "label": agent.label, "state": agent.state });
-    let text = |text: &Option<String>| text.as_ref().map(|text| json!(text));
-    for (key, value) in [
-        ("sessionId", text(&agent.session_id)),
-        ("model", text(&agent.model)),
-        ("startedAt", agent.started_at.map(|at| json!(at))),
-        ("endedAt", agent.ended_at.map(|at| json!(at))),
-        ("error", text(&agent.error)),
-    ] {
-        if let Some(value) = value {
-            view[key] = value;
+impl Agent {
+    fn view(&self) -> UltracodeAgent {
+        UltracodeAgent {
+            index: self.index,
+            label: self.label.clone(),
+            state: self.state,
+            session_id: self.session_id.as_deref().map(ThreadId::from),
+            model: self.model.clone(),
+            started_at: self.started_at,
+            ended_at: self.ended_at,
+            error: self.error.clone(),
         }
     }
-    view
 }

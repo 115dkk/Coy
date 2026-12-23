@@ -35,6 +35,7 @@ use mixdog_core_api::work_provenance::WorkState;
 use mixdog_core_base::support::on_lane;
 use mixdog_core_base::support::on_lane_wait;
 use mixdog_core_config::config::ultracode::Ultracode;
+use mixdog_core_ports::ports::threads::Section;
 use mixdog_core_ports::ports::threads::ThreadState;
 use mixdog_core_session::session::Clock;
 use mixdog_core_session::session::SessionDirectory;
@@ -57,6 +58,7 @@ use tokio::sync::Notify;
 mod files;
 mod host;
 pub mod record;
+pub mod service;
 #[cfg(test)]
 mod tests;
 pub mod tool;
@@ -379,7 +381,7 @@ impl Runs {
             record.clone()
         });
         self.keep(&record, result).await;
-        self.told(&record);
+        self.told(&record).await;
         lock(&self.0.live).remove(id);
         let body = TaskResult::Content(self.report(&record, text.as_deref()));
         let board = &self.0.parts.board;
@@ -399,7 +401,7 @@ impl Runs {
         loop {
             live.changed.notified().await;
             let record = live.with_quietly(Record::clone);
-            self.told(&record);
+            self.told(&record).await;
             if tellings % KEEP_EVERY == 0 {
                 self.keep(&record, None).await;
             }
@@ -408,7 +410,10 @@ impl Runs {
         }
     }
 
-    fn told(&self, _record: &Record) {}
+    /// The clients that show the session hear how the run stands. One that comes later asks for it.
+    async fn told(&self, record: &Record) {
+        let _ = self.0.parts.threads.publish(&ThreadId::from(record.thread_id.as_str()), Section::UltracodeRun(Box::new(record.view()))).await;
+    }
 
     async fn keep(&self, record: &Record, result: Option<Value>) {
         let Some(folder) = files::folder(&self.0.parts.root, &record.id) else { return };
@@ -478,6 +483,23 @@ impl Runs {
         }
         let Some(folder) = files::folder(&self.0.parts.root, id) else { return Ok(None) };
         on_lane(self.0.parts.reads, &CancellationToken::new(), move |lane| files::read(lane, &folder)).await.map_err(lane_failed)
+    }
+
+    /// The runs of `thread`, oldest first.
+    pub async fn list(&self, thread: &ThreadId) -> Result<Vec<Record>, String> {
+        let (root, owner) = (self.0.parts.root.clone(), thread.as_str().to_owned());
+        let kept = on_lane(self.0.parts.reads, &CancellationToken::new(), move |lane| files::of_thread(lane, &root, &owner)).await;
+        let live = lock(&self.0.live);
+        // What a run that goes on wrote last is older than what it knows.
+        let now = |record: Record| live.get(&record.id).map(|live| live.with_quietly(Record::clone)).unwrap_or(record);
+        Ok(kept.map_err(lane_failed)?.into_iter().map(now).collect())
+    }
+
+    /// The script of a run, as its folder keeps it.
+    pub async fn script(&self, id: &str) -> Result<String, String> {
+        let folder = files::folder(&self.0.parts.root, id).ok_or("there is no such run")?;
+        let read = on_lane(self.0.parts.reads, &CancellationToken::new(), move |lane| files::script(lane, &folder)).await;
+        read.map_err(lane_failed)?.map_err(|error| format!("the script of the run {id} cannot be read: {error}"))
     }
 
     /// Ends a run and waits until it has. `told`: the head hears of it as of any end, and not when it is the one who stops it.

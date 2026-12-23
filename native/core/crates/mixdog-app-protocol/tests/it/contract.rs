@@ -1167,6 +1167,16 @@ fn decision_models_are_listed_for_a_local_client_without_params() {
     assert!(decode(Some(json!({"provider": "openrouter"}))).is_err());
 }
 
+/// A phone does with ultracode what the desktop does: the switch, and a run's list, script and stop.
+#[test]
+fn a_phone_may_turn_ultracode_and_read_and_stop_its_runs() {
+    use mixdog_app_protocol::common::Origin;
+    for method in ["thread/setUltracode", "ultracode/list", "ultracode/read", "ultracode/stop"] {
+        let row = CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
+        assert_eq!(row.origins, [Origin::Local, Origin::Ssh, Origin::Relay], "{method}");
+    }
+}
+
 /// §14.1: the generated JSON Schema and TS equal the checked-in goldens.
 /// Run `npm run protocol:codegen` from the repo root to rewrite them.
 #[test]

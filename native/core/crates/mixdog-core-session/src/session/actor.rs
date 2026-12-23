@@ -28,6 +28,7 @@ use mixdog_app_protocol::v2::thread::ThreadValueParams;
 use mixdog_app_protocol::v2::thread::TurnInput;
 use mixdog_app_protocol::v2::thread::TurnNotificationParams;
 use mixdog_app_protocol::v2::thread::TurnStartParams;
+use mixdog_app_protocol::v2::ultracode::UltracodeRunUpdatedParams;
 use mixdog_core_api::CoreError;
 use mixdog_core_api::Feed;
 use mixdog_core_api::Reply;

@@ -5821,6 +5821,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         writes: b.tokens.durability_io,
     });
     late_runs.bind(runs.clone()).map_err(|_| ComposeError::AlreadyBound("ultracode runs"))?;
+    builder.register(Arc::new(mixdog_core::run_host::ultracode::service::UltracodeService(runs.clone())))?; // `ultracode/list`, `ultracode/read`, `ultracode/stop`
     late_worker_wakes
         .bind(Arc::new(mixdog_core::run_host::ultracode::RunWakes { runs: runs.clone(), others: Arc::new(assembled.send.clone()) }))
         .map_err(|_| ComposeError::AlreadyBound("worker wakes"))?;

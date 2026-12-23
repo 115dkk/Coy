@@ -37,6 +37,7 @@ use crate::v2::host::VisualizeChangedParams;
 use crate::v2::host_notification::HostNotificationCloseParams;
 use crate::v2::relay_payload::UiRelayPayloadRefusedParams;
 use crate::v2::thread::*;
+use crate::v2::ultracode::UltracodeRunUpdatedParams;
 
 /// `error`: a connection-scoped failure, or a thread error with `willRetry`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -199,6 +200,8 @@ crate::notification_definitions! {
     ThreadUndoScopeUpdated => "thread/undoScope/updated" (ThreadSectionParams<String>) @thread,
     /// Section `ultracode`: the session's switch moved.
     ThreadUltracodeUpdated => "thread/ultracode/updated" (ThreadSectionParams<bool>) @thread,
+    /// An ultracode run of the thread moved. News and not a section: `ultracode/list` holds the runs.
+    UltracodeRunUpdated => "ultracode/run/updated" (UltracodeRunUpdatedParams) @thread,
     ThreadProviderAccountChanged => "thread/providerAccount/changed" (ThreadSectionParams<Option<ProviderAccountChange>>) @thread,
     ThreadPromptHistoryUpdated => "thread/promptHistory/updated" (ThreadSectionParams<PromptHistoryChange>) @thread,
     ThreadRemoteUpdated => "thread/remote/updated" (ThreadSectionParams<bool>) @thread,

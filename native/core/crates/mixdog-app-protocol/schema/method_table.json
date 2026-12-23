@@ -201,6 +201,69 @@
       }
     },
     {
+      "class": "C1",
+      "method": "ultracode/list",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "UltracodeListParams",
+      "result": "UltracodeListResponse",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C1",
+      "method": "ultracode/read",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "UltracodeReadParams",
+      "result": "UltracodeReadResponse",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "ultracode/stop",
+      "mutation": {
+        "domain": "thread",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "thread",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "UltracodeStopParams",
+      "result": "UltracodeRun",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
       "class": "C2",
       "method": "feedback/upload",
       "mutation": {
@@ -13513,6 +13576,11 @@
       "delivery": "thread",
       "method": "thread/ultracode/updated",
       "params": "ThreadSectionParams<bool>"
+    },
+    {
+      "delivery": "thread",
+      "method": "ultracode/run/updated",
+      "params": "UltracodeRunUpdatedParams"
     },
     {
       "delivery": "thread",

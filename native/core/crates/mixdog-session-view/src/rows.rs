@@ -551,9 +551,11 @@ fn put_tool_meta(row: &mut Map<String, Value>, meta: Opt) {
     let missing: Vec<&str> =
         fld(meta, "missing").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|name| !name.is_empty()).collect();
     let mut normalized = json!({ "code": code, "missing": missing });
-    let owner = text(fld(meta, "ownerSessionId"));
-    if (1..=128).contains(&owner.len()) && owner.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-')) {
-        normalized["ownerSessionId"] = json!(owner);
+    for key in ["ownerSessionId", "runId"] {
+        let id = text(fld(meta, key));
+        if (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-')) {
+            normalized[key] = json!(id);
+        }
     }
     row.insert("toolMeta".to_owned(), normalized);
 }
@@ -1605,6 +1607,8 @@ mod tests {
         assert_eq!(grouped[0]["toolMembers"][0]["toolMeta"], expected);
         assert_eq!(grouped[0]["toolMembers"][1]["toolMeta"], json!({ "code": "visualize_owner", "missing": [] }));
         assert!(row_of(&call("three", json!({ "ownerSessionId": "valid-shape" }))).unwrap().value.get("toolMeta").is_none());
+        let run = row_of(&call("four", json!({ "code": "ultracode", "runId": "ultra_m1_2" }))).unwrap();
+        assert_eq!(run.value["toolMeta"], json!({ "code": "ultracode", "missing": [], "runId": "ultra_m1_2" }));
     }
 
     #[test]

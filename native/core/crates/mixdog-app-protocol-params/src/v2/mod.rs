@@ -8,3 +8,4 @@ pub mod op;
 pub mod params;
 pub mod statusline;
 pub mod thread;
+pub mod ultracode;

@@ -27,6 +27,11 @@ use mixdog_agent::agent_tool::views::WorkerFacts;
 use mixdog_agent::agent_tool::views::WorkerLive;
 use mixdog_agent::agent_tool::views::Workers;
 use mixdog_ai::service::admin_route::Obj;
+use mixdog_core_api::CoreRequest;
+use mixdog_core_api::DomainService as _;
+use mixdog_core_api::Reply;
+use mixdog_core_api::ThreadHandle as _;
+use mixdog_core_api::call::CallContext;
 use mixdog_core_api::domain::common::AbsPath;
 use mixdog_core_api::domain::mock::MockApprovalGate;
 use mixdog_core_api::domain::mock::MockFileService;
@@ -37,6 +42,8 @@ use mixdog_core_api::domain::tool::Tool as _;
 use mixdog_core_api::domain::tool::ToolContext;
 use mixdog_core_api::domain::tool::ToolIo;
 use mixdog_core_api::domain::tool::ToolPart;
+use mixdog_core_api::ids::Method;
+use mixdog_core_api::ids::OpId;
 use mixdog_core_api::ids::TurnId;
 use mixdog_core_session::session::RunOutcome;
 use mixdog_core_session::session::agent_registry::AgentRegistry;
@@ -56,6 +63,7 @@ use mixdog_tools::exec::TaskNotifier;
 use mixdog_tools::orch::ultracode::UltracodeTool;
 use serde_json::json;
 
+use super::service::UltracodeService;
 use super::tool::RunPort;
 use super::*;
 use crate::run_host::admission::Limits as Slots;
@@ -471,7 +479,7 @@ async fn a_script_conducts_real_sub_agents_and_its_result_reaches_the_head() {
 
     let record = bench.record(&id).await;
     assert_eq!((record.state, record.log.as_slice()), (State::Done, &["2 read".to_owned()][..]));
-    let view = record.view();
+    let view = json!(record.view());
     assert_eq!(view["phases"][0]["title"], "Read");
     assert_eq!(view["phases"][0]["agents"][1]["label"], "b");
     assert_eq!((&view["phases"][1]["title"], &view["phases"][1]["agents"][0]["model"]), (&json!("Judge"), &json!("reads")));
@@ -602,13 +610,13 @@ async fn a_stopped_turn_leaves_the_run_and_a_session_put_away_ends_it() {
     let id = bench.run("return agent('slow')").await;
     bench.until_asked("slow").await;
     let head = bench.world.directory.handle(&ThreadId::from(HEAD)).expect("the head");
-    let stop = mixdog_core_api::CoreRequest {
-        method: mixdog_core_api::ids::Method("turn/interrupt"),
+    let stop = CoreRequest {
+        method: Method("turn/interrupt"),
         params: json!({ "threadId": HEAD, "opId": "op-stop" }),
-        op: Some(mixdog_core_api::ids::OpId::from("op-stop")),
-        ctx: mixdog_core_api::call::CallContext::internal("test"),
+        op: Some(OpId::from("op-stop")),
+        ctx: CallContext::internal("test"),
     };
-    let _ = mixdog_core_api::ThreadHandle::request(&*head, stop).await;
+    let _ = head.request(stop).await;
     assert_eq!(bench.record(&id).await.state, State::Running);
     let board = &bench.runs.0.parts.board;
     assert!(board.has_running(HEAD), "the session is not idle");
@@ -653,6 +661,60 @@ async fn a_secret_of_the_session_is_in_nothing_a_run_leaves() {
         let kept = bench.file(&id, file);
         assert!(!kept.contains(CODE), "{file}: {kept}");
     }
+}
+
+/// What a client sees: the runs of a session and one of them whole, each change while it goes on, and at last how it ended. A
+/// person's stop is told to the head.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_lists_reads_follows_and_stops_a_run() {
+    let bench = bench(stuck()).await;
+    let service = UltracodeService(bench.runs.clone());
+    let ask = async |method: &'static str, params: Value| {
+        let request = CoreRequest { method: Method(method), params, op: None, ctx: CallContext::internal("test") };
+        match service.call(request).await {
+            Ok(Reply::Value(value)) => Ok(value),
+            Ok(_) => panic!("a value"),
+            Err(error) => Err(error),
+        }
+    };
+    let heard = || -> Vec<Value> {
+        let frames = bench.world.rig.feeds.frames(HEAD);
+        frames.into_iter().filter(|(_, method, _)| method == "ultracode/run/updated").map(|(_, _, params)| params).collect()
+    };
+    assert_eq!(ask("ultracode/list", json!({ "threadId": HEAD })).await.expect("list"), json!({ "runs": [] }));
+    let id = bench.run("log('begun')\nreturn agent('slow', { phase: 'Read' })").await;
+    bench.until_asked("slow").await;
+    until(|| heard().last().is_some_and(|told| told["run"]["phases"][0]["agents"][0]["sessionId"].is_string())).await;
+    assert_eq!(heard()[0]["threadId"], HEAD);
+
+    let listed = ask("ultracode/list", json!({ "threadId": HEAD })).await.expect("list");
+    assert_eq!((&listed["runs"][0]["id"], &listed["runs"][0]["state"]), (&json!(id), &json!("running")));
+    let read = ask("ultracode/read", json!({ "runId": id })).await.expect("read");
+    assert!(read["script"].as_str().is_some_and(|script| script.contains("agent('slow'")), "{read}");
+    assert_eq!((&read["threadId"], &read["log"]), (&json!(HEAD), &json!(["begun"])));
+    assert!(ask("ultracode/read", json!({ "runId": "ultra_gone" })).await.is_err());
+
+    let stopped = ask("ultracode/stop", json!({ "opId": "0190f3c2-7a31-7c00-8000-000000000001", "runId": id })).await.expect("stop");
+    assert_eq!((&stopped["state"], &stopped["agents"]["failed"]), (&json!("stopped"), &json!(1)));
+    let (how, text) = bench.end_of(&id).await;
+    assert!(how.ends_with("cancelled") && text.contains("Agents: 1 stopped."), "{how} {text}");
+    until(|| heard().last().is_some_and(|told| told["run"] == stopped)).await;
+}
+
+/// A run that logs without a pause is told a few times a second, and its last state always.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_busy_run_is_told_four_times_a_second_at_most() {
+    let bench = bench(acting(|_| says("ok"))).await;
+    let began = std::time::Instant::now();
+    let id = bench.run("for (let i = 0; i < 40; i++) { log('line ' + i); if (i % 10 == 0) await agent('x' + i) }").await;
+    bench.end_of(&id).await;
+    let quarters = began.elapsed().as_millis() / 250 + 1;
+    let told = || -> Vec<Value> {
+        let frames = bench.world.rig.feeds.frames(HEAD);
+        frames.into_iter().filter(|(_, method, _)| method == "ultracode/run/updated").map(|(_, _, params)| params["run"].clone()).collect()
+    };
+    until(|| told().last().is_some_and(|run| run["state"] == "done" && run["log"][39] == "line 39")).await;
+    assert!(told().len() as u128 <= quarters + 1, "{} in {quarters} quarters of a second", told().len());
 }
 
 /// A run belongs to the session that started it, and an id is never a path.
