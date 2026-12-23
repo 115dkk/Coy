@@ -1,5 +1,6 @@
 //! The window (App.tsx, ActivityRail.tsx and the shell's CSS layers): the title bar, the 48px activity rail, the
 //! Sessions panel (`shell/session_panel.rs`), and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
+//! What stands beside them, the views of the side panel and the work pane, is the workbench's (`workbench/mod.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
