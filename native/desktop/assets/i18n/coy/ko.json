@@ -122,6 +122,7 @@
   "The core stopped: {{reason}}": "코어가 종료되었습니다: {{reason}}",
   "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}": "1차 판정관이 {{tool}} 호출을 판정하지 못해 2차 판정관이 판정합니다. {{cause}}",
   "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.": "1차 판정관은 문제없는 호출을 통과시키고, 의심스러운 호출만 2차 판정관에게 넘깁니다.",
+  "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.": "‘{{name}}’ 폴더가 없어 작업을 시작하지 않았습니다. 작업할 곳을 선택한 뒤 메시지를 다시 보내세요.",
   "The import can no longer be abandoned": "이제 가져오기를 중단할 수 없습니다",
   "The import could not start": "가져오기를 시작하지 못했습니다",
   "The import failed": "가져오기에 실패했습니다",
