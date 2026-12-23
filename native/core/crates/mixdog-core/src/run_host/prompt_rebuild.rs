@@ -356,6 +356,7 @@ pub(crate) mod tests {
             plugin: None,
             requires: Vec::new(),
             tool_dependencies: SkillToolDependencies::none(),
+            claude: None,
             user_only: false,
         }
     }

@@ -16,6 +16,10 @@
       "name": {
         "type": "string",
         "description": "Exact name from available-skills."
+      },
+      "args": {
+        "type": "string",
+        "description": "Arguments for a Claude plugin command or skill, as typed."
       }
     },
     "required": [

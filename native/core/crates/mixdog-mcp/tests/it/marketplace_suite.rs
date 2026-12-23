@@ -169,7 +169,7 @@ async fn real_marketplaces() {
     let cases: &[(&str, &[(&str, &str)])] = &[
         ("anthropics/claude-plugins-official", &[("agent-sdk-dev", "path"), ("aikido", "url")]),
         ("anthropics/skills", &[("document-skills", "path")]),
-        ("anthropics/claude-code", &[("code-review", "git-subdir")]),
+        ("anthropics/claude-code", &[("code-review", "git-subdir"), ("feature-dev", "git-subdir"), ("pr-review-toolkit", "git-subdir")]),
         ("obra/superpowers-marketplace", &[("superpowers", "url")]),
         ("wshobson/agents", &[]),
         ("115dkk/agent-skills", &[("115dkk-skills", "path")]),
@@ -211,6 +211,13 @@ async fn real_marketplaces() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
     assert_eq!(markets.len(), cases.len());
+    let (skills, roles) = components(&r).await;
+    for name in ["code-review:code-review", "feature-dev:feature-dev", "pr-review-toolkit:review-pr"] {
+        assert!(skills.iter().any(|s| s.name == name && !s.description.is_empty()), "{name}: {:?}", skills.iter().map(|s| &s.name).collect::<Vec<_>>());
+    }
+    for name in ["feature-dev:code-architect", "feature-dev:code-explorer", "pr-review-toolkit:code-reviewer"] {
+        assert!(roles.iter().any(|r| r.id == name && !r.description.is_empty()), "{name}: {roles:?}");
+    }
 }
 
 /// Set the three COY_TEST_* paths to trusted, local checkouts. Only edit the installed copies:
@@ -345,4 +352,48 @@ async fn git_sources_use_versions_then_revisions_and_never_publish_mismatched_pi
     }
     assert_eq!(fs::read_to_string(path.join("build.json")).unwrap(), "0");
     assert!(install("pinned").await.is_ok());
+}
+
+async fn components(r: &Registry) -> (Vec<mixdog_mcp::skills::Skill>, Vec<mixdog_mcp::claude_components::PluginAgent>) {
+    use mixdog_rt::LaneToken;
+    let data = r.base.join("data");
+    let admin = Arc::new(PluginAdmin::new(data.clone(), Arc::new(NoGit), Arc::new(|| {})));
+    let roots = mixdog_mcp::mcp_glue::McpGlue::skill_roots(admin, r.base.join("shipped"));
+    mixdog_rt::testing::tokens()
+        .maintenance_io
+        .submit(&mixdog_rt::CancellationToken::new(), move |lane| {
+            (mixdog_mcp::skills::collect_skills(lane, &data, &roots(lane)), mixdog_mcp::claude_components::agents(lane, &data))
+        })
+        .unwrap()
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn explicit_paths_replace_defaults_and_the_registry_controls_both_lists() {
+    let (_dir, r) = registry();
+    let root = r.base.join("custom");
+    write(&root, ".claude-plugin/plugin.json", json!({"name":"demo","commands":["./extras/","./single/run.md"],"agents":"./team/private/person.md"}));
+    for file in ["commands/no.md", "agents/no.md", "extras/db/go.md", "single/run.md", "team/private/person.md"] {
+        write(&root, file, json!("placeholder"));
+        fs::write(root.join(file), "Use these\ninstructions.\n\nNot in description.").unwrap();
+    }
+    let result = r.call("plugins/addPlugin", json!({"source":root})).await.unwrap();
+    let status = &result["status"]["plugins"][0];
+    assert_eq!((status["skillCount"].as_u64(), status["commandCount"].as_u64(), status["agentCount"].as_u64()), (Some(0), Some(2), Some(1)));
+    assert!(status.get("warning").is_none());
+    let (skills, agents) = components(&r).await;
+    assert_eq!(skills.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["demo:db:go", "demo:run"]);
+    assert_eq!(skills[0].description, "Use these instructions.");
+    assert_eq!(agents.len(), 1);
+    assert_eq!(agents[0].id, "demo:person");
+    let id = &result["plugin"]["id"];
+    for enabled in [false, true] {
+        r.call("plugins/setPluginEnabled", json!({"plugin":id,"enabled":enabled})).await.unwrap();
+        let (skills, agents) = components(&r).await;
+        assert_eq!((!skills.is_empty(), !agents.is_empty()), (enabled, enabled));
+    }
+    r.call("plugins/removePlugin", json!({"plugin":id})).await.unwrap();
+    let (skills, agents) = components(&r).await;
+    assert!(skills.is_empty() && agents.is_empty());
 }

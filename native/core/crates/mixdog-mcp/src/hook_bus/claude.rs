@@ -182,20 +182,42 @@ fn split(calls: Vec<Call>, key: &str) -> Vec<Call> {
     out
 }
 
+// The first spelling is Coy's tool name; the others are hook input aliases.
+const TOOL_NAMES: &[(&str, &[&str])] = &[
+    ("Bash", &["shell", "bash", "run", "runcommand", "terminal", "run_terminal_cmd"]),
+    ("Write", &["write", "create_file", "createfile"]),
+    ("Edit", &["edit", "strreplace", "str_replace", "str_replace_editor", "search_replace"]),
+    ("Read", &["read", "read_file", "readfile"]),
+    ("Grep", &["grep"]),
+    ("Glob", &["glob"]),
+    ("WebFetch", &["web_fetch"]),
+    ("WebSearch", &["web_search"]),
+    ("Agent", &["agent"]),
+    ("Skill", &["Skill", "skill"]),
+    ("AskUserQuestion", &["ask_user"]),
+    ("SendMessage", &["agent"]),
+    ("ListAgents", &["agent"]),
+];
+
+pub(crate) fn tool_name(claude: &str) -> Option<&'static str> {
+    TOOL_NAMES.iter().find(|(key, _)| *key == claude).map(|(_, names)| names[0])
+}
+
 pub(super) fn project(name: &str, args: &Value, cwd: &Path) -> Vec<Call> {
     let fields = |name: &str, keys: &'static [Field]| Call::fields(name, args, keys, cwd);
     let identity = |name: &str| Call { name: name.to_owned(), input: args.clone(), inverse: Inverse::Identity };
-    let call = match name {
-        "bash" | "run" | "shell" | "runcommand" | "terminal" | "run_terminal_cmd" => fields("Bash", BASH),
-        "write" | "create_file" | "createfile" => fields("Write", WRITE),
-        "edit" | "strreplace" | "str_replace" | "str_replace_editor" | "search_replace" => {
+    let Some(claude) = TOOL_NAMES.iter().find(|(_, aliases)| aliases.contains(&name)).map(|(key, _)| *key) else { return vec![identity(name)] };
+    let call = match claude {
+        "Bash" => fields(claude, BASH),
+        "Write" => fields(claude, WRITE),
+        "Edit" => {
             if let Some(items) = args.get("edits").and_then(Value::as_array).filter(|items| !items.is_empty()) {
-                let path = fields("Edit", &[PATH]).input;
+                let path = fields(claude, &[PATH]).input;
                 return items
                     .iter()
                     .enumerate()
                     .map(|(index, item)| {
-                        let mut call = Call::fields("Edit", item, EDIT, cwd);
+                        let mut call = Call::fields(claude, item, EDIT, cwd);
                         if call.input.get("file_path").is_none() {
                             call.input["file_path"] = path["file_path"].clone();
                         }
@@ -219,10 +241,10 @@ pub(super) fn project(name: &str, args: &Value, cwd: &Path) -> Vec<Call> {
             } else if args["op"] == "move" || args["op"] == "delete" {
                 identity(name)
             } else {
-                fields("Edit", EDIT)
+                fields(claude, EDIT)
             }
         }
-        "read" | "read_file" | "readfile" => {
+        "Read" => {
             if let Some(items) = args[first(args, PATH.1)].as_array() {
                 let mut defaults = args.clone();
                 if let Some(map) = defaults.as_object_mut() {
@@ -238,23 +260,23 @@ pub(super) fn project(name: &str, args: &Value, cwd: &Path) -> Vec<Call> {
                         } else {
                             args["file_path"] = item.clone();
                         }
-                        let mut call = Call::fields("Read", &args, READ, cwd);
+                        let mut call = Call::fields(claude, &args, READ, cwd);
                         call.inverse = Inverse::Split;
                         call
                     })
                     .collect();
             }
-            fields("Read", READ)
+            fields(claude, READ)
         }
-        "grep" => return split(split(vec![fields("Grep", GREP)], "path"), "pattern"),
-        "glob" => return split(vec![fields("Glob", GLOB)], "pattern"),
-        "web_fetch" => return split(vec![fields("WebFetch", &[("url", &["url"]), ("offset", &["startIndex"]), ("prompt", &["prompt"])])], "url"),
-        "web_search" => return split(vec![fields("WebSearch", &[("query", &["query", "keywords"])])], "query"),
-        "agent" if args["action"] == "spawn" || args.get("action").is_none() => fields("Agent", AGENT),
-        "agent" if args["action"] == "send" => fields("SendMessage", &[("to", &["tag", "sessionId"]), ("message", &["message"])]),
-        "agent" if args["action"] == "list" => fields("ListAgents", &[]),
-        "skill" | "Skill" => fields("Skill", &[("skill", &["name", "skill"]), ("args", &["args"])]),
-        "ask_user" => {
+        "Grep" => return split(split(vec![fields(claude, GREP)], "path"), "pattern"),
+        "Glob" => return split(vec![fields(claude, GLOB)], "pattern"),
+        "WebFetch" => return split(vec![fields(claude, &[("url", &["url"]), ("offset", &["startIndex"]), ("prompt", &["prompt"])])], "url"),
+        "WebSearch" => return split(vec![fields(claude, &[("query", &["query", "keywords"])])], "query"),
+        "Agent" if args["action"] == "spawn" || args.get("action").is_none() => fields(claude, AGENT),
+        "Agent" if args["action"] == "send" => fields("SendMessage", &[("to", &["tag", "sessionId"]), ("message", &["message"])]),
+        "Agent" if args["action"] == "list" => fields("ListAgents", &[]),
+        "Skill" => fields(claude, &[("skill", &["name", "skill"]), ("args", &["args"])]),
+        "AskUserQuestion" => {
             let mut questions = args["questions"].clone();
             for q in questions.as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
                 q.shift_remove("recommended");

@@ -64,6 +64,7 @@ pub struct DirectorySpawnWorld {
     pub config: Config,
     pub bots: Arc<dyn BotRoutes>,
     pub definitions: Arc<AgentDefinitions>,
+    pub catalog: Arc<mixdog_ai::catalog::CatalogService>,
     pub registry: Arc<AgentRegistry>,
     /// Closes a child whose parent was cancelled while it was created (`AgentSessions`).
     pub sessions: Arc<dyn Sessions>,
@@ -333,6 +334,47 @@ async fn started_child(
     Ok(session)
 }
 
+fn plugin_model<'a>(provider: &str, parent: &'a str, model: Option<&str>, models: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    if !matches!(mixdog_ai::service::routes::canonical_route_provider(provider).as_str(), "anthropic" | "anthropic-oauth") {
+        return None;
+    }
+    match model? {
+        "inherit" => (!parent.is_empty()).then_some(parent),
+        family @ ("opus" | "sonnet" | "haiku" | "fable") => {
+            let prefix = format!("claude-{family}-");
+            models.filter(|id| id.starts_with(&prefix)).max_by_key(|id| {
+                let mut parts = id[prefix.len()..].split('-').map(|n| n.parse::<u32>().unwrap_or_default());
+                (parts.next(), parts.next().filter(|n| *n < 1000), std::cmp::Reverse(id.len()))
+            })
+        }
+        _ => None,
+    }
+}
+
+fn plugin_tools(parent: &Header, role: &mixdog_mcp::claude_components::PluginAgent, policy: &mixdog_tools::policy::SessionSurface) -> Vec<String> {
+    let mut names = Vec::new();
+    for doc in ["tools", "deferredToolCatalog", "deferredLateToolCatalog"].iter().filter_map(|k| parent.get(*k)?.as_array()).flatten() {
+        let Some(name) = doc["name"].as_str() else { continue };
+        let listed = |list: &[String]| list.iter().any(|t| name.eq_ignore_ascii_case(t));
+        if name.starts_with("mcp__") && policy.mcp_names.as_deref().is_some_and(|mcp| !listed(mcp)) {
+            continue;
+        }
+        if listed(&policy.feature_denied)
+            || role.allow.as_deref().is_some_and(|allow| !listed(allow))
+            || listed(&role.deny)
+            || listed(&names)
+            || policy.refusal(name, None).is_some()
+        {
+            continue;
+        }
+        if (policy.readonly || policy.mode_readonly || policy.deferred_readonly) && !super::tool_surface::readonly_selectable(doc) {
+            continue;
+        }
+        names.push(name.to_owned());
+    }
+    names
+}
+
 #[async_trait]
 impl SpawnWorld for DirectorySpawnWorld {
     /// `flushPendingSessionConfigWrites()` then `cfgMod.loadConfig()` (`spawn-plan.mjs:46-48`):
@@ -350,11 +392,35 @@ impl SpawnWorld for DirectorySpawnWorld {
         route_candidates(config, agent, &*self.bots).await.map_err(|error| error.to_string())
     }
 
+    async fn spawn_defaults(&self, args: &mut Value, caller: &str) -> Result<(), String> {
+        let name = text(args.get("agent"));
+        if name.is_empty() {
+            return Ok(());
+        }
+        let Some(role) = self.definitions.plugin_agent(&name).await.map_err(|e| e.to_string())? else { return Ok(()) };
+        args["agent"] = json!(role.id);
+        if ["model", "provider", "preset"].iter().any(|k| !text(args.get(k)).is_empty()) {
+            return Ok(());
+        }
+        let Some(parent) = self.directory.stored_fields(&ThreadId::from(caller), &["provider", "model"]).await else { return Ok(()) };
+        let provider = text(parent.get("provider"));
+        let snapshot = self.catalog.snapshot();
+        let models = snapshot.models_of(&mixdog_protocol::ProviderId::from(provider.as_str())).iter().filter(|r| !r.hidden).map(|r| r.id.as_str());
+        if let Some(model) = plugin_model(&provider, &text(parent.get("model")), role.model.as_deref(), models) {
+            args["provider"] = json!(provider);
+            args["model"] = json!(model);
+        }
+        Ok(())
+    }
+
     /// `agentDefinitionExists` (`helpers.mjs:409`).
     async fn agent_defined(&self, agent: &str) -> Result<bool, String> {
         let id = mixdog_js::js_trim(agent);
         if id.is_empty() {
             return Ok(false);
+        }
+        if id.contains(':') {
+            return self.definitions.plugin_agent(id).await.map(|role| role.is_some()).map_err(|e| e.to_string());
         }
         self.definitions.load(id).await.map(|definition| definition.is_some()).map_err(|error| error.to_string())
     }
@@ -440,7 +506,8 @@ impl SpawnWorld for DirectorySpawnWorld {
         .unwrap_or_else(|| parent.clone());
         // A routine's executor is created under an id no session holds; only a child a session spawns starts on the route
         // its first turn would take.
-        let spawned = self.directory.stored_header(&ThreadId::from(parent.as_str())).await.is_some();
+        let creator = self.directory.stored_header(&ThreadId::from(parent.as_str())).await;
+        let spawned = creator.is_some();
         let mut header = build_child_header(
             &self.config,
             &self.providers,
@@ -455,11 +522,30 @@ impl SpawnWorld for DirectorySpawnWorld {
             !spawned,
         )
         .await?;
+        let agent = text(header.get("agent"));
+        if agent.contains(':') {
+            let role = self.definitions.plugin_agent(&agent).await.map_err(|e| e.to_string())?.ok_or("plugin agent no longer available")?;
+            let creator = creator.as_ref().ok_or("plugin agent requires a parent session")?;
+            let scopes = mixdog_mcp::scopes::ExtensionScopes::from_config(self.config.agent().get("extensionScopes").unwrap_or(&Value::Null));
+            let cwd = text(creator.get("cwd"));
+            if !scopes.allowed_for_cwd(mixdog_mcp::scopes::ScopeKind::Plugins, &role.plugin, std::path::Path::new(&cwd)) {
+                return Err("plugin agent outside project scope".into());
+            }
+            // The live gate also knows which tools the parent's provider left out.
+            let policy = self
+                .directory
+                .handle(&ThreadId::from(parent.as_str()))
+                .map(|handle| handle.surface().borrow().clone())
+                .unwrap_or_else(|| Arc::new(mixdog_tools::policy::SessionSurface::from_header(creator, vec![])));
+            header.insert("schemaAllowedTools".into(), json!(plugin_tools(creator, &role, &policy)));
+            header.insert("pluginRole".into(), json!(format!("# Agent Role Catalog\n\n## {agent}\n\n{}", role.body)));
+        }
         let now = json!(self.directory.deps().clock.now_ms());
         for key in ["createdAt", "updatedAt", "lastUsedAt"] {
             header.insert(key.into(), now.clone());
         }
         let id = self.directory.create_agent_session(header.clone(), json!({})).await.map_err(|error| format!("{error:?}"))?;
+        header.shift_remove("pluginRole");
         let cwd = nonempty(text(header.get("cwd"))).or_else(|| nonempty(text(spec.get("cwd"))));
         let scope_tag = runtime_tag(spec, tag, &text(header.get("agent")));
         let admitted = || self.registry.assert_admission(&parent, Some(parent_epoch)).map(drop);
@@ -507,6 +593,43 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn plugin_model_stays_on_the_parents_anthropic_route() {
+        let ids = ["claude-opus-4-9", "claude-opus-5-1", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-5-6"];
+        let choose = |provider, alias| plugin_model(provider, "parent", alias, ids.into_iter());
+        assert_eq!(choose("anthropic", Some("opus")), Some(ids[1]));
+        for (family, id) in [("haiku", ids[2]), ("fable", ids[3]), ("sonnet", ids[4])] {
+            assert_eq!(choose("anthropic-oauth", Some(family)), Some(id));
+        }
+        assert_eq!(choose("anthropic-api", Some("inherit")), Some("parent"));
+        assert_eq!(choose("custom", Some("opus")), None);
+        assert_eq!(choose("anthropic", None), None);
+        assert_eq!(choose("anthropic", Some("other")), None);
+        assert_eq!(plugin_model("anthropic", "parent", Some("opus"), std::iter::empty()), None);
+    }
+
+    #[test]
+    fn plugin_tools_are_an_intersection_even_when_the_allowlist_is_empty() {
+        let parent = json!({"tools":[{"name":"read"},{"name":"shell"}], "deferredToolCatalog":[{"name":"grep"},{"name":"glob"}], "disallowedTools":["shell"], "schemaAllowedTools":["read","shell","grep"]});
+        let mut role = mixdog_mcp::claude_components::PluginAgent {
+            plugin: "p".into(),
+            id: "p:a".into(),
+            description: String::new(),
+            body: String::new(),
+            model: None,
+            allow: None,
+            deny: vec![],
+        };
+        let policy = mixdog_tools::policy::SessionSurface::from_header(parent.as_object().unwrap(), vec![]);
+        let tools = |role: &mixdog_mcp::claude_components::PluginAgent| plugin_tools(parent.as_object().unwrap(), role, &policy);
+        assert_eq!(tools(&role), ["read", "grep"]);
+        role.allow = Some(vec!["read".into(), "write".into(), "grep".into()]);
+        role.deny.push("read".into());
+        assert_eq!(tools(&role), ["grep"]);
+        role.allow = Some(vec![]);
+        assert!(tools(&role).is_empty());
+    }
 
     /// `internal-agents.mjs:164`: a read-locked internal agent keeps `read`; a user agent takes the
     /// caller's permission or none.

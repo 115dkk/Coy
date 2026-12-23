@@ -263,11 +263,7 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
         all.push(entry(sources.data_dir.join("hooks").join("hooks.json"), SourceType::Data));
         for plugin in sources.plugins.iter().filter(|p| p.enabled) {
             let (claude, paths) = hook_sources(&plugin.root);
-            let id = if claude {
-                plugin.id.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '-') { c } else { '-' }).collect()
-            } else {
-                clean_hook_id(&plugin.id)
-            };
+            let id = if claude { crate::claude_components::data_id(&plugin.id) } else { clean_hook_id(&plugin.id) };
             let data = sources.data_dir.join("plugins").join("data").join(if id.is_empty() { "plugin" } else { &id });
             for path in paths {
                 let mut e = entry(path, SourceType::Plugin);

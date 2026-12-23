@@ -43,6 +43,11 @@ pub(super) fn validate_plugin(root: &Path) -> Result<()> {
             return Ok(());
         }
     }
+    for dir in ["commands", "agents"] {
+        if inside(root, Path::new(dir))?.is_dir() {
+            return Ok(());
+        }
+    }
     let skills = inside(root, Path::new("skills"))?;
     if skills.is_dir() {
         for child in std::fs::read_dir(&skills).map_err(io)? {

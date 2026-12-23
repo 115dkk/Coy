@@ -318,6 +318,7 @@ mod tests {
             plugin: plugin.map(str::to_owned),
             requires: Vec::new(),
             tool_dependencies: crate::skill_deps::SkillToolDependencies::none(),
+            claude: None,
             user_only: false,
         };
         let scopes = ExtensionScopes::from_config(&json!({"skills": {"own": [a]}, "plugins": {"p": [b]}}));

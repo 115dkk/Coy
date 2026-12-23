@@ -39,10 +39,37 @@ The marketplace file and each plugin manifest are limited to 2 MiB. Git packs an
 For an enabled plugin, Coy reads:
 
 - Skills: `SKILL.md` files under `skills/` and under directories named by the manifest's `skills` path or list.
+- Commands: Markdown files under `commands/`, or the manifest's `commands` paths **instead**. A path can name a file or a directory. A command map can name a file with `source`; inline `content` is not loaded.
+- Agents: Markdown files under `agents/`, or the individual files in the manifest's `agents` **instead**.
 - Hooks: `hooks/hooks.json` and the Claude manifest's `hooks` declarations, either inline or in relative `./…json` files.
 - MCP servers: `.mcp.json` and the manifest's `mcpServers` object, file path or list. A new managed install does not start servers during the copy. Use `plugins/reloadPlugins` to connect them in existing sessions, or open a new session.
 
-Coy does **not** register slash commands from `commands/`, subagents from `agents/`, language servers from `lspServers`, output styles or themes. Copying their files or listing them in the manifest does not activate them. A plugin that supplies only these components can install successfully without adding anything you can use.
+Coy does not register language servers from `lspServers`, output styles or themes.
+
+### Use a command as a skill
+
+In a plugin named `demo`, `commands/db/migrate.md` is `demo:db:migrate`. Each subfolder adds a colon-separated segment. An explicitly listed file takes its filename without `.md`; a `source` map entry takes its key. A command's frontmatter `name` does not rename it. A skill at `skills/x/SKILL.md` wins over `commands/x.md` in the same plugin.
+
+Existing plugin skills keep their bare names and switches. For two skills with the same name, the first enabled, in-scope source with the required features wins: the person's folder, then plugins in registry order, then the built-ins. The other eligible rows are `hidden`. Switching off only the winning row lets the next one take its place.
+
+Start a prompt with `/demo:db:migrate "feature one" main`, `$demo:db:migrate "feature one" main` or the usual `Skill: "demo:db:migrate"` header, a blank line and the arguments. The model can use `Skill` with `{"name":"demo:db:migrate","args":"\"feature one\" main"}`. A mention in the middle of prose selects a skill without taking the rest of the message as arguments.
+
+- In [Claude plugin skills and commands](https://code.claude.com/docs/en/skills#available-string-substitutions), `$ARGUMENTS` gets the whole string. `$0` and `$ARGUMENTS[0]` get `feature one`. With `arguments: [branch, base]` or `arguments: branch base`, `$branch` and `$base` get the two values. A missing index stays literal; a missing named value is empty. If no placeholder receives input, Coy appends `ARGUMENTS: …`. Escape a placeholder with a single backslash.
+- `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`, `${CLAUDE_SKILL_DIR}` and `${CLAUDE_SESSION_ID}` name the installation, the plugin's persistent data location, the Markdown file's folder and the current thread. Other skills retain Coy's existing substitutions.
+- Coy leaves `@file` references, inline shell commands and fenced `!` blocks in the text. It **does not run** the commands. A note tells the model it can use its shell tool under the person's permissions.
+- `disable-model-invocation` uses Coy's user-only gate. The model can reload the skill after the person invokes it in that conversation. `user-invocable: false` removes it from explicit selection. Known `allowed-tools` can request tool loading, never approval. Coy ignores the skill's `model` and does not interpret Claude permission patterns.
+
+### Delegate to a plugin agent
+
+`agents/review/check.md` becomes `demo:review:check`. Frontmatter `name` replaces the last segment. An explicitly listed file omits its parent folders. The head can use `agent` with `{"action":"spawn","agent":"demo:review:check","prompt":"Review the change"}`. A bare `check` works only when unambiguous; a local definition wins. The head sees the description, not the worker's instructions. Each plugin list in the prompt has a 16 KiB budget and the same short selection text as skills.
+
+Coy intersects `tools` with the parent's tools, removes `disallowedTools` and applies the worker's own restrictions. Unknown Claude tool names give no tools. On Anthropic routes `inherit` uses the parent's model, and `opus`, `sonnet`, `haiku` or `fable` can select a listed model on that provider. Otherwise Coy uses normal worker routing. Agent `skills`, `hooks`, `mcpServers` and `permissionMode` are ignored. Disabling or removing the plugin withdraws it from new selections and spawns, not from a worker already running.
+
+### Show components in a client
+
+- `plugins/pluginsStatus` adds optional `commandCount` and `agentCount` beside `skillCount`. They count files, not active rows: a shadowed command still counts. An older core can omit them.
+- `skills/skillsStatus` includes commands with `source: "plugin"`, the registry ID in `owner.id`, `editable: false`, `argumentHint` and `userInvocable`. Use `name` for invocation and the full `key` for `skills/setSkillEnabled`. `skills/skillContent` accepts either and returns the unexpanded body.
+- The `agents` section and setup's agent list include `id`, `description`, `plugin` (registry ID), `locked: true` and `editable: false`. The prefix of `id` is the plugin's name. `agent/getAgentDefinition` reads the instructions by that ID.
 
 ## Check for updates
 

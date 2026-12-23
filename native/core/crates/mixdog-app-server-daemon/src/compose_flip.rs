@@ -2123,7 +2123,15 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     } else {
         mixdog_rt::app_version().to_owned()
     };
-    let plugins_announce = crate::domain_seams::plugin_announce::plugins_announce(b.data_dir.clone(), b.tokens.durability_io);
+    let agent_list_changed = Arc::new(tokio::sync::Notify::new());
+    let plugins_announce: Arc<dyn Fn() + Send + Sync> = {
+        let announce = crate::domain_seams::plugin_announce::plugins_announce(b.data_dir.clone(), b.tokens.durability_io);
+        let changed = agent_list_changed.clone();
+        Arc::new(move || {
+            announce();
+            changed.notify_one();
+        })
+    };
     let late_threads = Arc::new(LateThreads(late.clone()));
     let late_headers = Arc::new(LateHeaders(late.clone()));
     let secret = secret_input();
@@ -2602,7 +2610,6 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         hidden: mixdog_core_config::config::hidden_agents::hidden_agents(),
     });
     // A saved, archived or restored definition also wakes the `agents` section (the pushed `listAgents`).
-    let agent_list_changed = Arc::new(tokio::sync::Notify::new());
     let agent_effects: Arc<dyn mixdog_core_agents::agents::AgentEffects> = Arc::new(mixdog_core_agents::agents::section::AnnouncingEffects {
         inner: Arc::new(crate::domain_seams::agent_effects::DaemonAgentEffects::new(agent_profile.clone(), agent_channels.clone(), route_setter.clone())),
         changed: agent_list_changed.clone(),
@@ -3061,6 +3068,18 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The core's one FolderWatcher (`FolderWatcher::new(sink)` takes ONE `ChangeSink`): the sink fans out to every watch owner, each of which keeps only
     // its own watch ids (`bridge_files` keeps `mcp.bridge`; the skills watch, the transcript watcher and `git/watch` likewise).
     let skills_watch = Arc::new(mixdog_mcp::skills_watch::SkillsWatch::new());
+    // The same registry and component watches drive both lists in open sessions.
+    let mut changes = skills_watch.subscribe();
+    let changed = agent_list_changed.clone();
+    let stop = b.cancel.clone();
+    drop(mixdog_rt::spawn("plugin-agent-list", mixdog_rt::TaskClass::Work, async move {
+        loop {
+            tokio::select! {
+                () = stop.cancelled() => break,
+                result = changes.changed() => if result.is_err() { break } else { changed.notify_one(); },
+            }
+        }
+    }));
     let transcript_sink = mixdog_services::memory::transcript::watcher::TranscriptSink::default();
     let git_watch_sink = Arc::new(mixdog_scm::service::GitWatchSink::default()); // bound to the SCM service once it exists (step 11)
     let core_watcher = Arc::new(
@@ -5793,6 +5812,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             config: config.clone(),
             bots: route_bots.clone(),
             definitions: mcp.agents.clone(),
+            catalog: b.catalog.clone(),
             registry: agent_registry.clone(),
             sessions: agent_sessions.clone(),
             directory: directory.clone(),

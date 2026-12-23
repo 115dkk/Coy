@@ -3,7 +3,7 @@
 //! modify), then the legacy rule file — is what the tool policy's `PreToolHook` asks for.
 
 pub mod after;
-mod claude;
+pub(crate) mod claude;
 mod claude_dispatch;
 pub mod config;
 pub mod output;

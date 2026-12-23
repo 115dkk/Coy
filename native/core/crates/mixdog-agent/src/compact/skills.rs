@@ -290,7 +290,7 @@ impl<'a> SkillState<'a> {
             messages.extend([owner, result]);
         }
         messages.push(match skill {
-            Some(skill) if skill.body != body.body => AgentMessage::sourced(Source::Skill, skill.body.clone()),
+            Some(skill) if !crate::skill_update::same_skill_revision(&skill.body, &body.body) => AgentMessage::sourced(Source::Skill, skill.body.clone()),
             _ => live[body.index].clone(),
         });
         messages
