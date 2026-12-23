@@ -23,6 +23,7 @@ pub mod model_picker;
 pub mod notices;
 pub mod notifications;
 pub mod onboarding;
+pub mod outbox;
 pub mod prefs;
 pub mod project;
 pub mod provider_model;

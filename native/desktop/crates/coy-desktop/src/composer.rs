@@ -158,6 +158,8 @@ pub struct Composer {
     /// The marked line of the list of commands; `None` once Escape has put the list away, until the text changes.
     marked: Option<usize>,
     attachments: Vec<Attachment>,
+    /// Prompts to put back once the syllable that is being composed is done.
+    coming_back: Vec<Prompt>,
     /// Why the last command did not run, until the text changes.
     not_run: Option<SharedString>,
     /// Why the last thing that was to be attached is not.
@@ -173,6 +175,7 @@ impl Composer {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(placeholder));
         let subscription = cx.subscribe_in(&input, window, |this, state, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::Change) {
+                this.put_back(window, cx);
                 this.text_changed(cx);
             }
             if let InputEvent::PressEnter { secondary, shift } = event {
@@ -196,6 +199,7 @@ impl Composer {
             context_open: false,
             marked: Some(0),
             attachments: Vec::new(),
+            coming_back: Vec::new(),
             not_run: None,
             refusal: None,
             _subscription: subscription,
@@ -226,9 +230,14 @@ impl Composer {
             self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx));
             return;
         }
+        if let Some(refusal) = attachments::excess(&self.attachments) {
+            self.refusal = Some(refusal.text(&cx.global::<I18n>().0).into());
+            return cx.notify();
+        }
         self.input.update(cx, |state, cx| state.set_value("", window, cx));
         self.refusal = None;
         cx.emit(ComposerEvent::Send(Prompt { text, attachments: std::mem::take(&mut self.attachments) }));
+        self.put_back(window, cx);
     }
 
     /// The commands that what is typed may become.
@@ -306,13 +315,32 @@ impl Composer {
         }
     }
 
-    /// Puts a prompt that was not taken, or that a stop handed back, into the field, unless something has been typed since.
+    /// Puts a prompt that was not taken, or that the core gives back, into the field, above what has been typed since.
     pub fn take_back(&mut self, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        if !prompt.is_empty() && self.is_empty(cx) {
-            self.set_text(prompt.text, window, cx);
-            self.attachments = prompt.attachments;
-            cx.notify();
+        if !prompt.is_empty() {
+            self.coming_back.push(prompt);
+            self.put_back(window, cx);
         }
+    }
+
+    /// Not while a syllable is composed: the input method would write it once more behind the new text.
+    fn put_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.coming_back.is_empty() || self.input.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some() {
+            return;
+        }
+        let here = Prompt { text: self.text(cx), attachments: std::mem::take(&mut self.attachments) };
+        let typed = !here.text.is_empty();
+        let back = std::mem::take(&mut self.coming_back).into_iter().rev().fold(here, |later, prompt| prompt.before(later));
+        self.attachments = back.attachments;
+        self.refusal = attachments::excess(&self.attachments).map(|refusal| refusal.text(&cx.global::<I18n>().0).into());
+        self.input.update(cx, |state, cx| {
+            // Two edits that undo takes back, unlike `set_value`; the second leaves the cursor at the end and in view.
+            if typed {
+                state.replace_all("", window, cx);
+            }
+            state.insert(back.text, window, cx);
+        });
+        cx.notify();
     }
 
     /// Reads files away from the thread that draws, then attaches them or writes their paths into the text.
@@ -437,9 +465,9 @@ impl Composer {
         self.input.update(cx, |state, cx| state.set_value(text, window, cx));
     }
 
-    /// Nothing typed and nothing attached.
+    /// Nothing typed, nothing attached and nothing on its way back.
     pub fn is_empty(&self, cx: &App) -> bool {
-        self.attachments.is_empty() && self.input.read(cx).value().trim().is_empty()
+        self.attachments.is_empty() && self.coming_back.is_empty() && self.input.read(cx).value().trim().is_empty()
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {

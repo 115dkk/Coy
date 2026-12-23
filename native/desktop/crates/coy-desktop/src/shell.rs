@@ -18,7 +18,7 @@ use mixdog_protocol::{ThreadSummary, ToolApprovalDecision};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
-use crate::attachments::{self, Prompt, Taken, Thumbnails};
+use crate::attachments::{self, Prompt, Thumbnails};
 use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::bridge;
@@ -29,6 +29,7 @@ use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::notifications::{self, Shown};
+use crate::outbox::Outbox;
 use crate::prefs::Prefs;
 use crate::project;
 use crate::provider_model::ProviderPage;
@@ -108,6 +109,7 @@ pub struct Shell {
     questions: HashMap<String, Entity<QuestionCard>>,
     /// Sessions whose turn was told to stop and has not ended yet.
     stopping: HashSet<String>,
+    outbox: Outbox,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
     mode: coy_theme::Mode,
@@ -162,6 +164,7 @@ impl Shell {
             answering: HashSet::new(),
             questions: HashMap::new(),
             stopping: HashSet::new(),
+            outbox: Outbox::default(),
             notice: None,
             mode,
             in_front: window.is_window_active(),
@@ -496,6 +499,13 @@ impl Shell {
             for index in retired.into_iter().rev() {
                 self.remove_tab(index, false, window, cx);
             }
+            for tab in &self.tabs {
+                for offer in tab.thread_id.as_ref().map(|thread| core.model.take_handed_back(thread)).unwrap_or_default() {
+                    if let Some(prompt) = self.outbox.offered(&offer) {
+                        tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+                    }
+                }
+            }
         }
         if batch.approvals {
             let approvals = core.model.approvals();
@@ -814,9 +824,11 @@ impl Shell {
 
     /// The composer's prompt: a turn in an open session, or a new thread in the project folder and then its turn.
     fn send(&mut self, index: usize, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(core) = self.core.clone() else { return };
         let Some(tab) = self.tabs.get_mut(index) else { return };
         let composer = tab.composer.clone();
+        let Some(core) = self.core.clone() else {
+            return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+        };
         if let Some(thread) = tab.thread_id.clone() {
             // What is typed while the agent waits for an answer is the answer.
             if prompt.attachments.is_empty()
@@ -827,16 +839,18 @@ impl Shell {
                 self.answer(&approval, decision, Some((composer, prompt)), window, cx);
                 return;
             }
-            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, prompt.clone()));
+            let name = self.outbox.send(prompt.clone());
+            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, name.clone(), prompt.clone()));
             cx.spawn_in(window, async move |this, cx| {
                 let result = turn.await;
-                let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, prompt, window, cx));
+                let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, Some(name), prompt, window, cx));
             })
             .detach();
             return;
         }
+        // The task has no session to send it to yet.
         if tab.starting {
-            return;
+            return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
         tab.starting = true;
         let folder = self.project.clone();
@@ -849,9 +863,20 @@ impl Shell {
         .detach();
     }
 
-    /// The core has answered a prompt: one that it did not take goes back to the composer it came from.
-    fn sent(&mut self, composer: &Entity<Composer>, result: Option<Result<(), ClientError>>, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(result, Some(Ok(()))) {
+    /// The core has answered a prompt: one that it did not take goes back to the composer it came from. `name` is the one it went
+    /// under, if it went at all.
+    fn sent(
+        &mut self,
+        composer: &Entity<Composer>,
+        result: Option<Result<(), ClientError>>,
+        name: Option<String>,
+        prompt: Prompt,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(result, Some(Ok(())))
+            && let Some(prompt) = self.outbox.answered(&Vec::from_iter(name), prompt)
+        {
             composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
         self.report(result, cx);
@@ -940,7 +965,7 @@ impl Shell {
     }
 
     /// Stops the session's running turn. The status says so until the turn has ended, and a prompt that nothing has come of yet
-    /// goes back into the empty composer.
+    /// goes back into the composer when that is empty now.
     fn stop(&mut self, thread: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         let stopping = core.spawn(Core::stop_turn(core.client.clone(), thread.clone(), composer.read(cx).is_empty(cx)));
@@ -950,7 +975,11 @@ impl Shell {
             let result = stopping.await;
             let _ = this.update_in(cx, |shell, window, cx| {
                 match &result {
-                    Some(Ok(prompt)) => composer.update(cx, |composer, cx| composer.take_back(prompt.clone(), window, cx)),
+                    Some(Ok((prompt, names))) => {
+                        if let Some(prompt) = shell.outbox.answered(names, prompt.clone()) {
+                            shell.give_back(&composer, prompt, window, cx);
+                        }
+                    }
                     Some(Err(_)) => {
                         shell.stopping.remove(&thread);
                         shell.sync_composers(cx);
@@ -963,21 +992,29 @@ impl Shell {
         .detach();
     }
 
+    /// Puts a prompt that the person asked back into its composer, to be changed there.
+    fn give_back(&self, composer: &Entity<Composer>, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.page == Page::Sessions && self.tabs.get(self.active).is_some_and(|tab| &tab.composer == composer);
+        composer.update(cx, |composer, cx| {
+            if shown && !prompt.is_empty() {
+                composer.focus(window, cx);
+            }
+            composer.take_back(prompt, window, cx);
+        });
+    }
+
     /// Takes a queued prompt back into the composer it was sent from.
     fn unqueue(&mut self, thread: String, queued: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
-        let typed = composer.read(cx).text(cx);
-        let taking = core.spawn(Core::unqueue(core.client.clone(), thread, queued, typed.clone()));
+        let sent = self.outbox.take(&queued);
+        let taking = core.spawn(Core::unqueue(core.client.clone(), thread, queued.clone()));
         cx.spawn_in(window, async move |this, cx| {
             let result = taking.await;
             let _ = this.update_in(cx, |shell, window, cx| {
-                if let Some(Ok(prompt)) = &result {
-                    composer.update(cx, |composer, cx| {
-                        // What was typed while the core answered comes after the text it gave back.
-                        let since = composer.text(cx).strip_prefix(typed.as_str()).unwrap_or_default().to_owned();
-                        composer.set_text(format!("{}{since}", prompt.text), window, cx);
-                        composer.put(prompt.attachments.iter().cloned().map(|it| Ok(Taken::Attached(it))).collect(), window, cx);
-                    });
+                match &result {
+                    Some(Ok(prompt)) if !prompt.is_empty() => shell.give_back(&composer, sent.unwrap_or_else(|| prompt.clone()), window, cx),
+                    // It has gone to the model, or the core did not hear of it.
+                    _ => shell.outbox.keep(&queued, sent),
                 }
                 shell.report(result.map(|result| result.map(drop)), cx);
             });
@@ -993,13 +1030,13 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(core) = self.core.clone() else { return };
         let Some(index) = self.tabs.iter().position(|tab| tab.composer == composer) else { return };
         self.tabs[index].starting = false;
+        let Some(core) = self.core.clone() else { return self.sent(&composer, None, None, prompt, window, cx) };
         let summary = match started {
             Some(Ok(summary)) => summary,
             other => {
-                self.sent(&composer, other.map(|result| result.map(drop)), prompt, window, cx);
+                self.sent(&composer, other.map(|result| result.map(drop)), None, prompt, window, cx);
                 return;
             }
         };
@@ -1012,13 +1049,15 @@ impl Shell {
         let model = core.model.clone();
         let client = core.client.clone();
         let first = prompt.clone();
+        let name = self.outbox.send(prompt.clone());
+        let named = name.clone();
         let opening = core.spawn(async move {
             model.open(&thread).await?;
-            Core::start_turn(client, thread, first).await
+            Core::start_turn(client, thread, named, first).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = opening.await;
-            let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, prompt, window, cx));
+            let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, Some(name), prompt, window, cx));
         })
         .detach();
         self.sync_composers(cx);

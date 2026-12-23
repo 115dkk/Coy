@@ -45,6 +45,15 @@ pub enum Content {
 }
 
 impl Attachment {
+    /// How many bytes it holds.
+    pub fn size(&self) -> usize {
+        match &self.content {
+            Content::Picture(picture) => picture.bytes.len(),
+            Content::Document { bytes, .. } => bytes.len(),
+            Content::Text(text) => text.len(),
+        }
+    }
+
     /// A pasted text that is short enough for the field.
     pub fn editable(&self) -> Option<Arc<str>> {
         if let Content::Text(text) = &self.content { Some(text.clone()).filter(|text| chars(text) <= EDITABLE_CHARS) } else { None }
@@ -210,6 +219,11 @@ pub fn admit(held: &[Attachment], new: &Attachment) -> Result<(), Refusal> {
     }
 }
 
+/// Why attachments that have come together cannot go with one prompt, if they cannot.
+pub fn excess(held: &[Attachment]) -> Option<Refusal> {
+    (0..held.len()).find_map(|at| admit(&held[..at], &held[at]).err())
+}
+
 /// What the composer sends.
 #[derive(Clone, Debug, Default)]
 pub struct Prompt {
@@ -220,6 +234,13 @@ pub struct Prompt {
 impl Prompt {
     pub fn is_empty(&self) -> bool {
         self.text.trim().is_empty() && self.attachments.is_empty()
+    }
+
+    /// This prompt and, below it, `later`: what was typed and attached since it went.
+    pub fn before(self, later: Prompt) -> Prompt {
+        let texts = [self.text, later.text].into_iter().filter(|text| !text.trim().is_empty());
+        let text = texts.collect::<Vec<_>>().join("\n");
+        Prompt { text, attachments: self.attachments.into_iter().chain(later.attachments).collect() }
     }
 
     /// The text as the core takes it, as Mixdog's composer writes it: a pasted text goes where its name stands, and since the
@@ -273,7 +294,7 @@ pub fn shown(text: &str) -> String {
     text.lines().filter(|line| !names(line)).collect::<Vec<_>>().join("\n").trim().to_owned()
 }
 
-/// The prompt that the core hands back under `text`, its attachments with it.
+/// The prompt that the core hands back under `text` to the window that asks for it, its attachments with it.
 pub fn returned(answer: &Value, text: &str) -> Prompt {
     let (text, attachments) = (answer[text].as_str().unwrap_or_default(), handed_back(answer));
     Prompt { text: if attachments.is_empty() { text.to_owned() } else { shown(text) }, attachments }
@@ -439,6 +460,21 @@ mod tests {
         assert_eq!((plain.text.as_str(), plain.attachments.len()), ("[Image #1]", 0), "what a person typed stays");
         let url = format!("data:image/png;base64,{}", STANDARD.encode(PNG));
         assert_eq!(from_data_url(&url).map(|picture| picture.format), Some(ImageFormat::Png));
+    }
+
+    #[test]
+    fn a_prompt_that_comes_back_stands_above_what_was_typed_since() {
+        let prompt = |text: &str, attachments: Vec<Attachment>| Prompt { text: text.into(), attachments };
+        let merged = prompt("first", vec![of_size("a.png", 9)]).before(prompt("second\n", vec![of_size("b.png", 9)]));
+        assert_eq!(merged.text, "first\nsecond\n");
+        assert_eq!(merged.attachments.iter().map(|it| it.name.as_ref()).collect::<Vec<_>>(), ["a.png", "b.png"]);
+        assert_eq!(prompt("first", Vec::new()).before(prompt(" \n", Vec::new())).text, "first");
+        assert_eq!(prompt("", Vec::new()).before(prompt("second", Vec::new())).text, "second");
+
+        let full = vec![of_size("a", 9); MOST];
+        assert_eq!(excess(&full), None);
+        let both = prompt("", full.clone()).before(prompt("", full)).attachments;
+        assert_eq!((both.len(), excess(&both)), (2 * MOST, Some(Refusal::TooMany)), "nothing is dropped, and it is said");
     }
 
     #[test]
