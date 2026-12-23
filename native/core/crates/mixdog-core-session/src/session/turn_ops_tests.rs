@@ -739,6 +739,7 @@ async fn an_idle_summary_is_skipped_where_the_auto_clear_would_not_use_it() {
     directory.shutdown().await;
 }
 
+mod auto_compact_off;
 mod compaction;
 mod queue_and_notices;
 mod retries_and_quota;

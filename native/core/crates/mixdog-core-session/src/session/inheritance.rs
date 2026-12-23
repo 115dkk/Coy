@@ -188,7 +188,17 @@ fn fit_message(provider: &str, model: &str, used: u64, limit: u64) -> String {
     format!("inheritFrom: the full conversation needs {used} tokens but {route} allows {limit} before compaction")
 }
 
+/// [`fit_message`] where Auto-compact is off: what the person can do about it.
+fn kept_message(provider: &str, model: &str, used: u64, limit: u64) -> String {
+    format!("{}, and {}. Compact it first, or ask for a compacted copy.", fit_message(provider, model, used, limit), super::auto_compact::AUTO_COMPACT_OFF)
+}
+
 impl SessionDirectory {
+    /// Whether a conversation may be summarised for the session of `header` although nobody asked ([`super::auto_compact`]).
+    fn summarises_alone(&self, header: &Map<String, Value>) -> bool {
+        super::auto_compact::allowed(header, self.deps().compaction.synced_compaction(header, false).as_ref())
+    }
+
     async fn read_of(&self, thread: &ThreadId, method: &'static str) -> Result<Value, CoreError> {
         let ctx = CallContext::internal("inheritance");
         let handle = self.open_handle(thread, &ctx).await?;
@@ -309,7 +319,8 @@ impl SessionDirectory {
         let source_system = system_rows(&source_rows);
         let heir_system = system_rows(&self.rows_of(heir.as_str()).await?);
         let system_differs = !source_system.is_empty() && !heir_system.is_empty() && source_system != heir_system;
-        let Plan { rows: carried, compacted } = self.plan_carry(source, source_rows, &target, compact, system_differs).await?;
+        let summarises_alone = self.summarises_alone(&held);
+        let Plan { rows: carried, compacted } = self.plan_carry(source, source_rows, &target, compact, system_differs, summarises_alone).await?;
         let mut carried = mixdog_agent::effort::strip_effort_configuration(carried);
         let boundary = json!({
             "sourceSessionId": source.id,
@@ -331,6 +342,7 @@ impl SessionDirectory {
         target: &InheritTarget,
         compact: bool,
         system_differs: bool,
+        summarises_alone: bool,
     ) -> Result<Plan, CoreError> {
         let refused = |message: &str| mixdog_core_base::support::failed("inheritance", message);
         // The replay bound to the source's prefix is removed before the fit is measured: it is what the heir would not send.
@@ -351,6 +363,10 @@ impl SessionDirectory {
         let fit = fit_of(self.deps().inherit.basis(target, &carried).await);
         // `carryConversation`'s `compacted`: the heir takes the compactor's conversation instead of the source's.
         let mut was_compacted = false;
+        // Nobody asked for a summary: a conversation that does not fit is refused, and the source keeps it whole.
+        if let Some(fit) = fit.as_ref().filter(|fit| !compact && !summarises_alone && fit.used >= fit.limit) {
+            return Err(refused(&kept_message(&target.provider, &target.model, fit.used, fit.limit)));
+        }
         if compact || fit.as_ref().is_some_and(|fit| fit.used >= fit.limit) {
             // `fitConversationForHeir`: a compaction that cannot run is a refusal, not a half-carry.
             let budget = self.deps().inherit.compaction_budget(target).await;
@@ -437,11 +453,17 @@ impl SessionDirectory {
         let mut out = inheritance_fit(&name, &tag, carried.len(), basis.as_ref());
         let (known, fits) = (out["known"] == json!(true), out["fits"] == json!(true));
         let (used, limit) = (out["used"].as_u64().unwrap_or(0), out["limit"].as_u64().unwrap_or(0));
-        // An oversized conversation is compacted for the heir rather than refused.
-        let will_compact = known && !fits && basis.as_ref().is_some_and(|basis| basis.compactable);
+        // An oversized conversation is compacted for the heir rather than refused, unless the person switched Auto-compact off.
+        let summarises_alone = self.summarises_alone(&header);
+        let compactable = basis.as_ref().is_some_and(|basis| basis.compactable);
+        let will_compact = known && !fits && summarises_alone && compactable;
         out.insert("willCompact".into(), json!(will_compact));
         out.insert("sourceSessionId".into(), id.map_or(Value::Null, Value::from));
-        let reason = if known && !fits && !will_compact { fit_message(&name, &tag, used, limit) } else { String::new() };
+        let reason = match known && !fits && !will_compact {
+            true if summarises_alone || !compactable => fit_message(&name, &tag, used, limit),
+            true => kept_message(&name, &tag, used, limit),
+            false => String::new(),
+        };
         out.insert("reason".into(), json!(reason));
         Ok(Value::Object(out))
     }

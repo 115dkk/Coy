@@ -3856,7 +3856,10 @@ impl SessionActor {
             return;
         }
         let skip_drain = std::mem::take(&mut self.skip_drain_after_settle);
-        if !self.pending_undo_blocking() && (std::mem::take(&mut self.compact_scheduled) | self.cell.pending_compact.swap(false, SeqCst)) {
+        if !self.pending_undo_blocking()
+            && (std::mem::take(&mut self.compact_scheduled) | self.cell.pending_compact.swap(false, SeqCst))
+            && self.summarises_alone()
+        {
             self.run_scheduled_compaction(active);
             self.flush_settling_retries();
             return;

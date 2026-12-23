@@ -1849,6 +1849,10 @@ impl SessionDirectory {
         let Some(handle) = self.inner.loaded(id).filter(|handle| !handle.cell.closed.load(std::sync::atomic::Ordering::SeqCst)) else {
             return Err(mixdog_core_base::support::failed("session", format!("session: {} is not loaded", id.as_str())));
         };
+        let header = handle.cell.header.load_full();
+        if !super::auto_compact::allowed(&header, self.inner.deps.compaction.synced_compaction(&header, false).as_ref()) {
+            return Err(mixdog_core_base::support::failed("session", super::auto_compact::HEAD_MAY_NOT_COMPACT));
+        }
         handle.cell.pending_compact.store(true, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }

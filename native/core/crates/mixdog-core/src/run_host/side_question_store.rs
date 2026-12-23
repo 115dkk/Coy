@@ -780,8 +780,14 @@ impl SideQuestions for SideQuestionService {
                 },
             };
             let decline = |message: &str| {
+                // Without Auto-compact the next turn rewrites nothing: it sends the transcript, and the question reads what it wrote.
+                let after = if message == mixdog_core_session::session::auto_compact::AUTO_COMPACT_OFF {
+                    "which sends it and writes the prompt cache again"
+                } else {
+                    "which compacts or rewrites the transcript first"
+                };
                 Err(SideFailure::Failed(format!(
-                    "Not asked: {message}, and a side question would resend the whole transcript. Ask it after the next turn, which compacts or rewrites the transcript first."
+                    "Not asked: {message}, and a side question would resend the whole transcript. Ask it after the next turn, {after}."
                 )))
             };
             if rebuilt {
@@ -967,6 +973,30 @@ mod tests {
             self.1.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
+    }
+
+    /// Auto-compact off: a cold question is declined with the reason, and nothing is compacted or sent.
+    #[tokio::test]
+    async fn a_cold_side_question_is_declined_when_nobody_may_compact_for_it() {
+        struct Keeps(Arc<dyn ProviderAdapter>);
+        #[async_trait]
+        impl NextMainRequest for Keeps {
+            async fn next(&self, _: &ThreadId) -> Option<SideMaterial> {
+                Some(material(self.0.clone()))
+            }
+            async fn has_next(&self, _: &ThreadId) -> bool {
+                true
+            }
+            async fn compact(&self, _: &ThreadId) -> Result<(), String> {
+                Err(mixdog_core_session::session::auto_compact::AUTO_COMPACT_OFF.to_owned())
+            }
+        }
+        let inner = Recording::new([MockAttempt::Body(b"t:never\ndone\n".to_vec())]);
+        let next = Arc::new(Keeps(Arc::new(ColdOnce { cold: true.into(), inner: inner.clone() })));
+        let side = service(&Arc::new(SideQuestionStore::new()), next);
+        let refused = ask_side_question(&side, &thread(), "x", true).await.unwrap_err().to_string();
+        assert!(refused.contains("Auto-compact is off") && refused.contains("which sends it and writes the prompt cache again."), "{refused}");
+        assert!(inner.sent.lock().unwrap().is_empty(), "nothing was sent");
     }
 
     /// A cold transcript: an idle session is compacted and then asked, on the rebuilt request; a busy one is declined
