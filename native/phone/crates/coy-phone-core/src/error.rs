@@ -3,6 +3,9 @@ use mixdog_app_server_client::{ClientError, ErrorData};
 /// Why something asked of the core did not happen.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PhoneError {
+    /// The prompt was not sent. This is the name from the picker, not its private path.
+    #[error("{file}: {why:?}")]
+    File { file: String, why: crate::FileRefusal },
     /// The connection ended while the core had the request, which changes nothing there: it can be asked again.
     #[error("the connection was lost")]
     Lost,

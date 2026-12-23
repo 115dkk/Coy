@@ -8,6 +8,7 @@ mod diff;
 mod jobs;
 pub mod listing;
 pub mod mirror;
+pub mod prompt;
 pub mod reading;
 mod rows;
 pub mod search;

@@ -7,6 +7,14 @@ use coy_phone_core::presentation::{self, Notice, SessionChange, ToolCard};
 use mixdog_protocol::{AutoModeDecision, AutoModeVerdict, CompactionStatus, ItemStatus, TurnEndStatus};
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Attachment {
+    pub name: String,
+    pub mime: String,
+    /// Give this reference to thumbnail for a picture.
+    pub thumbnail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RowItem {
     /// Stays the same for as long as the row is there.
     pub id: String,
@@ -18,8 +26,8 @@ pub struct RowItem {
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum RowContent {
     /// A message of the person, or of who else writes into the session. `sent_as`: the names its senders gave it, those that `send`
-    /// answers among them. `attached`: the names of what came with it.
-    Person { text: String, sent_as: Vec<String>, attached: Vec<String> },
+    /// answers among them. `attached`: the files that came with it.
+    Person { text: String, sent_as: Vec<String>, attached: Vec<Attachment> },
     /// A part of the reply, as Markdown. It grows while the turn runs.
     Reply { text: String },
     /// What the model thought: a line of it, and all of it as Markdown.
@@ -123,9 +131,19 @@ impl RowContent {
     fn of(row: &Row) -> Self {
         let running = row.meta().status == Some(ItemStatus::InProgress);
         match row {
-            Row::UserMessage { text, details, sent_as, .. } => {
-                Self::Person { text: text.clone(), sent_as: sent_as.clone(), attached: details.attachments.iter().map(|it| it.name.clone()).collect() }
-            }
+            Row::UserMessage { text, details, sent_as, .. } => Self::Person {
+                text: if details.attachments.is_empty() { text.clone() } else { presentation::prompt::shown(text) },
+                sent_as: sent_as.clone(),
+                attached: details
+                    .attachments
+                    .iter()
+                    .map(|it| Attachment {
+                        name: it.name.clone(),
+                        mime: it.mime_type.clone(),
+                        thumbnail: (it.kind == mixdog_protocol::AttachmentKind::Image).then(|| it.attachment_ref.clone()),
+                    })
+                    .collect(),
+            },
             Row::AgentMessage { text, .. } => Self::Reply { text: text.clone() },
             Row::Reasoning { .. } => Self::Thought { line: reading::reasoning_summary(row), text: reading::reasoning_text(row), running },
             Row::ToolCall { name, card, verdict, .. } => Self::tool(name, card, verdict.as_deref()),

@@ -1339,6 +1339,7 @@ dependencies = [
 name = "coy-presentation"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "indexmap",
  "mixdog-app-protocol",
  "mixdog-app-server-client",

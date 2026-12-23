@@ -26,7 +26,7 @@ async fn soon<T>(what: &str, future: impl Future<Output = T>) -> T {
 
 const NAME: &str = "4f0e4504-17a9-4e89-9f76-79415a3554cc";
 fn message(text: &str) -> Message {
-    Message { name: NAME.into(), text: text.into() }
+    Message { files: vec![], name: NAME.into(), text: text.into() }
 }
 
 fn summary(id: &str, at: i64, more: Value) -> Value {
@@ -583,7 +583,7 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
     let starting = {
         let phone = phone.clone();
         tokio::spawn(async move {
-            phone.start_task(NewTask { name: NAME.into(), ultracode: Some(true), folder: Some("/w/app".into()), text: "Fix it".into() }).await
+            phone.start_task(NewTask { files: vec![], name: NAME.into(), ultracode: Some(true), folder: Some("/w/app".into()), text: "Fix it".into() }).await
         })
     };
     let route = core.asked("agent/getLeadHomeRoute").await;
@@ -609,7 +609,7 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
 
     let starting = {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.start_task(NewTask { name: NAME.into(), ultracode: None, folder: None, text: "Think".into() }).await })
+        tokio::spawn(async move { phone.start_task(NewTask { files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "Think".into() }).await })
     };
     let route = core.asked("agent/getLeadHomeRoute").await;
     core.refuse(&route, json!({ "reason": "forbidden" }));
@@ -847,4 +847,92 @@ async fn a_refused_archive_reveals_the_latest_summary() {
     core.answer(&call, json!({}));
     undo.await.unwrap().unwrap();
     app.until("restored", |app| app.sessions == ["new", "b"]).await;
+}
+
+fn picture(path: &std::path::Path) -> coy_phone_core::PromptFile {
+    coy_phone_core::PromptFile { path: path.to_str().unwrap().into(), name: "photo.png".into(), mime: "image/png".into() }
+}
+
+#[tokio::test]
+async fn a_missing_or_oversized_file_refuses_the_message_by_name() {
+    use coy_phone_core::FileRefusal;
+    let (_net, phone, _app, _core) = online().await;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("copy");
+    for why in [FileRefusal::Missing, FileRefusal::TooLarge, FileRefusal::Unsupported] {
+        let mut file = picture(&path);
+        if why == FileRefusal::TooLarge {
+            std::fs::File::create(&path).unwrap().set_len(12_000_001).unwrap();
+        }
+        if why == FileRefusal::Unsupported {
+            file.mime = "image/heic".into();
+        }
+        assert_eq!(
+            soon("refusal", phone.send("a", Message { files: vec![file], ..message("look") })).await,
+            Err(PhoneError::File { file: "photo.png".into(), why })
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_interrupted_upload_starts_again_before_sending_the_message() {
+    let (net, phone, _app, mut core) = online().await;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let mut bytes = vec![42; 450_000];
+    bytes[..4].copy_from_slice(b"\x89PNG");
+    std::fs::write(file.path(), bytes).unwrap();
+    let msg = Message { files: vec![picture(file.path())], ..message("") };
+    let sent = tokio::spawn(async move { phone.send("a", msg).await });
+    let first = core.asked("blob/put").await;
+    core.answer(&first, json!({}));
+    let next = core.asked("blob/put").await;
+    assert_ne!(next["params"]["offset"], 0);
+    core.conn.server_close(1006, "gone");
+    let mut core = Core::greet(&net).await;
+    let again = core.asked("blob/put").await;
+    assert_eq!(again["params"], first["params"]);
+    core.answer(&again, json!({}));
+    for _ in 0..2 {
+        let chunk = core.asked("blob/put").await;
+        core.answer(&chunk, json!({}));
+    }
+    let call = core.asked("turn/start").await;
+    let input = &call["params"]["input"];
+    assert_eq!(input["prompt"][1]["data"]["$blobRef"], first["params"]["digest"]);
+    assert_eq!(input["options"]["pastedImages"]["1"]["filename"], "photo.png");
+    assert_eq!(input["options"]["displayText"], "[Image #1]");
+    assert_eq!(input["options"]["clientSubmissionId"], NAME);
+    core.answer(&call, json!({"kind":"started","turnId":"t"}));
+    assert_eq!(sent.await.unwrap(), Ok(NAME.into()));
+}
+
+#[tokio::test]
+async fn the_first_message_carries_pdf_and_text_and_a_thumbnail_is_bytes() {
+    let (_net, phone, _app, mut core) = online().await;
+    let folder = tempfile::tempdir().unwrap();
+    let file = |name: &str, mime: &str, text: &str| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        coy_phone_core::PromptFile { path: path.to_str().unwrap().into(), name: name.into(), mime: mime.into() }
+    };
+    let files = vec![file("a.pdf", "application/pdf", "%PDF-1.7"), file("a.txt", "text/plain", "hello")];
+    let task = NewTask { name: NAME.into(), folder: None, ultracode: None, text: "read".into(), files };
+    let starting = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.start_task(task).await }
+    });
+    let route = core.asked("agent/getLeadHomeRoute").await;
+    core.answer(&route, Value::Null);
+    let call = core.asked("thread/start").await;
+    let input = &call["params"]["initialInput"];
+    assert_eq!(input["prompt"][1]["mimeType"], "application/pdf");
+    assert_eq!(input["options"]["pastedTexts"]["2"]["text"], "hello");
+    assert!(!input.to_string().contains(folder.path().to_str().unwrap()));
+    core.answer(&call, json!({"thread":summary("new",1,json!({}))}));
+    starting.await.unwrap().unwrap();
+    let reading = tokio::spawn(async move { phone.thumbnail("pic").await });
+    let call = core.asked("desktop/attachment/thumbnail").await;
+    assert_eq!(call["params"]["attachmentRef"], "pic");
+    core.answer(&call, json!({"dataUrl":"data:image/png;base64,iVBORw=="}));
+    assert_eq!(reading.await.unwrap(), Ok(Some(vec![137, 80, 78, 71])));
 }

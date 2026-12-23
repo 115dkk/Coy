@@ -34,11 +34,13 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   ultracode <session> on|off
   stop-run <session> <run>
   new <folder> <text> [--ultracode on|off]
+  thumbnail <reference>   writes image bytes to stdout
   take-back <session> <name>   prints the waiting message if it came back
   stop <session>          stops the running turn
 
 What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
 for a question its options by number, or words of your own.
+--file <mime>=<path>: attach a file to say or new. Repeat for each file.
 --submission <uuid>: the saved name for say or new. A retry uses the same one.
 --store: the folder for hosts and the software key (default .coy-soft-phone in your home folder).
 --core: the discovery file of the core, the one of this machine's core when it is not named.";
@@ -51,6 +53,7 @@ enum Command {
     New(NewTask),
     Switch(String, bool),
     StopRun(String, String),
+    Thumbnail(String),
     TakeBack(String, String),
     Stop(String),
 }
@@ -91,6 +94,12 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         None => None,
     };
     let submission = option("--submission").unwrap_or_else(mixdog_app_server_client::engine::new_op_id);
+    let mut files = Vec::new();
+    while let Some(value) = option("--file") {
+        let (mime, path) = value.split_once('=')?;
+        let name = std::path::Path::new(path).file_name()?.to_str()?.to_owned();
+        files.push(coy_phone_core::PromptFile { path: path.into(), name, mime: mime.into() });
+    }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let action = match args[..] {
         ["hosts"] if host.is_none() && core.is_none() && name.is_none() => Action::Hosts,
@@ -100,12 +109,13 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             [action @ ("archive" | "unarchive"), session] => Command::Archive(session.into(), action == "archive"),
             ["list"] => Command::List,
             ["show", session] => Command::Show(session.into()),
-            ["say", session, text] => Command::Say(session.into(), Message { name: submission, text: text.into() }),
+            ["say", session, text] => Command::Say(session.into(), Message { files, name: submission, text: text.into() }),
             ["new", folder, text] => {
-                Command::New(NewTask { name: submission, folder: Some(folder.to_owned()).filter(|folder| folder != "-"), text: text.into(), ultracode })
+                Command::New(NewTask { files, name: submission, folder: Some(folder.to_owned()).filter(|folder| folder != "-"), text: text.into(), ultracode })
             }
             ["ultracode", session, on] => Command::Switch(session.into(), switch(on)?),
             ["stop-run", session, run] => Command::StopRun(session.into(), run.into()),
+            ["thumbnail", reference] => Command::Thumbnail(reference.into()),
             ["take-back", session, name] => Command::TakeBack(session.into(), name.into()),
             ["stop", session] => Command::Stop(session.into()),
             _ => return None,
@@ -205,6 +215,13 @@ impl Screen {
                 let (phone, to) = (self.phone.clone(), session.clone());
                 let name = self.meanwhile(&session, async move { phone.send(&to, message).await }).await?;
                 self.turn(&session, &name).await
+            }
+            Command::Thumbnail(reference) => {
+                use std::io::Write;
+                if let Some(bytes) = self.phone.thumbnail(&reference).await? {
+                    std::io::stdout().write_all(&bytes).map_err(|error| PhoneError::Protocol(error.to_string()))?;
+                }
+                Ok(())
             }
             Command::TakeBack(session, name) => {
                 if let Some(text) = self.phone.take_back(&session, &name).await? {

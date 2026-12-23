@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64 = "0.22"
 async-trait.workspace = true
 uuid = "1"
 futures = { version = "0.3", default-features = false, features = ["std"] }

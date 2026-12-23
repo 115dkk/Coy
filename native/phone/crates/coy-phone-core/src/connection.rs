@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::PromptFile;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use coy_presentation::{HandedBack, NullReducer, PresentationModel};
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
 use mixdog_app_server_client::engine::{Client, ladder_delay};
@@ -44,6 +46,7 @@ pub(crate) const METHODS: &[&str] = &[
     "thread/queue/delete",
     "thread/archive",
     "thread/unarchive",
+    "desktop/attachment/thumbnail",
     "blob/read",
     "blob/put",
 ];
@@ -194,6 +197,8 @@ pub struct Project {
 /// even after the app exits: the core keeps the first acceptance, whether queued or started.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
+    /// Copies in the app’s own folder. Keep them until the submission succeeds.
+    pub files: Vec<PromptFile>,
     pub name: String,
     pub text: String,
 }
@@ -201,6 +206,8 @@ pub struct Message {
 /// What a new task starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewTask {
+    /// Copies in the app’s own folder. Keep them until the submission succeeds.
+    pub files: Vec<PromptFile>,
     /// The saved UUID of the first message. Use it again only for the same task.
     pub name: String,
     /// The folder on the core to work in; `None` for a task of no project.
@@ -343,12 +350,12 @@ impl Connection {
     /// when this one ends. Even if the outcome is unknown, the same name joins the first submission.
     pub async fn send(&self, session: &str, message: Message) -> Result<String, PhoneError> {
         let name = self.inner.remember(message.name)?;
-        let params = json!({ "threadId": session, "input": input(&name, &message.text) });
+        let params = json!({ "threadId": session, "input": input(&name,message.text,message.files).await? });
         let client = self.inner.client().await?;
         loop {
             return match client.call_raw("turn/start", params.clone(), CallOptions::default()).await {
                 Ok(_) => Ok(name),
-                Err(ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => continue,
+                Err(ClientError::ConnectionLost | ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => continue,
                 Err(error) => Err(error.into()),
             };
         }
@@ -375,6 +382,14 @@ impl Connection {
         }
         self.inner.client().await?.call_raw("ultracode/stop", json!({"runId":run}), CallOptions::default()).await?;
         Ok(())
+    }
+
+    /// The small copy of a stored picture, if the core still has one. The reference comes from the message row.
+    pub async fn thumbnail(&self, reference: &str) -> Result<Option<Vec<u8>>, PhoneError> {
+        let answer = self.inner.client().await?.call_raw("desktop/attachment/thumbnail", json!({"attachmentRef":reference}), CallOptions::default()).await?;
+        let Some(url) = answer["dataUrl"].as_str() else { return Ok(None) };
+        let Some((_, data)) = url.strip_prefix("data:image/").and_then(|url| url.split_once(";base64,")) else { return Ok(None) };
+        Ok(STANDARD.decode(data).ok())
     }
 
     /// Takes a waiting message back by name. None means it has already left the queue.
@@ -423,7 +438,8 @@ impl Connection {
     /// request: either both are there afterwards or neither, and there is one of them however often the connection ends.
     pub async fn start_task(&self, task: NewTask) -> Result<Session, PhoneError> {
         let name = self.inner.remember(task.name)?;
-        let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {}, "initialInput": input(&name, &task.text) });
+        let mut params =
+            json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {}, "initialInput": input(&name,task.text,task.files).await? });
         if let Some(on) = task.ultracode {
             params["draft"]["ultracode"] = json!(on);
         }
@@ -447,7 +463,7 @@ impl Connection {
             match client.call_raw("thread/start", params.clone(), CallOptions::default()).await {
                 // The core knows a new task by the name of its message and answers the one it has, so it may be asked again also when
                 // nobody can tell what became of it.
-                Err(ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => {}
+                Err(ClientError::ConnectionLost | ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => {}
                 answer => break answer?,
             }
         };
@@ -528,9 +544,25 @@ impl Drop for Reading<'_> {
 }
 
 /// A message as `turn/start` and `thread/start` take it.
-fn input(name: &str, text: &str) -> Json {
+async fn input(name: &str, text: String, files: Vec<PromptFile>) -> Result<Json, PhoneError> {
+    // Reading, checking and encoding the copies must not hold up the connection's heartbeat.
+    let (prompt, mut options) = if files.is_empty() {
+        (Json::String(text), serde_json::Map::new())
+    } else {
+        tokio::task::spawn_blocking(move || coy_presentation::prompt::read_files(&files, &text))
+            .await
+            .map_err(|error| PhoneError::Protocol(error.to_string()))?
+            .map_err(|(file, why)| PhoneError::File { file, why })?
+    };
+    let words = if prompt.is_string() { &prompt } else { &prompt[0]["text"] };
+    options.insert("displayText".into(), words.clone());
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
-    json!({ "prompt": text, "options": { "displayText": text, "submittedAt": now, "clientSubmissionId": name } })
+    options.insert("submittedAt".into(), json!(now));
+    options.insert("clientSubmissionId".into(), json!(name));
+    let mut input = json!({});
+    input["prompt"] = prompt;
+    input["options"] = Json::Object(options);
+    Ok(input)
 }
 
 /// The request on the connection that is there now. The core asks everything again right after the greeting, so an answer to a call

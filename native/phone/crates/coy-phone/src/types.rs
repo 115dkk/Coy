@@ -192,22 +192,62 @@ impl From<core::Run> for Run {
     }
 }
 
+/// A copy in the app's folder. No file contents cross the language boundary.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PromptFile {
+    pub path: String,
+    pub name: String,
+    pub mime: String,
+}
+impl From<PromptFile> for core::PromptFile {
+    fn from(file: PromptFile) -> Self {
+        Self { path: file.path, name: file.name, mime: file.mime }
+    }
+}
+
+/// Convert unsupported formats such as HEIC before sending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FileRefusal {
+    Missing,
+    Unreadable,
+    TooLarge,
+    TooMany,
+    Unsupported,
+    Invalid,
+}
+impl From<core::FileRefusal> for FileRefusal {
+    fn from(why: core::FileRefusal) -> Self {
+        match why {
+            core::FileRefusal::Missing => Self::Missing,
+            core::FileRefusal::Unreadable => Self::Unreadable,
+            core::FileRefusal::TooLarge => Self::TooLarge,
+            core::FileRefusal::TooMany => Self::TooMany,
+            core::FileRefusal::Unsupported => Self::Unsupported,
+            core::FileRefusal::Invalid => Self::Invalid,
+        }
+    }
+}
+
 /// Keep the UUID on disk with the message before sending. Reuse it only for a retry.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Message {
+    /// Copies in the app’s own folder. Keep them until the submission succeeds.
+    pub files: Vec<PromptFile>,
     pub name: String,
     pub text: String,
 }
 
 impl From<Message> for core::Message {
     fn from(message: Message) -> Self {
-        Self { name: message.name, text: message.text }
+        Self { files: message.files.into_iter().map(Into::into).collect(), name: message.name, text: message.text }
     }
 }
 
 /// The first message and the settings chosen for a new conversation.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct NewTask {
+    /// Copies in the app’s own folder. Keep them until the submission succeeds.
+    pub files: Vec<PromptFile>,
     /// The saved UUID of the first message. Repeating it is safe.
     pub name: String,
     pub folder: Option<String>,
@@ -325,6 +365,9 @@ pub struct QuestionAnswer {
 /// Why something asked of the core did not happen.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum PhoneFailure {
+    /// The named file was refused before sending.
+    #[error("{file}: {why:?}")]
+    File { file: String, why: FileRefusal },
     /// The connection ended meanwhile. It can be asked again.
     #[error("the connection was lost")]
     Lost,
@@ -350,6 +393,7 @@ pub enum PhoneFailure {
 impl From<core::PhoneError> for PhoneFailure {
     fn from(error: core::PhoneError) -> Self {
         match error {
+            core::PhoneError::File { file, why } => Self::File { file, why: why.into() },
             core::PhoneError::Lost => Self::Lost,
             core::PhoneError::Closed => Self::Closed,
             core::PhoneError::Unknown { name } => Self::Unknown { name },

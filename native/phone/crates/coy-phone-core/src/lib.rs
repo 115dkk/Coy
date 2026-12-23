@@ -19,6 +19,7 @@ mod updates;
 
 pub use connection::{Connection, ConnectionOptions, CoreRef, Message, NewTask, Project};
 pub use coy_presentation as presentation;
+pub use coy_presentation::prompt::{FileRefusal, PromptFile};
 pub use coy_presentation::{Activity, ContextUse, Question, Queued, Route, Row, RunState};
 pub use error::PhoneError;
 pub use link::{Abilities, Closed, CoreInfo, LinkProblem, LinkState};

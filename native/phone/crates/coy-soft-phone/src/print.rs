@@ -44,7 +44,13 @@ pub fn request(request: &Request) -> String {
 fn text(row: &Row) -> Option<(String, bool)> {
     let whole = |text: String| Some((text, true));
     match row {
-        Row::UserMessage { text, .. } => whole(format!("> {}", text.trim_end().replace('\n', "\n> "))),
+        Row::UserMessage { text, details, .. } => {
+            let mut line = format!("> {}", text.trim_end().replace('\n', "\n> "));
+            for file in &details.attachments {
+                line.push_str(&format!("\n> {} ({}) {}", file.name, file.mime_type, file.attachment_ref));
+            }
+            whole(line)
+        }
         Row::AgentMessage { text, .. } => Some((text.clone(), false)),
         Row::Reasoning { summary, content, .. } => {
             let thought = if summary.is_empty() { content } else { summary };

@@ -20,10 +20,10 @@ use mixdog_app_server_client::ws::{FixedEndpoint, WsConnector};
 use tokio::runtime::Runtime;
 
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
-pub use rows::{Agent, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
+pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
 pub use types::{
-    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, Lasting, LinkProblem, LinkState, Message, NewTask, PhoneFailure, PhoneUpdate, Project,
-    Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage,
+    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, FileRefusal, Lasting, LinkProblem, LinkState, Message, NewTask, PhoneFailure, PhoneUpdate,
+    Project, PromptFile, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage,
 };
 
 uniffi::setup_scaffolding!();
@@ -270,6 +270,12 @@ impl CoreConnection {
         run(async move { connection.stop_run(&session, &run_id).await }).await
     }
 
+    /// Reads the small picture named on a message row. None when no preview is available.
+    pub async fn thumbnail(&self, reference: String) -> Result<Option<Vec<u8>>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.thumbnail(&reference).await }).await
+    }
+
     /// Takes a waiting message back by name. None means it has already left the queue.
     pub async fn take_back(&self, session: String, name: String) -> Result<Option<String>, PhoneFailure> {
         let connection = self.connection.clone();
@@ -293,7 +299,15 @@ impl CoreConnection {
     pub async fn start_task(&self, task: NewTask) -> Result<SessionItem, PhoneFailure> {
         let connection = self.connection.clone();
         Ok(run(async move {
-            connection.start_task(coy_phone_core::NewTask { name: task.name, folder: task.folder, text: task.text, ultracode: task.ultracode }).await
+            connection
+                .start_task(coy_phone_core::NewTask {
+                    files: task.files.into_iter().map(Into::into).collect(),
+                    name: task.name,
+                    folder: task.folder,
+                    text: task.text,
+                    ultracode: task.ultracode,
+                })
+                .await
         })
         .await?
         .into())

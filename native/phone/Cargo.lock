@@ -304,6 +304,7 @@ name = "coy-phone-core"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "base64",
  "coy-presentation",
  "futures",
  "mixdog-app-protocol",
@@ -327,6 +328,7 @@ dependencies = [
 name = "coy-presentation"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "indexmap",
  "mixdog-app-protocol",
  "mixdog-app-server-client",

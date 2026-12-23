@@ -17,6 +17,9 @@ pub(super) fn check_sent(frame: &Value) {
         }
         if let Some(fields) = value.as_object() {
             for (key, child) in fields {
+                // Paste numbers are keys of a map, not field names.
+                let number = prefix.ends_with(".pastedImages.") || prefix.ends_with(".pastedTexts.");
+                let key = if number && key.parse::<usize>().is_ok() { "*" } else { key };
                 let path = format!("{prefix}{key}");
                 assert!(SENDS["fields"][method].as_array().unwrap().contains(&json!(path)), "unrecorded phone field {method} {path}");
                 if path != "draft.route" {
@@ -246,7 +249,7 @@ async fn a_new_turn_kind_does_not_lose_the_message() {
         if root == "result thread/start" {
             let starting = tokio::spawn({
                 let phone = phone.clone();
-                async move { phone.start_task(NewTask { name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
+                async move { phone.start_task(NewTask { files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
             });
             let route = core.asked("agent/getLeadHomeRoute").await;
             core.refuse(&route, json!({"reason":"unknown"}));
@@ -375,7 +378,7 @@ async fn closed_places() {
             "result thread/start" => {
                 let starting = tokio::spawn({
                     let phone = phone.clone();
-                    async move { phone.start_task(NewTask { name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
+                    async move { phone.start_task(NewTask { files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
                 });
                 let route = core.asked("agent/getLeadHomeRoute").await;
                 core.answer(&route, Value::Null);
