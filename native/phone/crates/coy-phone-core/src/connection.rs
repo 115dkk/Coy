@@ -19,6 +19,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
+use crate::reach::{Hosts, PinnedConnector, Signer, StoreError};
 use crate::requests::Asked;
 use crate::sessions::{PAGE, SessionList, shown};
 use crate::updates::{ConversationState, Updates};
@@ -70,6 +71,7 @@ pub struct Connection {
     core: CoreRef,
     inner: Arc<Inner>,
     keeper: JoinHandle<()>,
+    pinned: Option<Arc<PinnedConnector>>,
 }
 
 pub(crate) struct Inner {
@@ -165,7 +167,31 @@ impl Connection {
         });
         let core = options.core.clone();
         let keeper = tokio::spawn(keep(inner.clone(), options));
-        (Self { core, inner: inner.clone(), keeper }, Updates::new(inner, changes))
+        (Self { core, inner: inner.clone(), keeper, pinned: None }, Updates::new(inner, changes))
+    }
+
+    /// Starts a direct connection. Reads the association once; a hint can never replace its key.
+    pub fn to_host(id: &str, hosts: Hosts, signer: Arc<dyn Signer>, device: String, version: String) -> Result<(Self, Updates), StoreError> {
+        let host = hosts.get(id)?;
+        let core = CoreRef { id: id.to_owned(), name: host.display_name().to_owned() };
+        let pinned = Arc::new(PinnedConnector::new(host, hosts, signer));
+        let (mut connection, updates) = Self::start(ConnectionOptions { core, connector: pinned.clone(), device, version });
+        connection.pinned = Some(pinned);
+        Ok((connection, updates))
+    }
+
+    pub fn network_changed(&self) {
+        if let Some(pinned) = &self.pinned {
+            pinned.network_changed();
+        }
+        self.wake();
+    }
+
+    pub fn add_hint(&self, endpoint: std::net::SocketAddr) {
+        if let Some(pinned) = &self.pinned {
+            pinned.add_hint(endpoint);
+            self.wake();
+        }
     }
 
     pub fn core(&self) -> &CoreRef {
@@ -623,13 +649,14 @@ async fn first_connection(inner: &Inner, options: &ConnectionOptions) -> Option<
             Ok(client) => return Some(client),
             Err(error) => error,
         };
-        if matches!(error, ClientError::VersionRefused { .. }) {
-            inner.end((&error).into());
+        let failure = options.connector.failure();
+        if matches!(error, ClientError::VersionRefused { .. }) || failure.as_ref().is_some_and(|why| why.terminal()) {
+            inner.end(Closed::of(&error, failure));
             return None;
         }
         let wait = Duration::from_millis(ladder_delay(attempt, SystemClock.jitter(), DEFAULT_LADDER));
         attempt += 1;
-        inner.move_to(LinkState::Connecting { attempt, problem: Some(error.to_string()) });
+        inner.move_to(LinkState::Connecting { attempt, problem: Some(failure.map_or_else(|| crate::LinkProblem::Other(error.to_string()), Into::into)) });
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
             () = inner.wake.notified() => {}
@@ -648,7 +675,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
         lock(&inner.asked).ask(&request);
     }
     inner.model.attach_client(client.clone());
-    inner.move_to(LinkState::of(&client.status(), &client.server()));
+    inner.move_to(LinkState::of(&client.status(), &client.server(), options.connector.failure()));
     if !inner.serve(&client) {
         return client.close().await;
     }
@@ -680,11 +707,11 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
                     ConnectionStatus::Ready { .. } => abandon(reading.replace(read())),
                     ConnectionStatus::Reconnecting { .. } => lock(&inner.asked).anew(),
                     ConnectionStatus::Closed { reason } => {
-                        inner.end(reason.into());
+                        inner.end(Closed::of(reason, options.connector.failure()));
                         break;
                     }
                 }
-                inner.move_to(LinkState::of(&status, &client.server()));
+                inner.move_to(LinkState::of(&status, &client.server(), options.connector.failure()));
                 false
             }
             Err(RecvError::Lagged(_)) => {
@@ -696,7 +723,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
                         asked.ask(&request);
                     }
                 }
-                inner.move_to(LinkState::of(&client.status(), &client.server()));
+                inner.move_to(LinkState::of(&client.status(), &client.server(), options.connector.failure()));
                 abandon(reading.replace(read()));
                 false
             }

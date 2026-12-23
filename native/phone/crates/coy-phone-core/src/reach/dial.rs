@@ -1,0 +1,159 @@
+//! A race ends at the upgrade, not at the first open port. In particular neither a stale address nor a stranger's hint
+//! gets to keep us from trying the next one.
+
+use std::io;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::{StreamExt, stream::FuturesUnordered};
+use mixdog_app_server_client::DialFailure;
+use mixdog_reach_wire::contract::{self, UpgradeRequired};
+use mixdog_reach_wire::pairing::MAX_MESSAGE_BYTES;
+use mixdog_reach_wire::tls::{self, Alpn};
+use mixdog_reach_wire::{KeyDigest, PublicKey, Signer, rustls};
+use tokio::io::AsyncReadExt;
+use tokio::net::TcpStream;
+use tokio::runtime::Handle;
+use tokio::time::{Instant, sleep_until, timeout};
+use tokio_rustls::{TlsConnector, client::TlsStream};
+use tokio_tungstenite::tungstenite::{
+    Error,
+    client::IntoClientRequest,
+    http::StatusCode,
+    protocol::{Role, WebSocketConfig},
+};
+use tokio_tungstenite::{WebSocketStream, client_async_with_config};
+use tokio_util::sync::CancellationToken;
+
+const STAGGER: Duration = Duration::from_millis(250);
+const ONE: Duration = Duration::from_secs(10);
+pub(super) const ALL: Duration = Duration::from_secs(15);
+
+pub(super) type Socket = WebSocketStream<TlsStream<TcpStream>>;
+
+pub(super) struct Opened {
+    pub socket: Socket,
+    pub endpoint: SocketAddr,
+    pub version: Option<String>,
+    pub phone: PublicKey,
+}
+
+pub(super) async fn race(
+    addresses: Vec<SocketAddr>,
+    host: KeyDigest,
+    signer: Arc<dyn Signer>,
+    alpn: Alpn,
+    discard: impl Fn(SocketAddr),
+) -> Result<Opened, DialFailure> {
+    let mut addresses = addresses.into_iter();
+    let mut running = FuturesUnordered::new();
+    let mut next = Instant::now();
+    let mut failure = DialFailure::NoNetwork;
+    loop {
+        tokio::select! {
+            Some((endpoint, result)) = running.next(), if !running.is_empty() => {
+                match result {
+                    Ok(opened) => return Ok(opened),
+                    Err(Failed::Tls) => {
+                        discard(endpoint);
+                        failure = DialFailure::Unreachable;
+                    }
+                    Err(Failed::Dial(DialFailure::NoNetwork)) => {}
+                    Err(Failed::Dial(why)) if why.terminal() || matches!(why, DialFailure::Signer(_)) => return Err(why),
+                    Err(Failed::Dial(why)) => failure = why,
+                }
+                next = Instant::now();
+            }
+            () = sleep_until(next), if addresses.len() > 0 => {
+                let endpoint = addresses.next().expect("an address remains");
+                let signer = signer.clone();
+                running.push(async move {
+                    let result = timeout(ONE, dial(endpoint, host, signer, alpn)).await.unwrap_or(Err(Failed::Tls));
+                    (endpoint, result)
+                });
+                next = Instant::now() + STAGGER;
+            }
+            else => return Err(failure),
+        }
+    }
+}
+
+enum Failed {
+    Tls,
+    Dial(DialFailure),
+}
+
+const UNREACHABLE: Failed = Failed::Dial(DialFailure::Unreachable);
+
+async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, alpn: Alpn) -> Result<Opened, Failed> {
+    let tcp = TcpStream::connect(endpoint).await.map_err(|error| match error.kind() {
+        io::ErrorKind::NetworkDown | io::ErrorKind::NetworkUnreachable => Failed::Dial(DialFailure::NoNetwork),
+        _ => UNREACHABLE,
+    })?;
+    let _ = tcp.set_nodelay(true);
+    // rustls calls the Keystore from inside poll. Drive just this handshake on a blocking thread, even on a
+    // single-thread runtime. Dropping the race cancels its I/O; a signature already in progress can finish there.
+    let stop = CancellationToken::new();
+    let _cancel = stop.clone().drop_guard();
+    let (mut stream, phone) = tokio::task::spawn_blocking(move || {
+        Handle::current().block_on(stop.run_until_cancelled(async move {
+            let phone = signer.public_key();
+            let config = tls::client_config(signer, host, alpn).map_err(|_| Failed::Tls)?;
+            let stream = TlsConnector::from(Arc::new(config)).connect(tls::server_name(), tcp).await.map_err(|error| {
+                match error.get_ref().and_then(|inner| inner.downcast_ref::<rustls::Error>()) {
+                    Some(rustls::Error::General(why)) => Failed::Dial(DialFailure::Signer(why.clone())),
+                    _ => Failed::Tls,
+                }
+            })?;
+            tls::peer(stream.get_ref().1, alpn).map_err(|_| Failed::Tls)?;
+            Ok((stream, phone))
+        }))
+    })
+    .await
+    .map_err(|_| UNREACHABLE)?
+    .ok_or(UNREACHABLE)??;
+
+    let mut request = format!("wss://{endpoint}{}", contract::UPGRADE_PATH).into_client_request().map_err(|_| UNREACHABLE)?;
+    let limit = match alpn {
+        Alpn::Phone => {
+            request.headers_mut().insert(contract::CONTRACT_HEADER, contract::CONTRACT.into());
+            16 << 20
+        }
+        Alpn::Pairing => MAX_MESSAGE_BYTES,
+    };
+    let config = WebSocketConfig::default().max_frame_size(Some(limit)).max_message_size(Some(limit));
+    // Borrow the stream: tungstenite hands back only the bytes after the headers in the same read on HTTP error.
+    // On success neither protocol allows the host to speak before our first message (initialize or hello).
+    let version = match client_async_with_config(request, &mut stream, Some(config)).await {
+        Ok((_, response)) if alpn == Alpn::Phone => {
+            let value = response.headers().get(contract::CORE_VERSION_HEADER).and_then(|h| h.to_str().ok()).filter(|v| !v.is_empty());
+            Some(value.ok_or(UNREACHABLE)?.to_owned())
+        }
+        Ok(_) => None,
+        // Only after the pinned handshake: a stranger must not be able to stop the ladder with an alert.
+        Err(Error::Io(error)) if tls::refused(&error) => return Err(Failed::Dial(DialFailure::Removed)),
+        Err(Error::Http(response)) if response.status() == StatusCode::UPGRADE_REQUIRED && alpn == Alpn::Phone => {
+            let length = response.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
+            let mut body = response.into_body().unwrap_or_default();
+            if let Some(length) = length {
+                if length > 4096 || length < body.len() {
+                    return Err(UNREACHABLE);
+                }
+                let read = body.len();
+                body.resize(length, 0);
+                stream.read_exact(&mut body[read..]).await.map_err(|_| UNREACHABLE)?;
+            }
+            let answer: UpgradeRequired = serde_json::from_slice(&body).map_err(|_| UNREACHABLE)?;
+            return Err(Failed::Dial(DialFailure::Contract {
+                ours: contract::CONTRACT,
+                oldest: answer.oldest,
+                newest: answer.contract,
+                core_version: answer.core_version,
+            }));
+        }
+        Err(_) => return Err(UNREACHABLE),
+    };
+    let socket = WebSocketStream::from_raw_socket(stream, Role::Client, Some(config)).await;
+    Ok(Opened { socket, endpoint, version, phone })
+}

@@ -21,7 +21,7 @@ pub use connection::{Connection, ConnectionOptions, CoreRef, NewTask, Project};
 pub use coy_presentation as presentation;
 pub use coy_presentation::{Activity, ContextUse, Question, Queued, Route, Row};
 pub use error::PhoneError;
-pub use link::{Abilities, Closed, CoreInfo, LinkState};
+pub use link::{Abilities, Closed, CoreInfo, LinkProblem, LinkState};
 pub use mixdog_app_server_client::{Connector, Target, TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};
 pub use mixdog_protocol::{ApprovalRemember, QuestionAnswer};
 pub use requests::{Answer, Request, RequestKind};

@@ -1,17 +1,40 @@
 use mixdog_app_protocol::v1::{CapabilityState, InitializeResponse};
-use mixdog_app_server_client::{ClientError, ConnectionStatus};
+use mixdog_app_server_client::{ClientError, ConnectionStatus, DialFailure};
 
 /// How the connection to the core stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkState {
     /// The first connection is being made. `attempt` counts the tries that failed, `problem` says why the last one did.
-    Connecting { attempt: u32, problem: Option<String> },
+    Connecting { attempt: u32, problem: Option<LinkProblem> },
     /// It stands. What the core says of itself can be another after each new connection, for it may have been updated meanwhile.
     Online(CoreInfo),
     /// The connection was lost and is being made again. What was there stays on the screen, as it was.
-    Reconnecting { attempt: u32 },
+    Reconnecting { attempt: u32, problem: Option<LinkProblem> },
     /// It is over, and only a new [`crate::Connection`] connects again.
     Closed(Closed),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LinkProblem {
+    #[error("no network")]
+    NoNetwork,
+    #[error("nobody answered at any address")]
+    Unreachable,
+    #[error("the key did not sign: {0}")]
+    Signer(String),
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<DialFailure> for LinkProblem {
+    fn from(why: DialFailure) -> Self {
+        match why {
+            DialFailure::NoNetwork => Self::NoNetwork,
+            DialFailure::Unreachable => Self::Unreachable,
+            DialFailure::Signer(reason) => Self::Signer(reason),
+            other => Self::Other(other.to_string()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,11 +46,25 @@ pub enum Closed {
         core: String,
         app: String,
     },
+    Removed,
+    Contract {
+        ours: u32,
+        oldest: u32,
+        newest: u32,
+        core_version: String,
+    },
     Failed(String),
 }
 
-impl From<&ClientError> for Closed {
-    fn from(error: &ClientError) -> Self {
+impl Closed {
+    pub(crate) fn of(error: &ClientError, failure: Option<DialFailure>) -> Self {
+        if let Some(why) = failure {
+            match why {
+                DialFailure::Removed => return Self::Removed,
+                DialFailure::Contract { ours, oldest, newest, core_version } => return Self::Contract { ours, oldest, newest, core_version },
+                _ => {}
+            }
+        }
         match error {
             ClientError::ClientClosed => Self::ByApp,
             ClientError::VersionRefused { server_version, client_version, .. } => {
@@ -85,11 +122,11 @@ impl From<&InitializeResponse> for CoreInfo {
 
 impl LinkState {
     /// `answer`: what the core said when it was greeted last.
-    pub(crate) fn of(status: &ConnectionStatus, answer: &InitializeResponse) -> Self {
+    pub(crate) fn of(status: &ConnectionStatus, answer: &InitializeResponse, failure: Option<DialFailure>) -> Self {
         match status {
             ConnectionStatus::Ready { .. } => Self::Online(answer.into()),
-            ConnectionStatus::Reconnecting { attempt } => Self::Reconnecting { attempt: *attempt },
-            ConnectionStatus::Closed { reason } => Self::Closed(reason.into()),
+            ConnectionStatus::Reconnecting { attempt } => Self::Reconnecting { attempt: *attempt, problem: failure.map(Into::into) },
+            ConnectionStatus::Closed { reason } => Self::Closed(Closed::of(reason, failure)),
         }
     }
 }

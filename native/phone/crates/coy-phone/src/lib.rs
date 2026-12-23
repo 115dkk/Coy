@@ -20,8 +20,8 @@ use tokio::runtime::Runtime;
 
 pub use rows::{Agent, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
 pub use types::{
-    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, Lasting, LinkState, PhoneFailure, PhoneUpdate, Project, Question, QuestionAnswer, Request,
-    RequestKind, RowEdit, SessionEdit, SessionItem, WaitingMessage,
+    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, Lasting, LinkProblem, LinkState, PhoneFailure, PhoneUpdate, Project, Question, QuestionAnswer,
+    Request, RequestKind, RowEdit, SessionEdit, SessionItem, WaitingMessage,
 };
 
 uniffi::setup_scaffolding!();

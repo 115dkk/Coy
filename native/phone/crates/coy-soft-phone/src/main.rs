@@ -203,7 +203,7 @@ impl Screen {
             Update::Link(LinkState::Online(core)) => eprintln!("online: Coy {} on {}", core.version, core.system),
             Update::Link(LinkState::Connecting { problem: None, .. }) => {}
             Update::Link(LinkState::Connecting { attempt, problem: Some(problem) }) => eprintln!("not connected ({attempt}): {problem}"),
-            Update::Link(LinkState::Reconnecting { attempt }) => eprintln!("the connection was lost, connecting again ({attempt})"),
+            Update::Link(LinkState::Reconnecting { attempt, problem }) => eprintln!("the connection was lost, connecting again ({attempt}): {problem:?}"),
             Update::Link(LinkState::Closed(why)) => eprintln!("closed: {why:?}"),
             Update::Conversation { session: of, edits, state } if of == session => {
                 for edit in edits {

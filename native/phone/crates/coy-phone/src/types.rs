@@ -59,11 +59,11 @@ pub enum RowEdit {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum LinkState {
     /// The first connection is being made. `attempt` counts the tries that failed.
-    Connecting { attempt: u32, problem: Option<String> },
+    Connecting { attempt: u32, problem: Option<LinkProblem> },
     /// It stands, and this is what the core says of itself now.
     Online { core: CoreInfo },
     /// The connection was lost and is being made again. What is on the screen stays as it was.
-    Reconnecting { attempt: u32 },
+    Reconnecting { attempt: u32, problem: Option<LinkProblem> },
     /// It is over, and only another phone connects again.
     Closed { why: Closing },
 }
@@ -89,7 +89,33 @@ pub struct CoreInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum LinkProblem {
+    NoNetwork,
+    Unreachable,
+    Signer { why: String },
+    Other { why: String },
+}
+
+impl From<core::LinkProblem> for LinkProblem {
+    fn from(problem: core::LinkProblem) -> Self {
+        match problem {
+            core::LinkProblem::NoNetwork => Self::NoNetwork,
+            core::LinkProblem::Unreachable => Self::Unreachable,
+            core::LinkProblem::Signer(why) => Self::Signer { why },
+            core::LinkProblem::Other(why) => Self::Other { why },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum Closing {
+    Removed,
+    Contract {
+        ours: u32,
+        oldest: u32,
+        newest: u32,
+        core_version: String,
+    },
     ByApp,
     /// The core does not take this version of the app.
     OtherVersion {
@@ -312,11 +338,13 @@ impl From<core::Update> for PhoneUpdate {
 impl From<core::LinkState> for LinkState {
     fn from(state: core::LinkState) -> Self {
         match state {
-            core::LinkState::Connecting { attempt, problem } => Self::Connecting { attempt, problem },
+            core::LinkState::Connecting { attempt, problem } => Self::Connecting { attempt, problem: problem.map(Into::into) },
             core::LinkState::Online(core) => Self::Online { core: core.into() },
-            core::LinkState::Reconnecting { attempt } => Self::Reconnecting { attempt },
+            core::LinkState::Reconnecting { attempt, problem } => Self::Reconnecting { attempt, problem: problem.map(Into::into) },
             core::LinkState::Closed(why) => Self::Closed {
                 why: match why {
+                    core::Closed::Removed => Closing::Removed,
+                    core::Closed::Contract { ours, oldest, newest, core_version } => Closing::Contract { ours, oldest, newest, core_version },
                     core::Closed::ByApp => Closing::ByApp,
                     core::Closed::OtherVersion { core, app } => Closing::OtherVersion { core, app },
                     core::Closed::Failed(problem) => Closing::Failed { problem },
