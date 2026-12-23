@@ -118,6 +118,8 @@ pub const TABLE: &[Shortcut] = &[
     Shortcut { label: "Previous tab", keys: "ctrl-shift-tab", holds: Holds::Everywhere, does: Does::Run(|window, cx| super::step_document(-1, window, cx)) },
     Shortcut { label: "Find", keys: "ctrl-f", holds: Holds::NotInTerminal, does: asks::<Find>() },
     Shortcut { label: "Find", keys: "ctrl-shift-f", holds: Holds::InTerminal, does: asks::<Find>() },
+    Shortcut { label: "Next change", keys: "f7", holds: Holds::NotInTerminal, does: asks::<super::diff::NextChange>() },
+    Shortcut { label: "Previous change", keys: "shift-f7", holds: Holds::NotInTerminal, does: asks::<super::diff::PreviousChange>() },
 ];
 
 /// The keys of the shortcut with this label where the focus is not in a terminal, for a tooltip or a menu.
