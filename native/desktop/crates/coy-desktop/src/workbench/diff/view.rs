@@ -69,7 +69,12 @@ impl DiffDocument {
                 let (file, conflict) = (*file, *conflict);
                 let place = t_with(cx, "Conflict {{number}} of {{count}}", &[("number", Arg::Int(conflict as i64 + 1)), ("count", Arg::Int(*of as i64))]);
                 let way = |id: &'static str, label: &str, keep: Keep| {
-                    word_button(of_part(id, file, conflict), t(cx, label), self.doing.is_none(), app)
+                    let whole = t(cx, label);
+                    // They are long in some languages, and all three are to be seen in a narrow pane.
+                    word_button(of_part(id, file, conflict), whole.clone(), self.doing.is_none(), app)
+                        .flex_shrink(1.)
+                        .min_w_0()
+                        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
                         .on_click(cx.listener(move |this, _, _, cx| this.settle(file, conflict, keep, cx)))
                 };
                 let ways = [
@@ -77,7 +82,10 @@ impl DiffDocument {
                     way("lower", "Use the lower part", Keep::Theirs),
                     way("both", "Use both parts", Keep::Both),
                 ];
-                strip.child(div().flex_none().text_color(app.text).child(place)).child(div().flex_1()).children(ways).into_any_element()
+                // The number gives way before the buttons.
+                let mut place = div().min_w_0().truncate().text_color(app.text).child(place);
+                place.style().flex_shrink = Some(100.);
+                strip.child(place).child(div().flex_1()).children(ways).into_any_element()
             }
         }
     }
@@ -562,7 +570,7 @@ fn of_part(name: &str, file: usize, part: usize) -> ElementId {
 /// A small button with a word.
 fn word_button(id: impl Into<ElementId>, label: SharedString, enabled: bool, app: &AppTheme) -> Stateful<Div> {
     let button = reachable(h_flex().id(id), app).h(px(24.)).px(px(8.)).flex_none().rounded(app.radius_md);
-    let button = button.text_size(app.font_meta).text_color(app.text).child(label);
+    let button = button.text_size(app.font_meta).text_color(app.text).child(div().min_w_0().truncate().child(label));
     if enabled { button.bg(app.hover).cursor_pointer().hover(|style| style.bg(app.pressed)) } else { button.opacity(0.5) }
 }
 
