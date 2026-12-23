@@ -6,19 +6,8 @@
 //   end the core throws the phone out. The script plays the pairing screen, as the program that the core starts for it.
 //   The library: cargo build -p coy-phone --lib in native/phone. ANDROID_HOME as for every build of the app.
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  linkSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -85,13 +74,23 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
 `;
 }
 
+/** A port that nobody listens on: another core of this machine may have the usual one. */
+async function freePort() {
+  const server = createServer().listen(0);
+  await once(server, 'listening');
+  const { port } = server.address();
+  server.close();
+  await once(server, 'close');
+  return port;
+}
+
 /** The core within a bundle, where it looks for the pairing screen: `coy-desktop` at the top, itself under `core/`. */
 function bundle(core, root, meeting) {
   const folder = join(root, 'bundle', 'core');
   mkdirSync(folder, { recursive: true });
   mkdirSync(meeting);
-  for (const name of readdirSync(dirname(core))) {
-    // The core is large, and its folder has files that it reads beside itself.
+  // The core is large, and reads what it runs JavaScript with from a file beside itself.
+  for (const name of [basename(core), 'js-runtime.json'].filter((name) => existsSync(join(dirname(core), name)))) {
     try {
       linkSync(join(dirname(core), name), join(folder, name));
     } catch {
@@ -148,14 +147,14 @@ try {
   let leaving;
   if (values.pair) {
     // The access stays on after the pairing: without it the core listens for the pairing alone.
-    await core.call('reach/write', { opId: randomUUID(), enabled: true });
+    await core.call('reach/write', { enabled: true, port: await freePort() });
     const look = { theme: 'dark', locale: 'ko', reducedMotion: true };
-    await core.call('reach/pairing/start', { opId: randomUUID(), look });
+    await core.call('reach/pairing/start', { look });
     leaving = setInterval(async () => {
       if (!existsSync(join(meeting, 'remove'))) return;
       clearInterval(leaving);
       const { phones } = await core.call('reach/read', {});
-      await core.call('reach/phone/remove', { opId: randomUUID(), id: phones[0].id });
+      await core.call('reach/phone/remove', { id: phones[0].id });
     }, 100);
   }
   const { core: told, endpoints } = core.discovery;

@@ -111,8 +111,11 @@ class RealCoreTest {
         converse()
         File(meeting, "remove").writeText("now")
         until("the end") { app.cores.computers.value.single().link == Link.Ended(End.Removed) }
+        assertTrue("the conversation says so", shows("이 휴대폰을 제거했습니다"))
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
         picture("removed")
-        assertTrue(shows("컴퓨터 연결"))
+        assertTrue("and the list has the way back", shows("컴퓨터 연결"))
         rule.runOnUiThread { app.computers.remove(app.cores.computers.value.single().id) }
         until("the first page") { shows("컴퓨터의 Coy를 휴대폰에서") }
     }
