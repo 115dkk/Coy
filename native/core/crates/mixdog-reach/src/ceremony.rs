@@ -219,6 +219,7 @@ impl Ceremony {
         self.tell(PairingState::Open, None);
         let outcome = self.conduct(look).await;
         self.inner.wait_for_phone(None);
+        self.link.stage.leave();
         self.show(ToScreen::Bye);
         // The core's stop does not wait for a screen that hangs as long as a person would.
         let patience = if self.inner.stop.is_cancelled() { self.inner.options.farewell } else { self.inner.options.screen_silence };
@@ -385,7 +386,7 @@ impl Ceremony {
         }
         mixdog_rt::spawn("reach.part", TaskClass::Work, phone.part());
         self.inner.enable().await;
-        self.tell(PairingState::Paired, Some(PairedPhone { id, name: described.name().to_owned(), model: described.model().to_owned() }));
+        self.tell(PairingState::Paired, Some(PairedPhone { id: id.to_string(), name: described.name().to_owned(), model: described.model().to_owned() }));
         self.show(ToScreen::Paired { phone: described });
         Ok(())
     }

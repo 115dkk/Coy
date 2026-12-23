@@ -34,22 +34,42 @@ image = { version = "0.25", default-features = false, features = ["bmp", "png"] 
 indexmap = "2"
 # The id that the core makes from the name of an agent (the version the core's crates already lock).
 unicode-normalization = "0.1"
+# The code a phone reads on the pairing screen: modules alone, no picture (pairing_screen/code.rs).
+qrcodegen = "1"
+# A window by the system's own name, to put it exactly over its monitor (the version GPUI already locks).
+raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The system's preferred interface languages (the version GPUI already locks).
 sys-locale = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 
-# How long nobody has used the computer (idle.rs). The versions and the features GPUI and the core already build with: another
+# The pairing screen keeps the standard output for the core alone.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# How long nobody has used the computer (idle.rs), and the monitors of an X server (pairing_screen/desk). The versions and the features GPUI and the core already build with: another
 # feature of x11rb or zbus would build GPUI's Linux layer anew, and zbus's `tokio` would break it.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-x11rb = { version = "0.13", features = ["sync"] }
+x11rb = { version = "0.13", features = ["randr", "resource_manager", "sync"] }
 zbus = { version = "5", default-features = false, features = ["async-io"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Console",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
+# Reads the drawn code back as a phone's camera would.
+rqrr = { version = "0.11", default-features = false }
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "time"] }
 # The Kit wraps a paragraph with code in it by this crate: tests/fonts.rs holds the patched copy to the same rule as gpui's.

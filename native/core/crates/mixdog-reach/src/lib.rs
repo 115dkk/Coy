@@ -12,6 +12,8 @@ mod addresses;
 mod ceremony;
 mod cut;
 mod door;
+#[cfg(windows)]
+mod firewall;
 mod gateway;
 mod identity;
 mod listen;
@@ -33,7 +35,6 @@ pub use screen::PairingScreen;
 pub use screen::ScreenProgram;
 pub use settings::DEFAULT_PORT;
 pub use settings::LOWEST_PORT;
-pub use settings::SECTION;
 pub use settings::Settings;
 pub use state::PairingUpdate;
 pub use state::ReachState;

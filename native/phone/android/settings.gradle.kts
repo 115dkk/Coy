@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "coy-android"
-include(":app")
+include(":app", ":operator")

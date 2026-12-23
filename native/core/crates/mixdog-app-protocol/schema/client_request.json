@@ -11092,6 +11092,124 @@
       ],
       "type": "object"
     },
+    "ReachLook": {
+      "additionalProperties": false,
+      "properties": {
+        "locale": {
+          "type": "string"
+        },
+        "reducedMotion": {
+          "type": "boolean"
+        },
+        "theme": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "locale",
+        "reducedMotion",
+        "theme"
+      ],
+      "type": "object"
+    },
+    "ReachPairingCancelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "pairingId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "pairingId"
+      ],
+      "type": "object"
+    },
+    "ReachPairingStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "look": {
+          "$ref": "#/definitions/ReachLook"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "look",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "ReachPhoneRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "ReachPhoneRenameParams": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "ReachReadParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ReachWriteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId"
+      ],
+      "type": "object"
+    },
     "RemoteAccessActivateParams": {
       "description": "Params of `remoteAccess/activate`.",
       "properties": {
@@ -16327,6 +16445,144 @@
       "required": [
         "id",
         "method"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "reach/read"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachReadParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "reach/write"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ReachWriteParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "reach/pairing/start"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ReachPairingStartParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "reach/pairing/cancel"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ReachPairingCancelParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "reach/phone/rename"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ReachPhoneRenameParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "reach/phone/remove"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ReachPhoneRemoveParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
       ],
       "type": "object"
     },

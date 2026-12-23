@@ -140,6 +140,11 @@ impl Fonts {
         cx.global::<Fonts>()
     }
 
+    /// The interface's font at `weight`, as the text of every window has it.
+    pub fn interface_font(&self, weight: FontWeight) -> Font {
+        Font { weight, features: as_written(), fallbacks: self.interface_rest.clone(), ..font(self.interface.clone()) }
+    }
+
     pub fn scales(&self) -> &[(&'static str, String)] {
         &self.scales
     }

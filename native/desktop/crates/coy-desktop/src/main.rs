@@ -42,6 +42,14 @@ fn install_log() {
 
 fn main() {
     install_log();
+    // `--pairing-screen`: the core started this program to have a phone connected (pairing_screen.rs). No core is looked for.
+    if std::env::args_os().skip(1).any(|arg| arg == coy_desktop::pairing_screen::ARGUMENT) {
+        if let Err(error) = coy_desktop::pairing_screen::run() {
+            eprintln!("the pairing screen did not come up: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // `--smoke`: the release job's check of a packed desktop (smoke.rs).
     if std::env::args_os().skip(1).any(|arg| arg == "--smoke") {
         coy_desktop::smoke::start();

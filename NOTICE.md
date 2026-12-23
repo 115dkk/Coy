@@ -28,6 +28,9 @@ Full license texts live in `LICENSES/`:
   closure of the native binaries with its version, licence expression and
   copyright lines, followed by the licence texts those crates carry beyond MIT
   and Apache-2.0 (see the Rust crates section below).
+- `LICENSES/rust-crates-phone-NOTICE.txt` — the same for the Rust crates in the
+  Android app's library. Those under the Mozilla Public License (UniFFI) do not
+  carry its text, which is in `LICENSES/MPL-2.0.txt`.
 - `LICENSES/libvpx-BSD-3-Clause.txt` — the libvpx licence and patent grant
   for the prebuilt libvpx linked into the native binaries.
 - Texts for the code ported or embedded in the Rust core, named in the Ported

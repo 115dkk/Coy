@@ -40,6 +40,7 @@ use crate::retention;
 use crate::run_strip::WorksFor;
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
+use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptEvent, TranscriptView};
 use crate::ultracode_settings;
 use crate::wizard::{WizardEvent, WizardView};

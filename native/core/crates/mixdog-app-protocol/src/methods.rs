@@ -9,6 +9,7 @@ use crate::v2::browser_engine::*;
 use crate::v2::connections::*;
 use crate::v2::desktop_residual::*;
 use crate::v2::params::*;
+use crate::v2::reach::*;
 use crate::v2::ultracode::*;
 
 crate::client_request_definitions! {
@@ -102,6 +103,54 @@ crate::client_request_definitions! {
         scope: none,
         class: C1,
         mutation: none,
+        origins: [Local],
+    },
+    ReachRead => "reach/read" {
+        params: Option<ReachReadParams>,
+        result: ReachState,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local],
+    },
+    ReachWrite => "reach/write" {
+        params: ReachWriteParams,
+        result: ReachState,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
+        origins: [Local],
+    },
+    ReachPairingStart => "reach/pairing/start" {
+        params: ReachPairingStartParams,
+        result: ReachPairingStarted,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
+        origins: [Local],
+    },
+    ReachPairingCancel => "reach/pairing/cancel" {
+        params: ReachPairingCancelParams,
+        result: v2::feed::EmptyResult,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
+        origins: [Local],
+    },
+    ReachPhoneRename => "reach/phone/rename" {
+        params: ReachPhoneRenameParams,
+        result: ReachState,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
+        origins: [Local],
+    },
+    ReachPhoneRemove => "reach/phone/remove" {
+        params: ReachPhoneRemoveParams,
+        result: ReachState,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
         origins: [Local],
     },
     /// The ultracode runs of a session, those that ended included.
@@ -1153,7 +1202,7 @@ crate::client_request_definitions! {
         scope: none,
         class: C1,
         mutation: none,
-        origins: [Local, Ssh],
+        origins: [Local, Ssh, Relay],
     },
     /// Today's session read action `getLeadAppearance`.
     AgentGetLeadAppearance => "agent/getLeadAppearance" {

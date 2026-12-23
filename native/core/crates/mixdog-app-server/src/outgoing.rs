@@ -271,6 +271,18 @@ impl Outgoing {
         self.connection(id)?.session().map(|session| session.client.version.clone())
     }
 
+    /// Private connection news. Check the transport, not the kind of client it claimed to be.
+    pub fn notify_local(&self, method: Method, params: &Value) {
+        for conn in self.all_connections() {
+            if let Some(session) = conn.session()
+                && session.origin == mixdog_protocol::Origin::Local
+                && !session.opt_out_notification_methods.contains(method.as_str())
+            {
+                let _ = ConnectionNotifier::notify(self, conn.id, method, params.clone());
+            }
+        }
+    }
+
     /// The connections live on the app feed, each with whether it is a paired phone (origin relay) and whether it is
     /// a desktop window (a non-relay desktop view, not the desktop host connection).
     pub fn app_feed_audience(&self) -> Vec<(ConnectionId, bool, bool)> {

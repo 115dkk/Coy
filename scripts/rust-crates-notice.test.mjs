@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import {
+  BUILDS,
   buildDependencies,
   checkTexts,
   chooseLicences,
@@ -21,6 +22,7 @@ import {
   parseOptions,
   renderNotice,
   shippedPackages,
+  textsBeside,
   sourceComments,
   sourceNotices,
   termsKey,
@@ -88,6 +90,16 @@ test('the desktop header names the shipped programs, lockfile and targets', () =
   assert.match(header, /x86_64-unknown-linux-gnu/);
   assert.doesNotMatch(header, /mixdog|native\/core/i);
   assert.equal(renderNotice([]), renderNotice([], 'core'));
+});
+
+test('the phone header names its library, lockfile and targets, and no other notice covers Android', () => {
+  const [header] = renderNotice([], 'phone').split('## Crates');
+  assert.match(header, /libcoy_phone\.so/);
+  assert.match(header, /native\/phone\/Cargo\.lock/);
+  assert.match(header, /aarch64-linux-android and x86_64-linux-android/);
+  assert.ok(BUILDS.every(({ targets }) => targets.length === 5 && !targets.some((name) => name.includes('android'))));
+  assert.equal(matchesTarget('cfg(target_os = "android")', 'aarch64-linux-android'), true);
+  assert.equal(matchesTarget('cfg(target_os = "linux")', 'aarch64-linux-android'), false);
 });
 
 test('cargo tree lines give name and version, with path and proc-macro suffixes and repeats', () => {
@@ -379,6 +391,21 @@ test('a crate without a licence, or a taken licence no listed crate carries a te
     () => checkTexts([llvm]),
     /l 1\.0\.0: no listed crate carries the text of Apache-2\.0 WITH LLVM-exception/
   );
+});
+
+test('only the notice of the phone may send the reader to the text of the Mozilla licence, and the file has to be that text', () => {
+  const uniffi = { name: 'uniffi', version: '0.32.0', taken: ['MPL-2.0'], texts: [] };
+  assert.throws(() => checkTexts([uniffi]), /uniffi 0\.32\.0: no listed crate carries the text of MPL-2\.0/);
+  assert.doesNotThrow(() => checkTexts([uniffi], textsBeside(['MPL-2.0.txt'])));
+  assert.deepEqual(textsBeside(), []);
+  for (const text of ['', 'See https://mozilla.org/MPL/2.0/', 'This is free of any licence.'])
+    assert.throws(
+      () => textsBeside(['MPL-2.0.txt'], () => text),
+      /LICENSES\/MPL-2\.0\.txt is not the text of one licence/,
+      text
+    );
+  for (const set of ['core', 'desktop']) assert.doesNotMatch(renderNotice([], set), /MPL-2\.0\.txt/);
+  assert.match(renderNotice([], 'phone'), /MPL-2\.0\.txt/);
 });
 
 test('the notice lists each crate, falls back to authors, and shares texts beyond MIT.txt', () => {
