@@ -39,6 +39,7 @@ use mixdog_core_api::domain::tool::ToolOutcome;
 use mixdog_core_api::domain::tool::ToolOutput;
 use mixdog_core_api::domain::tool::ToolPart;
 use mixdog_core_api::domain::tool::ToolSpec;
+use mixdog_protocol::AUTO_MODE_META;
 use mixdog_protocol::ApprovalResolution;
 use mixdog_protocol::JsonValue;
 use mixdog_protocol::ThreadId;
@@ -56,7 +57,6 @@ use crate::agent_tool::board::NewJob;
 use crate::env::Clock;
 use crate::env::GateAsk;
 use crate::env::GateCall;
-use crate::env::GateDecision;
 use crate::env::RunEvent;
 use crate::env::Stage;
 use crate::env::ToolBatch;
@@ -64,6 +64,7 @@ use crate::env::ToolBatchCall;
 use crate::env::ToolGate;
 use crate::env::TurnGuards;
 use crate::env::or_cancelled;
+use crate::env::{GateDecision, Refusal};
 use crate::interrupt::AbortReason;
 use crate::limits;
 use crate::message::AgentMessage;
@@ -215,6 +216,13 @@ impl Executed {
     /// not throw.
     pub(crate) fn returned(call_id: &str, text: String) -> Self {
         Self { returned: true, ..Self::error(call_id, text) }
+    }
+
+    /// A call the gate refused. Auto mode's verdict goes with the result, for the transcript.
+    fn refused(call_id: &str, refusal: Refusal) -> Self {
+        let mut refused = Self::returned(call_id, refusal.text);
+        refused.message.tool_meta = refusal.verdict.map(|verdict| serde_json::json!({ "code": AUTO_MODE_META, "verdict": verdict }));
+        refused
     }
 }
 
@@ -1193,7 +1201,7 @@ pub(crate) async fn authorize(
     approvals: &dyn ApprovalGate,
     observer: &dyn crate::env::RunObserver,
     guards: &dyn TurnGuards,
-) -> Result<GateCall, String> {
+) -> Result<GateCall, Refusal> {
     let (call_id, name) = call;
     let target = GateCall::new(name, arguments.clone()).at(cwd);
     let decision = gate.check_call(call_id, &target).await;
@@ -1208,7 +1216,7 @@ pub(crate) async fn authorize_outside(
     approvals: &dyn ApprovalGate,
     observer: &dyn crate::env::RunObserver,
     guards: &dyn TurnGuards,
-) -> Option<Result<GateCall, String>> {
+) -> Option<Result<GateCall, Refusal>> {
     let (call_id, name) = call;
     let target = GateCall::new(name, arguments.clone()).at(cwd);
     let decision = gate.check_outside_call(call_id, &target).await?;
@@ -1223,11 +1231,12 @@ async fn finish_authorize(
     approvals: &dyn ApprovalGate,
     observer: &dyn crate::env::RunObserver,
     guards: &dyn TurnGuards,
-) -> Result<GateCall, String> {
+) -> Result<GateCall, Refusal> {
     match decision {
         GateDecision::Allow => {}
         GateDecision::Rewrite(rewritten) => target = rewritten,
-        GateDecision::Deny(text) => return Err(text),
+        GateDecision::Deny(text) => return Err(text.into()),
+        GateDecision::AutoModeDeny(refusal) => return Err(*refusal),
         GateDecision::Ask(ask) => {
             let GateAsk { reason, ask, call: rewritten } = *ask;
             if let Some(rewritten) = rewritten {
@@ -1242,7 +1251,7 @@ async fn finish_authorize(
                 }
                 other => {
                     guards.note_user_wait();
-                    return Err(denial_for_unapproved(name, &unapproved_detail(&other, &reason)));
+                    return Err(denial_for_unapproved(name, &unapproved_detail(&other, &reason)).into());
                 }
             }
         }
@@ -1250,7 +1259,7 @@ async fn finish_authorize(
     target.cwd = Some(cwd.to_path_buf());
     crate::web_route::route_web_fetch(&mut target);
     match gate.pre_dispatch_deny(&target) {
-        Some(text) => Err(text),
+        Some(text) => Err(text.into()),
         None => Ok(target),
     }
 }
@@ -1277,7 +1286,13 @@ pub async fn run_nested(
     name: &str,
     arguments: JsonValue,
 ) -> ToolOutcome {
-    let refused = |text: String| ToolError::new(ToolErrorCode::DeniedByPolicy { rule: "pipeline".to_owned() }, text);
+    let refused = |refusal: Refusal| {
+        let code = match refusal.verdict {
+            Some(verdict) => ToolErrorCode::DeniedByAutoMode(Box::new(verdict)),
+            None => ToolErrorCode::DeniedByPolicy { rule: "pipeline".to_owned() },
+        };
+        ToolError::new(code, refusal.text)
+    };
     let target = authorize(
         (ctx.call_id.as_str(), name),
         &arguments,
@@ -1295,10 +1310,10 @@ pub async fn run_nested(
         mcp.refresh().await;
     }
     if let Some(text) = pipeline.gate.deferred_call_denial(&target) {
-        return Err(refused(text));
+        return Err(refused(text.into()));
     }
     let Some(tool) = tools.resolve(scope, &target.name) else {
-        return Err(refused(crate::text::unknown_tool_message(&target.name, &[])));
+        return Err(refused(crate::text::unknown_tool_message(&target.name, &[]).into()));
     };
     let spec = if ctx.surface == mixdog_core_api::domain::tool::SurfaceKind::Agent { tool.agent_spec().unwrap_or_else(|| tool.spec()) } else { tool.spec() };
     let nested = ToolContext {
@@ -1496,7 +1511,7 @@ async fn execute_gated(
     let target = match authorized {
         None => return cancelled(),
         Some(Ok(target)) => target,
-        Some(Err(text)) => return Executed::returned(&call.id, text),
+        Some(Err(refusal)) => return Executed::refused(&call.id, refusal),
     };
     if env.cancel.is_cancelled() {
         return cancelled();

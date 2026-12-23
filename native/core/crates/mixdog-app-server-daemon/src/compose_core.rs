@@ -46,9 +46,10 @@ pub fn with_auto_mode(
     policy: ToolPolicy,
     config: mixdog_core_run::run_host::hop_host::ConfigSnapshot,
     providers: Arc<dyn mixdog_core_ports::ports::route_facts::RouteFacts>,
+    decisions: Arc<dyn mixdog_services::decisions::Decisions>,
     directory: Arc<mixdog_core::run_host::compose_parts::LateDirectory>,
 ) -> Arc<ToolPolicy> {
-    let judge = mixdog_core::run_host::auto_mode_judge::AutoModeJudge::new(config, providers);
+    let judge = mixdog_core::run_host::auto_mode_judge::AutoModeJudge::new(config, providers).with_decisions(decisions);
     Arc::new(policy.with_judge(Arc::new(judge)).with_judge_context(directory))
 }
 

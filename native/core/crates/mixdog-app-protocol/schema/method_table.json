@@ -183,6 +183,24 @@
       }
     },
     {
+      "class": "C1",
+      "method": "autoMode/models",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "Option<AutoModeModelsParams>",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
       "class": "C2",
       "method": "feedback/upload",
       "mutation": {

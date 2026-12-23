@@ -39,3 +39,7 @@ ADR 0015 decision 6 puts a typed presentation model without GPUI between the cor
 ## Amended: a core of another version (2026-12-22)
 
 A core accepts clients of its own version only, and every release is another version (ADR 0014), so an updated desktop can meet a core that an older program started and still uses. The desktop says so in plain words with both versions, and leaves the choice to the person. "Stop and connect" asks that core to finish: `/mgmt/stop` with `whenIdle` cancels nothing and takes nothing new, the banner counts what still runs, and the desktop starts its own core once the old process is gone. "Cancel" takes the stop back (`/mgmt/cancelDrain`). The desktop never stops a core by itself, because someone may be working in it.
+
+## Amended: auto mode's verdict (2026-12-22)
+
+The core change of decision 6 exists (ADR 0021): the result of a call that auto mode denied carries the decision, the rule, the reasons or the judge failure's cause as `toolMeta.verdict`, and the presentation model's tool row has it. An approval card never shows one, because a denied call asks nobody.

@@ -29,3 +29,7 @@ Mixdog has no auto mode. Its tool policy runs `PreToolUse hook â†’ human gate â†
 ## Amended after the security review (2026-12-20)
 
 The first implementation let a failure under `allow` answer the human gate as an `allow` does, which would have run a bot's payment or permanent delete with nobody asked whenever the judge timed out, and arguments can force a failure. A failure now never answers a question, and an `allow` answers only the questions "Allow all actions" may skip. The same review moved the skips onto firmer ground: an MCP tool's read-only annotation is the server's claim, a read-only fetch can carry data out in a URL, a patch is judged by the targets the patch tool itself parses, and an edit to a hidden path can make another tool run something later.
+
+## Extended (2026-12-22)
+
+ADR 0021 adds the choice of two judges, decision models as the first of them, and what a denial says.

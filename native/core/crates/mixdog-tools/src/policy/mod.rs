@@ -28,7 +28,9 @@ pub mod session_grants;
 pub mod surface;
 
 pub use action::GrantKey;
-pub use auto_mode::{AutoModeRules, AutoModeSettings, Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy};
+pub use auto_mode::{
+    AutoModeRules, AutoModeSettings, Denial, FirstJudge, Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, Screening,
+};
 pub use card::CardEnricher;
 pub use card::OutboundCard;
 pub use exec::CommandPolicy;

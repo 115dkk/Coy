@@ -657,7 +657,7 @@ impl HandedCalls {
             match judged {
                 None => return Judged::Cancelled,
                 Some(None) => return Judged::Asks,
-                Some(Some(Err(refusal))) => return Judged::Refused(refusal),
+                Some(Some(Err(refusal))) => return Judged::Refused(refusal.text),
                 Some(Some(Ok(target))) => {
                     if let Some(refusal) = env.gate.deferred_call_denial(&target) {
                         return Judged::Refused(refusal);
@@ -987,6 +987,36 @@ mod tests {
         assert_eq!((handed.message.tool_kind, handed.message.message.is_error), (Some(ToolKind::Error), true));
         assert_eq!(handed.follow_ups, ["<system-reminder>\nthe user's after-batch word\n</system-reminder>"]);
         assert!(seen.lock().unwrap().contains(&"batch of 1".to_owned()));
+    }
+
+    /// Denies every call as auto mode does.
+    struct AutoModeDenies(mixdog_protocol::AutoModeVerdict);
+
+    #[async_trait::async_trait]
+    impl ToolGate for AutoModeDenies {
+        async fn check_call(&self, _: &str, _: &GateCall) -> GateDecision {
+            GateDecision::AutoModeDeny(Box::new(crate::env::Refusal { text: "Error: denied by auto mode.".to_owned(), verdict: Some(self.0.clone()) }))
+        }
+    }
+
+    /// The agent reads auto mode's denial as text; its verdict goes with the result as data, for the transcript.
+    #[tokio::test]
+    async fn auto_modes_verdict_goes_with_the_result_of_the_call_it_denied() {
+        let seen: Seen = Arc::default();
+        let verdict = mixdog_protocol::AutoModeVerdict {
+            decision: mixdog_protocol::AutoModeDecision::SoftDeny,
+            rule: Some("no public posts".to_owned()),
+            reason: Some("[Publishing] a comment".to_owned()),
+            details: None,
+            failure: None,
+        };
+        let calls = calls_with(&seen, Arc::new(AutoModeDenies(verdict.clone())), Arc::default());
+        let denied = calls.call(ToolCall { id: "c1".into(), name: "edit".into(), arguments: json!({ "file_path": "a.txt" }), native_type: None }).await;
+        assert!(denied.failed && seen.lock().unwrap().iter().all(|step| !step.starts_with("run")), "nothing ran");
+        assert_eq!(denied.message.text(), "Error: denied by auto mode.");
+        let meta: mixdog_protocol::ToolMeta = serde_json::from_value(denied.message.tool_meta.unwrap()).unwrap();
+        assert_eq!((meta.code.as_str(), meta.verdict), (mixdog_protocol::AUTO_MODE_META, Some(Box::new(verdict))));
+        assert_eq!(calls.judge("c2", "edit", &[json!({ "file_path": "a.txt" })]).await, Judged::Refused("Error: denied by auto mode.".to_owned()));
     }
 
     /// Refuses every call on the session's surface, noting the file it names, and stops the turn as it refuses.
