@@ -331,33 +331,27 @@ async fn a_read_during_a_refresh_sees_the_old_table_or_the_new_one_whole() {
     let old = source.current().unwrap();
     let ids: Vec<String> = (0..300).map(|k| format!("gpt-{k}")).collect();
     let stop = Arc::new(AtomicBool::new(false));
-    // The refresh starts only after the reader has read once: a reader the OS scheduled after a quick refresh had
-    // already finished read nothing, and a loaded runner failed the count below.
-    let (started, reading) = tokio::sync::oneshot::channel::<()>();
+    let (first_pass, reading) = std::sync::mpsc::channel();
     let reader = {
         let (source, stop, ids) = (source.clone(), stop.clone(), ids.clone());
         std::thread::spawn(move || {
-            let mut started = Some(started);
-            let mut reads = 0usize;
+            let mut first_pass = Some(first_pass);
             while !stop.load(Ordering::SeqCst) {
                 let layer = source.current().unwrap();
                 for id in &ids {
                     assert!(layer.find(&"openai".into(), id).is_some(), "{id} went missing during the refresh");
                 }
-                reads += 1;
-                if let Some(started) = started.take() {
-                    let _ = started.send(());
+                if let Some(first_pass) = first_pass.take() {
+                    first_pass.send(()).unwrap();
                 }
             }
-            reads
         })
     };
-    // An error means the reader panicked; the join below reports why.
-    let _ = reading.await;
+    reading.recv().unwrap();
     source.load(true).await;
     source.packed().await;
     stop.store(true, Ordering::SeqCst);
-    assert!(reader.join().unwrap() > 0);
+    reader.join().unwrap();
     let new = source.current().unwrap();
     assert!(!Arc::ptr_eq(&old, &new));
     for (k, id) in ids.iter().enumerate() {
