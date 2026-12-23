@@ -43,8 +43,8 @@ qrcodegen = "1"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Where the lines of a text went when its file changed (the version the Kit already locks).
-similar = "2"
+# Where the lines of a text went when its file changed, and which words of a line did (the version and the features that the Kit already locks).
+similar = { version = "2", features = ["unicode"] }
 # The system's preferred interface languages (the version GPUI already locks).
 sys-locale = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }

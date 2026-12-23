@@ -38,7 +38,6 @@ const ARRIVES: Duration = Duration::from_secs(3);
 const MARKS_AT_ONCE: usize = 500;
 
 pub fn make(folder: &Folder, core: Option<Core>, window: &mut Window, cx: &mut App) -> AnySideView {
-    super::file::colors::install(cx);
     AnySideView::new(cx.new(|cx| FilesView::new(folder.clone(), core, window, cx)))
 }
 

@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use gpui_kit::component::diff::{Diff, DiffHunkSeparator, DiffMode};
+use gpui_kit::component::diff::{DiffMode, DiffSide};
 use gpui_kit::component::input::{Copy, Cut, GutterStyle, Paste, SelectAll};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::{h_flex, v_flex};
@@ -12,11 +12,9 @@ use super::*;
 use crate::fonts::{CodeText, Fonts};
 use crate::transcript::markdown_text;
 use crate::widgets::{self, Look};
+use crate::workbench::diff::{AsCode, TWO, viewer};
 use crate::workbench::links;
 use crate::workbench::side::{BAND, band_button};
-
-/// From this width on a comparison has two columns.
-const TWO_COLUMNS: f32 = 900.;
 
 type Act = fn(&mut FileDocument, &mut Window, &mut Context<FileDocument>);
 
@@ -148,7 +146,9 @@ impl FileDocument {
                 let way = read_only.is_none().then(|| button("again", "Save again", |this, window, cx| drop(this.write(window, cx))));
                 (t(cx, "The file was removed from disk. What is open here is still there."), way.into_iter().collect(), true)
             }
-            (None, None, Some(ReadOnly::Size)) => (t(cx, "Read-only: this file is over 1 MB, so it can be viewed but not edited."), Vec::new(), false),
+            (None, None, Some(ReadOnly::Size)) => {
+                (t(cx, "Read-only: this file is too long to be saved here, so it can be viewed but not edited."), Vec::new(), false)
+            }
             (None, None, Some(ReadOnly::Encoding)) => {
                 (t(cx, "Read-only: this file has invalid text encoding. Convert or repair it in an external editor to avoid data loss."), Vec::new(), false)
             }
@@ -216,13 +216,31 @@ impl FileDocument {
         h_flex().size_full().justify_center().items_start().px(px(28.)).child(page).into_any_element()
     }
 
-    fn comparison(&self, state: &Entity<DiffState>, app: &AppTheme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let mode = if f32::from(window.viewport_size().width) > TWO_COLUMNS * 1.6 { DiffMode::Split } else { DiffMode::Unified };
+    fn comparison(&self, difference: &Difference, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let state = &difference.state;
+        let two = !BenchPrefs::get(cx).diff_in_one && difference.width >= px(TWO);
+        let mode = if two { DiffMode::Split } else { DiffMode::Unified };
         if state.read(cx).mode() != mode {
             state.update(cx, |state, cx| state.set_mode(mode, cx));
         }
-        let diff = Diff::new(state).header_visible(false).hunk_separator(DiffHunkSeparator::Simple);
-        div().size_full().code_font(cx).text_size(app.font_code).line_height(line_height(cx)).child(diff).into_any_element()
+        let this = cx.weak_entity();
+        let measure = canvas(
+            move |bounds, window, cx| {
+                // While it is drawn it takes no wish to be drawn once more.
+                window.defer(cx, move |_, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(difference) = this.difference.as_mut().filter(|difference| difference.width != bounds.size.width) {
+                            difference.width = bounds.size.width;
+                            cx.notify();
+                        }
+                    });
+                });
+            },
+            |_, _, _, _| {},
+        );
+        let top = state.read(cx).top_visible_line(DiffSide::Modified).map(|top| (0, top.line()));
+        let diff = viewer(state, app, cx).header_visible(false).span_highlights(difference.words.around(top, cx));
+        div().size_full().child(measure.absolute().size_full()).child(AsCode::new(diff, cx)).into_any_element()
     }
 }
 
@@ -267,7 +285,7 @@ fn meant<'a>(top: &str, parent: &str, link: &'a str) -> Option<Cow<'a, str>> {
 }
 
 impl Render for FileDocument {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let says = |words| side::says(words, None, &app).px(px(18.)).into_any_element();
         let body = match (self.face, &self.shows) {
@@ -278,7 +296,7 @@ impl Render for FileDocument {
             (_, Shows::Reading) if self.core.is_none() => Some(says(t(cx, "Not connected"))),
             (_, Shows::Reading) => self.slow.then(|| says(t(cx, "Loading…"))),
             (Face::Page, Shows::Text) => self.page.clone().map(|page| self.page(&page, &app, cx)),
-            (Face::Difference, Shows::Text) => self.difference.clone().map(|state| self.comparison(&state, &app, window, cx)),
+            (Face::Difference, Shows::Text) => self.difference.as_ref().map(|difference| self.comparison(difference, &app, cx)),
             (Face::Text, Shows::Text) => self.sheet.as_ref().map(|sheet| self.text(sheet, &app, cx)),
         };
         let over = |field: AnyElement| h_flex().absolute().top(px(6.)).left(px(18.)).right(px(18.)).justify_end().child(field);

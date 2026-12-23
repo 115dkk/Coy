@@ -37,10 +37,13 @@ mod patch;
 mod sheet;
 mod source;
 mod view;
+mod words;
 
 pub(super) use conflict::conflicts;
-pub(super) use patch::{Section, sections};
+pub(super) use patch::{Section, between, sections};
 pub(super) use source::spec;
+pub(super) use view::{AsCode, TWO, viewer};
+pub(super) use words::Words;
 
 actions!(
     diff,
@@ -59,15 +62,6 @@ const LINES: &str = "DiffLines";
 const NOT_TEXT: &str = "Coy cannot change a part of this file, because it is not UTF-8 text.";
 const TOO_LARGE: &str = "This file is too large to change a part of it here.";
 const CHANGED: &str = "This part has changed in the meantime. Look at it again.";
-/// The core writes no longer text, and takes none to compare with (`MAX_TEXT_FILE_LENGTH`). It counts as JavaScript does.
-const WRITTEN: usize = 4_194_304;
-
-/// Whether the core writes this text over that one.
-fn can_be_written(new: &str, before: &str) -> bool {
-    // No text has more of these units than it has bytes.
-    [new, before].iter().all(|text| text.len() <= WRITTEN || text.encode_utf16().count() <= WRITTEN)
-}
-
 pub fn open(folder: &Folder, of: DiffOf, at: Option<Spot>, core: Option<Core>, window: &mut Window, cx: &mut App) -> AnyDocument {
     static BOUND: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     if BOUND.set(()).is_ok() {
@@ -160,8 +154,9 @@ struct Read {
 
 impl DiffDocument {
     fn new(folder: Folder, of: DiffOf, at: Option<Spot>, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> DiffDocument {
-        // What is hidden is said in a band of ours (`sheet.rs`), so the viewer folds nothing.
-        let state = cx.new(|cx| DiffState::new([], cx).with_context_lines(None));
+        // What is hidden is said in a band of ours (`sheet.rs`), so the viewer folds nothing, and what changed in a line is marked by us
+        // (`words.rs`).
+        let state = cx.new(|cx| DiffState::new([], cx).with_context_lines(None).with_inline_unit(None));
         let hears = cx.subscribe_in(&state, window, |this, _, event: &DiffEvent, window, cx| match event {
             DiffEvent::SelectionEnded(range) => this.choose_range(range, window.mouse_position(), cx),
             DiffEvent::SelectionChanged(None) => this.unchoose(cx),
@@ -576,7 +571,6 @@ impl DiffDocument {
                 match disk.read(&path).await? {
                     Content::Text(text) if text.read_only == Some(ReadOnly::Encoding) => Ok(Some(NOT_TEXT)),
                     Content::Text(text) => match change(&text.text) {
-                        Some(new) if !can_be_written(&new, &text.text) => Ok(Some(TOO_LARGE)),
                         Some(new) => disk.write(&path, new, &text.text).await.map(|_| None),
                         None => Ok(Some(CHANGED)),
                     },
@@ -589,6 +583,7 @@ impl DiffDocument {
                 this.trouble = match written {
                     Ok(why) => why.map(|why| (t(cx, why), None)),
                     Err(Trouble::Changed(_) | Trouble::ChangedKind) => Some((t(cx, CHANGED), None)),
+                    Err(Trouble::TooLong) => Some((t(cx, TOO_LARGE), None)),
                     Err(trouble) => Some((trouble.words(cx), None)),
                 };
                 this.read(cx);
@@ -729,22 +724,5 @@ impl Document for DiffDocument {
             self.of = of.clone();
             self.read(cx);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::prelude::v1::test;
-
-    use super::*;
-
-    #[test]
-    fn a_text_that_the_core_does_not_take_is_not_sent() {
-        let (most, over) = ("a".repeat(WRITTEN), "a".repeat(WRITTEN + 1));
-        assert!(can_be_written(&most, &most));
-        assert!(!can_be_written(&over, "") && !can_be_written("", &over));
-        // Three bytes each, and one unit.
-        assert!(can_be_written(&"가".repeat(WRITTEN), ""));
-        assert!(!can_be_written(&"\u{1f600}".repeat(WRITTEN / 2 + 1), ""), "two units each");
     }
 }

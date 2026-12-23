@@ -120,9 +120,17 @@ impl Step {
         let (was, is) = (lines(&old[first..range.end + tail]), lines(&new[first..new.len() - rest + tail]));
         let above = old[..first].matches('\n').count();
         let below = |lines: Range<usize>| above + lines.start..above + lines.end;
-        // Nobody stands in a text that is empty, so nobody has to move.
-        let changed = ops(&was, &is).into_iter().filter(|op| !old.is_empty() && !matches!(op, DiffOp::Equal { .. }));
-        Step { range, with: with.to_owned(), hunks: changed.map(|op| (below(op.old_range()), below(op.new_range()))).collect() }
+        let (mut at, mut hunks) = ((0, 0), Vec::new());
+        for op in ops(&was, &is) {
+            // Where an operation says that it is can be wrong once it was moved over lines that are the same, so its lengths are added up.
+            let next = (at.0 + op.old_range().len(), at.1 + op.new_range().len());
+            // Nobody stands in a text that is empty, so nobody has to move.
+            if !old.is_empty() && !matches!(op, DiffOp::Equal { .. }) {
+                hunks.push((below(at.0..next.0), below(at.1..next.1)));
+            }
+            at = next;
+        }
+        Step { range, with: with.to_owned(), hunks }
     }
 
     /// Where a line of the old text stands now. One that is gone gives the place to what stands there instead.

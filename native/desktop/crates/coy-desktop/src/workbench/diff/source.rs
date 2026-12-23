@@ -10,8 +10,8 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::super::became::Became;
 use super::super::changes_view::git::literal;
-use super::super::changes_view::model::Became;
 use super::super::document::DiffOf;
 use super::super::folder::{FilePath, Folder};
 use super::super::fs::{Answer, Content, Disk, GitFile, Trouble};
@@ -320,7 +320,7 @@ fn told(file: &GitFile, staged: bool, what: What) -> Change {
     Change {
         name: file.path.clone(),
         old_name: file.old_path.clone(),
-        became: became(file, staged),
+        became: Became::of(file, staged),
         counts: (added as usize, removed as usize),
         modes: None,
         what,
@@ -330,14 +330,6 @@ fn told(file: &GitFile, staged: bool, what: What) -> Change {
 
 fn belongs(file: &GitFile, staged: bool) -> bool {
     if staged { file.is_staged() } else { file.is_unstaged() }
-}
-
-fn became(file: &GitFile, staged: bool) -> Became {
-    match file {
-        file if file.conflicted => Became::Conflicted,
-        file if file.untracked => Became::Added,
-        file => Became::by_letter(if staged { &file.index } else { &file.worktree }),
-    }
 }
 
 fn binary(name: &str) -> What {

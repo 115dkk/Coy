@@ -21,6 +21,7 @@ use gpui_kit::*;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use super::diff::{Words, between};
 use super::document::{AnyDocument, Closing, Document, DocumentEvent, DocumentKey, Spot};
 use super::folder::{FilePath, Folder};
 use super::fs::{Answer, Content, Disk, ReadOnly, Trouble, can_be_written};
@@ -57,7 +58,6 @@ actions!(
 );
 
 pub fn open(folder: &Folder, path: FilePath, at: Option<Spot>, core: Option<Core>, window: &mut Window, cx: &mut App) -> AnyDocument {
-    colors::install(cx);
     AnyDocument::new(cx.new(|cx| FileDocument::new(folder.clone(), path, at, core, window, cx)))
 }
 
@@ -171,6 +171,16 @@ struct ReadyText {
     language: &'static str,
 }
 
+/// The comparison with the disk.
+struct Difference {
+    state: Entity<DiffState>,
+    words: Words,
+    /// How wide it came out, which decides whether it has two columns.
+    width: Pixels,
+    /// The colours come when they are ready, and the marks are those of what is in view.
+    _draws: Subscription,
+}
+
 struct FileDocument {
     folder: Folder,
     path: FilePath,
@@ -183,7 +193,7 @@ struct FileDocument {
     page: Option<Entity<TextViewState>>,
     /// The pictures of the page, by their addresses; `None` while one is on its way.
     pictures: HashMap<SharedString, Option<Drawing>>,
-    difference: Option<Entity<DiffState>>,
+    difference: Option<Difference>,
     find: Option<(Entity<FindBar>, Subscription)>,
     go_to: Option<(Entity<GoTo>, Subscription)>,
     /// Where to go once there is a text.
@@ -642,15 +652,18 @@ impl FileDocument {
         let anew = self.face == Face::Difference;
         let language = language::language(&name, &theirs);
         self.comparing = Some(cx.spawn_in(window, async move |this, cx| {
-            let files = cx.background_spawn(async move { difference(&theirs, &mine.to_string(), &name) }).await;
+            let (files, words) = cx.background_spawn(async move { difference(&theirs, &mine.to_string(), &name) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // The person has gone back to the text, or there is nothing to compare any more.
                 if anew && this.face != Face::Difference || this.sheet.as_ref().and_then(Sheet::theirs).is_none() {
                     return;
                 }
                 let files = files.into_iter().map(|file| file.with_language(language));
-                // The Kit's plate behind a changed word leaves the code too pale to be read (`colors.rs`), so whole lines are marked.
-                this.difference = Some(cx.new(|cx| DiffState::new(files, cx).with_context_lines(None).with_inline_unit(None)));
+                // What changed in a line is marked by us, as in every diff (`diff/words.rs`).
+                let state = cx.new(|cx| DiffState::new(files, cx).with_context_lines(None).with_inline_unit(None));
+                let width = this.difference.as_ref().map_or(px(0.), |before| before.width);
+                let _draws = cx.observe(&state, |_, _, cx| cx.notify());
+                this.difference = Some(Difference { state, words, width, _draws });
                 // The keys stay where they are when nobody asked for it.
                 if anew { cx.notify() } else { this.show(Face::Difference, window, cx) }
             });
@@ -841,10 +854,11 @@ fn home(folder: &Folder, path: &FilePath) -> (Folder, FilePath) {
 }
 
 /// From what the disk says to what the person has: what differs, with a few lines around it.
-fn difference(theirs: &str, mine: &str, name: &str) -> Vec<DiffFile> {
-    let patch = similar::TextDiff::configure().timeout(std::time::Duration::from_secs(1)).diff_lines(theirs, mine);
-    let patch = patch.unified_diff().context_radius(CONTEXT).header(&format!("a/{name}"), &format!("b/{name}")).to_string();
-    DiffFile::parse(&patch).inspect_err(|error| log::warn!("the comparison cannot be shown: {error:?}")).unwrap_or_default()
+fn difference(theirs: &str, mine: &str, name: &str) -> (Vec<DiffFile>, Words) {
+    let section = between(name, theirs, mine, CONTEXT);
+    let files = DiffFile::parse(&section.text()).inspect_err(|error| log::warn!("the comparison cannot be shown: {error:?}")).unwrap_or_default();
+    let words = Words::of(files.iter().map(|file| (file.path().as_ref(), &section)));
+    (files, words)
 }
 
 /// How many lines stand around what differs.
@@ -1055,5 +1069,14 @@ mod tests {
         assert_eq!(hears("/etc/app/settings.toml", "/etc/app/other.toml"), ("/etc/app".to_owned(), false));
         assert_eq!(hears("/hosts", "/hosts"), ("/".to_owned(), true));
         assert_eq!(hears("src/a.rs", "/w/demo/src/a.rs"), ("/w/demo".to_owned(), true));
+    }
+
+    #[test]
+    fn a_comparison_shows_every_line_that_differs() {
+        let mine = format!("// mine fn page() {{}}\n{}", "fn page() {}\n".repeat(29));
+        for (theirs, mine) in [("fn page() {}\nfn page() { other() }\n", mine.as_str()), ("a\n", "b"), ("", "a\nb\n"), ("a\nb", "a\nc\n")] {
+            let (files, _) = difference(theirs, mine, "settings.rs");
+            assert_eq!(files.len(), 1, "{theirs:?}");
+        }
     }
 }

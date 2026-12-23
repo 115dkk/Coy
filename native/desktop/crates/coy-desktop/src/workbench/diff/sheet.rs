@@ -12,6 +12,7 @@ use gpui_kit::{ElementId, SharedString};
 
 use super::patch::{self, Band, Hunk, Kind, Line, Section, Side};
 use super::source::{Reading, What};
+use super::words::Words;
 
 /// The gaps that the person opened, by the name of the file, and the texts to fill them with.
 #[derive(Clone, Debug, Default)]
@@ -34,6 +35,8 @@ pub struct Sheet {
     pub changes: Vec<DiffLinePosition>,
     /// What hangs in the viewer in one column, and in two.
     pub hung: [Hung; 2],
+    /// What changed within the lines.
+    pub words: Words,
 }
 
 /// What an annotation of the viewer stands for.
@@ -91,6 +94,7 @@ impl Sheet {
             whole_only: HashSet::new(),
             changes: Vec::new(),
             hung: Default::default(),
+            words: Words::default(),
         };
         for (at, change) in reading.changes.iter().enumerate() {
             let name = change.name.as_str();
@@ -133,6 +137,7 @@ impl Sheet {
             sheet.sections.push(section);
         }
         sheet.hung = [false, true].map(|two| sheet.hang(reading, acts, two));
+        sheet.words = Words::of(reading.changes.iter().map(|change| change.name.as_str()).zip(&sheet.sections));
         sheet
     }
 
@@ -338,7 +343,7 @@ mod tests {
 
     use super::super::source::Change;
     use super::*;
-    use crate::workbench::changes_view::model::Became;
+    use crate::workbench::became::Became;
 
     const PATCH: &str = "diff --git a/a.rs b/a.rs\nindex 1..2 100644\n--- a/a.rs\n+++ b/a.rs\n@@ -2,3 +2,3 @@ fn one()\n l2\n-l3\n+L3\n l4\n@@ -8,3 +8,4 @@ fn two()\n l8\n+new\n l9\n l10\n";
 

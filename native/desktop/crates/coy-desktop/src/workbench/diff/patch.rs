@@ -637,6 +637,40 @@ pub fn as_new(path: &str, text: &str) -> Section {
     section
 }
 
+/// What leads from one text to another, each change with some of the lines around it. Two texts that say the same have no hunks.
+pub fn between(path: &str, old: &str, new: &str, around: usize) -> Section {
+    let [a, b] = ['a', 'b'].map(|side| on_disk(path, side));
+    let head = format!("diff --git {a} {b}\n--- {a}{}\n+++ {b}{}\n", file_label(&a), file_label(&b));
+    let compared = similar::TextDiff::configure().timeout(std::time::Duration::from_secs(1)).diff_lines(old, new);
+    let line = |change: similar::Change<&str>| {
+        let kind = match change.tag() {
+            similar::ChangeTag::Equal => Kind::Same,
+            similar::ChangeTag::Delete => Kind::Removed,
+            similar::ChangeTag::Insert => Kind::Added,
+        };
+        Line { kind, text: body(change.value()).to_owned(), unended: !change.value().ends_with('\n') }
+    };
+    let lines: Vec<Line> = compared.iter_all_changes().map(line).collect();
+    // The runs of lines that belong together. `similar` can write a patch itself, but its numbers are wrong where it has moved a change.
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    for at in (0..lines.len()).filter(|at| lines[*at].kind != Kind::Same) {
+        let run = at.saturating_sub(around)..(at + 1 + around).min(lines.len());
+        match runs.last_mut().filter(|last| last.end >= run.start) {
+            Some(last) => last.end = run.end,
+            None => runs.push(run),
+        }
+    }
+    let count = |lines: &[Line], without: Kind| lines.iter().filter(|line| line.kind != without).count();
+    let hunk = |run: Range<usize>| {
+        let (before, lines) = (&lines[..run.start], &lines[run]);
+        let (old_count, new_count) = (count(lines, Kind::Added), count(lines, Kind::Removed));
+        let (old, new) = (location(count(before, Kind::Added), old_count), location(count(before, Kind::Removed), new_count));
+        Hunk { old, old_count, new, new_count, scope: String::new(), lines: lines.to_vec() }
+    };
+    let hunks = runs.into_iter().map(hunk).collect();
+    Section { head, old_path: Some(path.into()), new_path: Some(path.into()), hunks, ..Section::default() }
+}
+
 #[derive(Clone, Copy)]
 struct Row<'a> {
     old: Option<usize>,
@@ -828,6 +862,24 @@ mod tests {
 
     fn simple(hunks: &str) -> Section {
         one(&format!("--- a/f\n+++ b/f\n{hunks}"))
+    }
+
+    #[test]
+    fn two_texts_are_compared_with_numbers_that_hold() {
+        // A change that can stand in many places, as in a file of lines that are all the same.
+        let mine = format!("first\n{}", "x\n".repeat(29));
+        let cases = [("x\nx y\n", mine.as_str()), ("a\n", "b"), ("", "a\nb\n"), ("a\nb", "a\nc\n"), ("a\nb\nc\nd\ne\nf\ng\nh\n", "a\nB\nc\nd\ne\nf\ng\nH\n")];
+        for (old, new) in cases {
+            let section = between("새 파일.txt", old, new, 2);
+            assert_eq!(sections(&section.text()), std::slice::from_ref(&section), "it is read back as it was written");
+            // Each line stands where its number says.
+            let [olds, news] = [old, new].map(|text| text.split_inclusive('\n').map(body).collect::<Vec<_>>());
+            for row in numbered(&section) {
+                assert!(row.old.is_none_or(|at| olds[at - 1] == row.line.text) && row.new.is_none_or(|at| news[at - 1] == row.line.text), "{old:?} {new:?}");
+            }
+        }
+        assert_eq!(between("a", cases[4].0, cases[4].1, 1).hunks.len(), 2);
+        assert!(between("a", "same\n", "same\n", 3).hunks.is_empty());
     }
 
     #[test]

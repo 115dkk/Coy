@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
+use coy_theme::color::{Hex, Rgba, blend, contrast_ratio};
 use coy_theme::{Mode, TokenSet};
 use gpui_kit::component::Theme;
 use gpui_kit::component::highlighter::HighlightTheme;
-use gpui_kit::{App, Global, Hsla};
+use gpui_kit::{App, Global, Hsla, hsla};
 use serde_json::{Value, json};
 
 use crate::theme::{self, AppTheme};
@@ -79,23 +80,55 @@ fn highlight_theme(tokens: &TokenSet) -> Option<HighlightTheme> {
         .ok()
 }
 
-struct Installed;
-
-impl Global for Installed {}
-
-/// Gives the Kit the theme's inks for code, now and whenever the theme changes. Every part that shows code may call it.
-pub fn install(cx: &mut App) {
-    if cx.has_global::<Installed>() {
-        return;
-    }
-    cx.set_global(Installed);
-    // Changing the mode gives the Kit back its own colours, and is followed by this.
-    cx.observe_global::<AppTheme>(lay_on).detach();
-    lay_on(cx);
+/// What stands behind the words of a line that went, and of the one that came in its place.
+#[derive(Clone, Copy, Debug)]
+pub struct WordMarks {
+    pub gone: Hsla,
+    pub come: Hsla,
 }
 
-fn lay_on(cx: &mut App) {
+impl Global for WordMarks {}
+
+impl WordMarks {
+    /// The colour of what happened to the line, so deep in the dark and so pale in the light that every ink of the code can be read on it, and
+    /// that it is seen on the wash of the line without crying out.
+    fn of(tokens: &TokenSet) -> WordMarks {
+        let mode = tokens.mode();
+        let color = |css: &str| theme::color(tokens, css).unwrap_or_default();
+        let names = INKS.iter().map(|(_, name)| css(mode, name)).chain([PLAIN.to_owned()]);
+        let inks: Vec<Hex> = names.map(|css| hex_of(color(&css))).collect();
+        let sheet = hex_of(color("var(--mx-workspace-sheet)"));
+        let mark = |status: Hsla| {
+            let line = blend(hex_of(status), sheet, WASH);
+            let fits = |plate: &Hsla| {
+                let plate = hex_of(*plate);
+                contrast_ratio(plate, line) <= SEEN && inks.iter().all(|ink| contrast_ratio(*ink, plate) >= READS)
+            };
+            let (full, away) = if mode == Mode::Dark { (0.85, -1.) } else { (0.5, 1.) };
+            (0..=100).map(|step| hsla(status.h, status.s.min(full), 0.5 + away * step as f32 / 200., 1.)).find(fits).unwrap_or_default()
+        };
+        WordMarks { gone: mark(color("var(--mx-danger)")), come: mark(color("var(--mx-success)")) }
+    }
+}
+
+/// How strongly the Kit washes a line that changed.
+const WASH: f64 = 0.12;
+/// How far a changed word stands out from its line, at the most.
+const SEEN: f64 = 1.3;
+/// How far an ink stands out from what it lies on, at the least. A little over the 4.5 that is asked for, since colours are rounded.
+const READS: f64 = 4.6;
+/// The ink of code that has none of its own.
+const PLAIN: &str = "var(--mx-code-ink, var(--mx-text))";
+
+fn hex_of(color: Hsla) -> Hex {
+    let color = gpui_kit::Rgba::from(color);
+    Rgba { r: color.r, g: color.g, b: color.b, a: 1. }.to_hex()
+}
+
+/// Gives the Kit the theme's inks for code. It is done whenever the theme is applied, for the Kit has colours of its own for each mode.
+pub fn lay_on(cx: &mut App) {
     let tokens = TokenSet::build(AppTheme::global(cx).mode, None);
+    cx.set_global(WordMarks::of(&tokens));
     if let Some(colours) = highlight_theme(&tokens) {
         Theme::update(cx, |theme| theme.highlight_theme = Arc::new(colours));
     }
@@ -106,7 +139,6 @@ mod tests {
     use std::prelude::v1::test;
 
     use coy_theme::Value as Css;
-    use coy_theme::color::{Hex, Rgba, blend, contrast_ratio};
 
     use super::*;
 
@@ -123,11 +155,26 @@ mod tests {
             // A page of code, the line with the cursor, and a block of code in a reply.
             let line = over(color("color-mix(in srgb, var(--mx-text) 4%, transparent)"), sheet);
             let block = over(color("var(--mx-code-surface, var(--mx-bg-layer-1))"), sheet);
-            // A line of a comparison, as the Kit washes it. Its plate behind a changed word is so strong that it leaves 2.8:1, so a comparison has none.
+            // A line of a diff, as the Kit washes it, and the words in it that changed.
             let [added, removed] = ["var(--mx-success)", "var(--mx-danger)"].map(|status| over(Rgba { a: 0.12, ..color(status) }, sheet));
-            for (what, name) in INKS {
-                let ink = color(&css(mode, name)).to_hex();
-                for (place, under) in [("sheet", sheet), ("line", line), ("block", block), ("added line", added), ("removed line", removed)] {
+            let words = WordMarks::of(&tokens);
+            let [came, gone] = [words.come, words.gone].map(hex_of);
+            for (word, line) in [(came, added), (gone, removed)] {
+                let seen = contrast_ratio(word, line);
+                assert!(word != line && seen >= 1.08, "a changed word is to be seen on its line, {}: {word:?} on {line:?} {seen}", mode.name());
+            }
+            let places = [
+                ("sheet", sheet),
+                ("line", line),
+                ("block", block),
+                ("added line", added),
+                ("removed line", removed),
+                ("added word", came),
+                ("removed word", gone),
+            ];
+            for (what, name) in INKS.iter().chain(&[("plain code", "")]) {
+                let ink = if name.is_empty() { color(PLAIN) } else { color(&css(mode, name)) }.to_hex();
+                for (place, under) in places {
                     let ratio = contrast_ratio(ink, under);
                     assert!(ratio >= 4.5, "{what} on the {place}, {}: {ratio}", mode.name());
                 }

@@ -3,7 +3,7 @@
 
 use coy_i18n::Arg;
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::diff::{Diff, DiffDecoration, DiffFile, DiffHunkSeparator, DiffLineRange, DiffMode, DiffSide};
+use gpui_kit::component::diff::{Diff, DiffDecoration, DiffFile, DiffHunkSeparator, DiffLineRange, DiffMode, DiffSide, DiffState};
 use gpui_kit::component::input::Copy;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
@@ -12,9 +12,9 @@ use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::super::changes_view::model::Became;
-use super::super::changes_view::{counts, letter, small_button, when};
-use super::super::side::{self, BAND, band_button};
+use super::super::became::Became;
+use super::super::changes_view::{counts, when};
+use super::super::side::{self, BAND, band_button, reachable, small_button};
 use super::super::{BenchPrefs, with_keys};
 use super::conflict::Keep;
 use super::patch::{Band, Side};
@@ -27,7 +27,7 @@ use crate::theme::AppTheme;
 use crate::widgets;
 
 /// Two columns need this much room.
-pub(super) const TWO: f32 = 760.;
+pub(in crate::workbench) const TWO: f32 = 760.;
 /// The band over a hunk, without its two hairlines.
 const STRIP: f32 = 28.;
 /// A line of the list of files, and how many are seen at once.
@@ -182,7 +182,7 @@ impl DiffDocument {
             .min_w_0()
             .gap(px(8.))
             .text_size(app.font_ui)
-            .child(letter(change.became, app, cx))
+            .child(change.became.mark("became", app, cx))
             .child(div().min_w_0().truncate().text_color(app.text).when(change.undone, |name| name.line_through()).child(name))
             .child(folder)
             .child(counts((change.counts.0 as u64, change.counts.1 as u64), app))
@@ -224,7 +224,7 @@ impl DiffDocument {
         };
         let shown = (is_it && change.became != Became::Deleted).then(|| self.picture(&path, cx)).flatten();
         let words = match (change.became, shown.is_some()) {
-            (Became::Added, _) => "A new picture.",
+            (Became::New | Became::Added, _) => "A new picture.",
             (Became::Deleted, _) => "The picture was deleted.",
             (_, true) => "This is the picture as it is now. The earlier one cannot be shown.",
             _ => "The picture changed. It cannot be shown as it was then.",
@@ -320,16 +320,16 @@ impl DiffDocument {
         let wide = self.bounds.size.width >= px(TWO);
         let changes = !self.sheet.changes.is_empty();
         let go = |id: &'static str, icon: IconName, label: &str, forward: bool| {
-            reachable(band_button(id, icon, with_keys(t(cx, label), label), app), app).on_click(cx.listener(move |this, _, _, cx| this.step(forward, cx)))
+            band_button(id, icon, with_keys(t(cx, label), label), app).on_click(cx.listener(move |this, _, _, cx| this.step(forward, cx)))
         };
         let columns = (wide && changes).then(|| {
             let label = if two { "Show in one column" } else { "Side by side" };
-            reachable(band_button("columns", Lucide::Columns2, t(cx, label), app), app)
-                .when(two, |button| button.bg(app.pressed).text_color(app.text))
-                .on_click(cx.listener(|_, _, _, cx| {
+            band_button("columns", Lucide::Columns2, t(cx, label), app).when(two, |button| button.bg(app.pressed).text_color(app.text)).on_click(cx.listener(
+                |_, _, _, cx| {
                     BenchPrefs::update(cx, |prefs| prefs.diff_in_one = !prefs.diff_in_one);
                     cx.notify();
-                }))
+                },
+            ))
         });
         let buttons = h_flex()
             .flex_none()
@@ -397,13 +397,9 @@ impl DiffDocument {
         let (annotations, notes) = (hung.around(top), hung.notes.clone());
         let this = cx.weak_entity();
         let of = |this: &WeakEntity<Self>, name: &str, cx: &App| this.upgrade().and_then(|this| this.read(cx).sheet.file(name));
-        let viewer = Diff::new(&self.state)
-            .size_full()
-            .border_0()
-            .bg(app.sheet)
+        let viewer = viewer(&self.state, app, cx)
             .header_visible(self.has_heads())
-            .hunk_separator(DiffHunkSeparator::Simple)
-            .soft_wrap(BenchPrefs::get(cx).soft_wrap)
+            .span_highlights(self.sheet.words.around(top, cx))
             .annotations(annotations)
             .decorations(self.washes(app))
             .render_annotation({
@@ -411,7 +407,7 @@ impl DiffDocument {
                 move |annotation, _, cx| {
                     let note = notes.get(annotation.id()).cloned();
                     let drawn = note.and_then(|note| this.update(cx, |this, cx| this.note(&note, &app, cx)).ok());
-                    drawn.unwrap_or_else(|| Empty.into_any_element())
+                    drawn.map_or_else(|| Empty.into_any_element(), |drawn| prose(drawn, cx))
                 }
             })
             .render_header({
@@ -422,14 +418,14 @@ impl DiffDocument {
                         let buttons = this.file_buttons(at, &app, cx);
                         h_flex().w_full().h(px(26.)).gap(px(8.)).child(div().flex_1().min_w_0().child(this.file_words(at, &app, cx))).children(buttons)
                     });
-                    head.map_or_else(|_| Empty.into_any_element(), IntoElement::into_any_element)
+                    head.map_or_else(|_| Empty.into_any_element(), |head| prose(head, cx))
                 }
             })
             .notice({
                 let (this, app) = (this.clone(), app.clone());
                 move |file: &DiffFile, _, cx| {
                     let at = of(&this, file.path(), cx)?;
-                    this.update(cx, |this, cx| this.no_lines(at, &app, cx)).ok()
+                    this.update(cx, |this, cx| this.no_lines(at, &app, cx)).ok().map(|words| prose(words, cx))
                 }
             })
             .on_line_hover(move |line, _, cx| {
@@ -474,7 +470,7 @@ impl DiffDocument {
                     }
                 }),
             )
-            .child(AsCode(viewer.into_any_element()))
+            .child(AsCode::new(viewer, cx))
             .context_menu(menu);
         div().relative().size_full().child(body).children(self.ask_button(app, cx)).into_any_element()
     }
@@ -507,12 +503,40 @@ impl DiffDocument {
     }
 }
 
-/// The viewer takes the size of its text as a part of the interface's, which is 14 px here, and so draws code smaller than a file shows it.
-/// Within this the interface has the 16 px that the viewer reckons with.
-struct AsCode(AnyElement);
+/// The viewer of the Kit as it is dressed here, for a diff and for the comparison of a file with the disk. Draw it in [`AsCode`].
+pub(in crate::workbench) fn viewer(state: &Entity<DiffState>, app: &AppTheme, cx: &App) -> Diff {
+    let viewer = Diff::new(state).size_full().border_0().bg(app.sheet).hunk_separator(DiffHunkSeparator::Simple);
+    viewer.soft_wrap(BenchPrefs::get(cx).soft_wrap)
+}
+
+/// Draws the viewer as code. It takes the size of its text as a part of the interface's, which is 14 px here, and so would draw code smaller
+/// than a file shows it: within this the interface has the 16 px that the viewer reckons with. Of the font it knows the name alone, and
+/// not the weight and the ligatures that a file has.
+pub(in crate::workbench) struct AsCode {
+    viewer: AnyElement,
+    font: TextStyleRefinement,
+}
 
 impl AsCode {
     const REM: Pixels = px(16.);
+
+    pub(in crate::workbench) fn new(viewer: impl IntoElement, cx: &App) -> AsCode {
+        let mut style = StyleRefinement::default();
+        fonts::code_style(&mut style, cx);
+        AsCode { viewer: viewer.into_any_element(), font: style.text }
+    }
+
+    fn within<R>(&mut self, window: &mut Window, draw: impl FnOnce(&mut AnyElement, &mut Window) -> R) -> R {
+        let (viewer, font) = (&mut self.viewer, self.font.clone());
+        window.with_rem_size(Some(Self::REM), |window| window.with_text_style(Some(font), |window| draw(viewer, window)))
+    }
+}
+
+/// What stands among the lines and is no code.
+fn prose(content: impl IntoElement, cx: &App) -> AnyElement {
+    let mut frame = div().w_full();
+    fonts::prose_style(frame.style(), cx);
+    frame.child(content).into_any_element()
 }
 
 impl Element for AsCode {
@@ -528,12 +552,12 @@ impl Element for AsCode {
     }
 
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
-        (window.with_rem_size(Some(Self::REM), |window| self.0.request_layout(window, cx)), ())
+        (self.within(window, |viewer, window| viewer.request_layout(window, cx)), ())
     }
 
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
-        window.with_rem_size(Some(Self::REM), |window| {
-            self.0.prepaint(window, cx);
+        self.within(window, |viewer, window| {
+            viewer.prepaint(window, cx);
         });
     }
 
@@ -547,19 +571,13 @@ impl Element for AsCode {
         window: &mut Window,
         cx: &mut App,
     ) {
-        window.with_rem_size(Some(Self::REM), |window| self.0.paint(window, cx));
+        self.within(window, |viewer, window| viewer.paint(window, cx));
     }
 }
 
 /// The selection ends with the same event, after the listeners of what lies over the lines.
 fn let_go_soon(at: Point<Pixels>, window: &mut Window, cx: &mut Context<DiffDocument>) {
     cx.defer_in(window, move |this, _, cx| this.let_go(at, cx));
-}
-
-/// Tab goes to the button, and Enter presses it.
-fn reachable(button: Stateful<Div>, app: &AppTheme) -> Stateful<Div> {
-    let ring = app.border_strong;
-    button.border_1().border_color(transparent_black()).tab_index(0).focus_visible(move |style| style.border_color(ring))
 }
 
 /// The id of something that stands at a part of a file.
@@ -582,19 +600,11 @@ impl Render for DiffDocument {
         let viewer = instead.is_none();
         let body = instead.unwrap_or_else(|| self.body(&app, cx));
         let trouble = self.trouble.clone().map(|(words, detail)| {
-            let close = small_button("dismiss", IconName::Close, t(cx, "Dismiss"), true, &app).on_click(cx.listener(|this, _, _, cx| {
+            let close = cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.trouble = None;
                 cx.notify();
-            }));
-            h_flex()
-                .w_full()
-                .flex_none()
-                .items_start()
-                .gap(px(4.))
-                .px(px(12.))
-                .pb(px(8.))
-                .child(widgets::error_notice(words, detail, &app).flex_1())
-                .child(close)
+            });
+            div().w_full().flex_none().px(px(12.)).pb(px(8.)).child(side::trouble(words, detail, None, close, &app, cx))
         });
         // What was read before stays to be seen, and is not what there is now.
         let failed = if let (Told::Failed(trouble), false) = (&self.told, is_empty) { Some(trouble.words(cx)) } else { None };
@@ -635,7 +645,7 @@ impl Render for DiffDocument {
             .child(self.head(&app, cx))
             .children(failed)
             .children(trouble)
-            .child(div().relative().flex_1().min_h_0().w_full().border_t_1().border_color(app.border_muted).child(measure.absolute().size_full()).child(body))
+            .child(div().relative().flex_1().min_h_0().w_full().child(measure.absolute().size_full()).child(body))
             .children(left_out)
     }
 }
