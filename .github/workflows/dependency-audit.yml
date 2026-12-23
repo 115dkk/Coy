@@ -103,7 +103,13 @@ jobs:
           fetch=""
           while IFS= read -r lock; do
             echo "::group::cargo audit $lock"
-            cargo audit --file "$lock" $fetch || status=1
+            judged=()
+            # The experiment with Servo, which is in no release. Servo 0.9.0, the newest there is, holds both crates at these versions.
+            # - cookie: private cookies in a process that forks. Servo builds the crate without them.
+            # - libsqlite3-sys: a database whose log somebody else wrote. The engine opens those of its own profile alone.
+            # Before a program that ships links the engine, both are to be gone, or judged again for a profile that is kept.
+            if [[ "$lock" == native/coy-engine/Cargo.lock ]]; then judged=(--ignore RUSTSEC-2026-0594 --ignore RUSTSEC-2026-0459); fi
+            cargo audit --file "$lock" $fetch "${judged[@]}" || status=1
             echo "::endgroup::"
             # The advisory database is fetched once, by the first lockfile.
             fetch="--no-fetch"

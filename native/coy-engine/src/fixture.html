@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Coy frame probe</title>
+<style>
+  body { margin: 0; height: 4000px; background: white; color: black }
+  .corner { position: fixed; width: 54px; height: 54px; z-index: 2 }
+  #line { position: absolute; left: 80px; top: 80px; font: 40px/64px 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif; white-space: nowrap }
+  span { display: inline-block; width: 64px; text-align: center }
+  input, textarea, button { position: fixed; left: 80px; width: 320px; height: 48px; font-size: 22px }
+  button { left: 450px; width: 140px }
+  #marker { position: absolute; top: 400px; left: 660px; width: 240px; height: 60px; background: #125894 }
+  #counter { position: sticky; top: 10px; margin-left: 100px; width: 120px }
+  #bar { position: fixed; top: 80px; left: 440px; width: 60px; height: 60px; background: #643ed0 }
+  @keyframes travel { from { transform: translateX(0) } to { transform: translateX(55vw) } }
+  .moving { animation: travel 1.5s linear infinite alternate }
+  #scale { position: fixed; top: 0; left: 50%; width: 40px; height: 40px; background: #177c73 }
+  @media (max-width: 800px) { #scale { background: #a82066 } }
+</style>
+<div class="corner" style="top:0;left:0;background:#e02345"></div>
+<div class="corner" style="top:0;right:0;background:#29b85c"></div>
+<div class="corner" style="bottom:0;left:0;background:#2752ce"></div>
+<div class="corner" style="bottom:0;right:0;background:#f9ad18"></div>
+<div id="counter">0</div>
+<div id="line" lang="ko"><span>한</span><span>글</span><span>봄</span>Coy</div>
+<input id="field" style="top:180px" autocomplete="off">
+<textarea id="area" style="top:260px"></textarea>
+<button id="motion" style="top:180px">Animate</button>
+<button id="clear" style="top:260px">Clear</button>
+<button id="read" style="top:340px">Read</button>
+<div id="marker"></div><div id="bar"></div><div id="scale"></div>
+<script src="/fixture.js"></script>

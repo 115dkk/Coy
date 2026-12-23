@@ -1,0 +1,33 @@
+[workspace]
+
+[package]
+name = "coy-engine-spike"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99.1"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+coy-frame-channel = { path = "../desktop/crates/coy-frame-channel" }
+serde_json = "1"
+# Enable only the encoder needed for first.png in the reader.
+image = { version = "0.25", default-features = false, features = ["png"] }
+servo = { version = "=0.9.0", default-features = false, features = [
+    "aws-lc-rs", # Let Servo install its TLS provider.
+    "bundled", # Embed resources and use bundled FreeType without a Servo checkout.
+    "harfrust", # Shape text with one backend, including the Hangul sample.
+    "js_jit", # Match the JIT configuration of the SpiderMonkey release archives.
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2" # Process CPU clock, including Servo's worker threads.
+
+[target.'cfg(windows)'.dependencies]
+# ANGLE instead of the system's OpenGL: it draws with Direct3D 11, which Windows has without a graphics card too. The system's OpenGL
+# needs a driver, and gave no context on a machine without one. Its two libraries have to lie beside the program.
+servo = { version = "=0.9.0", default-features = false, features = ["no-wgl"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_System_ProcessStatus", # Peak working set.
+    "Win32_System_Threading", # Current process and CPU times.
+] }

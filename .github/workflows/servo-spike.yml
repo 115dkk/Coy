@@ -1,0 +1,110 @@
+name: servo-spike
+
+# The first experiment with Servo (ADR 0002, ADR 0009): whether an engine that is linked into a program of ours builds on a hosted runner,
+# how much time and disk that takes, and whether it paints a page without a window and takes Korean. The program is native/coy-engine, which
+# nothing ships. Building it needs tens of gigabytes, so it is built here and on nobody's own computer.
+on:
+  pull_request:
+    paths:
+      - native/coy-engine/**
+      - native/desktop/crates/coy-frame-channel/**
+      - scripts/servo/**
+      - .github/workflows/servo-spike.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: servo-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # No cache on purpose: the time and the disk of a first build are what is asked.
+  engine:
+    name: engine (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-24.04 }
+          - { name: windows, os: windows-2022 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - name: The compilers and libraries Servo asks for (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends clang-20 libclang-20-dev lld-20 llvm-20 cmake ninja-build pkg-config gperf m4 \
+            libfontconfig1-dev libfreetype6-dev libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dri libx11-dev libxkbcommon-dev libdbus-1-dev \
+            libudev-dev libunwind-dev fonts-noto-cjk
+          {
+            echo "LIBCLANG_PATH=/usr/lib/llvm-20/lib"
+            echo "CC=clang-20"
+            echo "CXX=clang++-20"
+            echo "RUSTFLAGS=-Clinker=clang-20 -Clink-arg=-fuse-ld=lld-20"
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/ct"
+          } >> "$GITHUB_ENV"
+      - name: The compilers Servo asks for (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          test -f "/c/Program Files/LLVM/bin/libclang.dll"
+          {
+            echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin'
+            echo 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link.exe'
+            echo 'CC_x86_64_pc_windows_msvc=clang-cl.exe'
+            echo 'CXX_x86_64_pc_windows_msvc=clang-cl.exe'
+            echo 'CARGO_TARGET_DIR=D:\ct'
+            echo 'CARGO_HOME=D:\ch'
+          } >> "$GITHUB_ENV"
+      # The pin of the repository's rust-toolchain.toml.
+      - name: Rust
+        working-directory: native/coy-engine
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Build
+        working-directory: native/coy-engine
+        run: node ../../scripts/servo/measure.mjs build "$RUNNER_TEMP/evidence" cargo build --locked --release --timings --bin coy-engine-spike
+      # The program with the libraries that lie beside it, away from the build tree, as a release would have it.
+      - name: Stage
+        run: |
+          stage="$RUNNER_TEMP/stage"; built="$(cygpath -u "$CARGO_TARGET_DIR" 2>/dev/null || echo "$CARGO_TARGET_DIR")/release"
+          mkdir -p "$stage"
+          cp "$built"/coy-engine-spike* "$stage"/ && rm -f "$stage"/*.d "$stage"/*.pdb
+          find "$built" -maxdepth 1 \( -name '*.dll' -o -name '*.so*' \) -exec cp {} "$stage"/ \;
+          # ANGLE's libraries stay where the crate's build script made them.
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            for library in libEGL.dll libGLESv2.dll; do cp "$built"/build/mozangle-*/out/"$library" "$stage"/; done
+          fi
+          ls -l "$stage" | tee "$RUNNER_TEMP/evidence/sizes.txt"
+          du -sk "$built/.." | tee -a "$RUNNER_TEMP/evidence/sizes.txt"
+      - name: Run it without a display
+        run: |
+          cd "$RUNNER_TEMP/stage"
+          env -u DISPLAY -u WAYLAND_DISPLAY node "$GITHUB_WORKSPACE/scripts/servo/measure.mjs" run "$RUNNER_TEMP/evidence" ./coy-engine-spike --self-test "$RUNNER_TEMP/evidence"
+      - name: Evidence
+        if: always()
+        run: |
+          evidence="$RUNNER_TEMP/evidence"; mkdir -p "$evidence"
+          cp -r "$CARGO_TARGET_DIR/cargo-timings" "$evidence"/ 2>/dev/null || true
+          { echo "### ${{ matrix.name }}"; echo '```json'; cat "$evidence"/build.json "$evidence"/run.json "$evidence"/result.json 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: servo-${{ matrix.name }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 30
