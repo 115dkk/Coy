@@ -7,6 +7,7 @@ mod changes;
 mod diff;
 mod jobs;
 mod rows;
+pub mod search;
 mod sessions;
 
 use std::{

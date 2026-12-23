@@ -131,6 +131,7 @@
   "The judge gives the probability that the answer is yes. Up to the share above the call runs, beyond it the second judge decides.": "Bộ phán xét đưa ra xác suất câu trả lời là có. Lệnh gọi được chạy nếu không vượt mức đã đặt ở trên; vượt mức đó thì bộ phán xét thứ hai quyết định.",
   "The model does not answer in time, refuses, or its quota is spent.": "Mô hình không trả lời kịp thời, từ chối trả lời hoặc đã hết hạn mức.",
   "The program that starts the server. You can paste a whole command line.": "Chương trình khởi động máy chủ. Bạn có thể dán cả dòng lệnh.",
+  "The project is set when a task starts. Start a new task to work in another one.": "Dự án được chọn khi tác vụ bắt đầu. Hãy bắt đầu một tác vụ mới để làm việc trong dự án khác.",
   "The server ended before it was ready.": "Máy chủ đã dừng trước khi sẵn sàng nhận kết nối.",
   "The sign-in did not start.": "Không thể bắt đầu đăng nhập.",
   "The two folders overlap": "Đường dẫn của hai thư mục chồng lên nhau",

@@ -131,6 +131,7 @@
   "The judge gives the probability that the answer is yes. Up to the share above the call runs, beyond it the second judge decides.": "Le juge donne la probabilité que la réponse soit oui. Jusqu'à la valeur ci-dessus, l'appel s'exécute ; au-delà, le second juge décide.",
   "The model does not answer in time, refuses, or its quota is spent.": "Le modèle ne répond pas à temps, refuse de répondre ou a épuisé son quota.",
   "The program that starts the server. You can paste a whole command line.": "Le programme qui démarre le serveur. Vous pouvez coller la ligne de commande complète.",
+  "The project is set when a task starts. Start a new task to work in another one.": "Le projet est fixé au démarrage d’une tâche. Démarrez une nouvelle tâche pour travailler dans un autre.",
   "The server ended before it was ready.": "Le serveur s’est arrêté avant d’être prêt.",
   "The sign-in did not start.": "La connexion n’a pas pu démarrer.",
   "The two folders overlap": "Les deux dossiers se chevauchent",

@@ -2,14 +2,14 @@
 //! above, the Kit textarea with input-method composition, and the model picker and send button below. Enter sends and
 //! Shift+Enter starts a new line, as in Mixdog. While a turn runs, the button stops it for as long as nothing is typed, and Escape
 //! always does. While the connection is down it takes no input and says why. Pictures and documents go with the prompt: pasted,
-//! dropped on the conversation or picked with the plus button.
+//! dropped on the conversation or picked with the plus button. What is typed after "/", "@" and "$" has a list over the field.
 
 use std::rc::Rc;
 
 use coy_i18n::{Arg, Strings};
 use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, IndentInline, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -17,9 +17,13 @@ use gpui_kit::*;
 
 use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
 use crate::commands::{self, Command};
+use crate::connection::Core;
 use crate::fonts;
+use crate::mentions::{self, Kind, Mentions};
 use crate::model_picker::{ModelPicker, Parameters, parameters};
+use crate::palette::{Line, Listing, Palette, Pick};
 use crate::project::{self, Place};
+use crate::settings::Category;
 use crate::strings::{self, I18n, elapsed, t};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
@@ -145,7 +149,10 @@ pub enum ComposerEvent {
     /// Put a summary in place of what was said so far.
     Compact,
     NewTask,
-    Settings,
+    /// Show the archived sessions.
+    Archived,
+    /// Show the settings, or one page of them.
+    Settings(Option<Category>),
 }
 
 pub struct Composer {
@@ -164,8 +171,9 @@ pub struct Composer {
     /// How full the session's context is.
     context: Option<ContextUse>,
     context_open: bool,
-    /// The marked line of the list of commands; `None` once Escape has put the list away, until the text changes.
-    marked: Option<usize>,
+    /// The list over the field, and the files and skills that may stand in it.
+    palette: Palette,
+    mentions: Entity<Mentions>,
     attachments: Vec<Attachment>,
     /// Prompts to put back once the syllable that is being composed is done.
     coming_back: Vec<Prompt>,
@@ -173,7 +181,7 @@ pub struct Composer {
     not_run: Option<SharedString>,
     /// Why the last thing that was to be attached is not.
     refusal: Option<SharedString>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -187,6 +195,10 @@ impl Composer {
                 this.put_back(window, cx);
                 this.text_changed(cx);
             }
+            if matches!(event, InputEvent::Focus | InputEvent::Blur) {
+                this.palette.focused = matches!(event, InputEvent::Focus);
+                this.follow_list(cx);
+            }
             if let InputEvent::PressEnter { secondary, shift } = event {
                 let composing = state.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some();
                 let text = state.read(cx).value().to_string();
@@ -196,7 +208,12 @@ impl Composer {
             }
         });
         // A composition that is cancelled is no change to the Kit: it only draws the field anew.
-        let drawn = cx.observe_in(&input, window, |this, _, window, cx| this.put_back_soon(window, cx));
+        let drawn = cx.observe_in(&input, window, |this, _, window, cx| {
+            this.put_back_soon(window, cx);
+            this.follow_text(cx);
+        });
+        let mentions = cx.new(|_| Mentions::default());
+        let found = cx.observe(&mentions, |_, _, cx| cx.notify());
         let picker = cx.new(|cx| ModelPicker::new(window, cx));
         Composer {
             input,
@@ -209,12 +226,13 @@ impl Composer {
             queued: Vec::new(),
             context: None,
             context_open: false,
-            marked: Some(0),
+            palette: Palette::default(),
+            mentions,
             attachments: Vec::new(),
             coming_back: Vec::new(),
             not_run: None,
             refusal: None,
-            _subscriptions: [subscription, drawn],
+            _subscriptions: [subscription, drawn, found],
         }
     }
 
@@ -228,7 +246,8 @@ impl Composer {
     /// Sends the prompt. A new task needs a model first: without one the prompt stays, and the models are shown.
     fn send(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.attachments.is_empty() {
-            let command = self.marked.and_then(|at| self.commands(cx).get(at).map(|entry| Ok(entry.command))).or_else(|| commands::parse(&text));
+            let marked = self.listing(cx).and_then(|listing| Some(self.palette.marked(&listing.lines)?.pick.clone()));
+            let command = if let Some(Pick::Command(command)) = marked { Some(Ok(command)) } else { commands::parse(&text) };
             match command {
                 Some(Ok(command)) => return self.run(command, window, cx),
                 Some(Err(name)) => {
@@ -252,16 +271,6 @@ impl Composer {
         self.put_back(window, cx);
     }
 
-    /// The commands that what is typed may become.
-    fn commands(&self, cx: &App) -> Vec<&'static commands::Entry> {
-        if !self.attachments.is_empty() || self.marked.is_none() {
-            return Vec::new();
-        }
-        let mut commands = commands::matching(&self.input.read(cx).value());
-        commands.retain(|entry| entry.command != Command::Daybreak || self.picker.read(cx).offers_daybreak());
-        commands
-    }
-
     fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         self.refusal = None;
         if command == Command::Compact && self.draft {
@@ -272,11 +281,23 @@ impl Composer {
             self.not_run = Some(t(cx, "Daybreak is not available for this model and account."));
             return cx.notify();
         }
+        if command == Command::Context && self.context.is_none() {
+            self.not_run = Some(t(cx, "Start the task with a message before running this command."));
+            return cx.notify();
+        }
+        if command == Command::Project && !self.draft {
+            self.not_run = Some(t(cx, "The project is set when a task starts. Start a new task to work in another one."));
+            return cx.notify();
+        }
         self.set_text(String::new(), window, cx);
         match command {
             Command::Compact => cx.emit(ComposerEvent::Compact),
             Command::NewTask => cx.emit(ComposerEvent::NewTask),
-            Command::Settings => cx.emit(ComposerEvent::Settings),
+            Command::Archived => cx.emit(ComposerEvent::Archived),
+            Command::Settings => cx.emit(ComposerEvent::Settings(None)),
+            Command::Page(category) => cx.emit(ComposerEvent::Settings(Some(category))),
+            Command::Project => self.palette.show_projects(),
+            Command::Context => self.context_open = true,
             Command::Model => self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx)),
             Command::Effort => self.picker.update(cx, |picker, cx| picker.open_efforts(true, cx)),
             Command::Daybreak => self.picker.update(cx, |picker, cx| picker.switch_daybreak(cx)),
@@ -284,40 +305,143 @@ impl Composer {
         cx.notify();
     }
 
-    /// Moves the mark in the list of commands, around its ends. Without a list the key is the field's.
-    fn mark(&mut self, step: isize, cx: &mut Context<Self>) {
-        let count = self.commands(cx).len() as isize;
-        if let Some(at) = self.marked.filter(|_| count > 0) {
+    // ── the list over the field (palette.rs) ──
+
+    /// Looks what stands at the cursor. The field says nothing of a syllable that is being composed but that it is drawn anew.
+    fn follow_text(&mut self, cx: &mut Context<Self>) {
+        let input = self.input.read(cx);
+        let (text, composing) = (input.value(), input.is_composing());
+        let cursor = (composing || input.selected_range().is_empty()).then(|| input.cursor());
+        if self.palette.follow(text, cursor, composing, mentions::token_at) {
+            self.follow_list(cx);
+        }
+    }
+
+    /// Has the files and skills follow the list that is seen now.
+    fn follow_list(&mut self, cx: &mut Context<Self>) {
+        let token = self.palette.token().filter(|_| self.blocked.is_none()).cloned();
+        self.mentions.update(cx, |mentions, cx| mentions.follow(token.as_ref(), cx));
+        cx.notify();
+    }
+
+    /// The list for what is being typed, if it has one.
+    fn listing(&self, cx: &App) -> Option<Listing> {
+        if self.blocked.is_some() {
+            return None;
+        }
+        if self.palette.has_projects() {
+            return Some(Listing { label: "Select project", lines: project::lines(self.place.as_ref(), &self.recent, cx), ..Listing::default() });
+        }
+        let token = self.palette.token()?;
+        match token.kind {
+            Kind::Command if self.attachments.is_empty() => {
+                let offered = commands::matching(&token.query).into_iter().filter(|entry| match entry.command {
+                    Command::Daybreak => self.picker.read(cx).offers_daybreak(),
+                    Command::Project => self.draft,
+                    Command::Context => self.context.is_some(),
+                    _ => true,
+                });
+                let line = |entry: &commands::Entry| Line {
+                    pick: Pick::Command(entry.command),
+                    heading: None,
+                    icon: None,
+                    name: format!("/{}", entry.name).into(),
+                    faint: 0..0,
+                    matched: 0..0,
+                    about: Some(t(cx, entry.about)),
+                    chip: None,
+                };
+                let lines: Vec<_> = offered.map(line).collect();
+                (!lines.is_empty()).then(|| Listing { label: "Commands", lines, ..Listing::default() })
+            }
+            Kind::Command => None,
+            Kind::File if !self.mentions.read(cx).has_files() => None,
+            Kind::File | Kind::Skill => Some(self.mentions.read(cx).listing(token, cx)),
+        }
+    }
+
+    /// Moves the mark. Without a list, or with one of no lines, the key is the field's.
+    fn mark(&mut self, by: isize, cx: &mut Context<Self>) {
+        if let Some(listing) = self.listing(cx).filter(|listing| !listing.lines.is_empty()) {
             cx.stop_propagation();
-            self.marked = Some((at as isize + step).rem_euclid(count) as usize);
+            self.palette.step(by, &listing.lines);
             cx.notify();
         }
     }
 
-    /// The commands, over the field: the marked one runs on Enter, any on a click.
-    fn command_list(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
-        let commands = self.commands(cx);
-        if commands.is_empty() {
-            return None;
+    pub(crate) fn point(&mut self, line: &Pick, cx: &mut Context<Self>) {
+        if self.palette.point(line) {
+            cx.notify();
         }
-        let rows = commands.into_iter().enumerate().map(|(at, entry)| {
-            h_flex()
-                .id(entry.name)
-                .w_full()
-                .h(px(32.))
-                .px(px(10.))
-                .gap(px(12.))
-                .rounded(app.radius_md)
-                .cursor_pointer()
-                .text_size(app.font_ui)
-                .when(Some(at) == self.marked, |row| row.bg(app.pressed))
-                .hover(|style| style.bg(app.hover))
-                .child(div().w(px(88.)).flex_none().text_color(app.text).font_weight(fonts::LABEL).child(format!("/{}", entry.name)))
-                .child(div().min_w_0().truncate().text_color(app.text_muted).child(t(cx, entry.about)))
-                .on_click(cx.listener(move |this, _, window, cx| this.run(entry.command, window, cx)))
+    }
+
+    /// The marked line, when a key that takes it was pressed. The key goes no further while the lines answer what was typed before.
+    fn marked(&mut self, cx: &mut Context<Self>) -> Option<Pick> {
+        let listing = self.listing(cx)?;
+        let line = self.palette.marked(&listing.lines);
+        if line.is_some() || listing.waits {
+            cx.stop_propagation();
+        }
+        line.filter(|_| !listing.waits).map(|line| line.pick.clone())
+    }
+
+    fn enter(&mut self, enter: &Enter, window: &mut Window, cx: &mut Context<Self>) {
+        if enter.shift || enter.secondary {
+            return;
+        }
+        if let Some(pick) = self.marked(cx).filter(|_| !self.palette.ends_a_composition()) {
+            self.take(pick, window, cx);
+        }
+    }
+
+    /// Tab writes a command out, and takes any other line as Enter does.
+    fn tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let composing = self.input.read(cx).is_composing();
+        match self.marked(cx).filter(|_| !composing) {
+            Some(Pick::Command(command)) => {
+                if let Some(entry) = commands::ALL.iter().find(|entry| entry.command == command) {
+                    self.write_mention(format!("/{}", entry.name), window, cx);
+                }
+            }
+            Some(pick) => self.take(pick, window, cx),
+            None => {}
+        }
+    }
+
+    pub(crate) fn take(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        match pick {
+            Pick::Command(command) => return self.run(command, window, cx),
+            Pick::File(path) => self.write_mention(mentions::file_mention(&path), window, cx),
+            Pick::Skill(name) => self.write_mention(format!("${name}"), window, cx),
+            Pick::Place(place) => cx.emit(ComposerEvent::Place(place)),
+            Pick::Folder => cx.emit(ComposerEvent::PickFolder),
+        }
+        self.palette.put_away();
+        self.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Writes `words` where the sign and what was typed after it stand, and goes on after a space.
+    fn write_mention(&mut self, words: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(range) = self.palette.token().map(|token| token.range.clone()) else { return };
+        self.input.update(cx, |state, cx| {
+            // A click may come while a syllable is composed. It stays as it is, and is a part of what was typed.
+            if state.is_composing() {
+                state.unmark_text(window, cx);
+            }
+            let spaced = state.value().get(range.end..).is_some_and(|after| after.starts_with(' '));
+            let end = range.start + words.len() + 1;
+            state.set_selected_range(range, cx);
+            state.replace(if spaced { words } else { words + " " }, window, cx);
+            state.set_selected_range(end..end, cx);
         });
-        let rows: Vec<_> = rows.collect();
-        Some(v_flex().w_full().p(px(6.)).mb(px(8.)).rounded(app.radius_lg).border_1().border_color(app.border_muted).bg(app.composer_surface).children(rows))
+    }
+
+    /// The session or the project whose files and skills are offered.
+    pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, project: Option<&str>, cx: &mut Context<Self>) {
+        if self.mentions.update(cx, |mentions, _| mentions.set_work(core, thread, project)) {
+            self.follow_list(cx);
+        }
     }
 
     fn send_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -415,7 +539,7 @@ impl Composer {
     }
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
-        (self.marked, self.not_run) = (Some(0), None);
+        self.not_run = None;
         cx.notify();
     }
 
@@ -508,7 +632,7 @@ impl Composer {
         self.picker.update(cx, |picker, cx| picker.set_enabled(blocked.is_none(), cx));
         if self.blocked != blocked {
             self.blocked = blocked;
-            cx.notify();
+            self.follow_list(cx);
         }
     }
 
@@ -751,6 +875,9 @@ impl Render for Composer {
                     .capture_action(cx.listener(Self::paste))
                     .capture_action(cx.listener(|this, _: &MoveUp, _, cx| this.mark(-1, cx)))
                     .capture_action(cx.listener(|this, _: &MoveDown, _, cx| this.mark(1, cx)))
+                    .capture_action(cx.listener(Self::enter))
+                    .capture_action(cx.listener(|this, _: &IndentInline, window, cx| this.tab(window, cx)))
+                    .capture_key_down(cx.listener(|this, _, _, _| this.palette.pressed()))
                     .px(px(16.))
                     .pt(px(10.))
                     .pb(px(2.))
@@ -778,35 +905,31 @@ impl Render for Composer {
                     .child(send),
             );
         let queue = self.queue(&app, cx);
-        let commands = self.command_list(&app, cx);
+        let list = self.listing(cx).map(|listing| self.palette.draw(&listing, &app, cx));
+        let card = div().relative().w_full().child(self.palette.measure()).children(list).child(card);
         let chip = project::chip(&cx.entity(), self.place.as_ref(), &self.recent, self.draft, &app, cx);
         let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(div().min_w_0().child(chip));
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
             if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
                 return;
             }
-            // The list of commands goes first: whoever puts it away does not mean the turn.
-            if this.commands(cx).is_empty() {
+            // The list goes first: whoever puts it away does not mean the turn.
+            if this.listing(cx).is_none() {
                 this.stop(cx);
             } else {
-                this.marked = None;
-                cx.notify();
+                this.palette.put_away();
+                this.follow_list(cx);
             }
         });
-        v_flex()
-            .w_full()
-            .on_key_down(escape)
-            .child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.)))))
-            .children(queue)
-            .children(commands)
-            .child(card)
-            .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
+        v_flex().w_full().on_key_down(escape).child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.))))).children(queue).child(card).child(
+            h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
                 match (&self.blocked, self.not_run.as_ref().or(self.refusal.as_ref())) {
                     (Some(reason), _) => line.child(reason.clone()),
                     (None, Some(refusal)) => line.text_color(app.danger).child(refusal.clone()),
                     (None, None) => line,
                 }
-            }))
+            }),
+        )
     }
 }
 

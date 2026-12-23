@@ -131,6 +131,7 @@
   "The judge gives the probability that the answer is yes. Up to the share above the call runs, beyond it the second judge decides.": "判定者は、この質問の答えが「はい」になる確率を数値で返します。上で決めた値以下なら実行し、超えた場合は第2判定者が判定します。",
   "The model does not answer in time, refuses, or its quota is spent.": "モデルが時間内に応答しない場合や、回答を拒否した場合、クォータを使い切った場合にチェックが失敗します。",
   "The program that starts the server. You can paste a whole command line.": "サーバーを起動するプログラムです。コマンドラインをそのまま貼り付けることもできます。",
+  "The project is set when a task starts. Start a new task to work in another one.": "プロジェクトはタスクの開始時に決まります。別のプロジェクトで作業するには、新しいタスクを開始してください。",
   "The server ended before it was ready.": "接続の準備が整う前にサーバーが終了しました。",
   "The sign-in did not start.": "サインインを開始できませんでした。",
   "The two folders overlap": "2つのフォルダーのパスが重複しています",

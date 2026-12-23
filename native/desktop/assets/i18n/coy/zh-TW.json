@@ -131,6 +131,7 @@
   "The judge gives the probability that the answer is yes. Up to the share above the call runs, beyond it the second judge decides.": "評判會給出此問題答案為「是」的機率。不超過上方設定的值時執行呼叫，超過時由第二評判判定。",
   "The model does not answer in time, refuses, or its quota is spent.": "模型未能及時回覆、拒絕回答或已用完配額。",
   "The program that starts the server. You can paste a whole command line.": "用來啟動伺服器的程式。可以直接貼上整行命令。",
+  "The project is set when a task starts. Start a new task to work in another one.": "專案在任務開始時確定。要在其他專案中工作，請開始新任務。",
   "The server ended before it was ready.": "伺服器尚未就緒就已結束執行。",
   "The sign-in did not start.": "無法開始登入。",
   "The two folders overlap": "兩個資料夾的路徑重疊",
