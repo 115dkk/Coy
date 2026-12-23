@@ -1,0 +1,725 @@
+//! One connection to one core, and what a person does over it.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use coy_presentation::{HandedBack, NullReducer, PresentationModel};
+use mixdog_app_protocol::v2::thread::ThreadListResponse;
+use mixdog_app_server_client::engine::{Client, ladder_delay, new_op_id};
+use mixdog_app_server_client::{
+    CallOptions, ClientError, ClientEvent, ClientInfo, Clock, ConnectOptions, ConnectionStatus, Connector, DEFAULT_LADDER, InitializeCapabilities, Json,
+    ProtocolClient, ProtocolClientExt, ReplyAddress, ServerRequest, ServerRequestAnswer, Target, connect, options::SystemClock,
+};
+use mixdog_protocol::{ApprovalResolution, ConnectionKind, ThreadSummary};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::runtime::Handle;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{Notify, watch};
+use tokio::task::JoinHandle;
+
+use crate::requests::Asked;
+use crate::sessions::{PAGE, SessionList, shown};
+use crate::updates::{ConversationState, Updates};
+use crate::{Answer, Closed, LinkState, PhoneError, Request, Session, Sessions};
+
+/// Every call the phone makes of the core. A phone comes as the origin `relay`, to which not every method is open.
+#[cfg(test)]
+pub(crate) const METHODS: [&str; 10] = [
+    "initialize",
+    "app/subscribe",
+    "thread/list",
+    "thread/resume",
+    "thread/unsubscribe",
+    "thread/start",
+    "turn/start",
+    "turn/interrupt",
+    "project/list",
+    "op/status",
+];
+
+/// How many sessions one call reads. The core ends a page early that would grow too large.
+const READ: usize = 50;
+/// How many of the messages sent here are remembered, for one that comes back.
+const REMEMBERED: usize = 128;
+
+/// Which core a connection is to. A phone may know several and have a connection to each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreRef {
+    /// The one the phone keeps it under. The connector is given it ([`Target`]), and only the connector knows how it is reached.
+    pub id: String,
+    /// The one the person knows it by.
+    pub name: String,
+}
+
+pub struct ConnectionOptions {
+    pub core: CoreRef,
+    /// The way to the core. It is asked for a new connection whenever the last one ended, and it alone notices a dead one: what it
+    /// hands out has to end when the network does.
+    pub connector: Arc<dyn Connector>,
+    /// What the core calls this device where it names one.
+    pub device: String,
+    /// The version to name to the core when the connector was told none ([`Connector::version`]).
+    pub version: String,
+}
+
+/// The connection to one core. It connects by itself, again and again, until it is closed or dropped; whatever is asked before it
+/// stands, or while it is made again, waits for it.
+pub struct Connection {
+    core: CoreRef,
+    inner: Arc<Inner>,
+    keeper: JoinHandle<()>,
+}
+
+pub(crate) struct Inner {
+    pub model: Arc<PresentationModel>,
+    pub link: watch::Sender<LinkState>,
+    /// Something has changed that the model does not tell of.
+    pub touched: Notify,
+    client: watch::Sender<Option<Arc<Client>>>,
+    /// Ends the wait before the next try of the first connection.
+    wake: Notify,
+    list: Mutex<SessionList>,
+    /// One page at a time.
+    reading: tokio::sync::Mutex<()>,
+    asked: Mutex<Asked>,
+    open: Mutex<Opened>,
+    gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    sent: Mutex<Vec<Sent>>,
+    runtime: Handle,
+}
+
+/// The conversations that are to be open.
+#[derive(Default)]
+struct Opened {
+    list: Vec<Open>,
+    /// How often one was opened: the same session opened again is told from its beginning.
+    count: u64,
+}
+
+struct Open {
+    session: String,
+    count: u64,
+    /// The core has opened it.
+    there: bool,
+}
+
+impl Opened {
+    /// The number of a new opening; `None` when the session is on the list already.
+    fn want(&mut self, session: &str) -> Option<u64> {
+        if self.list.iter().any(|open| open.session == session) {
+            return None;
+        }
+        self.count += 1;
+        self.list.push(Open { session: session.to_owned(), count: self.count, there: false });
+        Some(self.count)
+    }
+}
+
+/// A message that was sent here, for as long as it may come back.
+struct Sent {
+    name: String,
+    /// It did.
+    back: bool,
+}
+
+/// A project of the core, to start a task in.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Project {
+    pub path: String,
+    pub name: String,
+    #[serde(default)]
+    hidden: bool,
+}
+
+/// What a new task starts with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewTask {
+    /// The folder on the core to work in; `None` for a task of no project.
+    pub folder: Option<String>,
+    pub text: String,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Connection {
+    /// Starts connecting, on the runtime this is called in. What comes of it is told by [`Updates`], which one reader has to read.
+    pub fn start(options: ConnectionOptions) -> (Self, Updates) {
+        let (model, changes) = PresentationModel::new();
+        let inner = Arc::new(Inner {
+            model,
+            link: watch::Sender::new(LinkState::Connecting { attempt: 0, problem: None }),
+            touched: Notify::new(),
+            client: watch::Sender::new(None),
+            wake: Notify::new(),
+            list: Mutex::default(),
+            reading: tokio::sync::Mutex::default(),
+            asked: Mutex::default(),
+            open: Mutex::default(),
+            gates: Mutex::default(),
+            sent: Mutex::default(),
+            runtime: Handle::current(),
+        });
+        let core = options.core.clone();
+        let keeper = tokio::spawn(keep(inner.clone(), options));
+        (Self { core, inner: inner.clone(), keeper }, Updates::new(inner, changes))
+    }
+
+    pub fn core(&self) -> &CoreRef {
+        &self.core
+    }
+
+    pub fn link(&self) -> LinkState {
+        self.inner.link.borrow().clone()
+    }
+
+    /// Tries to connect at once in place of waiting for the next try: the network is back, the app is in front again.
+    pub fn wake(&self) {
+        self.inner.wake.notify_one();
+        if let Some(client) = &*self.inner.client.borrow() {
+            client.attacher().attach_now();
+        }
+    }
+
+    /// Ends the connection for good. What still waits for an answer fails with [`PhoneError::Closed`].
+    pub async fn close(&self) {
+        self.keeper.abort();
+        if let Some(client) = self.inner.end(Closed::ByApp) {
+            client.close().await;
+        }
+    }
+
+    pub fn sessions(&self) -> Sessions {
+        self.inner.lists().0
+    }
+
+    /// Reads the list anew, as far as it was read.
+    pub async fn refresh_sessions(&self) -> Result<(), PhoneError> {
+        let client = self.inner.client().await?;
+        self.inner.read_list(&client).await
+    }
+
+    /// Reads the next page of the list, if there is one.
+    pub async fn more_sessions(&self) -> Result<(), PhoneError> {
+        let client = self.inner.client().await?;
+        self.inner.read_more(&client).await
+    }
+
+    /// Opens a conversation. Its rows come as updates until [`Connection::close_conversation`], also over new connections.
+    pub async fn open(&self, session: &str) -> Result<(), PhoneError> {
+        self.inner.open(session).await
+    }
+
+    /// Stops following a conversation. Its work goes on.
+    pub fn close_conversation(&self, session: &str) {
+        self.inner.close_conversation(session);
+    }
+
+    /// Sends a message to a session and answers the name it went under, once the core has it. Its row has that name
+    /// ([`Row::UserMessage`], `sent_as`), and so has its place among those that wait while a turn runs. It goes over a new connection
+    /// when this one ends, once and not twice.
+    pub async fn send(&self, session: &str, text: &str) -> Result<String, PhoneError> {
+        let name = self.inner.remember();
+        let params = json!({ "threadId": session, "input": input(&name, text) });
+        let client = self.inner.client().await?;
+        loop {
+            return match client.call_raw("turn/start", params.clone(), CallOptions::default()).await {
+                Ok(_) => Ok(name),
+                // It was lost with its connection, and the core has it on record that it never runs under that operation. So it
+                // may go again, under another.
+                Err(ClientError::OpNotApplied(_)) => continue,
+                Err(ClientError::OpOutcomeUnknown { .. }) => Err(PhoneError::Unknown { name }),
+                Err(error) => Err(error.into()),
+            };
+        }
+    }
+
+    /// Stops the running turn. What it has done stays. A message that nothing has come of yet leaves the conversation and is
+    /// answered, to go back into the field.
+    pub async fn stop(&self, session: &str) -> Result<Option<String>, PhoneError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Stopped {
+            #[serde(default)]
+            restore_text: String,
+            #[serde(default)]
+            restored_submission_ids: Vec<String>,
+        }
+        let client = self.inner.client().await?;
+        let params = json!({ "threadId": session, "restorePrompt": true });
+        let stopped: Stopped = client.call_typed("turn/interrupt", &params, CallOptions::default()).await?;
+        let news = self.inner.comes_back(&stopped.restored_submission_ids, true);
+        Ok(Some(stopped.restore_text).filter(|text| news && !text.trim().is_empty()))
+    }
+
+    /// The projects the core knows, to start a task in.
+    pub async fn projects(&self) -> Result<Vec<Project>, PhoneError> {
+        #[derive(Deserialize)]
+        struct Known {
+            projects: Vec<Project>,
+        }
+        let client = self.inner.client().await?;
+        let known: Known = client.call_typed("project/list", &json!({}), CallOptions::default()).await?;
+        Ok(known.projects.into_iter().filter(|project| !project.hidden).collect())
+    }
+
+    /// Starts a task with its first message, on the model that new tasks start on at the core. The task and its message are one
+    /// request: either both are there afterwards or neither, and there is one of them however often the connection ends.
+    pub async fn start_task(&self, task: NewTask) -> Result<Session, PhoneError> {
+        let name = self.inner.remember();
+        let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {}, "initialInput": input(&name, &task.text) });
+        if let Some(folder) = &task.folder {
+            params["projectPath"] = json!(folder);
+            params["draft"]["projectPath"] = json!(folder);
+        }
+        let client = self.inner.client().await?;
+        let answer = loop {
+            match client.call_raw("thread/start", params.clone(), CallOptions::default()).await {
+                // The core knows a new task by the name of its message and answers the one it has, so it may be asked again also when
+                // nobody can tell what became of it.
+                Err(ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => {}
+                answer => break answer?,
+            }
+        };
+        let summary = ThreadSummary::deserialize(&answer["thread"]).map_err(|error| PhoneError::Protocol(format!("thread/start: {error}")))?;
+        let session = Session::of(&summary, &[], &[]);
+        lock(&self.inner.list).upsert(summary);
+        self.inner.touched.notify_one();
+        Ok(session)
+    }
+
+    /// All that waits for the person now.
+    pub fn requests(&self) -> Vec<Request> {
+        self.inner.lists().1
+    }
+
+    /// Answers a request and returns once the core has taken the answer. When the connection ends before that, the answer waits for the
+    /// next one and is given there, if the core still asks. [`PhoneError::NotAsked`]: something else came first, and this is no answer
+    /// any more.
+    pub async fn answer(&self, request: &str, answer: Answer) -> Result<(), PhoneError> {
+        let client = self.inner.client().await?;
+        let mut given = false;
+        loop {
+            let mut events = client.events();
+            let Some((asked, address)) = still_asked(&client, request).await? else {
+                return if given { Ok(()) } else { Err(PhoneError::NotAsked) };
+            };
+            let approval = coy_presentation::Approval::from_request(&asked).ok_or(PhoneError::NotAsked)?;
+            let decision = answer.decide(&Request::of(&approval).kind)?;
+            match client.respond(address, ServerRequestAnswer::Result(json!(&decision))).await {
+                Ok(()) => given = true,
+                Err(ClientError::StaleAttachment | ClientError::ConnectionLost) => continue,
+                Err(error) => return Err(error.into()),
+            }
+            loop {
+                match events.recv().await {
+                    Ok(ClientEvent::ServerRequestResolved(done)) if done.request_id == approval.id => {
+                        return match done.resolution {
+                            ApprovalResolution::Decided { decision: taken, .. } if taken.approved == decision.approved => Ok(()),
+                            _ => Err(PhoneError::NotAsked),
+                        };
+                    }
+                    // Whether it arrived shows in what the core still asks on the next connection.
+                    Ok(ClientEvent::Status(ConnectionStatus::Reconnecting { .. })) | Err(RecvError::Lagged(_)) => break,
+                    Ok(ClientEvent::Status(ConnectionStatus::Closed { .. })) | Err(RecvError::Closed) => return Err(PhoneError::Closed),
+                    Ok(_) => {}
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.keeper.abort();
+        // What still waits for an answer holds the client, which would go on connecting for it.
+        if let Some(client) = self.inner.end(Closed::ByApp) {
+            self.inner.runtime.spawn(async move { client.close().await });
+        }
+    }
+}
+
+/// A page is on its way. However that ends, also when nobody waits for it any more, the list stops keeping what is told meanwhile.
+struct Reading<'a>(&'a Mutex<SessionList>);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        lock(self.0).stop();
+    }
+}
+
+/// A message as `turn/start` and `thread/start` take it.
+fn input(name: &str, text: &str) -> Json {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
+    json!({ "prompt": text, "options": { "displayText": text, "submittedAt": now, "clientSubmissionId": name } })
+}
+
+/// The request on the connection that is there now. The core asks everything again right after the greeting, so an answer to a call
+/// says that it is all here. A connection that ends between that answer and the look leaves nothing to see: hence twice.
+async fn still_asked(client: &Client, request: &str) -> Result<Option<(ServerRequest, ReplyAddress)>, PhoneError> {
+    let look = || client.pending_replies().into_iter().find(|(asked, _)| asked.id().to_string() == request);
+    for _ in 0..2 {
+        if let Some(found) = look() {
+            return Ok(Some(found));
+        }
+        loop {
+            match client.call_raw("op/status", json!({ "scope": "core", "opIds": [] }), CallOptions::default()).await {
+                Err(ClientError::ConnectionLost) => {}
+                Err(ClientError::ClientClosed | ClientError::VersionRefused { .. }) => return Err(PhoneError::Closed),
+                _ => break,
+            }
+        }
+    }
+    Ok(look())
+}
+
+impl Inner {
+    /// The client, once the first connection stood.
+    async fn client(&self) -> Result<Arc<Client>, PhoneError> {
+        let (mut client, mut link) = (self.client.subscribe(), self.link.subscribe());
+        loop {
+            if matches!(*link.borrow_and_update(), LinkState::Closed(_)) {
+                return Err(PhoneError::Closed);
+            }
+            if let Some(client) = &*client.borrow_and_update() {
+                return Ok(client.clone());
+            }
+            tokio::select! {
+                _ = client.changed() => {}
+                _ = link.changed() => {}
+            }
+        }
+    }
+
+    /// Moves the link on, unless it is over: a keeper that was ended still runs to its next wait, and must not open it again. True when
+    /// it did.
+    fn move_to(&self, state: LinkState) -> bool {
+        self.link.send_if_modified(|link| {
+            let goes_on = !matches!(link, LinkState::Closed(_));
+            if goes_on {
+                *link = state;
+            }
+            goes_on
+        })
+    }
+
+    /// The end, unless it has come already. Answers the client that is left, to be closed.
+    fn end(&self, why: Closed) -> Option<Arc<Client>> {
+        self.move_to(LinkState::Closed(why));
+        self.client.send_replace(None)
+    }
+
+    /// Lets the calls through to a client, unless the link is over.
+    fn serve(&self, client: &Arc<Client>) -> bool {
+        self.client.send_if_modified(|slot| {
+            let goes_on = !matches!(*self.link.borrow(), LinkState::Closed(_));
+            if goes_on {
+                *slot = Some(client.clone());
+            }
+            goes_on
+        })
+    }
+
+    pub fn lists(&self) -> (Sessions, Vec<Request>) {
+        let lanes = self.model.lanes();
+        let asked = lock(&self.asked);
+        let sessions = lock(&self.list).view(&lanes, asked.list());
+        (sessions, asked.list().iter().map(Request::of).collect())
+    }
+
+    /// The conversations that are open, each with the number of its opening, and those that ended by themselves since this was last
+    /// asked.
+    pub fn conversations(&self) -> (Vec<(String, u64)>, Vec<String>) {
+        let lanes = self.model.lanes();
+        let mut ended = Vec::new();
+        let mut open = lock(&self.open);
+        open.list.retain(|open| {
+            let gone = open.there && !lanes.iter().any(|lane| lane.thread_id == open.session);
+            if gone {
+                ended.push(open.session.clone());
+            }
+            !gone
+        });
+        (open.list.iter().filter(|open| open.there).map(|open| (open.session.clone(), open.count)).collect(), ended)
+    }
+
+    pub fn state_of(&self, session: &str) -> Option<ConversationState> {
+        let lane = self.model.lanes().into_iter().find(|lane| lane.thread_id == session)?;
+        Some(ConversationState {
+            title: lane.title,
+            working: lane.working,
+            activity: self.model.activity(session),
+            queued: self.model.queued(session),
+            route: self.model.route(session),
+            context: self.model.context(session),
+        })
+    }
+
+    /// What opens and closes one session goes one after the other: the end of a subscription must not overtake the next one.
+    fn gate(&self, session: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut gates = lock(&self.gates);
+        gates.retain(|_, gate| Arc::strong_count(gate) > 1);
+        gates.entry(session.to_owned()).or_default().clone()
+    }
+
+    async fn open(&self, session: &str) -> Result<(), PhoneError> {
+        let gate = self.gate(session);
+        let (count, _turn) = loop {
+            // It is on the list from here on, so that closing it finds it, however long opening takes.
+            let count = lock(&self.open).want(session);
+            let turn = gate.lock().await;
+            match count {
+                Some(count) => break (count, turn),
+                None if lock(&self.open).list.iter().any(|open| open.session == session && open.there) => return Ok(()),
+                // Somebody else was at it, and it did not open for them.
+                None => {}
+            }
+        };
+        let opened = self.subscribe(session).await;
+        let left = {
+            let mut open = lock(&self.open);
+            match open.list.iter().position(|open| open.count == count) {
+                Some(at) if opened.is_ok() => {
+                    open.list[at].there = true;
+                    false
+                }
+                Some(at) => {
+                    open.list.remove(at);
+                    false
+                }
+                None => opened.is_ok(),
+            }
+        };
+        if left {
+            // It was closed while it was being opened.
+            let _ = self.model.close(session).await;
+        }
+        self.touched.notify_one();
+        opened
+    }
+
+    async fn subscribe(&self, session: &str) -> Result<(), PhoneError> {
+        self.client().await?;
+        loop {
+            match self.model.open(session).await {
+                Err(ClientError::ConnectionLost) => {}
+                opened => return Ok(opened?),
+            }
+        }
+    }
+
+    fn close_conversation(&self, session: &str) {
+        let there = {
+            let mut open = lock(&self.open);
+            let Some(at) = open.list.iter().position(|open| open.session == session) else { return };
+            open.list.remove(at).there
+        };
+        self.touched.notify_one();
+        // One that is still being opened is closed by whoever opens it.
+        if there && let Ok(turn) = self.gate(session).try_lock_owned() {
+            let (model, session) = (self.model.clone(), session.to_owned());
+            self.runtime.spawn(async move {
+                let _ = model.close(&session).await;
+                drop(turn);
+            });
+        }
+    }
+
+    /// A name for a message that is about to go.
+    fn remember(&self) -> String {
+        let name = format!("coy-phone-{}", new_op_id());
+        let mut sent = lock(&self.sent);
+        if sent.len() == REMEMBERED {
+            sent.remove(0);
+        }
+        sent.push(Sent { name: name.clone(), back: false });
+        name
+    }
+
+    /// Whether a message of these names comes back now: it does once, though the core tells of it more than once. One that was not sent
+    /// here (`asked`: it is the answer to something asked here, and so for here all the same) has no name here.
+    fn comes_back(&self, names: &[String], asked: bool) -> bool {
+        let mut sent = lock(&self.sent);
+        let mine: Vec<&mut Sent> = sent.iter_mut().filter(|sent| names.contains(&sent.name)).collect();
+        let news = if mine.is_empty() { asked } else { mine.iter().any(|sent| !sent.back) };
+        mine.into_iter().for_each(|sent| sent.back = true);
+        news
+    }
+
+    pub fn given_back(&self, session: &str) -> Vec<String> {
+        let mine = |back: &HandedBack| self.comes_back(&back.ids, false) && !back.text.trim().is_empty();
+        self.model.take_handed_back(session).into_iter().filter(mine).map(|back| back.text).collect()
+    }
+
+    /// Reads the list from its beginning, as many sessions as it had.
+    async fn read_list(&self, client: &Client) -> Result<(), PhoneError> {
+        let _turn = self.reading.lock().await;
+        let wanted = lock(&self.list).listed().max(PAGE);
+        self.read(client, None, wanted).await
+    }
+
+    async fn read_more(&self, client: &Client) -> Result<(), PhoneError> {
+        let _turn = self.reading.lock().await;
+        let Some(cursor) = lock(&self.list).cursor() else { return Ok(()) };
+        self.read(client, Some(cursor), PAGE).await
+    }
+
+    /// Reads on from `cursor` until the list has `wanted` sessions more, or there are none: a page also names archived ones and those
+    /// of sub-agents, which the list does not show.
+    async fn read(&self, client: &Client, mut cursor: Option<String>, wanted: usize) -> Result<(), PhoneError> {
+        let anew = cursor.is_none();
+        let mut threads = Vec::new();
+        lock(&self.list).begin();
+        let _reading = Reading(&self.list);
+        loop {
+            let mut params = json!({ "limit": READ });
+            if let Some(cursor) = &cursor {
+                params["cursor"] = json!(cursor);
+            }
+            let page: ThreadListResponse = client.call_typed("thread/list", &params, CallOptions::default()).await?;
+            let next = page.next_cursor.filter(|next| !next.is_empty() && cursor.as_ref() != Some(next));
+            threads.extend(page.data);
+            cursor = next;
+            if cursor.is_none() || shown(&threads) >= wanted {
+                break;
+            }
+        }
+        lock(&self.list).end(threads, cursor, anew);
+        self.touched.notify_one();
+        Ok(())
+    }
+}
+
+/// Makes the first connection, however long that takes; `None` when the core does not take this app.
+async fn first_connection(inner: &Inner, options: &ConnectionOptions) -> Option<Client> {
+    let mut attempt = 0;
+    loop {
+        let info = ClientInfo {
+            name: "coy-phone".to_owned(),
+            title: Some(options.device.clone()),
+            version: options.version.clone(),
+            kind: ConnectionKind::Phone,
+            build: None,
+        };
+        let mut connecting = ConnectOptions::new(Target { id: options.core.id.clone() }, options.connector.clone(), info);
+        connecting.capabilities = InitializeCapabilities { approvals_inbox: Some(true), ..InitializeCapabilities::default() };
+        // The presentation model observes the feeds itself, so no conversation is folded twice.
+        connecting.thread_reducer = Some(Arc::new(NullReducer));
+        let error = match connect(connecting).await {
+            Ok(client) => return Some(client),
+            Err(error) => error,
+        };
+        if matches!(error, ClientError::VersionRefused { .. }) {
+            inner.end((&error).into());
+            return None;
+        }
+        let wait = Duration::from_millis(ladder_delay(attempt, SystemClock.jitter(), DEFAULT_LADDER));
+        attempt += 1;
+        inner.move_to(LinkState::Connecting { attempt, problem: Some(error.to_string()) });
+        tokio::select! {
+            () = tokio::time::sleep(wait) => {}
+            () = inner.wake.notified() => {}
+        }
+    }
+}
+
+/// Connects, and follows the connection for as long as there is one.
+async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
+    let Some(client) = first_connection(&inner, &options).await else { return };
+    let client = Arc::new(client);
+    let mut events = client.events();
+    // The core asks right after the greeting, so some of it may have come before anybody listened.
+    lock(&inner.asked).anew();
+    for (request, _) in client.pending_replies() {
+        lock(&inner.asked).ask(&request);
+    }
+    inner.model.attach_client(client.clone());
+    inner.move_to(LinkState::of(&client.status(), &client.server()));
+    if !inner.serve(&client) {
+        return client.close().await;
+    }
+    let read = || {
+        let (inner, client) = (inner.clone(), client.clone());
+        tokio::spawn(async move { inner.read_list(&client).await })
+    };
+    let mut reading = Some(read());
+    loop {
+        let event = tokio::select! {
+            // What the core said before it answered comes first.
+            biased;
+            event = events.recv() => event,
+            answered = async { reading.as_mut().expect("guarded").await }, if reading.is_some() => {
+                reading = None;
+                // Any answer will do, a refusal too: everything that was asked before came ahead of it.
+                if !matches!(answered, Ok(Err(PhoneError::Lost))) && lock(&inner.asked).settle() {
+                    inner.touched.notify_one();
+                }
+                continue;
+            }
+        };
+        let changed = match event {
+            Ok(ClientEvent::Notification(notification)) => lock(&inner.list).follow(&notification),
+            Ok(ClientEvent::ServerRequest(request, _)) => lock(&inner.asked).ask(&request),
+            Ok(ClientEvent::ServerRequestResolved(done)) => lock(&inner.asked).resolve(&done.request_id),
+            Ok(ClientEvent::Status(status)) => {
+                match &status {
+                    ConnectionStatus::Ready { .. } => abandon(reading.replace(read())),
+                    ConnectionStatus::Reconnecting { .. } => lock(&inner.asked).anew(),
+                    ConnectionStatus::Closed { reason } => {
+                        inner.end(reason.into());
+                        break;
+                    }
+                }
+                inner.move_to(LinkState::of(&status, &client.server()));
+                false
+            }
+            Err(RecvError::Lagged(_)) => {
+                // Some of it is lost, so all of it is taken anew.
+                {
+                    let mut asked = lock(&inner.asked);
+                    asked.anew();
+                    for (request, _) in client.pending_replies() {
+                        asked.ask(&request);
+                    }
+                }
+                inner.move_to(LinkState::of(&client.status(), &client.server()));
+                abandon(reading.replace(read()));
+                false
+            }
+            Err(RecvError::Closed) => break,
+            Ok(_) => false,
+        };
+        if changed {
+            inner.touched.notify_one();
+        }
+    }
+    abandon(reading);
+}
+
+fn abandon(reading: Option<JoinHandle<Result<(), PhoneError>>>) {
+    if let Some(reading) = reading {
+        reading.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_method_the_phone_calls_is_open_to_a_phone() {
+        for method in METHODS {
+            let spec = mixdog_app_protocol::client_method_spec(method).unwrap_or_else(|| panic!("{method} is no method of the core"));
+            assert!(spec.origins.contains(&mixdog_protocol::Origin::Relay), "{method} is closed to a phone");
+        }
+        // And there is no other call in this crate.
+        let source = include_str!("connection.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        for call in source.split("client.call_").skip(1) {
+            let method = call.split('"').nth(1).unwrap();
+            assert!(METHODS.contains(&method), "{method} is not in the list above");
+        }
+    }
+}

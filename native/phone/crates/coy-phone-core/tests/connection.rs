@@ -1,0 +1,709 @@
+//! The phone against a scripted core (`mixdog_app_server_client::mock`): what it asks, what it tells the app, and what becomes of both
+//! when the connection ends.
+
+use std::future::Future;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use coy_phone_core::{
+    Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, CoreRef, Edit, LinkState, NewTask, PhoneError, QuestionAnswer, RequestKind,
+    Row, Target, TransportHalves, Update, Updates,
+};
+use mixdog_app_server_client::mock::{MockConn, MockNetwork};
+use serde_json::{Value, json};
+use tokio::time::timeout;
+
+/// No wait is this long: one that is hangs.
+const WAIT: Duration = Duration::from_secs(10);
+
+async fn soon<T>(what: &str, future: impl Future<Output = T>) -> T {
+    timeout(WAIT, future).await.unwrap_or_else(|_| panic!("{what} did not come"))
+}
+
+fn summary(id: &str, at: i64, more: Value) -> Value {
+    let mut summary =
+        json!({ "id": id, "title": id, "preview": "", "updatedAt": at, "messageCount": 0, "cwd": "/w", "classification": "task", "projectPath": null });
+    for (key, value) in more.as_object().unwrap() {
+        summary[key] = value.clone();
+    }
+    summary
+}
+
+fn subscription(mode: &str, seq: u64) -> Value {
+    json!({ "id": "s", "mode": mode, "epoch": "e", "startSeq": seq })
+}
+
+fn agent(id: &str, text: &str) -> Value {
+    json!({ "type": "agentMessage", "id": id, "text": text })
+}
+
+/// The core's end of one connection. What the phone asks by itself is answered with the list `threads`.
+struct Core {
+    conn: MockConn,
+    threads: Vec<Value>,
+}
+
+impl Core {
+    async fn accept(net: &MockNetwork) -> (Self, Value) {
+        let conn = soon("a connection", net.accept()).await;
+        let mut core = Core { conn, threads: vec![summary("a", 1, json!({}))] };
+        let hello = core.asked("initialize").await;
+        (core, hello)
+    }
+
+    fn welcome(&self, hello: &Value) {
+        let known: Value = serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap();
+        let mut result = known["initializeResult"].clone();
+        result["serverInstanceId"] = json!("core");
+        self.answer(hello, result);
+    }
+
+    async fn greet(net: &MockNetwork) -> Self {
+        let (core, hello) = Self::accept(net).await;
+        core.welcome(&hello);
+        core
+    }
+
+    async fn next(&self) -> Value {
+        serde_json::from_str(&soon("a frame", self.conn.next_sent()).await).unwrap()
+    }
+
+    fn answer(&self, call: &Value, result: Value) {
+        self.conn.server_send(&json!({ "id": call["id"], "result": result }));
+    }
+
+    fn refuse(&self, call: &Value, data: Value) {
+        self.conn.server_send(&json!({ "id": call["id"], "error": { "code": -32600, "message": "refused", "data": data } }));
+    }
+
+    fn tell(&self, feed: &str, seq: u64, method: &str, params: Value) {
+        self.conn.server_send(&json!({ "method": method, "feed": { "id": feed, "epoch": "e", "seq": seq }, "params": params }));
+    }
+
+    /// The next frame that is `method`, or the answer to something the core asked.
+    async fn asked(&mut self, method: &str) -> Value {
+        loop {
+            let frame = self.next().await;
+            match frame["method"].as_str() {
+                Some(name) if name == method => return frame,
+                None if method.is_empty() => return frame,
+                Some("initialized") => {}
+                Some("app/subscribe") => self.answer(&frame, json!({ "subscription": subscription("snapshot", 1) })),
+                Some("thread/list") => self.answer(&frame, json!({ "data": self.threads })),
+                Some("op/status") if frame["params"]["opIds"] == json!([]) => self.answer(&frame, json!({ "ops": [] })),
+                _ => panic!("the phone sent {frame} in place of {method}"),
+            }
+        }
+    }
+
+    /// Answers what the phone asks by itself for as long as `done` takes.
+    async fn serve<T>(&mut self, done: impl Future<Output = T>) -> T {
+        let served = async {
+            loop {
+                let left = self.asked("thread/unsubscribe").await;
+                self.answer(&left, json!({}));
+            }
+        };
+        tokio::select! {
+            done = soon("what the core serves", done) => done,
+            () = served => unreachable!("it goes on for ever"),
+        }
+    }
+
+    /// The page the app reads, not the look of the presentation model at its open conversations.
+    async fn page(&mut self) -> Value {
+        loop {
+            let call = self.asked_list().await;
+            if call["params"]["limit"].is_number() {
+                return call;
+            }
+            self.answer(&call, json!({ "data": [] }));
+        }
+    }
+
+    async fn asked_list(&mut self) -> Value {
+        self.asked("thread/list").await
+    }
+}
+
+fn options(net: &Arc<MockNetwork>) -> ConnectionOptions {
+    let core = CoreRef { id: "one".into(), name: "At home".into() };
+    ConnectionOptions { core, connector: net.clone(), device: "Pixel".into(), version: "2.0.0-test".into() }
+}
+
+fn phone() -> (Arc<MockNetwork>, Connection, App) {
+    let net = Arc::new(MockNetwork::default());
+    let (phone, updates) = Connection::start(options(&net));
+    (net, phone, App::new(updates))
+}
+
+/// An app that does what the updates say.
+struct App {
+    updates: Updates,
+    sessions: Vec<String>,
+    more: bool,
+    rows: Vec<Arc<Row>>,
+    requests: Vec<coy_phone_core::Request>,
+    link: Option<LinkState>,
+    back: Vec<String>,
+    ended: Vec<String>,
+}
+
+fn edit<T, U>(list: &mut Vec<U>, edits: Vec<Edit<T>>, show: impl Fn(T) -> U) {
+    for edit in edits {
+        match edit {
+            Edit::Splice { at, remove, insert } => drop(list.splice(at..at + remove, insert.into_iter().map(&show)).collect::<Vec<_>>()),
+            Edit::Replace { at, item } => list[at] = show(item),
+        }
+    }
+}
+
+impl App {
+    fn new(updates: Updates) -> Self {
+        App { updates, sessions: vec![], more: false, rows: vec![], requests: vec![], link: None, back: vec![], ended: vec![] }
+    }
+
+    /// Takes in one update; false at the end.
+    async fn take(&mut self) -> bool {
+        match self.updates.next().await {
+            Some(Update::Link(link)) => self.link = Some(link),
+            Some(Update::Sessions { edits, more, .. }) => {
+                self.more = more;
+                edit(&mut self.sessions, edits, |session| session.title);
+            }
+            Some(Update::Requests(requests)) => self.requests = requests,
+            Some(Update::Conversation { edits, .. }) => edit(&mut self.rows, edits, |row| row),
+            Some(Update::ConversationEnded { session }) => self.ended.push(session),
+            Some(Update::GivenBack { text, .. }) => self.back.push(text),
+            None => return false,
+        }
+        true
+    }
+
+    async fn until(&mut self, what: &str, there: impl Fn(&Self) -> bool) {
+        soon(what, async {
+            while !there(self) {
+                assert!(self.take().await, "the updates ended before {what}");
+            }
+        })
+        .await;
+    }
+
+    fn texts(&self) -> Vec<(&str, &str)> {
+        fn text(row: &Row) -> &str {
+            if let Row::AgentMessage { text, .. } = row { text } else { "" }
+        }
+        self.rows.iter().map(|row| (row.id(), text(row))).collect()
+    }
+}
+
+/// A phone that is connected and has read the list.
+async fn online() -> (Arc<MockNetwork>, Arc<Connection>, App, Core) {
+    let (net, phone, mut app) = phone();
+    let mut core = Core::greet(&net).await;
+    core.serve(app.until("the list", |app| !app.sessions.is_empty())).await;
+    (net, Arc::new(phone), app, core)
+}
+
+/// The same, with the conversation of session `a` open and a message in it.
+async fn reading() -> (Arc<MockNetwork>, Arc<Connection>, App, Core) {
+    let (net, phone, mut app, mut core) = online().await;
+    let opening = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.open("a").await })
+    };
+    let call = core.asked("thread/resume").await;
+    core.answer(&call, json!({ "thread": summary("a", 1, json!({})), "subscription": subscription("snapshot", 1) }));
+    core.tell("a", 1, "thread/snapshot", json!({ "thread": summary("a", 1, json!({})), "items": [agent("one", "first")] }));
+    soon("the open conversation", opening).await.unwrap().unwrap();
+    app.until("its rows", |app| app.rows.len() == 1).await;
+    (net, phone, app, core)
+}
+
+#[tokio::test]
+async fn it_connects_again_and_again_and_what_is_asked_meanwhile_waits() {
+    let net = Arc::new(MockNetwork::default());
+    net.fail_next(2);
+    let (phone, updates) = Connection::start(options(&net));
+    let phone = Arc::new(phone);
+    let mut app = App::new(updates);
+    let stopping = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.stop("a").await })
+    };
+    app.until("a failed try", |app| matches!(&app.link, Some(LinkState::Connecting { attempt, problem: Some(_) }) if *attempt > 0)).await;
+    phone.wake();
+    phone.wake();
+    let (mut core, hello) = Core::accept(&net).await;
+    let client = &hello["params"]["clientInfo"];
+    assert_eq!((&client["title"], &client["kind"], &client["version"]), (&json!("Pixel"), &json!("phone"), &json!("2.0.0-test")));
+    assert_eq!(hello["params"]["capabilities"]["approvalsInbox"], true);
+    core.welcome(&hello);
+    let stop = core.asked("turn/interrupt").await;
+    core.answer(&stop, json!({ "cancelRequested": true, "aborted": true, "restoreText": "", "restoredSubmissionIds": [] }));
+    assert_eq!(soon("the stop", stopping).await.unwrap(), Ok(None));
+    app.until("being online", |app| matches!(app.link, Some(LinkState::Online(_)))).await;
+    let Some(LinkState::Online(info)) = &app.link else { unreachable!() };
+    let said: Value = serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap();
+    let (said, can) = (&said["initializeResult"], info.can);
+    assert_eq!((&json!(info.version), &json!(info.system)), (&said["serverVersion"], &said["platformOs"]));
+    for (name, there) in [("office", can.office), ("browser", can.browser), ("computer", can.computer), ("voice", can.voice)] {
+        assert_eq!(there, said["capabilities"][name]["state"] == "available", "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_phone_has_a_connection_to_each_core_it_knows() {
+    let (home, away) = (Arc::new(MockNetwork::default()), Arc::new(MockNetwork::default()));
+    let mut apps = Vec::new();
+    for (net, title) in [(&home, "at home"), (&away, "away")] {
+        let options = ConnectionOptions { core: CoreRef { id: title.into(), name: title.into() }, ..options(net) };
+        let (connection, updates) = Connection::start(options);
+        assert_eq!(connection.core().name, title);
+        let mut core = Core::greet(net).await;
+        core.threads = vec![summary("a", 1, json!({ "title": title }))];
+        let mut app = App::new(updates);
+        core.serve(app.until("the list", |app| !app.sessions.is_empty())).await;
+        apps.push((connection, app, core));
+    }
+    // The same id names another session at each, and one that ends leaves the other alone.
+    let (first, mut app, _core) = apps.remove(0);
+    first.close().await;
+    app.until("the end", |app| matches!(app.link, Some(LinkState::Closed(Closed::ByApp)))).await;
+    let (second, app, core) = &mut apps[0];
+    assert!(app.sessions == ["away"] && matches!(second.link(), LinkState::Online(_)));
+    core.tell("app", 1, "thread/deleted", json!({ "threadId": "a" }));
+    app.until("the end of its session", |app| app.sessions.is_empty()).await;
+}
+
+#[tokio::test]
+async fn a_core_of_another_version_ends_it_and_says_both() {
+    let (net, phone, mut app) = phone();
+    let (core, hello) = Core::accept(&net).await;
+    core.refuse(&hello, json!({ "reason": "clientOutdated", "serverVersion": "3.0.0", "clientVersion": "2.0.0-test" }));
+    let over = LinkState::Closed(Closed::OtherVersion { core: "3.0.0".into(), app: "2.0.0-test".into() });
+    app.until("the end", |app| app.link.as_ref() == Some(&over)).await;
+    assert!(!soon("the end of the updates", app.take()).await);
+    assert_eq!(phone.send("a", "hello").await, Err(PhoneError::Closed));
+}
+
+#[tokio::test]
+async fn closing_ends_what_waits_and_the_updates() {
+    let (_net, phone, mut app, mut core) = online().await;
+    let sending = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.send("a", "hello").await })
+    };
+    core.asked("turn/start").await;
+    soon("closing", phone.close()).await;
+    assert_eq!(soon("the message", sending).await.unwrap(), Err(PhoneError::Closed));
+    app.until("the end", |app| app.link == Some(LinkState::Closed(Closed::ByApp))).await;
+    assert!(!soon("the end of the updates", app.take()).await);
+    assert_eq!(core.conn.client_close(), Some(1000));
+}
+
+/// A way to a core that fails, but not before it is told to, and until then holds the thread it runs on.
+struct Stuck {
+    entered: Sender<()>,
+    fail: Mutex<Receiver<()>>,
+}
+
+#[async_trait]
+impl Connector for Stuck {
+    async fn open(&self, _: &Target) -> Result<TransportHalves, String> {
+        self.entered.send(()).unwrap();
+        self.fail.lock().unwrap().recv_timeout(WAIT).unwrap();
+        Err("no way".into())
+    }
+}
+
+/// What connects runs on to its next wait after it was ended. It must not open the link again by then.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_closed_while_it_connects_stays_closed() {
+    let ((entered, connecting), (fail, failing)) = (channel(), channel());
+    let connector = Arc::new(Stuck { entered, fail: Mutex::new(failing) });
+    let (connection, _updates) = Connection::start(ConnectionOptions { connector: connector.clone(), ..options(&Arc::default()) });
+    connecting.recv_timeout(WAIT).unwrap();
+    connection.close().await;
+    fail.send(()).unwrap();
+    // It holds the connector for as long as it runs.
+    soon("its end", async {
+        while Arc::strong_count(&connector) > 1 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert_eq!(connection.link(), LinkState::Closed(Closed::ByApp));
+    assert_eq!(soon("the refusal", connection.send("a", "late")).await, Err(PhoneError::Closed));
+}
+
+#[tokio::test]
+async fn a_phone_that_is_let_go_connects_no_more() {
+    let (net, phone, mut app, core) = online().await;
+    // The way to the core is gone, and something waits for it.
+    net.fail_next(usize::MAX);
+    core.conn.server_close(1006, "gone");
+    app.until("the loss", |app| matches!(app.link, Some(LinkState::Reconnecting { .. }))).await;
+    let refreshing = tokio::spawn({
+        let inner = phone.clone();
+        async move { inner.refresh_sessions().await }
+    });
+    tokio::task::yield_now().await;
+    refreshing.abort();
+    let _ = refreshing.await;
+    drop(phone);
+    app.until("the end", |app| app.link == Some(LinkState::Closed(Closed::ByApp))).await;
+    drop(app);
+    soon("the end of the client", async {
+        while Arc::strong_count(&net) > 1 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_list_comes_page_by_page_and_stays_current() {
+    let (net, phone, mut app) = phone();
+    let phone = Arc::new(phone);
+    let mut core = Core::greet(&net).await;
+    // A page that shows too little is followed by the next: archived sessions and those of sub-agents are on it as well.
+    let call = core.page().await;
+    assert_eq!(call["params"], json!({ "limit": 50 }));
+    let mut first = vec![summary("old", 1, json!({ "archived": true })), summary("agent", 2, json!({ "agentSession": true }))];
+    first.push(summary("one", 1000, json!({ "projectPath": "/w/app" })));
+    core.answer(&call, json!({ "data": first, "nextCursor": "p2" }));
+    let call = core.page().await;
+    assert_eq!(call["params"]["cursor"], "p2");
+    // Told while the page was on its way, and newer than it.
+    core.tell("app", 1, "thread/summary/updated", json!({ "thread": summary("s29", 5000, json!({ "title": "renamed", "working": true })) }));
+    let page: Vec<Value> = (0..30).map(|n| summary(&format!("s{n}"), 100 - n, json!({}))).collect();
+    // The event has to be taken in before the page is.
+    core.serve(app.until("the event", |app| app.sessions.contains(&"renamed".to_owned()))).await;
+    core.answer(&call, json!({ "data": page, "nextCursor": "p3" }));
+    core.serve(app.until("the list", |app| app.sessions.len() == 31)).await;
+    assert_eq!((app.sessions[0].as_str(), app.sessions[1].as_str(), app.sessions[2].as_str()), ("renamed", "one", "s0"));
+    let sessions = phone.sessions();
+    assert!(sessions.known && sessions.more && app.more);
+    assert!(sessions.items[0].working && !sessions.items[1].working);
+    assert_eq!((sessions.items[1].folder.as_deref(), sessions.items[2].folder.as_deref()), (Some("/w/app"), None));
+
+    let reading = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.more_sessions().await })
+    };
+    let call = core.page().await;
+    assert_eq!(call["params"]["cursor"], "p3");
+    core.answer(&call, json!({ "data": [summary("last", 1, json!({}))] }));
+    soon("the page", reading).await.unwrap().unwrap();
+    app.until("the last page", |app| !app.more).await;
+    assert_eq!(app.sessions.last().unwrap(), "last");
+
+    core.tell("app", 2, "thread/started", json!({ "thread": summary("new", 9000, json!({})) }));
+    app.until("the new session", |app| app.sessions[0] == "new").await;
+    core.tell("app", 3, "thread/deleted", json!({ "threadId": "new" }));
+    app.until("its end", |app| app.sessions[0] == "renamed").await;
+    assert_eq!(app.sessions, phone.sessions().items.into_iter().map(|session| session.title).collect::<Vec<_>>());
+
+    // Over a new connection as much of it is read as there was.
+    core.conn.server_close(1006, "gone");
+    let mut core = Core::greet(&net).await;
+    let call = core.page().await;
+    assert_eq!(call["params"], json!({ "limit": 50 }));
+    core.answer(&call, json!({ "data": [summary("only", 1, json!({}))] }));
+    app.until("the new list", |app| app.sessions == ["only"]).await;
+}
+
+#[tokio::test]
+async fn an_open_conversation_is_told_as_edits_until_it_is_closed() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    core.tell("a", 2, "thread/status/changed", json!({ "threadId": "a", "status": { "type": "active", "activeFlags": [] } }));
+    core.tell("a", 3, "item/started", json!({ "item": agent("two", "") }));
+    app.until("the new row", |app| app.rows.len() == 2).await;
+    core.tell("a", 4, "item/agentMessage/delta", json!({ "itemId": "two", "delta": "sec" }));
+    core.tell("a", 5, "item/agentMessage/delta", json!({ "itemId": "two", "delta": "ond" }));
+    app.until("its text", |app| app.texts() == [("one", "first"), ("two", "second")]).await;
+    assert!(phone.sessions().items[0].working);
+
+    phone.close_conversation("a");
+    let call = core.asked("thread/unsubscribe").await;
+    assert_eq!(call["params"]["threadId"], "a");
+    core.answer(&call, json!({}));
+    // It can be opened again, and is told from its beginning.
+    app.rows.clear();
+    let opening = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.open("a").await })
+    };
+    let call = core.asked("thread/resume").await;
+    core.answer(&call, json!({ "thread": summary("a", 1, json!({})), "subscription": subscription("snapshot", 1) }));
+    core.tell("a", 1, "thread/snapshot", json!({ "thread": summary("a", 1, json!({})), "items": [agent("one", "first"), agent("two", "second")] }));
+    soon("the open conversation", opening).await.unwrap().unwrap();
+    app.until("its rows", |app| app.rows.len() == 2).await;
+
+    // Left and opened again at once: the end of the one goes ahead of the other. And one that is left while it opens is closed.
+    phone.close_conversation("a");
+    let opening = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.open("a").await })
+    };
+    let end = core.asked("thread/unsubscribe").await;
+    core.answer(&end, json!({}));
+    let call = core.asked("thread/resume").await;
+    phone.close_conversation("a");
+    core.answer(&call, json!({ "thread": summary("a", 1, json!({})), "subscription": subscription("snapshot", 1) }));
+    let end = core.asked("thread/unsubscribe").await;
+    core.answer(&end, json!({}));
+    soon("the opening that nobody wants", opening).await.unwrap().unwrap();
+
+    let opening = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.open("a").await })
+    };
+    let call = core.asked("thread/resume").await;
+    core.answer(&call, json!({ "thread": summary("a", 1, json!({})), "subscription": subscription("snapshot", 1) }));
+    soon("the open conversation", opening).await.unwrap().unwrap();
+    core.tell("app", 1, "thread/deleted", json!({ "threadId": "a" }));
+    core.serve(app.until("the end of it", |app| app.ended == ["a"])).await;
+}
+
+#[tokio::test]
+async fn a_session_that_is_not_there_does_not_open() {
+    let (_net, phone, _app, mut core) = online().await;
+    for _ in 0..2 {
+        let opening = {
+            let phone = phone.clone();
+            tokio::spawn(async move { phone.open("gone").await })
+        };
+        let call = core.asked("thread/resume").await;
+        core.refuse(&call, json!({ "reason": "domainError", "domain": "session", "code": "notFound", "message": "no such session" }));
+        let refused = PhoneError::Refused { code: Some("notFound".into()), message: "no such session".into() };
+        assert_eq!(soon("the refusal", opening).await.unwrap(), Err(refused));
+    }
+}
+
+#[tokio::test]
+async fn a_turn_goes_on_over_a_new_connection_without_a_lost_or_a_doubled_row() {
+    let (net, _phone, mut app, core) = reading().await;
+    core.tell("a", 2, "item/started", json!({ "item": agent("two", "") }));
+    core.tell("a", 3, "item/agentMessage/delta", json!({ "itemId": "two", "delta": "half" }));
+    app.until("half of it", |app| app.texts() == [("one", "first"), ("two", "half")]).await;
+    core.conn.server_close(1006, "gone");
+    app.until("the loss", |app| matches!(app.link, Some(LinkState::Reconnecting { .. }))).await;
+    assert_eq!(app.rows.len(), 2, "what was there stays");
+
+    // The core has what came meanwhile and sends it from where the phone stopped.
+    let mut core = Core::greet(&net).await;
+    let call = core.asked("thread/resume").await;
+    assert_eq!((&call["params"]["resumeFrom"]["epoch"], &call["params"]["resumeFrom"]["seq"]), (&json!("e"), &json!(3)));
+    core.answer(&call, json!({ "thread": summary("a", 1, json!({})), "subscription": subscription("replay", 4) }));
+    core.tell("a", 4, "item/agentMessage/delta", json!({ "itemId": "two", "delta": " and half" }));
+    core.tell("a", 5, "item/completed", json!({ "item": agent("two", "half and half") }));
+    core.serve(app.until("the rest of it", |app| app.texts() == [("one", "first"), ("two", "half and half")])).await;
+
+    // It was away for too long, and the core sends the conversation whole.
+    core.conn.server_close(1006, "gone");
+    let mut core = Core::greet(&net).await;
+    let call = core.asked("thread/resume").await;
+    core.answer(&call, json!({ "thread": summary("a", 1, json!({})), "subscription": subscription("snapshot", 9) }));
+    let items = [agent("one", "first"), agent("two", "half and half"), agent("three", "third")];
+    core.tell("a", 9, "thread/snapshot", json!({ "thread": summary("a", 1, json!({})), "items": items }));
+    core.serve(app.until("the third", |app| app.rows.len() == 3)).await;
+    assert_eq!(app.texts(), [("one", "first"), ("two", "half and half"), ("three", "third")]);
+}
+
+#[tokio::test]
+async fn a_message_that_was_lost_goes_again_and_one_nobody_knows_of_does_not() {
+    let (net, phone, _app, mut core) = online().await;
+    let send = || {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.send("a", "go on").await })
+    };
+    let sending = send();
+    let first = core.asked("turn/start").await;
+    let name = first["params"]["input"]["options"]["clientSubmissionId"].as_str().unwrap().to_owned();
+    assert_eq!((&first["params"]["threadId"], &first["params"]["input"]["prompt"]), (&json!("a"), &json!("go on")));
+    core.conn.server_close(1006, "gone");
+
+    // The core never had it, and has it on record now that it does not take it later.
+    let mut core = Core::greet(&net).await;
+    let status = core.asked("op/status").await;
+    assert_eq!((&status["params"]["opIds"][0], &status["params"]["fence"]), (&first["params"]["opId"], &json!(true)));
+    core.answer(&status, json!({ "ops": [{ "opId": first["params"]["opId"], "state": "notApplied" }] }));
+    let second = core.asked("turn/start").await;
+    assert_ne!(second["params"]["opId"], first["params"]["opId"], "the first operation never runs");
+    assert_eq!(second["params"]["input"], first["params"]["input"], "it is the same message");
+    core.answer(&second, json!({ "kind": "started", "turnId": "t" }));
+    assert_eq!(soon("the message", sending).await.unwrap(), Ok(name));
+
+    let sending = send();
+    let call = core.asked("turn/start").await;
+    core.conn.server_close(1006, "gone");
+    let mut core = Core::greet(&net).await;
+    let status = core.asked("op/status").await;
+    core.refuse(&status, json!({ "reason": "invalidParams", "path": "opIds", "expected": "operations of this connection" }));
+    let name = call["params"]["input"]["options"]["clientSubmissionId"].as_str().unwrap().to_owned();
+    assert_eq!(soon("the message", sending).await.unwrap(), Err(PhoneError::Unknown { name }), "it could run twice");
+}
+
+#[tokio::test]
+async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_it_is_asked() {
+    let (net, phone, mut app, mut core) = online().await;
+    let starting = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.start_task(NewTask { folder: Some("/w/app".into()), text: "Fix it".into() }).await })
+    };
+    let first = core.asked("thread/start").await;
+    let params = &first["params"];
+    assert_eq!((&params["kind"], &params["projectPath"], &params["draft"]["projectPath"]), (&json!("task"), &json!("/w/app"), &json!("/w/app")));
+    assert_eq!(params["initialInput"]["prompt"], "Fix it");
+    core.conn.server_close(1006, "gone");
+    let mut core = Core::greet(&net).await;
+    let status = core.asked("op/status").await;
+    core.refuse(&status, json!({ "reason": "invalidParams", "path": "opIds", "expected": "operations of this connection" }));
+    let second = core.asked("thread/start").await;
+    assert_eq!(second["params"]["initialInput"], params["initialInput"], "the core knows the task by the name of its message");
+    core.answer(&second, json!({ "thread": summary("new", 50, json!({ "projectPath": "/w/app" })) }));
+    let session = soon("the task", starting).await.unwrap().unwrap();
+    assert_eq!((session.id.as_str(), session.folder.as_deref()), ("new", Some("/w/app")));
+    core.serve(app.until("the task in the list", |app| app.sessions[0] == "new")).await;
+
+    let starting = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.start_task(NewTask { folder: None, text: "Think".into() }).await })
+    };
+    let call = core.asked("thread/start").await;
+    assert!(call["params"].get("projectPath").is_none() && call["params"]["draft"] == json!({}));
+    core.refuse(&call, json!({ "reason": "domainError", "domain": "route", "message": "No model is chosen." }));
+    assert_eq!(soon("the refusal", starting).await.unwrap(), Err(PhoneError::Refused { code: None, message: "No model is chosen.".into() }));
+}
+
+fn approval(id: &str, order: u64) -> Value {
+    json!({ "id": id, "method": "item/tool/requestApproval", "params": { "threadId": "a", "kind": "shell", "tool": "bash", "order": order, "requestedAt": 5,
+        "request": { "reason": "It writes files.", "remember": ["once", "session"], "args": { "command": "mkdir build", "cwd": "/w" } } } })
+}
+
+fn resolved(id: &str, approved: bool) -> Value {
+    let resolution = json!({ "kind": "decided", "decision": { "approved": approved }, "device": "Pixel", "connectionKind": "phone", "at": 6 });
+    json!({ "method": "serverRequest/resolved", "params": { "threadId": "a", "requestId": id, "resolution": resolution } })
+}
+
+#[tokio::test]
+async fn a_request_is_shown_until_it_is_decided_and_an_answer_waits_for_the_next_connection() {
+    let (net, phone, mut app, mut core) = online().await;
+    core.conn.server_send(&approval("7", 1));
+    app.until("the request", |app| app.requests.len() == 1).await;
+    let request = app.requests[0].clone();
+    let lasting = Some(ApprovalRemember::Session);
+    assert_eq!(request.kind, RequestKind::Tool { tool: "bash".into(), target: Some("mkdir build".into()), lasting });
+    assert_eq!((request.id.as_str(), request.session.as_str(), request.folder.as_deref()), ("7", "a", Some("/w")));
+    assert!(phone.sessions().items[0].needs_approval);
+
+    let answer = |answer| {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.answer("7", answer).await })
+    };
+    let wrong = answer(Answer::Dismiss);
+    assert_eq!(soon("the wrong answer", wrong).await.unwrap(), Err(PhoneError::WrongAnswer));
+    let answering = answer(Answer::AllowAlways);
+    assert_eq!(core.asked("").await, json!({ "id": "7", "result": { "approved": true, "remember": "session" } }));
+    // It never arrived. The core asks again, and another request has come in between.
+    core.conn.server_close(1006, "gone");
+    app.until("the loss", |app| matches!(app.link, Some(LinkState::Reconnecting { .. }))).await;
+    assert_eq!(app.requests.len(), 1, "it stays on the screen");
+    let mut core = Core::greet(&net).await;
+    core.conn.server_send(&approval("7", 1));
+    core.conn.server_send(&approval("8", 2));
+    assert_eq!(core.asked("").await["id"], "7", "the answer goes to the request it was meant for");
+    core.serve(app.until("the second request", |app| app.requests.len() == 2)).await;
+    assert!(!answering.is_finished());
+    core.conn.server_send(&resolved("7", true));
+    assert_eq!(soon("the answer", answering).await.unwrap(), Ok(()));
+    app.until("the first to go", |app| app.requests.len() == 1 && app.requests[0].id == "8").await;
+
+    // Another device was faster.
+    let answering = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.answer("8", Answer::Allow).await })
+    };
+    core.asked("").await;
+    core.conn.server_send(&resolved("8", false));
+    assert_eq!(soon("the answer", answering).await.unwrap(), Err(PhoneError::NotAsked));
+    app.until("the second to go", |app| app.requests.is_empty()).await;
+
+    // Another device decides it while the phone is away.
+    core.conn.server_send(&approval("9", 3));
+    app.until("the third request", |app| app.requests.len() == 1).await;
+    core.conn.server_close(1006, "gone");
+    let late = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.answer("9", Answer::Deny { reason: None }).await })
+    };
+    let mut core = Core::greet(&net).await;
+    assert_eq!(core.serve(late).await.unwrap(), Err(PhoneError::NotAsked));
+    core.serve(app.until("the third to go", |app| app.requests.is_empty())).await;
+}
+
+#[tokio::test]
+async fn questions_take_answers_words_or_none() {
+    let (_net, phone, mut app, mut core) = online().await;
+    let questions = json!([{ "question": "Which colour?", "options": [{ "label": "Blue" }, { "label": "Red" }] }, { "question": "Why?" }]);
+    let ask = |id: &str| json!({ "id": id, "method": "item/tool/requestUserInput", "params": { "threadId": "a", "order": 1, "requestedAt": 5, "questions": questions } });
+    let blue = QuestionAnswer { selected: vec!["Blue".into()], text: None };
+    let cases = [
+        (Answer::Answers(vec![Some(blue), None]), json!({ "approved": true, "answers": [{ "selected": ["Blue"] }, null] })),
+        (Answer::Reply("You decide".into()), json!({ "approved": true, "reply": "You decide" })),
+        (Answer::Dismiss, json!({ "approved": false, "reason": "dismissed by user" })),
+    ];
+    for (at, (given, sent)) in cases.into_iter().enumerate() {
+        let id = at.to_string();
+        core.conn.server_send(&ask(&id));
+        app.until("the questions", |app| app.requests.iter().any(|request| request.id == id)).await;
+        assert!(matches!(&app.requests[0].kind, RequestKind::Questions(asked) if asked.len() == 2 && asked[0].options.len() == 2));
+        assert!(phone.sessions().items[0].has_question);
+        let answering = {
+            let (phone, id) = (phone.clone(), id.clone());
+            tokio::spawn(async move { phone.answer(&id, given).await })
+        };
+        assert_eq!(core.asked("").await["result"], sent);
+        core.conn.server_send(&resolved(&id, sent["approved"] == true));
+        assert_eq!(soon("the answer", answering).await.unwrap(), Ok(()));
+    }
+}
+
+#[tokio::test]
+async fn a_message_comes_back_once_to_the_phone_that_sent_it() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    let send = |text: &'static str| {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.send("a", text).await })
+    };
+    let mut names = Vec::new();
+    for text in ["first", "second"] {
+        let sending = send(text);
+        let call = core.asked("turn/start").await;
+        core.answer(&call, json!({ "kind": "started", "turnId": "t" }));
+        names.push(soon("the message", sending).await.unwrap().unwrap());
+    }
+    let back = |id: &str, name: &str, text: &str| json!({ "value": { "id": id, "ids": [name], "text": text, "device": "Pixel" } });
+    core.tell("a", 2, "thread/promptRestore", back("r1", &names[0], "first"));
+    app.until("the first back", |app| app.back == ["first"]).await;
+    core.tell("a", 3, "thread/promptRestore", back("r1", &names[0], "first"));
+    core.tell("a", 4, "thread/promptRestore", back("r2", "of-another", "theirs"));
+
+    // It is asked for here, and the core tells everybody as well.
+    let stopping = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.stop("a").await })
+    };
+    let call = core.asked("turn/interrupt").await;
+    assert_eq!(call["params"], json!({ "threadId": "a", "restorePrompt": true }));
+    core.answer(&call, json!({ "cancelRequested": true, "aborted": true, "restoreText": "second", "restoredSubmissionIds": [names[1]] }));
+    assert_eq!(soon("the stop", stopping).await.unwrap(), Ok(Some("second".into())));
+    core.tell("a", 5, "thread/promptRestore", back("r3", &names[1], "second"));
+    core.tell("a", 6, "item/started", json!({ "item": agent("last", "") }));
+    app.until("the row after all that", |app| app.rows.iter().any(|row| row.id() == "last")).await;
+    assert_eq!(app.back, ["first"]);
+}

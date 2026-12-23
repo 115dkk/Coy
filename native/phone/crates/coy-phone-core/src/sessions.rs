@@ -1,0 +1,122 @@
+//! The list of sessions: the newest page by page, kept current from the app feed.
+
+use coy_presentation::listing::{self, SessionIndex};
+use coy_presentation::{Approval, Lane};
+use mixdog_app_server_client::RpcNotification;
+use mixdog_protocol::ThreadSummary;
+
+/// How many sessions a page brings into the list, at least.
+pub(crate) const PAGE: usize = 30;
+
+/// One line of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub id: String,
+    /// Empty until the core has made one up from the first message.
+    pub title: String,
+    /// The beginning of its first message.
+    pub preview: String,
+    /// The project's folder on the core; `None` for a task without one.
+    pub folder: Option<String>,
+    /// When something last happened in it (epoch ms).
+    pub active_at: i64,
+    pub working: bool,
+    pub needs_approval: bool,
+    pub has_question: bool,
+}
+
+impl Session {
+    pub(crate) fn of(summary: &ThreadSummary, lanes: &[Lane], asked: &[Approval]) -> Self {
+        let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str());
+        let marks = listing::marks(summary, lane, asked);
+        Self {
+            id: summary.id.to_string(),
+            title: summary.title.clone(),
+            preview: summary.preview.clone(),
+            folder: listing::folder_of(summary).map(str::to_owned),
+            active_at: summary.activity_at.unwrap_or(summary.updated_at).max(summary.updated_at),
+            working: marks.working,
+            needs_approval: marks.approval,
+            has_question: marks.question,
+        }
+    }
+}
+
+/// The sessions that are known, the most recent first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sessions {
+    pub items: Vec<Session>,
+    /// The core has older ones ([`crate::Connection::more_sessions`]).
+    pub more: bool,
+    /// The core has told its list. Until then an empty one says nothing.
+    pub known: bool,
+}
+
+/// What is known of the core's list, and where the next page begins.
+#[derive(Default)]
+pub(crate) struct SessionList {
+    index: SessionIndex,
+    cursor: Option<String>,
+    known: bool,
+    /// What the feed told while a page was on its way: it may be newer than the page, so it is told again on top of it.
+    meanwhile: Vec<RpcNotification>,
+    reading: bool,
+}
+
+impl SessionList {
+    pub fn follow(&mut self, notification: &RpcNotification) -> bool {
+        if self.reading {
+            self.meanwhile.push(notification.clone());
+        }
+        self.index.apply(notification)
+    }
+
+    pub fn upsert(&mut self, summary: ThreadSummary) {
+        self.index.upsert(summary);
+    }
+
+    pub fn listed(&self) -> usize {
+        self.index.listed().len()
+    }
+
+    pub fn cursor(&self) -> Option<String> {
+        self.cursor.clone()
+    }
+
+    pub fn begin(&mut self) {
+        self.reading = true;
+        self.meanwhile.clear();
+    }
+
+    /// `threads` are on top of what is known, or in place of it when the list was read `anew`; the next page begins at `cursor`.
+    pub fn end(&mut self, threads: Vec<ThreadSummary>, cursor: Option<String>, anew: bool) {
+        if anew {
+            self.index = SessionIndex::default();
+        }
+        for thread in threads {
+            self.index.upsert(thread);
+        }
+        for notification in std::mem::take(&mut self.meanwhile) {
+            self.index.apply(&notification);
+        }
+        (self.cursor, self.known) = (cursor, true);
+    }
+
+    /// No page is on its way any more.
+    pub fn stop(&mut self) {
+        self.reading = false;
+        self.meanwhile.clear();
+    }
+
+    pub fn view(&self, lanes: &[Lane], asked: &[Approval]) -> Sessions {
+        let items = self.index.listed().into_iter().map(|summary| Session::of(summary, lanes, asked)).collect();
+        Sessions { items, more: self.cursor.is_some(), known: self.known }
+    }
+}
+
+/// How many of `threads` the list shows.
+pub(crate) fn shown(threads: &[ThreadSummary]) -> usize {
+    let mut index = SessionIndex::default();
+    index.replace(threads.to_vec());
+    index.listed().len()
+}

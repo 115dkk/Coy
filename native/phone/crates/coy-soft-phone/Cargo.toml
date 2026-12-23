@@ -1,0 +1,17 @@
+[package]
+name = "coy-soft-phone"
+description = "The phone without a phone: the phone's core in a console program, for tests against a real core and for a look by hand."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+coy-phone-core.workspace = true
+mixdog-app-server-client.workspace = true
+mixdog-protocol.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }

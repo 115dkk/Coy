@@ -1,0 +1,282 @@
+//! The phone's core in a console: what the app shows as rows and cards comes as lines here, and answers are typed.
+//!
+//! The conversation goes to stdout, and it is the same text whether it was watched as it came (`say`, `new`) or read afterwards
+//! (`show`). Everything else goes to stderr: how the connection stands, what is asked, and what goes wrong.
+
+mod local;
+mod print;
+
+use std::future::Future;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use coy_phone_core::{
+    Answer, Connection, ConnectionOptions, CoreRef, Edit, LinkState, NewTask, PhoneError, Question, QuestionAnswer, Request, RequestKind, Row, Update, Updates,
+};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+use crate::print::Printer;
+
+const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json>] [--device <name>] <command>
+
+  list                    the sessions, the most recent first
+  show <session>          a conversation
+  say <session> <text>    sends a message and shows its turn until that ends
+  new <folder> <text>     starts a task in a folder of the core (\"-\" for none) and shows its first turn
+  stop <session>          stops the running turn
+
+What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
+for a question its options by number, or words of your own.
+--core: the discovery file of the core, the one of this machine's core when it is not named.";
+
+enum Command {
+    List,
+    Show(String),
+    Say(String, String),
+    New(Option<String>, String),
+    Stop(String),
+}
+
+fn parse(mut args: Vec<String>) -> Option<(local::LocalCore, String, Command)> {
+    let mut option = |name: &str| {
+        let at = args.iter().position(|arg| arg == name)?;
+        let value = args.get(at + 1)?.clone();
+        args.drain(at..=at + 1);
+        Some(value)
+    };
+    let (core, device) = (option("--core"), option("--device"));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let command = match args[..] {
+        ["list"] => Command::List,
+        ["show", session] => Command::Show(session.into()),
+        ["say", session, text] => Command::Say(session.into(), text.into()),
+        ["new", folder, text] => Command::New(Some(folder.to_owned()).filter(|folder| folder != "-"), text.into()),
+        ["stop", session] => Command::Stop(session.into()),
+        _ => return None,
+    };
+    let core = core.map_or_else(local::LocalCore::here, |file| local::LocalCore::new(file.into()));
+    Some((core, device.unwrap_or_else(|| "Soft phone".into()), command))
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let Some((core, device, command)) = parse(std::env::args().skip(1).collect()) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    let (phone, updates) = Connection::start(ConnectionOptions {
+        core: CoreRef { id: "local".into(), name: "This machine".into() },
+        connector: Arc::new(core),
+        device,
+        version: String::new(),
+    });
+    let mut screen =
+        Screen { phone: Arc::new(phone), updates, rows: Vec::new(), working: false, printer: Printer::default(), lines: stdin(), asking: Vec::new() };
+    let done = screen.run(command).await;
+    screen.phone.close().await;
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("coy-soft-phone: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The lines typed, read on a thread of its own: a read of the console cannot be given up.
+fn stdin() -> UnboundedReceiver<String> {
+    let (sender, lines) = unbounded_channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if sender.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    lines
+}
+
+/// What the app would show.
+struct Screen {
+    phone: Arc<Connection>,
+    updates: Updates,
+    rows: Vec<Arc<Row>>,
+    working: bool,
+    printer: Printer,
+    lines: UnboundedReceiver<String>,
+    /// The requests that the person was asked, by id.
+    asking: Vec<String>,
+}
+
+impl Screen {
+    async fn run(&mut self, command: Command) -> Result<(), PhoneError> {
+        match command {
+            Command::List => {
+                while !self.phone.sessions().known {
+                    self.follow("").await?;
+                }
+                for session in self.phone.sessions().items {
+                    println!("{}", print::session(&session));
+                }
+                Ok(())
+            }
+            Command::Show(session) => {
+                self.open(&session).await?;
+                self.printer.all(&self.rows);
+                Ok(())
+            }
+            Command::Say(session, text) => {
+                self.open(&session).await?;
+                self.printer.skip(&self.rows);
+                let (phone, to) = (self.phone.clone(), session.clone());
+                let name = self.meanwhile(&session, async move { phone.send(&to, &text).await }).await?;
+                self.turn(&session, &name).await
+            }
+            Command::Stop(session) => {
+                let phone = self.phone.clone();
+                if let Some(text) = self.meanwhile("", async move { phone.stop(&session).await }).await? {
+                    println!("{text}");
+                }
+                Ok(())
+            }
+            Command::New(folder, text) => {
+                let phone = self.phone.clone();
+                let session = self.meanwhile("", async move { phone.start_task(NewTask { folder, text }).await }).await?;
+                eprintln!("session {}", session.id);
+                self.open(&session.id).await?;
+                self.turn(&session.id, "").await
+            }
+        }
+    }
+
+    /// Asks something of the core, and goes on taking in what is told until it is answered.
+    async fn meanwhile<T: Send + 'static>(
+        &mut self,
+        session: &str,
+        asking: impl Future<Output = Result<T, PhoneError>> + Send + 'static,
+    ) -> Result<T, PhoneError> {
+        let mut asking = tokio::spawn(asking);
+        loop {
+            tokio::select! {
+                answered = &mut asking => return answered.expect("a call does not panic"),
+                followed = self.follow(session) => followed?,
+            }
+        }
+    }
+
+    /// Opens the conversation and has its rows.
+    async fn open(&mut self, session: &str) -> Result<(), PhoneError> {
+        let (phone, opened) = (self.phone.clone(), session.to_owned());
+        self.meanwhile(session, async move { phone.open(&opened).await }).await?;
+        // Even an empty conversation has a state, which is told with its rows.
+        while self.rows.is_empty() {
+            self.follow(session).await?;
+        }
+        Ok(())
+    }
+
+    /// Shows the turn of the message that was sent under a name, or the first one, until it has ended.
+    async fn turn(&mut self, session: &str, named: &str) -> Result<(), PhoneError> {
+        loop {
+            self.printer.more(&self.rows);
+            let sent = |row: &Arc<Row>| matches!(row.as_ref(), Row::UserMessage { sent_as, .. } if sent_as.iter().any(|name| name == named));
+            let from = if named.is_empty() { Some(0) } else { self.rows.iter().position(sent) };
+            let ended = from.is_some_and(|from| self.rows[from..].iter().any(|row| matches!(row.as_ref(), Row::TurnEnd { .. })));
+            if ended && !self.working {
+                self.printer.all(&self.rows);
+                return Ok(());
+            }
+            self.follow(session).await?;
+        }
+    }
+
+    /// Takes in one update, or a line that was typed.
+    async fn follow(&mut self, session: &str) -> Result<(), PhoneError> {
+        let update = tokio::select! {
+            update = self.updates.next() => update.ok_or(PhoneError::Closed)?,
+            Some(line) = self.lines.recv(), if !self.asking.is_empty() => {
+                self.answered(&line);
+                return Ok(());
+            }
+        };
+        match update {
+            Update::Link(LinkState::Online(core)) => eprintln!("online: Coy {} on {}", core.version, core.system),
+            Update::Link(LinkState::Connecting { problem: None, .. }) => {}
+            Update::Link(LinkState::Connecting { attempt, problem: Some(problem) }) => eprintln!("not connected ({attempt}): {problem}"),
+            Update::Link(LinkState::Reconnecting { attempt }) => eprintln!("the connection was lost, connecting again ({attempt})"),
+            Update::Link(LinkState::Closed(why)) => eprintln!("closed: {why:?}"),
+            Update::Conversation { session: of, edits, state } if of == session => {
+                for edit in edits {
+                    match edit {
+                        Edit::Splice { at, remove, insert } => drop(self.rows.splice(at..at + remove, insert)),
+                        Edit::Replace { at, item } => self.rows[at] = item,
+                    }
+                }
+                if let Some(state) = state {
+                    self.working = state.working;
+                }
+            }
+            Update::ConversationEnded { .. } => return Err(PhoneError::Protocol("the session was deleted or archived".into())),
+            Update::GivenBack { text, .. } => eprintln!("another device stopped it, and the message comes back: {text}"),
+            Update::Requests(requests) => {
+                self.asking.retain(|id| requests.iter().any(|request| request.id == *id));
+                for request in requests.iter().filter(|request| request.session == session) {
+                    if !self.asking.contains(&request.id) {
+                        eprintln!("{}", print::request(request));
+                        self.asking.push(request.id.clone());
+                    }
+                }
+            }
+            Update::Conversation { .. } | Update::Sessions { .. } => {}
+        }
+        Ok(())
+    }
+
+    /// Gives a typed line to the oldest request.
+    fn answered(&mut self, line: &str) {
+        let Some(request) = self.phone.requests().into_iter().find(|request| self.asking.contains(&request.id)) else { return };
+        let Some(answer) = read(&request, line) else {
+            eprintln!("{}", print::request(&request));
+            return;
+        };
+        self.asking.retain(|id| *id != request.id);
+        let phone = self.phone.clone();
+        // Beside the updates: the answer may wait for a connection, and what it brings about comes as updates.
+        tokio::spawn(async move {
+            match phone.answer(&request.id, answer).await {
+                Ok(()) => eprintln!("answered"),
+                Err(error) => eprintln!("not answered: {error}"),
+            }
+        });
+    }
+}
+
+/// A typed answer; `None` when it is none to this request.
+fn read(request: &Request, line: &str) -> Option<Answer> {
+    let line = line.trim();
+    let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    match (&request.kind, word) {
+        (RequestKind::Questions(questions), _) if line.is_empty() => (!questions.is_empty()).then_some(Answer::Dismiss),
+        (RequestKind::Questions(questions), _) => Some(options(questions, line).map_or_else(|| Answer::Reply(line.to_owned()), Answer::Answers)),
+        (_, "deny") => Some(Answer::Deny { reason: Some(rest.trim().to_owned()).filter(|reason| !reason.is_empty()) }),
+        (RequestKind::Tool { .. }, "allow") => Some(Answer::Allow),
+        (RequestKind::Tool { lasting: Some(_), .. }, "always") => Some(Answer::AllowAlways),
+        _ => None,
+    }
+}
+
+/// One number for each question, "-" for one that is skipped.
+fn options(questions: &[Question], line: &str) -> Option<Vec<Option<QuestionAnswer>>> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    if words.len() != questions.len() {
+        return None;
+    }
+    let pick = |(question, word): (&Question, &&str)| {
+        if *word == "-" {
+            return Some(None);
+        }
+        let option = question.options.get(word.parse::<usize>().ok()?.checked_sub(1)?)?;
+        Some(Some(QuestionAnswer { selected: vec![option.label.clone()], text: None }))
+    };
+    questions.iter().zip(&words).map(pick).collect()
+}
