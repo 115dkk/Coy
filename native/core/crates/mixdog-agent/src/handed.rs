@@ -995,7 +995,10 @@ mod tests {
     #[async_trait::async_trait]
     impl ToolGate for AutoModeDenies {
         async fn check_call(&self, _: &str, _: &GateCall) -> GateDecision {
-            GateDecision::AutoModeDeny(Box::new(crate::env::Refusal { text: "Error: denied by auto mode.".to_owned(), verdict: Some(self.0.clone()) }))
+            GateDecision::AutoModeDeny(Box::new(crate::env::Refusal {
+                text: "Error: denied by auto mode.".to_owned(),
+                verdict: Some(Box::new(self.0.clone())),
+            }))
         }
     }
 

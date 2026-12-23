@@ -1288,7 +1288,7 @@ pub async fn run_nested(
 ) -> ToolOutcome {
     let refused = |refusal: Refusal| {
         let code = match refusal.verdict {
-            Some(verdict) => ToolErrorCode::DeniedByAutoMode(Box::new(verdict)),
+            Some(verdict) => ToolErrorCode::DeniedByAutoMode(verdict),
             None => ToolErrorCode::DeniedByPolicy { rule: "pipeline".to_owned() },
         };
         ToolError::new(code, refusal.text)

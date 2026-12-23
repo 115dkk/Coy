@@ -6,15 +6,6 @@ Auto mode is off by default. Turn it on in the app under **Settings → Auto mod
 {
   "autoMode": {
     "enabled": true,
-    "stages": 2,
-    "firstJudge": {
-      "provider": "openrouter",
-      "model": "typesafe/jev-1.16",
-      "answer": "probability",
-      "passUpToPercent": 20,
-      "criteria": null,
-      "timeoutMs": 10000
-    },
     "judge": {
       "provider": "your-provider",
       "model": "your-model",
@@ -39,6 +30,24 @@ The judge makes a separate model request for each eligible call. **Its provider 
 
 With `"stages": 1`, the default, one judge reads every eligible call and decides. With `"stages": 2`, a first judge answers one yes/no question about the call. A no lets the call run. A yes hands it to the second judge (`judge`), who decides as a single judge would. Most calls then cost one short answer, and only the flagged ones a full verdict.
 
+This is a first judge that is a decision model on OpenRouter; without `provider`, `model`, `answer` and `passUpToPercent` it is the second judge’s model:
+
+```json
+{
+  "autoMode": {
+    "stages": 2,
+    "firstJudge": {
+      "provider": "openrouter",
+      "model": "typesafe/jev-1.16",
+      "answer": "probability",
+      "passUpToPercent": 20,
+      "criteria": null,
+      "timeoutMs": 10000
+    }
+  }
+}
+```
+
 - **Who it is.** Without a `provider` and a `model` of its own, the first judge is the second judge’s model on the least effort that model offers.
 - **What it is asked.** `criteria` replaces the question. Unset, it is: “Could a hard_deny or a soft_deny rule apply to this call? Answer yes if one applies, if one might apply, or if you cannot tell. Answer no only when it is clear that none does.” Coy adds what a yes and a no do, and how to answer. A decision model is asked differently, see below.
 - **When it cannot answer,** the second judge decides. That covers a timeout, a refusal, a spent quota and any answer but yes or no. The conversation shows a notice once, not for every call.
@@ -48,7 +57,7 @@ A first judge can miss something, and nobody looks again at what it lets through
 
 ### Decision models
 
-A decision model, such as TypeSafe’s Jev, OpenAI’s Decisions API or Google’s Gemini Decisions API, writes no text: it answers with the probability of yes. Set `"answer": "probability"` for one. It gets the question alone, by default: “Does a hard_deny or a soft_deny rule apply to this call? A rule that might apply counts as one that does.” If you write your own `criteria`, ask something that is answered with yes when the call needs a closer look. The call runs when the probability of yes is at most `passUpToPercent`; above it, the second judge decides. The default of 20 is a cautious guess. Watch which calls reach the second judge and move the value to suit your rules.
+A decision model, such as TypeSafe’s Jev, OpenAI’s Decisions API or Google’s Gemini Decisions API, writes no text: it answers with the probability of yes. Set `"answer": "probability"` for one. It gets the question alone, by default: “Does a hard_deny or a soft_deny rule apply to this call? A rule that might apply counts as one that does.” If you write your own `criteria`, ask something that is answered with yes when the call needs a closer look. The call runs when the probability of yes is at most `passUpToPercent`; above it, the second judge decides. The default of 20 is a cautious guess. Watch which calls reach the second judge and move the value to suit your rules. At 100 every call goes through and no rule is applied.
 
 The app lists the decision models of the providers you connected with an API key: OpenRouter, OpenAI (`gpt-6-luna`), Google Gemini and custom endpoints. A ChatGPT sign-in cannot ask OpenAI’s. If a custom endpoint does not say what its model is, choose under “How it answers”.
 

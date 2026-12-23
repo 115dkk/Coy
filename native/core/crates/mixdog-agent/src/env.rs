@@ -1153,7 +1153,7 @@ pub enum GateDecision {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Refusal {
     pub text: String,
-    pub verdict: Option<mixdog_protocol::AutoModeVerdict>,
+    pub verdict: Option<Box<mixdog_protocol::AutoModeVerdict>>,
 }
 
 impl From<String> for Refusal {
@@ -1619,7 +1619,7 @@ impl PolicyGate {
             .await;
         match authorized {
             Err(ToolError { code: ToolErrorCode::DeniedByAutoMode(verdict), message_for_model: text, .. }) => {
-                GateDecision::AutoModeDeny(Box::new(Refusal { text, verdict: Some(*verdict) }))
+                GateDecision::AutoModeDeny(Box::new(Refusal { text, verdict: Some(verdict) }))
             }
             Err(error) => GateDecision::Deny(error.message_for_model),
             Ok((authorized, connector_account)) => {
