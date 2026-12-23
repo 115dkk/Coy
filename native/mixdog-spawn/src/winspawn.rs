@@ -376,12 +376,12 @@ impl std::error::Error for Unended {}
 
 /// Starts `spec` inside `job`.
 pub(crate) fn spawn(job: HANDLE, join: Join, spec: &Spawn<'_>) -> io::Result<WinProcess> {
-    spawn_observed(job, join, spec, |_| {})
+    spawn_observed(job, join, None, spec, |_| {})
 }
 
 /// [`spawn`], running `observe` at each [`Stage`] of the start, in order, before this returns.
-pub(crate) fn spawn_observed(job: HANDLE, join: Join, spec: &Spawn<'_>, observe: impl FnMut(Stage)) -> io::Result<WinProcess> {
-    spawn_observed_until(job, join, spec, observe, || false)
+pub(crate) fn spawn_observed(job: HANDLE, join: Join, desktop: Option<&str>, spec: &Spawn<'_>, observe: impl FnMut(Stage)) -> io::Result<WinProcess> {
+    spawn_on_desktop(job, join, desktop, spec, observe, || false)
 }
 
 fn is_msix_job_list_access_denied(error: &io::Error) -> bool {
@@ -394,6 +394,7 @@ fn create_process(
     command_line_str: &str,
     environment: Option<&[u16]>,
     directory: Option<&[u16]>,
+    desktop: Option<&str>,
     stdio: &Stdio<'_>,
     duplicates: Option<&[Inheritable; 3]>,
     flags: u32,
@@ -420,6 +421,10 @@ fn create_process(
     let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
     startup.lpAttributeList = list.raw();
+    let mut desktop = desktop.map(wide);
+    if let Some(name) = &mut desktop {
+        startup.StartupInfo.lpDesktop = name.as_mut_ptr();
+    }
     // Without STARTF_USESTDHANDLES a child whose parent has redirected standard handles (a
     // service, a test harness) would write to them instead of its console. Null handles with a
     // pseudo-console: the child then opens the pseudo-console's own.
@@ -457,9 +462,23 @@ pub(crate) fn spawn_observed_until(
     job: HANDLE,
     join: Join,
     spec: &Spawn<'_>,
+    observe: impl FnMut(Stage),
+    abandoned: impl Fn() -> bool,
+) -> io::Result<WinProcess> {
+    spawn_on_desktop(job, join, None, spec, observe, abandoned)
+}
+
+fn spawn_on_desktop(
+    job: HANDLE,
+    join: Join,
+    desktop: Option<&str>,
+    spec: &Spawn<'_>,
     mut observe: impl FnMut(Stage),
     abandoned: impl Fn() -> bool,
 ) -> io::Result<WinProcess> {
+    if desktop.is_some_and(|name| name.contains('\0')) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "NUL in desktop name"));
+    }
     ensure_spec_has_no_nuls(spec)?;
     let application = resolve_program(spec.program, spec.env)?;
     let null_device;
@@ -485,6 +504,7 @@ pub(crate) fn spawn_observed_until(
             spec.command_line,
             environment.as_deref(),
             directory.as_deref(),
+            desktop,
             &spec.stdio,
             duplicates.as_ref(),
             flags,

@@ -31,6 +31,7 @@ use async_trait::async_trait;
 use mixdog_reach_wire::InvitationText;
 use mixdog_reach_wire::pairing::ComparisonCode;
 use mixdog_reach_wire::pairing::PhoneDescription;
+#[cfg(not(windows))]
 use mixdog_spawn::owned::OwnedChild;
 use mixdog_spawn::owned::OwnedCommand;
 use mixdog_spawn::owned::OwnedPipes;
@@ -154,6 +155,8 @@ impl FromScreen {
 pub trait Stage: Send {
     /// Brings the screen before the person. Called once, after [`FromScreen::Ready`]: before it there is nothing to see.
     fn show(&mut self) -> io::Result<()>;
+    /// Return before waiting for the program to answer the goodbye.
+    fn leave(&mut self) {}
 }
 
 /// A running screen.
@@ -194,7 +197,7 @@ impl ScreenProgram {
 impl PairingScreen for ScreenProgram {
     async fn open(&self) -> Result<ScreenLink, String> {
         let program = self.program.as_ref().ok_or("this core does not stand in a Coy bundle, so it has no pairing screen")?;
-        let (pipes, stage) = start(&OwnedCommand::new(program).arg(PROGRAM_ARGUMENT)).await.map_err(|error| format!("{}: {error}", program.display()))?;
+        let (pipes, stage) = start(OwnedCommand::new(program).arg(PROGRAM_ARGUMENT)).await.map_err(|error| format!("{}: {error}", program.display()))?;
         let (to, lines_in) = mpsc::channel(QUEUE);
         let (lines_out, from) = mpsc::channel(QUEUE);
         let OwnedPipes { input, output, errors } = pipes;
@@ -205,19 +208,24 @@ impl PairingScreen for ScreenProgram {
     }
 }
 
-/// How the program is started and brought before the person. **The one place for it**: on Windows it belongs on a private
-/// desktop, made here before the program and switched to by [`Stage::show`]. Until then, and on Linux, the program's
-/// own windows cover all monitors as soon as it opens them, and there is nothing to switch.
-async fn start(command: &OwnedCommand) -> io::Result<(OwnedPipes, Box<dyn Stage>)> {
-    let (child, pipes) = OwnedChild::spawn(command).await?;
+#[cfg(any(windows, test))]
+mod private;
+#[cfg(windows)]
+use private::start;
+
+#[cfg(not(windows))]
+async fn start(command: OwnedCommand) -> io::Result<(OwnedPipes, Box<dyn Stage>)> {
+    let (child, pipes) = OwnedChild::spawn(&command).await?;
     Ok((pipes, Box::new(OwnWindows { _child: child })))
 }
 
 /// The program over the person's own desktop. Dropping the child ends it, and its windows with it.
+#[cfg(not(windows))]
 struct OwnWindows {
     _child: OwnedChild,
 }
 
+#[cfg(not(windows))]
 impl Stage for OwnWindows {
     fn show(&mut self) -> io::Result<()> {
         Ok(())
