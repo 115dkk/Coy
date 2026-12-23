@@ -14,7 +14,7 @@ pub mod search;
 mod sessions;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 
@@ -306,18 +306,24 @@ impl PresentationModel {
         self.changes.send(ChangeSet { lanes_changed: true, ..ChangeSet::thread(id) });
     }
 
-    /// Refresh open lanes, never open every thread in the user's history. Newer feed messages win over a slow list.
+    /// Refresh open lanes, never open every thread in the user's history: the list is read until each of them was in it. Newer
+    /// feed messages win over a slow list.
     pub async fn refresh_lanes(&self) -> Result<(), ClientError> {
         let client = self.client()?;
         let before = self.state.lock().unwrap().lanes.clone();
+        let mut missing: HashSet<&str> = before.keys().map(String::as_str).collect();
         let mut params = json!({});
         loop {
             let page: ThreadListResponse = client.call_typed("thread/list", &params, Default::default()).await?;
             for summary in page.data {
                 let id = summary.id.as_str();
                 if let Some(previous) = before.get(id) {
+                    missing.remove(id);
                     self.update_summary(summary, Some(previous));
                 }
+            }
+            if missing.is_empty() {
+                return Ok(());
             }
             let Some(cursor) = page.next_cursor.filter(|c| !c.is_empty()) else { return Ok(()) };
             if params["cursor"] == cursor {

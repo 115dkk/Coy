@@ -649,7 +649,7 @@ mod tests {
         RowMeta { id: id.into(), turn_id: None, status: None, label: None, detail: None, at: None }
     }
     fn user(id: &str, text: &str) -> Arc<Row> {
-        Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Default::default(), position: None })
+        Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Default::default(), position: None, sent_as: Vec::new() })
     }
     fn agent(id: &str) -> Arc<Row> {
         Arc::new(Row::AgentMessage { meta: meta(id), text: "Done.".into() })
