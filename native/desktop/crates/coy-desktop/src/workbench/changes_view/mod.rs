@@ -698,7 +698,8 @@ impl ChangesView {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.doing = None;
                 let Some(refusal) = refusal else { return this.act(Act::Stage(Which::unstaged([&file])), window, cx) };
-                if refusal == Refusal::Conflicts {
+                // Not when the person has gone elsewhere meanwhile.
+                if refusal == Refusal::Conflicts && this.held.is_some() {
                     super::open(&this.folder, Open::glance(DocumentKey::Diff { of: DiffOf::File { path, staged: false } }), window, cx);
                 }
                 this.trouble = Some(refusal);

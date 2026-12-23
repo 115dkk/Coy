@@ -494,13 +494,17 @@ impl Workbench {
 
     fn open(&mut self, folder: &Folder, open: Open, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.pane_of(folder, window, cx);
+        // An answer that came late: the person is with another folder by now, and finds it when they come back.
+        if self.here.as_ref().map(Folder::id) != Some(folder.id()) {
+            return pane.update(cx, |pane, cx| pane.open(open.focus(false), window, cx));
+        }
         self.come(cx);
         // What it lies over would hide the document.
         self.side_over = None;
         pane.update(cx, |pane, cx| pane.open(open, window, cx));
         self.settle(window, cx);
         // What had the keys lies behind it now.
-        if self.pane_here().as_ref() == Some(&pane) && !self.lay_out(self.width, cx).conversation && !pane.read(cx).has_focus(window, cx) {
+        if !self.lay_out(self.width, cx).conversation && !pane.read(cx).has_focus(window, cx) {
             pane.update(cx, |pane, cx| pane.focus(window, cx));
         }
     }

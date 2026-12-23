@@ -341,7 +341,7 @@ impl FileDocument {
             }
         }
         if self.face == Face::Difference && self.sheet.as_ref().and_then(Sheet::theirs).is_none() {
-            self.show(Face::Text, window, cx);
+            self.turn_to(Face::Text, window, cx);
         }
         cx.emit(DocumentEvent::Changed);
         cx.notify();
@@ -437,7 +437,7 @@ impl FileDocument {
             page.update(cx, |page, cx| page.set_text(&text, cx));
         }
         if self.face == Face::Difference && !compares {
-            self.show(Face::Text, window, cx);
+            self.turn_to(Face::Text, window, cx);
         }
         if changed {
             cx.emit(DocumentEvent::Changed);
@@ -672,7 +672,15 @@ impl FileDocument {
 
     // -- Looking at it ---------------------------------------------------------------------------------------------------------------
 
+    /// The person looks at it another way, and goes on there.
     fn show(&mut self, face: Face, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+        self.turn_to(face, window, cx);
+    }
+
+    /// The same when the disk is the cause, or after a while. The keys stay with whoever has them, for the person may write to the agent by now.
+    fn turn_to(&mut self, face: Face, window: &mut Window, cx: &mut Context<Self>) {
+        let has_keys = self.focus.contains_focused(window, cx);
         self.face = face;
         if face != Face::Text {
             self.put_away(cx);
@@ -694,8 +702,10 @@ impl FileDocument {
         if face != Face::Difference {
             self.difference = None;
         }
-        self.focus.focus(window, cx);
-        self.pass_focus(window, cx);
+        if has_keys {
+            self.focus.focus(window, cx);
+            self.pass_focus(window, cx);
+        }
         cx.notify();
     }
 

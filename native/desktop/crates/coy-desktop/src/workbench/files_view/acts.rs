@@ -183,7 +183,8 @@ impl FilesView {
                 let doing = disk.create(&folder, &name, is_folder);
                 self.act(Box::pin(doing), failed, to.clone(), window, cx, move |this, window, cx| {
                     this.show_new(&to, cx);
-                    if !is_folder {
+                    // Whoever has gone to the settings meanwhile types there.
+                    if !is_folder && this.watch.is_some() {
                         this.open(&to, Open::keep, window, cx);
                     }
                 });
