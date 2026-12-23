@@ -33,6 +33,8 @@ use tokio_tungstenite::tungstenite::http::header;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::cut::Cut;
+use crate::strangers::Progress;
+use crate::strangers::Stranger;
 
 pub(crate) type PhoneStream = TlsStream<Cut<TcpStream>>;
 
@@ -75,17 +77,23 @@ fn wanted(hello: &ClientHello<'_>) -> Option<Alpn> {
 /// is closed; then the socket is closed without an answer.
 pub(crate) async fn enter(
     stream: Cut<TcpStream>,
+    stranger: &Stranger,
+    hello_by: mixdog_rt::time::Instant,
     open: impl FnOnce(Alpn) -> Option<Arc<ServerConfig>>,
     limits: &Limits,
     core_version: &str,
 ) -> Result<Entered, Refused> {
-    let start = LazyConfigAcceptor::new(Acceptor::default(), stream).await?;
+    let hello = LazyConfigAcceptor::new(Acceptor::default(), stream);
+    let start = mixdog_rt::time::timeout_at(hello_by, hello).await.map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    stranger.reached(Progress::Hello);
     let alpn = wanted(&start.client_hello()).ok_or(Refused::Closed)?;
     let config = open(alpn).ok_or(Refused::Closed)?;
     let stream = start.into_stream(config).await?;
+    stranger.reached(Progress::Handshake);
     let key = tls::peer(stream.get_ref().1, alpn)?;
     match alpn {
         Alpn::Phone => {
+            stranger.proved();
             let screen = Screen { core_version: Some(core_version) };
             let (read, write) = accept_stream(stream, screen, bounded(limits.max_inbound_frame_bytes as usize)).await.map_err(Box::new)?;
             Ok(Entered::Phone { key, read, write })

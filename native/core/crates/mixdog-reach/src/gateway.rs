@@ -35,6 +35,7 @@ use mixdog_reach_wire::tls::ClientKeys;
 use mixdog_rt::DurabilityIo;
 use mixdog_rt::Gate;
 use mixdog_rt::TaskClass;
+use mixdog_rt::time::Instant;
 use mixdog_secrets::SecretStore;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
@@ -853,9 +854,9 @@ async fn keep_listening(inner: Arc<Inner>) {
                     listen::accept_all(
                         || listener.accept(),
                         |stream, from: SocketAddr| {
-                            if let Some(stranger) = inner.strangers.admit(from.ip()) {
-                                mixdog_rt::spawn("reach.enter", TaskClass::Control, receive(Arc::clone(&inner), stream, stranger, Arc::clone(&tls)));
-                            }
+                            let stranger = inner.strangers.admit(from.ip());
+                            let entering = receive(Arc::clone(&inner), stream, stranger, Arc::clone(&tls), Instant::now());
+                            mixdog_rt::spawn("reach.enter", TaskClass::Control, entering);
                         },
                     )
                 });
@@ -923,21 +924,26 @@ async fn open(inner: &Arc<Inner>, identity: &mut Option<(KeyDigest, Arc<Tls>)>, 
 }
 
 /// One socket from its accept to the hub or the pairing. It is among the strangers until then.
-async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: Arc<Tls>) {
+async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: Arc<Tls>, accepted: Instant) {
     if let Err(error) = stream.set_nodelay(true) {
         tracing::debug!(%error, "set_nodelay failed");
     }
-    let cut = CancellationToken::new();
-    let deadline = mixdog_rt::time::Instant::now() + inner.options.enter_within;
-    let entering = door::enter(Cut::new(stream, cut.clone()), |alpn| inner.open_for(alpn, &tls), inner.hub.limits(), &inner.core_version);
+    let cut = (*stranger.cut).clone();
+    let deadline = accepted + inner.options.enter_within;
+    let hello_by = accepted + Duration::from_secs(2);
+    let entering = door::enter(Cut::new(stream, cut.clone()), &stranger, hello_by, |alpn| inner.open_for(alpn, &tls), inner.hub.limits(), &inner.core_version);
     let entered = tokio::select! {
+        biased;
         () = inner.stop.cancelled() => return,
+        () = cut.cancelled() => return,
         entered = mixdog_rt::time::timeout_at(deadline, entering) => entered,
     };
     match entered {
         Ok(Ok(Entered::Phone { key, read, write })) => {
-            inner.let_in(&key, read, write, cut);
             drop(stranger);
+            if !cut.is_cancelled() {
+                inner.let_in(&key, read, write, cut);
+            }
         }
         Ok(Ok(Entered::Pairing { key, socket })) => ceremony::greet(&inner, socket, key, deadline, stranger).await,
         Ok(Err(error)) => tracing::debug!(%error, "a socket at the phone listener did not get in"),
