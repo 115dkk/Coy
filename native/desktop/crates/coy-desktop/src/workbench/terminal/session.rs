@@ -370,7 +370,7 @@ struct Follower {
     tell: mpsc::UnboundedSender<Told>,
     flow: Arc<Flow>,
     place: Option<Place>,
-    /// What a terminal that was found had written by then, and the core's list of the sizes that it was written at.
+    /// What the terminal had written when it was attached to, and the core's list of the sizes that it was written at. The feed begins with it.
     before: Option<(String, Value)>,
     /// The program was started for this terminal just now. What it has written meanwhile was never read by anybody, so it is not a replay:
     /// a question in it, such as where the cursor is, still waits for its answer.
@@ -396,6 +396,16 @@ impl Follower {
 
     fn news(&self, news: News) {
         let _ = self.tell.send(Told::News(news));
+    }
+
+    /// The core sends what the terminal writes from here on, after all that there was when it begins anew (`mode`).
+    fn listens(&mut self, answer: &Value) {
+        let subscription = &answer["subscription"];
+        self.place = Place::read(subscription, subscription["startSeq"].as_u64().map(|seq| seq.saturating_sub(1)));
+        // Where the core's text begins within a character of two units, it has the second alone, which the feed writes as an unknown one.
+        let cut = if answer["replayLeadUnit"].is_number() { "\u{fffd}" } else { "" };
+        let text = answer["replay"].as_str().filter(|_| subscription["mode"] != "replay");
+        self.before = text.map(|text| (format!("{cut}{text}"), answer["replayGrids"].clone()));
     }
 
     fn output(&mut self, bytes: Vec<u8>) {
@@ -465,21 +475,32 @@ async fn call(client: &Client, method: &str, params: Value) -> Result<Value, Cli
     client.call_raw(method, params, CallOptions::default()).await
 }
 
-/// Asks for what the terminal writes: from the last place on, or without one for all that there is now and what follows.
+/// Asks for what the terminal writes: from the last place on, or without one for all that there is now and what follows. `false` when the core
+/// does not know it.
 ///
-/// The client hands on what comes on a feed only once it was asked for by its name, so this is the one way to hear a terminal, though
-/// `terminal/attach` subscribes too. The core for its part takes a second subscription from a place for the first one, which goes on, and
-/// does not send again what it has sent. So whoever has missed something on this connection leaves the feed first ([`again`]).
-async fn subscribe(client: &Client, follower: &mut Follower) -> Result<(), ClientError> {
-    let mut params = json!({ "feedId": follower.feed });
-    if let Some(place) = &follower.place {
-        params["resumeFrom"] = place.json();
+/// `terminal/attach` alone says at which sizes the text was written that it begins with, so it is asked first, also after a lost connection:
+/// what was missed may be more than the core still has piece by piece, and then it is all told anew. Of a program that has ended it knows
+/// nothing, but its feed can still be asked for by name, and says how it ended.
+///
+/// The core does not send again on a connection what it has sent there. So whoever has missed something on it leaves the feed first ([`again`]).
+async fn listen(client: &Client, follower: &mut Follower) -> Result<bool, ClientError> {
+    let from = |mut params: Value| {
+        if let Some(place) = &follower.place {
+            params["resumeFrom"] = place.json();
+        }
+        params
+    };
+    let (by_id, by_name) = (from(json!({ "tabId": follower.id })), from(json!({ "feedId": follower.feed })));
+    let mut answer = call(client, "terminal/attach", by_id).await?;
+    if answer.is_null() {
+        answer = match call(client, "feed/subscribe", by_name).await {
+            // Another core serves now, and the program went with the old one.
+            Err(ClientError::Rpc(_)) => return Ok(false),
+            answer => answer?,
+        };
     }
-    let answer = call(client, "feed/subscribe", params).await?;
-    let subscription = &answer["subscription"];
-    let begins = subscription["startSeq"].as_u64().map(|seq| seq.saturating_sub(1));
-    follower.place = Place::read(subscription, begins);
-    Ok(())
+    follower.listens(&answer);
+    Ok(true)
 }
 
 /// Starts the program or finds it, and tells how that went. What comes back is still to be done: the connection was lost over it.
@@ -495,44 +516,29 @@ async fn begin(client: &Client, follower: &mut Follower, begin: Begin) -> Option
         }
         Err(error) => error,
     };
-    let trouble = match (Trouble::of(&error), &begin) {
+    let trouble = match Trouble::of(&error) {
         // To begin a second time under the same id is to find what began the first time.
-        (Trouble::Unreachable | Trouble::Unknown, _) => {
+        Trouble::Unreachable | Trouble::Unknown => {
             follower.news(News::Connected(false));
             return Some(begin);
         }
-        // The core has one code for all that can go wrong there, and mostly it is the folder.
-        (Trouble::Said(_), Begin::New { cwd, .. }) => match call(client, "projectFs/stat", json!({ "root": cwd, "rel": "" })).await {
-            Err(error) if Trouble::of(&error) == Trouble::Missing => Trouble::Missing,
-            _ => Trouble::of(&error),
-        },
-        (trouble, _) => trouble,
+        trouble => trouble,
     };
     log::info!("a terminal did not begin: {error}");
     follower.news(News::Failed(trouble));
     None
 }
 
-/// `false` when it is to be found and is not there.
+/// `false` when it is not there.
 async fn run(client: &Client, follower: &mut Follower, begin: &Begin) -> Result<bool, ClientError> {
     (follower.place, follower.ended, follower.before, follower.fresh) = (None, false, None, false);
-    match begin {
-        Begin::New { cwd, profile } => {
-            let Size { columns, lines } = follower.size;
-            let options = json!({ "cwd": cwd, "profile": profile, "cols": columns, "rows": lines });
-            let answer = call(client, "terminal/ensure", json!({ "tabId": follower.id, "options": options })).await?;
-            follower.fresh = answer["spawned"] == true;
-        }
-        Begin::Found => {
-            // Nobody may have listened to it yet, and only this makes the core tell what it writes.
-            let answer = call(client, "terminal/attach", json!({ "tabId": follower.id })).await?;
-            if answer.is_null() {
-                return Ok(false);
-            }
-            follower.before = answer["replay"].as_str().map(|text| (text.to_owned(), answer["replayGrids"].clone()));
-        }
+    if let Begin::New { cwd, profile } = begin {
+        let Size { columns, lines } = follower.size;
+        let options = json!({ "cwd": cwd, "profile": profile, "cols": columns, "rows": lines });
+        let answer = call(client, "terminal/ensure", json!({ "tabId": follower.id, "options": options })).await?;
+        follower.fresh = answer["spawned"] == true;
     }
-    subscribe(client, follower).await.map(|()| true)
+    listen(client, follower).await
 }
 
 /// Goes on from the last place that was read. `heard`: on a connection that has it already, where something was missed.
@@ -543,10 +549,9 @@ async fn again(client: &Client, follower: &mut Follower, heard: bool) {
     if heard {
         let _ = call(client, "feed/unsubscribe", json!({ "feedId": follower.feed })).await;
     }
-    match subscribe(client, follower).await {
-        Ok(()) => {}
-        // Another core serves now, and the program went with the old one.
-        Err(ClientError::Rpc(_)) => {
+    match listen(client, follower).await {
+        Ok(true) => {}
+        Ok(false) | Err(ClientError::Rpc(_)) => {
             follower.ended = true;
             follower.news(News::Gone);
         }
@@ -757,6 +762,7 @@ mod tests {
     use coy_terminal::Mode;
 
     use super::*;
+    use crate::connection::tests::{answered, connected, sent};
 
     fn follower() -> (Follower, mpsc::UnboundedReceiver<Told>) {
         let (tell, told) = mpsc::unbounded_channel();
@@ -853,6 +859,76 @@ mod tests {
         let sizes = sizes_of("\u{1f600}\u{ac00}ab", &grids, now);
         assert_eq!(sizes, [(0, Size { columns: 80, lines: 24 }), (7, Size { columns: 90, lines: 24 }), (9, now)]);
         assert_eq!(sizes_of("ab", &Value::Null, now), [(0, now)]);
+    }
+
+    /// An answer to `terminal/attach` or `feed/subscribe` that goes on after `seq`.
+    fn subscribed(mode: &str, seq: u64, more: Value) -> Value {
+        let mut answer = json!({ "subscription": { "id": "c1", "mode": mode, "epoch": "e", "startSeq": seq + 1, "liveSeq": seq + 1 } });
+        answer.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        answer
+    }
+
+    /// Listens as `place` has it, with a core that gives these answers: what it was asked, and whether it knows the terminal.
+    async fn heard(place: Option<Place>, answers: Vec<Value>) -> (Vec<(String, Value)>, bool, Follower, mpsc::UnboundedReceiver<Told>) {
+        let (client, conn, _) = connected().await;
+        let (mut follower, told) = follower();
+        follower.place = place;
+        let listening = tokio::spawn(async move { (listen(&client, &mut follower).await.unwrap(), follower) });
+        let mut asked = Vec::new();
+        for answer in answers {
+            if answer["code"].is_string() {
+                let call = sent(&conn).await;
+                conn.server_send(&json!({ "id": call["id"], "error": { "code": -32602, "message": "invalidParams", "data": answer } }));
+                asked.push((call["method"].as_str().unwrap().to_owned(), call["params"].clone()));
+            } else {
+                asked.push(answered(&conn, answer).await);
+            }
+        }
+        let (knows, follower) = listening.await.unwrap();
+        (asked, knows, follower, told)
+    }
+
+    #[tokio::test]
+    async fn what_is_attached_to_is_told_once_with_the_sizes_it_was_written_at() {
+        let grids = json!([{ "at": 0, "cols": 80, "rows": 24 }, { "at": 2, "cols": 90, "rows": 24 }]);
+        let (asked, knows, mut follower, mut told) = heard(None, vec![subscribed("snapshot", 7, json!({ "replay": "ab", "replayGrids": grids }))]).await;
+        assert_eq!((asked, knows), (vec![("terminal/attach".to_owned(), json!({ "tabId": "term_a" }))], true), "and nothing is subscribed to beside it");
+        follower.take("feed/snapshot", "e", 7, &json!({ "state": { "text": "ab" } }));
+        follower.take("process/outputDelta", "e", 8, &output("c"));
+        let sizes = vec![(0, Size { columns: 80, lines: 24 }), (2, Size { columns: 90, lines: 24 })];
+        assert_eq!(all(&mut told), [Told::Anew { text: "ab".into(), sizes }, wrote("c")]);
+    }
+
+    #[tokio::test]
+    async fn a_text_that_begins_within_a_character_keeps_its_sizes() {
+        let grids = json!([{ "at": 0, "cols": 80, "rows": 24 }, { "at": 2, "cols": 90, "rows": 24 }]);
+        let answer = subscribed("snapshot", 7, json!({ "replay": "ab", "replayLeadUnit": 0xde00, "replayGrids": grids }));
+        let (_, _, mut follower, mut told) = heard(None, vec![answer]).await;
+        follower.take("feed/snapshot", "e", 7, &json!({ "state": { "text": "\u{fffd}ab" } }));
+        // The unknown character is one unit and three bytes, so the second size holds from `b` on.
+        let sizes = vec![(0, Size { columns: 80, lines: 24 }), (4, Size { columns: 90, lines: 24 })];
+        assert_eq!(all(&mut told), [Told::Anew { text: "\u{fffd}ab".into(), sizes }]);
+    }
+
+    #[tokio::test]
+    async fn after_a_lost_connection_it_goes_on_where_it_was() {
+        let place = || Some(Place { epoch: "e".into(), seq: 7 });
+        let from = json!({ "epoch": "e", "seq": 7 });
+        let again = ("terminal/attach".to_owned(), json!({ "tabId": "term_a", "resumeFrom": from }));
+        let (asked, knows, mut follower, mut told) = heard(place(), vec![subscribed("replay", 7, json!({ "replay": "all of it" }))]).await;
+        assert_eq!((asked, knows), (vec![again.clone()], true));
+        follower.take("process/outputDelta", "e", 8, &output("c"));
+        assert_eq!(all(&mut told), [wrote("c")]);
+
+        // It has ended meanwhile: how, its feed still says.
+        let (asked, knows, mut follower, mut told) = heard(place(), vec![Value::Null, subscribed("replay", 7, json!({}))]).await;
+        assert_eq!((asked, knows), (vec![again.clone(), ("feed/subscribe".to_owned(), json!({ "feedId": "process:term_a", "resumeFrom": from }))], true));
+        follower.take("process/exited", "e", 8, &json!({ "code": 3 }));
+        assert_eq!(all(&mut told), [Told::News(News::Ended(End { code: Some(3), signal: None }))]);
+
+        // The core is another one.
+        let gone = json!({ "reason": "invalidParams", "code": "x", "expected": "the id of a live scoped feed" });
+        assert!(!heard(place(), vec![Value::Null, gone]).await.1);
     }
 
     #[test]
