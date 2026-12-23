@@ -80,6 +80,10 @@ impl Shell {
     pub(super) fn show_run(&mut self, thread: String, run: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.active_thread() != Some(thread.as_str()) {
             self.show_session(thread.clone(), window, cx);
+            // What was pressed stands in the other session, and the keys would go there.
+            if let Some(tab) = self.tabs.get(self.active) {
+                tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
+            }
         }
         let shown = self.tabs.get(self.active).filter(|tab| tab.thread_id.as_ref() == Some(&thread));
         if let Some(transcript) = shown.and_then(|tab| tab.transcript.clone()) {
