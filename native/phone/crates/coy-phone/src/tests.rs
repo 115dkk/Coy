@@ -214,3 +214,12 @@ fn a_runs_progress_reaches_the_strip() {
     });
     assert_eq!((run.state, run.phase, run.done, run.failed, run.all, run.since), (RunState::Running, Some("Read".into()), 1, 2, 5, 7));
 }
+
+#[test]
+fn the_preview_keeps_the_side_and_number_of_each_line() {
+    use coy_phone_core as core;
+    let line = core::ChangeLine { kind: core::LineKind::Removed, old: Some(9), new: None, text: "old".into() };
+    let change = Change::from(core::Change { path: "x".into(), cut: true, hunks: vec![core::Hunk { path: "x".into(), relative: false, lines: vec![line] }] });
+    assert!(change.cut);
+    assert_eq!(change.hunks[0].lines[0], ChangeLine { kind: LineKind::Removed, old: Some(9), new: None, text: "old".into() });
+}

@@ -9,6 +9,7 @@
 //!
 //! The rows are the desktop's own (`coy-presentation`), and so are the marks in the list of sessions and the cards' choices.
 
+mod change;
 mod connection;
 mod error;
 mod link;
@@ -17,6 +18,7 @@ mod requests;
 mod sessions;
 mod updates;
 
+pub use change::{Change, ChangeLine, Hunk, LineKind};
 pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, Project, Provider};
 pub use coy_presentation as presentation;
 pub use coy_presentation::prompt::{FileRefusal, PromptFile};

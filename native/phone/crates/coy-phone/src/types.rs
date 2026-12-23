@@ -358,6 +358,8 @@ pub enum RequestKind {
         tool: String,
         target: Option<String>,
         lasting: Option<Lasting>,
+        /// Only for a call that supplies the edit itself.
+        change: Option<Change>,
     },
     Questions {
         questions: Vec<Question>,
@@ -560,14 +562,14 @@ impl From<core::Request> for Request {
             recommended: question.recommended.map(place),
         };
         let kind = match request.kind {
-            core::RequestKind::Tool { tool, target, lasting } => {
+            core::RequestKind::Tool { tool, target, lasting, change } => {
                 let lasting = lasting.and_then(|lasting| match lasting {
                     core::ApprovalRemember::Session => Some(Lasting::Session),
                     core::ApprovalRemember::Agent => Some(Lasting::Agent),
                     core::ApprovalRemember::Always => Some(Lasting::Always),
                     core::ApprovalRemember::Once => None,
                 });
-                RequestKind::Tool { tool, target, lasting }
+                RequestKind::Tool { tool, target, lasting, change: change.map(Into::into) }
             }
             core::RequestKind::Questions(questions) => RequestKind::Questions { questions: questions.into_iter().map(question).collect() },
             core::RequestKind::AtTheCore { what } => RequestKind::AtTheCore {
@@ -596,5 +598,52 @@ impl From<Answer> for core::Answer {
             Answer::Reply { text } => Self::Reply(text),
             Answer::Dismiss => Self::Dismiss,
         }
+    }
+}
+
+/// The first path and all the hunks. A patch can name more than one file.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Change {
+    pub path: String,
+    pub hunks: Vec<Hunk>,
+    /// More lines were present than the preview can show.
+    pub cut: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Hunk {
+    pub path: String,
+    /// Line numbers are relative to the excerpt when the call gives no file position.
+    pub relative: bool,
+    pub lines: Vec<ChangeLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChangeLine {
+    pub kind: LineKind,
+    pub old: Option<u32>,
+    pub new: Option<u32>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LineKind {
+    Context,
+    Added,
+    Removed,
+}
+
+impl From<core::Change> for Change {
+    fn from(change: core::Change) -> Self {
+        let line = |line: core::ChangeLine| {
+            let kind = match line.kind {
+                core::LineKind::Added => LineKind::Added,
+                core::LineKind::Removed => LineKind::Removed,
+                core::LineKind::Context => LineKind::Context,
+            };
+            ChangeLine { kind, old: line.old, new: line.new, text: line.text }
+        };
+        let hunk = |h: core::Hunk| Hunk { path: h.path, relative: h.relative, lines: h.lines.into_iter().map(line).collect() };
+        Self { path: change.path, cut: change.cut, hunks: change.hunks.into_iter().map(hunk).collect() }
     }
 }

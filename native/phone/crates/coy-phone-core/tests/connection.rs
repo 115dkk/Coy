@@ -647,7 +647,7 @@ async fn a_request_is_shown_until_it_is_decided_and_an_answer_waits_for_the_next
     app.until("the request", |app| app.requests.len() == 1).await;
     let request = app.requests[0].clone();
     let lasting = Some(ApprovalRemember::Session);
-    assert_eq!(request.kind, RequestKind::Tool { tool: "bash".into(), target: Some("mkdir build".into()), lasting });
+    assert_eq!(request.kind, RequestKind::Tool { change: None, tool: "bash".into(), target: Some("mkdir build".into()), lasting });
     assert_eq!((request.id.as_str(), request.session.as_str(), request.folder.as_deref()), ("7", "a", Some("/w")));
     assert!(phone.sessions().items[0].needs_approval);
 
@@ -1000,4 +1000,41 @@ async fn the_same_handoff_tool_can_ask_for_a_secret_or_a_takeover() {
         assert_eq!(app.requests[at].kind, RequestKind::AtTheCore { what });
         assert_eq!(phone.answer(kind, Answer::Allow).await, Err(PhoneError::WrongAnswer));
     }
+}
+
+#[tokio::test]
+async fn an_edit_shows_only_the_lines_the_request_carries() {
+    use coy_phone_core::LineKind::{Added, Context, Removed};
+    let (_net, _phone, mut app, core) = online().await;
+    let ask = |id: u32, tool: &str, args: Value| {
+        core.conn.server_send(&json!({"id":id.to_string(),"method":"item/tool/requestApproval","params":{"threadId":"a","order":id,"requestedAt":1,"kind":"approval","name":tool,"args":args}}))
+    };
+    ask(1, "edit", json!({"file_path":"src/file","old_string":"before","new_string":"after"}));
+    ask(2, "apply_patch", json!({"patch":"--- a/x\n+++ b/x\n@@ -30,2 +40,2 @@\n same\n-old\n+new\n@@ -60 +70 @@\n-out\n+in"}));
+    ask(3, "edit", json!({"file_path":"x","new_string":"nothing to compare"}));
+    ask(4, "apply_patch", json!({"patch":format!("*** Begin Patch\n*** Add File: new.txt\n{}*** End Patch","+x\n".repeat(2001))}));
+    ask(5, "edit", json!({"file_path":"x","old_str":"","new_str":"x\n".repeat(2000)}));
+    app.until("the edits", |app| app.requests.len() == 5).await;
+    let change = |at: usize| {
+        let RequestKind::Tool { change, .. } = &app.requests[at].kind else { panic!() };
+        change.as_ref().unwrap()
+    };
+    assert_eq!(change(0).path, "src/file");
+    let first = &change(0).hunks[0];
+    assert!(first.relative);
+    assert_eq!(
+        first.lines.iter().map(|l| (l.kind, l.old, l.new, l.text.as_str())).collect::<Vec<_>>(),
+        [(Removed, Some(1), None, "before"), (Added, None, Some(1), "after")]
+    );
+    let patch = change(1);
+    assert_eq!(patch.path, "x");
+    assert_eq!(patch.hunks.len(), 2);
+    assert!(!patch.hunks[0].relative);
+    let context = &patch.hunks[0].lines[0];
+    assert_eq!((context.kind, context.old, context.new), (Context, Some(30), Some(40)));
+    assert_eq!(patch.hunks[1].lines[1].new, Some(70));
+    assert!(matches!(app.requests[2].kind, RequestKind::Tool { change: None, .. }));
+    assert_eq!(change(3).hunks[0].lines.len(), 2000);
+    assert!(change(3).cut);
+    assert!(!change(4).cut);
 }
