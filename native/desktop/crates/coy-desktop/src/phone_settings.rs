@@ -542,6 +542,8 @@ impl PhonePanel {
         let there = match (going, connected) {
             (true, _) => Some(strings.t("Removing…").into_owned()),
             (false, true) => None,
+            // It was paired a moment ago: that it has not been there since says nothing.
+            (false, false) if fresh && phone.last_seen_at.is_none() => None,
             (false, false) => Some(last_there(phone, now_ms(), &strings)),
         };
         let about = model_beside(phone).map(str::to_owned).into_iter().chain(there).collect::<Vec<_>>().join(" \u{b7} ");
@@ -619,11 +621,13 @@ impl PhonePanel {
         let port = self.offered.is_none().then(|| {
             h_flex()
                 .w_full()
+                .flex_wrap()
                 .py(px(14.))
-                .gap(px(24.))
+                .gap_x(px(24.))
+                .gap_y(px(10.))
                 .border_b_1()
                 .border_color(app.border_muted)
-                .child(v_flex().flex_1().min_w_0().gap(px(4.)).child(label(t(cx, "Port"))).child(help))
+                .child(v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(label(t(cx, "Port"))).child(help))
                 .child(h_flex().flex_none().w(px(128.)).child(field))
                 .into_any_element()
         });

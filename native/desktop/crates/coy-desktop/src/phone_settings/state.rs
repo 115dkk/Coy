@@ -281,8 +281,13 @@ impl Page {
     }
 
     fn take(&mut self, state: ReachState, now: Instant) {
-        if matches!(self.step, Step::Opening | Step::Starting) && state.listener.state == ReachListening::Failed {
-            self.met = failure(&state);
+        if let Some(trouble) = failure(&state) {
+            if matches!(self.step, Step::Opening | Step::Starting) {
+                self.met = Some(trouble);
+            } else if let Some(Said::Trouble(said @ Trouble::Listener { .. })) = &mut self.said {
+                // The refusal may come first, and it does not say why.
+                *said = trouble;
+            }
         }
         let unwritten = state.problem.as_ref().is_some_and(|problem| problem.reason == ReachProblemReason::PhonesUnwritten);
         self.unwritten = unwritten.then(|| self.unwritten.unwrap_or(now));
@@ -954,6 +959,14 @@ mod tests {
         let asks = page.set_port(beside(22690));
         assert_eq!(asks, [Ask::Write(Write { port: Some(22691), ..Write::default() })]);
         assert!(page.says().is_empty(), "with another port it is another matter");
+        // The refusal may come before the news of why, which the core then takes back at once.
+        let mut page = Page::known(json!({}));
+        page.connect(false);
+        page.hears(&Ask::Start, Err(refused("listener")));
+        assert_eq!(page.says(), ["port-closed"]);
+        page.news_of(json!({ "listener": failed("portTaken") }));
+        page.news_of(json!({}));
+        assert_eq!(page.says(), ["port-taken"]);
         // When the news was missed, the core's words are there still.
         let mut page = Page::known(json!({}));
         page.connect(false);
