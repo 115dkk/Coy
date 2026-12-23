@@ -10,6 +10,7 @@ use super::*;
 use crate::fonts::CodeText;
 use crate::transcript::markdown_text;
 use crate::widgets::{self, Look};
+use crate::workbench::links;
 use crate::workbench::side::{BAND, band_button};
 
 /// From this width on a comparison has two columns.
@@ -39,6 +40,8 @@ impl FileDocument {
                 Some(_) => this.put_away(cx),
                 None => this.find(false, window, cx),
             }));
+        }
+        if text && self.sheet.as_ref().is_some_and(|sheet| sheet.wrapping == Wrapping::AsChosen) {
             let wraps = self.wraps == Some(true);
             buttons.push(button("wrap", Icon::new(Lucide::TextWrap), t(cx, "Wrap long lines"), wraps, |this, window, cx| {
                 this.set_wraps(this.wraps != Some(true), window, cx)
@@ -46,8 +49,9 @@ impl FileDocument {
         }
         if self.face == Face::Picture && self.picture.as_ref().is_some_and(|picture| picture.read(cx).is_large()) {
             let whole = self.picture.as_ref().is_some_and(|picture| picture.read(cx).whole);
-            let (icon, label) = if whole { (IconName::Minimize, "Fit to the pane") } else { (IconName::Maximize, "Actual size") };
-            buttons.push(button("size", Icon::new(icon), t(cx, label), false, |this, _, cx| {
+            // Each has a name of its own, or the one that the pointer rests on would keep the words of the other.
+            let (id, icon, label) = if whole { ("fit", IconName::Minimize, "Fit to the pane") } else { ("whole", IconName::Maximize, "Actual size") };
+            buttons.push(button(id, Icon::new(icon), t(cx, label), false, |this, _, cx| {
                 if let Some(picture) = &this.picture {
                     picture.update(cx, |picture, cx| {
                         picture.whole = !picture.whole;
@@ -66,7 +70,8 @@ impl FileDocument {
             _ => None,
         };
         if let Some((icon, label, face)) = other {
-            let button = band_button("other-face", icon, t(cx, label), app).on_click(cx.listener(move |this, _, window, cx| this.show(face, window, cx)));
+            let button = band_button(("other-face", face as usize), icon, t(cx, label), app)
+                .on_click(cx.listener(move |this, _, window, cx| this.show(face, window, cx)));
             buttons.push(button.into_any_element());
         }
         let parent = self.path.parent();
@@ -91,6 +96,9 @@ impl FileDocument {
         if self.face == Face::Picture {
             return self.picture.as_ref()?.read(cx).about();
         }
+        if self.saves_slowly {
+            return Some(format!("{}…", t(cx, "Saving")).into());
+        }
         let sheet = self.sheet.as_ref()?;
         let encoding = match sheet.encoding.as_str() {
             "utf16le" | "utf16be" => Some("UTF-16"),
@@ -110,7 +118,14 @@ impl FileDocument {
     fn bar(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let sheet = self.sheet.as_ref().filter(|_| self.face != Face::Picture)?;
         let button = |id: &'static str, label: &str, act: Act| {
-            widgets::button(id, t(cx, label), Look::Plain, true, app).on_click(cx.listener(move |this, _, window, cx| act(this, window, cx))).into_any_element()
+            let button = widgets::button(id, t(cx, label), Look::Plain, true, app);
+            // The button goes away with what it was for, and the keys belong to the document again. A question gives them back to it, too.
+            button
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.focus.focus(window, cx);
+                    act(this, window, cx);
+                }))
+                .into_any_element()
         };
         let compares = self.face == Face::Difference;
         let (words, buttons, urgent) = match (&sheet.clash, &self.trouble, sheet.read_only) {
@@ -188,7 +203,13 @@ impl FileDocument {
 
     fn page(&self, page: &Entity<TextViewState>, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let (folder, parent) = (self.folder.clone(), self.path.parent().to_owned());
-        let page = markdown_text(page, cx).scrollable(true).on_link_click(move |link, _, window, cx| follow(&folder, &parent, link, window, cx));
+        let page = markdown_text(page, cx).scrollable(true).on_link_click(move |link, event, window, cx| follow(&folder, &parent, link, event, window, cx));
+        let this = cx.entity().downgrade();
+        let page = page.image_source(move |address| {
+            let (this, address) = (this.clone(), SharedString::from(address.to_string()));
+            // It is asked while the page is laid out, when nobody has the document.
+            ImageSource::Custom(Arc::new(move |_: &mut Window, cx: &mut App| this.update(cx, |this, cx| this.picture_of_page(&address, cx)).ok().flatten()))
+        });
         let page = div().size_full().max_w(px(820.)).text_size(app.font_reply).line_height(app.line_prose).text_color(app.text).child(page);
         h_flex().size_full().justify_center().items_start().px(px(28.)).child(page).into_any_element()
     }
@@ -203,32 +224,27 @@ impl FileDocument {
     }
 }
 
-/// A link in a page: a file of the folder opens beside, as the page names it, and an address goes to the browser.
-fn follow(folder: &Folder, parent: &str, link: &str, window: &mut Window, cx: &mut App) {
-    if link.contains("://") || link.starts_with("mailto:") {
-        return cx.open_url(link);
+/// A link in a page is meant from the file on that it stands in, or from the top of the project when it begins with a slash.
+fn follow(folder: &Folder, parent: &str, link: &str, event: &ClickEvent, window: &mut Window, cx: &mut App) {
+    match meant(parent, link) {
+        Some(path) => links::follow(&format!("{}/{path}", folder.path().trim_end_matches(['/', '\\'])), event, window, cx),
+        // A place in the page itself.
+        None if link.starts_with('#') => {}
+        None => cx.open_url(link),
     }
-    let link = link.split(['#', '?']).next().unwrap_or_default();
-    if link.is_empty() {
-        return;
-    }
-    let link = percent_decoded(link);
-    // A slash at the front means the top of the project there.
-    let path = if link.starts_with('/') { link.trim_start_matches('/').to_owned() } else { format!("{parent}/{link}").trim_start_matches('/').to_owned() };
-    let key = DocumentKey::file(FilePath::new(folder, &path));
-    workbench::open(folder, workbench::Open::glance(key), window, cx);
 }
 
-/// `%20` in an address is a space.
-fn percent_decoded(link: &str) -> String {
-    let mut bytes = Vec::with_capacity(link.len());
-    let mut rest = link.as_bytes();
-    while let Some((first, more)) = rest.split_first() {
-        let coded = (*first == b'%').then(|| more.get(..2).and_then(|two| u8::from_str_radix(std::str::from_utf8(two).ok()?, 16).ok())).flatten();
-        bytes.push(coded.unwrap_or(*first));
-        rest = if coded.is_some() { &more[2..] } else { more };
+/// The way from the top of the project to what a link names; `None` for an address, or a place in the page.
+fn meant(parent: &str, link: &str) -> Option<String> {
+    let scheme = link.split_once(':').is_some_and(|(scheme, _)| !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-".contains(c)));
+    if link.is_empty() || link.starts_with(['#', '?']) || link.starts_with("//") || scheme {
+        return None;
     }
-    String::from_utf8(bytes).unwrap_or_else(|_| link.to_owned())
+    Some(match link.strip_prefix('/') {
+        Some(from_top) => from_top.to_owned(),
+        None if parent.is_empty() => link.to_owned(),
+        None => format!("{parent}/{link}"),
+    })
 }
 
 impl Render for FileDocument {
@@ -241,7 +257,7 @@ impl Render for FileDocument {
             (_, Shows::TooLarge) => Some(says(t(cx, "File exceeds the 10 MB in-app viewing cap."))),
             (_, Shows::Failed(trouble)) => Some(says(trouble.words(cx))),
             (_, Shows::Reading) if self.core.is_none() => Some(says(t(cx, "Not connected"))),
-            (_, Shows::Reading) => None,
+            (_, Shows::Reading) => self.slow.then(|| says(t(cx, "Loading…"))),
             (Face::Page, Shows::Text) => self.page.clone().map(|page| self.page(&page, &app, cx)),
             (Face::Difference, Shows::Text) => self.difference.clone().map(|state| self.comparison(&state, &app, window, cx)),
             (Face::Text, Shows::Text) => self.sheet.as_ref().map(|sheet| self.text(sheet, &app, cx)),
@@ -258,6 +274,7 @@ impl Render for FileDocument {
             .on_action(cx.listener(|this, _: &Replace, window, cx| this.find(true, window, cx)))
             .child(self.band(&app, cx))
             .children(self.bar(&app, cx))
+            .children(self.find.as_ref().map(|(find, _)| find.clone()))
             .child(
                 div()
                     .flex_1()
@@ -265,7 +282,6 @@ impl Render for FileDocument {
                     .w_full()
                     .relative()
                     .children(body)
-                    .children(self.find.as_ref().map(|(find, _)| over(find.clone().into_any_element())))
                     .children(self.go_to.as_ref().map(|(go_to, _)| over(go_to.clone().into_any_element()))),
             )
     }
@@ -278,9 +294,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_link_names_a_file_with_or_without_signs_for_its_spaces() {
-        assert_eq!(percent_decoded("a%20b/%EA%B0%80.md"), "a b/가.md");
-        assert_eq!(percent_decoded("100%/a%zz%"), "100%/a%zz%");
-        assert_eq!(percent_decoded("%ff"), "%ff", "what is no text stays as it is");
+    fn a_link_of_a_page_is_meant_from_its_file_on() {
+        let from = |parent, link| meant(parent, link);
+        assert_eq!(from("docs", "../src/main.rs#L12").as_deref(), Some("docs/../src/main.rs#L12"));
+        assert_eq!((from("", "a%20b.md").as_deref(), from("docs/deep", "/README.md").as_deref()), (Some("a%20b.md"), Some("README.md")));
+        assert_eq!(
+            [from("docs", "https://example.com"), from("", "mailto:a@b.c"), from("", "#install"), from("", "//cdn/x"), from("", "")],
+            [const { None }; 5]
+        );
+        assert_eq!(from("", "src/a.rs:12").as_deref(), Some("src/a.rs:12"));
     }
 }

@@ -32,6 +32,8 @@ use tree::{Listing, Tree, Way};
 
 /// The height of a row.
 const ROW: f32 = 26.;
+/// How long after a file was made or opened the tree still goes to it.
+const ARRIVES: Duration = Duration::from_secs(3);
 /// How many marks are looked up before the interface has its turn again.
 const MARKS_AT_ONCE: usize = 500;
 
@@ -81,8 +83,8 @@ struct FilesView {
     selected: Option<FilePath>,
     /// The file that the work pane shows.
     shown: Option<FilePath>,
-    /// A file that is still on its way into view.
-    revealing: Option<FilePath>,
+    /// A file that is on its way into view, and since when.
+    revealing: Option<(FilePath, Instant)>,
     naming: Option<Naming>,
     /// The change that is under way, one after another.
     acting: Option<Task<()>>,
@@ -167,7 +169,7 @@ impl FilesView {
             Ok(told) => {
                 let same = |known: &Told| known.entries == told.entries && known.rules == told.rules;
                 if self.tree.is_listed(&folder) && self.told.get(&folder).is_some_and(same) {
-                    return;
+                    return self.go_on(cx);
                 }
                 // Other rules hold for all that is below them.
                 let sifts_all = self.told.get(&folder).is_some_and(|known| known.rules != told.rules);
@@ -349,7 +351,7 @@ impl FilesView {
             self.shown.clone_from(&shown);
             if let Some(path) = shown {
                 self.selected = Some(path.clone());
-                self.revealing = Some(path);
+                self.revealing = Some((path, Instant::now()));
                 self.go_on(cx);
             }
             cx.notify();
@@ -358,15 +360,21 @@ impl FilesView {
 
     /// The next step to a file that is on its way into view.
     fn go_on(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = &self.revealing else { return };
+        let Some((path, since)) = &self.revealing else { return };
         match self.tree.reveal(path) {
             Way::At(at) => {
                 self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
                 self.revealing = None;
             }
             // It is asked for once. When it is there this goes on.
-            Way::List(folder) if self.watch.is_some() && !self.reading.contains_key(&folder) => self.list(&folder, cx),
+            Way::List(folder) if self.watch.is_some() => {
+                if !self.reading.contains_key(&folder) {
+                    self.list(&folder, cx);
+                }
+            }
             Way::List(_) => {}
+            // It may have come to be there a moment ago, and the list with it is still to come. Later on nobody waits for it any more.
+            Way::None if since.elapsed() < ARRIVES => {}
             Way::None => self.revealing = None,
         }
     }

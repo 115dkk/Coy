@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::theme::{self, AppTheme};
 
 /// What the Kit's grammars name, and the ink of the theme that it wears. What is not here is drawn as plain code: an operator, a bracket, a
-/// variable, which would colour every word of a line.
+/// variable, which would colour every word of a line, and a block of code in Markdown, whose own words have their inks.
 const INKS: &[(&str, &str)] = &[
     ("attribute", "meta"),
     ("boolean", "number"),
@@ -40,7 +40,6 @@ const INKS: &[(&str, &str)] = &[
     ("tag", "keyword"),
     ("tag.doctype", "comment"),
     ("text.code.span", "string"),
-    ("text.literal", "string"),
     ("title", "keyword"),
     ("type", "type"),
     ("variable.special", "variable"),

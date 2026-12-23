@@ -102,20 +102,25 @@ impl FilesView {
     fn field(&self, line: Div, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Some(naming) = &self.naming else { return Empty.into_any_element() };
         let icon = if naming.is_folder { Icon::new(IconName::Folder) } else { file_icon(naming.name.read(cx).value().as_ref()) };
-        let input = Input::new(&naming.name).appearance(false).bordered(false).h(px(ROW - 4.)).px(px(4.)).text_size(app.font_ui);
+        let input = Input::new(&naming.name).appearance(false).bordered(false).h(px(ROW - 6.)).py(px(0.)).px(px(4.)).text_size(app.font_ui);
         let edge = if naming.problem.is_some() { app.danger } else { app.border_strong };
         line.child(div().size(px(14.)).flex_none())
             .child(icon.size(px(14.)).flex_none().text_color(app.icon_muted))
-            .child(div().flex_1().min_w_0().h(px(ROW - 2.)).rounded(app.radius_sm).border_1().border_color(edge).bg(app.bg_base).child(input))
+            .child(h_flex().flex_1().min_w_0().h(px(ROW - 2.)).rounded(app.radius_sm).border_1().border_color(edge).bg(app.bg_base).child(input))
+            .relative()
+            .children(naming.problem.map(|problem| {
+                // Over the row below, right under what it is about.
+                let words = div().occlude().absolute().top(px(ROW + 2.)).left(px(24.)).right(px(4.)).px(px(8.)).py(px(6.)).rounded(app.radius_md);
+                let words = words.bg(app.popup_bg).border_1().border_color(app.danger).shadow_md().text_size(app.font_meta).line_height(app.line_meta);
+                deferred(words.text_color(app.text).child(t(cx, problem)))
+            }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| drop(this.stop_naming(true, window, cx))))
             .into_any_element()
     }
 
-    /// What does not work, at the foot of the view: the name that is being typed, or what was tried last.
+    /// What did not work, at the foot of the view.
     fn foot(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let problem = self.naming.as_ref().and_then(|naming| naming.problem).map(|problem| t(cx, problem));
-        let closes = problem.is_none();
-        let words = problem.or_else(|| self.trouble.clone())?;
+        let words = self.trouble.clone()?;
         let foot = h_flex()
             .flex_none()
             .w_full()
@@ -130,22 +135,19 @@ impl FilesView {
             .line_height(app.line_meta)
             .text_color(app.text)
             .child(div().flex_1().min_w_0().child(words));
-        let close = closes.then(|| {
-            let close =
-                div().id("close-trouble").size(px(24.)).mt(px(-4.)).mr(px(-6.)).flex_none().flex().items_center().justify_center().rounded(app.radius_md);
-            let label = t(cx, "Close");
-            close
-                .cursor_pointer()
-                .text_color(app.icon_muted)
-                .hover(|style| style.bg(app.hover).text_color(app.text))
-                .child(Icon::new(IconName::Close).size(px(14.)))
-                .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.trouble = None;
-                    cx.notify();
-                }))
-        });
-        Some(foot.children(close).into_any_element())
+        let label = t(cx, "Close");
+        let close = div().id("close-trouble").size(px(24.)).mt(px(-4.)).mr(px(-6.)).flex_none().flex().items_center().justify_center().rounded(app.radius_md);
+        let close = close
+            .cursor_pointer()
+            .text_color(app.icon_muted)
+            .hover(|style| style.bg(app.hover).text_color(app.text))
+            .child(Icon::new(IconName::Close).size(px(14.)))
+            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.trouble = None;
+                cx.notify();
+            }));
+        Some(foot.child(close).into_any_element())
     }
 
     fn head(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {

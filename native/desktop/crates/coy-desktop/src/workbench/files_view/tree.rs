@@ -131,7 +131,7 @@ impl Tree {
     }
 
     fn path(&self, folder: &FilePath, name: &str) -> FilePath {
-        FilePath::new(&self.folder, &format!("{}/{name}", folder.as_str()).trim_start_matches('/').to_owned())
+        FilePath::new(&self.folder, format!("{}/{name}", folder.as_str()).trim_start_matches('/'))
     }
 
     pub fn top(&self) -> FilePath {
@@ -304,6 +304,20 @@ impl Tree {
         after(from).or_else(|| after(0))
     }
 
+    /// The folder nearest to the top that has to be listed anew for a file that has just come to be there: the first without the next name on
+    /// the way, or the one that it lies in.
+    pub fn stale(&self, path: &FilePath) -> FilePath {
+        let mut parent = self.top();
+        for way in ways(path.as_str()) {
+            let next = FilePath::new(&self.folder, way);
+            if self.listing(&parent).is_some_and(|listing| !listing.at.contains_key(next.name())) {
+                return parent;
+            }
+            parent = next;
+        }
+        self.parent(path)
+    }
+
     /// Opens the folders on the way to a file.
     pub fn reveal(&mut self, path: &FilePath) -> Way {
         if path.is_elsewhere() || path.as_str().is_empty() {
@@ -446,6 +460,11 @@ mod tests {
         assert_eq!(tree.reveal(&path("src/gone/two.rs")), Way::None);
         assert_eq!(tree.reveal(&path("/etc/hosts")), Way::None);
         assert_eq!(tree.reveal(&path("z.txt")), Way::At(4));
+        // One was made with the folders on its way, one stands there already, and one is new in a folder that is listed.
+        assert_eq!(
+            [tree.stale(&path("src/new/more/a.rs")), tree.stale(&path("src/deep/two.rs")), tree.stale(&path("b.txt"))],
+            [path("src"), path("src/deep"), path("")]
+        );
     }
 
     #[test]

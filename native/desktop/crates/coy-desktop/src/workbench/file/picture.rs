@@ -2,7 +2,9 @@
 //! and one that is changed on the disk takes the place of the old one when it is ready.
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use base64::Engine;
 use gpui_kit::component::ElementExt;
 use gpui_kit::*;
 
@@ -24,8 +26,15 @@ const ENDINGS: &[(&str, ImageFormat)] = &[
     ("svg", ImageFormat::Svg),
 ];
 
+/// How long nothing is said of a file that is still read.
+pub const PATIENCE: Duration = Duration::from_millis(500);
+
 /// The longest side that every graphics card takes.
 const LONGEST: u32 = 8_192;
+
+/// Each point takes four bytes while a picture is decoded, and a small file can say that it has billions of them. The largest that phones
+/// take have 200 million.
+const MOST_POINTS: u64 = 220_000_000;
 
 fn format(name: &str) -> Option<ImageFormat> {
     let ending = name.rsplit_once('.')?.1.to_lowercase();
@@ -56,16 +65,26 @@ pub struct Picture {
     /// The room there is for it.
     room: Size<Pixels>,
     reading: Option<Task<()>>,
+    /// It takes so long that somebody may ask themselves whether anything happens.
+    slow: bool,
+    _patience: Option<Task<()>>,
 }
 
 impl Picture {
     pub fn new() -> Picture {
-        Picture { shows: None, whole: false, room: Size::default(), reading: None }
+        Picture { shows: None, whole: false, room: Size::default(), reading: None, slow: false, _patience: None }
     }
 
     pub fn read(&mut self, disk: &Disk, path: &FilePath, window: &mut Window, cx: &mut Context<Self>) {
         let Some(format) = format(path.name()) else { return };
         let (read, svg) = (disk.picture(path), cx.svg_renderer());
+        self._patience = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PATIENCE).await;
+            let _ = this.update(cx, |this, cx| {
+                this.slow = true;
+                cx.notify();
+            });
+        }));
         self.reading = Some(cx.spawn_in(window, async move |this, cx| {
             let answer = read.await;
             let drawn = cx.background_spawn(async move { answer.and_then(|picture| draw(format, picture.bytes, svg)) }).await;
@@ -108,15 +127,42 @@ pub fn bytes(count: usize) -> String {
     }
 }
 
+/// A picture that a page names.
+#[derive(Debug, PartialEq, Eq)]
+pub enum InPage {
+    /// It stands in the address itself.
+    Data(ImageFormat, Vec<u8>),
+    /// The way from the file of the page.
+    File(ImageFormat, String),
+    /// On a server, or nothing that can be drawn.
+    Elsewhere,
+}
+
+pub fn in_page(address: &str) -> InPage {
+    if let Some((kind, data)) = address.strip_prefix("data:image/").and_then(|data| data.split_once(";base64,")) {
+        let kind = ENDINGS.iter().find(|(ending, _)| *ending == kind.trim_end_matches("+xml"));
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim());
+        return kind.zip(bytes.ok()).map_or(InPage::Elsewhere, |((_, format), bytes)| InPage::Data(*format, bytes));
+    }
+    let path = address.split(['?', '#']).next().unwrap_or_default();
+    match format(path).filter(|_| !address.contains(':') && !address.starts_with("//")) {
+        Some(format) => InPage::File(format, path.replace("%20", " ")),
+        None => InPage::Elsewhere,
+    }
+}
+
+pub fn draw_for_page(format: ImageFormat, bytes: Vec<u8>, svg: SvgRenderer) -> Answer<Arc<RenderImage>> {
+    draw(format, bytes, svg).map(|drawn| drawn.image)
+}
+
 fn draw(format: ImageFormat, bytes: Vec<u8>, svg: SvgRenderer) -> Answer<Drawn> {
     let length = bytes.len();
-    // It is drawn twice as fine, for the screens that have the points for it.
+    if points(&bytes).is_some_and(|points| points > MOST_POINTS) {
+        return Err(Trouble::ChangedKind);
+    }
+    // GPUI draws one of lines twice as fine as it is large, for the screens that have the points for it.
     let scale = if format == ImageFormat::Svg { 2 } else { 1 };
-    let image = match format {
-        ImageFormat::Svg => svg.render_single_frame(&bytes, scale as f32).map_err(|error| error.to_string()),
-        _ => Image::from_bytes(format, bytes).to_image_data(svg).map_err(|error| error.to_string()),
-    };
-    let image = image.map_err(|error| {
+    let image = Image::from_bytes(format, bytes).to_image_data(svg).map_err(|error| {
         log::info!("a picture that cannot be drawn: {error}");
         Trouble::ChangedKind
     })?;
@@ -126,11 +172,18 @@ fn draw(format: ImageFormat, bytes: Vec<u8>, svg: SvgRenderer) -> Answer<Drawn> 
     Ok(Drawn { image, width: width / scale, height: height / scale, bytes: length })
 }
 
+/// How many points a picture says it has; `None` for one of lines.
+fn points(bytes: &[u8]) -> Option<u64> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let (width, height) = reader.into_dimensions().ok()?;
+    Some(u64::from(width) * u64::from(height))
+}
+
 /// One that a graphics card takes, of the first frame.
 fn smaller(large: &RenderImage, width: u32, height: u32) -> Option<Arc<RenderImage>> {
     let by = f64::from(LONGEST) / f64::from(width.max(height));
     let side = |side: u32| ((f64::from(side) * by) as u32).max(1);
-    let whole = image::RgbaImage::from_raw(width, height, large.as_bytes(0)?.to_vec())?;
+    let whole = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(width, height, large.as_bytes(0)?)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(image::imageops::thumbnail(&whole, side(width), side(height)))])))
 }
 
@@ -141,6 +194,7 @@ impl Render for Picture {
             Some(Ok(drawn)) => drawn,
             Some(Err(Trouble::ChangedKind)) => return side::says(t(cx, "This picture cannot be shown."), None, &app).px(px(18.)).into_any_element(),
             Some(Err(trouble)) => return side::says(trouble.words(cx), None, &app).px(px(18.)).into_any_element(),
+            None if self.slow => return side::says(t(cx, "Loading…"), None, &app).px(px(18.)).into_any_element(),
             None => return Empty.into_any_element(),
         };
         let (width, height) = (px(drawn.width as f32), px(drawn.height as f32));
@@ -179,9 +233,37 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_of_a_page_is_a_file_or_stands_in_the_address() {
+        assert_eq!(in_page("../art/a%20b.png?raw=1"), InPage::File(ImageFormat::Png, "../art/a b.png".into()));
+        assert_eq!(in_page("data:image/svg+xml;base64,PHN2Zy8+"), InPage::Data(ImageFormat::Svg, b"<svg/>".to_vec()));
+        assert_eq!(
+            [in_page("https://example.com/a.png"), in_page("//cdn/a.png"), in_page("a.txt"), in_page("data:image/png;base64,?")],
+            [const { InPage::Elsewhere }; 4]
+        );
+    }
+
+    #[test]
     fn one_that_no_graphics_card_takes_is_made_smaller() {
         let large = RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(10_000, 100))]);
         let small = smaller(&large, 10_000, 100).unwrap().size(0);
         assert_eq!((small.width.0, small.height.0), (8_192, 81));
+    }
+
+    #[test]
+    fn the_points_are_known_before_they_are_decoded() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(30, 20).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        assert_eq!(points(png.get_ref()), Some(600));
+        assert_eq!(points(b"<svg/>"), None);
+        // It says that it is 65 536 wide and as high.
+        let mut large = png.into_inner();
+        large[16..24].copy_from_slice(&[0, 1, 0, 0, 0, 1, 0, 0]);
+        let checksum = crc(&large[12..29]).to_be_bytes();
+        large[29..33].copy_from_slice(&checksum);
+        assert!(points(&large).is_some_and(|points| points > MOST_POINTS));
+    }
+
+    fn crc(bytes: &[u8]) -> u32 {
+        !bytes.iter().fold(!0, |crc, byte| (0..8).fold(crc ^ u32::from(*byte), |crc, _| if crc & 1 == 1 { crc >> 1 ^ 0xedb8_8320 } else { crc >> 1 }))
     }
 }

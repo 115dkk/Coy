@@ -1,7 +1,7 @@
 //! Which language a file is written in, by its name or its first line, as the Kit's highlighter calls the language. A file that none of the
 //! Kit's grammars reads is plain text. The Markdown element finds the language of a code block by itself, by what stands after the fence.
 
-/// Over this many bytes a text is shown without colours. The highlighter reads a text of this size in a second, beside the interface; from
+/// Over this many bytes a text is shown without colours, and its lines are not wrapped. The highlighter reads a text of this size in a second, beside the interface; from
 /// there on what it holds grows to many times the text.
 pub const COLOURED: usize = 2 << 20;
 

@@ -233,11 +233,8 @@ impl FilesView {
     /// Chooses a file that has just come to be there, once it is listed.
     fn show_new(&mut self, path: &FilePath, cx: &mut Context<Self>) {
         self.selected = Some(path.clone());
-        self.revealing = Some(path.clone());
-        let parent = self.tree.parent(path);
-        // Its folder was listed before it was there.
-        self.reading.remove(&parent);
-        self.list(&parent, cx);
+        self.revealing = Some((path.clone(), Instant::now()));
+        self.list(&self.tree.stale(path), cx);
     }
 
     fn duplicate(&mut self, path: &FilePath, window: &mut Window, cx: &mut Context<Self>) {

@@ -20,6 +20,25 @@ pub fn says(rope: &Rope, text: &str) -> bool {
         })
 }
 
+/// From this many bytes on a line is wrapped always.
+const LONG: usize = 10_000;
+
+/// Whether a line is too long to be drawn as one. The editor lays out the whole of it, however little is in view, and for a file that a tool has
+/// put into a single line that takes minutes. Of a wrapped line it lays out the rows in view.
+pub fn has_long_line<'a>(chunks: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut length = 0;
+    chunks.into_iter().any(|chunk| {
+        let mut parts = chunk.split('\n').map(str::len);
+        length += parts.next().unwrap_or(0);
+        let mut long = length >= LONG;
+        for part in parts {
+            length = part;
+            long |= part >= LONG;
+        }
+        long
+    })
+}
+
 /// What stands at the top of the view: a line, how many rows of it are above when it is wrapped, and the part of a row that is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Top {
@@ -149,6 +168,15 @@ mod tests {
         other.replace_range(text.len() - 2..text.len() - 1, "x");
         assert!(!says(&rope, &other));
         assert!(says(&Rope::new(), ""));
+    }
+
+    #[test]
+    fn a_long_line_is_found_over_the_pieces_of_a_text() {
+        let half = "x".repeat(LONG / 2);
+        assert!(has_long_line([half.as_str(), half.as_str()]));
+        assert!(has_long_line(["one\n", half.as_str(), half.as_str(), "\ntwo"]));
+        assert!(!has_long_line([half.as_str(), "\n", half.as_str()]));
+        assert!(!has_long_line(["one\ntwo\n", half.as_str(), "x\n", half.as_str()]) && !has_long_line([]));
     }
 
     #[test]

@@ -1,7 +1,8 @@
-//! The fields that lie over the text of a file: one to find and replace in it, and one to go to a line. The Kit's editor does the finding
+//! The fields at the top of a file: one to find and replace in it, and one to go to a line. The Kit's editor does the finding
 //! and marks what is found; its own panel speaks no Korean, nor four other languages of Coy.
 
 use std::ops::Range;
+use std::time::Duration;
 
 use gpui_kit::component::input::{EditorState, Enter, Escape, IndentInline, Input, InputEvent, InputState, OutdentInline, Replace, RopeExt};
 use gpui_kit::component::{IconName, h_flex, v_flex};
@@ -15,6 +16,10 @@ use crate::widgets::{self, Look};
 use crate::workbench::Spot;
 use crate::workbench::side::band_button;
 
+/// The editor goes through the whole text for every letter of the query. In one of more bytes than this it does so once the typing pauses.
+const AT_ONCE: usize = 256 << 10;
+const PAUSE: Duration = Duration::from_millis(200);
+
 /// It is done with.
 pub struct FindEvent;
 
@@ -25,6 +30,8 @@ pub struct FindBar {
     replaces: bool,
     any_case: bool,
     whole_word: bool,
+    /// The query is not looked for yet.
+    later: Option<Task<()>>,
     _hears: [Subscription; 2],
 }
 
@@ -38,13 +45,19 @@ impl FindBar {
         let _hears = [
             cx.subscribe(&query, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    this.look(cx);
+                    if this.editor.read(cx).text().len() <= AT_ONCE {
+                        return this.look(cx);
+                    }
+                    this.later = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(PAUSE).await;
+                        let _ = this.update(cx, |this, cx| this.look(cx));
+                    }));
                 }
             }),
             // The number of what is found changes with the text.
             cx.observe(&editor, |_, _, cx| cx.notify()),
         ];
-        FindBar { editor, query, with, replaces: false, any_case: true, whole_word: false, _hears }
+        FindBar { editor, query, with, replaces: false, any_case: true, whole_word: false, later: None, _hears }
     }
 
     /// It is asked for, or asked for again: what is selected is what is looked for.
@@ -74,6 +87,7 @@ impl FindBar {
     }
 
     fn look(&mut self, cx: &mut Context<Self>) {
+        self.later = None;
         let query = self.query.read(cx).value();
         self.editor.update(cx, |editor, cx| {
             editor.set_search_whole_word(self.whole_word, cx);
@@ -96,12 +110,19 @@ impl FindBar {
     }
 
     fn step(&mut self, back: bool, cx: &mut Context<Self>) {
+        if self.later.is_some() {
+            // The first that is found is where it goes.
+            return self.look(cx);
+        }
         self.editor.update(cx, |editor, cx| if back { editor.previous_search_match(cx) } else { editor.next_search_match(cx) });
         self.reveal(cx);
         cx.notify();
     }
 
     fn replace(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.later.is_some() {
+            self.look(cx);
+        }
         let with = self.with.read(cx).value();
         self.editor.update(cx, |editor, cx| {
             if all {
@@ -128,28 +149,13 @@ fn current(editor: &EditorState) -> Option<Range<usize>> {
     matcher.matched_ranges().get(matcher.current()?).cloned()
 }
 
-/// The plate of a field over the text.
-fn plate(app: &AppTheme) -> Div {
-    v_flex()
-        .occlude()
-        .p(px(6.))
-        .gap(px(4.))
-        .rounded(app.radius_lg)
-        .bg(app.popup_bg)
-        .border_1()
-        .border_color(app.border)
-        .shadow_md()
-        .text_size(app.font_ui)
-        .text_color(app.text)
-}
-
 fn field(state: &Entity<InputState>, app: &AppTheme) -> Div {
     let input = Input::new(state).appearance(false).bordered(false).h(px(26.)).px(px(8.)).text_size(app.font_ui);
     div().flex_1().min_w_0().h(px(28.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(input)
 }
 
 impl Render for FindBar {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let (editable, asked, found) = {
             let editor = self.editor.read(cx);
@@ -203,10 +209,16 @@ impl Render for FindBar {
                 true,
             ))
         });
-        let width = (window.viewport_size().width - px(24.)).min(px(480.));
-        plate(&app)
+        // It has room of its own: over the text it would hide what is found in the first lines.
+        v_flex()
             .w_full()
-            .max_w(width)
+            .flex_none()
+            .gap(px(4.))
+            .px(px(18.))
+            .pt(px(4.))
+            .pb(px(6.))
+            .text_size(app.font_ui)
+            .text_color(app.text)
             .on_action(cx.listener(|this, enter: &Enter, window, cx| {
                 let replaces = this.with.read(cx).focus_handle(cx).is_focused(window);
                 if replaces { this.replace(enter.secondary, window, cx) } else { this.step(enter.shift, cx) }
@@ -215,8 +227,8 @@ impl Render for FindBar {
             .on_action(cx.listener(|this, _: &IndentInline, window, cx| this.change_field(window, cx)))
             .on_action(cx.listener(|this, _: &OutdentInline, window, cx| this.change_field(window, cx)))
             .on_action(cx.listener(|this, _: &Replace, window, cx| this.begin(true, window, cx)))
-            .child(line)
-            .children(second)
+            .child(line.max_w(px(560.)))
+            .children(second.map(|second| second.max_w(px(560.))))
     }
 }
 
@@ -260,8 +272,15 @@ impl Render for GoTo {
                 cx.emit(Some(Spot { line: at.line.min(this.lines), ..at }));
             }
         };
-        plate(&app)
+        div()
+            .occlude()
             .w(px(220.))
+            .p(px(6.))
+            .rounded(app.radius_lg)
+            .bg(app.popup_bg)
+            .border_1()
+            .border_color(app.border)
+            .shadow_md()
             .on_action(cx.listener(move |this, _: &Enter, _, cx| go(this, cx)))
             .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(None)))
             .child(field(&self.line, &app))

@@ -6,6 +6,7 @@
 //!
 //! No read is under way while a text is written, so an answer from before cannot bring the old text back.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
@@ -60,6 +61,9 @@ pub fn open(folder: &Folder, path: FilePath, at: Option<Spot>, core: Option<Core
     AnyDocument::new(cx.new(|cx| FileDocument::new(folder.clone(), path, at, core, window, cx)))
 }
 
+/// A picture as the page draws it.
+type Drawing = Result<Arc<RenderImage>, ImageCacheError>;
+
 /// What there is of the file.
 enum Shows {
     /// Nothing yet.
@@ -88,11 +92,36 @@ struct Sheet {
     encoding: String,
     read_only: Option<ReadOnly>,
     unsaved: bool,
+    wrapping: Wrapping,
     /// The disk says something else than what the person's changes were made on.
     clash: Option<Clash>,
     /// What was written when the connection was lost: it may have arrived.
     sent: Option<Arc<str>>,
     _hears: [Subscription; 2],
+}
+
+/// Whether long lines go on in the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wrapping {
+    AsChosen,
+    /// It has a line that cannot be drawn as one, see [`place::has_long_line`].
+    Always,
+    /// The editor wraps a whole text at once, and again whenever the pane gets another width. For one of this size that takes too long.
+    Never,
+}
+
+impl Wrapping {
+    fn of<'a>(size: usize, chunks: impl IntoIterator<Item = &'a str>) -> Wrapping {
+        match () {
+            _ if place::has_long_line(chunks) => Wrapping::Always,
+            _ if size > language::COLOURED => Wrapping::Never,
+            _ => Wrapping::AsChosen,
+        }
+    }
+
+    fn wraps(self, chosen: bool) -> bool {
+        self == Wrapping::Always || (chosen && self == Wrapping::AsChosen)
+    }
 }
 
 /// What became of the file on the disk while there were changes of the person's own.
@@ -131,6 +160,8 @@ struct FileDocument {
     sheet: Option<Sheet>,
     picture: Option<Entity<Picture>>,
     page: Option<Entity<TextViewState>>,
+    /// The pictures of the page, by their addresses; `None` while one is on its way.
+    pictures: HashMap<SharedString, Option<Drawing>>,
     difference: Option<Entity<DiffState>>,
     find: Option<(Entity<FindBar>, Subscription)>,
     go_to: Option<(Entity<GoTo>, Subscription)>,
@@ -146,9 +177,14 @@ struct FileDocument {
     /// Something changed while a text was written.
     read_after: bool,
     saving: Option<Task<()>>,
+    /// It takes a while: without a connection it waits for the next one.
+    saves_slowly: bool,
     /// Who wants to know whether the next write arrives.
     waiting: Vec<oneshot::Sender<bool>>,
     comparing: Option<Task<()>>,
+    /// Nothing is there yet, and it takes so long that somebody may ask themselves whether anything happens.
+    slow: bool,
+    _patience: Task<()>,
     /// While it is shown.
     watch: Option<(Entity<watch::Files>, Subscription)>,
     _focused: Subscription,
@@ -170,6 +206,7 @@ impl FileDocument {
             shows: Shows::Reading,
             sheet: None,
             page: None,
+            pictures: HashMap::new(),
             difference: None,
             find: None,
             go_to: None,
@@ -180,8 +217,17 @@ impl FileDocument {
             reading: None,
             read_after: false,
             saving: None,
+            saves_slowly: false,
             waiting: Vec::new(),
             comparing: None,
+            slow: false,
+            _patience: cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(picture::PATIENCE).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.slow = true;
+                    cx.notify();
+                });
+            }),
             watch: None,
             _focused,
         }
@@ -276,8 +322,11 @@ impl FileDocument {
         let ReadyText { paper, encoding, read_only, habits, language, .. } = ready;
         // Sentences go on in the next line by themselves.
         let wraps = *self.wraps.get_or_insert(BenchPrefs::get(cx).soft_wrap || habits.wraps || language::is_prose(self.path.name()));
+        let wrapping = Wrapping::of(paper.text.len(), [&*paper.text]);
         let text = SharedString::from(paper.text.clone());
-        let editor = cx.new(|cx| EditorState::new(window, cx).language(language).tab_size(habits.tab()).soft_wrap(wraps).searchable(false).default_value(text));
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx).language(language).tab_size(habits.tab()).soft_wrap(wrapping.wraps(wraps)).searchable(false).default_value(text)
+        });
         let _hears = [
             cx.subscribe_in(&editor, window, |this, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -291,7 +340,7 @@ impl FileDocument {
                 }
             }),
         ];
-        self.sheet = Some(Sheet { editor, paper, encoding, read_only, unsaved: false, clash: None, sent: None, _hears });
+        self.sheet = Some(Sheet { editor, paper, encoding, read_only, unsaved: false, wrapping, clash: None, sent: None, _hears });
         self.go(window, cx);
         if self.focus.is_focused(window) {
             self.pass_focus(window, cx);
@@ -302,7 +351,12 @@ impl FileDocument {
     /// Looks whether something is unsaved, after the text or the paper has changed.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = &mut self.sheet else { return };
-        let unsaved = !place::says(sheet.editor.read(cx).text(), &sheet.paper.text);
+        let text = sheet.editor.read(cx).text();
+        let (unsaved, wrapping) = (!place::says(text, &sheet.paper.text), Wrapping::of(text.len(), text.chunks()));
+        if std::mem::replace(&mut sheet.wrapping, wrapping) != wrapping {
+            self.wrap(window, cx);
+        }
+        let Some(sheet) = &mut self.sheet else { return };
         let changed = std::mem::replace(&mut sheet.unsaved, unsaved) != unsaved;
         let clash = sheet.clash.is_some();
         if unsaved {
@@ -399,6 +453,14 @@ impl FileDocument {
         self.read_after |= self.reading.take().is_some();
         let (text, paper, path) = (sheet.editor.read(cx).text().clone(), sheet.paper.clone(), self.path.clone());
         let folder = FilePath::new(&self.folder, path.parent());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(picture::PATIENCE).await;
+            let _ = this.update(cx, |this, cx| {
+                this.saves_slowly = this.saving.is_some();
+                cx.notify();
+            });
+        })
+        .detach();
         self.saving = Some(cx.spawn_in(window, async move |this, cx| {
             let before: Arc<str> = if gone { "".into() } else { paper.raw.clone() };
             let next = cx
@@ -424,7 +486,7 @@ impl FileDocument {
     }
 
     fn wrote(&mut self, next: Paper, answer: Answer<f64>, window: &mut Window, cx: &mut Context<Self>) {
-        self.saving = None;
+        (self.saving, self.saves_slowly) = (None, false);
         let mut read = std::mem::take(&mut self.read_after);
         if let Some(sheet) = &mut self.sheet {
             match answer {
@@ -500,7 +562,7 @@ impl FileDocument {
             let files = cx.background_spawn(async move { difference(&theirs, &mine.to_string(), &name) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let files = files.into_iter().map(|file| file.with_language(language));
-                this.difference = Some(cx.new(|cx| DiffState::new(files, cx)));
+                this.difference = Some(cx.new(|cx| DiffState::new(files, cx).with_context_lines(None)));
                 this.show(Face::Difference, window, cx);
             });
         }));
@@ -525,6 +587,7 @@ impl FileDocument {
         }
         if face != Face::Page {
             self.page = None;
+            self.let_pictures_go(window, cx);
         }
         if face != Face::Difference {
             self.difference = None;
@@ -532,6 +595,49 @@ impl FileDocument {
         self.focus.focus(window, cx);
         self.pass_focus(window, cx);
         cx.notify();
+    }
+
+    /// A picture of the page. One of the project comes from the core, as every file does. One from elsewhere is not fetched: whoever reads a
+    /// file does not mean to tell a server so.
+    fn picture_of_page(&mut self, address: &SharedString, cx: &mut Context<Self>) -> Option<Drawing> {
+        if let Some(known) = self.pictures.get(address) {
+            return known.clone();
+        }
+        let svg = cx.svg_renderer();
+        let drawn = match picture::in_page(address) {
+            picture::InPage::Data(format, bytes) => Some(cx.background_spawn(async move { picture::draw_for_page(format, bytes, svg) })),
+            picture::InPage::File(format, path) => self.disk().map(|disk| {
+                let read = disk.picture(&FilePath::new(&self.folder, format!("{}/{path}", self.path.parent()).trim_start_matches('/')));
+                cx.background_spawn(async move { picture::draw_for_page(format, read.await?.bytes, svg) })
+            }),
+            picture::InPage::Elsewhere => None,
+        };
+        let Some(drawn) = drawn else {
+            let error: Drawing = Err(ImageCacheError::Asset("it is not fetched".into()));
+            self.pictures.insert(address.clone(), Some(error.clone()));
+            return Some(error);
+        };
+        self.pictures.insert(address.clone(), None);
+        let address = address.clone();
+        cx.spawn(async move |this, cx| {
+            let drawn = drawn.await.map_err(|trouble| ImageCacheError::Asset(format!("{trouble:?}").into()));
+            let _ = this.update(cx, |this, cx| {
+                this.pictures.insert(address, Some(drawn));
+                // It is as high as its picture now.
+                this.page.iter().for_each(|page| page.update(cx, |page, cx| page.invalidate_inline_layout(cx)));
+                cx.notify();
+            });
+        })
+        .detach();
+        None
+    }
+
+    fn let_pictures_go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for (_, drawn) in self.pictures.drain() {
+            if let Some(Ok(image)) = drawn {
+                cx.drop_image(image, Some(window));
+            }
+        }
     }
 
     /// Closes the fields that lie over the text.
@@ -602,14 +708,18 @@ impl FileDocument {
     fn set_wraps(&mut self, wraps: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.wraps = Some(wraps);
         BenchPrefs::update(cx, |prefs| prefs.soft_wrap = wraps);
-        if let Some(sheet) = &self.sheet {
-            sheet.editor.update(cx, |editor, cx| {
-                let place = Place::of(editor);
-                editor.set_soft_wrap(wraps, window, cx);
-                place.restore_after_layout(editor, window, cx);
-            });
-        }
+        self.wrap(window, cx);
         cx.notify();
+    }
+
+    fn wrap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = &self.sheet else { return };
+        let wraps = sheet.wrapping.wraps(self.wraps == Some(true));
+        sheet.editor.update(cx, |editor, cx| {
+            let place = Place::of(editor);
+            editor.set_soft_wrap(wraps, window, cx);
+            place.restore_after_layout(editor, window, cx);
+        });
     }
 }
 
@@ -630,12 +740,15 @@ impl Ready {
     }
 }
 
-/// From what the disk says to what the person has, with all that is the same in between, which the viewer folds.
+/// From what the disk says to what the person has: what differs, with a few lines around it.
 fn difference(theirs: &str, mine: &str, name: &str) -> Vec<DiffFile> {
     let patch = similar::TextDiff::configure().timeout(std::time::Duration::from_secs(1)).diff_lines(theirs, mine);
-    let patch = patch.unified_diff().context_radius(usize::MAX / 4).header(&format!("a/{name}"), &format!("b/{name}")).to_string();
+    let patch = patch.unified_diff().context_radius(CONTEXT).header(&format!("a/{name}"), &format!("b/{name}")).to_string();
     DiffFile::parse(&patch).inspect_err(|error| log::warn!("the comparison cannot be shown: {error:?}")).unwrap_or_default()
 }
+
+/// How many lines stand around what differs.
+const CONTEXT: usize = 5;
 
 /// The height of a line of code.
 fn line_height(cx: &App) -> Pixels {
@@ -675,12 +788,16 @@ impl Document for FileDocument {
         };
         let with_keys = |label: &str| workbench::with_keys(t(cx, label), label);
         let text = self.sheet.is_some();
-        let wraps = self.wraps == Some(true);
+        let wrapping = self.sheet.as_ref().map_or(Wrapping::Never, |sheet| sheet.wrapping);
+        let wraps = wrapping.wraps(self.wraps == Some(true));
         menu.when(self.can_save(), |menu| menu.item(item(with_keys("Save file"), self.unsaved(cx), Self::save)))
             .when(text, |menu| {
                 menu.item(item(with_keys("Find"), true, |this, window, cx| this.find(false, window, cx)))
                     .item(item(with_keys("Go to line"), true, Self::ask_for_line))
-                    .item(item(t(cx, "Wrap long lines"), true, |this, window, cx| this.set_wraps(this.wraps != Some(true), window, cx)).checked(wraps))
+                    .item(
+                        item(t(cx, "Wrap long lines"), wrapping == Wrapping::AsChosen, |this, window, cx| this.set_wraps(this.wraps != Some(true), window, cx))
+                            .checked(wraps),
+                    )
                     .separator()
             })
             .item(item(t(cx, "Copy path"), true, |this, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(this.path.on_disk(&this.folder)))))
@@ -694,7 +811,8 @@ impl Document for FileDocument {
         let clash = matches!(sheet.clash, Some(Clash::Text(_) | Clash::Other));
         let choice = Choice {
             title: t_with(cx, "Save your changes to {{name}}?", &[("name", coy_i18n::Arg::Str(self.path.name()))]),
-            about: t(cx, "They are lost if you close the file without saving."),
+            // It can be asked for a document that is not on the screen.
+            about: format!("{}\n{}", t(cx, "They are lost if you close the file without saving."), self.path.on_disk(&self.folder)).into(),
             more: None,
             ways: vec![(t(cx, "Close without saving"), ButtonVariant::Danger), (t(cx, "Save"), ButtonVariant::Primary)],
         };
@@ -725,6 +843,7 @@ impl Document for FileDocument {
         if let Some(picture) = &self.picture {
             picture.update(cx, |picture, cx| picture.let_go(window, cx));
         }
+        self.let_pictures_go(window, cx);
     }
 
     fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
