@@ -6,3 +6,4 @@ mod connections;
 mod ends;
 mod gateway;
 mod restarts;
+mod room;

@@ -17,7 +17,7 @@ use coy_phone_core::{Connection, LinkState, PhoneError, Updates};
 use futures::{SinkExt, StreamExt};
 use mixdog_parcel::testing::{Disk, MemoryFile, Threads};
 use mixdog_parcel::{
-    Control, Facts, Held, Landed, Offer, OfferId, Progress, Role, Source, Stamp, State, Store, Why, already_landed, read_open, receive, refuse, send,
+    Control, Facts, Held, Landed, Offer, OfferId, Progress, Role, Source, Stamp, State, Store, Volume, Why, already_landed, read_open, receive, refuse, send,
 };
 use mixdog_reach_wire::tls::{self, Alpn, ClientKeys};
 use mixdog_reach_wire::{KeyDigest, Signer, SoftwareKey, contract, rustls};
@@ -59,8 +59,8 @@ impl Store for Slow<Box<dyn Store>> {
     fn tail(&mut self, held: u64, length: usize) -> io::Result<Vec<u8>> {
         self.0.tail(held, length)
     }
-    fn room(&mut self) -> io::Result<Option<u64>> {
-        self.0.room()
+    fn volume(&mut self) -> io::Result<Option<Volume>> {
+        self.0.volume()
     }
     fn begin(&mut self, facts: &Facts, from: u64) -> io::Result<()> {
         self.0.begin(facts, from)

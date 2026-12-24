@@ -187,9 +187,9 @@ pub(crate) enum WriteAnswer {
 
 pub(crate) type Writing = Job<Write, WriteAnswer>;
 
-/// `tail` is the longest last piece to compare.
-pub(crate) fn write(worker: &dyn Worker, store: Box<dyn Store>, tail: u64) -> io::Result<Writing> {
-    let mut writer = Writer { store, tail, written: None, failed: false };
+/// `tail` is the longest last piece to compare, and `look_after` the time after which the volume is asked again how much is free.
+pub(crate) fn write(worker: &dyn Worker, store: Box<dyn Store>, tail: u64, look_after: Duration) -> io::Result<Writing> {
+    let mut writer = Writer { store, tail, written: None, room: None, look_after, failed: false };
     Job::start(worker, move |order| writer.work(order))
 }
 
@@ -198,6 +198,9 @@ struct Writer {
     tail: u64,
     /// The end of what is written, once the store has begun.
     written: Option<u64>,
+    /// What may still be written, by the last look at the volume, and when that was.
+    room: Option<(u64, Instant)>,
+    look_after: Duration,
     /// A call failed. Bytes behind the ones that are missing must not be written: the number would count the gap as held.
     failed: bool,
 }
@@ -234,7 +237,7 @@ impl Writer {
                     let bytes = self.store.tail(held.bytes, usize::try_from(length).map_err(io::Error::other)?)?;
                     (bytes.len() as u64 == length).then(|| Tail { length, sha256: Sha::of(&bytes) })
                 };
-                WriteAnswer::Found { held, tail, room: self.store.room()? }
+                WriteAnswer::Found { held, tail, room: self.store.volume()?.map(|volume| volume.room(0)) }
             }
             Write::Begin { facts, from } => {
                 self.store.begin(&facts, from)?;
@@ -242,10 +245,12 @@ impl Writer {
                 WriteAnswer::Began
             }
             Write::Bytes(bytes) => {
-                let written = self.written.as_mut().ok_or_else(not_begun)?;
-                self.store.write(*written, &bytes)?;
-                *written += bytes.len() as u64;
-                WriteAnswer::Wrote(*written)
+                let written = self.written.ok_or_else(not_begun)?;
+                self.take_room(bytes.len() as u64)?;
+                self.store.write(written, &bytes)?;
+                let written = written + bytes.len() as u64;
+                self.written = Some(written);
+                WriteAnswer::Wrote(written)
             }
             Write::Checkpoint => {
                 let written = self.written.ok_or_else(not_begun)?;
@@ -258,6 +263,19 @@ impl Writer {
             }
             Write::Leave { .. } => WriteAnswer::Left,
         })
+    }
+
+    /// Other programs write to the volume too, so what was free at the start is not what is free now. A write that would touch the
+    /// reserve is not made.
+    fn take_room(&mut self, bytes: u64) -> io::Result<()> {
+        let left = self.room.filter(|(left, at)| *left >= bytes && at.elapsed() < self.look_after);
+        let (left, at) = match left {
+            Some(left) => left,
+            None => (self.store.volume()?.map_or(u64::MAX, |volume| volume.room(0)), Instant::now()),
+        };
+        let rest = left.checked_sub(bytes).ok_or_else(|| io::Error::new(io::ErrorKind::StorageFull, "what is left of the disk stays free"))?;
+        self.room = Some((rest, at));
+        Ok(())
     }
 }
 
@@ -312,7 +330,7 @@ mod tests {
         let (file, disk) = (MemoryFile::new([1; 48]), Disk::new());
         let offer = file.offer(OfferId::from_bytes([1; 16]), "a.bin");
         disk.fail_at(16);
-        let mut writer = Writer { store: disk.store(&offer), tail: 24, written: None, failed: false };
+        let mut writer = Writer { store: disk.store(&offer), tail: 24, written: None, room: None, look_after: Duration::ZERO, failed: false };
         assert!(matches!(writer.work(Write::Begin { facts: offer.facts(), from: 0 }), WriteAnswer::Began));
         assert!(matches!(writer.work(Write::Bytes(vec![1; 16])), WriteAnswer::Wrote(16)));
         assert!(matches!(writer.work(Write::Bytes(vec![2; 16])), WriteAnswer::Failed(_)));

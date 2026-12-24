@@ -16,6 +16,7 @@ use mixdog_parcel::Offer;
 use mixdog_parcel::OfferId;
 use mixdog_parcel::Stamp;
 use mixdog_parcel::Store;
+use mixdog_parcel::Volume;
 use mixdog_parcel::Worker;
 use mixdog_parcel_folder::FileSource;
 use mixdog_parcel_folder::FolderStore;
@@ -24,6 +25,7 @@ use tokio::sync::oneshot;
 use crate::book::Book;
 use crate::book::BookError;
 use crate::book::Key;
+use crate::book::Seen;
 use crate::transfer::Transfer;
 
 /// A thread for each job. A file can lie on a drive that answers when it likes, and a transfer lasts for hours: neither may hold a
@@ -60,8 +62,8 @@ impl Store for Landing {
         self.store.tail(held, length)
     }
 
-    fn room(&mut self) -> io::Result<Option<u64>> {
-        self.store.room()
+    fn volume(&mut self) -> io::Result<Option<Volume>> {
+        Ok(self.store.volume()?.map(|volume| (self.book.options.volume)(volume)))
     }
 
     fn begin(&mut self, facts: &Facts, from: u64) -> io::Result<()> {
@@ -118,18 +120,20 @@ fn open_place(transfer: &Transfer) -> io::Result<FolderStore> {
     }
 }
 
-/// Whether the folder takes a file of that size now. A partial file is begun and taken away again: nothing else says whether a folder
-/// can be written.
-pub(crate) fn try_folder(transfer: &Transfer) -> Result<(), BookError> {
+/// Whether the folder takes a file of that size now, and the volume it is on. A partial file is begun and taken away again: nothing else
+/// says whether a folder can be written.
+pub(crate) fn try_folder(transfer: &Transfer, as_seen: &Seen) -> Result<Option<Volume>, BookError> {
     let refusal = |error: io::Error| match error.kind() {
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => BookError::NoSpace,
         _ => BookError::Unwritable(error.to_string()),
     };
     let mut store = open_folder(transfer).map_err(refusal)?;
-    if store.room().map_err(refusal)?.is_some_and(|room| room < transfer.size) {
+    let volume = store.volume().map_err(refusal)?.map(|volume| as_seen(volume));
+    if volume.is_some_and(|volume| volume.room(0) < transfer.size) {
         return Err(BookError::NoSpace);
     }
-    store.begin(&transfer.facts(), 0).and_then(|()| store.discard()).map_err(refusal)
+    store.begin(&transfer.facts(), 0).and_then(|()| store.discard()).map_err(refusal)?;
+    Ok(volume)
 }
 
 /// The file that was offered to a phone, or `None` when what stands there now is another version of it. A phone compares them too, but

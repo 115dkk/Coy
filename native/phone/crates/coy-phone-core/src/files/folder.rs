@@ -8,7 +8,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use mixdog_parcel::{Facts, Held, Landed, Offer, Source, Stamp, Store, clean_file_name, other_name};
+use mixdog_parcel::{Facts, Held, Landed, Offer, Source, Stamp, Store, Volume, clean_file_name, other_name};
 use serde::{Deserialize, Serialize};
 
 use super::Shelf;
@@ -199,14 +199,19 @@ impl Store for FolderStore {
         Ok(bytes)
     }
 
-    fn room(&mut self) -> io::Result<Option<u64>> {
+    fn volume(&mut self) -> io::Result<Option<Volume>> {
         #[cfg(unix)]
         {
-            let Ok(volume) = rustix::fs::statvfs(&self.folder) else { return Ok(None) };
-            let held = self.held()?.bytes;
-            let length = self.file.as_ref().map_or(Ok(0), |file| file.metadata().map(|metadata| metadata.len()))?;
-            // What lies behind the bytes that count goes away.
-            Ok(Some(volume.f_bavail.saturating_mul(volume.f_frsize).saturating_add(length.saturating_sub(held))))
+            use std::os::unix::fs::MetadataExt as _;
+            let (Ok(folder), Ok(volume)) = (fs::metadata(&self.folder), rustix::fs::statvfs(&self.folder)) else { return Ok(None) };
+            // What lies behind the bytes that count goes away when the transfer begins, and only then.
+            let goes = match &self.file {
+                Some(file) if self.facts.is_none() => file.metadata()?.len().saturating_sub(self.held()?.bytes),
+                _ => 0,
+            };
+            let bytes = |blocks: u64| blocks.saturating_mul(volume.f_frsize);
+            let (free, size) = (bytes(volume.f_bavail).saturating_add(goes), bytes(volume.f_blocks));
+            Ok(Some(Volume { number: folder.dev(), free, size }).filter(|volume| volume.size > 0))
         }
         #[cfg(not(unix))]
         Ok(None)

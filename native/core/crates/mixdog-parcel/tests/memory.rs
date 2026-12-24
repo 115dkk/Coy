@@ -120,7 +120,7 @@ impl Store for Looks {
         Err(io::ErrorKind::Unsupported.into())
     }
 
-    fn room(&mut self) -> io::Result<Option<u64>> {
+    fn volume(&mut self) -> io::Result<Option<mixdog_parcel::Volume>> {
         Ok(None)
     }
 

@@ -82,9 +82,20 @@ pub fn rename_new<P: WriteProof>(_proof: &P, from: impl AsRef<Path>, to: impl As
     system::rename_new(from.as_ref(), to.as_ref())
 }
 
-/// The bytes this user may still write on the volume that holds the folder `path`.
-pub fn available_space<P: ReadProof>(_proof: &P, path: impl AsRef<Path>) -> io::Result<u64> {
-    system::available_space(path.as_ref())
+/// The volume that holds a folder, as it is now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Volume {
+    /// As in [`Identity`].
+    pub number: u64,
+    /// The bytes this user may still write there.
+    pub free: u64,
+    /// All the bytes that are this user's to have there. Some drives of a network say 0, and nothing true of `free` either.
+    pub size: u64,
+}
+
+/// The volume that holds the folder `path`.
+pub fn volume<P: ReadProof>(_proof: &P, path: impl AsRef<Path>) -> io::Result<Volume> {
+    system::volume(path.as_ref())
 }
 
 #[cfg(unix)]
@@ -96,6 +107,7 @@ mod system {
     use std::path::Path;
 
     use super::Identity;
+    use super::Volume;
 
     pub(super) fn identity(file: &std::fs::File) -> io::Result<Identity> {
         let metadata = file.metadata()?;
@@ -139,7 +151,8 @@ mod system {
         std::fs::remove_file(from)
     }
 
-    pub(super) fn available_space(path: &Path) -> io::Result<u64> {
+    pub(super) fn volume(path: &Path) -> io::Result<Volume> {
+        let number = std::fs::metadata(path)?.dev();
         let path = c_path(path)?;
         let mut room = std::mem::MaybeUninit::<libc::statvfs>::uninit();
         // SAFETY: the path ends in a NUL, and `room` has the size the call fills.
@@ -149,7 +162,10 @@ mod system {
         // SAFETY: the call succeeded, so it has filled `room`.
         let room = unsafe { room.assume_init() };
         #[allow(clippy::unnecessary_cast, reason = "macOS counts the blocks in 32 bits")]
-        Ok((room.f_bavail as u64).saturating_mul(room.f_frsize as u64))
+        let (free, size) = (room.f_bavail as u64, room.f_blocks as u64);
+        #[allow(clippy::unnecessary_cast, reason = "the size of a block is another type on each system")]
+        let block = room.f_frsize as u64;
+        Ok(Volume { number, free: free.saturating_mul(block), size: size.saturating_mul(block) })
     }
 }
 
@@ -158,10 +174,12 @@ mod system {
     use std::ffi::OsString;
     use std::io;
     use std::os::windows::ffi::OsStrExt as _;
+    use std::os::windows::fs::OpenOptionsExt as _;
     use std::os::windows::io::AsRawHandle as _;
     use std::path::Path;
 
     use windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
     use windows_sys::Win32::Storage::FileSystem::FILE_ID_INFO;
     use windows_sys::Win32::Storage::FileSystem::FileIdInfo;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
@@ -171,6 +189,7 @@ mod system {
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
     use super::Identity;
+    use super::Volume;
 
     pub(super) fn identity(file: &std::fs::File) -> io::Result<Identity> {
         let mut id = FILE_ID_INFO::default();
@@ -213,14 +232,17 @@ mod system {
         if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
-    pub(super) fn available_space(path: &Path) -> io::Result<u64> {
+    pub(super) fn volume(path: &Path) -> io::Result<Volume> {
+        // The flag opens a folder, and no right is needed to ask what it is.
+        let folder = std::fs::OpenOptions::new().access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path)?;
+        let number = identity(&folder)?.volume;
         let path = wide(path)?;
-        let mut free = 0;
-        // SAFETY: the path ends in a NUL, `free` is what the call fills, and the other two may be missing.
-        if unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &raw mut free, std::ptr::null_mut(), std::ptr::null_mut()) } == 0 {
+        let (mut free, mut size) = (0, 0);
+        // SAFETY: the path ends in a NUL, the call fills `free` and `size`, and the last may be missing.
+        if unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &raw mut free, &raw mut size, std::ptr::null_mut()) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(free)
+        Ok(Volume { number, free, size })
     }
 }
 
@@ -286,8 +308,11 @@ mod tests {
     #[test]
     fn there_is_room_in_a_folder_and_none_where_there_is_no_folder() {
         let folder = tempfile::tempdir().unwrap();
-        assert!(available_space(&Unlaned, folder.path()).unwrap() > 0);
-        assert!(available_space(&Unlaned, folder.path().join("missing")).is_err());
+        let there = volume(&Unlaned, folder.path()).unwrap();
+        assert!(0 < there.free && there.free <= there.size, "{there:?}");
+        crate::write(&Unlaned, folder.path().join("a"), "").unwrap();
+        assert_eq!(there.number, File::open(&Unlaned, folder.path().join("a")).unwrap().identity(&Unlaned).unwrap().volume);
+        assert!(volume(&Unlaned, folder.path().join("missing")).is_err());
     }
 
     #[test]

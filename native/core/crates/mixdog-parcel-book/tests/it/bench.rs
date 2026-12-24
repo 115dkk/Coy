@@ -28,6 +28,7 @@ use mixdog_parcel::Role;
 use mixdog_parcel::Sent;
 use mixdog_parcel::Source;
 use mixdog_parcel::Store;
+use mixdog_parcel::Volume;
 use mixdog_parcel::open;
 use mixdog_parcel::receive;
 use mixdog_parcel::send;
@@ -61,6 +62,8 @@ pub struct Told {
     /// Done just before the nth question from now on whether a phone is known, 1 for the next.
     pub at_question: Mutex<Option<(u32, Box<dyn FnOnce() + Send>)>>,
     pub news: Mutex<Vec<Transfer>>,
+    /// The bytes that are free on every volume, of so many. `None` is the real disk.
+    pub disk: Mutex<Option<(u64, u64)>>,
 }
 
 #[async_trait]
@@ -122,7 +125,12 @@ impl Core {
 
     async fn book(folder: &Path, told: &Arc<Told>, clock: &Arc<AtomicU64>) -> Arc<Book> {
         let ticks = clock.clone();
-        let options = Options { now: Arc::new(move || ticks.load(Ordering::SeqCst)), ..quick() };
+        let on_disk = told.clone();
+        let volume = move |volume: Volume| match *on_disk.disk.lock().unwrap() {
+            Some((free, size)) => Volume { free, size, ..volume },
+            None => volume,
+        };
+        let options = Options { now: Arc::new(move || ticks.load(Ordering::SeqCst)), volume: Arc::new(volume), ..quick() };
         Book::open(BookIn { data: folder.join("data"), io: mixdog_rt::testing::tokens().durability_io, around: told.clone(), options }).await
     }
 
@@ -242,8 +250,8 @@ impl Store for Slow<Box<dyn Store>> {
     fn tail(&mut self, held: u64, length: usize) -> io::Result<Vec<u8>> {
         self.0.tail(held, length)
     }
-    fn room(&mut self) -> io::Result<Option<u64>> {
-        self.0.room()
+    fn volume(&mut self) -> io::Result<Option<Volume>> {
+        self.0.volume()
     }
     fn begin(&mut self, facts: &Facts, from: u64) -> io::Result<()> {
         self.0.begin(facts, from)

@@ -28,6 +28,8 @@ use mixdog_parcel::Landed;
 use mixdog_parcel::OfferId;
 use mixdog_parcel::SIZE_END;
 use mixdog_parcel::Stamp;
+use mixdog_parcel::Volume;
+use mixdog_parcel::Worker as _;
 use mixdog_parcel::clean_file_name;
 use mixdog_parcel::clean_note;
 use mixdog_protocol::ThreadId;
@@ -77,7 +79,10 @@ pub trait Around: Send + Sync {
     fn changed(&self, transfer: &Transfer);
 }
 
-/// Times that a test shortens, and a clock that it sets.
+/// What a volume counts as, given what its system says of it.
+pub(crate) type Seen = dyn Fn(Volume) -> Volume + Send + Sync;
+
+/// Times that a test shortens, a clock that it sets, and a disk that it fills.
 #[derive(Clone)]
 pub struct Options {
     /// How long a phone may take to say which file its connection is for.
@@ -90,6 +95,8 @@ pub struct Options {
     pub sweep_every: Duration,
     /// Milliseconds since 1970.
     pub now: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// Every volume passes through it.
+    pub volume: Arc<dyn Fn(Volume) -> Volume + Send + Sync>,
 }
 
 impl Default for Options {
@@ -101,6 +108,7 @@ impl Default for Options {
             write_again: Duration::from_secs(30),
             sweep_every: Duration::from_secs(60 * 60),
             now: Arc::new(now),
+            volume: Arc::new(|volume| volume),
         }
     }
 }
@@ -182,6 +190,9 @@ pub(crate) struct Row {
     pub(crate) transfer: Transfer,
     /// It is on the disk, and whoever asked for it is about to hear so. Before that nobody was told of it.
     is_entered: bool,
+    /// The number of the volume a file for this computer goes to. After a start of the core it is not known at first, and the row counts
+    /// for every volume.
+    pub(crate) volume: Option<u64>,
     /// The connection the bytes go over now.
     pub(crate) live: Option<Live>,
     /// Counts the connections that came for it. Only the newest may stay: the phone may have lost the others without the core
@@ -193,7 +204,7 @@ pub(crate) struct Row {
 
 impl Row {
     fn new(transfer: Transfer) -> Self {
-        Self { transfer, is_entered: false, live: None, newest: 0, turn: Arc::default() }
+        Self { transfer, is_entered: false, volume: None, live: None, newest: 0, turn: Arc::default() }
     }
 
     fn is(&self, key: &Key) -> bool {
@@ -224,6 +235,13 @@ pub(crate) struct Pages {
 impl Pages {
     pub(crate) fn row(&mut self, key: &Key) -> Option<&mut Row> {
         self.rows.iter_mut().find(|row| row.is(key))
+    }
+
+    /// What the files that were agreed to still need of a volume, without the one of `but`.
+    pub(crate) fn promised(&self, volume: u64, but: &Key) -> u64 {
+        let there = |row: &&Row| row.transfer.way == FileWay::ToComputer && row.transfer.waits() && row.volume.is_none_or(|number| number == volume);
+        let others = self.rows.iter().filter(there).filter(|row| !row.is(but));
+        others.map(|row| row.transfer.size.saturating_sub(row.held())).fold(0, u64::saturating_add)
     }
 
     fn open_of(&self, phone: &str) -> usize {
@@ -275,7 +293,29 @@ impl Book {
         });
         book.forget_the_oldest(&mut book.pages());
         mixdog_rt::spawn("files.sweep", TaskClass::Work, keep_tidy(Arc::downgrade(&book), book.options.sweep_every));
+        book.find_the_volumes();
         book
+    }
+
+    /// Asks where the files go that the last core had agreed to. A drive that never answers holds nobody up: each folder has a thread.
+    fn find_the_volumes(&self) {
+        let pages = self.pages();
+        let mut folders: Vec<_> = pages.rows.iter().filter(|row| row.transfer.keeps_a_partial()).map(|row| row.transfer.path.clone()).collect();
+        folders.sort_unstable();
+        folders.dedup();
+        for folder in folders {
+            let me = self.me.clone();
+            let looks = Box::new(move || {
+                let Ok(volume) = mixdog_fsio::volume(&Unlaned, &folder) else { return };
+                let Some(book) = me.upgrade() else { return };
+                let mut pages = book.pages();
+                for row in pages.rows.iter_mut().filter(|row| row.transfer.path == folder && row.volume.is_none()) {
+                    row.volume = Some(volume.number);
+                }
+            });
+            // Without a thread it stays unknown.
+            let _ = ends::OwnThread.run(looks);
+        }
     }
 
     pub(crate) fn pages(&self) -> MutexGuard<'_, Pages> {
@@ -318,24 +358,27 @@ impl Book {
         let file = PathBuf::from(path);
         let facts = on_a_thread(move || ends::look_at(&file)).await.map_err(|error| BookError::Unreadable(error.to_string()))??;
         let name = Path::new(path).file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
-        self.enter(Transfer {
-            id: OfferId::from_bytes(rand::random()),
-            phone: phone.to_owned(),
-            way: FileWay::ToPhone,
-            name: clean_file_name(&name),
-            size: facts.size,
-            stamp: facts.stamp,
-            from,
-            note: note.as_deref().and_then(clean_note),
-            thread_id: None,
-            state: FileState::Offered,
-            why: None,
-            held: 0,
-            path: path.to_owned(),
-            place: None,
-            at: 0,
-            changed_at: 0,
-        })
+        self.enter(
+            Transfer {
+                id: OfferId::from_bytes(rand::random()),
+                phone: phone.to_owned(),
+                way: FileWay::ToPhone,
+                name: clean_file_name(&name),
+                size: facts.size,
+                stamp: facts.stamp,
+                from,
+                note: note.as_deref().and_then(clean_note),
+                thread_id: None,
+                state: FileState::Offered,
+                why: None,
+                held: 0,
+                path: path.to_owned(),
+                place: None,
+                at: 0,
+                changed_at: 0,
+            },
+            None,
+        )
         .await
     }
 
@@ -383,9 +426,9 @@ impl Book {
             at: 0,
             changed_at: 0,
         };
-        let tried = transfer.clone();
-        on_a_thread(move || ends::try_folder(&tried)).await.map_err(|error| BookError::Unwritable(error.to_string()))??;
-        self.enter(transfer).await
+        let (tried, as_seen) = (transfer.clone(), self.options.volume.clone());
+        let volume = on_a_thread(move || ends::try_folder(&tried, &*as_seen)).await.map_err(|error| BookError::Unwritable(error.to_string()))??;
+        self.enter(transfer, volume).await
     }
 
     fn has_place(&self, phone: &str) -> Result<(), BookError> {
@@ -397,8 +440,9 @@ impl Book {
         }
     }
 
-    /// Writes a new transfer into the book. It is on the disk when this returns, or it is not there at all.
-    async fn enter(&self, mut transfer: Transfer) -> Result<Transfer, BookError> {
+    /// Writes a new transfer into the book, for which `volume` has room apart from what others were promised. It is on the disk when this
+    /// returns, or it is not there at all.
+    async fn enter(&self, mut transfer: Transfer, volume: Option<Volume>) -> Result<Transfer, BookError> {
         transfer.at = self.now();
         transfer.changed_at = transfer.at;
         let key = Key { phone: transfer.phone.clone(), id: transfer.id };
@@ -415,13 +459,17 @@ impl Book {
             if pages.open_of(&transfer.phone) >= MOST_OPEN {
                 return Err(BookError::TooMany);
             }
+            // Asked under the lock, so that two offers of one moment do not both get the same room.
+            if volume.is_some_and(|volume| volume.room(pages.promised(volume.number, &key)) < transfer.size) {
+                return Err(BookError::NoSpace);
+            }
             if transfer.way == FileWay::ToComputer && !pages.folders.contains(&transfer.path) {
                 pages.folders.push(transfer.path.clone());
                 if pages.folders.len() > MOST_FOLDERS {
                     pages.folders.remove(0);
                 }
             }
-            pages.rows.push(Row::new(transfer.clone()));
+            pages.rows.push(Row { volume: volume.map(|volume| volume.number), ..Row::new(transfer.clone()) });
         }
         if self.write().await.is_err() {
             self.pages().rows.retain(|row| !row.is(&key));

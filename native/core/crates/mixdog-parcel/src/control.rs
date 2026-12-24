@@ -30,6 +30,8 @@ pub struct Measures {
     pub checkpoint_after: Duration,
     /// The bytes after which the source's facts are read again.
     pub facts_every: u64,
+    /// The time after which the receiving side looks again how much of its disk is free.
+    pub room_every: Duration,
 }
 
 impl Default for Measures {
@@ -40,6 +42,7 @@ impl Default for Measures {
             checkpoint_bytes: 64 * 1024 * 1024,
             checkpoint_after: Duration::from_secs(2),
             facts_every: 64 * 1024 * 1024,
+            room_every: Duration::from_secs(1),
         }
     }
 }

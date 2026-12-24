@@ -19,6 +19,7 @@ use mixdog_parcel::Held;
 use mixdog_parcel::Landed;
 use mixdog_parcel::Offer;
 use mixdog_parcel::Store;
+use mixdog_parcel::Volume;
 use mixdog_parcel::clean_file_name;
 use mixdog_parcel::other_name;
 use mixdog_statefile::Opts;
@@ -220,13 +221,15 @@ impl Store for FolderStore {
         Ok(bytes)
     }
 
-    /// With the bytes behind the ones that are held, which go away when the transfer begins.
-    fn room(&mut self) -> io::Result<Option<u64>> {
+    fn volume(&mut self) -> io::Result<Option<Volume>> {
         // A drive that does not say how much room it has may have enough.
-        let Ok(free) = mixdog_fsio::available_space(&Unlaned, &self.folder) else { return Ok(None) };
-        let held = self.held()?.bytes;
-        let length = self.file.as_ref().map_or(Ok(0), |file| file.metadata(&Unlaned).map(|metadata| metadata.len()))?;
-        Ok(Some(free.saturating_add(length - held)))
+        let Some(volume) = mixdog_fsio::volume(&Unlaned, &self.folder).ok().filter(|volume| volume.size > 0) else { return Ok(None) };
+        // The bytes behind the ones that are held go away when the transfer begins, and only then.
+        let goes = match &self.file {
+            Some(file) if self.facts.is_none() => file.metadata(&Unlaned)?.len() - self.held()?.bytes,
+            _ => 0,
+        };
+        Ok(Some(Volume { number: volume.number, free: volume.free.saturating_add(goes), size: volume.size }))
     }
 
     fn begin(&mut self, facts: &Facts, from: u64) -> io::Result<()> {

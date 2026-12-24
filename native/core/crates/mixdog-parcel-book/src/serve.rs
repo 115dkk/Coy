@@ -14,6 +14,8 @@ use mixdog_parcel::Progress;
 use mixdog_parcel::Role;
 use mixdog_parcel::Source;
 use mixdog_parcel::State;
+use mixdog_parcel::Store as _;
+use mixdog_parcel::Volume;
 use mixdog_parcel::Why;
 use mixdog_parcel::already_landed;
 use mixdog_parcel::give_way;
@@ -79,6 +81,13 @@ impl Live {
 enum End {
     Folder(FolderStore),
     File(FileSource),
+}
+
+/// This computer's end, looked at.
+struct Opened {
+    end: End,
+    /// The volume a file goes to, if it says anything, and the bytes that are still to come there.
+    needs: Option<(Volume, u64)>,
 }
 
 /// What becomes of a connection once it has said which file it is for.
@@ -175,17 +184,27 @@ impl Book {
             Ok(Err(_)) => return Seat::Gone,
             Err(_) => return Seat::Refused(Why::Later),
         };
-        let facts = transfer.facts();
+        let (facts, as_seen) = (transfer.facts(), self.options.volume.clone());
         let opened = on_a_thread(move || match transfer.way {
-            FileWay::ToComputer => ends::open_folder(&transfer).map(|store| Some(End::Folder(store))),
-            FileWay::ToPhone => ends::open_source(&transfer).map(|source| source.map(End::File)),
+            FileWay::ToComputer => {
+                let mut store = ends::open_folder(&transfer)?;
+                let missing = transfer.size.saturating_sub(store.held()?.bytes);
+                let needs = store.volume()?.map(|volume| (as_seen(volume), missing));
+                Ok(Some(Opened { end: End::Folder(store), needs }))
+            }
+            FileWay::ToPhone => Ok(ends::open_source(&transfer)?.map(|source| Opened { end: End::File(source), needs: None })),
         })
         .await
         .and_then(|opened| opened);
 
         let seat = {
             let mut pages = self.pages();
+            let needs = opened.as_ref().ok().and_then(Option::as_ref).and_then(|opened| opened.needs);
+            let is_short = needs.is_some_and(|(volume, missing)| volume.room(pages.promised(volume.number, &key)) < missing);
             let Some(row) = pages.row(&key) else { return Seat::Refused(Why::UnknownOffer) };
+            if let Some((volume, _)) = needs {
+                row.volume = Some(volume.number);
+            }
             // Anything may have happened while this one waited.
             match (opened, row.transfer.state) {
                 _ if row.newest != nth => Seat::Gone,
@@ -203,7 +222,12 @@ impl Book {
                     self.change(row, |transfer| (transfer.state, transfer.why) = (FileState::Failed, Some(FileFailure::Changed)));
                     Seat::Refused(Why::Changed)
                 }
-                (Ok(Some(opened)), state) => {
+                // The others were promised the room, or somebody has taken it since the offer.
+                (Ok(Some(_)), _) if is_short => {
+                    self.change(row, |transfer| (transfer.state, transfer.why) = (FileState::Failed, Some(FileFailure::NoSpace)));
+                    Seat::Refused(Why::NoSpace)
+                }
+                (Ok(Some(Opened { end: opened, .. })), state) => {
                     let (control, progress) = (Control::new(), watch::channel(Progress::default()));
                     let paused = watch::Sender::new(false);
                     let seen = paused.subscribe();
@@ -218,7 +242,7 @@ impl Book {
                 }
             }
         };
-        if let Seat::Refused(Why::Unwritable | Why::Unreadable | Why::Changed) = seat {
+        if let Seat::Refused(Why::Unwritable | Why::Unreadable | Why::Changed | Why::NoSpace) = seat {
             self.note().await;
         }
         seat

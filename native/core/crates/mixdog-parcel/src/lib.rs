@@ -9,6 +9,7 @@
 //!   [`Ended::worth_another_try`] says whether the caller should.
 //! - [`Control`] and [`Progress`]: what a caller can do to a transfer, and what it sees of it.
 //! - [`give_way`]: the receiving side's rule for a transfer that shares its line with a conversation.
+//! - [`Volume`]: how much of a disk files may take. The receiving side goes by it before the first byte and while it writes.
 //!
 //! Bytes come in order, so what is missing is always the end of the file, and one number says where to go on. Before a transfer
 //! goes on, both sides compare the source's facts and the last piece the receiver holds, so bytes of two versions are never
@@ -32,6 +33,7 @@ mod send;
 mod sender;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+mod volume;
 pub mod wire;
 
 pub use control::Control;
@@ -71,6 +73,7 @@ pub use pace::give_way;
 pub use receive::receive;
 pub use send::Sent;
 pub use send::send;
+pub use volume::Volume;
 pub use wire::Open;
 pub use wire::Role;
 pub use wire::Why;

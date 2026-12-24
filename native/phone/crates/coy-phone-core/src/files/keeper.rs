@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ProtocolClient, ProtocolClientExt, engine::Client};
 use mixdog_parcel::{
-    Control, Ended, Facts, From, Held, Landed, Offer, OfferId, Progress, Role, Stamp, State, Store, Why, Worker, already_landed, clean_file_name, give_way,
-    open, receive, refuse, send,
+    Control, Ended, Facts, From, Held, Landed, Offer, OfferId, Progress, Role, Stamp, State, Store, Volume, Why, Worker, already_landed, clean_file_name,
+    give_way, open, receive, refuse, send,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -486,8 +486,8 @@ impl Store for Landing {
         self.store.tail(held, length)
     }
 
-    fn room(&mut self) -> io::Result<Option<u64>> {
-        self.store.room()
+    fn volume(&mut self) -> io::Result<Option<Volume>> {
+        self.store.volume()
     }
 
     fn begin(&mut self, facts: &Facts, from: u64) -> io::Result<()> {
