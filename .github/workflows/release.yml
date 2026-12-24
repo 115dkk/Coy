@@ -751,6 +751,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      # For the proof of where the archives come from: the run's own identity, and the place where GitHub keeps such proofs.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -788,21 +791,20 @@ jobs:
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the files the core reads beside `coyd` (the Office templates and, on Linux, the GNOME Shell extension that finds windows on Wayland), one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
             echo '- The programs have their own names, data folder (`~/.coy`), daemon and keychain entries, so they run beside an installed Mixdog without reading or changing its data (docs/adr/0007).'
-            echo '- They never update themselves, and nothing is signed yet.'
+            echo '- They never update themselves, and nothing is signed yet. `coy-'"${TAG#v}"'.sigstore.json` proves that this repository'"'"'s release workflow made these archives: `gh attestation verify <archive> --repo '"$GITHUB_REPOSITORY"'` checks it.'
             echo '- Each archive carries `LICENSE` and, under `licenses/`, the notice of every third-party crate linked into its programs.'
           } > ../notes.md
-      # gh uploads the files to a draft and publishes it last, and GitHub makes a new tag at that moment. An existing tag
-      # decides the release's commit whatever --target says, so the tag must still be what the plan found: absent, or at the
-      # commit these files were built from.
+      # An existing tag decides the release's commit whatever --target says, so the tag must still be what the plan found: absent,
+      # or at the commit these files were built from.
       # GitHub refuses a new tag from a token without the workflow permission when the commit's workflow files stand on no
       # branch any more. A merge that changed them during this run has started a release of its own, which carries these
       # changes too: this one then ends with nothing published and nothing failed.
-      - name: Publish the release
+      - name: See whether it may be published
+        id: may
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
           NEW_TAG: ${{ needs.plan.outputs.new_tag }}
-          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
           set -euo pipefail
@@ -812,10 +814,8 @@ jobs:
           remote="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           if [[ "$NEW_TAG" == true ]]; then
             expected=""
-            at=(--target "$SHA")
           else
             expected="$SHA"
-            at=(--verify-tag)
           fi
           found=$(git ls-remote "$remote" "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f 1)
           if [[ "$found" != "$expected" ]]; then
@@ -832,6 +832,37 @@ jobs:
               exit 0
             fi
           fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      # Nothing of Coy is signed. This proof says instead that this workflow, on main of this repository, made exactly these
+      # archives under these names, and an installed Coy takes an update for nothing less (docs/adr/0028). Only what is
+      # published gets one: a version has one set of archives.
+      - name: Prove where the archives come from
+        id: proof
+        if: steps.may.outputs.publish == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      # gh uploads the files to a draft and publishes it last, and GitHub makes a new tag at that moment.
+      - name: Publish the release
+        if: steps.may.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          NEW_TAG: ${{ needs.plan.outputs.new_tag }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          PROOF: ${{ steps.proof.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          # The proof goes with the archives, so that an update asks for nothing but the release. It is checked here for what an
+          # installed Coy checks it for.
+          proof="dist/coy-${TAG#v}.sigstore.json"
+          cp -- "$PROOF" "$proof"
+          for archive in dist/*.tar.gz dist/*.zip; do
+            gh attestation verify "$archive" --bundle "$proof" --repo "$GITHUB_REPOSITORY" --source-digest "$SHA" \
+              --cert-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main"
+          done
+          if [[ "$NEW_TAG" == true ]]; then at=(--target "$SHA"); else at=(--verify-tag); fi
           if [[ "$PRERELEASE" == true ]]; then kind=(--prerelease --latest=false); else kind=(--latest); fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${at[@]}" "${kind[@]}" \
-            --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/SHA256SUMS
+            --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/SHA256SUMS "$proof"
