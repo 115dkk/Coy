@@ -8,6 +8,7 @@ import dev.dkk115.coy.core.FileDesk
 import dev.dkk115.coy.core.FileState
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
@@ -114,6 +115,20 @@ class MessagesWithFilesTest {
         assertEquals(listOf("1"), pieces.drop(a).map { it.id })
         runCurrent()
         assertTrue(pieces(cores).all.value.isEmpty())
+    }
+
+    /** The folder for them is made on another thread, and the phone may have changed its network until that is done. */
+    @Test
+    fun `what may move is what was said last, also when nobody could hear it at first`() = runTest {
+        val desk = FakeDesk()
+        val ready = CompletableDeferred<FileDesk?>()
+        val cores = Cores(backgroundScope, desk = ready) { 1_000 }
+        cores.letMove(Leave(all = true, these = emptySet()))
+        runCurrent()
+        ready.complete(desk)
+        cores.letMove(Leave(all = false, these = setOf("1")))
+        runCurrent()
+        assertEquals(false to listOf("1"), desk.rules.last())
     }
 
     private val now = 10 * RECENT_TALK_MS

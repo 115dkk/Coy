@@ -173,6 +173,7 @@ class SendActivity : ComponentActivity() {
                         names.toMap(),
                         words.text.toString(),
                         share = true,
+                        metered = passing.net == Net.Metered,
                     )
                     finish()
                 },

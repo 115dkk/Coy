@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -97,7 +98,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
                 connect = { places.go(Place.Pairing) },
                 allowNetwork = network.ask,
                 troubleRead = app.computers::forgetTrouble,
-                answerFiles = { question, reply -> app.porter.answer(question.files.map { it.ref }, reply) },
+                answerFiles = { question, reply -> app.porter.answer(question.files.map { it.ref }, reply, question.metered) },
                 files = { go(Place.Files(it)) },
             )
         }
@@ -174,9 +175,12 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 ) { computer?.answerable.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) } },
         )
     val field = remember(ref) { app.drafts.message(ref) }
+    // What the menu said when the person went to pick files: they may be back on another network.
+    var pickedMetered by rememberSaveable { mutableStateOf(false) }
+    val metered by rememberUpdatedState(spoken.metered)
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
-            if (picked.isNotEmpty()) app.send(Destination(ref.computer, ref), picked, emptyMap(), "", share = false)
+            if (picked.isNotEmpty()) app.send(Destination(ref.computer, ref), picked, emptyMap(), "", share = false, pickedMetered)
         }
     val actions =
         remember(app, places, ref, back) {
@@ -191,6 +195,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 takeBack = { id -> app.outbox.takeBack(id) { files -> app.pieces.add(ref, files) }?.let(field::giveBack) },
                 openAgain = { app.cores.openAgain(ref) },
                 pickFiles = {
+                    pickedMetered = metered
                     try {
                         pick.launch(arrayOf("*/*"))
                     } catch (_: ActivityNotFoundException) {

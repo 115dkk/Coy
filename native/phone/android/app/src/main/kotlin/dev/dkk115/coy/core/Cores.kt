@@ -334,6 +334,11 @@ class Cores(
         return (files as? Files.Open)?.files.takeIf { link != null && link !is Link.Ended }
     }
 
+    /** Comes back once what is done to files of this computer is taken down at once, or when there are none. */
+    suspend fun filesOpen(computer: String) {
+        filesOf(computer)
+    }
+
     /**
      * Sends files that the app can read by [NewFile.source]. They are in [files] when this comes back, and go when the computer is there. False
      * when there is no way to send any.
@@ -366,19 +371,19 @@ class Cores(
         FileAct.Cancel -> cancel(id)
     }
 
+    /** What was last said to [letMove]. */
+    @Volatile private var leave: Leave? = null
+
     /** Which files may move from now on. It has to be said before one is accepted that may not move without it. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun letMove(leave: Leave) {
+        this.leave = leave
         val desk = desk ?: return
-        if (desk.isCompleted) {
-            desk.getCompleted()?.letMove(
-                leave.all,
-                leave.these.toList(),
-            )
-        } else {
-            scope.launch { desk.await()?.letMove(leave.all, leave.these.toList()) }
-        }
+        // Whoever had to wait for the desk says what holds by then, and not what held before.
+        if (desk.isCompleted) heed(desk.getCompleted()) else scope.launch { heed(desk.await()) }
     }
+
+    private fun heed(desk: FileDesk?) = leave?.let { desk?.letMove(it.all, it.these.toList()) }
 
     private fun end(connection: CoreConnectionInterface) {
         scope.launch {

@@ -269,6 +269,8 @@ class Notifications(
         if (veiled()) return bare().setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(quietly).build()
         val seen = if (locked()) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PRIVATE
         val whole = bare().setVisibility(seen).setPublicVersion(bare().build()).setOnlyAlertOnce(quietly)
+        // That holds for one that still hangs there. One that comes back is quiet as part of a group whose first would make the sound.
+        if (quietly) whole.setGroup(QUIET).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
         name?.let(whole::setSubText)
         when (this) {
             is FileNote.Asks -> {
@@ -307,15 +309,15 @@ class Notifications(
         if (locked()) return
 // Large text leaves room for two of them. Who wants neither opens it.
         if (resources.configuration.fontScale < LARGE || !question.metered) {
-            addAction(button(if (question.comes) R.string.file_no else R.string.cancel, note.tag, question.files, Reply.No.name))
+            addAction(answer(if (question.comes) R.string.file_no else R.string.cancel, note, Reply.No))
         }
         if (question.metered) {
-            addAction(
-                button(if (question.comes) R.string.file_take_wifi else R.string.file_send_wifi, note.tag, question.files, Reply.OnWifi.name),
-            )
+            addAction(answer(if (question.comes) R.string.file_take_wifi else R.string.file_send_wifi, note, Reply.OnWifi))
         }
-        addAction(button(if (question.comes) R.string.file_take else R.string.send, note.tag, question.files, Reply.Now.name))
+        addAction(answer(if (question.comes) R.string.file_take else R.string.send, note, Reply.Now))
     }
+
+    private fun answer(name: Int, note: FileNote.Asks, reply: Reply) = button(name, note.tag, note.question.files, reply.name, note.question.metered)
 
     private fun Notification.Builder.came(note: FileNote.Came) {
         val one = note.files.singleOrNull()
@@ -340,13 +342,14 @@ class Notifications(
         }
     }
 
-    private fun button(name: Int, tag: String, files: List<Parcel>, what: String): Notification.Action {
+    private fun button(name: Int, tag: String, files: List<Parcel>, what: String, metered: Boolean = false): Notification.Action {
         val intent =
             Intent(context, FilesReceiver::class.java)
                 .setIdentifier("$tag/$what")
                 .putExtra(FilesReceiver.COMPUTERS, files.map { it.ref.computer }.toTypedArray())
                 .putExtra(FilesReceiver.IDS, files.map { it.ref.id }.toTypedArray())
                 .putExtra(FilesReceiver.WHAT, what)
+                .putExtra(FilesReceiver.METERED, metered)
         val sent = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Action.Builder(null as Icon?, resources.text(name), sent).build()
     }
@@ -388,6 +391,7 @@ class Notifications(
         private const val NOTE = 2
         private const val FILE = 3
         private const val PARTS = 1_000
+        private const val QUIET = "quiet"
         private const val LINES = 6
         private const val LARGE = 1.4f
 

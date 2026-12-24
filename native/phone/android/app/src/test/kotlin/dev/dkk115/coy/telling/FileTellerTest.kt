@@ -4,6 +4,7 @@ import dev.dkk115.coy.core.FakeCore.Companion.file
 import dev.dkk115.coy.core.FileItem
 import dev.dkk115.coy.core.FileState
 import dev.dkk115.coy.core.toModel
+import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Link
@@ -17,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,8 +49,8 @@ class FileTellerTest {
     private val veiled = MutableStateFlow(false)
     private val teller = FileTeller(computers, passing, board, looking, veiled, CoroutineScope(Dispatchers.Unconfined)).also { it.start() }
 
-    private fun files(vararg files: FileItem, net: Net = Net.Free) {
-        passing.value = Passing(mapOf("pc" to Parcels(files.map { it.toModel("pc") }, known = true)), net = net)
+    private fun files(vararg files: FileItem, net: Net = Net.Free, asking: Asking = Asking.OnMobile) {
+        passing.value = Passing(mapOf("pc" to Parcels(files.map { it.toModel("pc") }, known = true)), asking, net)
     }
 
     private val ask = "${FileNote.ASKS}pc/true"
@@ -66,6 +68,20 @@ class FileTellerTest {
         assertEquals(1, (board.hanging.getValue(ask) as FileNote.Asks).question.files.size)
         files(file("2", FileState.WAITING))
         assertTrue(board.hanging.isEmpty())
+    }
+
+    @Test
+    fun `a question that has become one about mobile data says so, and one that comes back with the network makes no sound`() {
+        fun offered(net: Net) = files(file("1", FileState.OFFERED), net = net, asking = Asking.Always)
+        offered(Net.Free)
+        assertFalse((board.hanging.getValue(ask) as FileNote.Asks).question.metered)
+        offered(Net.Metered)
+        assertTrue((board.hanging.getValue(ask) as FileNote.Asks).question.metered)
+        files(file("1", FileState.OFFERED), net = Net.None)
+        assertTrue(board.hanging.isEmpty())
+        offered(Net.Metered)
+        assertTrue(ask in board.hanging)
+        assertEquals(listOf(ask), board.loud)
     }
 
     @Test

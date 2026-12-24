@@ -66,6 +66,7 @@ class PorterTest {
     private var ids = 0
     private var others: CoroutineDispatcher = Dispatchers.Unconfined
     private val lost = ArrayList<String>()
+    private var time = 0L
 
     private fun porter(cores: Cores = connected(), scope: CoroutineScope = this.scope, started: suspend () -> Unit = {}) = Porter(
         cores,
@@ -74,6 +75,7 @@ class PorterTest {
         net,
         scope,
         started,
+        now = { time },
         newId = { "id${ids++}" },
         disk = Dispatchers.Unconfined,
         others = others,
@@ -106,7 +108,7 @@ class PorterTest {
         core.files(file("b", FileState.OFFERED), file("a", FileState.OFFERED))
         assertTrue(did.isEmpty())
         assertEquals(false to emptyList<String>(), desk.rules.last())
-        porter.answer(listOf(ref("a")), Reply.Now)
+        porter.answer(listOf(ref("a")), Reply.Now, metered = true)
         assertEquals(listOf("accept a"), did)
         assertEquals("it may move before it is taken", false to listOf("a"), desk.rules.last())
         assertEquals(listOf("b"), porter.passing.value.questions.single().files.map { it.ref.id })
@@ -117,7 +119,7 @@ class PorterTest {
         net.value = Net.Metered
         val porter = porter()
         core.files(file("a", FileState.OFFERED))
-        porter.answer(listOf(ref("a")), Reply.OnWifi)
+        porter.answer(listOf(ref("a")), Reply.OnWifi, metered = true)
         core.files(file("a", FileState.WAITING))
         assertEquals(listOf("accept a"), did.distinct())
         assertEquals(false to emptyList<String>(), desk.rules.last())
@@ -132,7 +134,7 @@ class PorterTest {
         net.value = Net.Metered
         val cores = connected()
         core.files(file("a", FileState.OFFERED))
-        porter(cores).answer(listOf(ref("a")), Reply.OnWifi)
+        porter(cores).answer(listOf(ref("a")), Reply.OnWifi, metered = true)
         // Nobody has told of any file yet.
         val again = porter(Cores(scope, desk = CompletableDeferred<FileDesk?>(desk)))
         assertTrue(again.passing.value.wantsWifi)
@@ -161,7 +163,7 @@ class PorterTest {
         net.value = Net.Metered
         assertEquals(false to emptyList<String>(), desk.rules.last())
         assertEquals(listOf(true, false), porter.passing.value.questions.map { it.comes })
-        porter.answer(listOf(ref("a")), Reply.No)
+        porter.answer(listOf(ref("a")), Reply.No, metered = true)
         assertEquals("what was on its way is ended, not refused", listOf("cancel a"), did)
         net.value = Net.Free
         assertEquals(true to emptyList<String>(), desk.rules.last())
@@ -184,7 +186,7 @@ class PorterTest {
         net.value = Net.Metered
         val cores = connected()
         core.files(file("a", FileState.WAITING))
-        porter(cores).answer(listOf(ref("a")), Reply.Now)
+        porter(cores).answer(listOf(ref("a")), Reply.Now, metered = true)
         desk.rules.clear()
         porter(cores)
         assertEquals(false to listOf("a"), desk.rules.last())
@@ -196,13 +198,56 @@ class PorterTest {
     }
 
     @Test
-    fun `whoever goes on with one by hand has seen the network`() {
+    fun `whoever goes on with one is asked like for any other, and one that waits for Wi-Fi still does`() {
         net.value = Net.Metered
         val porter = porter()
-        core.files(file("a", FileState.PAUSED))
-        porter.act(listOf(ref("a")), FileAct.Resume)
-        assertEquals(listOf("resume a"), did)
-        assertEquals(listOf("a"), desk.rules.last().second)
+        core.files(file("a", FileState.PAUSED), file("b", FileState.WAITING))
+        porter.answer(listOf(ref("b")), Reply.OnWifi, metered = true)
+        core.files(file("a", FileState.PAUSED), file("b", FileState.PAUSED))
+        porter.act(listOf(ref("a"), ref("b")), FileAct.Resume)
+        core.files(file("a", FileState.WAITING, held = 400), file("b", FileState.WAITING))
+        assertEquals(false to emptyList<String>(), desk.rules.last())
+        assertEquals(listOf("a"), porter.passing.value.questions.single().files.map { it.ref.id })
+        assertTrue(porter.passing.value.wantsWifi)
+    }
+
+    /** It hung there since the phone was at home, and the person takes the file on the train. */
+    @Test
+    fun `an answer to a question that does not speak of mobile data gives no leave for it`() {
+        val porter = porter()
+        porter.ask(Asking.Always)
+        core.files(file("a", FileState.OFFERED))
+        assertFalse(porter.passing.value.questions.single().metered)
+        net.value = Net.Metered
+        porter.answer(listOf(ref("a")), Reply.Now, metered = false)
+        assertEquals(listOf("accept a"), did)
+        core.files(file("a", FileState.WAITING))
+        assertEquals(false to emptyList<String>(), desk.rules.last())
+        assertTrue(porter.passing.value.questions.single().metered)
+    }
+
+    @Test
+    fun `whoever says no before the app knows how the file stands ends it either way`() {
+        porter().answer(listOf(ref("a")), Reply.No, metered = true)
+        assertEquals(listOf("cancel a"), did)
+    }
+
+    @Test
+    fun `the computers that have not heard yet what was said are known, and not for ever`() {
+        val minute = 60_000L
+        val porter = porter()
+        core.files(file("a", FileState.OFFERED))
+        assertTrue(porter.telling(10 * minute).isEmpty())
+        porter.answer(listOf(ref("a")), Reply.Now, metered = true)
+        assertEquals("the list has not told yet", setOf("pc"), porter.telling(10 * minute))
+        core.files(file("a", FileState.WAITING, told = false))
+        time += minute
+        assertEquals(setOf("pc"), porter.telling(10 * minute))
+        core.files(file("a", FileState.WAITING))
+        assertTrue(porter.telling(10 * minute).isEmpty())
+        core.files(file("a", FileState.WAITING, told = false))
+        time += 10 * minute
+        assertTrue("the computer is switched off", porter.telling(10 * minute).isEmpty())
     }
 
     @Test
@@ -250,7 +295,7 @@ class PorterTest {
         val porter = porter(cores)
         copy("a").writeText("a recording")
         core.files(file("a", FileState.UNHEARD, comes = false))
-        porter.answer(listOf(ref("a")), Reply.Now)
+        porter.answer(listOf(ref("a")), Reply.Now, metered = true)
         copy("b").writeText("one that nobody has told of")
         porter.forget("pc")
         cores.remove("pc")
@@ -268,7 +313,7 @@ class PorterTest {
         val porter = porter()
         val files = listOf(shared("one", "1"), shared("two", "2"))
         val names = files.associateWith { Handed(it, "${it.lastPathSegment}.txt", 1) }
-        val pieces = porter.send(Destination("pc", SessionRef("pc", "s")), files, names)
+        val pieces = porter.send(Destination("pc", SessionRef("pc", "s")), files, names, share = true, metered = false)
         assertEquals(listOf(Piece("id0", "one.txt"), Piece("id1", "two.txt")), pieces)
         val sent = core.files.last().sent
         assertEquals(listOf("id0", "id1"), sent.map { it.id })
@@ -282,7 +327,7 @@ class PorterTest {
     fun `what the person takes back while it is got ready is not sent`() {
         val known = CompletableDeferred<Unit>()
         val porter = porter(started = known::await)
-        porter.send(Destination("pc", null), listOf(shared("one", "1"), shared("two", "2")))
+        porter.send(Destination("pc", null), listOf(shared("one", "1"), shared("two", "2")), share = true, metered = false)
         porter.act(listOf(ref("id0")), FileAct.Cancel)
         assertEquals(setOf("id1"), porter.passing.value.ready.keys)
         known.complete(Unit)
@@ -296,7 +341,7 @@ class PorterTest {
         val made = CompletableDeferred<Unit>()
         cores.add("pc", "Office") { observer -> made.await().let { core.way(observer) } }
         val porter = porter(cores)
-        porter.send(Destination("pc", null), listOf(shared("one", "1"), shared("two", "2")))
+        porter.send(Destination("pc", null), listOf(shared("one", "1"), shared("two", "2")), share = true, metered = false)
         porter.act(listOf(ref("id0")), FileAct.Cancel)
         made.complete(Unit)
         assertEquals(listOf("cancel id0"), did)
@@ -308,10 +353,10 @@ class PorterTest {
         val cores = connected()
         val porter = porter(cores)
         core.tell(PhoneUpdate.Link(LinkState.Closed(Closing.Removed)))
-        porter.send(Destination("pc", null), listOf(shared("one", "1")))
+        porter.send(Destination("pc", null), listOf(shared("one", "1")), share = true, metered = false)
         assertEquals(listOf("pc one PhoneRemoved"), lost)
         cores.remove("pc")
-        porter.send(Destination("pc", null), listOf(shared("two", "2")))
+        porter.send(Destination("pc", null), listOf(shared("two", "2")), share = true, metered = false)
         assertEquals("whoever removed the computer knows", 1, lost.size)
     }
 
@@ -332,8 +377,8 @@ class PorterTest {
         val voice = File(folder.root, "voice.m4a").apply { writeText("a word") }
         val slow = List(20) { Uri.parse("content://slow.app/film$it") }
         main.launch {
-            porter.send(Destination("pc", null), slow)
-            porter.send(Destination("pc", null), listOf(FakeSource.of(voice)))
+            porter.send(Destination("pc", null), slow, share = true, metered = false)
+            porter.send(Destination("pc", null), listOf(FakeSource.of(voice)), share = true, metered = false)
         }
         val end = System.nanoTime() + 3_000_000_000
         while (core.files.last().sent.size < 21 && System.nanoTime() < end) Thread.sleep(10)
@@ -344,13 +389,19 @@ class PorterTest {
     }
 
     @Test
-    fun `what is sent without Wi-Fi may go over mobile data`() {
+    fun `what is sent over mobile data goes over it, and only when the person was told so`() {
         net.value = Net.Metered
         val porter = porter()
-        porter.send(Destination("pc", null), listOf(shared("one", "1")))
+        porter.send(Destination("pc", null), listOf(shared("one", "1")), share = true, metered = true)
         assertEquals(listOf("id0"), desk.rules.last().second)
         core.files(file("id0", FileState.MOVING, comes = false))
         assertTrue(porter.passing.value.questions.isEmpty())
+        // In a lift there was no network at all, and the sheet said nothing.
+        net.value = Net.None
+        porter.send(Destination("pc", null), listOf(shared("two", "2")), share = true, metered = false)
+        net.value = Net.Metered
+        core.files(file("id1", FileState.WAITING, comes = false))
+        assertEquals(listOf("id1"), porter.passing.value.questions.single().files.map { it.ref.id })
     }
 
     @Test

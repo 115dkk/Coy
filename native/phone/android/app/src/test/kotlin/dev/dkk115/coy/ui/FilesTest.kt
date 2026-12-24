@@ -89,14 +89,14 @@ class FilesTest {
         over(mobile = false)
     }
 
-    /** The phone has another network now. */
-    private fun over(mobile: Boolean) {
+    /** The phone has another network now. [another]: it has another name too, and not only another price. */
+    private fun over(mobile: Boolean, another: Boolean = false) {
         val manager = app.getSystemService(ConnectivityManager::class.java)
         val what = ShadowNetworkCapabilities.newInstance()
         shadowOf(what).addTransportType(if (mobile) NetworkCapabilities.TRANSPORT_CELLULAR else NetworkCapabilities.TRANSPORT_WIFI)
         // Whoever has paid for as much as they like is asked all the same.
         shadowOf(what).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-        val network = manager.activeNetwork ?: Network::class.java.getDeclaredConstructor(Int::class.java).newInstance(1)
+        val network = manager.activeNetwork?.takeUnless { another } ?: Network::class.java.getDeclaredConstructor(Int::class.java).newInstance(77)
         shadowOf(manager).networkCallbacks.forEach { it.onCapabilitiesChanged(network, what) }
         settle()
     }
@@ -157,6 +157,30 @@ class FilesTest {
         assertNotNull("the phone wakes the app for it", app.getSystemService(JobScheduler::class.java).getPendingJob(1))
         files(file("1", FileState.DONE, name = "film.mp4"))
         assertNull(app.getSystemService(JobScheduler::class.java).getPendingJob(1))
+    }
+
+    /** Nobody holds the app then: the agent is done, and the phone puts it to sleep as soon as it may. */
+    @Test
+    fun `whoever takes a file from the notification has the app held for it`() {
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        over(mobile = true)
+        files(file("1", FileState.OFFERED, name = "film.mp4"))
+        val phone = shadowOf(app as Application)
+        generateSequence { phone.nextStartedService }.forEach { _ -> }
+        note("files/ask/")!!.press("Receive")
+        assertEquals(listOf("accept 1"), did)
+        assertEquals(StayService::class.java.name, phone.nextStartedService?.component?.className)
+    }
+
+    @Test
+    fun `a film stops before anything goes on over mobile data`() {
+        files(file("1", FileState.MOVING, name = "film.mp4"))
+        val said = app.fakeDesk.rules
+        assertEquals(true, said.last().first)
+        core.onNetwork = { assertEquals(false to emptyList<String>(), said.last()) }
+        core.asked.clear()
+        over(mobile = true, another = true)
+        assertTrue("network" in core.asked)
     }
 
     @Test
@@ -260,7 +284,7 @@ class FilesTest {
 
     @Test
     fun `a share for the downloads belongs to no message`() {
-        rule.runOnUiThread { app.send(Destination("pc", null), listOf(shared()), emptyMap(), "a word that nobody would read", share = true) }
+        rule.runOnUiThread { app.send(Destination("pc", null), listOf(shared()), emptyMap(), "a word that nobody would read", share = true, metered = false) }
         rule.waitUntil(5_000) {
             settle()
             core.files.last().sent.isNotEmpty()

@@ -181,6 +181,9 @@ class Porter(
         }
     }
 
+    /** The network is another one. What may go over it has to be said before anything does. */
+    fun heed() = say()
+
     private fun say() = cores.letMove(leaveFor(asked.value, net.value, words.value))
 
     private fun measure(passing: Passing) {
@@ -275,20 +278,25 @@ class Porter(
         say()
     }
 
-    /** The person has answered for these files, which are those they saw and no others. */
-    fun answer(files: List<FileRef>, reply: Reply) {
+    /**
+     * The person has answered for these files, which are those they saw and no others. [metered]: the question said that it is about mobile data.
+     * An answer to any other is no word about that, whatever the phone is connected over by now: a notification may be hours old.
+     */
+    fun answer(files: List<FileRef>, reply: Reply, metered: Boolean) {
         val byRef = cores.files.value
-        // An answer in a notification may come before the computers have told anything. What was asked about was offered then, or was going.
+        heardNow(files)
+        // An answer in a notification may come before the computers have told anything.
         val known = files.associateWith { ref -> byRef[ref.computer]?.all?.find { it.ref == ref } }
         when (reply) {
             Reply.No -> {
-                val (offered, going) = files.partition { known[it].let { file -> file == null || file.stage == Stage.Offered } }
+                // Whether one that nobody has told of yet was offered or on its way: to cancel it ends it either way.
+                val (offered, going) = files.partition { known[it]?.stage == Stage.Offered }
                 cores.act(offered, FileAct.Refuse)
                 cores.act(going, FileAct.Cancel)
             }
 
             Reply.Now, Reply.OnWifi -> {
-                if (reply == Reply.OnWifi || net.value != Net.Free) {
+                if (reply == Reply.OnWifi || (metered && net.value != Net.Free)) {
                     // Whatever has a word is taken as soon as it is seen to be offered ([turnOf]), also when this comes before the list does.
                     words.update { all -> all + files.map { it.id to if (reply == Reply.OnWifi) Word.WifiOnly else Word.Anywhere } }
                     write()
@@ -301,18 +309,28 @@ class Porter(
     }
 
     /** One that waits for Wi-Fi goes at once after all. */
-    fun goNow(file: FileRef) = answer(listOf(file), Reply.Now)
+    fun goNow(file: FileRef) = answer(listOf(file), Reply.Now, metered = true)
 
+    /** To go on with one is no word about mobile data either. The question comes, and says how much is left. */
     fun act(files: List<FileRef>, act: FileAct) {
-        // Whoever goes on with one by hand sees what it goes over.
-        if (act == FileAct.Resume && net.value == Net.Metered) {
-            words.update { all -> all + files.map { it.id to Word.Anywhere } }
-            write()
-            say()
-        }
+        heardNow(files)
         val back = if (act == FileAct.Cancel) takeBack { id -> files.any { it.id == id } } else emptySet()
         cores.act(files.filter { it.id !in back }, act)
     }
+
+    /** When the person last said something about the files of each computer. */
+    private val said = HashMap<String, Long>()
+
+    private fun heardNow(files: List<FileRef>) = files.forEach { said[it.computer] = now() }
+
+    /** The computers that may not have heard yet what the person said about files in the last [ms]. */
+    fun telling(ms: Long): Set<String> = said
+        .filterKeys { computer ->
+            val ago = now() - said.getValue(computer)
+            val files = cores.files.value[computer]
+            // The list says a moment later that something is still to be told.
+            ago < TOLD_WITHIN_MS || (ago < ms && (files?.known != true || files.all.any { !it.told }))
+        }.keys
 
     /** What is still got ready no computer has heard of, and it is not sent at all. Answers which those are. */
     private fun takeBack(which: (String) -> Boolean): Set<String> {
@@ -361,15 +379,16 @@ class Porter(
 
     /**
      * Sends files, and answers at once what a message can speak of them by. [names]: what is known of their names by now. Each is got ready in
-     * its turn: there may be thousands, and the phone needs a moment for each. [onReady]: all of them can be read from now on.
+     * its turn: there may be thousands, and the phone needs a moment for each.
      *
-     * The person has seen what they go over, so they may go over mobile data when that is all there is now.
+     * [metered]: the person was told that they go over mobile data, and they do when there is nothing else now. Without that they ask first.
      */
-    fun send(to: Destination, files: List<Uri>, names: Map<Uri, Handed> = emptyMap(), share: Boolean = true, onReady: () -> Unit = {}): List<Piece> {
+    fun send(to: Destination, files: List<Uri>, names: Map<Uri, Handed> = emptyMap(), share: Boolean, metered: Boolean): List<Piece> {
         val each = files.map { it to newId() }
         val ids = each.map { it.second }
         readying.update { all -> all + ids.associateWith { to.computer } }
-        if (net.value != Net.Free) {
+        said[to.computer] = now()
+        if (metered && net.value != Net.Free) {
             words.update { all -> all + ids.associateWith { Word.Anywhere } }
             write()
             say()
@@ -393,7 +412,6 @@ class Porter(
                 if (back.isNotEmpty()) withContext(disk) { back.forEach(sources::drop) }
                 takenBack -= all
             }
-            onReady()
         }
         return each.map { (at, id) -> Piece(id, names[at]?.name ?: at.lastPathSegment.orEmpty()) }
     }
@@ -463,5 +481,6 @@ class Porter(
         const val LENT = "lent"
         const val AT_A_TIME = 50
         val SEEN_WITHIN = 10.seconds
+        const val TOLD_WITHIN_MS = 5_000L
     }
 }
