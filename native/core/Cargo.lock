@@ -6955,6 +6955,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixdog-parcel-book"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "mixdog-app-protocol",
+ "mixdog-app-protocol-params",
+ "mixdog-app-server-transport",
+ "mixdog-core-api",
+ "mixdog-fsio",
+ "mixdog-image-egress",
+ "mixdog-js",
+ "mixdog-parcel",
+ "mixdog-parcel-folder",
+ "mixdog-protocol",
+ "mixdog-reach",
+ "mixdog-reach-wire",
+ "mixdog-rt",
+ "mixdog-secrets",
+ "mixdog-spawn",
+ "mixdog-statefile",
+ "mixdog-workspace-hack",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "mixdog-parcel-folder"
 version = "0.0.0"
 dependencies = [
