@@ -84,18 +84,16 @@ export class SoftPhone {
     assert.equal(reading.said.stdout, this.conversation);
   }
 
-  /** Files, one each way at a time. The app has none yet, and then the lab goes without them. */
+  /** The app has no files yet, and then the lab goes without them. */
   files = {
-    begin: (path, folder) => {
-      this.moving = [
-        this.run(...this.host, 'send-file', path, '--session', this.session),
-        this.run(...this.host, 'receive', folder),
-      ];
-    },
-    ended: async () => {
-      for (const moving of this.moving) assert.equal(await moving.end(), 0, moving.said.stderr);
-      const [sent, received] = this.moving.map(({ said }) => said.stdout.trim().split('\n').at(-1).split('\t')[0]);
-      assert.deepEqual([sent, received], ['done', 'done']);
+    /** Into the session's folder. With an `id` it goes on with the file that was sent under it. */
+    send: (path, id) =>
+      this.run(...this.host, 'send-file', path, '--session', this.session, ...(id ? ['--transfer', id] : [])),
+    receive: (folder) => this.run(...this.host, 'receive', folder),
+    resume: async (id) => {
+      const resuming = this.run(...this.host, 'resume-file', id);
+      assert.equal(await resuming.end(), 0, resuming.said.stderr);
+      assert.match(resuming.said.stdout, new RegExp(`^waiting\t${id}\t`));
     },
   };
 
