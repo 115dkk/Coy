@@ -63,6 +63,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: servo-${{ matrix.name }}
-          path: ${{ runner.temp }}/evidence
+          # Without what the sites of a trial have left in the engine's profile.
+          path: |
+            ${{ runner.temp }}/evidence
+            !${{ runner.temp }}/evidence/trial/profile
           if-no-files-found: ignore
           retention-days: 30
