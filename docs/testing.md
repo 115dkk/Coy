@@ -240,7 +240,7 @@ A merge to main publishes by itself. `scripts/ci/release-plan.mjs` decides what 
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | A push to main                                                          | main's tip as the next version, when something that ships changed since the last release; else nothing |
 | Manual on main, with a new tag                                          | main's tip as that version                                                                             |
-| Manual with an existing tag, or a pushed tag                            | the commit the tag is on                                                                               |
+| Manual on main with an existing tag                                     | the commit the tag is on                                                                               |
 | Manual without a tag; a pull request to the workflow or to what it runs | nothing: it builds and packs only (a rehearsal)                                                        |
 
 `.github/release.json` holds the stage (`pre` for `vX.Y.Z-pre.N`, marked as a pre-release and never as the latest; `stable` for
