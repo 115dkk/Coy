@@ -138,8 +138,8 @@ fn let_session_read_all(folder: &Path, session: &[u8]) -> io::Result<()> {
     let one = |path: &Path| -> io::Result<bool> {
         let Some((thing, is_folder)) = opened(path, CHANGE_LIST)? else { return Ok(false) };
         let passed_on = if is_folder { TO_ALL_WITHIN } else { 0 };
-        // Somebody may have shut it to what its folder hands down. Then the entry is its own.
-        let passed_on = |list: &List| if list.is_shut_to_what_is_handed_down() { passed_on } else { passed_on | HANDED_DOWN };
+        // As the system would have written it, so that it is known again after the next sign-in.
+        let passed_on = |list: &List| if list.marks_what_is_handed_down() { passed_on | HANDED_DOWN } else { passed_on };
         if let Some(list) = missing(&thing, READ, passed_on, session)? {
             list.set(thing.as_raw_handle())?;
         }
@@ -242,6 +242,11 @@ mod tests {
         fonts.open();
         let after = fonts.has("fonts");
         assert!(after.starts_with("D:AI") && after.contains(NOW), "{after}");
+        // From here on the system marks what it hands down, and what was put in for the session before is known by that.
+        fs::write(fonts.0.join(r"fonts\later.ttf"), "a font").unwrap();
+        let_session_read_all(&fonts.0.join("fonts"), &entries::session("S-1-5-5-0-777002").unwrap()).unwrap();
+        let later = fonts.has(r"fonts\later.ttf");
+        assert_eq!((count(&later, NOW), count(&later, "(A;ID;FR;;;S-1-5-5-0-777002)")), (0, 1), "{later}");
     }
 
     #[test]

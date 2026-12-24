@@ -167,8 +167,10 @@ impl List {
         Ok(Some(Self { bytes, control }))
     }
 
-    pub fn is_shut_to_what_is_handed_down(&self) -> bool {
-        self.control & SE_DACL_PROTECTED != 0
+    /// Whether the entries that its folder has handed down to it are marked so. They are not where the folder does not take part in handing down
+    /// (it has a mark for that too), and a thing that is shut to what is handed down has none.
+    pub fn marks_what_is_handed_down(&self) -> bool {
+        self.control & (SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED) == SE_DACL_AUTO_INHERITED
     }
 
     /// Gives it to the thing, and to nothing that lies within it.
