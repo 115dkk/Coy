@@ -259,7 +259,10 @@ impl PageDocument {
             cx.observe_window_activation(window, Self::tell_keys),
             cx.on_release({
                 let id = id.clone();
-                move |_, cx| drop(cx.default_global::<Known>().at.remove(&id))
+                move |this: &mut Self, cx| {
+                    this.has_icon(None, cx);
+                    cx.default_global::<Known>().at.remove(&id);
+                }
             }),
         ];
         PageDocument {
@@ -570,7 +573,7 @@ impl PageDocument {
     fn learn(&mut self, facts: Facts, window: &mut Window, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.facts, facts);
         if before.icon != self.facts.icon {
-            self.icon = self.facts.icon.as_deref().and_then(picture_of);
+            self.has_icon(self.facts.icon.as_deref().and_then(picture_of), cx);
         }
         let moved = before.url != self.facts.url;
         if moved && let Some(url) = Url::parse(&self.facts.url).ok().filter(at_home) {
@@ -584,6 +587,16 @@ impl PageDocument {
         }
         cx.emit(DocumentEvent::Changed);
         cx.notify();
+    }
+
+    /// GPUI keeps what it has made of a picture until it is told that nobody shows it, and a page may have a new icon many times a second.
+    fn has_icon(&mut self, icon: Option<Arc<Image>>, cx: &mut App) {
+        if let Some(icon) = &icon {
+            icon.claim_asset(cx);
+        }
+        if let Some(before) = std::mem::replace(&mut self.icon, icon) {
+            before.release_asset(cx);
+        }
     }
 
     fn check(&mut self, cx: &mut Context<Self>) {
@@ -627,7 +640,8 @@ impl PageDocument {
     fn forget_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.link, self.caret, self.composing, self.held) = (None, None, None, 0);
         self.cursor = CursorStyle::Arrow;
-        (self.facts, self.icon) = (Facts::default(), None);
+        self.facts = Facts::default();
+        self.has_icon(None, cx);
         while let Some(id) = self.asked.first().map(Asked::id) {
             self.done_asking(id, window, cx);
         }
