@@ -28,7 +28,7 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 
 ## Order
 
-1. *Done.* The crate with its messages (`mixdog-parcel`), and a file that is sent and a folder that receives for the computer (`mixdog-parcel-folder`). Cut after every byte count in both directions, with and without a crash of the receiver, a transfer ends with the file that was sent. 20 GiB went through in under 9 MB of memory. The phone gets a store of its own, held to the same kit of checks.
+1. _Done._ The crate with its messages (`mixdog-parcel`), and a file that is sent and a folder that receives for the computer (`mixdog-parcel-folder`). Cut after every byte count in both directions, with and without a crash of the receiver, a transfer ends with the file that was sent. 20 GiB went through in under 9 MB of memory. The phone gets a store of its own, held to the same kit of checks.
 2. The core's door and the software phone, both ways.
 3. The app: receive, the question on mobile data, the setting, and "share to Coy" from other apps.
 4. The agent's tool, and the row in the conversation on both sides.
