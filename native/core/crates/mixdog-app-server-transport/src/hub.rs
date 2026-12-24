@@ -39,6 +39,10 @@ use crate::writer::write_loop;
 /// Requests the reader may have decoded ahead of the server (C0 admission queue, RL §4.2).
 const INBOUND_QUEUE: usize = 64;
 
+/// Sockets that are being let in at one time. The next one after so many takes the place of the one that has waited longest, so that a
+/// program which opens sockets and says nothing keeps nobody out.
+const MOST_WAITING: usize = 64;
+
 /// Where log lines go (the daemon log).
 pub type LineSink = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -116,12 +120,20 @@ impl ConnectionHub {
         self.connection_origin(id).map(|origin| origin.origin())
     }
 
-    /// Registers a socket that is about to become a connection. It counts against
-    /// `maxConnections` and is reaped by the heartbeat if it never finishes its upgrade.
+    /// Registers a socket that is about to become a connection. It is reaped by the heartbeat if it never finishes its upgrade, and
+    /// sooner when [`MOST_WAITING`] others come after it.
     pub fn admit(&self, origin: ConnectionOrigin) -> Pending {
         let id = ConnectionId(self.inner.next_id.fetch_add(1, Ordering::Relaxed));
         let shared = Arc::new(Shared::new(id, origin, self.inner.writer_limits, Arc::clone(&self.inner.clock), Arc::clone(&self.inner.log)));
-        self.inner.entries().insert(id, Arc::clone(&shared));
+        {
+            let mut entries = self.inner.entries();
+            let mut waiting: Vec<_> = entries.iter().filter(|(_, one)| !one.is_upgraded() && !one.abort.is_cancelled()).collect();
+            if waiting.len() >= MOST_WAITING {
+                waiting.sort_unstable_by_key(|(id, _)| id.0);
+                waiting[0].1.abort.cancel();
+            }
+            entries.insert(id, Arc::clone(&shared));
+        }
         let unserved = Unserved { hub: Arc::clone(&self.inner), id, origin: origin_name(shared.origin()), reason: Mutex::new(None), armed: true };
         Pending { shared, registration: Registration { hub: Arc::clone(&self.inner), id }, unserved }
     }
@@ -192,6 +204,7 @@ fn origin_name(origin: &ConnectionOrigin) -> &'static str {
         ConnectionOrigin::Relay { .. } => "relay",
         ConnectionOrigin::InProcess => "inProcess",
         ConnectionOrigin::Window { .. } => "window",
+        ConnectionOrigin::Engine { .. } => "engine",
     }
 }
 
@@ -240,9 +253,15 @@ pub struct Pending {
 }
 
 impl Pending {
-    /// More than `maxConnections` sockets are registered (this one included).
+    pub(crate) fn id(&self) -> ConnectionId {
+        self.shared.id()
+    }
+
+    /// `maxConnections` connections are open without this one. The core's own browser engine takes nobody's place, and neither do sockets
+    /// that are still being let in: they may be anybody's.
     pub fn over_limit(&self) -> bool {
-        self.registration.hub.entries().len() > self.registration.hub.limits.max_connections as usize
+        let is_open = |shared: &&Arc<Shared>| shared.is_upgraded() && !matches!(shared.origin(), ConnectionOrigin::Engine { .. });
+        self.registration.hub.entries().values().filter(is_open).count() >= self.registration.hub.limits.max_connections as usize
     }
 
     /// Scopes this socket as one paired phone's relay channel. Only the relay origin can be
@@ -259,6 +278,11 @@ impl Pending {
     pub fn narrow_to_window(&self, window_id: String, role: WindowRole) -> bool {
         let tunnel = matches!(self.shared.origin(), ConnectionOrigin::SshTunnel);
         self.shared.narrow(ConnectionOrigin::Window { window_id, tunnel, role })
+    }
+
+    /// Scopes this socket as the browser engine's that the core started as `host_id`, before the connection starts.
+    pub(crate) fn narrow_to_engine(&self, host_id: String) -> bool {
+        self.shared.narrow(ConnectionOrigin::Engine { host_id })
     }
 
     /// Why this socket will not become a connection (a fixed name: `refused status=503 reason=connectionLimit`, `abandoned`,

@@ -25,6 +25,9 @@ pub enum ConnectionOrigin {
     /// listener, or on the one an SSH port forward targets (`tunnel`). It keeps the rights of
     /// the listener it came through, so the method table scopes it as `Local` or `Ssh`.
     Window { window_id: String, tunnel: bool, role: WindowRole },
+    /// The browser engine that the core started as `host_id`, known by the token it was given alone (`websocket::EngineTokens`).
+    /// The server holds it to a list of its own: whoever hands this connection to the server opens it as an engine's.
+    Engine { host_id: String },
 }
 
 /// What a window's socket is for, from `Mixdog-Window-Role`.
@@ -56,7 +59,7 @@ impl ConnectionOrigin {
     /// The origin the method table scopes calls by.
     pub fn origin(&self) -> Origin {
         match self {
-            Self::Loopback | Self::InProcess => Origin::Local,
+            Self::Loopback | Self::InProcess | Self::Engine { .. } => Origin::Local,
             Self::SshTunnel | Self::Window { tunnel: true, .. } => Origin::Ssh,
             Self::Window { tunnel: false, .. } => Origin::Local,
             Self::Relay { .. } => Origin::Relay,

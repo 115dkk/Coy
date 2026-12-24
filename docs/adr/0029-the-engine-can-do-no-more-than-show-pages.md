@@ -52,8 +52,20 @@ Seen on Linux with a real engine behind the fence, and on Windows with the fence
 - **The program and the person's own fonts are opened in the same way**, for reading and to that session alone: they may lie in the person's folder, which the token shuts out. The entry of the session before is taken out when the next one is put in. No other person at the computer gains anything by it, and no other entry is touched. Another browser's fenced process could read those files, since a folder of the person's is no place for Coy to deny somebody.
 - **An engine that was taken over can make its folder lead elsewhere on Windows.** So nothing is deleted or given rights there through a link, and it is deleted only from behind the fence.
 
+- **Room at the core's door.** 130 sockets that said nothing kept a person's next window out, and more than the core may have files ended its listener until the core was started again. Any program here can open them, the engine behind its fence as well. Now a socket takes nobody's place before it has shown a token, the one that has waited longest goes when too many wait, and the listener goes on after an error. With 1,100 silent sockets a client comes in at once.
+
 To be solved before the web is opened:
 
 - **Names after a change of the network.** Where `/etc/resolv.conf` is a file and no link, as on Debian, whoever keeps it puts a new file into its place. The fence knows only the old one, and the engine finds no names until it is started again.
 - **A frame file that is made shorter.** On Linux 5.13 to 6.1 nothing keeps the engine from it, and the system ends the desktop when it reads a part that is gone.
+- **An engine that says it has a page stays.** The core ends one that has had none for twenty seconds, by the engine's own word. One that was taken over goes on after its last tab is closed, until the core ends.
 - **A name for each kind of engine.** A second engine, for the web, would belong to the same session as the first and could open its folders. On Windows each kind needs a name of its own in its token, which the other's folders deny.
+
+## Found in the second slice, the token (2026-12-24)
+
+- **The engine's messages go no way that others go.** All of them end in one file (`mixdog-app-server/src/server/engine.rs`), which answers the four it knows and refuses the rest. So neither the lanes, where a full one puts out another client's call, nor what a call does before it is looked up is open to it.
+- **What a client declares gives it more than any method.** With `initialize` alone, a client gets every approval to answer, runs the person's calls to models, or sends pictures. So what the engine says there, and in its claim, is compared word for word with what `coy-engine` sends. Whoever changes the one changes the other; a wrong word is refused, and the engine does not start.
+- **It is told by a list as well.** The core tells every connection of this computer, unasked, of the person's phones, of their pairing and of the files that pass between them. An engine's connection takes nothing but answers and the question for a page, whoever sends it.
+- **To the core it is no client.** It is not reported as one. Until its claim it used to keep the core running, and it stood among the connected clients.
+- **The token is spent by the first who shows it**, let in or not, and goes with the engine, however that ends. Whoever came in with it is out then too, should something that the engine left behind still hold the connection.
+- **The token is worth something only behind the fence.** The one of all clients lies in a file (`daemon.json`) that every program of the person's can read. On Linux the fence keeps the engine from it, which was tried once by hand. On Windows the file's rights should, and nobody has tried. The self test tries another file, not this one.

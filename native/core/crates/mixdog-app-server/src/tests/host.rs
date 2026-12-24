@@ -685,11 +685,6 @@ async fn desktop_browser(rig: &Rig, id: u64) -> super::Client {
     claimed_as(rig, id, "pc", json!({ "browser": true, "visualize": true, "systemProxy": true, "browserEngine": { "version": 1 } })).await
 }
 
-/// The engine host the core started. It declares more than it shows here: what counts is the one method it lists.
-async fn engine_host(rig: &Rig, id: u64, host_id: &str) -> super::Client {
-    claimed_serving(rig, id, host_id, json!({ "browser": true, "visualize": true, "browserEngine": { "version": 1 } }), Some(&[ATTACH])).await
-}
-
 /// ADR 0009: the engine host's claim and a desktop's stand beside each other, whichever came last. Each is asked for its own.
 #[tokio::test(start_paused = true)]
 async fn an_engine_host_and_a_desktop_serve_side_by_side() {
@@ -698,11 +693,11 @@ async fn an_engine_host_and_a_desktop_serve_side_by_side() {
     for engine_first in [true, false] {
         let rig = Rig::new();
         let (engine, desktop) = if engine_first {
-            let engine = engine_host(&rig, 2, "engine-1").await;
+            let engine = rig.engine(2, "engine-1");
             (engine, desktop_browser(&rig, 1).await)
         } else {
             let desktop = desktop_browser(&rig, 1).await;
-            (engine_host(&rig, 2, "engine-1").await, desktop)
+            (rig.engine(2, "engine-1"), desktop)
         };
         // The desktop lists no methods, so it would take the engine's request too: the page is asked of the engine by its name.
         let outgoing = rig.outgoing.clone();
@@ -734,13 +729,15 @@ async fn an_engine_host_and_a_desktop_serve_side_by_side() {
 #[tokio::test(start_paused = true)]
 async fn an_engine_host_is_no_browser() {
     let rig = Rig::new();
-    let engine = engine_host(&rig, 1, "engine-1").await;
-    for (capability, method) in
-        [(HostCapability::Browser, BROWSER), (HostCapability::BrowserEngine, LANE), (HostCapability::Visualize, Method("host/visualize/command"))]
-    {
+    let engine = rig.engine(1, "engine-1");
+    for (capability, method, detail) in [
+        (HostCapability::Browser, BROWSER, "noClaimant"),
+        (HostCapability::BrowserEngine, LANE, "unsupportedMethod"),
+        (HostCapability::Visualize, Method("host/visualize/command"), "noClaimant"),
+    ] {
         assert!(!rig.outgoing.serves(capability), "{capability:?}");
         assert!(!rig.outgoing.serves_method(capability, method), "{capability:?}");
-        assert_eq!(rig.outgoing.request(capability, method, json!({})).await, Err(unavailable("unsupportedMethod")));
+        assert_eq!(rig.outgoing.request(capability, method, json!({})).await, Err(unavailable(detail)));
         assert!(rig.outgoing.notify(capability, method, json!({})).is_err());
     }
     assert!(engine.drain().is_empty(), "nothing was sent to it");
@@ -752,7 +749,7 @@ async fn an_engine_host_is_known_by_the_name_the_core_gave_it() {
     use mixdog_core_api::ids::ConnectionId;
     use mixdog_core_api::ids::HostId;
     let rig = Rig::new();
-    let other = engine_host(&rig, 1, "engine-0").await;
+    let other = rig.engine(1, "engine-0");
     let wanted = HostId::from("engine-1");
     assert_eq!(rig.outgoing.attach_to_engine(&wanted, json!({})).await, Err(unavailable("noClaimant")));
     let outgoing = rig.outgoing.clone();
@@ -764,7 +761,7 @@ async fn an_engine_host_is_known_by_the_name_the_core_gave_it() {
     let _named = claimed_serving(&rig, 2, "engine-1", json!({ "browserEngine": { "version": 1 } }), Some(&[LANE.as_str()])).await;
     tokio::task::yield_now().await;
     assert!(!claimed.is_finished());
-    let engine = engine_host(&rig, 3, "engine-1").await;
+    let engine = rig.engine(3, "engine-1");
     assert_eq!(claimed.await.unwrap(), ConnectionId(3));
     assert!(other.drain().is_empty());
     drop(engine);
@@ -786,6 +783,6 @@ async fn an_engine_hosts_claim_attaches_nothing_and_clears_nothing() {
     let hook = std::sync::Arc::new(Count(Default::default()));
     assert!(rig.outgoing.set_claim_hook(hook.clone()).is_ok());
     let _desktop = desktop_browser(&rig, 1).await;
-    let _engine = engine_host(&rig, 2, "engine-1").await;
+    let _engine = rig.engine(2, "engine-1");
     assert_eq!(hook.0.load(Ordering::SeqCst), 1);
 }

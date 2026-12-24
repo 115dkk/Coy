@@ -78,6 +78,7 @@ fn connection_kind(origin: &ConnectionOrigin) -> String {
         ConnectionOrigin::SshTunnel => "kind=sshTunnel".to_owned(),
         ConnectionOrigin::Relay { .. } => "kind=relay".to_owned(),
         ConnectionOrigin::InProcess => "kind=inProcess".to_owned(),
+        ConnectionOrigin::Engine { .. } => "kind=engine".to_owned(),
         ConnectionOrigin::Window { window_id, tunnel, role } => {
             let role = match role {
                 mixdog_app_server_transport::WindowRole::Main => "main".to_owned(),
@@ -627,7 +628,12 @@ async fn drive(server: AppServer, accepted: AcceptedConnection, gateway: bool) {
     let principal = authenticated_relay_credential.map(Arc::<str>::from);
     let closed = sink.closed();
     let sent = Arc::new(sink.clone());
-    let handle = if gateway { server.open_gateway(id, sent, principal, closed.clone()) } else { server.open_with_replay_principal(id, sent, principal) };
+    let handle = match origin {
+        // What it may do is decided here, for all of its life.
+        ConnectionOrigin::Engine { host_id } => server.open_engine(id, sent, host_id.into()),
+        _ if gateway => server.open_gateway(id, sent, principal, closed.clone()),
+        _ => server.open_with_replay_principal(id, sent, principal),
+    };
     let pumping = pump(&mut inbound, |message| handle.on_message(message), is_control);
     let code = if gateway {
         // Nothing more of a phone that is closed is read, whether or not it answers the close.

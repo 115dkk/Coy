@@ -1,4 +1,5 @@
-//! The claim of the engine host (`coy-engine`, ADR 0009): a program the core started itself, and knows by the `hostId` it gave it.
+//! The claim of the engine host (`coy-engine`, ADR 0009): a program the core started itself, and knows by the token it gave it with the
+//! `hostId`. No other connection makes such a claim (`server/engine.rs`).
 //!
 //! It stands beside a desktop's claim and shows pages: it lists `host/browser/surface/attach` alone. It drives no page for an
 //! agent and holds none of a desktop's things, so to every question about the browser or the desktop it is as if it were not there.
@@ -21,10 +22,10 @@ use crate::connection::Connection;
 use crate::sharded::lock;
 
 /// The one request an engine host serves.
-const ENGINE_ATTACH: Method = Method("host/browser/surface/attach");
+pub(crate) const ENGINE_ATTACH: Method = Method("host/browser/surface/attach");
 
 /// Whether a claim that listed `methods` (`serves` of `host/claim`) is an engine host's.
-pub(super) fn only_shows_pages(methods: Option<&HashSet<String>>) -> bool {
+pub(crate) fn only_shows_pages(methods: Option<&HashSet<String>>) -> bool {
     methods.is_some_and(|listed| listed.len() == 1 && listed.contains(ENGINE_ATTACH.as_str()))
 }
 
@@ -50,7 +51,7 @@ impl Outgoing {
 
     fn engine(&self, host: &HostId) -> Option<Arc<Connection>> {
         let hosts = lock(&self.hosts);
-        let claim = hosts.iter().find(|claim| &claim.host == host && claim.takes(HostCapability::BrowserEngine, Some(ENGINE_ATTACH)))?;
+        let claim = hosts.iter().find(|claim| claim.conn.engine.as_ref().is_some_and(|engine| &engine.host == host))?;
         Some(Arc::clone(&claim.conn))
     }
 }

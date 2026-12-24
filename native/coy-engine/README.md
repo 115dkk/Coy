@@ -11,7 +11,9 @@ The desktop's side is `native/desktop/crates/coy-page-link` (messages) and `coy-
 
 ## How the core starts it
 
-`coy-engine --serve` reads one line of JSON from its standard input: `endpoint` (`ws://127.0.0.1:<port>/rpc`), `token`, `hostId`, `profile` (a folder) and `version`, the core's own, because the core takes no client of another version. It claims `host/browser/surface/attach` with that `hostId`, tells how many pages are open with `host/browser/pages`, and ends when the connection does. A page without a desktop goes after ten seconds.
+`coy-engine --serve` reads one line of JSON from its standard input: `endpoint` (`ws://127.0.0.1:<port>/rpc`), `token`, which lets in one connection of this engine's, `hostId`, `profile` (a folder) and `version`, the core's own, because the core takes no client of another version. It claims `host/browser/surface/attach` with that `hostId`, tells how many pages are open with `host/browser/pages`, and ends when the connection does. A page without a desktop goes after ten seconds.
+
+The core takes nothing else from it, and compares its `initialize` and its claim word for word with those it knows (`native/core/crates/mixdog-app-server/src/server/engine.rs`). Whoever changes what the engine says to the core changes that list as well.
 
 Before all of that it goes behind its fence, and says in one line of the core's log whether that worked. An engine that cannot be fenced goes on.
 
