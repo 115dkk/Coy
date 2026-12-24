@@ -17,6 +17,7 @@ coy-presentation = { path = "../desktop/crates/coy-presentation" }
 mixdog-app-protocol = { path = "../core/crates/mixdog-app-protocol" }
 mixdog-app-server-client = { path = "../core/crates/mixdog-app-server-client" }
 mixdog-js = { path = "../core/crates/mixdog-js" }
+mixdog-parcel = { path = "../core/crates/mixdog-parcel" }
 mixdog-protocol = { path = "../core/crates/mixdog-protocol" }
 mixdog-reach-wire = { path = "../core/crates/mixdog-reach-wire" }
 async-trait = "0.1"

@@ -17,6 +17,7 @@ futures = { version = "0.3", default-features = false, features = ["std"] }
 coy-presentation.workspace = true
 mixdog-app-protocol.workspace = true
 mixdog-app-server-client.workspace = true
+mixdog-parcel.workspace = true
 mixdog-protocol.workspace = true
 mixdog-reach-wire.workspace = true
 tempfile.workspace = true
@@ -33,5 +34,6 @@ tokio-util = { version = "0.7", features = ["rt"] }
 rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
+mixdog-parcel = { workspace = true, features = ["test-support"] }
 proc-macro2 = "1"
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }

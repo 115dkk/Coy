@@ -53,9 +53,10 @@ pub(crate) const METHODS: &[&str] = &[
     "blob/put",
 ];
 
-// A refusal leaves a new task on the host's default route. See the scripted new-task test.
+// A refusal leaves a new task on the host's default route. See the scripted new-task test. A host that knows no files has none to list,
+// and what is asked of it about one fails alone.
 #[cfg(test)]
-const OPTIONAL_METHODS: &[&str] = &["agent/getLeadHomeRoute"];
+const OPTIONAL_METHODS: &[&str] = &["agent/getLeadHomeRoute", "files/list", "files/offer", "files/answer", "files/pause", "files/resume", "files/cancel"];
 
 #[cfg(test)]
 const NOTIFICATIONS: &[&str] = &[
@@ -86,6 +87,7 @@ const NOTIFICATIONS: &[&str] = &[
     "item/agentMessage/delta",
     "item/reasoning/textDelta",
     "item/reasoning/summaryTextDelta",
+    "files/changed",
 ];
 
 #[cfg(test)]
@@ -129,9 +131,9 @@ pub struct ConnectionOptions {
 /// stands, or while it is made again, waits for it.
 pub struct Connection {
     core: CoreRef,
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
     keeper: JoinHandle<()>,
-    pinned: Option<Arc<PinnedConnector>>,
+    pub(crate) pinned: Option<Arc<PinnedConnector>>,
 }
 
 pub(crate) struct Inner {
@@ -149,7 +151,7 @@ pub(crate) struct Inner {
     open: Mutex<Opened>,
     gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     sent: Mutex<Vec<Sent>>,
-    runtime: Handle,
+    pub(crate) runtime: Handle,
 }
 
 /// The conversations that are to be open.
@@ -657,7 +659,7 @@ async fn still_asked(client: &Client, request: &str) -> Result<Option<(ServerReq
 
 impl Inner {
     /// The client, once the first connection stood.
-    async fn client(&self) -> Result<Arc<Client>, PhoneError> {
+    pub(crate) async fn client(&self) -> Result<Arc<Client>, PhoneError> {
         let (mut client, mut link) = (self.client.subscribe(), self.link.subscribe());
         loop {
             if matches!(*link.borrow_and_update(), LinkState::Closed(_)) {

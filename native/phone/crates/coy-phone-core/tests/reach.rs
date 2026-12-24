@@ -87,6 +87,7 @@ impl Host {
     async fn tls(&self, alpn: Alpn, known: KeyDigest) -> std::io::Result<TlsStream<TcpStream>> {
         let config = match alpn {
             Alpn::Phone => tls::server_config(self.key.clone(), Arc::new(Known(known))),
+            Alpn::Files => tls::files_server_config(self.key.clone(), Arc::new(Known(known))),
             Alpn::Pairing => tls::pairing_server_config(self.key.clone()),
         }
         .unwrap();

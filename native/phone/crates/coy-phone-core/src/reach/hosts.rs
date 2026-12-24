@@ -11,7 +11,7 @@ use tempfile::NamedTempFile;
 use super::{AssociationId, KeyDigest};
 
 /// Times in this file are seconds since the Unix epoch.
-pub(super) fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
@@ -81,6 +81,34 @@ struct Book {
     hosts: Vec<Association>,
 }
 
+/// Held while a file of `folder` is read and replaced. The lock is on the folder: one on the file would protect the old copy.
+pub(crate) fn lock_folder(folder: &Path) -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        let folder = File::open(folder)?;
+        rustix::fs::flock(&folder, rustix::fs::FlockOperation::LockExclusive)?;
+        Ok(folder)
+    }
+    #[cfg(not(unix))]
+    {
+        let lock = File::options().create(true).truncate(false).read(true).write(true).open(folder.join("hosts.lock"))?;
+        lock.lock()?;
+        Ok(lock)
+    }
+}
+
+/// Puts `value` in the place of the file at `path` in `folder`, whole or not at all.
+pub(crate) fn replace(folder: &Path, path: &Path, value: &impl Serialize) -> io::Result<()> {
+    let mut next = NamedTempFile::new_in(folder)?;
+    serde_json::to_writer(&mut next, value).map_err(io::Error::other)?;
+    next.flush()?;
+    next.as_file().sync_all()?;
+    next.persist(path).map_err(|error| error.error)?;
+    #[cfg(unix)]
+    File::open(folder)?.sync_all()?;
+    Ok(())
+}
+
 /// Each change reads the current file under the same lock as the rename. Locking the file itself would protect the old
 /// copy, not the name to which the next writer comes.
 #[derive(Clone, Debug)]
@@ -108,18 +136,8 @@ impl Hosts {
         Ok((store, problems))
     }
 
-    #[cfg(unix)]
     fn lock(&self) -> io::Result<File> {
-        let folder = File::open(&self.folder)?;
-        rustix::fs::flock(&folder, rustix::fs::FlockOperation::LockExclusive)?;
-        Ok(folder)
-    }
-
-    #[cfg(not(unix))]
-    fn lock(&self) -> io::Result<File> {
-        let lock = File::options().create(true).truncate(false).read(true).write(true).open(self.folder.join("hosts.lock"))?;
-        lock.lock()?;
-        Ok(lock)
+        lock_folder(&self.folder)
     }
 
     fn path(&self) -> PathBuf {
@@ -143,13 +161,7 @@ impl Hosts {
         let lock = self.lock()?;
         let mut book = self.read()?;
         if edit(&mut book.hosts)? {
-            let mut next = NamedTempFile::new_in(&self.folder)?;
-            serde_json::to_writer(&mut next, &book).map_err(io::Error::other)?;
-            next.flush()?;
-            next.as_file().sync_all()?;
-            next.persist(self.path()).map_err(|error| error.error)?;
-            #[cfg(unix)]
-            lock.sync_all()?;
+            replace(&self.folder, &self.path(), &book)?;
         }
         drop(lock);
         Ok(())

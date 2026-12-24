@@ -39,6 +39,12 @@ pub(super) struct Opened {
     pub phone: PublicKey,
 }
 
+/// The stream of one file. It has no WebSocket, and nothing was said on it.
+pub(super) struct ForFile {
+    pub stream: TlsStream<TcpStream>,
+    pub endpoint: SocketAddr,
+}
+
 pub(super) async fn race(
     addresses: Vec<SocketAddr>,
     host: KeyDigest,
@@ -46,6 +52,28 @@ pub(super) async fn race(
     alpn: Alpn,
     discard: impl Fn(SocketAddr),
 ) -> Result<Opened, DialFailure> {
+    race_by(addresses, |endpoint| dial(endpoint, host, signer.clone(), alpn), discard).await
+}
+
+/// The first address at which the host proves its key. Whether it still knows this phone shows with the first byte it sends.
+pub(super) async fn race_for_file(
+    addresses: Vec<SocketAddr>,
+    host: KeyDigest,
+    signer: Arc<dyn Signer>,
+    discard: impl Fn(SocketAddr),
+) -> Result<ForFile, DialFailure> {
+    let one = |endpoint| {
+        let secured = secure(endpoint, host, signer.clone(), Alpn::Files);
+        async move { secured.await.map(|(stream, ..)| ForFile { stream, endpoint }) }
+    };
+    race_by(addresses, one, discard).await
+}
+
+async fn race_by<T, F: Future<Output = Result<T, Failed>>>(
+    addresses: Vec<SocketAddr>,
+    one: impl Fn(SocketAddr) -> F,
+    discard: impl Fn(SocketAddr),
+) -> Result<T, DialFailure> {
     let mut addresses = addresses.into_iter();
     let mut running = FuturesUnordered::new();
     let mut next = Instant::now();
@@ -67,11 +95,8 @@ pub(super) async fn race(
             }
             () = sleep_until(next), if addresses.len() > 0 => {
                 let endpoint = addresses.next().expect("an address remains");
-                let signer = signer.clone();
-                running.push(async move {
-                    let result = timeout(ONE, dial(endpoint, host, signer, alpn)).await.unwrap_or(Err(Failed::Tls));
-                    (endpoint, result)
-                });
+                let dialling = timeout(ONE, one(endpoint));
+                running.push(async move { (endpoint, dialling.await.unwrap_or(Err(Failed::Tls))) });
                 next = Instant::now() + STAGGER;
             }
             else => return Err(failure),
@@ -86,10 +111,14 @@ enum Failed {
 
 const UNREACHABLE: Failed = Failed::Dial(DialFailure::Unreachable);
 
-async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, alpn: Alpn) -> Result<Opened, Failed> {
+/// TCP and TLS to one address, with this phone's key and the host as the peer that proved its own.
+async fn secure(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, alpn: Alpn) -> Result<(TlsStream<TcpStream>, PublicKey, tls::Peer), Failed> {
     let socket = if endpoint.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }.map_err(|_| UNREACHABLE)?;
-    // A flushed fragment counts as progress. Don't let the kernel take a whole upload on a dead network.
-    socket.set_send_buffer_size(64 * 1024).map_err(|_| UNREACHABLE)?;
+    if alpn != Alpn::Files {
+        // A flushed fragment counts as progress. Don't let the kernel take a whole upload on a dead network. A file has the word of
+        // the other side for its progress, and would be slowed down by it.
+        socket.set_send_buffer_size(64 * 1024).map_err(|_| UNREACHABLE)?;
+    }
     let tcp = socket.connect(endpoint).await.map_err(|error| match error.kind() {
         io::ErrorKind::NetworkDown | io::ErrorKind::NetworkUnreachable => Failed::Dial(DialFailure::NoNetwork),
         _ => UNREACHABLE,
@@ -99,7 +128,7 @@ async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, al
     // single-thread runtime. Dropping the race cancels its I/O; a signature already in progress can finish there.
     let stop = CancellationToken::new();
     let _cancel = stop.clone().drop_guard();
-    let (mut stream, phone, peer) = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         Handle::current().block_on(stop.run_until_cancelled(async move {
             let phone = signer.public_key();
             let config = tls::client_config(signer, host, alpn).map_err(|_| Failed::Tls)?;
@@ -115,11 +144,15 @@ async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, al
     })
     .await
     .map_err(|_| UNREACHABLE)?
-    .ok_or(UNREACHABLE)??;
+    .ok_or(UNREACHABLE)?
+}
 
+async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, alpn: Alpn) -> Result<Opened, Failed> {
+    let (mut stream, phone, peer) = secure(endpoint, host, signer, alpn).await?;
     let mut request = format!("wss://{endpoint}{}", contract::UPGRADE_PATH).into_client_request().map_err(|_| UNREACHABLE)?;
     let limit = match alpn {
-        Alpn::Phone => {
+        // Nothing dials here for a file, which has no upgrade.
+        Alpn::Phone | Alpn::Files => {
             request.headers_mut().insert(contract::CONTRACT_HEADER, contract::CONTRACT.into());
             16 << 20
         }
