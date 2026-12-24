@@ -263,6 +263,13 @@ async fn the_boot_check_respects_the_stored_switch_without_blocking_manual_check
     assert_eq!(*installer.staged.lock().unwrap(), ["9.9.9"]);
 }
 
+#[test]
+fn a_desktop_says_that_it_looks_for_new_versions_itself() {
+    let set = |value: Option<&'static str>| move |name: &str| value.filter(|_| name == "COY_DESKTOP_LOOKS_FOR_UPDATES").map(str::to_owned);
+    assert!(desktop_looks(set(Some("1"))));
+    assert!(!desktop_looks(set(None)) && !desktop_looks(set(Some("0"))));
+}
+
 /// `startBootCheck()`: one forced check at boot fills the settings (`latestVersion`) that a
 /// read answers, and leaves the phase alone.
 #[tokio::test]

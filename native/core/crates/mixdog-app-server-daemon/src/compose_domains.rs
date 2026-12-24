@@ -444,8 +444,10 @@ pub async fn compose_domains_post(inputs: &DomainInputs, post: PostSeams, pre: P
     let rows =
         rows::build(inputs, &config, state.publisher.clone(), tool_modules.clone(), post.session_attachments, post.harness_tools, post.doctor.clone()).await?;
     update_cell.bind(rows.update.clone());
-    // Check for new Coy releases once at boot.
-    drop(rows.update.start_boot_check());
+    // Check for new Coy releases once at boot, where no desktop does it.
+    if !mixdog_core_domains::domains::update::desktop_looks(&*inputs.env) {
+        drop(rows.update.start_boot_check());
+    }
     services.extend(rows.services);
     transfer_sources.extend(rows.transfer_sources);
     // `import/*`: built over the session layer's side of an import, which exists only now.

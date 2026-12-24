@@ -10,10 +10,20 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# GitHub and Sigstore on one's own computer, for a trial by hand of a program that uses this crate (src/stand_in). No release has it.
+stand-in = ["dep:base64", "dep:rcgen", "dep:time"]
+
+[[example]]
+name = "stand-in-github"
+required-features = ["stand-in"]
+
 [dependencies]
+base64 = { version = "0.23", optional = true }
 coy-home.workspace = true
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 log = "0.4"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"], optional = true }
 # The cryptography that the core's own requests use. A second one in rustls would leave the desktop, which links both, without a default: every
 # request that names none would end the program. The proof brings aws-lc-rs along for itself, apart from rustls.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
@@ -22,6 +32,7 @@ serde_json.workspace = true
 # Without its features it has no way to the network. The roots are in it.
 sigstore-verify = { version = "0.18", default-features = false, features = ["aws-lc-rs"] }
 tar = { version = "0.4.47", default-features = false }
+time = { version = "0.3", default-features = false, optional = true }
 # What it calls unversioned may change with any release: the choice of the cryptography, and the tests' way to a server of their own.
 ureq = { version = "~3.6.0", default-features = false, features = ["platform-verifier", "rustls-no-provider", "win-system-proxy"] }
 url = "2"

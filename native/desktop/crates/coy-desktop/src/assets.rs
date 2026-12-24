@@ -10,7 +10,7 @@ gpui_kit::assets::icon_assets!(pub ExtraIcons, [
     FoldVertical, Gauge, Plug, Cable, CornerUpRight, Palette, Heart, UserRound, Pencil, FileCode, FileDiff, FilePlus,
     FileSearch, FolderPlus, GitFork, Image, ListCollapse, Network, Save, TextWrap, Undo2, Redo2, ScrollText,
     ShieldCheck, SlidersHorizontal, Smartphone, Sunrise, CaseSensitive, RefreshCw, Regex, Replace, ReplaceAll,
-    WholeWord, Columns2, GitBranch, MessageSquareQuote, UnfoldVertical,
+    WholeWord, Columns2, GitBranch, MessageSquareQuote, UnfoldVertical, CircleArrowUp, ClockArrowUp, ShieldAlert,
 ]);
 
 /// The Kit's assets with [`ExtraIcons`] in front.

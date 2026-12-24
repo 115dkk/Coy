@@ -8,7 +8,7 @@ The decisions behind the rebuild are in [docs/adr/](docs/adr/), and the words th
 
 ## Project Status
 
-Coy publishes pre-releases only. They are unsigned, they never update themselves, and any pre-release can change what the one before it did.
+Coy publishes pre-releases only. They are unsigned, and any pre-release can change what the one before it did. A Coy that you unpacked yourself does not update itself, but it shows when there is a new version.
 
 What a pre-release holds:
 
@@ -32,14 +32,15 @@ Download the archive for your system from the [Releases page](https://github.com
 - Windows shows a SmartScreen warning because the programs are not signed: choose **More info**, then **Run anyway**.
 - Linux needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
 - `coy-core-<version>-<platform>` holds the core and the terminal program without the desktop app.
-- To update, unpack the new version into a folder of its own and run it from there. A new pre-release comes out by itself whenever a change that goes into it is merged. If the core of the earlier version still runs, the app offers to let it finish its work and stop it. Your data stays in `~/.coy`.
+- To update, unpack the new version into a folder of its own and run it from there. The app shows a small mark at the lower left when there is one. A new pre-release comes out by itself whenever a change that goes into it is merged. If the core of the earlier version still runs, the app offers to let it finish its work and stop it. Your data stays in `~/.coy`.
 
 ## Network use
 
 Coy contacts a model provider only after you set it up: for your work, for its list of models and for your usage. Otherwise it contacts these hosts on its own:
 
 - **models.dev and LiteLLM's price table** (`raw.githubusercontent.com`), for model names, context windows and prices, at start and from time to time.
-- **Coy's releases on GitHub** (`api.github.com`), to check for a newer pre-release. Setting `"agent": {"update": {"auto": false}}` in `~/.coy/data/mixdog-config.json` turns the check off.
+- **Coy's releases on GitHub**, for a newer version. The desktop app asks `api.github.com` for the list of releases a minute after it has reached its core, and then about every four hours. An installed Coy also downloads the new version (`github.com`, which has its files under `githubusercontent.com`), by itself one a day at most. A Coy that you unpacked yourself only shows that there is one. GitHub sees the address of your network, as with every page you open, and that the program is called `Coy`; nothing else about you or the computer is sent. **Settings → About → New versions** turns all of this off.
+- **The same list of releases, asked by the core**, once when it is started without the desktop app, as by `coy` in the terminal. This request also names the version that runs. Setting `"agent": {"update": {"auto": false}}` in `~/.coy/data/mixdog-config.json` turns it off.
 - **The memory runtime**, a PostgreSQL build with pgvector (about 23 MB), downloaded once from Coy's releases on GitHub the first time Coy's memory is used, and checked against its SHA-256. The core does not download it at start.
 
 ## Documentation

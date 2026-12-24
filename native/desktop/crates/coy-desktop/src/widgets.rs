@@ -269,6 +269,35 @@ pub fn told(told: &Told, app: &AppTheme) -> Div {
         ))
 }
 
+/// How much something matters that a page says over everything else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weight {
+    /// It is told, and that is all.
+    Quiet,
+    Warning,
+    /// Somebody could get in who should not.
+    Grave,
+}
+
+/// What a page says over everything else: a sentence behind its sign, and below it what can be done.
+pub fn notice(id: impl Into<ElementId>, weight: Weight, text: SharedString, below: impl IntoIterator<Item = AnyElement>, app: &AppTheme) -> Stateful<Div> {
+    let (wash, icon, ink) = match weight {
+        Weight::Quiet => (app.hover, IconName::Info, app.icon_muted),
+        Weight::Warning => (app.warning_wash, IconName::TriangleAlert, app.warning),
+        Weight::Grave => (app.danger_wash, IconName::TriangleAlert, app.danger),
+    };
+    let icon = div().h(app.line_ui).flex().items_center().flex_none().child(Icon::new(icon).size(px(16.)).text_color(ink));
+    let words = div().text_size(app.font_ui).line_height(app.line_ui).text_color(app.text).child(text);
+    let plate = h_flex().id(id).w_full().items_start().gap(px(10.)).px(px(14.)).py(px(12.)).rounded(app.radius_lg).bg(wash);
+    plate.child(icon).child(v_flex().flex_1().min_w_0().gap(px(10.)).child(words).children(below))
+}
+
+/// Words that lead to a page on the web. Tab reaches them, and Enter opens the page.
+pub fn link(id: impl Into<ElementId>, words: SharedString, page: String, app: &AppTheme) -> Stateful<Div> {
+    let link = div().id(id).flex_none().text_size(app.font_meta).line_height(app.line_meta).text_color(app.accent_ink).cursor_pointer().child(words);
+    link.tab_index(0).focus_visible(|link| link.underline()).hover(|link| link.underline()).on_click(move |_, _, cx| cx.open_url(&page))
+}
+
 /// A success line (`.settings-success`).
 pub fn success_notice(text: impl Into<SharedString>, app: &AppTheme) -> Div {
     div().w_full().px(px(10.)).py(px(8.)).rounded(app.radius_md).bg(app.success_bg).text_size(app.font_meta).text_color(app.success).child(text.into())
