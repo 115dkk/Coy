@@ -3,6 +3,7 @@
 //! and on a desktop of its own (`start.rs`). It waits for that one and ends with it.
 //!
 //! The engine's own folders are opened to that token by name (`grounds.rs`). It is not an AppContainer, which Windows would cut off from `localhost`.
+mod entries;
 mod grounds;
 mod lure;
 mod names;
@@ -77,7 +78,7 @@ pub fn enter(own: &Grounds, bait: &Bait, read: &[u8]) -> Result<String, Unfenced
     let person = token::Person::of_this_process().map_err(said("the process does not know who it is"))?;
     grounds::close(bait.file(), &person).map_err(said("the file to try the fence with cannot be closed to others"))?;
     grounds::open(own, &person).map_err(said("the engine's folders cannot be opened to it"))?;
-    grounds::open_what_is_no_secret();
+    grounds::open_what_it_loads(&person);
     let window = bait.lure().window();
     let tell = |event: HANDLE| {
         // SAFETY: on Windows a variable may be set at any time.

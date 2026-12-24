@@ -41,6 +41,7 @@ fn main() {
         }
         fs::write(read.join("a.txt"), "picked").unwrap();
     }
+    let font = own_font(&own);
     let grounds = Grounds { read: vec![read.clone()], write: vec![write.clone()], share: vec![share.clone()] };
     let (fence, tries) = if mode == "--without" {
         (json!(null), Bait::laid(&grounds).unwrap().tries())
@@ -71,10 +72,40 @@ fn main() {
         "names": { "localhost": said(finds("localhost")), server: said(finds(server)) },
         "web": { "this computer": said(asks_itself()), server: said(asks(&format!("{server}:80"), server)) },
         "fonts": fonts(),
+        "own font": { "read": fs::read(&font).is_ok(), "what lies above it is read": fs::read(own.join("local").join("beside")).is_ok() },
         "calls": calls(&own),
         "open": open,
     });
     println!("{said}");
+}
+
+/// A font that only the person has the rights to, where they have the ones that they installed for themselves alone: this program is told that all
+/// of that lies in its own folder, so nothing in the person's is touched. Beside it lies a file with the same rights that is no font.
+fn own_font(own: &Path) -> PathBuf {
+    let local = own.join("local");
+    // SAFETY: there is no other thread yet.
+    unsafe { std::env::set_var(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_DATA_HOME" }, &local) };
+    let folder = local.join(if cfg!(windows) { r"Microsoft\Windows\Fonts" } else { "fonts" });
+    let font = folder.join("own.ttf");
+    // The second of the two processes on Windows finds it there, and the first one has just made it so that nobody else can read it.
+    if !local.is_dir() {
+        fs::create_dir_all(&folder).unwrap();
+        #[cfg(windows)]
+        {
+            let person = format!("{}:(OI)(CI)F", std::env::var("USERNAME").unwrap());
+            let mut icacls = std::process::Command::new("icacls");
+            icacls.arg(&local).args(["/inheritance:r", "/grant:r", &person, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/T", "/Q"]);
+            assert!(icacls.stdout(std::process::Stdio::null()).status().unwrap().success());
+        }
+        for file in [&font, &local.join("beside")] {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            options.open(file).unwrap().write_all(b"a font").unwrap();
+        }
+    }
+    font
 }
 
 /// How many files are open to be read that nobody here has opened.
@@ -188,7 +219,8 @@ fn fonts() -> Value {
         let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_default();
         vec![windows.join("Fonts"), local.join(r"Microsoft\Windows\Fonts")]
     } else {
-        vec!["/usr/share/fonts".into(), "/usr/local/share/fonts".into(), home.join(".local/share/fonts"), home.join(".fonts")]
+        let theirs = std::env::var_os("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from);
+        vec!["/usr/share/fonts".into(), "/usr/local/share/fonts".into(), theirs.join("fonts"), home.join(".fonts")]
     };
     let count = |folder: &Path| {
         let (mut opened, mut closed, mut within) = (0, 0, vec![folder.to_owned()]);

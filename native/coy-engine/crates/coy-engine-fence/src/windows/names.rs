@@ -10,9 +10,11 @@ use windows_sys::Win32::Security::Authorization::{
     SDDL_REVISION_1,
 };
 use windows_sys::Win32::Security::{
-    ACL, DACL_SECURITY_INFORMATION, GetKernelObjectSecurity, GetSecurityDescriptorDacl, LABEL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    SECURITY_ATTRIBUTES, SetKernelObjectSecurity,
+    ACL, DACL_SECURITY_INFORMATION, GetKernelObjectSecurity, GetSecurityDescriptorControl, GetSecurityDescriptorDacl, InitializeSecurityDescriptor,
+    LABEL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_AUTO_INHERIT_REQ, SE_DACL_AUTO_INHERITED, SE_DACL_PROTECTED, SECURITY_ATTRIBUTES,
+    SECURITY_DESCRIPTOR, SetKernelObjectSecurity, SetSecurityDescriptorControl, SetSecurityDescriptorDacl,
 };
+use windows_sys::Win32::System::SystemServices::SECURITY_DESCRIPTOR_REVISION;
 
 /// Everybody, the users of this computer, those who sit at it, the administrators, and the mark that every token has which other browsers give to
 /// their own processes behind a fence.
@@ -122,15 +124,76 @@ impl Rights {
 
     /// Whether a thing that is open has these rights already.
     pub fn are_those_of(&self, thing: HANDLE) -> io::Result<bool> {
-        let (what, mut needed) = (self.parts, 0);
-        // SAFETY: asked with no room, the call says how much there has to be.
-        unsafe { GetKernelObjectSecurity(thing, what, null_mut(), 0, &raw mut needed) };
-        // In eights, as rights have to lie.
-        let mut room = vec![0u64; (needed as usize).div_ceil(8)];
-        // SAFETY: the room is as large as the call has said.
-        worked(unsafe { GetKernelObjectSecurity(thing, what, room.as_mut_ptr().cast(), needed, &raw mut needed) })?;
-        Ok(entries(&Self::written(room.as_mut_ptr().cast(), what)?) == entries(&Self::written(self.given.0, what)?))
+        let mut room = held(thing, self.parts)?;
+        Ok(entries(&Self::written(room.as_mut_ptr().cast(), self.parts)?) == entries(&Self::written(self.given.0, self.parts)?))
     }
+}
+
+/// The rights of a thing that is open, in eights, as they have to lie.
+fn held(thing: HANDLE, what: u32) -> io::Result<Vec<u64>> {
+    let mut needed = 0;
+    // SAFETY: asked with no room, the call says how much there has to be.
+    unsafe { GetKernelObjectSecurity(thing, what, null_mut(), 0, &raw mut needed) };
+    let mut room = vec![0u64; (needed as usize).div_ceil(8)];
+    // SAFETY: the room is as large as the call has said.
+    worked(unsafe { GetKernelObjectSecurity(thing, what, room.as_mut_ptr().cast(), needed, &raw mut needed) })?;
+    Ok(room)
+}
+
+/// The list of who may do what to a thing, as it is there.
+pub struct List {
+    /// As `entries.rs` reads it.
+    pub bytes: Vec<u8>,
+    /// Whether what its folder hands down reaches it, and other things of the kind that are to stay as they are.
+    control: u16,
+}
+
+impl List {
+    /// None for a thing that has no list, with which everybody may do everything.
+    pub fn of(thing: HANDLE) -> io::Result<Option<Self>> {
+        let mut room = held(thing, DACL_SECURITY_INFORMATION)?;
+        let rights: PSECURITY_DESCRIPTOR = room.as_mut_ptr().cast();
+        let (mut there, mut by_default, mut list, mut control, mut version) = (0, 0, null_mut::<ACL>(), 0, 0);
+        // SAFETY: the system has put rights there, and every place for an answer is there for the length of its call.
+        unsafe {
+            worked(GetSecurityDescriptorDacl(rights, &raw mut there, &raw mut list, &raw mut by_default))?;
+            worked(GetSecurityDescriptorControl(rights, &raw mut control, &raw mut version))?;
+        }
+        if there == 0 || list.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: a list says how long it is, and all of it lies in the room.
+        let bytes = unsafe { std::slice::from_raw_parts(list.cast::<u8>(), (*list).AclSize.into()) }.to_vec();
+        Ok(Some(Self { bytes, control }))
+    }
+
+    pub fn is_shut_to_what_is_handed_down(&self) -> bool {
+        self.control & SE_DACL_PROTECTED != 0
+    }
+
+    /// Gives it to the thing, and to nothing that lies within it.
+    pub fn set(&self, thing: HANDLE) -> io::Result<()> {
+        // In fours, as a list has to lie.
+        let mut list: Vec<u32> = self.bytes.chunks(4).map(|four| u32::from_le_bytes(std::array::from_fn(|at| four.get(at).copied().unwrap_or(0)))).collect();
+        // The mark that a thing takes part in handing down is dropped by the system unless it is asked for with a second one.
+        let asked = if self.control & SE_DACL_AUTO_INHERITED != 0 { SE_DACL_AUTO_INHERIT_REQ } else { 0 };
+        let control = self.control & (SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED) | asked;
+        let mut rights = SECURITY_DESCRIPTOR::default();
+        let about: PSECURITY_DESCRIPTOR = (&raw mut rights).cast();
+        // SAFETY: the rights are made in a place of their kind and point to the list, and both are there until the last call has read them.
+        unsafe {
+            worked(InitializeSecurityDescriptor(about, SECURITY_DESCRIPTOR_REVISION))?;
+            worked(SetSecurityDescriptorDacl(about, 1, list.as_mut_ptr().cast(), 0))?;
+            worked(SetSecurityDescriptorControl(about, SE_DACL_AUTO_INHERIT_REQ | SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED, control))?;
+            worked(SetKernelObjectSecurity(thing, DACL_SECURITY_INFORMATION, about))
+        }
+    }
+}
+
+/// The list of a thing that is open, in its written form.
+#[cfg(test)]
+pub fn written_of(thing: HANDLE) -> io::Result<String> {
+    Rights::written(held(thing, DACL_SECURITY_INFORMATION)?.as_mut_ptr().cast(), DACL_SECURITY_INFORMATION)
 }
 
 /// The entries alone. What stands before them says how they came about.

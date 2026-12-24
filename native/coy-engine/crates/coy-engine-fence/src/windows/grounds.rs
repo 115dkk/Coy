@@ -1,4 +1,4 @@
-//! What the engine may open on Windows beside what every user of the computer may.
+//! What the engine may open on Windows beside what every user of the computer may: its folders, its program and the person's own fonts.
 //!
 //! Its token shuts the person's own name out, so a folder is opened by the name of the person's session at the computer. Who else has that name?
 //! Every program of the person's in this session, which may open the folder anyway. And the processes that other browsers keep behind a fence of
@@ -10,20 +10,13 @@ use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 
-use windows_sys::Win32::Security::Authorization::{
-    EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_GROUP,
-    TRUSTEE_IS_SID, TRUSTEE_W,
-};
-use windows_sys::Win32::Security::{
-    ACE_HEADER, ACL, AclSizeInformation, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID,
-    SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-};
 use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_EXECUTE,
-    FILE_GENERIC_READ, FILE_GENERIC_WRITE, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
+    DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ,
+    FILE_GENERIC_WRITE, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
 };
 
-use super::names::{Rights, Sid, USERS, wide, worked};
+use super::entries::{self, HANDED_DOWN, TO_ALL_WITHIN, with_session};
+use super::names::{List, Rights};
 use super::token::Person;
 use crate::Grounds;
 
@@ -54,135 +47,238 @@ pub fn open(own: &Grounds, person: &Person) -> io::Result<()> {
 /// reads, as on a second disk.
 pub fn close(file: &Path, person: &Person) -> io::Result<()> {
     let ours = Rights::parse(&format!("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{})", person.name))?;
-    file.ancestors().take(2).try_for_each(|path| ours.set(opened(path)?.as_raw_handle()))
+    file.ancestors().take(2).try_for_each(|path| match opened(path, CHANGE)? {
+        Some((thing, _)) => ours.set(thing.as_raw_handle()),
+        None => Err(leads_elsewhere()),
+    })
 }
 
-fn opened(path: &Path) -> io::Result<fs::File> {
+/// What it takes to change the list of a thing, and its level too.
+const CHANGE_LIST: u32 = READ_CONTROL | WRITE_DAC;
+const CHANGE: u32 = CHANGE_LIST | WRITE_OWNER;
+
+/// The thing itself, and whether it is a folder. None for a link: what it leads to is not opened.
+fn opened(path: &Path, rights: u32) -> io::Result<Option<(fs::File, bool)>> {
     let mut options = fs::OpenOptions::new();
-    options.access_mode(READ_CONTROL | WRITE_DAC | WRITE_OWNER).custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
-    options.open(path)
+    options.access_mode(rights).custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    let thing = options.open(path)?;
+    // Of what is open, and not of what has the name by now.
+    let about = thing.metadata()?;
+    let is_link = about.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+    Ok((!is_link).then(|| (thing, about.is_dir())))
 }
 
-fn give(folder: &Path, top: &Rights, within: &Rights) -> io::Result<()> {
-    let handle = opened(folder)?;
-    let attributes = fs::symlink_metadata(folder)?.file_attributes();
-    if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 || attributes & FILE_ATTRIBUTE_DIRECTORY == 0 {
-        return Err(io::Error::other("it is no folder but leads to another one"));
-    }
-    // Set last, so that a start that was cut short is made up for by the next one.
-    if top.are_those_of(handle.as_raw_handle())? {
-        return Ok(());
-    }
+fn leads_elsewhere() -> io::Error {
+    io::Error::other("it is no folder but leads to another one")
+}
+
+/// Calls `visit` for all that is in a folder, and goes into what it says yes to.
+fn each_within(folder: &Path, mut visit: impl FnMut(&Path) -> io::Result<bool>) -> io::Result<()> {
     let mut folders = vec![folder.to_owned()];
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder)? {
-            let entry = entry?;
-            // Of the entry itself, wherever it leads.
-            let attributes = entry.metadata()?.file_attributes();
-            if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-                continue;
-            }
-            within.set(opened(&entry.path())?.as_raw_handle())?;
-            if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
-                folders.push(entry.path());
+            let path = entry?.path();
+            if visit(&path)? {
+                folders.push(path);
             }
         }
     }
-    top.set(handle.as_raw_handle())
+    Ok(())
+}
+
+fn give(folder: &Path, top: &Rights, within: &Rights) -> io::Result<()> {
+    let Some((thing, true)) = opened(folder, CHANGE)? else { return Err(leads_elsewhere()) };
+    // Set last, so that a start that was cut short is made up for by the next one.
+    if top.are_those_of(thing.as_raw_handle())? {
+        return Ok(());
+    }
+    each_within(folder, |path| {
+        let Some((thing, is_folder)) = opened(path, CHANGE)? else { return Ok(false) };
+        within.set(thing.as_raw_handle())?;
+        Ok(is_folder)
+    })?;
+    top.set(thing.as_raw_handle())
 }
 
 /// The program itself, the libraries beside it, and the fonts that the person has installed for themselves alone, which many in Korea have. They may
-/// lie in the person's own folder. Every user of the computer may read them from now on: there is no secret in them, and what every user may read is
-/// open to the engine.
+/// lie in the person's own folder, which the engine's token shuts out. So they are opened to the person's session, for reading, as the engine's
+/// folders are. No other person at this computer gains anything by it. What other browsers keep behind a fence of their own may read them too: they
+/// are not denied here, for that would be an entry that Coy has no business making in a folder of the person's.
 ///
 /// It says nothing when that does not work, as in a folder of the administrators', where they are readable already. Whether they are is seen by
 /// whether the engine starts and finds its fonts.
-pub fn open_what_is_no_secret() {
+pub fn open_what_it_loads(person: &Person) {
+    let Some(session) = entries::session(&person.session) else { return };
     if let Ok(program) = std::env::current_exe() {
         let beside = program.parent().and_then(|folder| fs::read_dir(folder).ok()).into_iter().flatten().flatten().map(|entry| entry.path());
         let libraries = beside.filter(|path| path.extension().is_some_and(|end| end.eq_ignore_ascii_case("dll")));
         // Each by itself and not the folder, in which who knows what may lie.
         for file in libraries.chain([program.clone()]) {
-            let _ = let_users_read(&file, NO_INHERITANCE);
+            let _ = let_session_run(&file, &session);
         }
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let fonts = PathBuf::from(local).join(r"Microsoft\Windows\Fonts");
-        if fonts.is_dir() {
-            let _ = let_users_read(&fonts, SUB_CONTAINERS_AND_OBJECTS_INHERIT);
+        let _ = let_session_read_all(&PathBuf::from(local).join(r"Microsoft\Windows\Fonts"), &session);
+    }
+}
+
+fn let_session_run(file: &Path, session: &[u8]) -> io::Result<()> {
+    let Some((thing, false)) = opened(file, CHANGE_LIST)? else { return Ok(()) };
+    match missing(&thing, READ | FILE_GENERIC_EXECUTE, |_| 0, session)? {
+        Some(list) => list.set(thing.as_raw_handle()),
+        None => Ok(()),
+    }
+}
+
+/// A folder and all that is in it. What comes into it later is given the entry by the system, as with every other one that a folder hands down.
+fn let_session_read_all(folder: &Path, session: &[u8]) -> io::Result<()> {
+    let Some((thing, true)) = opened(folder, CHANGE_LIST)? else { return Ok(()) };
+    // It is set last, so where it is there already all of them have it. There may be thousands.
+    let Some(top) = missing(&thing, READ, |_| TO_ALL_WITHIN, session)? else { return Ok(()) };
+    let one = |path: &Path| -> io::Result<bool> {
+        let Some((thing, is_folder)) = opened(path, CHANGE_LIST)? else { return Ok(false) };
+        let passed_on = if is_folder { TO_ALL_WITHIN } else { 0 };
+        // Somebody may have shut it to what its folder hands down. Then the entry is its own.
+        let passed_on = |list: &List| if list.is_shut_to_what_is_handed_down() { passed_on } else { passed_on | HANDED_DOWN };
+        if let Some(list) = missing(&thing, READ, passed_on, session)? {
+            list.set(thing.as_raw_handle())?;
+        }
+        Ok(is_folder)
+    };
+    // A font that cannot be opened to the engine is one that it does not have. The others are not to suffer for it.
+    each_within(folder, |path| Ok(one(path).unwrap_or(false)))?;
+    top.set(thing.as_raw_handle())
+}
+
+/// The list that the thing should have. None if the one that it has will do.
+fn missing(thing: &fs::File, rights: u32, passed_on: impl FnOnce(&List) -> u8, session: &[u8]) -> io::Result<Option<List>> {
+    let Some(mut list) = List::of(thing.as_raw_handle())? else { return Ok(None) };
+    let longer = with_session(&list.bytes, rights, passed_on(&list), session);
+    Ok(longer.map(|bytes| {
+        list.bytes = bytes;
+        list
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::super::names::written_of;
+    use super::*;
+
+    const NOW: &str = "S-1-5-5-0-777001";
+
+    struct Fonts(PathBuf);
+
+    impl Fonts {
+        /// A folder of a person's with these rights, handed down to a font, to one in a folder and to one that is shut to what is handed down.
+        fn new(name: &str, rights: &str) -> Self {
+            let place = std::env::temp_dir().join(format!("coy-fence-fonts-{}-{name}", std::process::id()));
+            let fonts = Self(place);
+            fs::create_dir_all(fonts.0.join("fonts")).unwrap();
+            fonts.set("fonts", rights);
+            fs::create_dir(fonts.0.join(r"fonts\more")).unwrap();
+            for font in [r"fonts\a.ttf", r"fonts\more\b.ttf", r"fonts\shut.ttf", "secret"] {
+                fs::write(fonts.0.join(font), "a font").unwrap();
+            }
+            fonts.set(r"fonts\shut.ttf", "D:P(A;;FA;;;SY)(A;;FA;;;WD)");
+            fonts
+        }
+
+        fn set(&self, name: &str, rights: &str) {
+            let (thing, _) = opened(&self.0.join(name), CHANGE).unwrap().unwrap();
+            Rights::parse(rights).unwrap().set(thing.as_raw_handle()).unwrap();
+        }
+
+        fn has(&self, name: &str) -> String {
+            let (thing, _) = opened(&self.0.join(name), CHANGE_LIST).unwrap().unwrap();
+            written_of(thing.as_raw_handle()).unwrap()
+        }
+
+        fn open(&self) {
+            let_session_read_all(&self.0.join("fonts"), &entries::session(NOW).unwrap()).unwrap();
         }
     }
-}
 
-/// Adds an entry to those that are there, and to all within a folder. Nothing that an engine can write to is opened so.
-fn let_users_read(path: &Path, inheritance: u32) -> io::Result<()> {
-    let (path, users) = (wide(path.as_os_str()), Sid::parse(USERS)?);
-    let (mut list, mut rights): (*mut ACL, PSECURITY_DESCRIPTOR) = (std::ptr::null_mut(), std::ptr::null_mut());
-    let none = std::ptr::null_mut;
-    // SAFETY: the path ends with a zero, and the two places that are wanted are there for the length of the call.
-    let told = unsafe {
-        GetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, none(), none(), &raw mut list, std::ptr::null_mut(), &raw mut rights)
-    };
-    if told != 0 {
-        return Err(io::Error::from_raw_os_error(told as i32));
-    }
-    let _rights = Freed(rights);
-    // Without a list everybody may do everything.
-    // SAFETY: the list lies in the rights, which are there until the end.
-    if list.is_null() || unsafe { names(list, users.as_ptr()) } {
-        return Ok(());
-    }
-    let entry = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
-        grfAccessMode: GRANT_ACCESS,
-        grfInheritance: inheritance,
-        Trustee: TRUSTEE_W {
-            pMultipleTrustee: std::ptr::null_mut(),
-            MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
-            TrusteeForm: TRUSTEE_IS_SID,
-            TrusteeType: TRUSTEE_IS_GROUP,
-            ptstrName: users.as_ptr().cast(),
-        },
-    };
-    let mut longer = std::ptr::null_mut();
-    // SAFETY: there is one entry, whose name outlives the call, as does the old list.
-    let made = unsafe { SetEntriesInAclW(1, &raw const entry, list, &raw mut longer) };
-    if made != 0 {
-        return Err(io::Error::from_raw_os_error(made as i32));
-    }
-    let _longer = Freed(longer.cast());
-    // SAFETY: the path ends with a zero, and the list was made just now. The parts that are not named stay as they are.
-    let set = unsafe {
-        SetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), longer, std::ptr::null())
-    };
-    if set == 0 { Ok(()) } else { Err(io::Error::from_raw_os_error(set as i32)) }
-}
-
-/// Whether an entry of the list lets this name in, or denies it: somebody has thought of it either way. Safety: `list` is a list.
-unsafe fn names(list: *const ACL, name: PSID) -> bool {
-    /// The entries that let in and that deny, which begin alike: a header, the rights and the name.
-    const KNOWN: [u8; 2] = [0, 1];
-    let mut size = windows_sys::Win32::Security::ACL_SIZE_INFORMATION::default();
-    // SAFETY: the caller vouches for the list, and the structure is the one that the call fills in.
-    if worked(unsafe { GetAclInformation(list, (&raw mut size).cast(), size_of_val(&size) as u32, AclSizeInformation) }).is_err() {
-        return false;
-    }
-    (0..size.AceCount).any(|at| {
-        let mut entry = std::ptr::null_mut();
-        // SAFETY: the list has that many entries. One of the known kinds has its name behind eight bytes.
-        unsafe {
-            GetAce(list, at, &raw mut entry) != 0
-                && KNOWN.contains(&(*entry.cast::<ACE_HEADER>()).AceType)
-                && EqualSid(entry.cast::<u8>().add(8).cast(), name) != 0
+    impl Drop for Fonts {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
         }
-    })
-}
+    }
 
-struct Freed(*mut std::ffi::c_void);
+    fn count(rights: &str, what: &str) -> usize {
+        rights.matches(what).count()
+    }
 
-impl Drop for Freed {
-    fn drop(&mut self) {
-        // SAFETY: the system gave it with a call that says to free it so, and nothing has.
-        unsafe { windows_sys::Win32::Foundation::LocalFree(self.0) };
+    #[test]
+    fn a_folder_and_its_fonts_are_opened_to_this_session_and_shut_to_the_one_before() {
+        // Of an earlier session of ours, and one that somebody else has given another right.
+        let fonts = Fonts::new("sessions", "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)(A;OICI;FR;;;S-1-5-5-0-5)(A;OICI;FA;;;S-1-5-5-0-6)");
+        let was_shut = fonts.has(r"fonts\shut.ttf");
+        assert_eq!(count(&fonts.has(r"fonts\more\b.ttf"), "S-1-5-5-0-5)"), 1, "the system hands it down");
+        fonts.open();
+        for name in ["fonts", r"fonts\a.ttf", r"fonts\more", r"fonts\more\b.ttf"] {
+            let has = fonts.has(name);
+            assert_eq!((count(&has, "S-1-5-5-0-5)"), count(&has, "S-1-5-5-0-6)"), count(&has, NOW)), (0, 1, 1), "{name}: {has}");
+        }
+        // Everybody may read that one anyway.
+        assert_eq!(fonts.has(r"fonts\shut.ttf"), was_shut);
+        assert!(fonts.has("fonts").starts_with("D:P"), "{}", fonts.has("fonts"));
+        assert!(!fonts.has(r"fonts\a.ttf").starts_with("D:P"), "{}", fonts.has(r"fonts\a.ttf"));
+        // One that is installed later is given the same by the system, in the same words.
+        fs::write(fonts.0.join(r"fonts\later.ttf"), "a font").unwrap();
+        assert_eq!(fonts.has(r"fonts\later.ttf"), fonts.has(r"fonts\a.ttf"));
+    }
+
+    #[test]
+    fn what_marks_a_list_as_one_that_takes_part_in_handing_down_stays() {
+        let fonts = Fonts::new("marks", "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)");
+        // The system's own tool sets the mark.
+        let folder = fonts.0.join("fonts");
+        assert!(Command::new("icacls").arg(&folder).args(["/inheritance:e", "/Q"]).status().unwrap().success());
+        let before = fonts.has("fonts");
+        assert!(before.starts_with("D:AI"), "{before}");
+        fonts.open();
+        let after = fonts.has("fonts");
+        assert!(after.starts_with("D:AI") && after.contains(NOW), "{after}");
+    }
+
+    #[test]
+    fn nothing_is_written_a_second_time() {
+        let fonts = Fonts::new("twice", "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)");
+        fonts.open();
+        // Had it looked at the fonts again, this one would have its entry back.
+        fonts.set(r"fonts\a.ttf", "D:P(A;;FA;;;SY)(A;;FA;;;OW)");
+        fonts.open();
+        assert_eq!(count(&fonts.has(r"fonts\a.ttf"), NOW), 0);
+    }
+
+    #[test]
+    fn a_link_is_not_followed() {
+        let fonts = Fonts::new("links", "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)");
+        let theirs = fonts.0.join("theirs");
+        fs::create_dir(&theirs).unwrap();
+        fs::write(theirs.join("letter"), "").unwrap();
+        let before = (fonts.has("theirs"), fonts.has(r"theirs\letter"));
+        let link = |at: &str| {
+            let made = Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(fonts.0.join(at)).arg(&theirs).status().unwrap();
+            assert!(made.success());
+        };
+        link(r"fonts\link");
+        link("whole");
+        fonts.open();
+        let_session_read_all(&fonts.0.join("whole"), &entries::session(NOW).unwrap()).unwrap();
+        assert_eq!((fonts.has("theirs"), fonts.has(r"theirs\letter")), before);
+        assert_eq!(count(&fonts.has(r"fonts\a.ttf"), NOW), 1);
+    }
+
+    #[test]
+    fn a_program_is_opened_to_be_run_and_by_itself() {
+        let place = Fonts::new("program", "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)");
+        place.set("secret", "D:P(A;;FA;;;SY)(A;;FA;;;OW)(A;;FRFX;;;S-1-5-5-0-5)");
+        let_session_run(&place.0.join("secret"), &entries::session(NOW).unwrap()).unwrap();
+        let has = place.has("secret");
+        assert_eq!((count(&has, NOW), count(&has, "S-1-5-5-0-5)"), count(&place.has("fonts"), NOW)), (1, 0, 0), "{has}");
     }
 }

@@ -6,7 +6,8 @@
 //!
 //! - The person and the administrators count only where something is denied. So what belongs to the person is closed.
 //! - What every user of the computer may read is open: the system's libraries and fonts.
-//! - The name of this session at the computer counts in both. The folders of the engine and what Direct3D shares within the session need it.
+//! - The name of this session at the computer counts in both. By it the engine opens its folders, its program and the person's own fonts, and what
+//!   Direct3D shares within the session.
 //! - The list has a name in it that was made up for this start. Whatever the process makes is open to that name, and no other process has it.
 //! - The mark `RESTRICTED` is left out, though the tokens of other browsers have it. What is denied to that mark is denied to their processes behind
 //!   a fence, which would else have the names that open the engine's folders.

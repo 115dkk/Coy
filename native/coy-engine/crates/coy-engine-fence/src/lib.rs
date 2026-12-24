@@ -13,6 +13,10 @@ mod bait;
 #[cfg_attr(windows, path = "windows/mod.rs")]
 #[cfg_attr(not(any(target_os = "linux", windows)), path = "elsewhere.rs")]
 mod system;
+// Of Windows, but nothing in it needs Windows.
+#[cfg(all(test, not(windows)))]
+#[path = "windows/entries.rs"]
+mod entries;
 
 use std::fmt;
 use std::path::PathBuf;

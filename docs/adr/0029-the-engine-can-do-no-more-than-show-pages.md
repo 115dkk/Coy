@@ -42,10 +42,17 @@ An engine that was taken over can still reach every service on this computer and
 
 Seen on Linux with a real engine behind the fence. What Windows does is not known before a runner has said it.
 
-- **Name lookup needs no socket but those of the internet.** Refused every other kind, the C library asks the name server itself, whether the system has `systemd-resolved`, `nscd` or neither. So no socket with a name is allowed at all. Names that end in `.local` are lost with that. Where `/etc/resolv.conf` is a file and no link, as on Debian, an engine finds no names after the network has changed until it is started again. That has to be solved before the web is opened.
+- **Name lookup needs no socket but those of the internet.** Refused every other kind, the C library asks the name server itself, whether the system has `systemd-resolved`, `nscd` or neither. So no socket with a name is allowed at all. Names that end in `.local` are lost with that.
 - **No graphics card.** The engine draws in software and opens none, and the card's driver is the largest part of the kernel that a page could attack. Whoever lets it draw with the card adds the device.
 - **The caches are the engine's own.** Other programs run what lies in the person's cache of Mesa, and read the one of fontconfig without a second look. An engine that could write there would be out.
 - **The filter covers more than decision 3 says.** Landlock leaves open who may read a file, its times, being told of its changes, memory and messages that programs share by a number, and asking the kernel through `io_uring`, which no filter sees.
 - **On Windows the engine gets a window station of its own.** Windows does not put a job with rules for windows into another job, and the core keeps the engine in one. The clipboard and all windows belong to a station, so with its own the engine has neither, whatever the job says.
-- **The engine's folders are opened to the person's session at the computer**, the one name that counts in the engine's token and is the person's alone. The processes that other browsers fence in have it too and are denied by the mark `RESTRICTED`, which their tokens have and this one has not. A second engine of Coy's would have it as well: before there is one, each kind of engine needs a name of its own that the other's folders deny.
+- **The engine's folders are opened to the person's session at the computer**, the one name that counts in the engine's token and is the person's alone. The processes that other browsers fence in have it too and are denied by the mark `RESTRICTED`, which their tokens have and this one has not.
+- **The program and the person's own fonts are opened in the same way**, for reading and to that session alone: they may lie in the person's folder, which the token shuts out. The entry of the session before is taken out when the next one is put in. No other person at the computer gains anything by it, and no other entry is touched. Another browser's fenced process could read those files, since a folder of the person's is no place for Coy to deny somebody.
 - **An engine that was taken over can make its folder lead elsewhere on Windows.** So nothing is deleted or given rights there through a link, and it is deleted only from behind the fence.
+
+To be solved before the web is opened:
+
+- **Names after a change of the network.** Where `/etc/resolv.conf` is a file and no link, as on Debian, whoever keeps it puts a new file into its place. The fence knows only the old one, and the engine finds no names until it is started again.
+- **A frame file that is made shorter.** On Linux 5.13 to 6.1 nothing keeps the engine from it, and the system ends the desktop when it reads a part that is gone.
+- **A name for each kind of engine.** A second engine, for the web, would belong to the same session as the first and could open its folders. On Windows each kind needs a name of its own in its token, which the other's folders deny.

@@ -48,20 +48,18 @@ fn an_engine_can_work_behind_the_fence() {
 #[test]
 fn fonts_that_a_person_has_for_themselves_alone_are_read() {
     let place = Place::new();
-    let folder = place.0.join(if cfg!(windows) { r"Local\Microsoft\Windows\Fonts" } else { ".local/share/fonts" });
-    fs::create_dir_all(&folder).unwrap();
-    fs::write(folder.join("own.ttf"), "a font").unwrap();
-    let within = run(&example("fenced"), &place, false, |command| {
-        command.env("LOCALAPPDATA", place.0.join("Local"));
-    });
-    holds(&within);
-    let fonts = &within["fonts"][folder.to_str().unwrap()];
-    assert_eq!((&fonts["opened"], &fonts["closed"]), (&1.into(), &0.into()), "{within}");
-    fs::write(folder.join("later.ttf"), "one that is installed later").unwrap();
-    let within = run(&example("fenced"), &place, false, |command| {
-        command.env("LOCALAPPDATA", place.0.join("Local"));
-    });
-    assert_eq!(within["fonts"][folder.to_str().unwrap()]["opened"], 2, "{within}");
+    let own = |said: &Value| (said["own font"]["read"] == true, said["own font"]["what lies above it is read"] == true);
+    // The second start finds the rights that the first has given, and one more font.
+    for fonts in [1, 2] {
+        let within = run(&example("fenced"), &place, false, |_| {});
+        holds(&within);
+        assert_eq!(own(&within), (true, false), "{within}");
+        let folder = place.own().join("local").join(if cfg!(windows) { r"Microsoft\Windows\Fonts" } else { "fonts" });
+        let found = &within["fonts"][folder.to_str().unwrap()];
+        assert_eq!((&found["opened"], &found["closed"]), (&fonts.into(), &0.into()), "{within}");
+        fs::write(folder.join("later.ttf"), "one that is installed later").unwrap();
+    }
+    assert_eq!(own(&said(true)), (true, true), "without a fence both are read");
 }
 
 /// The core writes one line, which the program reads before it knows its folders. On Windows it is another process that needs it.

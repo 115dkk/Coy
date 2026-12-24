@@ -37,7 +37,7 @@ What an engine that was killed leaves in `frames`, the next one deletes. What a 
 
 - On Windows, files that every user of the computer may read. On a second disk these are often all of them. On a stick with FAT or exFAT nobody has rights at all, so there is nothing to keep the engine from it.
 
-On Windows the fence also lets every user of the computer read the fonts that the person has installed for themselves alone, the program and the libraries beside it. The engine could not read them otherwise.
+On Windows the engine reads its program, the libraries beside it and the fonts that the person has installed for themselves alone by the name of the person's session at the computer. The fence puts an entry for that name into their rights and takes out its own of the session before. Nobody else who uses the computer gains anything by it, but the processes that other browsers fence in have that name too and could read those files.
 
 To find out what a new Servo needs, put the fence around a build of it: `crates/coy-engine-fence/examples/around.rs`. To try the fence on a system, run the example `fenced`.
 
