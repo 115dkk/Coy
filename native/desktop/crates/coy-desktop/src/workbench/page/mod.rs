@@ -6,7 +6,7 @@
 //!
 //! - `link.rs` asks the core for the page and has the thread that carries frames, input and words.
 //! - `sheet.rs` is the page as an element, `input.rs` what a person does in it, `dialog.rs` what a script of it asks.
-//! - `choice.rs` is the list of a `<select>`, `files.rs` the files that a page wants.
+//! - `choice.rs` is the list of a `<select>`, `files.rs` the files that a page wants, `menu.rs` the menu of the right button.
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one.
 //!
 //! **A page is loaded when its tab is first shown**, and goes on while it is hidden: what was filled in is still there. Nothing is painted or
@@ -18,6 +18,7 @@ mod dialog;
 mod files;
 mod input;
 mod link;
+mod menu;
 mod sheet;
 
 use std::collections::HashMap;
@@ -29,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use coy_i18n::Arg;
-use coy_page_link::{Facts, Menu, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
+use coy_page_link::{Facts, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
 use futures_core::Stream;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -52,6 +53,7 @@ pub use address::{in_code, in_output};
 use choice::List;
 use dialog::Asked;
 use link::{NoPage, Order, Picture, Pipe, Way};
+use menu::Offer;
 use sheet::{Room, Sheet};
 
 actions!(
@@ -75,7 +77,7 @@ const SLOW: Duration = Duration::from_millis(300);
 const KEEPS: Duration = Duration::from_millis(50);
 /// How long after a click or a key what the page opens is taken for what the person wanted.
 const FOLLOWS: Duration = Duration::from_secs(1);
-/// The same of what it copies, and of a list and files that it asks the person with. A page that is busy copies late, and nothing would
+/// The same of what it copies, and of a list, a menu and files that it asks the person with. A page that is busy copies late, and nothing would
 /// say that the clipboard has not got it.
 const LATELY: Duration = Duration::from_secs(5);
 /// The connection to the core may have been lost together with the page, and says so a moment later.
@@ -247,8 +249,9 @@ pub struct PageDocument {
     /// The person was told once that the web opens in their browser.
     told_of_browser: bool,
     asked: Vec<Asked>,
-    /// The list that the person chooses from.
+    /// The list that the person chooses from, and the menu of the right button. There is one of the two at the most.
     list: Option<List>,
+    offer: Option<Offer>,
     /// The files that the page waits for, and whether the system's dialog is open, which may be for a page that has gone.
     picking: Option<u64>,
     dialog_is_open: bool,
@@ -322,6 +325,7 @@ impl PageDocument {
             told_of_browser: false,
             asked: Vec::new(),
             list: None,
+            offer: None,
             picking: None,
             dialog_is_open: false,
             eaten: None,
@@ -607,12 +611,12 @@ impl PageDocument {
             ToDesktop::DialogGone { id } => {
                 self.done_asking(id, window, cx);
                 self.close_list(Some(id), cx);
+                self.close_menu(Some(id), window, cx);
                 self.picking.take_if(|picking| *picking == id);
             }
             ToDesktop::Choice(choice) => self.open_list(choice, window, cx),
             ToDesktop::Files(files) => self.pick_files(files, window, cx),
-            // Nothing is shown for it yet.
-            ToDesktop::Menu(Menu { id, .. }) => self.say(ToEngine::Leave { id }),
+            ToDesktop::Menu(menu) => self.open_menu(menu, window, cx),
             ToDesktop::Failed { why, .. } => {
                 self.leaves(window, cx);
                 self.dies(why, cx);
@@ -707,6 +711,7 @@ impl PageDocument {
             self.done_asking(id, window, cx);
         }
         self.close_list(None, cx);
+        self.close_menu(None, window, cx);
         self.picking = None;
     }
 
@@ -739,13 +744,22 @@ impl PageDocument {
         }));
     }
 
+    /// Whether the keys are the page's, or those of what it has opened.
     fn keys_are_here(&self, window: &Window) -> bool {
-        window.is_window_active() && self.focus.is_focused(window)
+        window.is_window_active() && (self.focus.is_focused(window) || self.menu_has_keys(window))
     }
 
     /// Whether the person looks at the page and has just done something in it. What it asks them with comes of that and of nothing else.
     fn is_theirs(&self, window: &Window) -> bool {
         self.shown && self.is_there() && self.asked.is_empty() && self.keys_are_here(window) && self.hand.was_there(Instant::now())
+    }
+
+    /// The person turns to something else than the list or the menu.
+    fn leave_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_list(cx);
+        if self.offer.is_some() {
+            self.leave_menu(window, cx);
+        }
     }
 
     fn tell_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -755,7 +769,7 @@ impl PageDocument {
                 self.left = None;
             } else {
                 // Before the engine hears of it, for then it takes the list back itself.
-                self.leave_list(cx);
+                self.leave_open(window, cx);
                 self.let_go();
             }
             self.say(ToEngine::Focus { on });
@@ -920,9 +934,12 @@ impl PageDocument {
             .into_any_element()
     }
 
-    /// The list, with all of the page behind it. A press beside it is for that alone, and goes no further but with another button than the left.
+    /// The list or the menu, with all of the page behind it. A press beside it is for that alone, and goes no further but with the right button,
+    /// which wants the menu of another place.
     fn open(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let list = self.list(app, cx)?;
+        if self.list.is_none() && self.offer.is_none() {
+            return None;
+        }
         let around = div()
             .id("around")
             .absolute()
@@ -930,7 +947,7 @@ impl PageDocument {
             .occlude()
             .on_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
                 window.prevent_default();
-                this.leave_list(cx);
+                this.leave_open(window, cx);
                 if event.button != MouseButton::Left {
                     this.pressed(event, window, cx);
                 }
@@ -938,10 +955,10 @@ impl PageDocument {
             // A press elsewhere in the window goes on to where it was meant for.
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.leave_list(cx)))
             .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
-                this.leave_list(cx);
+                this.leave_open(window, cx);
                 this.scrolled(event, window, cx);
             }));
-        Some(around.child(list).into_any_element())
+        Some(around.children(self.list(app, cx)).children(self.menu()).into_any_element())
     }
 
     fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1057,7 +1074,7 @@ impl Document for PageDocument {
     fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.shown = shown;
         if !shown {
-            self.leave_list(cx);
+            self.leave_open(window, cx);
         }
         self.tell_shown();
         if shown && !self.begun {

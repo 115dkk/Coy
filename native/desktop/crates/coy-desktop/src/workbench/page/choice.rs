@@ -120,7 +120,7 @@ fn widest(rows: &[Row], window: &Window, cx: &App) -> f32 {
 
 impl PageDocument {
     pub(super) fn open_list(&mut self, mut choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_list(cx);
+        self.leave_open(window, cx);
         // The page wrote the words, and a row is one line.
         for row in &mut choice.rows {
             row.label = row.label.replace(char::is_control, " ");

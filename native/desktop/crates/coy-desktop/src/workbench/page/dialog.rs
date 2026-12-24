@@ -42,7 +42,7 @@ impl PageDocument {
             field.update(cx, |field, cx| field.select_all(window, cx));
             field
         });
-        self.leave_list(cx);
+        self.leave_open(window, cx);
         let id = dialog.id;
         let _hears = field.as_ref().map(|field| {
             cx.subscribe_in(field, window, move |this, _, event: &InputEvent, window, cx| {
@@ -61,7 +61,7 @@ impl PageDocument {
 
     /// The person goes away from the page, and what it has asked goes with it. Its script waits for an answer all the same, and that is no.
     pub(super) fn leaves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_list(cx);
+        self.leave_open(window, cx);
         if let Some(id) = self.picking.take() {
             self.say(ToEngine::Leave { id });
         }
