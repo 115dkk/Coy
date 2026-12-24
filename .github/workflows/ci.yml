@@ -179,7 +179,7 @@ jobs:
           flag phone "$PHONE_RE"
           flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})|${PHONE_RE}"
           # The engine host builds two crates of the desktop by path. Servo is not built here (servo-spike.yml, release.yml).
-          flag engine "^(native/coy-engine/|native/desktop/crates/coy-(frame-channel|page-link)/|native/rustfmt\.toml$|${WORKFLOW})"
+          flag engine "^(native/coy-engine/|native/desktop/crates/coy-(frame-channel|page-link)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-engine-NOTICE\.txt$|${WORKFLOW})"
           flag graph "^(native/mixdog-graph/|${ICON}|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-graph-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
           flag packages "$PACKAGES_RE"
           flag patch "$PATCH_RE"
@@ -1074,6 +1074,16 @@ jobs:
         run: cargo clippy -p coy-engine-host --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test -p coy-engine-host --locked
+      # The notice names every crate that Servo brings along. They are downloaded for it (1.4 GB), and nothing of them is built.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: runner.os == 'Linux'
+        with:
+          node-version: "22"
+      - name: Check the engine crates notice against the lockfile
+        if: runner.os == 'Linux'
+        run: |
+          cargo fetch --locked
+          node ../../scripts/rust-crates-notice.mjs --set engine --check
 
   # The phone's side (native/phone, docs/adr/0023): its core, whose contract with coyd is held against the recorded copy, and the
   # Android app over it. The app is built as it is released; a key that is made here and thrown away signs it for the lab and for

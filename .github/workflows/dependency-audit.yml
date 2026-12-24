@@ -104,10 +104,12 @@ jobs:
           while IFS= read -r lock; do
             echo "::group::cargo audit $lock"
             judged=()
-            # The experiment with Servo, which is in no release. Servo 0.9.0, the newest there is, holds both crates at these versions.
-            # - cookie: private cookies in a process that forks. Servo builds the crate without them.
-            # - libsqlite3-sys: a database whose log somebody else wrote. The engine opens those of its own profile alone.
-            # Before a program that ships links the engine, both are to be gone, or judged again for a profile that is kept.
+            # The browser engine. Servo 0.9.0, the newest there is, holds both crates at these versions. Judged on 2026-12-24 for an
+            # engine that ships and keeps its profile, and to be judged again with each Servo.
+            # - cookie 0.16.2: private cookies in a process that forks. Servo's webdriver crate asks for this version (cookies of the web
+            #   are held by 0.18.4), nothing builds the private ones, and the engine does not fork.
+            # - libsqlite3-sys: a database whose log somebody else wrote. The engine opens those of its own profile alone, which lies in
+            #   the person's data folder: whoever can write there can do more than this. A page reaches them only through Servo.
             if [[ "$lock" == native/coy-engine/Cargo.lock ]]; then judged=(--ignore RUSTSEC-2026-0594 --ignore RUSTSEC-2026-0459); fi
             cargo audit --file "$lock" $fetch "${judged[@]}" || status=1
             echo "::endgroup::"

@@ -92,6 +92,14 @@ test('the desktop header names the shipped programs, lockfile and targets', () =
   assert.equal(renderNotice([]), renderNotice([], 'core'));
 });
 
+test('the engine header names its program, lockfile and targets, and where the source of its Mozilla crates is', () => {
+  const [header] = renderNotice([], 'engine').split('## Crates');
+  assert.match(header, /^Rust crates linked into coy-engine, the browser engine/);
+  assert.match(header, /native\/coy-engine\/Cargo\.lock/);
+  assert.match(header, /x86_64-pc-windows-msvc\) and Linux/);
+  assert.match(header, /Mozilla Public License 2\.0[^]*https:\/\/crates\.io\/crates\/<name>\/<version>/);
+});
+
 test('the phone header names its library, lockfile and targets, and no other notice covers Android', () => {
   const [header] = renderNotice([], 'phone').split('## Crates');
   assert.match(header, /libcoy_phone\.so/);
@@ -404,7 +412,7 @@ test('only the notice of the phone may send the reader to the text of the Mozill
       /LICENSES\/MPL-2\.0\.txt is not the text of one licence/,
       text
     );
-  for (const set of ['core', 'desktop']) assert.doesNotMatch(renderNotice([], set), /MPL-2\.0\.txt/);
+  for (const set of ['core', 'desktop', 'engine']) assert.doesNotMatch(renderNotice([], set), /MPL-2\.0\.txt/);
   assert.match(renderNotice([], 'phone'), /MPL-2\.0\.txt/);
 });
 

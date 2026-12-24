@@ -42,7 +42,7 @@ On Windows the system's OpenGL gave no context without a graphics driver. The pr
 
 ## CI
 
-The `servo-spike` workflow builds a locked release binary with Rust 1.99.1 on Linux and Windows. CI stages the binary and adjacent libraries, unsets `DISPLAY` and `WAYLAND_DISPLAY`, and runs:
+A release and its rehearsal build the program for Linux and Windows and pack it with the desktop app (`release.yml`); the `servo-spike` workflow builds it alone, by hand. Both use `.github/actions/build-engine`, which stages the program with the libraries that lie beside it, unsets `DISPLAY` and `WAYLAND_DISPLAY`, and runs:
 
 ```text
 coy-engine --self-test <evidence-folder>

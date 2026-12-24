@@ -556,6 +556,7 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   // The desktop job checks the desktop crates notice, so the notice and its generator select it.
   assert.ok(selected(['LICENSES/rust-crates-desktop-NOTICE.txt']).includes('desktop'));
   assert.ok(selected(['scripts/rust-crates-notice.mjs']).includes('desktop'));
+  assert.deepEqual(selected(['LICENSES/rust-crates-engine-NOTICE.txt']), ['engine']);
   const standalone = ['computer', 'graph', 'patch', 'secure_desktop', 'spawn'];
   assert.deepEqual(selected(['.github/actions/install-nextest/action.yml']), [...standalone, 'runtime'].sort());
   assert.deepEqual(selected(['native/.config/nextest-standalone.toml']), standalone);

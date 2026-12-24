@@ -560,8 +560,7 @@ jobs:
           cp LICENSE NOTICE.md "dist/$dir/"
           cp LICENSES/rust-crates-desktop-NOTICE.txt "dist/$dir/licenses/rust-crates-NOTICE.txt"
           cp LICENSES/rust-crates-engine-NOTICE.txt "dist/$dir/licenses/"
-          cp LICENSES/MIT.txt LICENSES/Apache-2.0.txt LICENSES/MPL-2.0.txt LICENSES/desktop-fonts-OFL-1.1.txt "dist/$dir/licenses/"
-          if [[ "$RUNNER_OS" == Windows ]]; then cp LICENSES/angle-BSD-3-Clause.txt "dist/$dir/licenses/"; fi
+          cp LICENSES/MIT.txt LICENSES/Apache-2.0.txt LICENSES/desktop-fonts-OFL-1.1.txt "dist/$dir/licenses/"
           find "dist/$dir" -maxdepth 2 | sort
       - name: Start the packed app against its core
         env:
