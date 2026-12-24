@@ -252,6 +252,9 @@ class FilesTest {
         rule.runOnUiThread { app.pieces.add(dev.dkk115.coy.model.SessionRef("pc", "a"), listOf(Piece("1", "voice.m4a"), Piece("2", "wrong.jpg"))) }
         files(file("1", FileState.DONE, comes = false, name = "voice (2).m4a"), file("2", FileState.MOVING, comes = false, name = "wrong.jpg", held = 500))
         rule.onNodeWithText("50%").assertIsDisplayed()
+        over(mobile = true)
+        rule.onNodeWithText("Paused").assertIsDisplayed()
+        over(mobile = false)
         rule.onNodeWithContentDescription("Take out of the message, wrong.jpg").performClick()
         settle()
         assertEquals("it was wanted for this message alone", listOf("cancel 2"), did)
@@ -366,6 +369,21 @@ class FilesTest {
         pause(1_100)
         assertFalse("salaries" in shown().extras.toString())
         service.destroy()
+    }
+
+    @Test
+    fun `a card that is about one more file now takes no tap that was meant for the one before`() {
+        over(mobile = true)
+        files(file("1", FileState.OFFERED, name = "plan.txt"))
+        pause(1_000)
+        files(file("2", FileState.OFFERED, name = "film.mp4", size = 3_000_000_000), file("1", FileState.OFFERED, name = "plan.txt"))
+        rule.onNodeWithText("Receive").performTouchInput { click() }
+        settle()
+        assertTrue(did.isEmpty())
+        pause(1_000)
+        rule.onNodeWithText("Receive").performTouchInput { click() }
+        settle()
+        assertEquals(listOf("accept 1", "accept 2"), did.sorted())
     }
 
     @Test

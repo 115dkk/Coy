@@ -29,6 +29,7 @@ import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Turn
 import dev.dkk115.coy.model.homeOf
 import dev.dkk115.coy.model.state
 import dev.dkk115.coy.store.Destination
@@ -124,8 +125,9 @@ private data class SpokenFiles(
 
 private fun CoyApp.spokenOf(ref: SessionRef): Flow<SpokenFiles> = combine(porter.passing, pieces.all, outbox.all) { passing, pieces, outgoing ->
     fun state(piece: Piece) = piece.state(passing.files[ref.computer], passing.ready.keys)
+    fun shown(piece: Piece) = state(piece).let { ShownPiece(piece, it, (it as? PieceState.Going)?.file?.let(passing::turn) ?: Turn.Nobody) }
     val waiting = outgoing.filter { it.ref == ref }.flatMap { it.files }
-    SpokenFiles(pieces[ref].orEmpty().map { ShownPiece(it, state(it)) }, waiting.associate { it.id to state(it) }, passing.net == Net.Metered)
+    SpokenFiles(pieces[ref].orEmpty().map(::shown), waiting.associate { it.id to state(it) }, passing.net == Net.Metered)
 }.distinctUntilChanged()
 
 @Composable
@@ -208,7 +210,10 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                     app.porter.act(gone.map { it.ref(ref) }, FileAct.Cancel)
                 },
                 files = { places.go(Place.Files(ref.computer)) },
-                withoutFiles = app.outbox::withoutFiles,
+                withoutFiles = { id ->
+                    val all = app.porter.passing.value
+                    app.outbox.withoutFiles(id) { it.state(all.files[ref.computer], all.ready.keys) is PieceState.Lost }
+                },
             )
         }
     ConversationScreen(talk, field, actions)

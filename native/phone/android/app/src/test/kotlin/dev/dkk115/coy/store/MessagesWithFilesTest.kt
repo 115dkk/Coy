@@ -92,9 +92,14 @@ class MessagesWithFilesTest {
         var back = emptyList<Piece>()
         assertEquals("Write this down", box.takeBack(id) { back = it })
         assertEquals(listOf("1", "2"), back.map { it.id })
-        box.withoutFiles(box.send(a, "Write this down", back))
+        val again = box.send(a, "Write this down", back + Piece("3", "slides.pdf"))
+        box.withoutFiles(again) { it.id == "1" }
+        core.files(file("3", FileState.MOVING, comes = false, name = "slides.pdf"), moving(FileState.FAILED))
         runCurrent()
-        assertEquals("send a Write this down\n\n`./there.txt`", sent().single())
+        assertTrue("the other one is on its way", sent().isEmpty())
+        core.files(file("3", FileState.DONE, comes = false, name = "slides.pdf"), moving(FileState.FAILED))
+        runCurrent()
+        assertEquals("send a Write this down\n\n`./there.txt`\n`./slides.pdf`", sent().single())
     }
 
     @Test

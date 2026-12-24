@@ -413,7 +413,7 @@ class Porter(
                 takenBack -= all
             }
         }
-        return each.map { (at, id) -> Piece(id, names[at]?.name ?: at.lastPathSegment.orEmpty()) }
+        return each.map { (at, id) -> Piece(id, names[at]?.name.orEmpty()) }
     }
 
     /** Gives files to the computer's connection, and comes back when they are in the list. */

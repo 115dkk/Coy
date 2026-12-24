@@ -65,6 +65,7 @@ import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.TopBar
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.breaking
+import dev.dkk115.coy.ui.parts.calmAbout
 import dev.dkk115.coy.ui.parts.calmTaps
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.rememberNow
@@ -319,7 +320,9 @@ private fun FileSheet(file: Parcel, shown: FilesShown, actions: FilesActions, on
         scrimColor = colors.scrim,
         dragHandle = null,
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 14.dp)) {
+        // What can be done changes with the file and the network, and "over mobile data" may come to lie where "pause" was.
+        val choices = Triple(file.stage, file.ref in shown.awaitsWifi, file.mayTryAgain)
+        Column(Modifier.fillMaxWidth().calmAbout(choices).verticalScroll(rememberScrollState()).padding(vertical = 14.dp)) {
             Text(withoutDisguise(file.name), Modifier.padding(horizontal = Edge).semantics { heading() }, style = Type.title)
             val about = listOfNotNull(file.size?.let(resources::bytes), (file.agent ?: file.session)?.let(shown.titles::get), file.note)
             if (about.isNotEmpty()) {
