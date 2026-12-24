@@ -646,9 +646,12 @@ impl<R: Reader, S: Signals, C: Clock> Tree<R, S, C> {
 
     /// SIGTERM to what [`Self::keep_private_group`] kept, each only while it is still the process that was seen
     /// ([`Signals::term_identified`]): the gentle stop that comes before [`Self::kill_kept`]. Whether it was sent to any.
+    /// The oldest is first: a parent that saw its child ended before it was asked itself would end for that, or start another.
     #[cfg(unix)]
     pub(crate) fn terminate_kept(&self) -> bool {
-        let kept: Vec<Identity> = self.tracker().shutdown_tracked.iter().cloned().collect();
+        let mut kept: Vec<Identity> = self.tracker().shutdown_tracked.iter().cloned().collect();
+        // The token is a number that grows from start to start, without leading zeros.
+        kept.sort_by(|a, b| (a.token.len(), &a.token, a.pid).cmp(&(b.token.len(), &b.token, b.pid)));
         kept.iter().fold(false, |sent, identity| self.signals.term_identified(identity) == Signalled::Sent || sent)
     }
 
