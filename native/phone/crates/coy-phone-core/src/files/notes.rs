@@ -96,7 +96,7 @@ enum Order {
     Tell(oneshot::Sender<()>),
 }
 
-/// Writes one note after the other on a thread of its own, so that whoever has something to note goes on at once. A note that cannot be
+/// Writes the notes in their order on a thread of its own, so that whoever has something to note goes on at once. A note that cannot be
 /// written is given up: it is for an app that is ended, and this one knows it.
 #[derive(Clone)]
 pub(super) struct Scribe(mpsc::Sender<Order>);
@@ -105,11 +105,19 @@ impl Scribe {
     pub fn new(notes: Notes) -> io::Result<Self> {
         let (orders, ordered) = mpsc::channel();
         std::thread::Builder::new().name("file notes".to_owned()).spawn(move || {
-            for order in ordered {
-                match order {
-                    Order::Write(edit) => drop(notes.change(edit)),
-                    Order::Tell(written) => drop(written.send(())),
+            while let Ok(first) = ordered.recv() {
+                // Everything that has come by now at once: a hundred photos are shared in one moment.
+                let (mut edits, mut asked) = (Vec::new(), Vec::new());
+                for order in std::iter::once(first).chain(ordered.try_iter()) {
+                    match order {
+                        Order::Write(edit) => edits.push(edit),
+                        Order::Tell(written) => asked.push(written),
+                    }
                 }
+                if !edits.is_empty() {
+                    let _ = notes.change(|content| edits.into_iter().for_each(|edit| edit(content)));
+                }
+                asked.into_iter().for_each(|written| drop(written.send(())));
             }
         })?;
         Ok(Self(orders))
