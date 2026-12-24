@@ -11,11 +11,17 @@ use url::{Host, Url};
 /// How long a server of this computer may take to let somebody in. A closed port says no at once, but on Windows only after two seconds.
 const LET_IN: Duration = Duration::from_secs(1);
 
-/// The address without what goes without saying. Typed into the field it leads to the same page.
+/// How much of an address is shown. A page may keep all that it holds in its address, and lay out a line of that length is what the window
+/// would then do at each change, and nothing else.
+const LONGEST: usize = 2048;
+
+/// The address without what goes without saying. Typed into the field it leads to the same page, but for one that is cut.
 pub fn shown(url: &str) -> String {
     let plain = url.strip_prefix("http://").unwrap_or(url);
     let bare = Url::parse(url).is_ok_and(|url| url.path() == "/" && url.query().is_none() && url.fragment().is_none());
-    readable(if bare { plain.trim_end_matches('/') } else { plain })
+    let plain = if bare { plain.trim_end_matches('/') } else { plain };
+    let end = plain.floor_char_boundary(LONGEST);
+    if end < plain.len() { readable(&plain[..end]) + "…" } else { readable(plain) }
 }
 
 /// Letters of other scripts, which an address has as numbers, are letters again. Signs stay as they are: one of them could end the address.
@@ -117,6 +123,9 @@ mod tests {
             assert_eq!(shown(url), expected);
             assert_eq!(address_typed(expected), Typed::Here(Url::parse(url).unwrap()), "{expected}");
         }
+        let long = format!("http://localhost:3000/#{}", "a".repeat(100_000));
+        let cut = shown(&long);
+        assert!(cut.starts_with("localhost:3000/#a") && cut.ends_with("a…") && cut.len() < LONGEST + 4, "{}", cut.len());
         // What the page itself put there is no reason to stumble.
         assert_eq!(readable("a%"), "a%");
         assert_eq!(readable("%zz%4"), "%zz%4");

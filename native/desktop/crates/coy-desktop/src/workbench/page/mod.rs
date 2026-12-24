@@ -327,7 +327,10 @@ impl PageDocument {
 
     /// Enter in the field.
     fn typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match address_typed(&self.field.read(cx).value()) {
+        let text = self.field.read(cx).value();
+        // Of a long address the field has the beginning, and as long as that stands there the whole is meant.
+        let still = self.url.clone().filter(|url| *address::shown(url.as_str()) == *text);
+        match still.map_or_else(|| address_typed(&text), Typed::Here) {
             Typed::Here(url) => {
                 self.focus.focus(window, cx);
                 self.go(url, window, cx);
