@@ -160,6 +160,7 @@ const REFUSAL_NOTICE: &str = "The model refused to respond (safety refusal) — 
 
 mod approvals;
 mod compaction_reminder;
+mod context_change;
 mod display_rows;
 mod draft;
 #[cfg(test)]
@@ -1320,6 +1321,13 @@ pub(crate) enum Inbox {
         cancel: Option<mixdog_agent::cancel::Cancel>,
         tx: oneshot::Sender<Result<super::turn_ops::CompactionCommit, CoreError>>,
     },
+    /// A model context rewritten between turns ([`super::context_edit`]), made of the one whose rows are `snapshot`. `false`: a
+    /// turn runs or began meanwhile.
+    CommitContextChange {
+        snapshot: Vec<mixdog_core_api::ids::ItemId>,
+        change: super::context_edit::ContextChange,
+        tx: oneshot::Sender<Result<bool, CoreError>>,
+    },
     /// `pushNotice(text, tone)` of the hosted runtime with no `transcript` option: the polished
     /// text as a toast of the session. Answered once the toast is in the session's state.
     PushToast {
@@ -1661,6 +1669,8 @@ pub(in crate::session) enum JobDone {
     CompactionEnded(u64),
     /// The compaction the session tool scheduled answered.
     ScheduledCompactionEnded,
+    /// The context a change made between turns is committed to.
+    ContextChangeRows(Box<context_change::ChangeRows>),
     /// The idle auto-clear's check of the thread's context meter answered: whether the turn waiting to start is to be
     /// preceded by a compaction.
     IdleClearChecked(bool),
@@ -3707,6 +3717,7 @@ impl SessionActor {
                     self.replied(op, tx, result);
                 }
             }
+            JobDone::ContextChangeRows(done) => self.context_change_rows(*done),
             JobDone::IdleClearChecked(due) => self.idle_clear_checked(due),
             JobDone::IdleClearEnded(skipped) => self.idle_clear_ended(skipped),
             JobDone::IdlePrepDue(generation) => self.idle_prep_due(generation),
@@ -5008,6 +5019,7 @@ impl SessionActor {
                     .collect();
                 let _ = tx.send(rows);
             }
+            Inbox::CommitContextChange { snapshot, change, tx } => self.commit_context_change(snapshot, change, tx),
             Inbox::CommitCompaction { snapshot, compaction, header, cancel, tx } => self.commit_compaction(snapshot, compaction, header, cancel, tx),
             Inbox::PushToast { text, tone, notice, tx } => {
                 // The caller is told when the toast is published, not when it is queued: an earlier unacknowledged record holds it back.

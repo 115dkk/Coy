@@ -263,8 +263,8 @@ key's source.
   percent), `before` (`refresh` | `summary`) and `whenGone` (`headEdits` |
   `summarise` | `leave`). It decides for Lead sessions and chats, where idle
   clearing no longer does; bots, headless runs and heartbeats keep the idle
-  rule. `summary` and `summarise` need Auto-compact, and `headEdits` does
-  nothing yet: the answer's `beforeApplies` and `whenGoneApplies` say so.
+  rule. `summary` and `summarise` need Auto-compact: the answer's
+  `beforeApplies` and `whenGoneApplies` say whether a choice does anything.
 - Compaction supports `enabled` and a `compaction` object with either
   `mainBufferTokens` or `mainBufferPercent` (changing representation replaces
   the previous budget), `onModelChange` (compact before switching models) and

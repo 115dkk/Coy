@@ -4359,6 +4359,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         approvals: run_gates.clone(),
         liveness: liveness.clone(),
         search_usage,
+        context_editor: Some(Arc::new(summaries.context_editor(cache_keeper.clone(), reuses.clone()))),
         reuses: reuses.clone(),
         // A session whose route names an ACP agent preset runs its turns in that agent, each begun by the turn path as every turn is.
         outside: Some(Arc::new(crate::acp_tools::AgentTurns {
@@ -6168,6 +6169,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             cache_keeper.clone(),
         ),
     ))))?;
+    // `thread/contextEdit/undo`: what the head took out of its own context goes back.
+    builder.register(Arc::new(mixdog_core_session::session::context_edit::ContextEditService(directory.clone())))?;
     builder.register(Arc::new(mixdog_core_session::session::shell_jobs::ShellJobsService::new(
         b.shell_control.clone(),
         threads.clone(),

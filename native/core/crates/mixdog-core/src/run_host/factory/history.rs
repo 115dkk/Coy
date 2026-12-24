@@ -134,7 +134,8 @@ impl mixdog_agent::env::McpCatalog for ThreadMcp {
 
 /// The session's history read back from its store for a run whose transcript a rewrite it did not make retired: once every
 /// row the run queued has landed, the stored rows as the turn's start reads them (each registered with the run's sink, so a
-/// later rewrite names its item), with the generation of the history they are.
+/// later rewrite names its item), with the generation of the history they are. The run goes on from these alone, so the message
+/// it answers must be among them ([`mixdog_core_session::session::run::ModelContext::with_input`]).
 pub(super) struct ReloadedHistory {
     pub(super) sink: Arc<PortSink>,
     pub(super) context: mixdog_core_session::session::run::ModelContext,

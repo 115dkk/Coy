@@ -2284,6 +2284,7 @@ async fn turn_world_routed(
         reuses: Arc::default(),
         outside: outside_tests::OUTSIDE.with(|slot| slot.borrow_mut().take()),
         background: None,
+        context_editor: warm_store::EDITOR.with(|slot| slot.borrow_mut().take()),
         deps: Box::new({
             move |runs| {
                 let mut deps = rig_deps;

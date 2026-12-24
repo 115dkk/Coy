@@ -701,7 +701,7 @@ async fn prepare_drive(
     let tool_progress = RunToolProgress::new(progress.clone());
     // The generation of the history the rows are, read as one load with them: a rewrite commits its rows and moves the
     // generation in one step of the session, and none can start while this turn runs.
-    let generation = cache_tail.generation(thread.as_str(), header.get("cacheTailBook"));
+    let mut generation = cache_tail.generation(thread.as_str(), header.get("cacheTailBook"));
     let mut stored = match context.read().await {
         Ok(stored) => stored,
         Err(error) => return Err(failed(format!("model context unreadable: {error:?}"), Value::Null)),
@@ -719,6 +719,19 @@ async fn prepare_drive(
         restart.push((input_item.clone(), input_body.clone()));
         if port.context_rewound(restart).await.is_err() {
             return Err(failed("the failed prompt could not be removed from the model context", Value::Null));
+        }
+    }
+    // The entry this turn would read is gone: the head may take out of its context what it no longer needs. What follows sees the
+    // context as it is committed, on the generation that commit began.
+    if stale.is_empty()
+        && let Some(editor) = parts.context_editor()
+    {
+        let waiting =
+            super::super::context_edit::Waiting { thread: &thread, turn: &turn, header: &header, port: &port, input_item: &input_item, input: &input_body };
+        if editor.before_turn(waiting, &mut stored).await {
+            // A session just loaded has no open book yet: the header the edit committed names the generation, not the turn's copy.
+            let live = parts.live_header(&thread);
+            generation = cache_tail.generation(thread.as_str(), live.as_ref().unwrap_or(&header).get("cacheTailBook"));
         }
     }
     // The rows' bodies are read where they are, not copied: the context since the last compaction can be tens of MB, and a
@@ -1312,7 +1325,7 @@ async fn drive_loop(ctx: &DriveContext, state: LoopState) -> PhaseOutcome {
         .options
         .tail_gate
         .clone()
-        .map(|gate| Arc::new(ReloadedHistory { sink: sink.clone(), context: context.clone(), gate }) as Arc<dyn mixdog_agent::env::StoredHistory>);
+        .map(|gate| Arc::new(ReloadedHistory { sink: sink.clone(), context: context.with_input(), gate }) as Arc<dyn mixdog_agent::env::StoredHistory>);
     let gate: Arc<dyn ToolGate> = Arc::new(ReviewGate::new(
         review.clone(),
         gate(GateContext { observer: observer.clone(), cancel: cancel.clone(), guards: guards.clone(), approvals: Arc::new(port.clone()) }),

@@ -24,6 +24,7 @@ impl SessionHandle {
             let at = rows.iter().position(|(item, _)| item == input).ok_or_else(super::super::actor::history_conflict)?;
             rows.truncate(at);
         }
+        let rows = super::super::context_edit::whole(&self.deps, &self.id, rows).await?;
         Ok(rows.into_iter().map(|(_, body)| body).collect())
     }
 

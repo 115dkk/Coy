@@ -757,3 +757,133 @@ async fn a_kept_conversation_says_until_when_and_is_refreshed_across_a_restart()
     assert_eq!(lock(&provider.warms).len(), 2, "the refresh of an entry that lives by a refresh is not refused");
     assert_eq!(keeper.shown(&id, &stored).keep.map(|keep| keep.done), Some(2));
 }
+
+thread_local! {
+    /// The editor of the next world built on this thread.
+    pub(super) static EDITOR: std::cell::RefCell<Option<Arc<super::super::super::context_edit::ContextEditor>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A warmer that keeps nothing: only what the keeper has on record counts.
+struct Inert(Arc<Mocked>, Timers);
+
+#[async_trait]
+impl WarmDeps for Inert {
+    fn now(&self) -> f64 {
+        *lock(&self.0.now)
+    }
+    fn timers(&self) -> &dyn WarmTimers {
+        &self.1
+    }
+    async fn enabled(&self) -> bool {
+        false
+    }
+    fn read_config_enabled(&self) -> bool {
+        false
+    }
+    fn turn_in_flight(&self, _: &str) -> bool {
+        false
+    }
+    async fn last_sent_request(&self, _: &str) -> Result<Option<Arc<dyn WarmRequest>>, String> {
+        Ok(None)
+    }
+    async fn providers_ready(&self) {}
+    async fn provider_current(&self, _: &dyn WarmRequest) -> bool {
+        false
+    }
+    async fn prices(&self, _: &dyn WarmRequest, _: f64, _: f64) -> Result<Prices, String> {
+        Ok(Prices::default())
+    }
+    async fn send(
+        &self,
+        _: &dyn WarmRequest,
+        _: &WarmTarget,
+        _: &CancellationToken,
+        _: &mut (dyn for<'u> FnMut(&'u WarmUsage) + Send),
+    ) -> Result<WarmUsage, WarmFailure> {
+        Err(WarmFailure::new("nothing is kept"))
+    }
+    async fn record_usage(&self, _: &dyn WarmRequest, _: &WarmUsage, _: f64, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn log(&self, _: &str) {}
+}
+
+fn says(text: &str) -> Vec<StreamEvent> {
+    let mut events = answered(None, false);
+    events.retain(|event| !matches!(event, StreamEvent::TextDelta(_)));
+    events.insert(1, StreamEvent::TextDelta(text.into()));
+    events
+}
+
+/// The whole way through a turn of the real run host: hours after the last request the head is asked beside the conversation,
+/// without tools and cache markers, and the turn's own request goes out edited, once. While the entry lives nobody is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
+    use super::super::super::cache_keeper::{CacheKeeper, KeeperParts, KeptSends};
+    use super::super::super::compaction_world::tests::services_over;
+
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let long = "a sentence of a long answer. ".repeat(6_000);
+    let pass = "{\"do\":\"note\",\"id\":\"1\",\"text\":\"it is about parsers\"}\n{\"do\":\"finish\"}";
+    let (provider, mut heard) = claude("anthropic", vec![says(&long), says("short"), says("still warm"), says(pass), says("on we go"), says("and on")]);
+
+    let tokens = mixdog_rt::testing::tokens();
+    let mocked = Arc::new(Mocked::default());
+    *lock(&mocked.now) = SENT + 1000.0;
+    let (log, clock): (Log, _) = (Arc::new(|_| {}), mocked.clone());
+    let now: Now = Arc::new(move || *lock(&clock.now));
+    let touches = Arc::new(TouchStore::open(data.path().join("touches.json"), tokens.durability_io, log.clone(), now.clone()).await.unwrap());
+    let rules = GapRules { lookback_ms: IDLE_RETURN_LOOKBACK_MS, window_ms: IDLE_RETURN_WINDOW_MS, min_ms: MINUTE };
+    let gaps = Arc::new(GapStore::open(data.path().join("gaps.json"), tokens.durability_io, rules, log, now).await.unwrap());
+    let registry = Arc::new(mixdog_ai::registry::providers::ProviderRegistry::new(Arc::new(OneProvider(provider.clone()))));
+    registry.init_providers(json!({ "anthropic": { "enabled": true } }).as_object().unwrap()).await.unwrap();
+    let agent = json!({ "compaction": { "auto": false } });
+    let services = services_over(data.path(), agent, Arc::default(), Arc::default(), registry, serde_json::Map::new()).await;
+    let directory = Arc::new(super::super::super::compose_parts::LateDirectory::default());
+    let keeper = CacheKeeper::new(KeeperParts {
+        warmer: Warmer::new(Arc::new(Inert(mocked.clone(), Timers(mocked.clone()))), touches.clone(), gaps),
+        touches,
+        config: services.config.clone(),
+        prices: Arc::new(|_, _, _| Prices::default()),
+        store: Arc::default(),
+        directory: directory.clone(),
+        clock: mocked.clone(),
+    });
+    EDITOR.with(|slot| *slot.borrow_mut() = Some(Arc::new(services.summaries.context_editor(keeper.clone(), Arc::default()))));
+    let world = turn_world_full(provider.clone(), Arc::new(NoMcp), Vec::new(), false, Some(store), None, Arc::new(MockFileService::default()), false).await;
+    directory.bind(&world.directory);
+
+    let mut header = anthropic();
+    header["providerCacheOpts"] = json!({ "cacheStrategy": strategy() });
+    let (id, handle) = started_thread(&world, header).await;
+    let mut sent = Vec::new();
+    for (op, requests) in [("op-1", 1), ("op-2", 1), ("op-3", 1), ("op-4", 2), ("op-5", 1)] {
+        if op == "op-4" {
+            *lock(&mocked.now) = SENT + 3.0 * HOUR;
+        }
+        let covered = handle.header_snapshot().get("turnCoverage").cloned();
+        handle
+            .request(request("turn/start", json!({ "threadId": id, "opId": op, "input": { "prompt": format!("prompt {op}") } }), op))
+            .await
+            .expect("turn/start");
+        for _ in 0..requests {
+            sent.push(mixdog_rt::time::timeout(Duration::from_secs(30), heard.recv()).await.expect("a request within 30 s").expect("alive"));
+        }
+        let settled = || (handle.header_snapshot().get("turnCoverage").cloned() != covered && !handle.turn_busy()).then_some(());
+        eventually_on_awaiting(|| format!("turn {op} settled"), &[handle.stepped()], settled).await;
+        if op == "op-4" {
+            // The turn wrote a new entry: the next message finds it.
+            *lock(&mocked.now) = SENT + 1000.0;
+        }
+    }
+    assert!(heard.try_recv().is_err(), "nothing else was sent");
+    let bodies: Vec<String> = sent.iter().map(|request| String::from_utf8(provider.codec.encode(request).expect("encodes").body.to_vec()).unwrap()).collect();
+    assert!(bodies[2].contains(&long) && bodies[2].contains("prompt op-3"), "while the entry lives the conversation is whole");
+    assert!(bodies[3].contains("You are about to go on with a conversation") && bodies[3].contains("prompt op-4"), "{}", bodies[3]);
+    assert!(!bodies[3].contains("cache_control") && sent[3].tools.is_empty() && !bodies[3].contains(&long), "beside the conversation: {}", bodies[3]);
+    for body in &bodies[4..] {
+        assert!(!body.contains(&long) && body.contains("Your note: it is about parsers") && body.contains("prompt op-1"), "{body}");
+    }
+    assert!(bodies[4].contains("prompt op-4") && bodies[4].contains("still warm"));
+}

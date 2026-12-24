@@ -131,7 +131,7 @@ pub(crate) fn transcript_rows<'a>(items: impl Iterator<Item = &'a ThreadItem>) -
                     row.insert("kind".into(), json!(if user { "user" } else { "notice" }));
                     meta
                 }
-                ThreadItem::ContextCompaction { meta, .. } => {
+                ThreadItem::ContextCompaction { meta, .. } | ThreadItem::ContextEdit { meta, .. } => {
                     row.insert("kind".into(), json!("statusdone"));
                     meta
                 }

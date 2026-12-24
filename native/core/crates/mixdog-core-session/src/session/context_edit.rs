@@ -1,0 +1,173 @@
+//! The head's edit of its own context as the session keeps it (ADR 0026, decisions 5 to 8). Only the model context changes: the
+//! history rows stay as they are, so the transcript is the person's as before and every original is found by the name of its
+//! row. The edit lands as a compaction does (the provider's continuation, the pressure figures and the cache book start anew),
+//! with the row the person reads of it in the same unit, and it is undone the same way.
+
+pub mod parts;
+
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use mixdog_agent::compact::pressure::{invalidate_context_usage_snapshot, invalidate_provider_context_baseline};
+use mixdog_ai::cache_tail::Books;
+use mixdog_app_protocol::v2::thread::{ThreadContextEditUndoParams, ThreadContextEditUndoResponse};
+use mixdog_core_api::call::{CoreRequest, Reply};
+use mixdog_core_api::error::CoreError;
+use mixdog_core_api::ids::{ConnectionId, ItemId, Method, ThreadId};
+use mixdog_core_api::service::{Admit, DomainService};
+use mixdog_core_base::support::{decode, failed, on_lane_wait, wrong_method};
+use mixdog_store::schema::blob::Slot;
+use mixdog_store::schema::record::{Form, Header, HeaderChange, ItemRecord};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+const DOMAIN: &str = "context-edit";
+const UNDO: &str = "thread/contextEdit/undo";
+/// The kind of the display row an edit shows.
+pub const ROW: &str = "contextEdit";
+
+/// The rows the model context restarts at, and the row the person reads of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContextChange {
+    pub replacement: Vec<(ItemId, Value)>,
+    /// A display row of kind [`ROW`] with its `id`.
+    pub row: Value,
+    /// The row is new; else it is on record and changes.
+    pub first: bool,
+}
+
+/// What a rewritten context changes in the header beside the rows: figures measured on the old one count no longer, thinking
+/// that was signed under it is taken out before the next request, and the cache book starts a new generation.
+pub fn header_change(header: &Header, books: &Books, thread: &ThreadId, now: i64) -> HeaderChange {
+    let mut change = HeaderChange::default();
+    for patch in [invalidate_provider_context_baseline(), invalidate_context_usage_snapshot()] {
+        change.set.extend(patch.set);
+        change.unset.extend(patch.unset);
+    }
+    change.unset.retain(|key| header.contains_key(key));
+    change.set.insert("cacheTailBook".into(), books.rebuilt(thread.as_str(), header.get("cacheTailBook"), now));
+    change.set.insert("thinkingRebindPending".into(), Value::Bool(true));
+    // The next request's prefix is another one on purpose.
+    change.set.insert("pendingCacheBreakIntent".into(), json!(mixdog_agent::prefix_guard::TRANSCRIPT_REBUILD));
+    change
+}
+
+/// What undoing an edit makes of `context`: its rows with every part the edit took out put back from `originals`, and how many
+/// parts came back. Without a name, every edit's.
+pub fn undone(context: &[(ItemId, Value)], edit: Option<&str>, originals: &HashMap<String, Value>) -> (Vec<(ItemId, Value)>, usize) {
+    let mut back = 0;
+    let rows = context
+        .iter()
+        .map(|(iid, row)| {
+            let mut row = row.clone();
+            for (name, _) in parts::taken_out(&row).into_iter().filter(|(_, by)| edit.is_none_or(|edit| by == edit)) {
+                let (of, _) = parts::named(&name);
+                back += usize::from(originals.get(of).is_some_and(|original| parts::put_back(&mut row, original, &name)));
+            }
+            (iid.clone(), row)
+        })
+        .collect();
+    (rows, back)
+}
+
+fn body_of(record: &ItemRecord) -> Option<&Value> {
+    match &record.body {
+        Slot::Inline(body) => Some(body),
+        Slot::Blob(_) => None,
+    }
+}
+
+/// The messages of `history` by the id of their row.
+pub fn originals(history: &[ItemRecord]) -> HashMap<String, Value> {
+    history.iter().filter(|record| record.form == Form::Message).filter_map(|record| Some((record.iid.as_str().to_owned(), body_of(record)?.clone()))).collect()
+}
+
+async fn history_of(deps: &super::SessionDeps, thread: &ThreadId) -> Result<Vec<ItemRecord>, CoreError> {
+    deps.store.unheld(thread).await;
+    let (store, id) = (deps.store.clone(), thread.clone());
+    let (_, rows) = on_lane_wait(deps.lanes.io, &CancellationToken::new(), move |lane| store.history_rows(lane, &id)).await??;
+    Ok(rows)
+}
+
+/// The context `rows` of `thread` for a copy of the conversation: whole again. The copy's history is made of these rows alone, so
+/// what stood only in the source's history would be lost to it.
+pub(super) async fn whole(deps: &super::SessionDeps, thread: &ThreadId, rows: Vec<(ItemId, Value)>) -> Result<Vec<(ItemId, Value)>, CoreError> {
+    if rows.iter().all(|(_, row)| parts::taken_out(row).is_empty()) {
+        return Ok(rows);
+    }
+    Ok(undone(&rows, None, &originals(&history_of(deps, thread).await?)).0)
+}
+
+impl super::SessionDirectory {
+    /// The whole stored history of `thread`, what compactions took out of the context among it.
+    pub async fn history_records(&self, thread: &ThreadId) -> Result<Vec<ItemRecord>, CoreError> {
+        history_of(self.deps(), thread).await
+    }
+
+    /// The original of the part `name` of `thread`'s context, as the head reads it again.
+    pub async fn original_part(&self, thread: &ThreadId, name: &str) -> Result<Option<String>, CoreError> {
+        let (iid, part) = parts::named(name);
+        let history = self.history_records(thread).await?;
+        Ok(history.iter().filter(|record| record.iid.as_str() == iid).find_map(|record| parts::text_of(body_of(record)?, &part)))
+    }
+
+    /// Puts back what the edit `item` of `thread` took out, as far as it is still in the context.
+    pub async fn undo_context_edit(&self, thread: &ThreadId, item: &ItemId) -> Result<ThreadContextEditUndoResponse, CoreError> {
+        let history = self.history_records(thread).await?;
+        let shown = history.iter().rev().filter(|record| record.form == Form::Display && record.iid.as_str() == item.as_str()).find_map(body_of);
+        let Some(shown) = shown.filter(|row| row.get("kind").and_then(Value::as_str) == Some(ROW)) else {
+            return Err(failed(DOMAIN, format!("this conversation has no edit {}", item.as_str())));
+        };
+        if shown.get("state").and_then(Value::as_str) == Some("undone") {
+            return Ok(ThreadContextEditUndoResponse { undone: true, restored: 0 });
+        }
+        let context = self.model_context(thread).read().await?;
+        let (replacement, restored) = undone(&context, Some(item.as_str()), &originals(&history));
+        if restored == 0 {
+            // A compaction came after it: the parts are in no context any more, and nothing is there to put back.
+            return Ok(ThreadContextEditUndoResponse { undone: false, restored: 0 });
+        }
+        let mut row = shown.clone();
+        row["state"] = json!("undone");
+        let snapshot = context.into_iter().map(|(iid, _)| iid).collect();
+        if !self.commit_context_change(thread, snapshot, ContextChange { replacement, row, first: false }).await? {
+            return Err(failed(DOMAIN, "the conversation is at work: undo the edit once its turn has ended"));
+        }
+        Ok(ThreadContextEditUndoResponse { undone: true, restored: restored as u64 })
+    }
+
+    /// Commits `change`, made of the context whose rows are `snapshot`. `false`: a turn runs or began meanwhile, and nothing of it
+    /// is written.
+    async fn commit_context_change(&self, thread: &ThreadId, snapshot: Vec<ItemId>, change: ContextChange) -> Result<bool, CoreError> {
+        let handle = self.open_handle(thread, &mixdog_core_api::call::CallContext::internal(DOMAIN)).await?;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let closed = || CoreError::Internal { incident_id: "context-edit-closed".into() };
+        handle.inbox.send(super::actor::Inbox::CommitContextChange { snapshot, change, tx }).await.map_err(|_| closed())?;
+        rx.await.map_err(|_| closed())?
+    }
+}
+
+/// `thread/contextEdit/undo`.
+pub struct ContextEditService(pub std::sync::Arc<super::SessionDirectory>);
+
+#[async_trait]
+impl DomainService for ContextEditService {
+    fn methods(&self) -> &'static [&'static str] {
+        &[UNDO]
+    }
+
+    async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
+        match req.method.as_str() {
+            UNDO => {
+                let params: ThreadContextEditUndoParams = decode(&req)?;
+                let answer = self.0.undo_context_edit(&params.thread_id, &params.item_id).await?;
+                Ok(Reply::Value(serde_json::to_value(answer).map_err(|error| failed(DOMAIN, error.to_string()))?))
+            }
+            other => Err(wrong_method(DOMAIN, other)),
+        }
+    }
+
+    fn notify(&self, _: Method, _: Value, _: ConnectionId) -> Admit {
+        Admit::Accepted
+    }
+}

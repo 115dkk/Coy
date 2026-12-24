@@ -111,6 +111,8 @@ pub struct TurnPathParts {
     pub outside: Option<Arc<dyn super::factory::OutsideAgents>>,
     /// Where a call new user input moves out of the foreground goes on; `None` keeps every call in the foreground.
     pub background: Option<mixdog_agent::tools::ToolBackground>,
+    /// The head's edit of its own context before a turn whose prompt cache is gone; `None`: the context goes as it is.
+    pub context_editor: Option<Arc<super::context_edit::ContextEditor>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -192,6 +194,7 @@ impl TurnPath {
             reuses,
             outside,
             background,
+            context_editor,
         } = parts;
         let io = ToolIo { interactive: tokens.interactive_io, durability: tokens.durability_io, maintenance: tokens.maintenance_io };
         // A tool result's images enter the attachment store through the one importer, as every other ingress does.
@@ -245,6 +248,7 @@ impl TurnPath {
             search_usage,
             outside,
             background,
+            context_editor,
         };
         let mut built = None;
         let directory = build_directory(host, deps, |directory, facts| {

@@ -152,12 +152,35 @@ providers with such a request can be kept, which is Anthropic. Whoever sets
 `before` to `summary` gets a summary written on the warm cache and held instead.
 It takes the history's place only when somebody comes back after the end.
 
-**When the entry is gone** before a turn begins, `whenGone` says what happens.
-`leave` sends the conversation as it is. `summarise` puts a summary in the
-history's place, from 20 000 tokens on. `headEdits`, the default, is to let the
-head take out of its own context what it no longer needs. It does nothing yet:
-the conversation is left as it is, and the settings answer `whenGoneApplies:
-false`.
+**When the entry is gone** before a turn begins (its lifetime ran out, or the
+provider, model or account changed), sending everything again costs the full
+price once whatever is done. `whenGone` says what happens. `leave` sends the
+conversation as it is. `summarise` puts a summary in the history's place, from
+20 000 tokens on. `headEdits`, the default, lets the head take out of its own
+context what it no longer needs:
+
+- It happens inside the turn, after the person's message is stored and shown and
+  before its first request, for messages a person typed, from 20 000 tokens on
+  and when at least a quarter of the conversation could go.
+- The head does not read the conversation for it. It gets the waiting message,
+  the last exchange and a list of the larger tool results, tool inputs and
+  answers of its own, and may look at any of them, take it out, or leave a note
+  in its place. These are requests of their own on its provider and model with
+  low effort and no cache marker, at most six and a minute in all.
+- What the person said, instructions, summaries, the last exchange, open calls
+  and anything with a picture are never offered, nor is a part whose original is
+  not in the stored history word for word.
+- Without the head's explicit end nothing is taken out: a failed request, the
+  limits and the person's Stop leave the conversation whole. That Stop ends the
+  edit and not the message.
+- Only what the model is sent changes. The transcript stays, a `contextEdit` row
+  lists what went, `thread/contextEdit/undo` puts it back, and the head reads a
+  part again with `session` `read-context`. A copy of the conversation starts
+  with everything put back.
+
+A context somebody just shaped (a compaction, a rewind, an edit undone) is left
+as it is. A change of the tools or the instructions also ends an entry, but is
+noticed only by the next answer.
 
 **No summary without Auto-compact.** With `compaction.auto` off nothing puts a
 summary in the place of a head's history by itself: not the limit, not a change
@@ -175,6 +198,7 @@ shows the active context, `/compact` compacts by hand.
 Implementation: [the settings, the chooser and the status](../native/core/crates/mixdog-ai/src/cache_keep/mod.rs),
 [the refreshes](../native/core/crates/mixdog-ai/src/warmer/keep.rs),
 [what clients and the head are told](../native/core/crates/mixdog-core/src/run_host/cache_keeper.rs),
+[the head's edit](../native/core/crates/mixdog-core/src/run_host/context_edit/mod.rs),
 [Auto-compact off](../native/core/crates/mixdog-core-session/src/session/auto_compact.rs).
 
 ## 7. On-demand loading and layered prompt management

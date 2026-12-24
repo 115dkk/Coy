@@ -1095,6 +1095,27 @@
     },
     {
       "class": "C2",
+      "method": "thread/contextEdit/undo",
+      "mutation": {
+        "domain": "thread",
+        "kind": "op"
+      },
+      "opScope": {
+        "field": "threadId",
+        "kind": "thread"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::thread::ThreadContextEditUndoParams",
+      "result": "v2::thread::ThreadContextEditUndoResponse",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C2",
       "method": "thread/queue/delete",
       "mutation": {
         "domain": "thread",

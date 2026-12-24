@@ -694,6 +694,11 @@ impl SessionPort for DirectorySessionPort {
         Ok(set)
     }
 
+    async fn read_context(&self, thread: &ThreadId, name: &str) -> Result<Option<String>, PortError> {
+        let Some(directory) = self.cache.as_ref().and_then(|keeper| keeper.directory()) else { return Ok(None) };
+        directory.original_part(thread, name).await.map_err(core)
+    }
+
     async fn schedule_compact(&self, thread: &ThreadId) -> Result<(), PortError> {
         // `rt.pendingCompactSessionIds.add(sessionId)`: the session's actor runs it once the turn settles.
         let params = json!({ "threadId": thread.as_str() });

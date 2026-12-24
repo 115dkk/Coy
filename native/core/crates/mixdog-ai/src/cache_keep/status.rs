@@ -24,12 +24,10 @@ pub enum GoneWhy {
     Expired,
     /// The history was rewritten (a compaction, a rewind, an edit) and not sent since.
     Rewritten,
-    /// The next request goes to another provider, model or account, or carries other tools or instructions.
+    /// The next request goes to another provider, model or account.
     Provider,
     Model,
     Account,
-    Tools,
-    Instructions,
 }
 
 impl GoneWhy {
@@ -40,8 +38,6 @@ impl GoneWhy {
             Self::Provider => "provider",
             Self::Model => "model",
             Self::Account => "account",
-            Self::Tools => "tools",
-            Self::Instructions => "instructions",
         }
     }
 }
@@ -151,7 +147,7 @@ mod tests {
 
     #[test]
     fn an_entry_is_gone_since_its_end_or_because_the_next_request_is_another() {
-        let expired = entry_status(&Facts { now: 4_000_000, broken: Some(GoneWhy::Tools), ..facts() });
+        let expired = entry_status(&Facts { now: 4_000_000, broken: Some(GoneWhy::Model), ..facts() });
         assert_eq!((expired.state, expired.expires_at), (State::Gone(GoneWhy::Expired), Some(4_000_000)));
         assert_eq!(expired.minutes_left(4_000_000), None);
         let rewritten = entry_status(&Facts { broken: Some(GoneWhy::Rewritten), ..facts() });

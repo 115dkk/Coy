@@ -491,6 +491,19 @@ impl SessionActor {
             ProducerMsg::Compacted { turn, compaction, header, ack } => {
                 self.accept_compacted(turn, compaction, header, ack);
             }
+            ProducerMsg::ContextChanged { turn, change, ack } => {
+                if !self.active(&turn) {
+                    let _ = ack.send(Err(RunError::NotApplied));
+                    return;
+                }
+                self.accept_context_change(Some(&turn), change, Effect::ItemAck(ack));
+            }
+            ProducerMsg::ContextEditRow { turn, row } => {
+                if self.active(&turn) {
+                    let id = row.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                    self.accept_edit_row(Some(&turn), &id, row, true, Vec::new());
+                }
+            }
             ProducerMsg::ContextRewound { turn, replacement, unchanged, ack } => {
                 if !self.active(&turn) {
                     let _ = ack.send(Err(RunError::NotApplied));

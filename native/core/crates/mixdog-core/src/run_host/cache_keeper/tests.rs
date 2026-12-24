@@ -7,17 +7,7 @@ fn header(value: Value) -> Header {
 }
 
 fn sent() -> Sent {
-    Sent {
-        at: 1_000,
-        provider: "anthropic".into(),
-        model: "claude".into(),
-        account: "acct-a".into(),
-        tools: digest(&Vec::<()>::new()),
-        instructions: String::new(),
-        kept: true,
-        rewritten: false,
-        context_tokens: 30_000,
-    }
+    Sent { at: 1_000, provider: "anthropic".into(), model: "claude".into(), account: "acct-a".into(), kept: true, rewritten: false, context_tokens: 30_000 }
 }
 
 #[test]
@@ -44,13 +34,13 @@ fn what_parts_the_next_request_from_the_entry_is_named() {
         own.extend(extra.as_object().cloned().unwrap());
         own
     };
-    assert_eq!(broken(&sent(), &with(json!({})), None), None, "one provider goes by two names");
-    assert_eq!(broken(&sent(), &with(json!({ "model": "other" })), None), Some(GoneWhy::Model));
-    assert_eq!(broken(&sent(), &with(json!({ "provider": "openai", "model": "gpt" })), None), Some(GoneWhy::Provider));
-    assert_eq!(broken(&sent(), &with(json!({ "pendingRoute": { "provider": "anthropic", "model": "next" } })), None), Some(GoneWhy::Model));
-    assert_eq!(broken(&sent(), &with(json!({ "account": "acct-b" })), None), Some(GoneWhy::Account));
-    assert_eq!(broken(&sent(), &with(json!({ "account": "acct-a" })), None), None);
-    assert_eq!(broken(&Sent { rewritten: true, ..sent() }, &with(json!({})), None), Some(GoneWhy::Rewritten));
+    assert_eq!(broken(&sent(), &with(json!({}))), None, "one provider goes by two names");
+    assert_eq!(broken(&sent(), &with(json!({ "model": "other" }))), Some(GoneWhy::Model));
+    assert_eq!(broken(&sent(), &with(json!({ "provider": "openai", "model": "gpt" }))), Some(GoneWhy::Provider));
+    assert_eq!(broken(&sent(), &with(json!({ "pendingRoute": { "provider": "anthropic", "model": "next" } }))), Some(GoneWhy::Model));
+    assert_eq!(broken(&sent(), &with(json!({ "account": "acct-b" }))), Some(GoneWhy::Account));
+    assert_eq!(broken(&sent(), &with(json!({ "account": "acct-a" }))), None);
+    assert_eq!(broken(&Sent { rewritten: true, ..sent() }, &with(json!({}))), Some(GoneWhy::Rewritten));
 }
 
 #[test]
@@ -96,6 +86,7 @@ fn a_returning_conversation_is_summarised_only_for_whoever_chose_it() {
         ("left as it is", Return { settings: with(WhenGone::Leave), ..chosen }, Gone::Leave),
         ("Auto-compact off", Return { auto_compact: false, ..chosen }, Gone::Leave),
         ("the entry lives", Return { state: State::Live, ..chosen }, Gone::Leave),
+        ("somebody just shaped the context", Return { state: State::Gone(GoneWhy::Rewritten), ..chosen }, Gone::Leave),
         ("nothing was sent", Return { state: State::None, ..chosen }, Gone::Leave),
         ("a small context", Return { context_tokens: Some(19_999), ..chosen }, Gone::Leave),
         ("no lifetime named, back at once", Return { state: State::Unknown, rested: false, ..chosen }, Gone::Leave),

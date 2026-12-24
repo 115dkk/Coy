@@ -58,6 +58,7 @@ pub mod compaction_redactor;
 pub mod compaction_world;
 pub mod compactors;
 pub mod compose_parts;
+pub mod context_edit;
 pub mod context_world;
 pub mod deferred_manifest;
 mod deferred_select;

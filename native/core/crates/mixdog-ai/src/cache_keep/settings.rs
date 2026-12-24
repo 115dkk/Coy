@@ -174,10 +174,8 @@ impl PromptCache {
         });
         view["beforeApplies"] = json!(settings.before != Before::Summary || auto);
         view["whenGoneApplies"] = json!(match settings.when_gone {
-            // The head cannot edit its context yet: the conversation is left as it is, never summarised in its place.
-            WhenGone::HeadEdits => false,
             WhenGone::Summarise => auto,
-            WhenGone::Leave => true,
+            WhenGone::HeadEdits | WhenGone::Leave => true,
         });
         view
     }
@@ -250,6 +248,6 @@ mod tests {
         let on = view(json!({}), summaries);
         assert_eq!((&on["beforeApplies"], &on["whenGoneApplies"], &on["rule"]), (&json!(true), &json!(true), &json!("share")));
         let edits = view(json!({ "auto": false }), json!({}));
-        assert_eq!((&edits["beforeApplies"], &edits["whenGoneApplies"]), (&json!(true), &json!(false)));
+        assert_eq!((&edits["beforeApplies"], &edits["whenGoneApplies"]), (&json!(true), &json!(true)));
     }
 }

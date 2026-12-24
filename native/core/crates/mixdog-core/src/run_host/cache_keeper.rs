@@ -24,7 +24,6 @@ use mixdog_ai::warmer::plan::Prices;
 use mixdog_ai::warmer::stores::TouchStore;
 use mixdog_app_protocol::v2::cache::{CacheGoneWhy, CacheKeep, CacheKeepAction, CacheKeepStopped, CacheProof, CacheState, CacheStatus};
 use mixdog_app_protocol::v2::thread::ThreadContext;
-use mixdog_core_api::domain::provider::{ModelRequest, Role};
 use mixdog_core_api::ids::ThreadId;
 use mixdog_core_config::config::Config;
 use mixdog_core_ports::ports::threads::Section;
@@ -66,8 +65,6 @@ struct Sent {
     provider: String,
     model: String,
     account: String,
-    tools: String,
-    instructions: String,
     /// The conversation is a head's or a plain chat's: it is kept.
     kept: bool,
     /// The history was rewritten since.
@@ -78,8 +75,8 @@ struct Sent {
 impl Sent {
     fn json(&self) -> Value {
         json!({
-            "at": self.at, "provider": self.provider, "model": self.model, "account": self.account, "tools": self.tools,
-            "instructions": self.instructions, "kept": self.kept, "rewritten": self.rewritten, "contextTokens": self.context_tokens,
+            "at": self.at, "provider": self.provider, "model": self.model, "account": self.account,
+            "kept": self.kept, "rewritten": self.rewritten, "contextTokens": self.context_tokens,
         })
     }
 
@@ -91,33 +88,11 @@ impl Sent {
             provider: text("provider"),
             model: text("model"),
             account: text("account"),
-            tools: text("tools"),
-            instructions: text("instructions"),
             kept: flag("kept"),
             rewritten: flag("rewritten"),
             context_tokens: value.get("contextTokens").and_then(Value::as_u64).unwrap_or(0),
         })
     }
-}
-
-fn digest(of: &dyn std::fmt::Debug) -> String {
-    use sha2::Digest;
-    struct Hashed(sha2::Sha256);
-    impl std::fmt::Write for Hashed {
-        fn write_str(&mut self, text: &str) -> std::fmt::Result {
-            self.0.update(text.as_bytes());
-            Ok(())
-        }
-    }
-    let mut hashed = Hashed(sha2::Sha256::new());
-    let _ = std::fmt::Write::write_fmt(&mut hashed, format_args!("{of:?}"));
-    mixdog_js::hex_encode(&hashed.0.finalize()[..16])
-}
-
-/// The tools and the instructions of a request, each as a digest: either one that differs leaves nothing of the entry readable.
-fn prefix_of(request: &ModelRequest) -> (String, String) {
-    let instructions: Vec<_> = request.messages.iter().take_while(|message| message.role == Role::System).map(|message| &message.content).collect();
-    (digest(&request.tools), digest(&instructions))
 }
 
 fn text_of<'a>(header: &'a Header, key: &str) -> &'a str {
@@ -135,7 +110,7 @@ pub fn is_kept(header: &Header) -> bool {
 
 /// The provider, the model and the pinned account (empty for none) of the conversation's next request: those of a pick held for
 /// the next turn, else the header's own.
-fn next_route(header: &Header) -> (String, String, String) {
+pub(super) fn next_route(header: &Header) -> (String, String, String) {
     let pick = header.get("pendingRoute").and_then(Value::as_object).filter(|pick| !text_of(pick, "model").is_empty());
     let own = |key: &str| text_of(header, key).to_owned();
     let picked = |key: &str| pick.map(|pick| text_of(pick, key).to_owned()).filter(|text| !text.is_empty()).unwrap_or_else(|| own(key));
@@ -204,11 +179,6 @@ impl CacheKeeper {
 
     /// Until when the provider holds the conversation of `header`, from what is on record.
     pub fn status(&self, thread: &ThreadId, header: &Header) -> Status {
-        self.status_with(thread, header, None)
-    }
-
-    /// [`Self::status`], and with the conversation's next request at hand whether its tools or instructions are the entry's.
-    fn status_with(&self, thread: &ThreadId, header: &Header, next: Option<&ModelRequest>) -> Status {
         let now = self.parts.clock.now_ms();
         let sent = self.sent(thread.as_str());
         let recorded = header.get("lastProviderSendAt").and_then(Value::as_f64).filter(|at| at.is_finite() && *at > 0.0).map(|at| at as i64);
@@ -222,13 +192,31 @@ impl CacheKeeper {
             last_send: sent.as_ref().map(|sent| sent.at).into_iter().chain(recorded).max(),
             lifetime: declared_lifetime(header),
             proven,
-            broken: sent.as_ref().and_then(|sent| broken(sent, header, next)),
+            broken: sent.as_ref().and_then(|sent| broken(sent, header)),
         })
     }
 
-    /// Whether the conversation's next request reads nothing from the cache, `next` being that request as far as it is known.
-    pub fn gone(&self, thread: &ThreadId, header: &Header, next: Option<&ModelRequest>) -> bool {
-        self.status_with(thread, header, next).is_gone()
+    /// The size of `thread`'s context at its last send; 0 where none is on record.
+    pub fn last_size(&self, thread: &ThreadId) -> u64 {
+        self.sent(thread.as_str()).map_or(0, |sent| sent.context_tokens)
+    }
+
+    /// Whether the head of `thread` edits its own context before the turn that waits: the person left it to the head, and the
+    /// entry its request would read is gone.
+    pub fn head_edits(&self, thread: &ThreadId, header: &Header) -> bool {
+        if self.settings().when_gone != mixdog_ai::cache_keep::WhenGone::HeadEdits || !is_kept(header) {
+            return false;
+        }
+        let status = self.status(thread, header);
+        lost(status.state, self.rested(header, status.touched_at))
+    }
+
+    pub fn directory(&self) -> Option<Arc<mixdog_core_session::session::SessionDirectory>> {
+        self.parts.directory.directory()
+    }
+
+    pub fn now(&self) -> i64 {
+        self.parts.clock.now_ms()
     }
 
     /// [`Self::status`] as clients read it, with what the core does about the entry.
@@ -306,7 +294,6 @@ impl CacheKeeper {
         // The names the session goes by, not the wire's: the next request is compared with the header.
         let header = self.parts.directory.live_header(thread.as_str());
         let own = |key: &str, or: &str| header.as_deref().map(|header| text_of(header, key)).filter(|text| !text.is_empty()).unwrap_or(or).to_owned();
-        let (tools, instructions) = prefix_of(&side.request);
         let usage = &reply.usage;
         let excludes = mixdog_ai::registry::accounted::adapter_input_excludes_cache(&*side.provider);
         let sent = Sent {
@@ -314,8 +301,6 @@ impl CacheKeeper {
             provider: canonical_route_provider(&own("provider", provider_name)),
             model: own("model", &side.request.model),
             account: reply.account_routing.as_ref().map(|routing| routing.account_id.clone()).unwrap_or_default(),
-            tools,
-            instructions,
             kept: header.as_deref().is_some_and(is_kept),
             rewritten: false,
             context_tokens: usage.input_tokens + if excludes { usage.cache_read_tokens + usage.cache_write_tokens } else { 0 },
@@ -372,11 +357,22 @@ struct Return {
     context_tokens: Option<u64>,
 }
 
+/// Whether the conversation lost its entry, so that sending it whole costs the full price whatever is done (ADR 0026, decision 5).
+/// Not so where somebody just shaped the context (a compaction, a rewind, an edit undone): that context is the one they want. And
+/// not so where nothing was sent: a copy may read the entry of the conversation it was made from.
+fn lost(state: State, rested: bool) -> bool {
+    match state {
+        State::Live | State::None | State::Gone(GoneWhy::Rewritten) => false,
+        State::Gone(_) => true,
+        State::Unknown => rested,
+    }
+}
+
 /// What happens before the turn. In doubt the conversation stays whole.
 fn before(back: &Return) -> Gone {
     // A summary somebody chose for the end takes the history's place once the end came, whatever else is chosen.
     let summarises = back.settings.when_gone == mixdog_ai::cache_keep::WhenGone::Summarise || (back.held && back.settings.before == Before::Summary);
-    let gone = matches!(back.state, State::Gone(_)) || (back.state == State::Unknown && back.rested);
+    let gone = lost(back.state, back.rested);
     let worth = back.context_tokens.is_none_or(|tokens| tokens >= WORTH_TOKENS);
     if summarises && back.auto_compact && gone && worth { Gone::Summarise } else { Gone::Leave }
 }
@@ -409,7 +405,7 @@ impl CacheKeeper {
 }
 
 /// What parts the next request of `header` from the entry `sent` wrote.
-fn broken(sent: &Sent, header: &Header, next: Option<&ModelRequest>) -> Option<GoneWhy> {
+fn broken(sent: &Sent, header: &Header) -> Option<GoneWhy> {
     let (provider, model, pinned) = next_route(header);
     if !provider.is_empty() && provider != sent.provider {
         return Some(GoneWhy::Provider);
@@ -420,14 +416,7 @@ fn broken(sent: &Sent, header: &Header, next: Option<&ModelRequest>) -> Option<G
     if !pinned.is_empty() && !sent.account.is_empty() && pinned != sent.account {
         return Some(GoneWhy::Account);
     }
-    if sent.rewritten {
-        return Some(GoneWhy::Rewritten);
-    }
-    let (tools, instructions) = prefix_of(next?);
-    if tools != sent.tools {
-        return Some(GoneWhy::Tools);
-    }
-    (instructions != sent.instructions).then_some(GoneWhy::Instructions)
+    sent.rewritten.then_some(GoneWhy::Rewritten)
 }
 
 fn wire(status: &Status) -> CacheStatus {
@@ -443,8 +432,6 @@ fn wire(status: &Status) -> CacheStatus {
                 GoneWhy::Provider => CacheGoneWhy::Provider,
                 GoneWhy::Model => CacheGoneWhy::Model,
                 GoneWhy::Account => CacheGoneWhy::Account,
-                GoneWhy::Tools => CacheGoneWhy::Tools,
-                GoneWhy::Instructions => CacheGoneWhy::Instructions,
             }),
         ),
     };

@@ -13289,6 +13289,27 @@
       ],
       "type": "object"
     },
+    "ThreadContextEditUndoParams": {
+      "additionalProperties": false,
+      "description": "Params of `thread/contextEdit/undo`: the `contextEdit` item whose parts go back into the model's context.",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "itemId",
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
     "ThreadContextStatusParams": {
       "description": "Params of `thread/contextStatus`.",
       "properties": {
@@ -17808,6 +17829,29 @@
         },
         "params": {
           "$ref": "#/definitions/ThreadCompactStartParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Everything one edit of the head took out of its context goes back into it (ADR 0026).",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "thread/contextEdit/undo"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadContextEditUndoParams"
         }
       },
       "required": [

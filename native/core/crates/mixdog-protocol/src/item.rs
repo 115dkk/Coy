@@ -763,6 +763,56 @@ pub enum UserInput {
     },
 }
 
+/// How the head's edit of its own context stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ContextEditState {
+    /// The head is deciding; the turn begins after it.
+    Running,
+    /// The entries were taken out.
+    Done,
+    /// The head needs all of it: nothing was taken out.
+    Kept,
+    /// The person stopped it: nothing was taken out, and the turn went on.
+    Stopped,
+    /// The head came to no end in its time or its answers: nothing was taken out.
+    Limit,
+    /// A request failed (`meta.detail` says why): nothing was taken out.
+    Failed,
+    /// Everything was put back.
+    Undone,
+}
+
+/// What a part the head took out of its context is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ContextEditKind {
+    /// The result of a tool.
+    Result,
+    /// What the head gave a tool as its input.
+    Input,
+    /// What the head said in an earlier answer.
+    Answer,
+}
+
+/// One part the head took out of its context. The transcript still shows it where it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ContextEditEntry {
+    pub id: String,
+    pub kind: ContextEditKind,
+    pub title: String,
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub tokens: u64,
+    /// What the head left in its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional))]
+    pub note: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -831,6 +881,21 @@ pub enum ThreadItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "codegen", ts(optional))]
         status: Option<CompactionStatus>,
+        #[serde(default)]
+        meta: ItemMeta,
+    },
+    /// The head's edit of its own context before a turn whose prompt cache was gone. Only what the model is sent changed.
+    #[serde(rename_all = "camelCase")]
+    ContextEdit {
+        id: ItemId,
+        /// The size of the conversation before and after, estimated.
+        #[cfg_attr(feature = "codegen", ts(type = "number"))]
+        tokens_before: u64,
+        #[cfg_attr(feature = "codegen", ts(type = "number"))]
+        tokens_after: u64,
+        #[serde(default)]
+        entries: Vec<ContextEditEntry>,
+        state: ContextEditState,
         #[serde(default)]
         meta: ItemMeta,
     },
@@ -1043,6 +1108,7 @@ impl ThreadItem {
             | Self::AgentMessage { id, .. }
             | Self::Reasoning { id, .. }
             | Self::ContextCompaction { id, .. }
+            | Self::ContextEdit { id, .. }
             | Self::SubAgentActivity { id, .. }
             | Self::ToolCall { id, .. }
             | Self::StatusRow { id, .. }

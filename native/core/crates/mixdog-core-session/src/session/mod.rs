@@ -42,6 +42,7 @@ pub mod close;
 mod completion_card_tests;
 pub mod completion_holders;
 mod completions;
+pub mod context_edit;
 mod control;
 pub mod delegation;
 pub mod delete;

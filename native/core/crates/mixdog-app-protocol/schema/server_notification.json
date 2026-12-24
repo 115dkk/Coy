@@ -357,9 +357,7 @@
         {
           "enum": [
             "model",
-            "account",
-            "tools",
-            "instructions"
+            "account"
           ],
           "type": "string"
         },
@@ -378,7 +376,7 @@
           "type": "string"
         },
         {
-          "description": "The next request goes to another provider, model or account, or carries other tools or instructions.",
+          "description": "The next request goes to another provider, model or account.",
           "enum": [
             "provider"
           ],
@@ -752,6 +750,119 @@
         "target"
       ],
       "type": "object"
+    },
+    "ContextEditEntry": {
+      "description": "One part the head took out of its context. The transcript still shows it where it was.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/ContextEditKind"
+        },
+        "note": {
+          "description": "What the head left in its place.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tokens": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "tokens"
+      ],
+      "type": "object"
+    },
+    "ContextEditKind": {
+      "description": "What a part the head took out of its context is.",
+      "oneOf": [
+        {
+          "description": "The result of a tool.",
+          "enum": [
+            "result"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "What the head gave a tool as its input.",
+          "enum": [
+            "input"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "What the head said in an earlier answer.",
+          "enum": [
+            "answer"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ContextEditState": {
+      "description": "How the head's edit of its own context stands.",
+      "oneOf": [
+        {
+          "description": "The head is deciding; the turn begins after it.",
+          "enum": [
+            "running"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The entries were taken out.",
+          "enum": [
+            "done"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The head needs all of it: nothing was taken out.",
+          "enum": [
+            "kept"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The person stopped it: nothing was taken out, and the turn went on.",
+          "enum": [
+            "stopped"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The head came to no end in its time or its answers: nothing was taken out.",
+          "enum": [
+            "limit"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A request failed (`meta.detail` says why): nothing was taken out.",
+          "enum": [
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Everything was put back.",
+          "enum": [
+            "undone"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "CoreDrainParams": {
       "description": "Notification `core/drain` (`lifecycle-remote.md` §5.1 step 2): the core is draining; sent to every connected client with what is still running, and the token that authorizes an abort.",
@@ -5632,6 +5743,57 @@
           },
           "required": [
             "id",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The head's edit of its own context before a turn whose prompt cache was gone. Only what the model is sent changed.",
+          "properties": {
+            "entries": {
+              "default": [],
+              "items": {
+                "$ref": "#/definitions/ContextEditEntry"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "meta": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ItemMeta"
+                }
+              ],
+              "default": {}
+            },
+            "state": {
+              "$ref": "#/definitions/ContextEditState"
+            },
+            "tokensAfter": {
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "tokensBefore": {
+              "description": "The size of the conversation before and after, estimated.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "contextEdit"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "state",
+            "tokensAfter",
+            "tokensBefore",
             "type"
           ],
           "type": "object"

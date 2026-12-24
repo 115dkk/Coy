@@ -64,6 +64,8 @@ pub struct HostParts {
     pub outside: Option<Arc<dyn super::factory::OutsideAgents>>,
     /// Where a call new user input moves out of the foreground goes on; `None` keeps every call in the foreground.
     pub background: Option<mixdog_agent::tools::ToolBackground>,
+    /// The head's edit of its own context before a turn whose prompt cache is gone; `None`: the context goes as it is.
+    pub context_editor: Option<Arc<super::context_edit::ContextEditor>>,
 }
 
 /// The session directory over `deps`, whose `runs` is the real run factory.
@@ -102,6 +104,7 @@ pub fn build_directory(
             search_usage,
             outside,
             background,
+            context_editor,
         } = host;
         let services = HostServices {
             outside,
@@ -128,6 +131,7 @@ pub fn build_directory(
             shells,
             exclusions,
             turn_settings,
+            context_editor,
         };
         let parts = Arc::new(HostRunParts::new(services));
         next.bind(directory.clone(), parts.clone());

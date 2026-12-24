@@ -136,6 +136,11 @@ pub trait SessionPort: Send + Sync {
     async fn rename(&self, thread: &ThreadId, title: &str) -> Result<String, RenameError>;
     /// Compaction runs right after the current turn finishes.
     async fn schedule_compact(&self, thread: &ThreadId) -> Result<(), PortError>;
+    /// The original of a part the caller took out of its own context, by the name that stands in its place; `None` where its
+    /// history has none of that name.
+    async fn read_context(&self, _thread: &ThreadId, _name: &str) -> Result<Option<String>, PortError> {
+        Ok(None)
+    }
     /// Returns the new session id and whether the copy was compacted.
     async fn fork(&self, thread: &ThreadId, compact: bool) -> Result<(String, bool), PortError>;
     async fn sidebar(&self, thread: &ThreadId, flag: SidebarFlag, value: bool) -> Result<(), PortError>;
@@ -431,6 +436,17 @@ impl SessionTool {
                 require_lead(ctx, action)?;
                 self.port.schedule_compact(thread).await?;
                 text(pretty(&Compacting { action, session_id, scheduled: true, note: "Compaction runs right after the current turn finishes." }))
+            }
+            "read-context" => {
+                require_lead(ctx, action)?;
+                let name = field(args, "item_id");
+                if name.is_empty() {
+                    return Err(invalid("item_id", "session: item_id is required for action=read-context"));
+                }
+                match self.port.read_context(thread, &name).await? {
+                    Some(original) => text(original),
+                    None => Err(invalid("item_id", format!("session: this session's history has no part {name}"))),
+                }
             }
             "fork" => {
                 require_lead(ctx, action)?;
