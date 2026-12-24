@@ -465,6 +465,10 @@ impl PageDocument {
         if self.link.is_some() {
             let again = self.facts.url == url.as_str();
             self.say(if again { ToEngine::Reload } else { ToEngine::Navigate { url: url.to_string() } });
+            // The engine says so too, once it gets to it. A page that keeps it busy may hold that up for long.
+            self.facts.loading = true;
+            cx.emit(DocumentEvent::Changed);
+            cx.notify();
             return None;
         }
         let core = self.core.clone();
@@ -597,13 +601,21 @@ impl PageDocument {
             self.has_icon(self.facts.icon.as_deref().and_then(picture_of), cx);
         }
         let moved = before.url != self.facts.url;
-        if moved && let Some(url) = Url::parse(&self.facts.url).ok().filter(at_home) {
+        // It may come to rest where it was, and not where the person sent it: that led to the web, or was given up.
+        let rests = before.loading && !self.facts.loading;
+        if (moved || rests)
+            && let Some(url) = Url::parse(&self.facts.url).ok().filter(at_home)
+        {
+            // What it wanted at the last one. But to the empty page it goes when it was led to the web and has nowhere to go back to, and then
+            // the line is all that says so.
+            if moved && url.scheme() != "about" {
+                self.line = self.line.take().filter(|line| !matches!(line, Line::Elsewhere(_) | Line::Went(_) | Line::Wants(_)));
+            }
             self.is_at(url, window, cx);
-            // What it wanted at the last one.
-            self.line = self.line.take().filter(|line| !matches!(line, Line::Elsewhere(_) | Line::Went(_) | Line::Wants(_)));
         }
-        // It loads by itself, by a link or a script or because it goes back. The engine does not say when nobody answers.
-        if self.facts.loading && (moved || !before.loading) {
+        // It loads by itself, by a link or a script or because it goes back. The engine does not say when nobody answers. Where the person
+        // has sent it, that is known already.
+        if self.facts.loading && (moved || !before.loading) && self.url.as_ref().is_some_and(|url| url.as_str() == self.facts.url) {
             self.check(cx);
         }
         cx.emit(DocumentEvent::Changed);
@@ -724,6 +736,10 @@ impl PageDocument {
         if can {
             self.leaves(window, cx);
             self.say(if back { ToEngine::Back } else { ToEngine::Forward });
+            // The engine may have that page still, and shows it though nobody answers any more. If it has to load it, that is found out then.
+            if self.state == State::Silent {
+                self.stands(State::There, cx);
+            }
         }
     }
 
