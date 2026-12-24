@@ -172,10 +172,10 @@ jobs:
           # that notice select it too.
           DESKTOP_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-server-client|app-wire|brand|core-api|fsio|image-egress|js|launch|protocol|rt|statefile|store|termtext|tui-style|view-model|workspace-hack)'
           # The phone's workspace builds the core's client library and the crates under it by path, and coy-presentation. Its app
-          # takes fonts and words from the desktop. The lab behind it runs the gateway (mixdog-reach) and the pairing screen, so
+          # takes fonts and words from the desktop. The lab behind it runs the gateway (mixdog-reach), its files and the pairing screen, so
           # they select it too; it takes the desktop app and coyd from their own jobs, which it therefore selects.
           PHONE_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-server-client|app-wire|brand|js|parcel|protocol|reach-wire|rt|termtext|tui-style|view-model)'
-          PHONE_RE="^(native/phone/|scripts/phone/|\.github/actions/phone-lab-|native/core/crates/(${PHONE_CORE_CRATES}|mixdog-(reach|app-server-transport))/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/desktop/crates/coy-presentation/|native/desktop/crates/coy-desktop/src/pairing_screen|native/desktop/assets/(fonts|i18n)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/(rust-crates-phone-NOTICE|MPL-2\.0)\.txt$|${TOOLCHAIN}|${WORKFLOW})"
+          PHONE_RE="^(native/phone/|scripts/phone/|\.github/actions/phone-lab-|native/core/crates/(${PHONE_CORE_CRATES}|mixdog-(reach|app-server-transport|parcel-book|parcel-folder))/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/desktop/crates/coy-presentation/|native/desktop/crates/coy-desktop/src/pairing_screen|native/desktop/assets/(fonts|i18n)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/(rust-crates-phone-NOTICE|MPL-2\.0)\.txt$|${TOOLCHAIN}|${WORKFLOW})"
           flag phone "$PHONE_RE"
           flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})|${PHONE_RE}"
           # The engine host builds two crates of the desktop by path. Servo is not built here (servo-spike.yml, release.yml).

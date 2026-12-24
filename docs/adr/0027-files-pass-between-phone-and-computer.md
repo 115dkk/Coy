@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first slice stands and has proven decisions 2, 3 and 7 on one computer; the network and the phone are to come
+status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first two slices stand: files pass both ways between the core and a software phone; the app is to come
 ---
 
 # Files pass between the phone and the computer, whoever sends them
@@ -18,7 +18,7 @@ Raising the numbers is not enough. A piece in base64 is a third larger, a long t
 
 1. **A file is offered, and the receiving side decides.** An offer has an id, a name, a size, who sends it (the person, or which session's agent) and what it is for. The other side accepts, and pulls the bytes. Both sides can offer and both can receive: nothing in the messages says "phone" or "computer", so an agent on the phone needs no second protocol.
 2. **The bytes have a connection of their own**, one for each transfer. It goes to the same door, with the same pinned certificates (ADR 0010) and an application protocol name of its own, and carries raw bytes instead of JSON. The offers and the progress stay on the conversation's connection. A transfer yields to the conversation.
-3. **The size is bounded by the free space of the receiving side alone.** The receiver grants how far the sender may go, from what it has written and a window of 8 MiB. So neither side holds more than the window, to pause is to grant nothing more, and a smaller window makes a transfer yield to the conversation. A transfer has no lifetime. It ends when it is complete, cancelled, or the phone is removed. The receiving side writes a partial file next to the target and a small record beside it. Bytes come in order, so what is missing is always the end of the file, and one number says where to go on. It is raised only when the bytes below it are on the disk. After a lost connection, a change of network or a restart the transfer goes on there, if the source has the same size and stamp and the last piece held (up to 1 MiB) has the same digest on both sides. A source that changed is told and starts again from nothing; bytes of two versions are never mixed. The file gets its name when every byte is there and on the disk.
+3. **The size is bounded by the free space of the receiving side alone.** The receiver grants how far the sender may go, from what it has written and a window. The window is what arrives in 500 ms, and in 150 ms while the phone's conversation is in use (a frame of it in the last 3 s), never under 128 KiB or over 8 MiB. So neither side holds more than the window, a transfer yields to the conversation, and to pause is to grant nothing more. The connection of a paused transfer ends after 10 s, so that the phone's radio can rest, and to resume is to dial again. A transfer has no lifetime. It ends when it is complete, cancelled, or the phone is removed. The receiving side writes a partial file next to the target and a small record beside it. Bytes come in order, so what is missing is always the end of the file, and one number says where to go on. It is raised only when the bytes below it are on the disk. After a lost connection, a change of network or a restart the transfer goes on there, if the source has the same size and stamp and the last piece held (up to 1 MiB) has the same digest on both sides. A source that changed is told and starts again from nothing; bytes of two versions are never mixed. The file gets its name when every byte is there and on the disk.
 4. **On Wi-Fi the phone receives by itself, on mobile data it asks first** and says how large the file is. The person can change either: always ask, ask on mobile data (the default), never ask. A Wi-Fi that Android calls metered, such as another phone's hotspot, counts as mobile data. A transfer that began on Wi-Fi stops and asks when the phone falls back to mobile data.
 5. **Files land where the person finds them.** On the phone that is `Download/Coy`, or a folder the person chose. On the computer it is the folder of the session the file was sent to, else `Coy` in the downloads. A file never replaces another, and nothing is opened or run by itself. A name is cleaned of what the receiving system cannot hold, and of paths.
 6. **An agent sends with a tool**, under the rules its reading tools have: what it may not read it cannot send, and auto mode judges the call as any other. The conversation shows the file with its progress. A file the person sends from the phone goes to a session as a path on the computer, not as an attachment inside the prompt, so the limits of attachments do not apply to it.
@@ -29,15 +29,15 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 ## Order
 
 1. _Done._ The crate with its messages (`mixdog-parcel`), and a file that is sent and a folder that receives for the computer (`mixdog-parcel-folder`). Cut after every byte count in both directions, with and without a crash of the receiver, a transfer ends with the file that was sent. 20 GiB went through in under 9 MB of memory. The phone gets a store of its own, held to the same kit of checks.
-2. The core's door and the software phone, both ways.
+2. _Done._ The core's door (`coy-files/1`, at most four connections for each phone), the book of transfers (`mixdog-parcel-book`), the methods `files/…`, and the phone's core with the software phone, both ways. A transfer goes on after a restart of the core and of the phone's program.
 3. The app: receive, the question on mobile data, the setting, and "share to Coy" from other apps.
 4. The agent's tool, and the row in the conversation on both sides.
 5. The other direction for an agent on the phone, with issue #41.
 
-## To be found out in the first slice
+## To be found out
 
 - What Android lets a long transfer do with the screen off. The app's service is of the kind for connected devices; newer versions have a kind of job of their own for transfers a person started, and limits for the others.
-- Whether a second connection leaves the conversation as quick as it was on a poor mobile network, or needs a limit of its own.
+- Whether a second connection leaves the conversation as quick as it was on a poor mobile network. On an emulated line it needs the limit of decision 3. The median answer to a small request beside a transfer, on a line of 20 Mbit/s with a round trip of 50 ms: 52 ms without a transfer, about 550 ms with a fixed window of 8 MiB, 140 ms with the rule, which keeps 18 to 19 Mbit/s for the file. At 5 Mbit/s and 100 ms: 105, about 1800 and 190 ms. The first request after a pause takes 400 to 460 ms, since the window is still the large one. A real mobile network has not been measured.
 
 ## Considered
 
