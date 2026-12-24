@@ -47,7 +47,7 @@ pub(super) struct Table {
     /// The core is being asked to take them.
     pub(super) offering: Vec<OfferId>,
     /// Counts what the core said, to tell news from a list that was read before it.
-    heard: u64,
+    pub(super) heard: u64,
     is_known: bool,
     is_closing: bool,
 }
@@ -56,7 +56,9 @@ struct Row {
     id: OfferId,
     /// As the core last said.
     seen: Seen,
+    /// When the last news of it came, and when it was last spoken of at all.
     heard: u64,
+    spoken_of: u64,
     live: Option<Live>,
     /// Not before this, after a connection that ended.
     not_before: Option<Instant>,
@@ -102,9 +104,21 @@ impl Table {
                     // Somebody wants it to go on. The wait was only for a line that broke.
                     row.not_before = None;
                 }
-                (row.seen, row.heard) = (seen, heard);
+                (row.seen, row.heard, row.spoken_of) = (seen, heard, heard);
             }
-            None => self.rows.insert(0, Row { id, seen, heard, live: None, not_before: None, wait: FIRST_WAIT }),
+            None => self.rows.insert(0, Row { id, seen, heard, spoken_of: heard, live: None, not_before: None, wait: FIRST_WAIT }),
+        }
+    }
+
+    /// Takes in the answer to a call that was made when `since` was the last that was heard. The core tells of a change before it
+    /// answers, and an answer that was lost with its connection comes again as it was then: news that came meanwhile are newer, and a
+    /// list that comes next is.
+    pub(super) fn answered(&mut self, seen: Seen, since: u64) {
+        let id = seen.id.clone();
+        let heard = self.rows.iter().find(|row| row.seen.id == id).map_or(since, |row| row.heard);
+        if heard <= since {
+            self.hear(seen);
+            self.rows.iter_mut().filter(|row| row.seen.id == id).for_each(|row| row.heard = heard);
         }
     }
 
@@ -117,7 +131,7 @@ impl Table {
             }
         }
         // What the list does not name the core has forgotten, unless it came after the question.
-        self.rows.retain(|row| row.heard > since || row.live.is_some());
+        self.rows.retain(|row| row.spoken_of > since || row.live.is_some());
         self.rows.sort_by_key(|row| std::cmp::Reverse(row.seen.at));
         self.is_known = true;
     }

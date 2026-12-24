@@ -133,14 +133,15 @@ impl Shared {
             transfer: Seen,
         }
         let client = self.inner.client().await?;
-        let answer = loop {
+        let (answer, since) = loop {
+            let since = self.table().heard;
             match client.call_raw(method, params.clone(), CallOptions::default()).await {
                 Err(ClientError::ConnectionLost | ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => {}
-                answer => break answer?,
+                answer => break (answer?, since),
             }
         };
         let News { transfer } = News::deserialize(answer).map_err(|error| PhoneError::Protocol(format!("{method}: {error}")))?;
-        self.table().hear(transfer.clone());
+        self.table().answered(transfer.clone(), since);
         self.wake.notify_one();
         Ok(transfer)
     }

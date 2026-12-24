@@ -107,6 +107,12 @@ struct Core {
     phone: Arc<SoftwareKey>,
     /// It is from before there were files.
     is_old: AtomicBool,
+    /// Nobody gets in: the computer is asleep.
+    is_away: AtomicBool,
+    /// It takes no offer now, as a core that is stopping.
+    is_stopping: AtomicBool,
+    /// Its answer to `files/answer` comes once the file has passed: a slow disk writes the book meanwhile.
+    is_late: AtomicBool,
     /// Lines that end once so many bytes have passed, the next one first.
     breaks: Mutex<Vec<u64>>,
     dialled: AtomicUsize,
@@ -126,6 +132,9 @@ impl Core {
             key: key(),
             phone: key(),
             is_old: AtomicBool::new(false),
+            is_away: AtomicBool::new(false),
+            is_stopping: AtomicBool::new(false),
+            is_late: AtomicBool::new(false),
             breaks: Mutex::default(),
             dialled: AtomicUsize::new(0),
             folder: tempfile::tempdir().unwrap(),
@@ -140,6 +149,9 @@ impl Core {
     }
 
     async fn enter(self: Arc<Self>, tcp: TcpStream) {
+        if self.is_away.load(Ordering::SeqCst) {
+            return;
+        }
         tcp.set_nodelay(true).unwrap();
         let Ok(start) = LazyConfigAcceptor::new(rustls::server::Acceptor::default(), tcp).await else { return };
         let known = Arc::new(Known(self.phone.public_key().digest()));
@@ -175,6 +187,13 @@ impl Core {
                     let asked: Value = serde_json::from_str(&asked).unwrap();
                     if asked["id"].is_null() { continue }
                     let answer = self.answer(asked["method"].as_str().unwrap(), &asked["params"]);
+                    if asked["method"] == "files/answer" && self.is_late.load(Ordering::SeqCst) {
+                        while let Some(told) = news.recv().await {
+                            socket.send(Message::text(told.to_string())).await.unwrap();
+                            if told["params"]["transfer"]["state"] == "done" { break }
+                        }
+                        sleep(Duration::from_millis(100)).await;
+                    }
                     // What it told of comes before the answer, as the core has it.
                     while let Ok(news) = news.try_recv() {
                         socket.send(Message::text(news.to_string())).await.unwrap();
@@ -211,6 +230,10 @@ impl Core {
         }
         let id: OfferId = params["id"].as_str().unwrap().parse().unwrap();
         if method == "files/offer" {
+            if self.is_stopping.load(Ordering::SeqCst) {
+                let data = json!({ "reason": "domainError", "domain": "files", "code": "stopping", "message": "the core is stopping" });
+                return Err(json!({ "code": -32000, "message": "the core is stopping", "data": data }));
+            }
             if params["size"].as_u64().unwrap() > 1 << 40 || params["name"] == "too-big.bin" {
                 let data = json!({ "reason": "domainError", "domain": "files", "code": "noSpace", "message": "there is no room for the file" });
                 return Err(json!({ "code": -32000, "message": "there is no room for the file", "data": data }));
@@ -225,6 +248,10 @@ impl Core {
             }
         } else {
             assert!(FILES.contains(&method), "{method}");
+            if !self.book.lock().unwrap().rows.contains_key(&id) {
+                let data = json!({ "reason": "domainError", "domain": "files", "code": "noSuchTransfer", "message": "there is no such transfer" });
+                return Err(json!({ "code": -32000, "message": "there is no such transfer", "data": data }));
+            }
             let state = self.state(id);
             let to = match (method, state.as_str()) {
                 ("files/answer", "offered") => {
@@ -246,6 +273,16 @@ impl Core {
 
     fn state(&self, id: OfferId) -> String {
         self.book.lock().unwrap().rows[&id].transfer["state"].as_str().unwrap().to_owned()
+    }
+
+    fn tell(&self, id: OfferId, held: u64) {
+        let mut book = self.book.lock().unwrap();
+        let row = book.rows.get_mut(&id).unwrap();
+        row.transfer["held"] = json!(held);
+        let news = json!({ "method": "files/changed", "params": { "transfer": row.transfer }, "emittedAtMs": 1 });
+        if let Some(phone) = &book.phone {
+            let _ = phone.send(news);
+        }
     }
 
     /// Changes a state and tells of it.
@@ -325,7 +362,14 @@ impl Core {
         };
         let ended = tokio::select! {
             ended = work => Some(ended),
-            () = breaks => None,
+            // The phone has heard how far it is, as the core says twice a second.
+            () = async {
+                breaks.await;
+                if break_at != Some(u64::MAX) {
+                    self.tell(id, watched.borrow().held);
+                    sleep(Duration::from_millis(50)).await;
+                }
+            } => None,
         };
         while threads.at_work() > 0 {
             sleep(Duration::from_millis(1)).await;
@@ -358,7 +402,6 @@ impl Core {
     }
 }
 
-/// The app, as long as it is not ended.
 /// A shelf on a card that is not in the phone.
 struct Away;
 
@@ -372,6 +415,7 @@ impl Shelf for Away {
     }
 }
 
+/// The app, as long as it is not ended.
 struct App {
     phone: Connection,
     updates: Updates,
@@ -690,4 +734,18 @@ async fn a_program_moves_only_what_it_carries() {
     app.is(mine, FileState::Done).await;
     sleep(Duration::from_millis(300)).await;
     assert_eq!((core.state(theirs).as_str(), core.dialled()), ("waiting", 1));
+}
+
+/// The core tells of a change before it answers, and a small file is there by then.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_that_comes_late_sets_nothing_back() {
+    let core = Core::new().await;
+    core.is_late.store(true, Ordering::SeqCst);
+    let app = App::open(&core).await;
+    let id = core.offer("a.txt", vec![1]);
+    app.is(id, FileState::Offered).await;
+    app.files.accept(&id.to_string()).await.unwrap();
+    app.is(id, FileState::Done).await;
+    sleep(Duration::from_millis(1500)).await;
+    assert_eq!(core.dialled(), 1, "nobody asks again for a file that is here");
 }
