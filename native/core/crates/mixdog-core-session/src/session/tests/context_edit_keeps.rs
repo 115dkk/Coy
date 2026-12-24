@@ -133,3 +133,18 @@ async fn two_edits_undone_at_once_are_both_undone() {
     assert_eq!(answers, (json!({ "undone": true, "restored": 1 }), json!({ "undone": true, "restored": 1 })));
     assert_eq!(left_out(&world.context().await), 0, "nothing told as put back is missing");
 }
+
+/// Everything back is everything: also what the provider wants back word for word of an answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_undone_context_is_the_one_before() {
+    let world = World::new().await;
+    world.says("run").await;
+    let answer = world.context().await.last().expect("the answer").0.clone();
+    world.says("a last exchange").await;
+    let before = world.context().await;
+    world.says(&format!("take edit-1 t1 {}", answer.as_str())).await;
+    world.says("one more").await;
+    world.undo("edit-1").await;
+    let after = world.context().await;
+    assert_eq!(after[..before.len()], before[..]);
+}

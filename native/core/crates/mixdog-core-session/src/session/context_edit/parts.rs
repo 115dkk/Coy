@@ -152,8 +152,25 @@ pub fn put_back(row: &mut Value, original: &Value, name: &str) -> bool {
     let held: Vec<Value> = marks(row).into_iter().filter(|mark| mark.get("id").and_then(Value::as_str) != Some(name)).collect();
     let Some(row) = row.as_object_mut() else { return false };
     set(row, &part, value);
+    // The answer is whole again, so what the provider replays of it says the same and comes back with it.
+    if part != Part::Result && held.is_empty() {
+        replay_again(row, original);
+    }
     set_marks(row, held);
     true
+}
+
+fn replay_again(row: &mut Map<String, Value>, original: &Value) {
+    for key in REPLAYED {
+        if let Some(replayed) = original.get(key) {
+            row.insert(key.into(), replayed.clone());
+        }
+    }
+    if let Some(gemini) = original.pointer("/providerMetadata/gemini")
+        && let Some(metadata) = row.entry("providerMetadata").or_insert_with(|| json!({})).as_object_mut()
+    {
+        metadata.insert("gemini".into(), gemini.clone());
+    }
 }
 
 #[cfg(test)]
@@ -182,13 +199,23 @@ mod tests {
             assert!(put_back(&mut edited, &row, &name));
             assert_eq!(text_of(&edited, &part), text_of(&row, &part));
             assert!(taken_out(&edited).is_empty());
-            // The words a provider would replay are gone with the part; nothing else is.
-            let mut expected = row.clone();
-            if part != Part::Result {
-                expected.as_object_mut().unwrap().shift_remove("providerReplay");
-            }
-            assert_eq!(edited, expected);
+            assert_eq!(edited, row, "what a provider replays of the answer among it");
         }
+    }
+
+    /// What a provider replays of an answer holds each of its parts, so it comes back with the last of them.
+    #[test]
+    fn the_replay_comes_back_with_the_last_part() {
+        let mut row = answer();
+        row["providerMetadata"] = json!({ "accountRouting": { "accountId": "a" }, "gemini": { "textParts": [{ "text": "I look at it." }] } });
+        let parts = [Part::Answer, Part::Input("c1".into())];
+        let mut edited = row.clone();
+        parts.iter().for_each(|part| take_out(&mut edited, "row-1", part, "[taken out]", "edit-1"));
+        assert_eq!(edited["providerMetadata"], json!({ "accountRouting": { "accountId": "a" } }));
+        assert!(put_back(&mut edited, &row, &name_of("row-1", &parts[0])));
+        assert!(edited.get("providerReplay").is_none(), "it still holds the arguments that are out");
+        assert!(put_back(&mut edited, &row, &name_of("row-1", &parts[1])));
+        assert_eq!(edited, row);
     }
 
     #[test]

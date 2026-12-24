@@ -120,7 +120,7 @@ fn named(value: &Value, keys: &[&str], out: &mut Vec<String>) {
 }
 
 /// On every wire each call has its result, the lines that stand in are sent, nothing of what was taken out is, and the request
-/// is the same as before once the edit is undone (but for what a provider replays word for word).
+/// is the same as before once the edit is undone, what a provider replays word for word among it.
 #[test]
 fn an_edited_conversation_is_a_valid_request_on_every_wire() {
     let whole = conversation();
@@ -156,13 +156,7 @@ fn an_edited_conversation_is_a_valid_request_on_every_wire() {
         assert_eq!((calls.len(), &calls), (2, &results), "{wire}: every call has its result, in order");
         let (back, parts) = undone(&rows, Some("edit-1"), &held(&whole));
         assert_eq!(parts, 3);
-        let mut unreplayed = whole.clone();
-        for (iid, row) in &mut unreplayed {
-            if matches!(iid.as_str(), "a1" | "a2") {
-                row.as_object_mut().unwrap().shift_remove("providerReplay");
-            }
-        }
-        assert_eq!(body(&*codec, model, &back), body(&*codec, model, &unreplayed), "{wire}: undone, the request is the one before");
+        assert_eq!(body(&*codec, model, &back), body(&*codec, model, &whole), "{wire}: undone, the request is the one before");
     }
 }
 
