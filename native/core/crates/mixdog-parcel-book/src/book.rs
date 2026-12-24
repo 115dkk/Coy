@@ -180,6 +180,8 @@ pub(crate) struct Key {
 
 pub(crate) struct Row {
     pub(crate) transfer: Transfer,
+    /// It is on the disk, and whoever asked for it is about to hear so. Before that nobody was told of it.
+    is_entered: bool,
     /// The connection the bytes go over now.
     pub(crate) live: Option<Live>,
     /// Counts the connections that came for it. Only the newest may stay: the phone may have lost the others without the core
@@ -191,7 +193,7 @@ pub(crate) struct Row {
 
 impl Row {
     fn new(transfer: Transfer) -> Self {
-        Self { transfer, live: None, newest: 0, turn: Arc::default() }
+        Self { transfer, is_entered: false, live: None, newest: 0, turn: Arc::default() }
     }
 
     fn is(&self, key: &Key) -> bool {
@@ -261,7 +263,11 @@ impl Book {
             }
             None => crate::document::Content::default(),
         };
-        let pages = Pages { rows: content.transfers.into_iter().map(Row::new).collect(), folders: content.folders, stopping: false };
+        let pages = Pages {
+            rows: content.transfers.into_iter().map(|transfer| Row { is_entered: true, ..Row::new(transfer) }).collect(),
+            folders: content.folders,
+            stopping: false,
+        };
         let book = Arc::new_cyclic(|me: &Weak<Self>| Self {
             pages: Mutex::new(pages),
             document,
@@ -403,7 +409,8 @@ impl Book {
         transfer.at = self.now();
         transfer.changed_at = transfer.at;
         let key = Key { phone: transfer.phone.clone(), id: transfer.id };
-        // The phone may have been removed, and the core may have begun to stop, while the file was looked at.
+        // The phone may have been removed, and the core may have begun to stop, while the file was looked at. Asked again below: from
+        // the entry on, a removal finds the row.
         if !self.around.knows_phone(&transfer.phone) {
             return Err(BookError::NoSuchPhone);
         }
@@ -427,9 +434,14 @@ impl Book {
             self.pages().rows.retain(|row| !row.is(&key));
             return Err(BookError::Storage);
         }
+        if !self.around.knows_phone(&key.phone) {
+            self.phone_removed(&key.phone).await;
+        }
         let mut pages = self.pages();
+        // Only a removal takes away what is not entered yet.
+        let row = pages.row(&key).ok_or(BookError::NoSuchPhone)?;
+        row.is_entered = true;
         // Somebody may have done something to it already.
-        let Some(row) = pages.row(&key) else { return Ok(transfer) };
         self.around.changed(&row.transfer);
         Ok(row.transfer.clone())
     }
@@ -497,20 +509,26 @@ impl Book {
         });
     }
 
-    /// The gateway let go of a phone for good. Nothing of it goes on, and nobody but this computer hears of it.
+    /// The gateway let go of a phone for good. Nothing of it goes on, and nobody but this computer hears of it. What it was offering in
+    /// this moment was never there.
     pub async fn phone_removed(&self, phone: &str) {
         let gone: Vec<_> = {
             let mut pages = self.pages();
             let rows = pages.rows.iter_mut().filter(|row| row.transfer.phone == phone && (row.transfer.is_open() || row.transfer.may_go_on()));
-            rows.map(|row| {
-                let kept = row.transfer.keeps_a_partial();
-                if let Some(live) = &row.live {
-                    live.end.cancel();
-                }
-                self.change(row, |transfer| (transfer.state, transfer.why) = (FileState::Failed, Some(FileFailure::PhoneRemoved)));
-                (row.transfer.clone(), row.turn.clone(), kept)
-            })
-            .collect()
+            let gone: Vec<_> = rows
+                .map(|row| {
+                    let kept = row.transfer.keeps_a_partial();
+                    if let Some(live) = &row.live {
+                        live.end.cancel();
+                    }
+                    if row.is_entered {
+                        self.change(row, |transfer| (transfer.state, transfer.why) = (FileState::Failed, Some(FileFailure::PhoneRemoved)));
+                    }
+                    (row.transfer.clone(), row.turn.clone(), kept)
+                })
+                .collect();
+            pages.rows.retain(|row| row.is_entered || row.transfer.phone != phone);
+            gone
         };
         for (transfer, turn, _) in gone.into_iter().filter(|(.., kept)| *kept) {
             self.throw_away(&transfer, turn);

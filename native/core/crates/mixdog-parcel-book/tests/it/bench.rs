@@ -58,6 +58,8 @@ pub struct Told {
     pub sessions: Mutex<HashMap<String, Result<Option<String>, BookError>>>,
     pub downloads: Mutex<Option<PathBuf>>,
     pub phones: Mutex<Vec<String>>,
+    /// Done just before the nth question from now on whether a phone is known, 1 for the next.
+    pub at_question: Mutex<Option<(u32, Box<dyn FnOnce() + Send>)>>,
     pub news: Mutex<Vec<Transfer>>,
 }
 
@@ -72,6 +74,16 @@ impl Around for Told {
     }
 
     fn knows_phone(&self, phone: &str) -> bool {
+        let due = {
+            let mut waits = self.at_question.lock().unwrap();
+            waits.take_if(|(left, _)| {
+                *left -= 1;
+                *left == 0
+            })
+        };
+        if let Some((_, happens)) = due {
+            happens();
+        }
         self.phones.lock().unwrap().iter().any(|known| known == phone)
     }
 

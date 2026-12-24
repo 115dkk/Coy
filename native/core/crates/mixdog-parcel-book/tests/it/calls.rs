@@ -232,6 +232,29 @@ async fn a_removed_phone_takes_its_transfers_with_it() {
     assert_eq!(core.book.act(None, &phone.offer.to_string(), Act::Resume).await.unwrap().state, Failed);
 }
 
+/// The gateway lets go of a phone and tells the book of it, whatever the book is doing for that phone just then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_is_removed_while_it_offers_leaves_nothing() {
+    for (question, is_offer) in [(1, true), (2, true), (1, false), (2, false), (3, false)] {
+        let mut core = Core::new().await;
+        let path = core.write("a.txt", b"hello");
+        let phone = Phone::new(PHONE, noise(9, 10));
+        let (told, book) = (core.told.clone(), core.book.clone());
+        let removed = Box::new(move || {
+            told.phones.lock().unwrap().clear();
+            let removal =
+                std::thread::spawn(move || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(book.phone_removed(PHONE)));
+            removal.join().unwrap();
+        });
+        *core.told.at_question.lock().unwrap() = Some((question, removed));
+        let answer = if is_offer { core.offer(&phone, "b.bin", Some("s1")).await } else { core.send(PHONE, &path).await };
+        assert_eq!(answer, Err(BookError::NoSuchPhone), "{question} {is_offer}");
+        assert!(core.book.list(None).is_empty() && core.told.news.lock().unwrap().is_empty(), "{question} {is_offer}");
+        core.restart(false).await;
+        assert!(core.book.list(None).is_empty(), "{question} {is_offer}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_note_and_the_sender_go_with_the_file() {
     let core = Core::new().await;
