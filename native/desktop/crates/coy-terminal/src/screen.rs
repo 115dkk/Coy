@@ -1,7 +1,7 @@
 //! The grid of a terminal over `alacritty_terminal`: bytes go in, and what is to be done about them besides drawing comes out.
 
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use alacritty_terminal::event::{Event as Notice, EventListener, WindowSize};
@@ -98,10 +98,16 @@ impl TextLine {
 #[derive(Clone, Default)]
 struct Listener(Arc<Mutex<Vec<Notice>>>);
 
+impl Listener {
+    fn notices(&self) -> MutexGuard<'_, Vec<Notice>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl EventListener for Listener {
     fn send_event(&self, event: Notice) {
         if !matches!(event, Notice::MouseCursorDirty | Notice::ClipboardLoad(..)) {
-            self.0.lock().unwrap().push(event);
+            self.notices().push(event);
         }
     }
 }
@@ -514,7 +520,7 @@ impl Screen {
 
     fn events(&mut self, out: &mut Vec<Event>) {
         let mut check_style = false;
-        for event in self.listener.0.lock().unwrap().drain(..) {
+        for event in self.listener.notices().drain(..) {
             out.push(match event {
                 Notice::Title(mut s) => {
                     s.retain(|c| !c.is_control());
@@ -549,7 +555,7 @@ impl Screen {
                 self.blink_set = self.term.cursor_style().shape != CursorShape::Hidden;
                 self.term.set_options(config(CursorShape::HollowBlock));
                 // set_options repeats the current title.
-                self.listener.0.lock().unwrap().clear();
+                self.listener.notices().clear();
             } else {
                 self.blink_set = true;
             }

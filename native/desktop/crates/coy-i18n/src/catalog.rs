@@ -101,7 +101,7 @@ const CONTEXT_KEYS: &[&str] = &[
 pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
     let mut english = Catalog::new();
     for &key in CONTEXT_KEYS {
-        let (_, label) = key.split_once(": ").unwrap();
+        let (_, label) = key.split_once(": ").expect("a key with a context has a colon after it");
         english.insert(key.into(), label.into());
     }
     english.insert("Island: Exited {{code}}".into(), "Exited · code {{code}}".into());

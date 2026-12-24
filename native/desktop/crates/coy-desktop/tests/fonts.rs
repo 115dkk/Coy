@@ -1,6 +1,8 @@
 //! The built-in fonts in the system's own text engine (DirectWrite on Windows), where a mistake shows as another font and
 //! never as an error.
 
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
 use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;

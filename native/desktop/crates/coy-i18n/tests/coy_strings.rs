@@ -1,5 +1,7 @@
 //! The strings of the screens only Coy has (`assets/i18n/coy`), and that no string the app shows is left in English.
 
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};

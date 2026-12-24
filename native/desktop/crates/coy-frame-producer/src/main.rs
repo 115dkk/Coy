@@ -1,5 +1,8 @@
 //! CPU stand-in for the engine. The CLI controls the physical output size;
 //! pointer input is in logical pixels. No GPUI or Servo dependency.
+
+#![allow(clippy::print_stdout, reason = "it tells what it measured on its standard output")]
+
 mod draw;
 
 use coy_frame_channel::{Damage, FrameWriter, InputEvent};

@@ -62,6 +62,7 @@ fn take_output() -> io::Result<Out> {
     use std::os::windows::io::AsHandle;
     use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
     let own = io::stdout().as_handle().try_clone_to_owned()?;
+    // SAFETY: the calls take numbers alone, and the handle of the error output stays open as long as the program runs.
     if unsafe { SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE)) } == 0 {
         return Err(io::Error::last_os_error());
     }

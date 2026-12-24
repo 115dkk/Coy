@@ -5,6 +5,8 @@
 //! frames per second, frame age, copy time, skipped frames and the input round trip. The report goes to a file and the
 //! clipboard.
 
+#![allow(clippy::print_stdout, reason = "the smoke run says so on its standard output")]
+
 mod metrics;
 mod producer;
 mod smoke;

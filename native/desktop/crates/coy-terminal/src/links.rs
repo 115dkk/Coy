@@ -29,11 +29,11 @@ pub fn find(line: &str) -> Vec<Link> {
             r"(?P<bare>(?:[a-zA-Z]:[/\\])?[\w./\\@+~-]+))",
             r"(?::([0-9]+)(?::([0-9]+))?|\(([0-9]+)(?:, *([0-9]+))?\)|, +line +([0-9]+))?"
         ))
-        .unwrap()
+        .expect("the pattern above is one")
     });
     let mut result = Vec::new();
     for captures in LINKS.captures_iter(line) {
-        let whole = captures.get(0).unwrap();
+        let whole = captures.get_match();
         let start = whole.start();
         if let Some(web) = captures.name("web") {
             let address = trim_url(web.as_str());
@@ -43,7 +43,7 @@ pub fn find(line: &str) -> Vec<Link> {
             continue;
         }
         let bare = captures.name("bare");
-        let name = bare.or_else(|| captures.name("double")).or_else(|| captures.name("single")).unwrap();
+        let name = bare.or_else(|| captures.name("double")).or_else(|| captures.name("single")).expect("a match without an address has one of the names");
         let path = name.as_str().trim_end_matches('.');
         let mut end = whole.end();
         let number = captures.get(5).or_else(|| captures.get(7)).or_else(|| captures.get(9));
