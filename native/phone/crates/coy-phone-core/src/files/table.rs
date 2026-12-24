@@ -346,10 +346,16 @@ impl Table {
             if let Some(send) = self.sends.remove(&id) {
                 self.withdrawn.push(shown_send(id, &send.noted, (FileState::Cancelled, None), true));
             }
-            self.wishes.remove(&id);
+            // An app before this one may have asked the core. Then the list names it, and the core has to hear the wish.
+            let is_all_known = self.is_known;
+            if is_all_known {
+                self.wishes.remove(&id);
+            }
             self.edit(move |content| {
                 content.sends.remove(&id);
-                content.wishes.remove(&id);
+                if is_all_known {
+                    content.wishes.remove(&id);
+                }
             });
         }
     }
@@ -382,6 +388,11 @@ impl Table {
             None => {
                 let (live, given_up, volume, patience) = (None, None, None, Patience::new());
                 self.rows.insert(0, Row { id, seen, heard, spoken_of: heard, live, reached: 0, patience, given_up, volume, is_searched: false });
+                // The app that asked the core to take it was ended before it heard the answer. This one took it back.
+                if let Some(at) = self.withdrawn.iter().position(|gone| gone.id == id.to_string()) {
+                    self.withdrawn.remove(at);
+                    self.wish(id, Wish::Cancel);
+                }
             }
         }
         if let Some(send) = self.sends.get_mut(&id).filter(|send| !send.noted.is_heard || send.noted.failed.is_some()) {
@@ -560,7 +571,8 @@ impl Table {
     pub fn told(&mut self, id: OfferId, nth: u64, heard: Heard, since: u64) -> bool {
         if let Some(wishes) = self.wishes.get_mut(&id) {
             wishes.asked = None;
-            let is_settled = matches!(heard, Heard::Yes(_) | Heard::No(_) | Heard::Unknown);
+            // One that the core does not know goes with its file, or takes it back, once the list has said so.
+            let is_settled = matches!(heard, Heard::Yes(_) | Heard::No(_));
             if is_settled {
                 wishes.list.retain(|(_, other)| *other != nth);
                 self.note_wishes(id);
@@ -973,5 +985,50 @@ mod tests {
         assert_eq!(table.leftovers(true), (Vec::new(), Vec::new()));
         table.hear_all(Vec::new(), Vec::new(), 0, 1);
         assert_eq!(table.leftovers(true), (vec![offer], Vec::new()));
+    }
+
+    fn sending(at: u64, is_heard: bool) -> Sending {
+        let facts = Some(Facts { size: 5, stamp: Stamp::new("s").unwrap() });
+        Sending { source: "a".into(), name: "a".into(), note: None, session: None, facts, at, is_heard, failed: None }
+    }
+
+    fn noted(sends: &[(u8, Sending)]) -> Table {
+        let mut content = Content::default();
+        content.sends = sends.iter().map(|(byte, noted)| (id(*byte), noted.clone())).collect();
+        Table::new(content)
+    }
+
+    /// The app was ended while it asked the core, and the person cancels before the two meet again.
+    #[test]
+    fn a_file_that_was_taken_back_is_cancelled_when_the_core_has_it_after_all() {
+        let mut content = Content::default();
+        content.sends = BTreeMap::from([(id(1), sending(1, false))]);
+        let mut table = Table::new(content.clone());
+        table.wish(id(1), Wish::Cancel);
+        assert_eq!(stands(&table, 1).0, FileState::Cancelled);
+        table.edits.iter().for_each(|edit| edit(&mut content));
+        // The same app, and one that starts once more before the core is there.
+        for mut table in [table, Table::new(content)] {
+            table.hear_all(vec![seen(1, "toComputer", 5, "waiting")], Vec::new(), 0, 1);
+            assert_eq!((table.show().items.len(), stands(&table, 1).0, table.due().len()), (1, FileState::Cancelled, 0));
+            assert_eq!(table.next_wishes().iter().map(|(id, wish, _)| (*id, *wish)).collect::<Vec<_>>(), [(id(1), Wish::Cancel)]);
+        }
+        // Mostly the core has never heard of it.
+        let mut table = noted(&[(1, sending(1, false))]);
+        table.wish(id(1), Wish::Cancel);
+        table.hear_all(Vec::new(), Vec::new(), 0, 1);
+        assert!(table.wishes.is_empty() && stands(&table, 1).0 == FileState::Cancelled);
+    }
+
+    /// The core forgot it in the moment in which it was asked to cancel it.
+    #[test]
+    fn a_cancel_outlives_a_core_that_does_not_know_the_file() {
+        let mut table = noted(&[(1, sending(1, true))]);
+        table.hear_all(vec![seen(1, "toComputer", 5, "waiting")], Vec::new(), 0, 1);
+        table.wish(id(1), Wish::Cancel);
+        let (_, _, nth) = table.next_wishes()[0];
+        assert!(table.told(id(1), nth, Heard::Unknown, table.heard), "the list says more");
+        table.hear_all(Vec::new(), Vec::new(), table.heard, 1);
+        assert_eq!((stands(&table, 1).0, table.next_offers().len()), (FileState::Cancelled, 0));
     }
 }

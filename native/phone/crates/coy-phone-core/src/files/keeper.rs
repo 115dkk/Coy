@@ -266,8 +266,10 @@ impl Keeper {
             }
             let (tell, id) = (self.tell.clone(), due.id);
             if matches!(due.work, Work::GiveUp(FileFailure::UnknownOffer)) && self.shared.with(|table| table.searches(&id)) {
-                let notes = self.shared.notes.clone();
+                let (shared, notes) = (self.shared.clone(), self.shared.notes.clone());
                 tokio::spawn(async move {
+                    // What was just taken back must not be found there.
+                    shared.scribe.is_done().await;
                     let noted = on_a_thread(move || Ok(notes.read()?.sends.remove(&id))).await;
                     let _ = tell.send(Message::Found(id, noted.ok().flatten()));
                 });
