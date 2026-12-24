@@ -121,6 +121,7 @@ windows-sys = { workspace = true, features = [
 [dev-dependencies]
 mixdog-reach = { workspace = true, features = ["test-support"] }
 mixdog-reach-wire = { workspace = true }
+mixdog-parcel = { workspace = true, features = ["test-support"] }
 tokio-rustls = { workspace = true, features = ["ring"] }
 mixdog-daemon-lifecycle = { workspace = true, features = ["test-support"] }
 mixdog-testkit = { workspace = true }

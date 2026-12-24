@@ -21,6 +21,8 @@ use tokio_tungstenite::{
     tungstenite::{Message, client::IntoClientRequest as _},
 };
 
+type Socket = WebSocketStream<TcpStream>;
+
 struct Exit;
 impl crate::lifecycle::Exiter for Exit {
     fn exit(&self, _: i32) {}
@@ -56,6 +58,20 @@ impl Phone {
         assert!(!reply["method"].as_str().unwrap_or_default().starts_with("reach/"));
         reply
     }
+    /// The answer to a call, and the news of files that came before it.
+    async fn ask(&mut self, id: u32, method: &str, params: Value) -> (Value, Vec<Value>) {
+        self.send(id, method, params).await;
+        let mut news = Vec::new();
+        loop {
+            let heard: Value = serde_json::from_str(&self.hear().await).unwrap();
+            if heard["id"] == id {
+                return (heard, news);
+            }
+            if heard["method"] == "files/changed" {
+                news.push(heard["params"]["transfer"].clone());
+            }
+        }
+    }
     async fn connect(inv: &Invitation, key: Arc<SoftwareKey>) -> Self {
         let mut phone = Self::dial(inv, key, Alpn::Phone).await;
         phone
@@ -71,6 +87,79 @@ impl Phone {
     }
 }
 
+/// A core that serves, with a desktop, an ssh client and a phone that was paired over the stand-in screen.
+struct World {
+    core: Arc<super::ComposedCore>,
+    serving: crate::serving::Serving,
+    outgoing: Arc<mixdog_app_server::Outgoing>,
+    pc: Socket,
+    ssh: Socket,
+    invitation: Invitation,
+    key: Arc<SoftwareKey>,
+    paired: mixdog_reach_wire::pairing::Paired,
+}
+
+#[allow(clippy::disallowed_methods, reason = "a test reads discovery and opens a local socket")]
+async fn world(dir: &std::path::Path) -> World {
+    let tokens = mixdog_rt::testing::tokens();
+    let log = crate::daemon_log::DaemonLog::new(dir.join("daemon.log"), tokens.maintenance_io, mixdog_rt::CancellationToken::new());
+    let config = super::tests::config(dir, log, mixdog_rt::CancellationToken::new());
+    crate::compose_test_support::seed_default_model(&config.data_dir);
+    let outgoing = config.outgoing.clone();
+    let root = config.runtime_root.clone();
+    let core = Arc::new(super::compose(&tokens, config).await.unwrap());
+    let (screen, mut screens) = StandIn::new();
+    assert!(core.reach().screen.set(screen).is_ok());
+    let serving = crate::serving::start(
+        &tokens,
+        core.clone(),
+        outgoing.clone(),
+        crate::serving::StartIn { runtime_root: root.clone(), exiter: Arc::new(Exit), update_text: String::new(), owner: false },
+    )
+    .await
+    .unwrap();
+    serving.lifecycle.set_serving().unwrap();
+    serving.discovery.flush();
+    let doc: Value = serde_json::from_slice(&std::fs::read(crate::discovery::path(&root)).unwrap()).unwrap();
+    let token = doc["endpoints"]["session"]["token"].as_str().unwrap();
+    let port = |name: &str| u16::try_from(doc["core"][name]["port"].as_u64().unwrap()).unwrap();
+    let mut pc = attach(port("rpc"), token).await;
+    let ssh = attach(port("sshRpc"), token).await;
+    let free = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+    let state = call(&mut pc, 1, "reach/write", json!({"opId":"0190f3c2-7a31-7c00-8000-000000000520","port":free})).await;
+    assert_eq!(state["result"]["port"], free, "{state}");
+    let start = call(
+        &mut pc,
+        2,
+        "reach/pairing/start",
+        json!({"opId":"0190f3c2-7a31-7c00-8000-000000000521","look":{"locale":"en","theme":"dark","reducedMotion":true}}),
+    )
+    .await;
+    assert!(start["result"]["pairingId"].is_string(), "{start}");
+    let mut screen = screens.recv().await.unwrap();
+    assert!(matches!(screen.shown().await, Some(ToScreen::Look(_))));
+    assert_eq!(screen.shown().await, Some(ToScreen::Intro));
+    screen.press(FromScreen::Ready).await;
+    screen.press(FromScreen::Start).await;
+    let Some(ToScreen::Code { invitation }) = screen.shown().await else { panic!("no invitation") };
+    let invitation = Invitation::from_text(invitation.as_str()).unwrap();
+    let key = Arc::new(SoftwareKey::generate().unwrap());
+    let mut pair = Phone::dial(&invitation, key.clone(), Alpn::Pairing).await;
+    let (side, hello) = PhoneSide::begin(&invitation, &key.public_key(), &PhoneDescription::new("phone", "test").unwrap()).unwrap();
+    pair.say(hello).await;
+    let reveal = side.challenge(&pair.hear().await).unwrap();
+    pair.say(reveal.reveal()).await;
+    let compares = reveal.sent();
+    let Some(ToScreen::Compare { code, .. }) = screen.shown().await else { panic!("no comparison") };
+    assert_eq!(compares.code(), &code);
+    screen.press(FromScreen::Matches).await;
+    let paired = compares.answer(&pair.hear().await).unwrap();
+    assert!(matches!(screen.shown().await, Some(ToScreen::Paired { .. })));
+    screen.press(FromScreen::Leave).await;
+    drop(screen);
+    World { core, serving, outgoing, pc, ssh, invitation, key, paired }
+}
+
 #[test]
 #[ignore = "integration: the composed core needs MIXDOG_PG_RUNTIME"]
 #[allow(clippy::disallowed_methods, reason = "a test reads discovery and opens a local socket")]
@@ -80,30 +169,7 @@ fn a_paired_phone_recovers_its_task_and_an_approval_until_removed() {
         "a_paired_phone_recovers_its_task_and_an_approval_until_removed",
         tokio::runtime::Builder::new_multi_thread(),
         |dir| async move {
-            let tokens = mixdog_rt::testing::tokens();
-            let log = crate::daemon_log::DaemonLog::new(dir.join("daemon.log"), tokens.maintenance_io, mixdog_rt::CancellationToken::new());
-            let config = super::tests::config(&dir, log, mixdog_rt::CancellationToken::new());
-            crate::compose_test_support::seed_default_model(&config.data_dir);
-            let outgoing = config.outgoing.clone();
-            let root = config.runtime_root.clone();
-            let core = Arc::new(super::compose(&tokens, config).await.unwrap());
-            let (screen, mut screens) = StandIn::new();
-            assert!(core.reach().screen.set(screen).is_ok());
-            let serving = crate::serving::start(
-                &tokens,
-                core.clone(),
-                outgoing.clone(),
-                crate::serving::StartIn { runtime_root: root.clone(), exiter: Arc::new(Exit), update_text: String::new(), owner: false },
-            )
-            .await
-            .unwrap();
-            serving.lifecycle.set_serving().unwrap();
-            serving.discovery.flush();
-            let doc: Value = serde_json::from_slice(&std::fs::read(crate::discovery::path(&root)).unwrap()).unwrap();
-            let token = doc["endpoints"]["session"]["token"].as_str().unwrap();
-            let port = |name: &str| u16::try_from(doc["core"][name]["port"].as_u64().unwrap()).unwrap();
-            let mut pc = attach(port("rpc"), token).await;
-            let mut ssh = attach(port("sshRpc"), token).await;
+            let World { core, serving, outgoing, mut pc, mut ssh, invitation, key, paired } = world(&dir).await;
             let denied = call(&mut ssh, 1, "reach/read", json!({})).await;
             assert_eq!(denied["error"]["data"]["reason"], "permissionDenied", "{denied}");
             let service = core.domain_for("reach/read").unwrap();
@@ -114,38 +180,6 @@ fn a_paired_phone_recovers_its_task_and_an_approval_until_removed() {
                 ctx: mixdog_core_api::CallContext::internal("agent"),
             };
             assert!(matches!(service.call(internal).await, Err(mixdog_core_api::CoreError::PermissionDenied { .. })));
-            let free = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
-            let state = call(&mut pc, 1, "reach/write", json!({"opId":"0190f3c2-7a31-7c00-8000-000000000520","port":free})).await;
-            assert_eq!(state["result"]["port"], free, "{state}");
-            let start = call(
-                &mut pc,
-                2,
-                "reach/pairing/start",
-                json!({"opId":"0190f3c2-7a31-7c00-8000-000000000521","look":{"locale":"en","theme":"dark","reducedMotion":true}}),
-            )
-            .await;
-            assert!(start["result"]["pairingId"].is_string(), "{start}");
-            let mut screen = screens.recv().await.unwrap();
-            assert!(matches!(screen.shown().await, Some(ToScreen::Look(_))));
-            assert_eq!(screen.shown().await, Some(ToScreen::Intro));
-            screen.press(FromScreen::Ready).await;
-            screen.press(FromScreen::Start).await;
-            let Some(ToScreen::Code { invitation }) = screen.shown().await else { panic!("no invitation") };
-            let invitation = Invitation::from_text(invitation.as_str()).unwrap();
-            let key = Arc::new(SoftwareKey::generate().unwrap());
-            let mut pair = Phone::dial(&invitation, key.clone(), Alpn::Pairing).await;
-            let (side, hello) = PhoneSide::begin(&invitation, &key.public_key(), &PhoneDescription::new("phone", "test").unwrap()).unwrap();
-            pair.say(hello).await;
-            let reveal = side.challenge(&pair.hear().await).unwrap();
-            pair.say(reveal.reveal()).await;
-            let compares = reveal.sent();
-            let Some(ToScreen::Compare { code, .. }) = screen.shown().await else { panic!("no comparison") };
-            assert_eq!(compares.code(), &code);
-            screen.press(FromScreen::Matches).await;
-            let paired = compares.answer(&pair.hear().await).unwrap();
-            assert!(matches!(screen.shown().await, Some(ToScreen::Paired { .. })));
-            screen.press(FromScreen::Leave).await;
-            drop(screen);
             let mut phone = Phone::connect(&invitation, key.clone()).await;
             phone.send(1, "reach/read", json!({})).await;
             assert_eq!(phone.answer().await["error"]["data"]["reason"], "permissionDenied");
@@ -212,6 +246,138 @@ fn a_paired_phone_recovers_its_task_and_an_approval_until_removed() {
             serving.lifecycle.stop(crate::lifecycle::StopMode::Force, crate::lifecycle::StopReason::Quit, None).unwrap();
             assert_eq!(observed.await.unwrap(), mixdog_reach::state::Listening::Off);
             serving.lifecycle.state().wait_for(|s| matches!(s, mixdog_core_api::CoreState::Stopped)).await.unwrap();
+        },
+    );
+}
+
+/// Whoever is asked: a phone has its own files alone and hears no path, a desktop has both sides' news and no stamp, and nobody
+/// speaks for the other. The bytes go through the gateway of this very core.
+#[test]
+#[ignore = "integration: the composed core needs MIXDOG_PG_RUNTIME"]
+#[allow(clippy::disallowed_methods, reason = "a test makes files and looks at them")]
+fn files_pass_both_ways_between_a_paired_phone_and_this_computer() {
+    crate::compose_test_support::in_child(
+        module_path!(),
+        "files_pass_both_ways_between_a_paired_phone_and_this_computer",
+        tokio::runtime::Builder::new_multi_thread(),
+        |dir| async move {
+            use mixdog_parcel::testing::{Disk, MemoryFile, Threads};
+            use mixdog_parcel::{Control, Offer, Role};
+            let World { core, serving, mut pc, mut ssh, invitation, key, paired, .. } = world(&dir).await;
+            let op = |n: u32| format!("0190f3c2-7a31-7c00-8000-0000000006{n:02}");
+            let project = dir.join("project");
+            std::fs::create_dir(&project).unwrap();
+            let mut phone = Phone::connect(&invitation, key.clone()).await;
+            let (route, _) = phone.ask(1, "agent/getLeadHomeRoute", json!({})).await;
+            let task = json!({"opId":op(1),"kind":"task","projectPath":project,"draft":{"route":route["result"],"projectPath":project},"initialInput":{"prompt":"hello","options":{"clientSubmissionId":"first"}}});
+            let (started, _) = phone.ask(2, "thread/start", task).await;
+            let thread = started["result"]["thread"]["id"].as_str().unwrap_or_else(|| panic!("{started}")).to_owned();
+
+            // From the phone, into the folder of the session.
+            let content: Vec<u8> = (0..3_000_000_u32).flat_map(|at| at.to_le_bytes()).collect();
+            let file = MemoryFile::new(content.clone());
+            let id: mixdog_parcel::OfferId = "0123456789abcdef0123456789abcdef".parse().unwrap();
+            let offered = json!({"opId":op(2),"id":id,"name":"../photo.raw","size":content.len(),"stamp":file.facts().stamp,"threadId":thread});
+            let (agreed, _) = phone.ask(3, "files/offer", offered.clone()).await;
+            let transfer = &agreed["result"]["transfer"];
+            assert_eq!((&transfer["state"], &transfer["name"], &transfer["way"]), (&json!("waiting"), &json!("photo.raw"), &json!("toComputer")), "{agreed}");
+            assert_eq!(phone.ask(4, "files/offer", offered).await.0["result"], agreed["result"], "the same operation");
+            let dial = async || {
+                let port = invitation.endpoints().next().unwrap().port();
+                let stream = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await.unwrap();
+                let config = tls::client_config(key.clone(), invitation.host(), Alpn::Files).unwrap();
+                TlsConnector::from(Arc::new(config)).connect(tls::server_name(), stream).await.unwrap()
+            };
+            let progress = || tokio::sync::watch::channel(mixdog_parcel::Progress::default()).0;
+            let mut line = dial().await;
+            mixdog_parcel::open(&mut line, id, Role::Sender).await.unwrap();
+            mixdog_parcel::send(line, file.source(), &Threads::default(), Control::new(), progress()).await.unwrap();
+            assert_eq!(std::fs::read(project.join("photo.raw")).unwrap(), content);
+            let (own, news) = phone.ask(5, "files/list", json!({})).await;
+            let own = &own["result"]["transfers"][0];
+            assert_eq!((&own["state"], &own["held"]), (&json!("done"), &json!(content.len())), "{own}");
+            assert!(own["stamp"].is_string() && !own.to_string().contains("project"), "a phone hears no path: {own}");
+            let states: Vec<_> = news.iter().map(|transfer| transfer["state"].as_str().unwrap()).collect();
+            assert!(states.first() == Some(&"waiting") || states.first() == Some(&"moving"), "{states:?}");
+            assert_eq!(states.last(), Some(&"done"));
+            let seen = call(&mut pc, 10, "files/list", json!({})).await;
+            let seen = &seen["result"]["transfers"][0];
+            assert_eq!((seen["place"].as_str(), &seen["phone"]), (project.join("photo.raw").to_str(), &json!(paired.association_id)), "{seen}");
+            assert!(seen["stamp"].is_null());
+
+            // To the phone, which has to want it.
+            let made = dir.join("app.apk");
+            std::fs::write(&made, b"an app").unwrap();
+            let sent = call(&mut pc, 11, "files/send", json!({"opId":op(3),"phone":paired.association_id,"path":made,"note":"the build"})).await;
+            let sent = sent["result"]["transfer"].clone();
+            assert_eq!((&sent["state"], &sent["from"]["kind"]), (&json!("offered"), &json!("person")), "{sent}");
+            let (accepted, news) = phone.ask(6, "files/answer", json!({"opId":op(4),"id":sent["id"],"accept":true})).await;
+            assert_eq!((&news[0]["state"], &news[0]["note"]), (&json!("offered"), &json!("the build")), "{news:?}");
+            let accepted = &accepted["result"]["transfer"];
+            assert_eq!(accepted["state"], "waiting", "{accepted}");
+            let offer: Offer = serde_json::from_value(
+                json!({"id":accepted["id"],"name":accepted["name"],"size":accepted["size"],"stamp":accepted["stamp"],"from":accepted["from"]}),
+            )
+            .unwrap();
+            let disk = Disk::new();
+            let mut line = dial().await;
+            mixdog_parcel::open(&mut line, offer.id, Role::Receiver).await.unwrap();
+            let landed = mixdog_parcel::receive(line, disk.store(&offer), offer.facts(), &Threads::default(), Control::new(), progress()).await.unwrap();
+            assert_eq!((landed.name.as_str(), disk.landed()[0].1.as_slice()), ("app.apk", &b"an app"[..]));
+
+            // Who may not, and what is refused.
+            let reason = |answer: &Value| answer["error"]["data"]["reason"].as_str().unwrap_or_default().to_owned();
+            let code = |answer: &Value| answer["error"]["data"]["code"].as_str().unwrap_or_default().to_owned();
+            for (at, (method, params)) in [
+                ("files/list", json!({})),
+                ("files/send", json!({"opId":op(10),"phone":paired.association_id,"path":made})),
+                ("files/cancel", json!({"opId":op(11),"id":sent["id"]})),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert_eq!(reason(&call(&mut ssh, 20 + at as u64, method, params).await), "permissionDenied", "{method}");
+            }
+            assert_eq!(reason(&call(&mut pc, 12, "files/answer", json!({"opId":op(12),"id":sent["id"],"accept":true})).await), "permissionDenied");
+            assert_eq!(reason(&phone.ask(7, "files/send", json!({"opId":op(13),"phone":paired.association_id,"path":made})).await.0), "permissionDenied");
+            let offering = |n: u32, change: Value| {
+                let mut params = json!({"opId":op(n),"id":format!("{n:032x}"),"name":"a","size":1,"stamp":"s"});
+                params.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+                params
+            };
+            assert_eq!(code(&phone.ask(8, "files/offer", offering(20, json!({"threadId":"sess_nobody"}))).await.0), "noSuchSession");
+            assert_eq!(code(&phone.ask(9, "files/offer", offering(21, json!({"size":1_u64 << 62}))).await.0), "noSpace");
+            assert_eq!(reason(&phone.ask(10, "files/offer", offering(22, json!({"id":"../../x"}))).await.0), "invalidParams");
+            assert_eq!(code(&call(&mut pc, 13, "files/pause", json!({"opId":op(23),"id":"00".repeat(16)})).await), "noSuchTransfer");
+            assert_eq!(code(&call(&mut pc, 14, "files/send", json!({"opId":op(24),"phone":"nobody","path":made})).await), "noSuchPhone");
+            assert_eq!(code(&call(&mut pc, 15, "files/send", json!({"opId":op(25),"phone":paired.association_id,"path":project})).await), "notAFile");
+            assert!(call(&mut pc, 16, "thread/archive", json!({"opId":op(26),"threadId":thread})).await["result"].is_object());
+            let archived = loop {
+                phone.send(11, "files/offer", offering(27, json!({"threadId":thread}))).await;
+                let heard: Value = serde_json::from_str(&phone.hear().await).unwrap();
+                if heard["id"] == 11 {
+                    break heard;
+                }
+            };
+            assert_eq!(code(&archived), "sessionArchived", "{archived}");
+
+            // A phone that is removed takes what was still to come with it.
+            let last =
+                call(&mut pc, 17, "files/send", json!({"opId":op(30),"phone":paired.association_id,"path":made})).await["result"]["transfer"]["id"].clone();
+            call(&mut pc, 18, "reach/phone/remove", json!({"opId":op(31),"id":paired.association_id})).await;
+            let mut found = Value::Null;
+            for at in 0..500 {
+                let list = call(&mut pc, 100 + at, "files/list", json!({})).await;
+                found = list["result"]["transfers"].as_array().unwrap().iter().find(|transfer| transfer["id"] == last).unwrap().clone();
+                if found["state"] == "failed" {
+                    break;
+                }
+                mixdog_rt::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert_eq!((&found["state"], &found["why"]), (&json!("failed"), &json!("phoneRemoved")), "{found}");
+            serving.lifecycle.stop(crate::lifecycle::StopMode::Force, crate::lifecycle::StopReason::Quit, None).unwrap();
+            serving.lifecycle.state().wait_for(|s| matches!(s, mixdog_core_api::CoreState::Stopped)).await.unwrap();
+            drop(core);
         },
     );
 }
