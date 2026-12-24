@@ -33,7 +33,7 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const FOLDER: &str = "desktop-drafts";
 const DRAFT: &str = "draft.json";
 /// What the lock on a draft has behind its name.
-const LOCK: &str = ".lock";
+const LOCKED: &str = ".lock";
 
 /// Whose draft it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,7 +103,7 @@ pub struct Drafts {
     /// `None` without a home folder: nothing is kept then.
     folder: Option<PathBuf>,
     /// Those that stand in a field of this window, each with its lock.
-    held: HashMap<String, fs::File>,
+    held: HashMap<String, Lock>,
     writer: Option<mpsc::Sender<Job>>,
 }
 
@@ -112,7 +112,7 @@ impl Global for Drafts {}
 enum Job {
     Keep(String, Draft, Vec<Attachment>),
     /// With the lock on it, so that no other window takes it before it is gone.
-    Forget(String, Option<fs::File>),
+    Forget(String, Option<Lock>),
     /// Says when all that was asked for before is done.
     Tell(mpsc::Sender<()>),
 }
@@ -230,17 +230,27 @@ fn read(folder: &Path) -> Vec<(String, Draft)> {
 }
 
 fn lock_of(folder: &Path, id: &str) -> PathBuf {
-    folder.join(format!("{id}{LOCK}"))
+    folder.join(format!("{id}{LOCKED}"))
 }
 
-/// Holds a draft for this window until the file is dropped. `None` while another one holds it.
-fn lock(folder: &Path, id: &str) -> Option<fs::File> {
+/// A draft is held by whoever has this.
+struct Lock(fs::File);
+
+impl Drop for Lock {
+    /// To close the file is not enough: a program that is started at this moment has it too, until it has become that program.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// Holds a draft for this window. `None` while another one holds it.
+fn lock(folder: &Path, id: &str) -> Option<Lock> {
     let locked = make_folder(folder).and_then(|()| own_file(&lock_of(folder, id)));
     let file = locked.inspect_err(|error| log::warn!("drafts: one cannot be held: {error}")).ok()?;
     match file.try_lock() {
         Err(fs::TryLockError::WouldBlock) => None,
         // On a disk that knows no locks everybody has it.
-        Ok(()) | Err(fs::TryLockError::Error(_)) => Some(file),
+        Ok(()) | Err(fs::TryLockError::Error(_)) => Some(Lock(file)),
     }
 }
 
@@ -255,7 +265,7 @@ fn read_one(folder: &Path) -> Option<Draft> {
 fn sweep(folder: &Path) {
     let id = |entry: fs::DirEntry| {
         let name = entry.file_name().into_string().ok()?;
-        name.strip_suffix(LOCK).map(str::to_owned).or_else(|| entry.path().is_dir().then_some(name))
+        name.strip_suffix(LOCKED).map(str::to_owned).or_else(|| entry.path().is_dir().then_some(name))
     };
     let ids: HashSet<String> = fs::read_dir(folder).into_iter().flatten().flatten().filter_map(id).collect();
     for id in ids {
@@ -266,13 +276,13 @@ fn sweep(folder: &Path) {
         }
         let Ok(file) = own_file(&lock_of(folder, &id)) else { continue };
         if file.try_lock().is_ok() && !is_there() {
-            take_away(folder, &id, Some(file));
+            take_away(folder, &id, Some(Lock(file)));
         }
     }
 }
 
 /// The text goes first: what is left after a crash is no draft any more.
-fn take_away(folder: &Path, id: &str, lock: Option<fs::File>) {
+fn take_away(folder: &Path, id: &str, lock: Option<Lock>) {
     let own = folder.join(id);
     let gone = |result: io::Result<()>| match result {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -522,6 +532,18 @@ mod tests {
         names.sort();
         assert_eq!(names, ["held", "held.lock", "later"]);
         drop(held);
+    }
+
+    /// As a program that is started just then has all files that are open.
+    #[test]
+    fn one_that_was_let_go_is_free_while_somebody_still_has_its_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let held = lock(folder.path(), "x").unwrap();
+        let copy = held.0.try_clone().unwrap();
+        assert!(lock(folder.path(), "x").is_none());
+        drop(held);
+        assert!(lock(folder.path(), "x").is_some());
+        drop(copy);
     }
 
     #[test]
