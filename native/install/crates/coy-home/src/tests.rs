@@ -382,7 +382,9 @@ fn a_crash_leaves_the_old_state_or_the_new_one() {
     for (step, after) in [("half of the state is written", "0.1.0"), ("the state lies beside the old one", "0.1.0"), ("the state has its name", "0.2.0")] {
         let trial = Trial::with(&["0.1.0", "0.2.0"]);
         trial.change(|state| state.switch_to(&v("0.1.0"), None));
-        assert!(!spawn(&mut child("tests::switches", &trial.0, step)).wait().unwrap().success(), "it did not end at {step:?}");
+        // A test that fails for a reason of its own ends with 101.
+        let ended = spawn(&mut child("tests::switches", &trial.0, step)).wait().unwrap();
+        assert!(!ended.success() && ended.code() != Some(101), "it did not end at {step:?}: {ended}");
         assert_eq!(trial.state().current(), Some(v(after)), "{step}");
         // And whoever comes next is not kept from working by what is left.
         assert!(spawn(&mut child("tests::switches", &trial.0, "")).wait().unwrap().success());

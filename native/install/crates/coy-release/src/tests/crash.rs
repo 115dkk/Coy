@@ -29,8 +29,15 @@ impl Outside {
         child.spawn().unwrap()
     }
 
-    fn ends_well(&self, home: &Home, test: &str, step: &str) -> bool {
-        self.program(home, test, step).wait().unwrap().success()
+    fn ends_well(&self, home: &Home, test: &str) -> bool {
+        self.program(home, test, "").wait().unwrap().success()
+    }
+
+    /// It has to be the step that ends it. One that fails for a reason of its own ends with 101, as every Rust program that panics.
+    #[track_caller]
+    fn crashes(&self, home: &Home, test: &str, step: &str) {
+        let ended = self.program(home, test, step).wait().unwrap();
+        assert!(!ended.success() && ended.code() != Some(101), "it did not end at {step:?}: {ended}");
     }
 }
 
@@ -50,12 +57,12 @@ fn after_a_crash_at_any_step_the_next_program_goes_on() {
         ("switched", "0.2.0", 1),
     ] {
         let trial = Trial::with(&["0.1.0"]);
-        assert!(!outside.ends_well(&trial.0, "takes", step), "it did not end at {step:?}");
+        outside.crashes(&trial.0, "takes", step);
         assert_eq!(trial.current(), Some(v(after)), "{step}");
         assert!(trial.0.has(&v(after)), "{step}: what is to be started has to be there");
         // Whoever tidies up in between takes nothing away that is still of use.
         work(&trial.0, &outside.server.here, &outside.sigstore).tidy().unwrap();
-        assert!(outside.ends_well(&trial.0, "takes", ""), "{step}");
+        assert!(outside.ends_well(&trial.0, "takes"), "{step}");
         work(&trial.0, &outside.server.here, &outside.sigstore).tidy().unwrap();
         // The one that was switched to has nothing to do any more, and leaves its download to the next update.
         if step == "switched" {
@@ -74,10 +81,19 @@ fn after_a_crash_while_tidying_the_next_one_goes_on() {
     let outside = Outside::new();
     for step in ["forgotten", "set aside"] {
         let trial = Trial::with(&["0.1.0", "0.2.0", "0.3.0"]);
-        assert!(!outside.ends_well(&trial.0, "tidies", step), "it did not end at {step:?}");
+        outside.crashes(&trial.0, "tidies", step);
         assert!(trial.0.has(&v("0.3.0")) && trial.0.has(&v("0.2.0")), "{step}");
-        assert!(outside.ends_well(&trial.0, "tidies", ""));
+        assert!(outside.ends_well(&trial.0, "tidies"));
         assert_eq!(trial.versions(), ["0.2.0", "0.3.0"], "{step}");
+
+        // The day is over, so the version before goes too: first the way back to it, and then its folder.
+        let trial = Trial::with(&["0.1.0", "0.2.0", "0.3.0"]);
+        tidy::works_for(&trial, 2 * 24 * 60 * 60);
+        outside.crashes(&trial.0, "tidies", step);
+        assert_eq!(trial.0.state().unwrap().previous(), None, "{step}: nobody goes back to a folder that is half gone");
+        assert!(trial.0.has(&v("0.3.0")), "{step}");
+        assert!(outside.ends_well(&trial.0, "tidies"));
+        assert_eq!(trial.versions(), ["0.3.0"], "{step}");
     }
 }
 
@@ -115,7 +131,7 @@ fn when_nothing_more_can_be_written_all_stays_as_it_was() {
     let mut program = outside.program(&trial.0, "takes_with_small_files", &limit.to_string());
     assert_eq!(program.wait().unwrap().code(), Some(NOT_WRITABLE));
     assert_eq!((trial.current(), trial.versions()), (Some(v("0.1.0")), vec!["0.1.0".into()]));
-    assert!(outside.ends_well(&trial.0, "takes", ""));
+    assert!(outside.ends_well(&trial.0, "takes"));
     assert_taken(&trial, "0.2.0");
 }
 

@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 const DAY: u64 = 24 * 60 * 60;
 
 /// The current version has worked for so many seconds.
-fn works_for(trial: &Trial, seconds: u64) {
+pub fn works_for(trial: &Trial, seconds: u64) {
     let path = trial.0.root().join("state.json");
     let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     state["arrived"]["at"] = (coy_home::now() - seconds).into();
