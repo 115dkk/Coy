@@ -55,6 +55,7 @@ use crate::door::PhoneStream;
 use crate::door::Tls;
 use crate::files;
 use crate::files::FilesStream;
+use crate::files::LastHeard;
 use crate::identity;
 use crate::identity::IdentityError;
 use crate::listen;
@@ -254,6 +255,7 @@ struct Filing {
     generation: u64,
     association: AssociationId,
     end: CancellationToken,
+    heard: LastHeard,
 }
 
 /// The place of a connection for a file. Dropped, it is free.
@@ -981,16 +983,22 @@ impl Inner {
                 tracing::info!("a phone that was removed or shut out while it connected for a file is not let in");
                 return;
             };
-            if live.files.iter().filter(|other| other.association == association).count() >= files::MOST {
-                tracing::debug!("a phone has as many connections for files as it may");
-                return;
+            let own: Vec<_> = live.files.iter().enumerate().filter(|(_, other)| other.association == association).collect();
+            if own.len() >= files::MOST
+                && let Some(at) = own.iter().min_by_key(|(_, other)| other.heard.at()).map(|(at, _)| *at)
+            {
+                // A phone makes no more than that at a time. After a change of its network it makes them anew while the old ones are
+                // still taken for alive here, for as long as a silent line may be.
+                tracing::debug!("the longest silent connection of a phone makes room for a new one");
+                live.files.remove(at).end.cancel();
             }
             live.generations += 1;
             let generation = live.generations;
             let talked = talk::of(&mut live.talks, &association).subscribe();
-            live.files.push(Filing { generation, association: association.clone(), end: end.clone() });
+            let heard = LastHeard::now();
+            live.files.push(Filing { generation, association: association.clone(), end: end.clone(), heard: heard.clone() });
             let place = Place { inner: Arc::downgrade(self), generation };
-            (association, FilesStream { stream, end, talked, _place: place })
+            (association, FilesStream { stream, end, heard, talked, _place: place })
         };
         self.core.serve_files(association.as_str(), stream);
     }

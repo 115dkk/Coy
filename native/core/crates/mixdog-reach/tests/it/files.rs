@@ -116,26 +116,37 @@ async fn a_connection_ends_at_once_with_its_phone_with_access_and_with_the_core(
     }
 }
 
+/// A phone whose network changed makes its connections anew, and the core cannot know yet that the old ones are dead.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_has_four_at_most_and_a_place_that_is_left_is_free() {
+async fn a_phone_has_four_at_most_and_a_new_one_takes_the_place_of_the_longest_silent() {
     let (phone, other) = (Known::new("a"), Known::new("b"));
     let bench = Bench::new(Given::knowing(&[&phone, &other])).await;
     bench.listening().await;
+    let others = joined(&bench, &other).await;
     let mut four = Vec::new();
     for _ in 0..4 {
         four.push(joined(&bench, &phone).await);
     }
-    let mut fifth = dial(&bench, &phone).await;
-    let _ = verdict(&mut fifth).await;
-    assert!(bench.around.files.lock().unwrap().is_empty(), "the fifth is closed");
+    for at in [0, 1, 3] {
+        four[at].0.write_all(b"x").await.unwrap();
+        four[at].0.flush().await.unwrap();
+        assert_eq!(soon("a byte", four[at].1.read_u8()).await.unwrap(), b'x');
+    }
+    let is_ended = |four: &[(TlsStream<TcpStream>, FilesStream)]| four.iter().map(|(_, far)| far.end().is_cancelled()).collect::<Vec<_>>();
+    let mut fifth = joined(&bench, &phone).await;
+    assert_eq!(is_ended(&four), [false, false, true, false]);
+    fifth.0.write_all(b"y").await.unwrap();
+    assert_eq!(soon("a byte", fifth.1.read_u8()).await.unwrap(), b'y');
+    // Whoever served the one that ended lets go of it later, and costs nobody a place by that.
+    let _sixth = joined(&bench, &phone).await;
+    assert_eq!(is_ended(&four), [true, false, true, false]);
+    // A place that is left is free.
+    drop(four.pop());
+    let _seventh = joined(&bench, &phone).await;
+    assert_eq!(is_ended(&four), [true, false, true]);
     // Neither the conversation nor another phone is any worse for it.
     assert!(connect(&bench, &phone).await.works().await);
-    drop(joined(&bench, &other).await);
-    // The phone's end alone does not free a place: whoever serves it does, once it is done.
-    let (near, far) = four.pop().unwrap();
-    drop(near);
-    drop(far);
-    drop(joined(&bench, &phone).await);
+    assert!(!others.1.end().is_cancelled());
 }
 
 /// A request, its answer and news of the conversation are talk. The news of a file is none, nor is a connection that only stands.
