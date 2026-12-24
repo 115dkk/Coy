@@ -5,8 +5,8 @@
 //   1. The core opens the pairing screen, the phone reads the code from it, both show the same digits, and the phone is in.
 //   2. A task starts from the phone, and its answer grows there and is whole.
 //   3. A command waits for leave. The phone gives it, and the command runs once.
-//   4. The core stops and starts again, with a file on its way in each direction where the phone knows files: the phone finds it, has
-//      the conversation, and both files arrive whole.
+//   4. The core stops and starts again, with a file on its way in each direction: the phone finds it, has the conversation, and both files
+//      arrive whole. The app has one shared by another app of the phone, is asked about one on mobile data, and says something about them.
 //   5. The PC throws the phone out: it is out at once and does not get in again.
 //   6. The core is killed while the pairing screen is up: the person has their own desktop back. `--kills` does it that many times.
 // The phone is the software phone, or the app in an Android emulator, which loses the network and is thrown out of the memory on
@@ -174,39 +174,62 @@ export async function killCores({ first, start, screen, before, times }) {
   }
 }
 
+/** A file of 128 MB. Each megabyte differs from the others in its first bytes, so that a piece in the wrong place shows. */
+function film(root, name) {
+  const block = randomBytes(1 << 20);
+  const file = openSync(join(root, name), 'w');
+  for (let at = 0; at < 128; at += 1) {
+    block.writeUInt32BE(at, 0);
+    writeSync(file, block);
+  }
+  closeSync(file);
+  return join(root, name);
+}
+
+const same = (one, other) => assert.ok(readFileSync(one).equals(readFileSync(other)), `${other} is ${one}`);
+
+/** Pauses the only file that goes `way` in its middle, from the computer. Answers its id, and nothing when it was faster than the lab. */
+async function holdInTheMiddle(core, way) {
+  for (const end = Date.now() + HANG_MS; Date.now() < end; ) {
+    const transfer = (await core.call('files/list', {})).transfers.find((one) => one.way === way);
+    if (transfer?.state === 'done') {
+      say(`   ${transfer.name} was there before it could be held`);
+      return undefined;
+    }
+    if (transfer?.state !== 'moving' || transfer.held === 0) continue;
+    if ((await core.call('files/pause', { id: transfer.id })).transfer.state === 'paused') return transfer.id;
+  }
+  throw new Error(`no file moved ${way}`);
+}
+
+/** The next core has what was held where the last one left it. */
+async function isStillHeld(core, held) {
+  const { transfers } = await core.call('files/list', {});
+  const { state, name, held: bytes, size } = transfers.find((transfer) => transfer.id === held);
+  assert.equal(state, 'paused', `${name} in the next core`);
+  assert.ok(bytes > 0 && bytes < size, `${name} has ${bytes} of ${size}`);
+  say(`   ${name} goes on at ${Math.round((100 * bytes) / size)} %`);
+}
+
+const allDone = (core, count) =>
+  until(`the end of all ${count} files in the core`, async () => {
+    const { transfers } = await core.call('files/list', {});
+    return transfers.length === count && transfers.every((transfer) => transfer.state === 'done');
+  });
+
 /** A file from the phone into the folder of its session, and then one to the phone. Each is paused in its middle and its program on the
  *  phone ended, so that both ends start again with it under way. `goOn` finishes them with the core that came after. One after the other:
  *  a phone has one conversation, and two programs with its key would take it from each other. */
 async function holdOneEachWay({ core, phone, folder, root }) {
-  const write = (name) => {
-    const block = randomBytes(1 << 20);
-    const file = openSync(join(root, name), 'w');
-    // Each megabyte differs from the others in its first bytes, so that a piece in the wrong place shows.
-    for (let at = 0; at < 128; at += 1) {
-      block.writeUInt32BE(at, 0);
-      writeSync(file, block);
-    }
-    closeSync(file);
-    return join(root, name);
-  };
-  const [up, down, received] = [write('recording.wav'), write('build.apk'), join(root, 'received')];
-  const only = async (way) => (await core.call('files/list', {})).transfers.find((transfer) => transfer.way === way);
-  /** Answers the id once it is paused, and nothing when the computer was faster than the lab. */
+  const [up, down, received] = [film(root, 'recording.wav'), film(root, 'build.apk'), join(root, 'received')];
   const hold = async (way, program) => {
-    for (const end = Date.now() + HANG_MS; Date.now() < end; ) {
-      const transfer = await only(way);
-      if (transfer?.state === 'done') {
-        assert.equal(await program.end(), 0, program.said.stderr);
-        say(`   ${transfer.name} was there before it could be held`);
-        return undefined;
-      }
-      if (transfer?.state !== 'moving' || transfer.held === 0) continue;
-      if ((await core.call('files/pause', { id: transfer.id })).transfer.state !== 'paused') continue;
-      program.stop();
-      await program.end();
-      return transfer.id;
-    }
-    throw new Error(`no file moved ${way}\n${program.said.stderr}`);
+    const id = await holdInTheMiddle(core, way).catch((error) => {
+      throw new Error(`${error.message}\n${program.said.stderr}`);
+    });
+    if (id) program.stop();
+    const code = await program.end();
+    if (!id) assert.equal(code, 0, program.said.stderr);
+    return id;
   };
   const [{ id }] = (await core.call('reach/read', {})).phones;
   const sent = await hold('toComputer', phone.files.send(up));
@@ -222,30 +245,70 @@ async function holdOneEachWay({ core, phone, folder, root }) {
     },
     async goOn(next) {
       assert.equal(await kept.end(), 0, kept.said.stderr);
-      assert.equal(readFileSync(join(folder, 'note.txt'), 'utf8'), 'sent to a computer that was not there');
+      same(join(root, 'note.txt'), join(folder, 'note.txt'));
       for (const [held, way] of [
         [sent, 'toComputer'],
         [taken, 'toPhone'],
       ]) {
         if (!held) continue;
-        const { transfers } = await next.call('files/list', {});
-        const { state, name, held: bytes, size } = transfers.find((transfer) => transfer.id === held);
-        assert.equal(state, 'paused', `${name} in the next core`);
-        assert.ok(bytes > 0 && bytes < size, `${name} has ${bytes} of ${size}`);
-        say(`   ${name} goes on at ${Math.round((100 * bytes) / size)} %`);
+        await isStillHeld(next, held);
         await phone.files.resume(held);
         const program = way === 'toPhone' ? phone.files.receive(received) : phone.files.send(up, held);
         assert.equal(await program.end(), 0, program.said.stderr);
         assert.match(program.said.stdout, new RegExp(`^done\t${held}\t`, 'm'));
       }
-      const same = (one, other) => assert.ok(readFileSync(one).equals(readFileSync(other)), `${other} is ${one}`);
       same(up, join(folder, 'recording.wav'));
       same(down, join(received, 'build.apk'));
-      await until('the end of every file in the core', async () => {
-        const { transfers } = await next.call('files/list', {});
-        return transfers.length === 3 && transfers.every((transfer) => transfer.state === 'done');
-      });
+      await allDone(next, 3);
       say('   both files are whole on the other side, and so is one that was sent while the computer was away');
+    },
+  };
+}
+
+/** The same with the app, as a person has it: another app shares the first file, the second comes by itself on Wi-Fi, and both are gone on
+ *  with on the page of the files. Then one more on mobile data, which asks, and a word about the first. */
+async function holdWithTheApp({ core, phone, folder, root, model }) {
+  const [up, down] = [film(root, 'recording.wav'), film(root, 'build.apk')];
+  const [{ id }] = (await core.call('reach/read', {})).phones;
+  await phone.share(up, 'audio/x-wav');
+  const sent = await holdInTheMiddle(core, 'toComputer');
+  await phone.launch();
+  await core.call('files/send', { phone: id, path: down, note: '새 빌드입니다.' });
+  const taken = await holdInTheMiddle(core, 'toPhone');
+  return {
+    /** The computer sleeps, the person shares something with it all the same, and the phone throws the app out of its memory. */
+    async whileAway() {
+      writeFileSync(join(root, 'note.txt'), 'sent to a computer that was not there');
+      await phone.share(join(root, 'note.txt'), 'text/plain');
+      await phone.sees(/note\.txt|파일 \d+개/, { anew: true });
+    },
+    async goOn(next) {
+      const held = [sent, taken].filter(Boolean);
+      for (const one of held) await isStillHeld(next, one);
+      const names = [sent && 'recording.wav', taken && 'build.apk'].filter(Boolean);
+      if (names.length === 2) await phone.goesOnWith(names);
+      else for (const one of held) await next.call('files/resume', { id: one });
+      await allDone(next, 3);
+      same(join(root, 'note.txt'), join(folder, 'note.txt'));
+      same(up, join(folder, 'recording.wav'));
+      const received = mkdtempSync(join(root, 'received-'));
+      same(down, await phone.landed('build.apk', received));
+      say('   both files are whole on the other side, and so is one that was shared while the computer was away');
+
+      await phone.emulator.network(false, ['wifi']);
+      const plan = join(root, 'plan.txt');
+      writeFileSync(plan, 'small, and asked about all the same');
+      await next.call('files/send', { phone: id, path: plan });
+      await phone.takesOverMobileData('plan.txt');
+      await allDone(next, 4);
+      same(plan, await phone.landed('plan.txt', received));
+      await phone.emulator.network(true, ['wifi']);
+      say('   on mobile data the phone asked first');
+
+      await phone.saysOfFiles(['recording.wav', 'note.txt'], '이 녹음을 글로 옮겨 주세요', BUILT);
+      await until('the word about the files', () => model.asked.length === 4);
+      assert.match(model.asked.at(-1).last, /\.\/recording\.wav.*\.\/note\.txt/, 'the agent hears where the files lie');
+      say('   and a message spoke of the files where they lie');
     },
   };
 }
@@ -327,12 +390,13 @@ async function lab(options) {
     assert.equal(readFileSync(join(folder, 'made.txt'), 'utf8').trim(), 'made', 'the command ran once');
 
     say('4. the core stops and starts again');
-    const files = phone.files && (await holdOneEachWay({ core, phone, folder, root }));
+    const hold = phone.files ? holdOneEachWay : holdWithTheApp;
+    const files = await hold({ core, phone, folder, root, model });
     // As the desktop app does it. The app is still connected.
     await core.stop({ reason: 'userStop' });
-    await files?.whileAway();
+    await files.whileAway();
     core = await start();
-    await files?.goOn(core);
+    await files.goOn(core);
     await phone.readsAll();
 
     say('5. the phone is thrown out');
@@ -348,7 +412,7 @@ async function lab(options) {
         say(`   ${error.message}`);
       }
     );
-    assert.equal(model.asked.length, 3, 'the model was asked once for each step');
+    assert.equal(model.asked.length, phone.files ? 3 : 4, 'the model was asked once for each step');
 
     say('6. the core is killed under the pairing screen');
     const first = core;
