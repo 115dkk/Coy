@@ -5,7 +5,8 @@
 //! them, the engine would take the list back, and an answer after that counts for nothing.
 //!
 //! One option is chosen by a press, and the list is gone with it. Where several may be chosen a press puts a mark or takes it away, and what is
-//! marked counts when the list is left, however that is: there is no button that would say so, and a mark that is seen is a mark that was made.
+//! marked counts when the list is left: there is no button that would say so, and a mark that is seen is a mark that was made. Escape alone
+//! leaves everything as it was.
 
 use std::time::{Duration, Instant};
 
@@ -138,7 +139,7 @@ impl PageDocument {
         cx.notify();
     }
 
-    /// The person goes elsewhere, or the page does. Nothing changes but what was marked.
+    /// The person goes elsewhere. Nothing changes but what was marked.
     pub(super) fn leave_list(&mut self, cx: &mut Context<Self>) {
         let Some(list) = self.close_list(None, cx) else { return };
         let id = list.choice.id;
@@ -188,7 +189,13 @@ impl PageDocument {
         let seen = list.scroll.0.borrow().base_handle.bounds().size.height.as_f32() / ROW;
         let page = (seen as isize - 1).max(1);
         let to = match key.as_str() {
-            "escape" | "tab" => return self.leave_list(cx),
+            "escape" => {
+                if let Some(list) = self.close_list(None, cx) {
+                    self.say(ToEngine::Leave { id: list.choice.id });
+                }
+                return;
+            }
+            "tab" => return self.leave_list(cx),
             "up" | "down" if modifiers.alt => return self.leave_list(cx),
             // Within a word a space is one of its letters.
             "space" if list.is_typed(Instant::now()) => return self.type_in_list(" ", false, cx),
