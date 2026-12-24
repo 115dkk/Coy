@@ -109,6 +109,8 @@ impl Work {
         });
         if compared.as_ref().is_err_and(|error| *error == Error::Damaged) {
             let _ = fs::remove_file(&part);
+            // It may be the proof that belongs to another archive of this name, and then no download would ever be right.
+            let _ = fs::remove_file(&kept);
         }
         compared
     }

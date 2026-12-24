@@ -190,6 +190,19 @@ fn what_is_not_the_archive_is_thrown_away() {
     }
 }
 
+/// The version was made and published a second time, while the download of the first one had only begun. Both proofs are true.
+#[test]
+fn a_proof_of_other_bytes_is_not_kept() {
+    let way = Way::with(|_, right| right);
+    let first = way.sigstore.prove(&Run::that_made(&way.released.release.archive.name, b"the first one"));
+    std::fs::create_dir_all(way.trial.0.downloads()).unwrap();
+    std::fs::write(way.trial.0.downloads().join(&way.released.release.proof.name), first).unwrap();
+    assert_eq!(way.take(), Err(Error::Damaged));
+    way.assert_untouched();
+    way.take().unwrap();
+    assert_taken(&way.trial, "0.2.0");
+}
+
 /// A file is on GitHub under the right name, with a true proof of something else, or with none.
 #[test]
 fn nothing_is_downloaded_without_a_proof() {
