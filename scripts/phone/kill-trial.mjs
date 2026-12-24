@@ -15,19 +15,18 @@ export async function killTrial({ bundle, evidence }) {
   const before = statSync(await screen.picture('before')).size;
   const shows = async (name) => statSync(await screen.picture(name)).size * 10 > before;
   const ways = {
-    // As the lab does it: a look at once, and one every 100 ms.
-    lab: () => until('the own desktop', async () => !(await screen.covered()), 15_000),
-    // The same without a pause between two looks.
-    busy: async () => {
-      for (const end = Date.now() + 15_000; Date.now() < end; ) if (!(await screen.covered())) return;
-      throw new Error('never');
-    },
     // Nobody looks while the desktop goes.
-    blind: () => delay(2000),
+    blind: () => delay(1500),
+    // Somebody has it open while it goes, and lets go a second later.
+    held: async () => {
+      await delay(1000);
+      await screen.ask('release');
+      await delay(500);
+    },
   };
   const result = {};
   const started = Date.now();
-  for (let round = 1; round <= 10 && Date.now() - started < 11 * 60_000; round += 1) {
+  for (let round = 1; round <= 16 && Date.now() - started < 11 * 60_000; round += 1) {
     for (const [way, look] of Object.entries(ways)) {
       const root = realpathSync(mkdtempSync(join(tmpdir(), 'coy-kill-trial-')));
       const staged = join(resolve(bundle), 'core', 'coyd');
@@ -36,6 +35,7 @@ export async function killTrial({ bundle, evidence }) {
       await core.call('reach/pairing/start', { look: { theme: 'light', locale: 'ko', reducedMotion: true } });
       await until('the pairing screen', () => screen.covered());
       await delay(1000);
+      if (way === 'held') await screen.ask('hold');
       process.kill(core.discovery.pid, 'SIGKILL');
       await core.client.close();
       let said = 'shows';
@@ -43,12 +43,15 @@ export async function killTrial({ bundle, evidence }) {
         await look();
         await delay(300);
         if (!(await shows(`${way}-${round}`))) {
-          await delay(4000);
+          await delay(2000);
           said = (await shows(`${way}-${round}-later`)) ? 'late' : 'BLACK';
           if (said === 'BLACK') {
             await screen.ask('home');
             await delay(1000);
             said += (await shows(`${way}-${round}-asked`)) ? ', shows once asked' : ', also when asked';
+            await screen.ask('bounce');
+            await delay(1000);
+            said += (await shows(`${way}-${round}-bounced`)) ? ', shows after a trip away and back' : ', also after a trip';
           }
         }
       } catch (error) {
