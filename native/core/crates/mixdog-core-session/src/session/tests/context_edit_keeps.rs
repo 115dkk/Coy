@@ -171,3 +171,19 @@ async fn going_back_behind_an_undoing_leaves_it_undone() {
     let stored = handle.cell.view.load_full();
     assert!(stored.items.iter().any(|item| matches!(item.as_ref(), ThreadItem::ContextEdit { state: ContextEditState::Undone, .. })));
 }
+
+/// Somebody searches the conversations: an answer is found by its own words, and never as the line that stands in its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_search_is_not_given_the_line_that_stands_in() {
+    let world = World::new().await;
+    world.says("run").await;
+    let answer = world.context().await.last().expect("the answer").0.clone();
+    world.says("a last exchange").await;
+    world.says(&format!("take edit-1 t1 {}", answer.as_str())).await;
+    let ingests = &world.rig.ingests.0;
+    eventually_on!(&[&world.handle.cell.stepped], || (super::super::testing::lock(ingests).len() == 3).then_some(())).await;
+    let given: Vec<Vec<Value>> = super::super::testing::lock(ingests).iter().map(|(_, messages)| messages.clone()).collect();
+    let said = |messages: &[Value]| messages.iter().filter(|row| row["role"] == "assistant").map(|row| row["content"].clone()).collect::<Vec<_>>();
+    assert_eq!(said(&given[1]), ["", "answer to run", "answer to a last exchange"]);
+    assert_eq!((said(&given[2])[1].clone(), given[2].len()), (json!(""), given[1].len() + 2), "nothing for it, and every other row where it was");
+}
