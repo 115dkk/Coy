@@ -224,6 +224,9 @@ pull request may skip a job its change did not select and must pass every job it
   warnings denied, and the tests, with the workspace's own toolchain pin (GPUI needs Rust 1.100 or later). The Linux leg also
   checks `LICENSES/rust-crates-desktop-NOTICE.txt` against the lockfile (`scripts/rust-crates-notice.mjs --set desktop
   --check`).
+- **Browser engine.** `engine-host` checks all of `native/coy-engine` that is not Servo (ADR 0009) on Linux and Windows, and the
+  notice of its crates. Servo itself is built, tried without a display and packed by `release.yml` and its rehearsal, where the
+  packed core then opens a page of the runner with it (`scripts/check-bundle-page.mjs`). `servo-spike.yml` builds it alone, by hand.
 - **Caches.** Only a full build on main writes the compiled-dependency caches (`core-deps-*`, `mixdogd-deps-*`); pull requests
   read them. The development `coyd` is kept in a store keyed by its inputs and by what `cargo build` is given
   (`core-select.mjs` `store_key_mixdogd_dev`, `DEV_BUILD`).

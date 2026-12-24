@@ -1,0 +1,37 @@
+[package]
+name = "mixdog-parcel"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+description = "One file from one Coy to another, of any size, going on where it stopped (no file system, no workspace-hack: a phone builds it too)"
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# `testing`: a store and a source in memory, and the checks every store has to pass. Never in a product build.
+test-support = []
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+# A process of its own: it counts every byte the program allocates.
+[[test]]
+name = "memory"
+path = "tests/memory.rs"
+
+[dependencies]
+# Its timers (mixdog_rt::time), which a replay's clock orders and fires.
+mixdog-rt = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "sync"] }
+
+[dev-dependencies]
+mixdog-parcel = { path = ".", features = ["test-support"] }
+mixdog-rt = { workspace = true, features = ["test-support", "virtual-clock"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync", "test-util"] }

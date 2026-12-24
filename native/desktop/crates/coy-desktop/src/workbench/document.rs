@@ -25,6 +25,10 @@ pub enum DocumentKey {
     Terminal {
         id: SharedString,
     },
+    /// `id` is the tab's own, for a page goes from address to address, and two tabs may show the same one.
+    Page {
+        id: SharedString,
+    },
 }
 
 /// What a diff compares.
@@ -190,6 +194,12 @@ pub trait Document: Render + Focusable + EventEmitter<DocumentEvent> + Sized {
 
     fn icon(&self, cx: &App) -> Icon;
 
+    /// What stands in the place of the icon while there is something that is none: a page's own picture, the mark that it loads. It is 15 px
+    /// wide as the icon is.
+    fn sign(&self, _cx: &App) -> Option<AnyElement> {
+        None
+    }
+
     /// What the pointer over the tab says; the title when there is nothing more to say.
     fn tooltip(&self, _cx: &App) -> Option<SharedString> {
         None
@@ -263,6 +273,7 @@ pub trait Handle {
     fn focus_handle(&self, cx: &App) -> FocusHandle;
     fn title(&self, cx: &App) -> SharedString;
     fn icon(&self, cx: &App) -> Icon;
+    fn sign(&self, cx: &App) -> Option<AnyElement>;
     fn tooltip(&self, cx: &App) -> Option<SharedString>;
     fn unsaved(&self, cx: &App) -> bool;
     fn holds_changes(&self, cx: &App) -> bool;
@@ -291,6 +302,9 @@ impl<D: Document> Handle for Entity<D> {
     }
     fn icon(&self, cx: &App) -> Icon {
         self.read(cx).icon(cx)
+    }
+    fn sign(&self, cx: &App) -> Option<AnyElement> {
+        self.read(cx).sign(cx)
     }
     fn tooltip(&self, cx: &App) -> Option<SharedString> {
         self.read(cx).tooltip(cx)

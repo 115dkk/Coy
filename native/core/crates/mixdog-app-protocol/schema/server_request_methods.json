@@ -934,6 +934,48 @@
       ],
       "type": "string"
     },
+    "BrowserSurfaceAttachParams": {
+      "description": "The page a desktop wants, the same from the desktop to the core and from the core to the engine.",
+      "properties": {
+        "pageId": {
+          "description": "The page an earlier attach gave, for a desktop that lost its link to it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "The address to open. The engine shows only pages this computer serves.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "BrowserSurfaceAttachResult": {
+      "description": "Where the page is reached.",
+      "properties": {
+        "address": {
+          "description": "The loopback address (`127.0.0.1:<port>`) of the page's link.",
+          "type": "string"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "token": {
+          "description": "Opens the link once. Whoever has it reads and drives the page.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "pageId",
+        "token"
+      ],
+      "type": "object"
+    },
     "BrowserSurfaceOp": {
       "enum": [
         "reveal",
@@ -8009,6 +8051,14 @@
       },
       "result": {
         "$ref": "#/definitions/HostBrowserStorageResult"
+      }
+    },
+    "host/browser/surface/attach": {
+      "params": {
+        "$ref": "#/definitions/BrowserSurfaceAttachParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserSurfaceAttachResult"
       }
     },
     "host/browser/turn": {

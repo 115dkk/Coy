@@ -57,6 +57,7 @@ pub const TUNNEL_READY_TIMEOUT: Duration = Duration::from_millis(90_000);
 /// The environment variable that sets how long a server keeps an idle daemon for a client that went away.
 const GRACE_ENV: &str = "COY_REMOTE_CLIENT_GRACE_MS";
 const BROWSER_COMMAND: &str = "host/browser/command";
+const PAGE_ATTACH: &str = "host/browser/surface/attach";
 const PORTS_UPDATED: &str = "system/ports/updated";
 const PORTS_SUBSCRIBE: &str = "system/ports/subscribe";
 const PORTS_UNSUBSCRIBE: &str = "system/ports/unsubscribe";
@@ -379,6 +380,10 @@ const HOST_UNAVAILABLE: i64 = -32000;
 /// never one of this PC's core's own (their answers carry the passwords stored on this PC) nor a paired device's alone. `Err` is the
 /// refusal.
 fn relayed_params(method: &str, mut params: Value) -> Result<Value, String> {
+    // The answer opens a page of this PC to whoever has it: only this PC's own core asks its engine host for one.
+    if method == PAGE_ATTACH {
+        return Err("This PC shows its pages to its own desktop alone.".to_owned());
+    }
     if method == BROWSER_COMMAND {
         let action = params.get("action").and_then(Value::as_str).unwrap_or_default();
         if !browser_action::is_public(action) || browser_action::is_paired_only(action) {

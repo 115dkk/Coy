@@ -70,14 +70,18 @@ fn serve(mut stream: TcpStream, reports: &SyncSender<String>) -> io::Result<()> 
         (Some("GET"), Some("/")) => ("200 OK", "text/html", PAGE),
         (Some("GET"), Some("/fixture.js")) => ("200 OK", "text/javascript", SCRIPT),
         (Some("POST"), Some("/report")) if matches!(length, Some(1..=1024)) => {
-            let mut data = vec![0; length.unwrap()];
+            let mut data = vec![0; length.unwrap_or_default()];
             reader.read_exact(&mut data)?;
             if let Ok(message) = String::from_utf8(data) {
                 let _ = reports.try_send(message);
             }
             ("204 No Content", "text/plain", "")
         }
-        _ => ("404 Not Found", "text/plain", ""),
+        _ => {
+            // A connection that is closed over something unread is cut, and on Windows the answer is lost with it.
+            io::copy(&mut reader.by_ref().take(length.unwrap_or_default() as u64), &mut io::sink())?;
+            ("404 Not Found", "text/plain", "")
+        }
     };
     write!(
         stream,

@@ -1,0 +1,508 @@
+//! The main loop, and the pages with their links and frames.
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::time::{Duration, Instant};
+
+use coy_frame_channel::{FrameWriter, InputEvent};
+use coy_page_link::{Dialog, Facts, Heard, PageServer, Place, SendError, ToDesktop, ToEngine, at_home, place};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use url::Url;
+
+use crate::core::{ATTACH, Core, End, FromCore, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, Refusal};
+use crate::engine::{Engine, Page, Painted, Size, Tell, Waker};
+use crate::keys;
+
+/// Everything that ends the main loop's sleep.
+pub(crate) enum Wake {
+    Engine,
+    /// Of the link of a page with this number. A page that gets a new link may still hear of the old one.
+    Link {
+        page: String,
+        link: u64,
+        heard: Heard,
+    },
+    Core(FromCore),
+}
+
+/// How many wakes may wait. Whoever has one more waits, all but the engine itself.
+const QUEUE: usize = 1024;
+/// How many are heard before the engine and the pages get their turn.
+const ROUND: usize = 256;
+
+pub(crate) struct Limits {
+    /// How long a page without a desktop waits for one.
+    pub alone: Duration,
+    /// How often a visible page that does not change says that it lives. The frame channel asks for half a second.
+    pub beat: Duration,
+    pub pages: usize,
+    /// The largest frame in device pixels. The channel's file has room for three of them, which costs nothing before they are painted.
+    pub frame: (u32, u32),
+}
+
+pub(crate) const LIMITS: Limits = Limits { alone: Duration::from_secs(10), beat: Duration::from_millis(400), pages: 32, frame: (3840, 2400) };
+
+/// How often a page is heard and painted at the most. A script can change its title a hundred thousand times a second, and each time it was
+/// told would be work for the window that shows it.
+const HEARD: Duration = Duration::from_millis(16);
+
+/// How long after a page of the web was left it may still be heard. It is not gone at once, and nothing tells whose title a title is.
+const ECHO: Duration = Duration::from_secs(2);
+
+/// `about:blank`, where a page goes that has nowhere to go back to.
+const NOWHERE: &str = "about:blank";
+
+pub(crate) fn queue() -> (SyncSender<Wake>, Receiver<Wake>) {
+    sync_channel(QUEUE)
+}
+
+pub(crate) struct Host<E: Engine> {
+    // Dropped in this order: the pages go before their engine.
+    pages: BTreeMap<String, Held<E::Page>>,
+    engine: E,
+    core: Core,
+    claimed: bool,
+    waker: Waker,
+    post: SyncSender<Wake>,
+    hear: Receiver<Wake>,
+    limits: Limits,
+    links: u64,
+    turned: Instant,
+}
+
+struct Held<P> {
+    page: P,
+    tell: Tell,
+    /// The name of the frame channel.
+    name: String,
+    frames: FrameWriter,
+    /// Taken out of the channel and not yet given to the page, and how many were, since the desktop came.
+    input: VecDeque<InputEvent>,
+    taken: u64,
+    /// The link that was opened last, with its number.
+    link: PageServer,
+    number: u64,
+    /// When the page goes, while no desktop is there.
+    until: Option<Instant>,
+    visible: bool,
+    /// When a still page says again that it lives.
+    beat: Instant,
+    /// When what it says is heard next.
+    heard: Instant,
+    /// The desktop has said how large it is. Before that there is nothing to paint it for.
+    sized: bool,
+    /// It cannot be painted until it is loaded anew.
+    broken: bool,
+    /// The address it is at and may not be at. Nobody sees it until it has left.
+    astray: Option<String>,
+    /// Until when it may still say what the page said that it has left.
+    echo: Option<Instant>,
+    // What a desktop that comes back has to be told again.
+    facts: Facts,
+    cursor: Option<ToDesktop>,
+    caret: Option<ToDesktop>,
+    dialogs: Vec<Dialog>,
+    /// Why there is no page to see, or not the one that was asked for, if it came about while no desktop was there.
+    missed: Option<ToDesktop>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Attach {
+    url: String,
+    #[serde(default)]
+    page_id: Option<String>,
+}
+
+impl<E: Engine> Host<E> {
+    pub fn new(engine: E, core: Core, waker: Waker, (post, hear): (SyncSender<Wake>, Receiver<Wake>), limits: Limits) -> Self {
+        Self { pages: BTreeMap::new(), engine, core, claimed: false, waker, post, hear, limits, links: 0, turned: Instant::now() }
+    }
+
+    /// Runs until the connection to the core ends.
+    pub fn run(&mut self) -> End {
+        loop {
+            let mut next = match self.due() {
+                // This holds a sender itself, so only a wake ends the wait.
+                None => self.hear.recv().ok(),
+                Some(at) => self.hear.recv_timeout(at.saturating_duration_since(Instant::now())).ok(),
+            };
+            let before = self.pages.len();
+            for _ in 0..ROUND {
+                match next.take() {
+                    Some(Wake::Core(FromCore::Ended(end))) => return end,
+                    Some(wake) => self.take(wake),
+                    None => break,
+                }
+                next = self.hear.try_recv().ok();
+            }
+            // The one that is one too many for this round.
+            if let Some(Wake::Core(FromCore::Ended(end))) = next {
+                return end;
+            } else if let Some(wake) = next {
+                self.take(wake);
+            }
+            let now = Instant::now();
+            self.pages.retain(|_, held| held.until.is_none_or(|until| until > now));
+            // For a desktop that forgets to ring.
+            for held in self.pages.values_mut().filter(|held| held.shown() && held.beat <= now) {
+                held.take_input(None, &self.limits);
+            }
+            self.waker.heard();
+            self.engine.turn();
+            self.turned = Instant::now();
+            for held in self.pages.values_mut() {
+                held.tend(&self.limits);
+            }
+            if self.claimed && self.pages.len() != before {
+                self.core.pages(self.pages.len());
+            }
+        }
+    }
+
+    /// When something is to be done although nothing wakes the program.
+    fn due(&self) -> Option<Instant> {
+        self.pages
+            .values()
+            .flat_map(|held| {
+                let moves = held.shown().then(|| held.page.pace()).flatten().map(|pace| self.turned + pace);
+                [held.until, held.shown().then_some(held.beat), moves, held.tell.waits().then_some(held.heard)]
+            })
+            .flatten()
+            .min()
+    }
+
+    fn take(&mut self, wake: Wake) {
+        match wake {
+            // The turn comes after every wake.
+            Wake::Engine | Wake::Core(FromCore::Ended(_)) => {}
+            Wake::Core(FromCore::Claimed) => {
+                self.claimed = true;
+                self.core.pages(self.pages.len());
+            }
+            Wake::Core(FromCore::Asked { id, method, params }) => {
+                let answer = if method == ATTACH { self.attach(params) } else { Err(Refusal { code: METHOD_NOT_FOUND, message: "not supported yet".into() }) };
+                self.core.answer(&id, answer);
+            }
+            Wake::Link { page, link, heard } => {
+                let Some(held) = self.pages.get_mut(&page).filter(|held| held.number == link) else {
+                    return;
+                };
+                match heard {
+                    Heard::Attached => held.greet(&page, &self.limits),
+                    Heard::Said(ToEngine::Close) => drop(self.pages.remove(&page)),
+                    Heard::Said(ToEngine::Input { sent }) => held.take_input(Some(sent), &self.limits),
+                    Heard::Said(message) => held.obey(message),
+                    Heard::Ended(_) => {
+                        held.until = Some(Instant::now() + self.limits.alone);
+                        held.show(false);
+                        held.page.focus(false);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Opens a page, or the way back to one whose desktop has lost it.
+    fn attach(&mut self, params: Value) -> Result<Value, Refusal> {
+        let refuse = |code, message: String| Refusal { code, message };
+        let failed = |error: &dyn std::fmt::Display| refuse(INTERNAL_ERROR, format!("the page could not be opened: {error}"));
+        let asked: Attach = serde_json::from_value(params).map_err(|_| refuse(INVALID_PARAMS, "url (and pageId) expected".into()))?;
+        let known = asked.page_id.filter(|id| self.pages.contains_key(id));
+        let page = match &known {
+            Some(id) => id.clone(),
+            None => random().map_err(|error| failed(&error))?,
+        };
+        self.links += 1;
+        let (number, post, name) = (self.links, self.post.clone(), page.clone());
+        // Waiting in a thread of the link when the queue is full holds up that one desktop.
+        let link = PageServer::start(move |heard| {
+            let _ = post.send(Wake::Link { page: name.clone(), link: number, heard });
+        })
+        .map_err(|error| failed(&error))?;
+        let answer = json!({"pageId": page, "address": link.address().to_string(), "token": link.token()});
+        let until = Some(Instant::now() + self.limits.alone);
+        if let Some(held) = known.and_then(|id| self.pages.get_mut(&id)) {
+            // Whoever comes last has the page. The link before it closes as it is dropped.
+            (held.link, held.number, held.until) = (link, number, until);
+            held.show(false);
+            return Ok(answer);
+        }
+        let url = Url::parse(&asked.url).ok().filter(at_home).ok_or_else(|| refuse(INVALID_PARAMS, "the address is not one of this computer".into()))?;
+        if self.pages.len() >= self.limits.pages {
+            return Err(refuse(INTERNAL_ERROR, "too many pages are open".into()));
+        }
+        // Whoever knows the name could read the frames, so it is no other name of the page.
+        let name = format!("{FRAMES}{}-{}", std::process::id(), random().map_err(|error| failed(&error))?);
+        let frames = FrameWriter::create(&name, self.limits.frame.0, self.limits.frame.1).map_err(|error| failed(&error))?;
+        let tell = Tell::default();
+        let facts = Facts { url: url.to_string(), loading: true, ..Facts::default() };
+        tell.facts(|known| known.clone_from(&facts));
+        let opened = self.engine.open(&url, tell.clone()).map_err(|error| failed(&error))?;
+        let held = Held {
+            page: opened,
+            tell,
+            name,
+            frames,
+            input: VecDeque::new(),
+            taken: 0,
+            link,
+            number,
+            until,
+            visible: false,
+            beat: Instant::now(),
+            heard: Instant::now(),
+            sized: false,
+            broken: false,
+            astray: None,
+            echo: None,
+            facts,
+            cursor: None,
+            caret: None,
+            dialogs: Vec::new(),
+            missed: None,
+        };
+        self.pages.insert(page, held);
+        Ok(answer)
+    }
+}
+
+impl<P: Page> Held<P> {
+    /// Whether a person sees it: it has a desktop, which shows it.
+    fn shown(&self) -> bool {
+        self.visible && self.until.is_none()
+    }
+
+    fn say(&mut self, message: &ToDesktop) {
+        // Without a desktop there is nobody to tell, and one that comes is told what still counts. It hears `ready` before all else.
+        if self.until.is_some() {
+            if matches!(message, ToDesktop::Elsewhere { .. } | ToDesktop::Failed { .. }) {
+                self.missed = Some(message.clone());
+            }
+        } else if self.link.send(message) == Err(SendError::TooLong) {
+            eprintln!("a page said more than its link takes at once");
+        }
+    }
+
+    fn show(&mut self, on: bool) {
+        if self.visible != on {
+            self.visible = on;
+            self.page.visible(on);
+        }
+    }
+
+    /// A desktop is there: it learns where the frames are and all that is known.
+    fn greet(&mut self, id: &str, limits: &Limits) {
+        self.until = None;
+        // What the one before it left. This one does not know the channel's name yet.
+        self.frames.drain_input();
+        self.input.clear();
+        self.taken = 0;
+        let (max_width, max_height) = limits.frame;
+        self.say(&ToDesktop::Ready { page_id: id.into(), frames: self.name.clone(), max_width, max_height });
+        self.say(&ToDesktop::Facts(self.facts.clone()));
+        let known = [self.cursor.clone(), self.caret.clone(), self.missed.take()].into_iter().flatten();
+        for message in known.chain(self.dialogs.clone().into_iter().map(ToDesktop::Dialog)) {
+            self.say(&message);
+        }
+        self.show(true);
+        self.frames.heartbeat();
+        self.beat = Instant::now() + limits.beat;
+    }
+
+    fn obey(&mut self, message: ToEngine) {
+        match message {
+            ToEngine::Navigate { url } => match Url::parse(&url).map(|url| (place(&url), url)) {
+                Ok((Place::Here, url)) => {
+                    self.broken = false;
+                    self.page.navigate(&url);
+                }
+                Ok((Place::Elsewhere, url)) => self.say(&ToDesktop::Elsewhere { url: url.into() }),
+                Ok((Place::Nowhere, _)) | Err(_) => self.say(&ToDesktop::Failed { url, why: "this is no address of a page".into() }),
+            },
+            ToEngine::Back => self.page.back(),
+            ToEngine::Forward => self.page.forward(),
+            ToEngine::Reload => {
+                self.broken = false;
+                self.page.reload();
+            }
+            ToEngine::Stop => self.page.stop(),
+            ToEngine::Visible { on } => self.show(on),
+            ToEngine::Focus { on } => self.page.focus(on),
+            ToEngine::Paste { text } => {
+                if self.astray.is_none() {
+                    self.page.paste(text);
+                }
+            }
+            ToEngine::Answer { id, accept, text } => {
+                if let Some(at) = self.dialogs.iter().position(|dialog| dialog.id == id) {
+                    self.dialogs.remove(at);
+                    self.page.answer(id, accept, text);
+                }
+            }
+            // Not for the page.
+            ToEngine::Input { .. } | ToEngine::Close | ToEngine::Hello { .. } | ToEngine::Unknown => {}
+        }
+    }
+
+    /// Hands the page the first `sent` events since its desktop came, or all there are. What came later waits for its own word, because a
+    /// paste may lie between.
+    fn take_input(&mut self, sent: Option<u64>, limits: &Limits) {
+        self.input.extend(self.frames.drain_input());
+        while sent.is_none_or(|sent| self.taken < sent) {
+            let Some(event) = self.input.pop_front() else {
+                // The channel was full and has dropped the rest.
+                self.taken = self.taken.max(sent.unwrap_or_default());
+                return;
+            };
+            self.taken += 1;
+            if let InputEvent::Resize { width, height, scale_milli } = event {
+                self.sized = true;
+                let scale = if scale_milli == 0 { 1. } else { scale_milli.clamp(250, 8000) as f32 / 1000. };
+                self.page.resize(Size { width: width.clamp(1, limits.frame.0), height: height.clamp(1, limits.frame.1), scale });
+            } else if let Some(event) = named(event)
+                && self.astray.is_none()
+            {
+                self.page.input(event);
+            }
+        }
+    }
+
+    /// Passes on what the page said, paints it if a person sees it, and shows that it lives.
+    fn tend(&mut self, limits: &Limits) {
+        let now = Instant::now();
+        if self.tell.waits() {
+            // Nor is it painted before it was heard, for it may be where nobody is to see it.
+            if self.heard > now {
+                return;
+            }
+            self.heard = now + HEARD;
+        }
+        self.pass_on();
+        if !self.shown() {
+            return;
+        }
+        let painted = if self.broken || !self.sized || self.astray.is_some() { Ok(Painted::Nothing) } else { self.page.paint(&mut self.frames) };
+        match painted {
+            // A frame says as much.
+            Ok(Painted::Frame) => self.beat = now + limits.beat,
+            Ok(Painted::Nothing) => {}
+            Err(error) => {
+                self.broken = true;
+                self.tell.failed(&error.0);
+            }
+        }
+        if self.beat <= now {
+            self.frames.heartbeat();
+            self.beat = now + limits.beat;
+        }
+        self.pass_on();
+    }
+
+    fn pass_on(&mut self) {
+        // Leaving an address may make the page say more. What it says after a few rounds waits for the next turn.
+        for _ in 0..4 {
+            let (facts, said) = self.tell.take();
+            if facts.is_none() && said.is_empty() {
+                return;
+            }
+            if let Some(facts) = facts {
+                self.believe(facts);
+            }
+            for message in said {
+                if self.astray.is_some() {
+                    // Nobody sees who asks. A script that waits is told no.
+                    if let ToDesktop::Dialog(dialog) = message {
+                        self.page.answer(dialog.id, false, None);
+                    }
+                    continue;
+                }
+                match &message {
+                    ToDesktop::Cursor { .. } => self.cursor = Some(message.clone()),
+                    ToDesktop::Caret { .. } => self.caret = Some(message.clone()),
+                    ToDesktop::CaretGone => self.caret = None,
+                    ToDesktop::Dialog(dialog) => self.dialogs.push(dialog.clone()),
+                    ToDesktop::DialogGone { id } => self.dialogs.retain(|dialog| dialog.id != *id),
+                    _ => {}
+                }
+                self.say(&message);
+            }
+        }
+    }
+
+    /// The engine asks before it loads an address, but it may learn of one only once it is there: Servo does not say where a redirect leads.
+    /// Such a page is not shown. It goes back where it came from, and the address to the person's browser if it is one for it.
+    fn believe(&mut self, mut facts: Facts) {
+        let url = Url::parse(&facts.url).ok();
+        if url.as_ref().is_some_and(at_home) {
+            let now = Instant::now();
+            if self.astray.take().is_some() {
+                self.echo = Some(now + ECHO);
+                if self.facts.url != facts.url {
+                    self.facts = Facts { url: facts.url.clone(), ..Facts::default() };
+                }
+            }
+            if self.facts.url == facts.url && self.echo.is_some_and(|until| until > now) {
+                (facts.title, facts.icon, facts.loading) = (self.facts.title.clone(), self.facts.icon.clone(), false);
+                self.tell.facts(|known| known.clone_from(&facts));
+            }
+            self.facts = facts;
+            return self.say(&ToDesktop::Facts(self.facts.clone()));
+        }
+        if self.astray.as_ref() == Some(&facts.url) {
+            return;
+        }
+        // Going back once is enough: a page that is elsewhere again has more than one step to take.
+        if facts.back && self.astray.is_none() {
+            self.page.back();
+        } else if let Ok(nowhere) = Url::parse(NOWHERE) {
+            self.page.navigate(&nowhere);
+        }
+        if self.astray.replace(facts.url).is_none()
+            && let Some(url) = url.filter(|url| place(url) == Place::Elsewhere)
+        {
+            self.say(&ToDesktop::Elsewhere { url: url.into() });
+        }
+    }
+}
+
+/// An event as a page takes it. The channel's memory is the other program's too, so a number may be none.
+fn named(event: InputEvent) -> Option<InputEvent> {
+    use InputEvent::*;
+    let finite = match &event {
+        PointerMove { x, y } | PointerDown { x, y, .. } | PointerUp { x, y, .. } => x.is_finite() && y.is_finite(),
+        Scroll { x, y, dx, dy } => [x, y, dx, dy].into_iter().all(|number| number.is_finite()),
+        _ => true,
+    };
+    match event {
+        KeyDown { key, text, modifiers } => Some(KeyDown { key: keys::name(&key).into(), text, modifiers }),
+        KeyUp { key, modifiers } => Some(KeyUp { key: keys::name(&key).into(), modifiers }),
+        Resize { .. } | Ping { .. } => None,
+        event => finite.then_some(event),
+    }
+}
+
+/// What the names of the frame channels begin with, before the number of the program.
+const FRAMES: &str = "engine-";
+
+/// Deletes the frames of engines that were killed: they may have a hundred megabytes, and nobody else takes them away. On Windows they go with
+/// their program.
+#[cfg(target_os = "linux")]
+pub(crate) fn sweep() {
+    let ended = |file: &str| {
+        let program = file.strip_prefix("coy-frames-").and_then(|name| name.strip_prefix(FRAMES)).and_then(|name| name.split('-').next());
+        program.is_some_and(|program| program.parse::<u32>().is_ok() && !std::path::Path::new("/proc").join(program).exists())
+    };
+    for file in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        if file.file_name().to_str().is_some_and(ended) {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+}
+
+/// A name nobody can guess, of the letters a frame channel's name may have.
+fn random() -> Result<String, getrandom::Error> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes)?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}

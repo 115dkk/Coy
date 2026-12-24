@@ -564,12 +564,28 @@ async fn kill_releases_a_reader_held_by_a_stalled_client() {
     assert_eq!(m.info(&h).unwrap().exit.unwrap().killed, Some(KillReason::Requested));
 }
 
+/// `text` without the sequences that steer a terminal: colours, cursor, the title of its window.
+fn plain(text: &str) -> String {
+    let (mut kept, mut rest) = (String::new(), text);
+    while let Some((before, sequence)) = rest.split_once('\u{1b}') {
+        kept.push_str(before);
+        rest = if let Some(title) = sequence.strip_prefix(']') {
+            title.split_once('\u{7}').map_or("", |(_, after)| after)
+        } else if let Some(control) = sequence.strip_prefix('[') {
+            control.split_once(|c: char| ('@'..='~').contains(&c)).map_or("", |(_, after)| after)
+        } else {
+            sequence
+        };
+    }
+    kept + rest
+}
+
 /// The width a shell's answer to the size query names, once the answer is whole.
 fn reported_width(answer: &str) -> Option<u16> {
     if cfg!(windows) {
         // `mode con`: five "<label>:   <number>" lines in the system's language (lines, columns, keyboard rate and
-        // delay, code page); the columns are the second.
-        let values: Vec<u16> = answer
+        // delay, code page); the columns are the second. The console may set its title, which has a colon too, in front of the first.
+        let values: Vec<u16> = plain(answer)
             .lines()
             .filter_map(|line| line.split_once(':'))
             .filter_map(|(_, value)| {
@@ -652,6 +668,20 @@ async fn pty_session_echoes_input_and_follows_resizes() {
     assert!(out.contains("MIXDOG_PTY_OK"), "{out:?}");
     assert_eq!(exit.status, ExitStatus::Code(0));
     assert_eq!(m.resize_pty(&h, PtySize { cols: 10, rows: 10 }), Err(ProcessError::AlreadyExited));
+}
+
+/// What a console of Windows sent when it set its title in the same stroke as the answer's first line (CI run 51543132977).
+#[test]
+fn an_answer_is_read_behind_what_steers_the_terminal() {
+    let answer = "mode con\u{1b}[K\r\nStatus for device CON:\u{1b}[K\r\n----------------------\u{1b}[K\r\n\u{1b}[10;1H\u{1b}]0;Administrator: \
+        C:\\Windows\\system32\\cmd.exe - mode  con\u{7}\u{1b}[?25h\u{1b}[?25l    Lines:          31\r\n    Columns:        97\r\n    Keyboard rate:  31\r\n    \
+        Keyboard delay: 1\r\n    Code page:      437\u{1b}[17;1HC:\\Temp>\u{1b}]0;Administrator: C:\\Windows\\system32\\cmd.exe\u{7}\u{1b}[?25h";
+    let numbers: Vec<_> = plain(answer).lines().filter_map(|line| Some(line.split_once(':')?.1.trim().to_owned())).collect();
+    assert_eq!(numbers, ["", "31", "97", "31", "1", "437C:\\Temp>"]);
+    assert_eq!(plain("cut \u{1b}]0;in the mid"), "cut ");
+    if cfg!(windows) {
+        assert_eq!(reported_width(answer), Some(97));
+    }
 }
 
 /// The isolation property: the exit of one process is announced while another's output is

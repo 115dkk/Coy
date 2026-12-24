@@ -154,18 +154,23 @@ mod sys {
             }
             Err(error) => return Err(error),
         };
-        let unreadable = || io::Error::new(io::ErrorKind::InvalidData, format!("{path} is not a process stat"));
+        row_in(pid, &stat).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("{path} is not a process stat")))
+    }
+
+    /// The process that `stat` shows, `Some(None)` for one that has ended; `None` when it is no process stat.
+    fn row_in(pid: u32, stat: &[u8]) -> Option<Option<Proc>> {
         // The command name may hold spaces, parentheses and bytes that are not UTF-8 (a process names itself): the fields
         // follow the last ')', and are ASCII.
-        let close = stat.iter().rposition(|&byte| byte == b')').ok_or_else(unreadable)?;
-        let rest = stat.get(close + 2..).and_then(|rest| std::str::from_utf8(rest).ok()).ok_or_else(unreadable)?;
-        let mut fields = rest.split(' ');
-        let state = fields.next().ok_or_else(unreadable)?;
-        let ppid = fields.next().ok_or_else(unreadable)?.parse().map_err(|_| unreadable())?;
-        let pgid = fields.next().ok_or_else(unreadable)?.parse().map_err(|_| unreadable())?;
+        let close = stat.iter().rposition(|&byte| byte == b')')?;
+        let mut fields = std::str::from_utf8(stat.get(close + 2..)?).ok()?.split(' ');
+        // The kernel shows one that is on its way out ("X") with the group -1: that is no reason to give up the whole table.
+        if matches!(fields.next()?, "Z" | "X") {
+            return Some(None);
+        }
+        let (ppid, pgid) = (fields.next()?.parse().ok()?, fields.next()?.parse().ok()?);
         // Fields 4..19 (session ... itrealvalue) follow the group; the 20th is the start time.
-        let token = fields.nth(16).ok_or_else(unreadable)?.to_owned();
-        Ok((state != "Z" && state != "X").then_some(Proc { pid, ppid, pgid, token }))
+        let token = fields.nth(16)?.to_owned();
+        Some(Some(Proc { pid, ppid, pgid, token }))
     }
 
     pub(super) fn table() -> io::Result<Table> {
@@ -286,6 +291,21 @@ mod sys {
                 continue;
             }
             return ready > 0 && fds[1..].iter().any(|fd| fd.revents != 0);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// As Linux 6.18 showed it, once in a thousand looks at a table with many short programs in it.
+        #[test]
+        fn a_process_on_its_way_out_is_none_and_no_error() {
+            assert!(matches!(row_in(42, b"42 (true) X 0 -1 -1 0 -1 4227084 0 0 0 0 0 0 0 0 20 0 0 0 8317 0 0\n"), Some(None)));
+            assert!(
+                matches!(row_in(42, b"42 (a) b) S 7 40 40 0 -1 4 0 0 0 0 0 0 0 0 20 0 1 0 8317 0 0\n"), Some(Some(Proc { pid: 42, ppid: 7, pgid: 40, token })) if token == "8317")
+            );
+            assert!(row_in(42, b"").is_none() && row_in(42, b"42 (true) S 0 -1").is_none());
         }
     }
 }

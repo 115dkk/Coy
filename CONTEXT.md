@@ -39,8 +39,12 @@ The desktop element that shows one engine view and forwards the person's input a
 _Avoid_: webview, browser window
 
 **Frame channel**:
-The shared memory and local socket between `coy-engine` and the desktop for one view: frames one way; input, IME, navigation and the engine's requests for popups, pickers and dialogs the other. The desktop gets its address and a one-time token through the core, with a request that only local desktop windows may send.
+The shared memory between `coy-engine` and the desktop for one view: frames one way; pointer, keys, IME and the size the other. The desktop learns its name from the Page link.
 _Avoid_: texture share, video stream
+
+**Page link**:
+The loopback connection between `coy-engine` and the desktop for one view, beside its Frame channel: addresses, title, dialogs and clipboard text as messages, and the bell that says the Frame channel holds input. Its address and one-time token are what the core's answer to `browser/surface/attach` carries.
+_Avoid_: socket, control channel
 
 ### Harness
 

@@ -1,10 +1,28 @@
-# Windowless Servo experiment
+# The engine host
 
-`coy-engine-spike` tests whether Servo 0.9.0 can paint a local page into Coy's frame channel and accept input from the other end. It is a separate Rust workspace, not a shipped browser, a sandbox, or a test of the desktop UI. Synthetic composition does not exercise a system IME.
+`coy-engine` paints the web pages of Coy's desktop in a process of its own, which the core starts ([ADR 0002](../../docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0009](../../docs/adr/0009-engine-host-is-a-host-role-client.md)). Nothing ships it yet. It shows pages of this computer only, because Servo has no sandbox.
+
+- `crates/coy-engine-host` is all of it that is not Servo: the core's requests, the links to desktops, the pages and their frames, which addresses a page may go to, and the self test. It builds and is tested anywhere: `cargo test` in this folder.
+- `crates/coy-engine` is the program, with Servo behind the host's `Engine` and `Page`. `-p coy-engine` builds it.
+- The host's example `stand-in` is a program that speaks like `coy-engine` and draws without Servo: `cargo build --example stand-in`, then `COY_ENGINE_BIN=<path>` for the core. Each of its pages has a field that takes keys, the input method and a paste, and a button for each thing a page can ask of a desktop. `/redirect` leads to the web and `/crash` dies.
+
+The desktop's side is `native/desktop/crates/coy-page-link` (messages) and `coy-frame-channel` (frames and input).
+
+## How the core starts it
+
+`coy-engine --serve` reads one line of JSON from its standard input: `endpoint` (`ws://127.0.0.1:<port>/rpc`), `token`, `hostId`, `profile` (a folder) and `version`, the core's own, because the core takes no client of another version. It claims `host/browser/surface/attach` with that `hostId`, tells how many pages are open with `host/browser/pages`, and ends when the connection does. A page without a desktop goes after ten seconds.
+
+## What Servo 0.9 cannot do
+
+- It does not say where a redirect leads before it has followed it. A page that is redirected to the web is fetched, but never shown: the host sends it back and the address to the person's browser.
+- It has no call to stop a load, so `stop` runs `window.stop()` in the page.
+- Lists, file and colour pickers, context menus and tooltips have no message yet. Each is answered as if the person had closed it.
+
+## The build
 
 The first build takes 4 to 5 GiB of disk and 10 to 20 minutes on a hosted runner of four cores. It includes WebRender; SpiderMonkey comes as a prebuilt archive. If that archive is unavailable, the build can fall back to source and needs far more.
 
-## Results
+## Results of the self test
 
 Measured on 23 December 2026, on GitHub's runners without a graphics card.
 
@@ -24,15 +42,15 @@ On Windows the system's OpenGL gave no context without a graphics driver. The pr
 
 ## CI
 
-The `servo-spike` workflow builds a locked release binary with Rust 1.99.1 on Linux and Windows. CI stages the binary and adjacent libraries, unsets `DISPLAY` and `WAYLAND_DISPLAY`, and runs:
+A release and its rehearsal build the program for Linux and Windows and pack it with the desktop app (`release.yml`); the `servo-spike` workflow builds it alone, by hand. Both use `.github/actions/build-engine`, which stages the program with the libraries that lie beside it, unsets `DISPLAY` and `WAYLAND_DISPLAY`, and runs:
 
 ```text
-coy-engine-spike --self-test <evidence-folder>
+coy-engine --self-test <evidence-folder>
 ```
 
 The software context still needs a working GL implementation. Install a font with Hangul coverage such as Noto Sans CJK KR or Malgun Gothic. The test records GL strings and the presence of the two display variables, not their values.
 
-The parent serves the embedded fixture on a fresh IPv4 loopback port. It starts the same executable in private `--guest` mode, sends input through `FrameReader`, and copies the newest available BGRA frame. Only the guest main thread owns Servo. A one-slot wake channel coalesces notifications. A `Ping` requests a timing sample and resets the counters; `u64::MAX` requests shutdown. These conventions are local to the experiment. Guest telemetry uses a pipe, not the pixel buffer.
+The parent serves the embedded fixture on a fresh IPv4 loopback port. It starts the same executable in private `--guest` mode, sends input through `FrameReader`, and copies the newest available BGRA frame. Only the guest main thread owns Servo. A one-slot wake channel coalesces notifications. A `Ping` requests a timing sample and resets the counters; `u64::MAX` requests shutdown. These conventions are local to the test. Guest telemetry uses a pipe, not the pixel buffer.
 
 ## Evidence
 

@@ -13209,6 +13209,24 @@
     },
     {
       "class": "C2",
+      "method": "browser/surface/attach",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_surface::BrowserSurfaceAttachParams",
+      "result": "v2::browser_surface::BrowserSurfaceAttachResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
       "method": "visualize/command",
       "mutation": {
         "kind": "none"
@@ -13748,6 +13766,11 @@
       "delivery": null,
       "method": "host/browser/userInput",
       "params": "HostBrowserUserInputParams"
+    },
+    {
+      "delivery": null,
+      "method": "host/browser/pages",
+      "params": "HostBrowserPagesParams"
     },
     {
       "delivery": null,
@@ -14493,6 +14516,12 @@
       "params": "HostBrowserLiveControlParams",
       "requires": "host.browser",
       "result": "JsonValue"
+    },
+    {
+      "method": "host/browser/surface/attach",
+      "params": "BrowserSurfaceAttachParams",
+      "requires": "host.browserEngine",
+      "result": "BrowserSurfaceAttachResult"
     },
     {
       "method": "host/browser/pages/resolve",

@@ -8,6 +8,7 @@
 //!   the desktop did not start and so gave no variable), else the local cargo build (`native/mixdog-computer/target/release/`). Unlike Node, which keeps a
 //!   PowerShell worker on Windows, the Rust core runs Computer Use through this helper on every
 //!   OS (decision D-DESKTOP), so Windows resolves it too.
+//! - engine (Coy's own): an existing `COY_ENGINE_BIN`, else `native-tools/engine/coy-engine` of the package, else the one beside the packaged core.
 //!
 //! The packaged desktop sets those variables itself from its resources, so for it the first step
 //! is the answer. `root` is the package root, the directory that holds `native/` and
@@ -91,6 +92,8 @@ use crate::run_host::run_seams::EnvReader;
 pub enum NativeTool {
     Graph,
     Computer,
+    /// The engine host (`coy-engine`), in a folder of its own with what it loads.
+    Engine,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -107,6 +110,7 @@ impl NativeTool {
         match self {
             Self::Graph => "COY_GRAPH_BIN",
             Self::Computer => "COY_COMPUTER_BIN",
+            Self::Engine => "COY_ENGINE_BIN",
         }
     }
 
@@ -114,6 +118,7 @@ impl NativeTool {
         match self {
             Self::Graph => "mixdog-graph",
             Self::Computer => "mixdog-computer",
+            Self::Engine => "coy-engine",
         }
     }
 
@@ -122,11 +127,20 @@ impl NativeTool {
         match self {
             Self::Graph => &[Step::Env, Step::Package],
             Self::Computer => &[Step::Env, Step::Package, Step::BesideCore, Step::LocalBuild],
+            Self::Engine => &[Step::Env, Step::Package, Step::BesideCore],
         }
     }
 
     fn file_name(self) -> String {
         format!("{}{}", self.stem(), if cfg!(windows) { ".exe" } else { "" })
+    }
+
+    /// Where the tool is in `native-tools/`.
+    fn packed(self) -> PathBuf {
+        match self {
+            Self::Engine => Path::new("engine").join(self.file_name()),
+            Self::Graph | Self::Computer => self.file_name().into(),
+        }
     }
 }
 
@@ -395,9 +409,9 @@ impl NativeToolPaths {
                     _ => None,
                 },
                 Step::LocalBuild => self.present(self.root.join("native").join(tool.stem()).join("target").join("release").join(tool.file_name())).await,
-                Step::Package => self.present(self.root.join("native-tools").join(tool.file_name())).await,
+                Step::Package => self.present(self.root.join("native-tools").join(tool.packed())).await,
                 Step::BesideCore => match self.exe_dir.as_deref().and_then(Path::parent) {
-                    Some(resources) => self.present(resources.join("native-tools").join(tool.file_name())).await,
+                    Some(resources) => self.present(resources.join("native-tools").join(tool.packed())).await,
                     None => None,
                 },
             };
@@ -1699,6 +1713,22 @@ mod tests {
         assert_eq!(paths(&[], &[package.join(name), build.join(name)]).resolve(tool).await, Some(package.join(name)));
         assert_eq!(paths(&[], &[build.join(name)]).resolve(tool).await, Some(build.join(name)));
         assert_eq!(paths(&[], &[package.join(other), build.join(other)]).resolve(tool).await, None, "the other platform's file name is not the helper");
+    }
+
+    /// The engine is looked for where the package's other tools are, in a folder of its own, and is never a local build.
+    #[tokio::test]
+    async fn the_engine_is_an_override_or_the_packages_own() {
+        let tool = NativeTool::Engine;
+        let name = if cfg!(windows) { "coy-engine.exe" } else { "coy-engine" };
+        let packed = PathBuf::from("/pkg/native-tools").join("engine").join(name);
+        let beside = PathBuf::from("/app/native-tools").join("engine").join(name);
+        let all = [PathBuf::from("/x/engine"), packed.clone(), beside.clone(), built(tool), bundled(tool)];
+        let with = |env: &[(&str, &str)], present: &[PathBuf]| raw_paths(env, present).with_exe_dir(Some(PathBuf::from("/app/core")));
+        assert_eq!(with(&[("COY_ENGINE_BIN", "/x/engine")], &all).resolve(tool).await, Some(PathBuf::from("/x/engine")));
+        assert_eq!(with(&[("COY_ENGINE_BIN", "/x/gone")], &all).resolve(tool).await, Some(packed.clone()));
+        assert_eq!(with(&[], &all).resolve(tool).await, Some(packed));
+        assert_eq!(with(&[], &all[2..]).resolve(tool).await, Some(beside));
+        assert_eq!(with(&[], &all[3..]).resolve(tool).await, None);
     }
 
     fn plain() -> WrapBackend {

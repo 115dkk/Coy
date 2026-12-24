@@ -1316,10 +1316,13 @@ version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
+ "coy-frame-channel",
  "coy-i18n",
+ "coy-page-link",
  "coy-presentation",
  "coy-terminal",
  "coy-theme",
+ "futures-core",
  "gpui-kit",
  "image",
  "indexmap",
@@ -1343,6 +1346,7 @@ dependencies = [
  "tokio",
  "unicode-linebreak",
  "unicode-normalization",
+ "url",
  "windows-sys 0.61.2",
  "x11rb",
  "zbus 5.19.0",
@@ -1368,6 +1372,20 @@ name = "coy-i18n"
 version = "0.0.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "coy-page-link"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "futures-channel",
+ "futures-core",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "subtle",
+ "url",
 ]
 
 [[package]]
@@ -4743,8 +4761,10 @@ dependencies = [
 name = "mixdog-fsio"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "mixdog-rt",
  "mixdog-workspace-hack",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

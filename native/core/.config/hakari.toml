@@ -49,6 +49,7 @@ workspace-members = [
   "mixdog-brand",
   "mixdog-browser-rules",
   "mixdog-js",
+  "mixdog-parcel",
   "mixdog-protocol",
   "mixdog-reach-wire",
   "mixdog-rt",

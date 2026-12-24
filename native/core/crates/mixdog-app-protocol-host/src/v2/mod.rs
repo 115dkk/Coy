@@ -1,6 +1,7 @@
 //! Host, desktop, connection, model-proxy and browser-engine payloads.
 
 pub mod browser_engine;
+pub mod browser_surface;
 pub mod computer_host;
 pub mod connections;
 pub mod desktop_files;

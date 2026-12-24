@@ -235,3 +235,15 @@ fn cross_process() {
     drop(reader);
     assert!(child.wait().unwrap().success());
 }
+
+/// On a full disk a write to a part of the file that has no room yet ends the program that writes. That must not be the desktop.
+#[cfg(unix)]
+#[test]
+fn what_the_reader_writes_to_has_its_room_from_the_start() {
+    use std::os::unix::fs::MetadataExt;
+    let name = token();
+    let _writer = FrameWriter::create(&name, 3840, 2400).unwrap();
+    let room = fs::metadata(env::temp_dir().join(format!("coy-frames-{name}"))).unwrap().blocks() * 512;
+    // The header and the ring, and nothing yet of the hundred megabytes for frames.
+    assert!((4096 + 1024 * 256..1_000_000).contains(&room), "{room}");
+}

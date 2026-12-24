@@ -1,0 +1,137 @@
+//! The other sides of the engine: a core small enough for a test, over a real connection, and the ear of a desktop.
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
+use std::task::{Context, Poll, Wake};
+use std::thread;
+use std::time::Duration;
+
+use coy_page_link::{Incoming, ToDesktop};
+use futures_core::Stream;
+use serde_json::{Value, json};
+use tungstenite::handshake::server::{Request, Response};
+use tungstenite::{Message, WebSocket, accept_hdr};
+
+pub const ATTACH: &str = "host/browser/surface/attach";
+const SOON: Duration = Duration::from_secs(5);
+
+/// The core's side of the engine's connection.
+pub struct FakeCore {
+    pub socket: WebSocket<TcpStream>,
+    asked: u64,
+    pages: Vec<u64>,
+}
+
+/// A folder the program makes. Whoever starts the program deletes it.
+pub fn profile() -> PathBuf {
+    std::env::temp_dir().join(format!("coy-engine-test-{}", std::process::id()))
+}
+
+/// Where the core listens, and the line that says so.
+pub fn listen() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("ws://{}/rpc", listener.local_addr().unwrap());
+    let start = json!({"endpoint": endpoint, "token": "secret", "hostId": "engine-7", "profile": profile(), "version": "1.2.3"});
+    (listener, format!("{start}\n"))
+}
+
+#[allow(clippy::result_large_err, reason = "the callback's error type is tungstenite's")]
+pub fn accept(listener: &TcpListener) -> FakeCore {
+    let (stream, _) = listener.accept().unwrap();
+    stream.set_read_timeout(Some(SOON)).unwrap();
+    let socket = accept_hdr(stream, |request: &Request, response: Response| {
+        assert_eq!(request.uri().path(), "/rpc");
+        assert_eq!(request.headers()["authorization"], "Bearer secret");
+        assert!(!request.headers().contains_key("origin"));
+        Ok(response)
+    });
+    FakeCore { socket: socket.unwrap(), asked: 0, pages: Vec::new() }
+}
+
+impl FakeCore {
+    pub fn read(&mut self) -> Value {
+        loop {
+            if let Message::Text(text) = self.socket.read().unwrap() {
+                return serde_json::from_str(&text).unwrap();
+            }
+        }
+    }
+
+    pub fn write(&mut self, frame: Value) {
+        self.socket.send(Message::text(frame.to_string())).unwrap();
+    }
+
+    pub fn take_on(&mut self) {
+        let hello = self.read();
+        assert_eq!(hello["method"], "initialize");
+        assert_eq!(hello["params"]["clientInfo"], json!({"name": "coy-engine", "version": "1.2.3", "kind": "cli"}));
+        assert_eq!(hello["params"]["capabilities"]["host"]["browserEngine"], json!({"version": 1, "features": []}));
+        self.write(json!({"id": hello["id"], "result": {"serverVersion": "1.2.3"}}));
+        assert_eq!(self.read(), json!({"method": "initialized"}));
+        let claim = self.read();
+        assert_eq!((&claim["method"], &claim["params"]), (&json!("host/claim"), &json!({"hostId": "engine-7", "serves": [ATTACH]})));
+        self.write(json!({"id": claim["id"], "result": {}}));
+        assert_eq!(self.read(), json!({"method": "host/browser/pages", "params": {"count": 0}}));
+    }
+
+    /// Asks as the core does. What the engine says of its pages meanwhile is kept.
+    pub fn ask(&mut self, method: &str, params: Value) -> Value {
+        self.asked += 1;
+        let id = format!("host-{}", self.asked);
+        self.write(json!({"id": id, "method": method, "params": params}));
+        loop {
+            let frame = self.read();
+            if frame["id"] == json!(id) {
+                return frame;
+            }
+            self.pages.push(frame["params"]["count"].as_u64().unwrap());
+        }
+    }
+
+    pub fn attach(&mut self, params: Value) -> Value {
+        let answer = self.ask(ATTACH, params);
+        assert!(answer["result"].is_object(), "{answer}");
+        answer["result"].clone()
+    }
+
+    pub fn next_count(&mut self) -> u64 {
+        if self.pages.is_empty() {
+            let frame = self.read();
+            assert_eq!(frame["method"], "host/browser/pages");
+            self.pages.push(frame["params"]["count"].as_u64().unwrap());
+        }
+        self.pages.remove(0)
+    }
+}
+
+struct Unpark(thread::Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// What the engine says to a desktop, for a test to wait for.
+pub fn follow(mut incoming: Incoming) -> Receiver<ToDesktop> {
+    let (tell, said) = mpsc::channel();
+    thread::spawn(move || {
+        let waker = Arc::new(Unpark(thread::current())).into();
+        loop {
+            match Pin::new(&mut incoming).poll_next(&mut Context::from_waker(&waker)) {
+                Poll::Ready(Some(message)) => {
+                    if tell.send(message).is_err() {
+                        return;
+                    }
+                }
+                Poll::Ready(None) => return,
+                Poll::Pending => thread::park(),
+            }
+        }
+    });
+    said
+}

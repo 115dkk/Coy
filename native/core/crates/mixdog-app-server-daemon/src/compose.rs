@@ -1696,6 +1696,10 @@ impl ComposedCore {
         &self.real.local_dialer
     }
 
+    pub fn page_engine(&self) -> &crate::engine_process::ComposedEngine {
+        &self.real.page_engine
+    }
+
     /// The remote access runtime and the one device registry, for `serving::attach` (opens the relay) and the connection hooks.
     pub fn remote(&self) -> &crate::domain_seams::remote::BuiltRemote {
         &self.real.remote

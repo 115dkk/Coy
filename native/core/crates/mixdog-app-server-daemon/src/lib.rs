@@ -71,6 +71,7 @@ pub mod desktop_defaults;
 mod dev_computer;
 pub mod domain_seams;
 pub mod embedding_host;
+pub mod engine_process;
 pub mod event_pipeline;
 pub mod exec;
 pub mod exec_events;

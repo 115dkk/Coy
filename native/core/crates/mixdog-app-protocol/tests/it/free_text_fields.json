@@ -2781,6 +2781,7 @@
     "request account/saveCustomProvider /input/baseURL",
     "request account/testCustomProvider /input/baseURL",
     "request browser/command /input/url",
+    "request browser/surface/attach /url",
     "request channel/call /args/webhook/domain",
     "request channel/call /args/webhook/port",
     "request channel/setWebhookConfig /patch/domain",
@@ -3868,6 +3869,7 @@
    "class": "refused",
    "reason": "a secret, token or credential name: compared by the service that issued it, never shown; a pasted secret holding a lone unit is not the secret (Node sent the escape as given, UTF-8 conversion makes it U+FFFD), so the request is refused with the field named rather than sending a different secret",
    "fields": [
+    "answer host/browser/surface/attach /token",
     "request account/authenticateProvider /secret",
     "request account/discoverCustomProviderModels /input/apiKey",
     "request account/discoverCustomProviderModels /input/apiKeyEnv",
@@ -5157,7 +5159,8 @@
     "request voice/toggleVoice /threadId",
     "request voice/transcribeAudio /input/takeId",
     "request voice/transcribeAudio /opId",
-    "request voice/transcribeAudio /threadId"
+    "request voice/transcribeAudio /threadId",
+    "request browser/surface/attach /pageId"
    ]
   },
   {
@@ -5831,7 +5834,8 @@
     "answer host/browser/revision /facts/pageId",
     "answer host/browser/revision /facts/pendingDialog/sessionId",
     "answer host/browser/revision /facts/pendingFileChooser/receiverKey",
-    "answer host/browser/revision /observation"
+    "answer host/browser/revision /observation",
+    "answer host/browser/surface/attach /pageId"
    ]
   },
   {
@@ -5914,6 +5918,7 @@
     "answer host/browser/storage /facts/childSessions/*/url",
     "answer host/browser/storage /facts/refusedRequests/*/url",
     "answer host/browser/storage /facts/url",
+    "answer host/browser/surface/attach /address",
     "answer host/browser/upload /facts/childSessions/*/url",
     "answer host/browser/upload /facts/refusedRequests/*/url",
     "answer host/browser/upload /facts/url",

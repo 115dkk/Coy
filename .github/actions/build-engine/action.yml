@@ -1,0 +1,109 @@
+name: Build the browser engine
+description: >-
+  coy-engine with Servo (native/coy-engine, docs/adr/0002) as a release has it: built with the locked crates, staged with the libraries that
+  have to lie beside it, and tried with its own self test where there is no display. The checkout and Node.js 22 have to be there. Nobody
+  builds it on a computer of their own: it takes 5 GB and up to twenty minutes.
+inputs:
+  stage:
+    description: "The folder the program and its libraries are put into"
+    required: true
+  evidence:
+    description: "The folder for what the build took and what the self test found"
+    required: true
+runs:
+  using: composite
+  steps:
+    # The releases are built on Ubuntu 22.04, so that they run on older systems too. Its clang is new enough for Servo's own C++; SpiderMonkey
+    # comes as a prebuilt library.
+    - name: The compilers and libraries Servo asks for (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang-15 libclang-15-dev lld-15 llvm-15 cmake ninja-build \
+            pkg-config gperf m4 libfontconfig1-dev libfreetype6-dev libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dri libx11-dev libxkbcommon-dev \
+            libdbus-1-dev libudev-dev libunwind-dev fonts-noto-cjk && break
+          if [ "$attempt" -eq 3 ]; then exit 1; fi
+          sleep $((attempt * 10))
+        done
+        {
+          echo "LIBCLANG_PATH=/usr/lib/llvm-15/lib"
+          echo "CC=clang-15"
+          echo "CXX=clang++-15"
+          echo "RUSTFLAGS=-Clinker=clang-15 -Clink-arg=-fuse-ld=lld-15"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/ct"
+        } >> "$GITHUB_ENV"
+    - name: The compilers Servo asks for (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        test -f "/c/Program Files/LLVM/bin/libclang.dll"
+        {
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin'
+          echo 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link.exe'
+          echo 'CC_x86_64_pc_windows_msvc=clang-cl.exe'
+          echo 'CXX_x86_64_pc_windows_msvc=clang-cl.exe'
+          echo 'CARGO_TARGET_DIR=D:\ct'
+          echo 'CARGO_HOME=D:\ch'
+        } >> "$GITHUB_ENV"
+    - name: Rust
+      shell: bash
+      working-directory: native/coy-engine
+      run: rustup show active-toolchain || rustup toolchain install
+    - name: Build
+      shell: bash
+      working-directory: native/coy-engine
+      env:
+        CARGO_TERM_COLOR: never
+        CARGO_INCREMENTAL: "0"
+        EVIDENCE: ${{ inputs.evidence }}
+      run: node ../../scripts/servo/measure.mjs build "$EVIDENCE" cargo build --locked --release --timings -p coy-engine
+    # The program with the libraries that lie beside it, away from the build tree.
+    - name: Stage
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+        EVIDENCE: ${{ inputs.evidence }}
+      run: |
+        set -euo pipefail
+        built="$(cygpath -u "$CARGO_TARGET_DIR" 2>/dev/null || echo "$CARGO_TARGET_DIR")/release"
+        mkdir -p "$STAGE"
+        cp "$built"/coy-engine* "$STAGE"/ && rm -f "$STAGE"/*.d "$STAGE"/*.pdb
+        find "$built" -maxdepth 1 \( -name '*.dll' -o -name '*.so*' \) -exec cp {} "$STAGE"/ \;
+        # ANGLE's libraries stay where the crate's build script made them.
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          for library in libEGL.dll libGLESv2.dll; do cp "$built"/build/mozangle-*/out/"$library" "$STAGE"/; done
+        fi
+        ls -l "$STAGE" | tee "$EVIDENCE/sizes.txt"
+        du -sk "$built/.." | tee -a "$EVIDENCE/sizes.txt"
+    # What a person's system has to bring. A library outside this list is one that a fresh desktop system may lack.
+    - name: The libraries the program asks the system for (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+        EVIDENCE: ${{ inputs.evidence }}
+      run: |
+        set -euo pipefail
+        objdump -p "$STAGE/coy-engine" | sed -n 's/^ *NEEDED *//p' | sort | tee "$EVIDENCE/needed.txt"
+        if grep -vxE '(ld-linux-x86-64|libc|libm|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libz|libfontconfig|libEGL|libGLESv2|libudev|libdbus-1)\.so(\.[0-9]+)*' "$EVIDENCE/needed.txt"; then
+          echo "::error::coy-engine needs a library that a desktop system may not have"
+          exit 1
+        fi
+    - name: Run it without a display
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+        EVIDENCE: ${{ inputs.evidence }}
+      run: |
+        cd "$STAGE"
+        env -u DISPLAY -u WAYLAND_DISPLAY node "$GITHUB_WORKSPACE/scripts/servo/measure.mjs" run "$EVIDENCE" ./coy-engine --self-test "$EVIDENCE"
+    - name: Say what it took
+      if: always()
+      shell: bash
+      env:
+        EVIDENCE: ${{ inputs.evidence }}
+      run: |
+        mkdir -p "$EVIDENCE"
+        cp -r "$CARGO_TARGET_DIR/cargo-timings" "$EVIDENCE"/ 2>/dev/null || true
+        { echo "### The browser engine on $RUNNER_OS"; echo '```json'; cat "$EVIDENCE"/build.json "$EVIDENCE"/run.json "$EVIDENCE"/result.json 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

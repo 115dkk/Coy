@@ -1,0 +1,687 @@
+//! Servo 0.9 behind the host's seam. Only CI compiles this, so it holds nothing that could be tested without Servo.
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::path::Path;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use coy_engine_host::keys::{ALT, CONTROL, META, SHIFT};
+use coy_engine_host::self_test::metrics::Timings;
+use coy_engine_host::{DialogKind, Engine, EngineError, Facts, Page, Painted, Size, Tell, pixels};
+use coy_frame_channel::{Damage, FrameWriter, InputEvent as Wire};
+use servo::{
+    ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, CreateNewWebViewRequest, Cursor, DeviceIntRect, DeviceIntSize, DevicePoint,
+    EmbedderControl, EmbedderControlId, EventLoopWaker, Image, ImeEvent, InputEvent, Key, KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton,
+    MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts, PixelFormat, Preferences, RenderingContext, Servo, ServoBuilder,
+    SimpleDialog, SoftwareRenderingContext, StringRequest, TraversalId, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate,
+    WebViewPoint, WheelDelta, WheelEvent, WheelMode,
+};
+use url::Url;
+
+/// What a page is laid out for until the desktop says its size.
+const FIRST: (u32, u32) = (1280, 900);
+/// While a page moves, Servo has to be given a turn for every picture.
+const FRAME: Duration = Duration::from_millis(16);
+/// A proxy of the system is for the web. This computer's own servers are not behind it.
+const NO_PROXY: &str = "localhost,127.0.0.0/8,::1";
+/// Windows that were opened and have not said where they go. A script may open as many as it likes.
+const WINDOWS: usize = 8;
+/// How long a paste waits for the one before it. Servo asks for each in its turn, but for none that came as the page went.
+const PASTES: Duration = Duration::from_secs(2);
+/// How long a view may take to begin with a load it was told of. A healthy one takes milliseconds, and one that is held up never does.
+const HELD_UP: Duration = Duration::from_secs(2);
+/// How long an address that is being loaded is not asked for once more.
+const PATIENCE: Duration = Duration::from_secs(3);
+/// How many questions of a page that was left are answered for the person.
+const ANSWERS: usize = 8;
+
+fn failed(what: &'static str) -> impl Fn(&dyn std::fmt::Debug) -> EngineError {
+    move |error| {
+        eprintln!("{what}: {error:?}");
+        EngineError(what.into())
+    }
+}
+
+#[derive(Clone)]
+struct Wake(Arc<dyn Fn() + Send + Sync>);
+
+impl EventLoopWaker for Wake {
+    fn clone_box(&self) -> Box<dyn EventLoopWaker> {
+        Box::new(self.clone())
+    }
+    fn wake(&self) {
+        (self.0)();
+    }
+}
+
+pub struct ServoEngine {
+    servo: Servo,
+    pages: Vec<Weak<Seen>>,
+}
+
+impl ServoEngine {
+    pub fn new(profile: &Path, wake: impl Fn() + Send + Sync + 'static) -> Self {
+        let opts = Opts { config_dir: Some(profile.to_owned()), ..Opts::default() };
+        let mut prefs = Preferences::default();
+        let others = std::mem::take(&mut prefs.network_http_no_proxy);
+        prefs.network_http_no_proxy = if others.is_empty() { NO_PROXY.into() } else { format!("{others},{NO_PROXY}") };
+        let servo = ServoBuilder::default().opts(opts).preferences(prefs).event_loop_waker(Box::new(Wake(Arc::new(wake)))).build();
+        Self { servo, pages: Vec::new() }
+    }
+}
+
+impl Engine for ServoEngine {
+    type Page = ServoPage;
+
+    fn open(&mut self, url: &Url, tell: Tell) -> Result<ServoPage, EngineError> {
+        let seen = Rc::new(Seen { tell, ..Seen::default() });
+        let (view, context) = view(&self.servo, &seen, FIRST, url)?;
+        view.hide();
+        view.set_focused(false);
+        self.pages.retain(|page| page.strong_count() > 0);
+        self.pages.push(Rc::downgrade(&seen));
+        let (servo, to) = (self.servo.clone(), url.clone());
+        Ok(ServoPage { servo, view, context, seen, to, shown: false, focused: false, marked: None, times: Timings::default() })
+    }
+
+    fn turn(&mut self) {
+        self.servo.spin_event_loop();
+        for page in self.pages.iter().filter_map(Weak::upgrade) {
+            page.windows.borrow_mut().retain(|(_, window)| !window.asked.get());
+        }
+    }
+}
+
+/// A view at an address, and what it paints into. Each has that for itself, for Servo gives all views of a context the same size.
+fn view(servo: &Servo, seen: &Rc<Seen>, size: (u32, u32), url: &Url) -> Result<(WebView, Rc<SoftwareRenderingContext>), EngineError> {
+    let context = Rc::new(SoftwareRenderingContext::new(size.into()).map_err(|error| failed("software context")(&error))?);
+    context.make_current().map_err(|error| failed("make current")(&error))?;
+    let view = WebViewBuilder::new(servo, context.clone()).delegate(seen.clone()).clipboard_delegate(seen.clone()).url(url.clone()).build();
+    Ok((view, context))
+}
+
+pub struct ServoPage {
+    servo: Servo,
+    view: WebView,
+    context: Rc<SoftwareRenderingContext>,
+    seen: Rc<Seen>,
+    /// Where it was last sent.
+    to: Url,
+    shown: bool,
+    focused: bool,
+    /// What the input method composes.
+    marked: Option<String>,
+    pub times: Timings,
+}
+
+impl ServoPage {
+    /// Who draws: vendor, renderer and version.
+    pub fn gl(&self) -> [String; 3] {
+        let gl = self.context.gleam_gl_api();
+        // GL_VENDOR, GL_RENDERER and GL_VERSION.
+        [0x1f00, 0x1f01, 0x1f02].map(|name| gl.get_string(name))
+    }
+
+    /// Sends the page to an address, and answers whether the view is to be told. While Servo 0.9 waits for the answer of one address it passes
+    /// over every other without a word, and has no way to give the first one up. A script that asks a person again and again, or never ends,
+    /// holds up all that comes from the same server. So it is watched whether the view begins with the load ([`Self::paint`]).
+    fn sets_out(&mut self, to: Url) -> bool {
+        let loads = self.seen.begun.borrow().as_ref().is_some_and(|(url, since)| same(url, &to) && since.elapsed() < PATIENCE);
+        self.to = to.clone();
+        if loads && !self.seen.closed.get() {
+            return false;
+        }
+        // Before its first page is there a view can be told nothing, and after its last one either.
+        if self.seen.closed.get() || self.view.url().is_none() {
+            self.renew(&to);
+            return false;
+        }
+        self.seen.sent.set(true);
+        self.seen.asked.replace(Some((to, Instant::now())));
+        // Servo tells of a load only once the server has answered.
+        self.seen.tell.facts(|facts| facts.loading = true);
+        true
+    }
+
+    /// Goes to an address with a new view, which nothing holds up. It has nothing to go back to.
+    fn renew(&mut self, url: &Url) {
+        let size = self.context.size();
+        let (view, context) = match view(&self.servo, &self.seen, (size.width, size.height), url) {
+            Ok(new) => new,
+            Err(error) => return self.seen.tell.failed(&error.0),
+        };
+        view.set_hidpi_scale_factor(self.view.hidpi_scale_factor());
+        if !self.shown {
+            view.hide();
+        }
+        view.set_focused(self.focused);
+        // The one before closes as it is dropped, and is not heard any more.
+        (self.view, self.context, self.marked) = (view, context, None);
+        self.seen.starts_over(url);
+    }
+
+    fn compose(&self, state: CompositionState, data: String) {
+        self.view.notify_input_event(InputEvent::Ime(ImeEvent::Composition(CompositionEvent { state, data })));
+    }
+
+    fn key(&self, state: KeyState, key: &str, text: Option<String>, held: u8) {
+        // A name Servo does not know is a key no page listens to.
+        let Ok(mut key) = key.parse::<Key>() else {
+            return;
+        };
+        if let (Key::Character(letter), Some(text)) = (&mut key, text)
+            && !text.is_empty()
+            && held & (CONTROL | META) == 0
+        {
+            *letter = text;
+        }
+        let mut event = KeyboardEvent::from_state_and_key(state, key);
+        for (bit, modifier) in [(CONTROL, Modifiers::CONTROL), (ALT, Modifiers::ALT), (SHIFT, Modifiers::SHIFT), (META, Modifiers::META)] {
+            event.event.modifiers.set(modifier, held & bit != 0);
+        }
+        self.view.notify_input_event(InputEvent::Keyboard(event));
+    }
+}
+
+impl Page for ServoPage {
+    fn navigate(&mut self, url: &Url) {
+        if self.sets_out(url.clone()) {
+            self.view.load(url.clone());
+        }
+    }
+
+    fn back(&mut self) {
+        if self.view.can_go_back() {
+            self.seen.leaves_for(self.seen.place.get().saturating_sub(1));
+            let _ = self.view.go_back(1);
+        }
+    }
+
+    fn forward(&mut self) {
+        if self.view.can_go_forward() {
+            self.seen.leaves_for(self.seen.place.get() + 1);
+            let _ = self.view.go_forward(1);
+        }
+    }
+
+    fn reload(&mut self) {
+        if self.sets_out(self.view.url().unwrap_or_else(|| self.to.clone())) {
+            self.view.reload();
+        }
+    }
+
+    fn stop(&mut self) {
+        // Servo 0.9 has no call for it. This ends what the page itself loads. For an address that does not answer there is nothing, but a
+        // person who has given it up may go elsewhere or load it anew.
+        self.view.evaluate_javascript("window.stop()", |_| {});
+        self.seen.sent.set(false);
+        self.seen.asked.take();
+        self.seen.tell.facts(|facts| facts.loading = false);
+    }
+
+    fn resize(&mut self, size: Size) {
+        let mut scale = self.view.hidpi_scale_factor();
+        scale.0 = size.scale;
+        self.view.set_hidpi_scale_factor(scale);
+        self.view.resize((size.width, size.height).into());
+    }
+
+    fn input(&mut self, event: Wire) {
+        let scale = self.view.hidpi_scale_factor().get();
+        let point = |x: f32, y: f32| WebViewPoint::Device(DevicePoint::new(x * scale, y * scale));
+        let event = match event {
+            Wire::PointerMove { x, y } => InputEvent::MouseMove(MouseMoveEvent::new(point(x, y))),
+            Wire::PointerDown { x, y, button, .. } => {
+                InputEvent::MouseButton(MouseButtonEvent::new(MouseButtonAction::Down, MouseButton::from(button), point(x, y)))
+            }
+            Wire::PointerUp { x, y, button } => InputEvent::MouseButton(MouseButtonEvent::new(MouseButtonAction::Up, MouseButton::from(button), point(x, y))),
+            Wire::Scroll { x, y, dx, dy } => {
+                let delta = WheelDelta { x: (dx * scale).into(), y: (dy * scale).into(), z: 0., mode: WheelMode::DeltaPixel };
+                InputEvent::Wheel(WheelEvent::new(delta, point(x, y), Modifiers::empty()))
+            }
+            Wire::KeyDown { key, text, modifiers } => return self.key(KeyState::Down, &key, text, modifiers),
+            Wire::KeyUp { key, modifiers } => return self.key(KeyState::Up, &key, None, modifiers),
+            Wire::ImeUpdate { text, .. } => {
+                if self.marked.replace(text.clone()).is_none() {
+                    self.compose(CompositionState::Start, String::new());
+                }
+                return self.compose(CompositionState::Update, text);
+            }
+            Wire::ImeCommit { text } => {
+                if let Some(last) = self.marked.take() {
+                    if last != text {
+                        self.compose(CompositionState::Update, text.clone());
+                    }
+                    return self.compose(CompositionState::End, text);
+                }
+                InputEvent::Ime(ImeEvent::Commit(text))
+            }
+            // The last letter was taken back. Servo's own `Dismissed` is for the keyboard of a phone that is put away: it takes the caret out of
+            // the field, and what was composed stays in it.
+            Wire::ImeDismissed => {
+                if self.marked.take().is_some() {
+                    self.compose(CompositionState::Update, String::new());
+                    self.compose(CompositionState::End, String::new());
+                }
+                return;
+            }
+            Wire::Resize { .. } | Wire::Ping { .. } => return,
+        };
+        self.view.notify_input_event(event);
+    }
+
+    fn visible(&mut self, on: bool) {
+        self.shown = on;
+        if on {
+            self.view.show();
+            self.seen.ready.set(true);
+        } else {
+            self.view.hide();
+        }
+    }
+
+    fn focus(&mut self, on: bool) {
+        self.focused = on;
+        self.view.set_focused(on);
+    }
+
+    fn paste(&mut self, text: String) {
+        let mut pasted = self.seen.pasted.borrow_mut();
+        pasted.retain(|(at, _)| at.elapsed() < PASTES);
+        pasted.push_back((Instant::now(), text));
+        drop(pasted);
+        self.view.notify_input_event(InputEvent::EditingAction(ClipboardAction::Paste));
+    }
+
+    fn answer(&mut self, id: u64, accept: bool, text: Option<String>) {
+        let mut dialogs = self.seen.dialogs.borrow_mut();
+        let Some(at) = dialogs.iter().position(|(number, ..)| *number == id) else {
+            return;
+        };
+        answer(dialogs.remove(at).2, accept, text);
+    }
+
+    fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
+        let held_up = self.seen.asked.borrow().as_ref().is_some_and(|(_, since)| since.elapsed() >= HELD_UP);
+        if held_up && let Some((to, _)) = self.seen.asked.take() {
+            self.renew(&to);
+        }
+        if !self.seen.ready.replace(false) {
+            return Ok(Painted::Nothing);
+        }
+        self.context.make_current().map_err(|error| failed("make current")(&error))?;
+        let start = Instant::now();
+        self.view.paint();
+        self.times.paint.add(start.elapsed());
+        let size = self.context.size();
+        let start = Instant::now();
+        let rgba = self.context.read_to_image(DeviceIntRect::from_size(DeviceIntSize::new(size.width as i32, size.height as i32)));
+        self.times.read.add(start.elapsed());
+        self.context.present();
+        let Some(rgba) = rgba else {
+            return Ok(Painted::Nothing);
+        };
+        let bgra = frames.frame_buffer(size.width, size.height).map_err(|error| failed("frame buffer")(&error))?;
+        let start = Instant::now();
+        pixels::swizzle(rgba.as_raw(), bgra);
+        self.times.swizzle.add(start.elapsed());
+        frames.publish(Damage::default()).map_err(|error| failed("publish")(&error))?;
+        Ok(Painted::Frame)
+    }
+
+    fn pace(&self) -> Option<Duration> {
+        // To see whether a load has begun.
+        let asked = self.seen.asked.borrow().as_ref().map(|(_, since)| HELD_UP.saturating_sub(since.elapsed()).max(FRAME));
+        if self.seen.moves.get() { Some(FRAME) } else { asked }
+    }
+}
+
+fn answer(dialog: SimpleDialog, accept: bool, text: Option<String>) {
+    match dialog {
+        SimpleDialog::Alert(dialog) => dialog.confirm(),
+        SimpleDialog::Confirm(dialog) if accept => dialog.confirm(),
+        SimpleDialog::Confirm(dialog) => dialog.dismiss(),
+        SimpleDialog::Prompt(mut dialog) if accept => {
+            if let Some(text) = text {
+                dialog.set_current_value(&text);
+            }
+            dialog.confirm();
+        }
+        SimpleDialog::Prompt(dialog) => dialog.dismiss(),
+    }
+}
+
+/// A page that has asked something and was gone back or forward from. Servo keeps it for the way to it, and its script may go on.
+struct Left {
+    /// One of its questions, which names it.
+    page: EmbedderControlId,
+    /// Where in the history it is.
+    place: usize,
+    answered: usize,
+    held: Vec<(EmbedderControlId, SimpleDialog)>,
+}
+
+/// What Servo says of a page.
+#[derive(Default)]
+struct Seen {
+    tell: Tell,
+    /// There is something new to paint.
+    ready: Cell<bool>,
+    moves: Cell<bool>,
+    /// The scripts that wait, by the number the desktop has for them.
+    dialogs: RefCell<Vec<(u64, EmbedderControlId, SimpleDialog)>>,
+    /// Which entry of the history is there.
+    place: Cell<usize>,
+    /// The last question that was shown, and which entry was there.
+    asker: Cell<Option<(EmbedderControlId, usize)>>,
+    left: RefCell<Vec<Left>>,
+    /// The field that takes text.
+    field: Cell<Option<EmbedderControlId>>,
+    /// What a person has pasted, each for the one time Servo asks for it.
+    pasted: RefCell<VecDeque<(Instant, String)>>,
+    windows: RefCell<Vec<(WebView, Rc<NewWindow>)>>,
+    /// The address the view was told to load and has not begun with, and since when.
+    asked: RefCell<Option<(Url, Instant)>>,
+    /// The one that it has begun with and that is not there yet.
+    begun: RefCell<Option<(Url, Instant)>>,
+    /// A person has sent the page somewhere, and it is still where it was.
+    sent: Cell<bool>,
+    /// Nothing can be loaded into its view any more.
+    closed: Cell<bool>,
+}
+
+impl Seen {
+    /// Another view has taken the place of the one that all this was seen in.
+    fn starts_over(&self, url: &Url) {
+        self.moves.set(false);
+        self.closed.set(false);
+        self.sent.set(false);
+        self.asked.take();
+        self.begun.take();
+        self.pasted.take();
+        self.windows.take();
+        for (number, ..) in self.dialogs.take() {
+            self.tell.dialog_gone(number);
+        }
+        self.place.set(0);
+        self.asker.take();
+        self.left.take();
+        if self.field.take().is_some() {
+            self.tell.caret(None);
+        }
+        self.tell.facts(|facts| *facts = Facts { url: url.to_string(), loading: true, ..Facts::default() });
+    }
+
+    /// A person goes to another entry of the history. What the page there had still to ask is shown now.
+    fn leaves_for(&self, place: usize) {
+        let from = self.place.replace(place);
+        let mut left = self.left.borrow_mut();
+        if let Some((page, at)) = self.asker.take()
+            && at == from
+        {
+            left.push(Left { page, place: from, answered: 0, held: Vec::new() });
+        }
+        let back: Vec<_> = left.extract_if(.., |page| page.place == place).collect();
+        drop(left);
+        for (id, dialog) in back.into_iter().flat_map(|page| page.held) {
+            self.show(id, dialog);
+        }
+    }
+
+    /// Gives the question back if the page that asks is there. One that was left is told "no", as it was when it was left, for the page that
+    /// is there now may share its thread. One that asks on and on is let wait, or the two would keep a processor busy.
+    fn of_the_page_there(&self, id: EmbedderControlId, dialog: SimpleDialog) -> Option<SimpleDialog> {
+        let mut left = self.left.borrow_mut();
+        let Some(page) = left.iter_mut().find(|left| left.page.pipeline_id == id.pipeline_id) else {
+            return Some(dialog);
+        };
+        if page.answered < ANSWERS {
+            page.answered += 1;
+            answer(dialog, false, None);
+        } else {
+            page.held.push((id, dialog));
+        }
+        None
+    }
+
+    fn show(&self, id: EmbedderControlId, dialog: SimpleDialog) {
+        let (kind, value) = match &dialog {
+            SimpleDialog::Alert(_) => (DialogKind::Alert, None),
+            SimpleDialog::Confirm(_) => (DialogKind::Confirm, None),
+            SimpleDialog::Prompt(prompt) => (DialogKind::Prompt, Some(prompt.current_value().to_owned())),
+        };
+        self.asker.set(Some((id, self.place.get())));
+        let number = self.tell.dialog(kind, dialog.message().to_owned(), value);
+        self.dialogs.borrow_mut().push((number, id, dialog));
+    }
+}
+
+impl WebViewDelegate for Seen {
+    fn notify_new_frame_ready(&self, _: WebView) {
+        self.ready.set(true);
+    }
+
+    fn notify_animating_changed(&self, _: WebView, moves: bool) {
+        self.moves.set(moves);
+    }
+
+    fn notify_url_changed(&self, _: WebView, url: Url) {
+        self.tell.facts(|facts| facts.url = url.into());
+    }
+
+    fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
+        self.begun.take();
+        self.place.set(current);
+        // The empty page is not fetched from anywhere.
+        self.asked.borrow_mut().take_if(|(url, _)| entries.get(current).is_some_and(|here| same(url, here)));
+        if self.sent.take() {
+            self.tell.facts(|facts| facts.loading = loads(view.load_status()));
+        }
+        self.tell.facts(|facts| (facts.back, facts.forward) = (current > 0, current + 1 < entries.len()));
+    }
+
+    fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
+        self.tell.facts(|facts| facts.title = title.unwrap_or_default());
+    }
+
+    fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
+        // While it is on its way this is still said of the page that it leaves.
+        self.tell.facts(|facts| facts.loading = self.sent.get() || loads(status));
+    }
+
+    /// The page that was gone back to is there as it was left, and Servo says nothing of its load. What it said last was of the other page.
+    fn notify_traversal_complete(&self, _: WebView, _: TraversalId) {
+        self.tell.facts(|facts| facts.loading = false);
+    }
+
+    fn notify_favicon_changed(&self, view: WebView) {
+        let icon = view.favicon().and_then(|image| icon(&image));
+        self.tell.facts(|facts| facts.icon = icon);
+    }
+
+    fn notify_cursor_changed(&self, _: WebView, cursor: Cursor) {
+        self.tell.cursor(shape(cursor));
+    }
+
+    fn notify_crashed(&self, _: WebView, reason: String, backtrace: Option<String>) {
+        eprintln!("a page crashed: {reason}\n{}", backtrace.unwrap_or_default());
+        self.tell.failed(&reason);
+    }
+
+    fn notify_closed(&self, _: WebView) {
+        self.closed.set(true);
+        self.tell.failed("the page has closed itself");
+    }
+
+    /// Asked for a frame in the page as well as for the page, and nothing tells the two apart. So this refuses only what no page may open. The
+    /// rest is loaded, and [`Self::load_web_resource`] knows which of the two it is for.
+    fn request_navigation(&self, _: WebView, request: NavigationRequest) {
+        let url = &request.url;
+        if !matches!(url.scheme(), "http" | "https" | "data" | "blob") && !matches!(url.as_str(), "about:blank" | "about:srcdoc") {
+            request.deny();
+        }
+    }
+
+    /// Every address the page itself is to be loaded from passes here before anyone is asked for it, but for a redirect's: there Servo 0.9 names
+    /// the address the redirect came from. The host judges where that one led once the page is there.
+    fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
+        if !load.request().is_for_main_frame {
+            return;
+        }
+        let url = load.request().url.as_url().clone();
+        if self.tell.may_load(&url) {
+            self.asked.borrow_mut().take_if(|(asked, _)| same(asked, &url));
+            self.begun.replace(Some((url, Instant::now())));
+        } else {
+            // To an answer without content a page stays where it is. A load that is cancelled would show an error in its place.
+            load.intercept(WebResourceResponse::new(url).status_code(http::StatusCode::NO_CONTENT)).finish();
+        }
+    }
+
+    fn request_create_new(&self, _: WebView, request: CreateNewWebViewRequest) {
+        let mut windows = self.windows.borrow_mut();
+        // Where it goes is known only once it is there: a window nobody sees finds out. Without it the script gets no window.
+        if windows.len() < WINDOWS
+            && let Ok(context) = SoftwareRenderingContext::new((1, 1).into())
+        {
+            let window = Rc::new(NewWindow { tell: self.tell.clone(), asked: Cell::new(false) });
+            let view = request.builder(Rc::new(context)).delegate(window.clone()).build();
+            view.hide();
+            windows.push((view, window));
+        }
+    }
+
+    /// What is not taken here is answered as if the person had closed it: a list keeps its choice, and no file is picked.
+    fn show_embedder_control(&self, view: WebView, control: EmbedderControl) {
+        let id = control.id();
+        match control {
+            EmbedderControl::SimpleDialog(dialog) => {
+                if let Some(dialog) = self.of_the_page_there(id, dialog) {
+                    self.show(id, dialog);
+                }
+            }
+            EmbedderControl::InputMethod(field) => {
+                let (place, scale) = (field.position(), view.hidpi_scale_factor().get());
+                self.field.set(Some(id));
+                self.tell.caret(Some([place.min.x, place.min.y, place.width(), place.height()].map(|pixels| pixels as f32 / scale)));
+            }
+            _ => {}
+        }
+    }
+
+    fn hide_embedder_control(&self, _: WebView, id: EmbedderControlId) {
+        if self.field.get() == Some(id) {
+            self.field.set(None);
+            self.tell.caret(None);
+        }
+        self.dialogs.borrow_mut().retain(|(number, known, _)| {
+            if *known == id {
+                self.tell.dialog_gone(*number);
+            }
+            *known != id
+        });
+        for page in self.left.borrow_mut().iter_mut() {
+            page.held.retain(|(known, _)| *known != id);
+        }
+    }
+}
+
+impl ClipboardDelegate for Seen {
+    fn get_text(&self, _: WebView, request: StringRequest) {
+        match self.pasted.borrow_mut().pop_front() {
+            Some((_, text)) => request.success(text),
+            None => request.failure("only a person pastes".into()),
+        }
+    }
+
+    fn set_text(&self, _: WebView, text: String) {
+        self.tell.copied(text);
+    }
+}
+
+/// A window a page has opened, until it says where it goes. The desktop then opens a tab for it, and this one closes.
+struct NewWindow {
+    tell: Tell,
+    asked: Cell<bool>,
+}
+
+impl WebViewDelegate for NewWindow {
+    fn request_navigation(&self, _: WebView, request: NavigationRequest) {
+        if !self.asked.replace(true) {
+            self.tell.open(&request.url);
+        }
+        request.deny();
+    }
+
+    fn notify_closed(&self, _: WebView) {
+        self.asked.set(true);
+    }
+}
+
+/// Whether two addresses are of one page, whatever place in it they name.
+fn same(one: &Url, other: &Url) -> bool {
+    let bare = |url: &Url| {
+        let mut url = url.clone();
+        url.set_fragment(None);
+        url
+    };
+    bare(one) == bare(other)
+}
+
+fn loads(status: LoadStatus) -> bool {
+    matches!(status, LoadStatus::Started | LoadStatus::HeadParsed)
+}
+
+fn icon(image: &Image) -> Option<String> {
+    let data = image.data();
+    let rgba: Vec<u8> = match image.format {
+        PixelFormat::K8 => data.iter().flat_map(|&k| [k, k, k, 255]).collect(),
+        PixelFormat::KA8 => data.as_chunks::<2>().0.iter().flat_map(|&[k, a]| [k, k, k, a]).collect(),
+        PixelFormat::RGB8 => data.as_chunks::<3>().0.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect(),
+        PixelFormat::RGBA8 => data.to_vec(),
+        PixelFormat::BGRA8 => data.as_chunks::<4>().0.iter().flat_map(|&[b, g, r, a]| [r, g, b, a]).collect(),
+    };
+    pixels::icon(&rgba, image.width, image.height)
+}
+
+/// The name CSS has for it.
+fn shape(cursor: Cursor) -> &'static str {
+    match cursor {
+        Cursor::None => "none",
+        Cursor::Default => "default",
+        Cursor::Pointer => "pointer",
+        Cursor::ContextMenu => "context-menu",
+        Cursor::Help => "help",
+        Cursor::Progress => "progress",
+        Cursor::Wait => "wait",
+        Cursor::Cell => "cell",
+        Cursor::Crosshair => "crosshair",
+        Cursor::Text => "text",
+        Cursor::VerticalText => "vertical-text",
+        Cursor::Alias => "alias",
+        Cursor::Copy => "copy",
+        Cursor::Move => "move",
+        Cursor::NoDrop => "no-drop",
+        Cursor::NotAllowed => "not-allowed",
+        Cursor::Grab => "grab",
+        Cursor::Grabbing => "grabbing",
+        Cursor::EResize => "e-resize",
+        Cursor::NResize => "n-resize",
+        Cursor::NeResize => "ne-resize",
+        Cursor::NwResize => "nw-resize",
+        Cursor::SResize => "s-resize",
+        Cursor::SeResize => "se-resize",
+        Cursor::SwResize => "sw-resize",
+        Cursor::WResize => "w-resize",
+        Cursor::EwResize => "ew-resize",
+        Cursor::NsResize => "ns-resize",
+        Cursor::NeswResize => "nesw-resize",
+        Cursor::NwseResize => "nwse-resize",
+        Cursor::ColResize => "col-resize",
+        Cursor::RowResize => "row-resize",
+        Cursor::AllScroll => "all-scroll",
+        Cursor::ZoomIn => "zoom-in",
+        Cursor::ZoomOut => "zoom-out",
+    }
+}

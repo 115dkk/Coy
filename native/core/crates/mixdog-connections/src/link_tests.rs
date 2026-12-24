@@ -759,6 +759,16 @@ async fn the_servers_listening_ports_reach_the_link_from_the_ports_feed() {
 }
 // the server's host requests
 
+/// A server's core that asks for a page of this PC's engine host is refused before this PC's core hears of it.
+#[tokio::test]
+async fn a_server_gets_no_page_of_this_pcs_engine() {
+    let rig = rig().await;
+    let (_link, conn, _) = open_link(&rig).await;
+    conn.server_send(&json!({ "id": "page", "method": "host/browser/surface/attach", "params": { "url": "http://localhost:3000/" } }));
+    assert_eq!(answer_of(&conn, "page").await["error"]["message"], "This PC shows its pages to its own desktop alone.");
+    assert!(rig.host.requests.lock().unwrap().is_empty(), "nothing reached this PC's core");
+}
+
 /// The frame the client sent that answers request `id`.
 async fn answer_of(conn: &MockConn, id: &str) -> Value {
     within(async {

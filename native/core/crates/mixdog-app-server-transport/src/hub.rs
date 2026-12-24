@@ -162,6 +162,14 @@ impl ConnectionHub {
         })
     }
 
+    /// Closes the connection `id` with 1001 after its queued control frames; nothing when it is gone.
+    pub fn close(&self, id: ConnectionId) {
+        let connection = self.inner.entries().get(&id).cloned();
+        if let Some(connection) = connection {
+            connection.begin_close(Closing::Send(CloseCode::GoingAway), true);
+        }
+    }
+
     /// Drain: closes every connection with 1001 after its queued control frames, and abandons
     /// sockets that never finished their upgrade.
     pub fn close_all(&self) {
