@@ -39,6 +39,14 @@ Today a person downloads an archive, unpacks it into a new folder and starts the
 - **What cannot be seen offline:** whoever answers for GitHub can hold a new version back, or offer a true one that was withdrawn.
 - **A desktop that hangs keeps the starter from going back**, since it takes a process that runs for one on its way. So the desktop ends by itself when it gets stuck at its start.
 
+## Found with the desktop (2026-12-24)
+
+- **A second window stays with the version that runs.** The core takes only a desktop of its own version, so whoever starts Coy while a window is open or a task runs gets another window of the running version, also when a newer one is ready. An older core that nobody uses any more, as when it only waits for a phone, finishes what it does and is replaced without a question.
+- **What counts as arrived.** Only a core that has taken the desktop. A core that cannot be started, or ends while it starts, counts against a version that has never worked on this computer. Everything else says nothing about the version: a core that is slow or waits for a decision, another Coy in the way, a window that was closed before the core could answer.
+- **A desktop without a window ends after three minutes**, not counting the time that the computer sleeps.
+- **The core no longer asks GitHub at its start** when the desktop starts it, which was one more question at each start.
+- **After going back, a version between the two can come.** Whoever goes back from the third to the first gets the second as an update, if it was released with a proof.
+
 ## To be found out next
 
 - What Windows' SmartScreen and Defender say about a program that Coy itself downloaded and unpacked.
