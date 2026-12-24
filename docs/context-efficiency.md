@@ -126,23 +126,56 @@ original conversation.
 Implementation: [compaction runner](../native/core/crates/mixdog-agent/src/compact/compactor.rs),
 [handoff structure](../native/core/crates/mixdog-agent/src/compact/summary.rs).
 
-## 6. Idle-time reduction of cache-miss cost
+## 6. The prompt cache of a resting conversation
 
-When enabled, auto-clear uses the configured idle duration and a minimum
-context-usage check to decide whether to compact before work resumes.
-It skips busy sessions and contexts below the configured minimum. Despite
-the name, auto-clear retains the compacted conversation rather than
-discarding it to start an empty chat.
+A long conversation is cheap while the provider still holds its prompt cache
+and costs the full price once when it does not
+([ADR 0026](adr/0026-the-prompt-cache-is-shown-kept-and-its-loss-used.md)).
+This concerns the head of a session and plain chats; delegated agents, bots,
+headless runs and heartbeats keep the older rules described below.
 
-The aim is to avoid resending an unnecessarily large history after a long
-gap, when provider caches may have expired. This is an idle-time policy,
-not an automatic response to every individual cache miss.
-Actual cache lifetimes and savings depend on the provider and workload.
+**Until when it lives** is worked out in one place, from what the provider's
+usage proved or else from the lifetime the route declares, and says which of the
+two it is: `live` with its end, `gone` with the reason, `unknown` where the
+provider names no lifetime, `none` before the first request. Clients get it with
+the context figures, the head in the answer of `session` `status`. It is never
+put into a request: whatever changes from request to request destroys the entry
+it would describe.
 
-Use `/autoclear` to manage the policy, `/compact` for manual compaction, and
-`/context` to inspect the active context.
+**Before the end** something is done when a chosen share of the lifetime is left
+(`agent.promptCache.share`, 10 percent, 2 to 20). By default the last request is
+repeated with one token of output, which changes nothing of the conversation.
+That goes on while a turn waits for a tool, an approval or an answer, and ends
+before the turn's next request leaves. It stops where it has cost what one loss
+costs: 19 refreshes of an hour or 11 of five minutes at Anthropic's prices. Only
+providers with such a request can be kept, which is Anthropic. Whoever sets
+`before` to `summary` gets a summary written on the warm cache and held instead.
+It takes the history's place only when somebody comes back after the end.
 
-Implementation: [compaction settings](../native/core/crates/mixdog-agent/src/compact/settings.rs).
+**When the entry is gone** before a turn begins, `whenGone` says what happens.
+`leave` sends the conversation as it is. `summarise` puts a summary in the
+history's place, from 20 000 tokens on. `headEdits`, the default, is to let the
+head take out of its own context what it no longer needs. It does nothing yet:
+the conversation is left as it is, and the settings answer `whenGoneApplies:
+false`.
+
+**No summary without Auto-compact.** With `compaction.auto` off nothing puts a
+summary in the place of a head's history by itself: not the limit, not a change
+of the model, not an idle time, not the head's own `session` `compact`. The
+button and `/compact` do, because a person asks.
+
+The idle rule of `/autoclear` (`agent.autoClear`) decides for bots, headless runs
+and heartbeats, and for a head only how long an entry counts as held on a route
+that names no lifetime. Switched off with nothing stored in `promptCache`, it
+reads as `whenGone: "leave"`.
+
+Actual lifetimes and savings depend on the provider and the workload. `/context`
+shows the active context, `/compact` compacts by hand.
+
+Implementation: [the settings, the chooser and the status](../native/core/crates/mixdog-ai/src/cache_keep/mod.rs),
+[the refreshes](../native/core/crates/mixdog-ai/src/warmer/keep.rs),
+[what clients and the head are told](../native/core/crates/mixdog-core/src/run_host/cache_keeper.rs),
+[Auto-compact off](../native/core/crates/mixdog-core-session/src/session/auto_compact.rs).
 
 ## 7. On-demand loading and layered prompt management
 

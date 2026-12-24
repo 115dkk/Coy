@@ -292,16 +292,18 @@ struct Process {
 }
 
 async fn process(provider: &Arc<ClaudeEcho>, store: &Arc<dyn mixdog_core_session::session::ThreadStore>, dir: &std::path::Path) -> Process {
-    process_with(provider, store, dir, None).await
+    process_with(provider, store, dir, None, None).await.0
 }
 
-/// [`process`] whose sessions are offered the builtin tools of `pool` (their header's `tools` names them).
+/// [`process`] whose sessions are offered the builtin tools of `pool` (their header's `tools` names them), with the prompt
+/// cache's keeper over the agent config `kept` where one is given.
 async fn process_with(
     provider: &Arc<ClaudeEcho>,
     store: &Arc<dyn mixdog_core_session::session::ThreadStore>,
     dir: &std::path::Path,
     pool: Option<Vec<Arc<dyn Tool>>>,
-) -> Process {
+    kept: Option<Value>,
+) -> (Process, Option<Arc<super::super::super::cache_keeper::CacheKeeper>>) {
     let surfaces = pool.is_some();
     let world =
         turn_world_full(provider.clone(), Arc::new(NoMcp), Vec::new(), false, Some(store.clone()), pool, Arc::new(MockFileService::default()), surfaces).await;
@@ -323,8 +325,35 @@ async fn process_with(
     let providers = Arc::new(ProvidersWarm::new(world.registry.clone(), catalog, Arc::new(gate), Deadlines::DEFAULT, log));
     let deps = Deps { mocked: mocked.clone(), timers: Timers(mocked.clone()), sessions: sessions.clone(), providers: providers.clone() };
     let warmer = Warmer::new(Arc::new(deps), touches.clone(), gaps.clone());
-    world.store.bind_warm(Arc::new(SessionWarmth::new(warmer.clone(), sessions.clone())));
-    Process { world, mocked, warmer, touches, gaps, sessions, providers, accounts }
+    let sends: Arc<dyn super::super::super::side_question_store::SendWarmth> = Arc::new(SessionWarmth::new(warmer.clone(), sessions.clone()));
+    let Some(agent) = kept else {
+        world.store.bind_warm(sends);
+        return (Process { world, mocked, warmer, touches, gaps, sessions, providers, accounts }, None);
+    };
+    let path = dir.join("mixdog-config.json");
+    #[allow(clippy::disallowed_methods, reason = "the test seeds the config file on its own thread")]
+    std::fs::write(&path, json!({ "agent": agent }).to_string()).unwrap();
+    let lanes = mixdog_core_config::config::ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+    let (config, _) = mixdog_core_config::config::Config::open(path, Arc::new(mixdog_core_api::mock::MockStatePublisher::default()), lanes).await.unwrap();
+    let directory = Arc::new(super::super::super::compose_parts::LateDirectory::default());
+    directory.bind(&world.directory);
+    let keeper = super::super::super::cache_keeper::CacheKeeper::new(super::super::super::cache_keeper::KeeperParts {
+        warmer: warmer.clone(),
+        touches: touches.clone(),
+        config,
+        prices: Arc::new(|_, _, _| Prices { read: Some(0.5e-6), write: Some(10e-6), output: Some(25e-6) }),
+        store: world.store.clone(),
+        directory,
+        clock: mocked.clone(),
+    });
+    world.store.bind_warm(Arc::new(super::super::super::cache_keeper::KeptSends::new(sends, keeper.clone())));
+    (Process { world, mocked, warmer, touches, gaps, sessions, providers, accounts }, Some(keeper))
+}
+
+impl Clock for Mocked {
+    fn now_ms(&self) -> i64 {
+        *lock(&self.now) as i64
+    }
 }
 
 impl Process {
@@ -438,7 +467,7 @@ async fn a_stored_warm_sends_the_body_the_session_last_sent_with_its_deferred_to
     let store = real_store(data.path()).await;
     let (provider, mut heard) = claude("anthropic", vec![answered(None, true), answered(None, false)]);
     // The request boundary adds the deferred catalog's tools beside the session's own, never to a request that has none.
-    let p = process_with(&provider, &store, data.path(), Some(vec![Arc::new(Says(named_spec("grep"), "found".into()))])).await;
+    let p = process_with(&provider, &store, data.path(), Some(vec![Arc::new(Says(named_spec("grep"), "found".into()))]), None).await.0;
     let mcp = mixdog_core_api::domain::tool::StoredTool::mcp(
         json!({ "name": "mcp__alpha__list", "description": "Lists alpha.", "inputSchema": { "type": "object", "properties": {} } }),
         "alpha",
@@ -668,4 +697,63 @@ async fn a_context_switch_ends_the_chain_and_keeps_the_touch() {
     assert!(p.touches.get(id.as_str()).is_some(), "the touch stays");
     p.advance(SENT + HOUR).await;
     assert!(lock(&provider.warms).is_empty());
+}
+
+/// A head's conversation pinned to an account, kept by the share of its lifetime: the status is the entry's from the send on, the
+/// refresh is the body last sent and moves the end, and a process that starts later knows both, whoever looked meanwhile. A pin
+/// on another account has no entry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_kept_conversation_says_until_when_and_is_refreshed_across_a_restart() {
+    use mixdog_app_protocol::v2::cache::{CacheGoneWhy, CacheProof, CacheState};
+
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let (provider, mut heard) = claude("anthropic-oauth", vec![answered(Some(OTHER_ACCOUNT), false)]);
+    let agent = json!({ "compaction": { "auto": false } });
+    let (p, keeper) = process_with(&provider, &store, data.path(), None, Some(agent.clone())).await;
+    let keeper = keeper.expect("kept");
+    for (account, label) in [(ACCOUNT, "A"), (OTHER_ACCOUNT, "B")] {
+        p.accounts.register("anthropic-oauth", account, label, false).await.unwrap();
+    }
+    let header = json!({
+        "provider": "anthropic-oauth", "model": "claude-opus-5-5", "account": OTHER_ACCOUNT,
+        "providerCacheOpts": { "cacheStrategy": strategy() },
+    });
+    let (id, handle) = started_thread(&p.world, header).await;
+    let none = keeper.shown(&id, &handle.header_snapshot());
+    assert_eq!((none.state, none.keep), (CacheState::None, None));
+    let handed = p.turn(&mut heard, &id, &handle, "op-1").await;
+
+    let shown = keeper.shown(&id, &handle.header_snapshot());
+    assert_eq!((shown.state, shown.proof, shown.expires_at), (CacheState::Live, CacheProof::Usage, Some((SENT + HOUR) as i64)), "the pin is the entry's");
+    let keep = shown.keep.expect("what is done about it");
+    assert_eq!((keep.acts_at, keep.done, keep.most), (Some((SENT + 54.0 * MINUTE) as i64), 0, 19));
+
+    p.advance(SENT + 55.0 * MINUTE).await;
+    assert_eq!(lock(&provider.warms).len(), 1);
+    assert_eq!(body(&provider, &lock(&provider.warms)[0]), body(&provider, &handed), "the body the session last sent");
+    let refreshed = keeper.shown(&id, &handle.header_snapshot());
+    assert_eq!((refreshed.expires_at, refreshed.keep.map(|keep| keep.done)), (Some((SENT + 114.0 * MINUTE) as i64), Some(1)));
+
+    let mut repinned = (*handle.header_snapshot()).clone();
+    repinned.insert("account".into(), json!(ACCOUNT));
+    let moved = keeper.shown(&id, &repinned);
+    assert_eq!((moved.state, moved.gone_why, moved.expires_at), (CacheState::Gone, Some(CacheGoneWhy::Account), None));
+    drop(handle);
+    p.unload(&id).await;
+    p.touches.flush().await;
+    drop((keeper, p));
+
+    // An hour after the send only the refresh keeps the entry: the next process knows it, and goes on with the count.
+    let (next, keeper) = process_with(&provider, &store, data.path(), None, Some(agent)).await;
+    let keeper = keeper.expect("kept");
+    *lock(&next.mocked.now) = SENT + 70.0 * MINUTE;
+    assert_eq!(next.warmer.rearm_after_restart().await, 1);
+    let stored = next.world.directory.stored_header(&id).await.expect("stored");
+    let shown = keeper.shown(&id, &stored);
+    assert_eq!((shown.state, shown.expires_at), (CacheState::Live, Some((SENT + 114.0 * MINUTE) as i64)));
+    assert_eq!(shown.keep.map(|keep| (keep.acts_at, keep.done)), Some((Some((SENT + 108.0 * MINUTE) as i64), 1)));
+    next.advance(SENT + 109.0 * MINUTE).await;
+    assert_eq!(lock(&provider.warms).len(), 2, "the refresh of an entry that lives by a refresh is not refused");
+    assert_eq!(keeper.shown(&id, &stored).keep.map(|keep| keep.done), Some(2));
 }
