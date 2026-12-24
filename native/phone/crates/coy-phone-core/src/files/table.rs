@@ -79,8 +79,15 @@ struct Row {
     given_up: Option<FileFailure>,
     /// The number of the volume it is received on, once somebody has looked.
     volume: Option<u64>,
-    /// The notes were read again for where it comes from.
-    is_searched: bool,
+    search: Search,
+}
+
+/// Whether the notes were read again for where a file comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Search {
+    No,
+    Runs,
+    Over,
 }
 
 struct Live {
@@ -386,8 +393,8 @@ impl Table {
                 (row.seen, row.heard, row.spoken_of) = (seen, heard, heard);
             }
             None => {
-                let (live, given_up, volume, patience) = (None, None, None, Patience::new());
-                self.rows.insert(0, Row { id, seen, heard, spoken_of: heard, live, reached: 0, patience, given_up, volume, is_searched: false });
+                let (live, given_up, volume, patience, search) = (None, None, None, Patience::new(), Search::No);
+                self.rows.insert(0, Row { id, seen, heard, spoken_of: heard, live, reached: 0, patience, given_up, volume, search });
                 // The app that asked the core to take it was ended before it heard the answer. This one took it back.
                 if let Some(at) = self.withdrawn.iter().position(|gone| gone.id == id.to_string()) {
                     self.withdrawn.remove(at);
@@ -606,6 +613,7 @@ impl Table {
                 _ if !matches!(shown.state, FileState::Waiting | FileState::Moving) => continue,
                 (None, FileWay::ToComputer) => match self.sends.get(&id) {
                     Some(send) => Work::Send(Box::new(send.noted.clone())),
+                    None if row.search == Search::Runs => continue,
                     None => Work::GiveUp(FileFailure::UnknownOffer),
                 },
                 (None, FileWay::ToPhone) => match row.seen.stamp.clone().and_then(Stamp::new) {
@@ -623,12 +631,15 @@ impl Table {
 
     /// Whether the notes have to be read again before a file is given up that this phone does not know: another program may have sent it.
     pub fn searches(&mut self, id: &OfferId) -> bool {
-        self.row_mut(id).is_some_and(|row| !std::mem::replace(&mut row.is_searched, true))
+        self.row_mut(id).filter(|row| row.search == Search::No).map(|row| row.search = Search::Runs).is_some()
     }
 
     pub fn found(&mut self, id: OfferId, noted: Option<Sending>) {
+        if let Some(row) = self.row_mut(&id) {
+            row.search = Search::Over;
+        }
         if let Some(noted) = noted {
-            self.sends.entry(id).or_insert_with(|| Send::new(noted));
+            self.sends.entry(id).or_insert_with(|| Send::new(Sending { is_heard: true, ..noted }));
         }
     }
 
@@ -1030,5 +1041,20 @@ mod tests {
         assert!(table.told(id(1), nth, Heard::Unknown, table.heard), "the list says more");
         table.hear_all(Vec::new(), Vec::new(), table.heard, 1);
         assert_eq!((stands(&table, 1).0, table.next_offers().len()), (FileState::Cancelled, 0));
+    }
+
+    /// Another program of this phone sent it, and its note is being read.
+    #[test]
+    fn a_file_is_not_given_up_while_its_note_is_looked_for() {
+        let mut table = noted(&[]);
+        for byte in [1, 2] {
+            table.hear(seen(byte, "toComputer", 5, "waiting"));
+            assert!(table.searches(&id(byte)));
+        }
+        assert!(table.due().is_empty());
+        table.found(id(1), None);
+        table.found(id(2), Some(sending(1, true)));
+        let due = table.due();
+        assert!(matches!(&*due, [Due { work: Work::GiveUp(FileFailure::UnknownOffer), .. }, Due { work: Work::Send(_), .. }]));
     }
 }
