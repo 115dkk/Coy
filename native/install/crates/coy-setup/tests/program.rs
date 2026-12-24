@@ -267,3 +267,73 @@ fn the_entry_in_the_list_of_programs_starts_coy() {
         assert_eq!(std::fs::metadata(program).unwrap().permissions().mode() & 0o777, 0o755);
     }
 }
+
+#[cfg(windows)]
+mod windows {
+    use super::*;
+    use coy_setup::{IDENTITY, read_shortcut};
+    use std::process::ExitStatus;
+    use windows_registry::CURRENT_USER;
+
+    #[test]
+    fn a_shortcut_leads_to_the_starter_and_has_the_desktops_id() {
+        let _one = ONE_AT_A_TIME.lock();
+        let computer = Computer::new();
+        computer.install();
+        for folder in ["menu", "desktop"] {
+            let (leads_to, identity) = read_shortcut(&computer.root.join(folder).join(SHORTCUT)).unwrap();
+            assert_eq!((leads_to, identity.as_deref()), (computer.home().join("Coy.exe"), Some(IDENTITY)), "{folder}");
+        }
+        // One of the same name that leads elsewhere is the person's own.
+        std::fs::remove_file(computer.root.join("desktop").join(SHORTCUT)).unwrap();
+        std::fs::write(computer.root.join("desktop").join(SHORTCUT), b"no shortcut at all").unwrap();
+        assert_ended(&computer.copy(&["--uninstall", "--quiet"]), 0);
+        assert!(until(|| computer.files().len() == 1), "{:?}", computer.files());
+        assert_eq!(computer.files(), [format!("desktop/{SHORTCUT}")]);
+    }
+
+    #[test]
+    fn installed_apps_has_an_entry_that_removes_it() {
+        let _one = ONE_AT_A_TIME.lock();
+        let computer = Computer::new();
+        computer.install();
+        let path = format!(r"Software\Coy tests\{}\Uninstall\Coy", computer.key);
+        let key = CURRENT_USER.open(&path).unwrap();
+        let text = |name: &str| key.get_string(name).unwrap();
+        assert_eq!((&*text("DisplayName"), &*text("DisplayVersion"), &*text("Publisher")), ("Coy", VERSION, "115dkk"));
+        assert_eq!(text("InstallLocation"), computer.home().display().to_string());
+        assert!(key.get_u32("EstimatedSize").unwrap() > 0 && key.get_u32("NoModify").unwrap() == 1);
+        assert_eq!(text("InstallDate").len(), 8);
+        // Windows runs the text as it stands there.
+        let quiet = text("QuietUninstallString");
+        let (program, arguments) = quiet.strip_prefix('"').unwrap().split_once("\" ").unwrap();
+        assert_eq!(text("UninstallString"), format!("\"{program}\" --uninstall"));
+        drop(key);
+        assert_ended(&computer.run(Path::new(program), &arguments.split(' ').collect::<Vec<_>>()), 0);
+        assert!(CURRENT_USER.open(&path).is_err());
+    }
+
+    /// Every page of the dialog, shown one after the other by a program that presses the buttons. The pictures are for whoever looks at a run:
+    /// they lie in `target/tmp/pages`.
+    #[test]
+    fn the_dialog_shows_every_page() {
+        let _one = ONE_AT_A_TIME.lock();
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pages");
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut walks = Command::new(built("pages")).arg(&folder).args(["ko", "en", "de"]).spawn().unwrap();
+        let begun = Instant::now();
+        let ended: Option<ExitStatus> = loop {
+            match walks.try_wait().unwrap() {
+                Some(ended) => break Some(ended),
+                None if begun.elapsed() > Duration::from_secs(300) => break None,
+                None => std::thread::sleep(Duration::from_millis(200)),
+            }
+        };
+        if ended.is_none() {
+            walks.kill().unwrap();
+        }
+        assert!(ended.is_some_and(|ended| ended.success()), "{ended:?}");
+        let pictures = std::fs::read_dir(&folder).unwrap().count();
+        assert!(pictures >= 3 * 22, "there are {pictures} pictures");
+    }
+}

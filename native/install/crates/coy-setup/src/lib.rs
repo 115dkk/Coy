@@ -21,6 +21,8 @@ mod remove;
 mod system;
 #[cfg(not(windows))]
 mod terminal;
+#[cfg(windows)]
+mod windows;
 mod words;
 
 pub use arguments::Arguments;
@@ -30,6 +32,8 @@ pub use pages::{Act, Bar, Button, Ending, Heard, Job, Pages, Tone, View, Wish};
 pub use plan::{COPY, Entry, File, Holds, IDENTITY, PAGE, Places, Shortcut, Value};
 pub use remove::Left;
 pub use system::{Program, System};
+#[cfg(windows)]
+pub use windows::{Dialog, ThisSystem, Watcher, press, read_shortcut};
 pub use words::{ALL as LANGUAGES, Words, negotiate};
 
 #[cfg(not(windows))]
