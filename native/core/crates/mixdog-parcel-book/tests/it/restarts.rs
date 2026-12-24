@@ -131,6 +131,20 @@ async fn a_book_that_does_not_read_is_put_aside() {
     }
 }
 
+/// A newer core ran here, and an older one is back. What the newer one had received in part nobody goes on with.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_book_still_says_where_partial_files_are() {
+    let mut core = Core::new().await;
+    let folder = core.make_folder("elsewhere");
+    core.write(&format!("elsewhere/.coy-{}.part", "0a".repeat(16)), b"x");
+    core.make_folder("data/files");
+    core.write(DOCUMENT, serde_json::json!({ "version": 9, "transfers": [{}], "folders": [folder], "more": 1 }).to_string().as_bytes());
+    core.restart(false).await;
+    core.clock.fetch_add(2 * crate::bench::DAY, std::sync::atomic::Ordering::SeqCst);
+    core.book.sweep().await;
+    assert_eq!(core.names("elsewhere"), Vec::<String>::new());
+}
+
 /// Nobody is told that something is agreed which the next core would not know. What changes later is written once the disk takes it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_disk_that_does_not_take_the_book() {

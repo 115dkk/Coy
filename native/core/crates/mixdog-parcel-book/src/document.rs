@@ -34,7 +34,6 @@ struct Written<'a> {
 struct Read {
     version: u32,
     transfers: Vec<serde_json::Value>,
-    folders: Vec<String>,
 }
 
 pub(crate) struct Document {
@@ -49,21 +48,26 @@ impl Document {
     /// What the last core left. A file that does not read is put aside, and one of a newer core too: the book begins anew, and no
     /// file of anybody's is lost by it, only the way to go on.
     pub(crate) fn load<P: WriteProof>(&self, proof: &P) -> io::Result<Content> {
+        let mut folders: Vec<String> = Vec::new();
         let (why, read) = match mixdog_statefile::peek(proof, &self.path, None)? {
             Peek::Absent => return Ok(Content::default()),
-            Peek::Value(value) => match serde_json::from_value::<Read>(value) {
-                Ok(read) if read.version == VERSION => ("", Some(read)),
-                Ok(read) => (if read.version > VERSION { "a newer core wrote it" } else { "there is no such version" }, None),
-                Err(_) => ("it is not as a core writes it", None),
-            },
+            Peek::Value(value) => {
+                // Whatever else it says: nobody but the sweep would ever take away what lies there.
+                folders = value.get("folders").and_then(|folders| serde_json::from_value(folders.clone()).ok()).unwrap_or_default();
+                match serde_json::from_value::<Read>(value) {
+                    Ok(read) if read.version == VERSION => ("", Some(read)),
+                    Ok(read) => (if read.version > VERSION { "a newer core wrote it" } else { "there is no such version" }, None),
+                    Err(_) => ("it is not as a core writes it", None),
+                }
+            }
             Peek::Damaged(_) => ("it is damaged", None),
             Peek::Unsupported => ("a newer core wrote it", None),
         };
-        let Some(Read { transfers, folders, .. }) = read else {
+        let Some(Read { transfers, .. }) = read else {
             let aside = mixdog_statefile::quarantine_path(proof, &self.path);
             tracing::warn!(why, aside = %aside.display(), "the book of files cannot be used and is put aside");
             mixdog_statefile::rename_with_retry(proof, &self.path, &aside)?;
-            return Ok(Content::default());
+            return Ok(Content { transfers: Vec::new(), folders });
         };
         // One line that does not read says nothing about the others.
         let mut transfers: Vec<Transfer> = transfers.into_iter().filter_map(|line| serde_json::from_value(line).ok()).collect();
