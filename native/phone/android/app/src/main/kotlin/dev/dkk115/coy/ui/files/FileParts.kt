@@ -40,6 +40,7 @@ import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.breaking
+import dev.dkk115.coy.ui.parts.calmAbout
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
@@ -124,7 +125,9 @@ fun FileQuestionCard(question: FileQuestion, session: String?, computer: String?
                 if (from.isNotEmpty()) Text(from.joinToString("\n"), color = colors.muted, style = Type.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
         }
-        Replies(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        // One more file may have come into the question while the finger was on its way, or the phone has left the Wi-Fi.
+        val about = question.files.map { it.ref } to question.metered
+        Replies(Modifier.fillMaxWidth().padding(top = 12.dp).calmAbout(about)) {
             Act(text(if (question.comes) R.string.file_no else R.string.cancel), { onReply(Reply.No) })
             if (question.metered) Act(text(if (question.comes) R.string.file_take_wifi else R.string.file_send_wifi), { onReply(Reply.OnWifi) })
             Act(text(if (question.comes) R.string.file_take else R.string.send), { onReply(Reply.Now) }, look = Look.Filled)

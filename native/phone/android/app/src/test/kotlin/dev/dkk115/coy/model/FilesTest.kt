@@ -143,7 +143,8 @@ class FilesTest {
 
     @Test
     fun `the agent is told the name that the file has in its folder`() {
-        val pieces = listOf(Piece("a", "voice.m4a"), Piece("b", "b"))
+        // Of one that was picked in the app nobody knows the name at first.
+        val pieces = listOf(Piece("a", "voice.m4a"), Piece("b", ""))
         val there = pieces.seen(Parcels(listOf(file("a", Stage.Done, name = "voice (2).m4a"), file("b", Stage.Moving))))
         assertEquals(listOf(Piece("a", "voice (2).m4a", landed = true), Piece("b", "b")), there)
         assertEquals("Write this down\n\n`./voice (2).m4a`", textWith("Write this down", there.take(1)))

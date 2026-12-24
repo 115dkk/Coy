@@ -8,15 +8,27 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import java.io.File
+import java.util.concurrent.CountDownLatch
 
 /** Another app that has files to share: `content://other.app/<path>`. */
-class FakeSource : ContentProvider() {
+open class FakeSource : ContentProvider() {
+    /** What it says of the size, when that is not so. */
+    var claims: Long? = null
+    var calls: String? = null
+
     override fun onCreate() = true
 
     private fun file(uri: Uri) = File(uri.path.orEmpty())
 
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, order: String?): Cursor =
-        MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf<Any>(file(uri).name, file(uri).length())) }
+        MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
+            addRow(
+                arrayOf<Any>(
+                    calls ?: file(uri).name,
+                    claims ?: file(uri).length(),
+                ),
+            )
+        }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.parseMode(mode))
 
@@ -33,4 +45,14 @@ class FakeSource : ContentProvider() {
 
         fun of(file: File): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).path(file.path).build()
     }
+}
+
+/** One that does not answer before a test lets it. */
+class StuckSource : FakeSource() {
+    val until = CountDownLatch(1)
+
+    override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, order: String?): Cursor =
+        until.await().let { super.query(uri, columns, where, args, order) }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = until.await().let { super.openFile(uri, mode) }
 }

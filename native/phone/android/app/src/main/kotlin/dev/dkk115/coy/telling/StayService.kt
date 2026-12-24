@@ -17,6 +17,17 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
+/** The phone takes a few notifications in a second from an app, and nobody reads more. */
+private val TOLD_EVERY = 1.seconds
+
+/** Writes the notification for all that the app is held for anew when that has changed, for as long as this runs. */
+internal suspend fun CoyApp.tellWhatGoes() {
+    combine(stay, porter.passing, porter.steady, veiled) { _, _, _, _ -> }.conflate().collect {
+        notifications.stay(stayingNotification())
+        delay(TOLD_EVERY)
+    }
+}
+
 /**
  * Keeps the app awake for as long as there is something to stay connected for ([stayFor]), and ends by itself after that. The connections are
  * those of the app; this only has the phone let them live.
@@ -57,11 +68,7 @@ class StayService : Service() {
                             }
                         }
                     }
-                    combine(app.stay, app.porter.passing, app.porter.steady) { _, _, _ -> }.conflate().collect {
-                        app.notifications.stay(notification())
-                        // The phone takes a few of these in a second from an app, and nobody reads more.
-                        delay(TOLD_EVERY)
-                    }
+                    app.tellWhatGoes()
                 }
         }
         return when {
@@ -84,7 +91,6 @@ class StayService : Service() {
 
     companion object {
         private val LINGER = 15.seconds
-        private val TOLD_EVERY = 1.seconds
 
         /** [shared]: what another app has handed over, to be read for as long as the service runs. */
         fun start(context: Context, shared: ClipData? = null) {

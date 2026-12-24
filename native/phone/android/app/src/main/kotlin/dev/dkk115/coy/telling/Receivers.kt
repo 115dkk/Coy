@@ -55,7 +55,11 @@ class FilesReceiver : BroadcastReceiver() {
         val what = intent.getStringExtra(WHAT) ?: return
         val pending = goAsync()
         app.scope.launch {
-            withTimeoutOrNull(8.seconds) { app.computers.started() }
+            withTimeoutOrNull(8.seconds) {
+                app.computers.started()
+                // The app may have been started for this, and is only sure to live until it has passed the word on.
+                files.map { it.computer }.distinct().forEach { app.cores.filesOpen(it) }
+            }
             when (what) {
                 PAUSE -> {
                     app.fileTeller.paused(files)
@@ -67,7 +71,7 @@ class FilesReceiver : BroadcastReceiver() {
                 }
 
                 else -> {
-                    Reply.entries.find { it.name == what }?.let { app.porter.answer(files, it) }
+                    Reply.entries.find { it.name == what }?.let { app.porter.answer(files, it, intent.getBooleanExtra(METERED, false)) }
                 }
             }
             // Whoever has just pressed a button of a notification may start the service.
@@ -80,6 +84,9 @@ class FilesReceiver : BroadcastReceiver() {
         const val COMPUTERS = "computers"
         const val IDS = "ids"
         const val WHAT = "what"
+
+        /** The question said that it is about mobile data. */
+        const val METERED = "metered"
         const val PAUSE = "pause"
         const val RESUME = "resume"
     }

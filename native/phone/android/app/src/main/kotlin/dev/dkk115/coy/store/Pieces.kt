@@ -19,7 +19,10 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
-/** A file that a message speaks of, by the id of its transfer. [name]: what it is called where it [landed], and what it was sent as before. */
+/**
+ * A file that a message speaks of, by the id of its transfer. [name]: what it is called where it [landed], and what it was sent as before; empty
+ * until the app that has the file has said it.
+ */
 data class Piece(val id: String, val name: String, val landed: Boolean = false)
 
 /** The pieces after another look at the files. What has landed is known for good: the computer forgets old transfers some day. */
@@ -28,7 +31,7 @@ fun List<Piece>.seen(files: Parcels?): List<Piece> = if (files == null || all { 
 } else {
     map { piece ->
         val file = if (piece.landed) null else files.all.find { it.ref.id == piece.id }
-        if (file?.stage == Stage.Done) Piece(piece.id, file.name, landed = true) else piece
+        if (file == null) piece else piece.copy(name = file.name, landed = file.stage == Stage.Done)
     }
 }
 

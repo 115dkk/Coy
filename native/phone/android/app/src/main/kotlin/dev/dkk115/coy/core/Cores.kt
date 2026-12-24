@@ -294,6 +294,9 @@ class Cores(
     private inner class ToldOfFiles(val id: String, val one: Held, val connection: CoreConnectionInterface, val generation: Int) : FilesObserver {
         private var files: List<Parcel> = emptyList()
 
+        /** What there was when the core last said so, over the connection before this one at first. */
+        private var before = passing.value[id]?.all.orEmpty()
+
         override fun updated(edits: List<FileEdit>, known: Boolean) {
             if (one.generation != generation) return
             try {
@@ -305,8 +308,10 @@ class Cores(
                     }
                 }
                 files = next.onlyOnce { it.ref.id }
-                // Until the core has told what there is, what was seen before is seen still.
-                passing.update { all -> if (known || all[id]?.known != true) all + (id to Parcels(files, known)) else all }
+                // Until the core has told what there is, what was seen before is seen still, beside what is sent meanwhile.
+                if (known) before = files
+                val seen = if (known) files else (files + before).distinctBy { it.ref.id }
+                passing.update { it + (id to Parcels(seen, known)) }
             } catch (failure: WrongList) {
                 note("the files could not be taken in: $failure")
                 scope.launch {
@@ -322,10 +327,16 @@ class Cores(
     /** The files of a computer, once they can be spoken of; null when there are none. */
     private suspend fun filesOf(computer: String): CoreFilesInterface? {
         val one = synchronized(held) { held[computer] } ?: return null
-        val (files) =
+        val (files, link) =
             combine(one.files, shown) { files, all -> files to all.find { it.id == computer }?.link }
                 .first { (files, link) -> files != Files.Opening || link == null || link is Link.Ended }
-        return (files as? Files.Open)?.files
+        // Behind a connection that has ended nothing goes on, and nothing more is told.
+        return (files as? Files.Open)?.files.takeIf { link != null && link !is Link.Ended }
+    }
+
+    /** Comes back once what is done to files of this computer is taken down at once, or when there are none. */
+    suspend fun filesOpen(computer: String) {
+        filesOf(computer)
     }
 
     /**
@@ -360,19 +371,19 @@ class Cores(
         FileAct.Cancel -> cancel(id)
     }
 
+    /** What was last said to [letMove]. */
+    @Volatile private var leave: Leave? = null
+
     /** Which files may move from now on. It has to be said before one is accepted that may not move without it. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun letMove(leave: Leave) {
+        this.leave = leave
         val desk = desk ?: return
-        if (desk.isCompleted) {
-            desk.getCompleted()?.letMove(
-                leave.all,
-                leave.these.toList(),
-            )
-        } else {
-            scope.launch { desk.await()?.letMove(leave.all, leave.these.toList()) }
-        }
+        // Whoever had to wait for the desk says what holds by then, and not what held before.
+        if (desk.isCompleted) heed(desk.getCompleted()) else scope.launch { heed(desk.await()) }
     }
+
+    private fun heed(desk: FileDesk?) = leave?.let { desk?.letMove(it.all, it.these.toList()) }
 
     private fun end(connection: CoreConnectionInterface) {
         scope.launch {

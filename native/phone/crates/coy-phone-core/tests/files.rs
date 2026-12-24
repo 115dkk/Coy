@@ -763,13 +763,9 @@ async fn a_core_without_files_has_none_and_is_no_worse_for_it() {
     let id = app.send(write(&core, "a", b"a"));
     assert_eq!(app.is(id, FileState::Failed).await.why, Some(FileFailure::TooOld));
     assert!(app.files.list().known && matches!(app.phone.link(), LinkState::Online(_)));
-    // The computer has got a newer Coy, and the person tries again.
+    // The computer has got a newer Coy, which is all that there was to see to.
     core.is_old.store(false, Ordering::SeqCst);
     core.cut_all();
-    while core.calls("files/list") == 0 {
-        sleep(Duration::from_millis(20)).await;
-    }
-    app.files.resume(&id.to_string());
     app.is(id, FileState::Done).await;
     app.phone.refresh_sessions().await.unwrap();
 }

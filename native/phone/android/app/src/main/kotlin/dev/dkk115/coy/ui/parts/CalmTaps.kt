@@ -3,6 +3,7 @@ package dev.dkk115.coy.ui.parts
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -26,6 +27,14 @@ class Calm(private val now: () -> Long = SystemClock::uptimeMillis) {
         if (before != top && !byHand) movedAt = now()
     }
 
+    private var said: Any? = null
+
+    /** It says [what] now, in the same place. */
+    fun says(what: Any) {
+        if (said != null && said != what) movedAt = now()
+        said = what
+    }
+
     fun takes(): Boolean = movedAt == Long.MIN_VALUE || now() - movedAt >= SETTLED_MS
 
     companion object {
@@ -40,6 +49,17 @@ class Calm(private val now: () -> Long = SystemClock::uptimeMillis) {
 @Composable
 fun Modifier.calmTaps(list: LazyListState? = null, calm: Calm = remember { Calm() }): Modifier = this
     .onGloballyPositioned { calm.lies(it.positionInRoot().y, byHand = list?.isScrollInProgress == true) }
+    .only(calm)
+
+/** The same for something that stays where it is and is about something else from one moment to the next: [what] it is about. */
+@Composable
+fun Modifier.calmAbout(what: Any): Modifier {
+    val calm = remember { Calm() }
+    SideEffect { calm.says(what) }
+    return only(calm)
+}
+
+private fun Modifier.only(calm: Calm): Modifier = this
     .pointerInput(calm) {
         awaitPointerEventScope {
             var refused = false

@@ -4,9 +4,9 @@ import android.app.Application
 import android.app.Notification
 import android.content.ClipData
 import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.edit
 import dev.dkk115.coy.core.Book
@@ -15,6 +15,7 @@ import dev.dkk115.coy.core.Cores
 import dev.dkk115.coy.core.FileDesk
 import dev.dkk115.coy.core.Handed
 import dev.dkk115.coy.core.LocalNetwork
+import dev.dkk115.coy.core.NetworkNews
 import dev.dkk115.coy.core.Pairer
 import dev.dkk115.coy.core.Pairing
 import dev.dkk115.coy.core.PhoneFailure
@@ -22,9 +23,9 @@ import dev.dkk115.coy.core.PhoneKey
 import dev.dkk115.coy.core.RustBook
 import dev.dkk115.coy.core.SharedFolder
 import dev.dkk115.coy.core.Sources
+import dev.dkk115.coy.core.netOf
 import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.dev.DevDoor
-import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.store.Computers
 import dev.dkk115.coy.store.Destination
@@ -82,7 +83,9 @@ open class CoyApp : Application() {
     private val desk by lazy { scope.async(Dispatchers.IO) { desk() } }
     val cores by lazy { Cores(scope, note, { network.allowed.value }, desk) }
     private val net by lazy { MutableStateFlow(netNow()) }
-    val porter by lazy { Porter(cores, sources, passed, net, scope, { computers.started() }) }
+    val porter: Porter by lazy {
+        Porter(cores, sources, passed, net, scope, { computers.started() }, onLost = { computer, files -> fileTeller.lost(computer, files) })
+    }
     private val connections by lazy { book() }
     val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note) }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
@@ -121,10 +124,10 @@ open class CoyApp : Application() {
     /** The person wants to stay connected, whether anything goes on or not. */
     val keepsConnected: StateFlow<Boolean> get() = always
 
-    private val veiled by lazy { veil(lock.on, PhoneLock(this).closed, scope) }
+    val veiled by lazy { veil(lock.on, PhoneLock(this).closed, scope) }
     val notifications by lazy { Notifications(this, { lock.on.value }, { veiled.value }) }
     val teller by lazy { Teller(cores, notifications, looking, veiled, scope) }
-    val fileTeller by lazy { FileTeller(cores.computers, porter.passing, notifications, looking, veiled, scope) }
+    val fileTeller: FileTeller by lazy { FileTeller(cores.computers, porter.passing, notifications, looking, veiled, scope) }
     private val awake by lazy { Awake(this) }
 
     /** What the connections are held for while the app is not in sight. */
@@ -152,7 +155,7 @@ open class CoyApp : Application() {
         always.value,
         inSight.value,
         System.currentTimeMillis(),
-        porter.passing.value.let { fileWorkOf(it, porter.borrows(it)) },
+        porter.passing.value.let { fileWorkOf(it, porter.borrows(it), porter.telling(GIVE_UP_MS)) },
     )
 
     /** What the phone shows for as long as the app is held: the files, while some are on their way, else what else it is for. */
@@ -172,11 +175,14 @@ open class CoyApp : Application() {
         if (stayNow() != null) StayService.start(this)
     }
 
-    /** Files that another app shares, or that were picked in a conversation, and what the person says about them. */
-    fun send(to: Destination, files: List<Uri>, names: Map<Uri, Handed>, words: String, share: Boolean) {
+    /**
+     * Files that another app shares, or that were picked in a conversation, and what the person says about them. [metered]: they were told that
+     * it goes over mobile data.
+     */
+    fun send(to: Destination, files: List<Uri>, names: Map<Uri, Handed>, words: String, share: Boolean, metered: Boolean) {
         // Before the sheet is closed, with which the right to read them ends.
         if (share) files.chunked(AT_A_TIME).forEach { StayService.start(this, clipOf(it)) }
-        val sent = if (files.isEmpty()) emptyList() else porter.send(to, files, names, share)
+        val sent = if (files.isEmpty()) emptyList() else porter.send(to, files, names, share, metered)
         val talk = to.session ?: return
         // Without a word they lie in the field of the conversation, for the person to say there what to do with them.
         if (words.isNotBlank()) outbox.send(talk, words.trim(), sent) else pieces.add(talk, sent)
@@ -189,7 +195,11 @@ open class CoyApp : Application() {
         passed.edit { putString(FOLDER, folder?.toString()) }
     }
 
+    /** How many screens of the app can be seen: the sheet for a share may stand over the app itself. */
+    private var screens = 0
+
     fun came() {
+        screens++
         inSight.value = true
         lock.back()
         network.look()
@@ -200,6 +210,7 @@ open class CoyApp : Application() {
     fun went() {
         drafts.keep()
         computers.keep()
+        if (--screens > 0) return
         lock.left()
         inSight.value = false
         stayConnected()
@@ -209,6 +220,7 @@ open class CoyApp : Application() {
 
     /** Forgets a computer and everything that is on this phone because of it. */
     fun remove(computer: String) {
+        porter.forget(computer)
         computers.remove(computer)
         drafts.forget(computer)
         outbox.forget(computer)
@@ -245,43 +257,19 @@ open class CoyApp : Application() {
 
     /** A connection over a network that is gone looks alive for a while. The system knows first. */
     private fun followNetwork() {
-        val told =
-            object : ConnectivityManager.NetworkCallback() {
-                private var over: Network? = null
-                private var reaches = false
-
-                override fun onAvailable(network: Network) {
-                    if (network == over) return
-                    over = network
-                    reaches = false
-                    scope.launch { cores.networkChanged() }
-                }
-
-                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                    net.value = netOf(networkCapabilities)
-                    // A Wi-Fi is there some seconds before anything can be reached over it.
-                    val now = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    if (now && !reaches) scope.launch { cores.wake() }
-                    reaches = now
-                }
-
-                override fun onLost(network: Network) {
-                    over = null
-                    net.value = Net.None
-                    scope.launch { cores.networkChanged() }
-                }
-            }
-        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(told)
+        val news =
+            NetworkNews(
+                told = {
+                    net.value = it
+                    porter.heed()
+                },
+                changed = cores::networkChanged,
+                reaches = cores::wake,
+            )
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(news, Handler(Looper.getMainLooper()))
     }
 
     private fun netNow() = getSystemService(ConnectivityManager::class.java).let { netOf(it.getNetworkCapabilities(it.activeNetwork)) }
-
-    /** Mobile data counts by the byte also where somebody pays for as much as they like: the person decides. */
-    private fun netOf(what: NetworkCapabilities?): Net = when {
-        what == null -> Net.None
-        what.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) || !what.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> Net.Metered
-        else -> Net.Free
-    }
 
     private companion object {
         const val FOLDER = "folder"

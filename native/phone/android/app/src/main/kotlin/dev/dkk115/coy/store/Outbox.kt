@@ -142,8 +142,8 @@ class Outbox(
         return one.text
     }
 
-    /** Sends a message without the files that are not there. */
-    fun withoutFiles(id: String) = change(id) { copy(files = files.filter { it.landed }) }
+    /** Sends a message without the files that are [lost]. It still waits for those that are on their way. */
+    fun withoutFiles(id: String, lost: (Piece) -> Boolean) = change(id) { copy(files = files.filter { it.landed || !lost(it) }) }
 
     /** Nothing goes to a computer that is not known any more. */
     fun forget(computer: String) {

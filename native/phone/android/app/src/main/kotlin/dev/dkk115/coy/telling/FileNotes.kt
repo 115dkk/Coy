@@ -85,6 +85,9 @@ class FileTeller(
     /** The computers whose files were seen once: what was there then is no news. */
     private val known = HashSet<String>()
 
+    /** The files that the person was asked about. A question goes with the network, and is no news when both are back. */
+    private val asked = HashSet<FileRef>()
+
     /** The files that were paused in the notification. */
     private var paused = emptySet<FileRef>()
 
@@ -99,19 +102,27 @@ class FileTeller(
         paused = files.toSet()
     }
 
+    /** These could not even be got ready to go to a computer, and stand in no list. */
+    fun lost(computer: String, files: List<Parcel>) {
+        val all = computers.value
+        val name = all.find { it.id == computer }?.name?.takeIf { all.size > 1 }
+        put(FileNote.Lost(computer, hanging<FileNote.Lost>("${FileNote.LOST}$computer") { it.files } + files, name))
+    }
+
     private fun look(computers: List<Computer>, passing: Passing, at: Looking?) {
         fun name(id: String) = computers.find { it.id == id }?.name?.takeIf { computers.size > 1 }
-        val asked = passing.questions.filter { at?.seesFiles(it.computer) != true }.associateBy({ "${FileNote.ASKS}${it.computer}/${it.comes}" }) { it }
-        for ((tag, question) in asked) {
+        val questions =
+            passing.questions.filter { at?.seesFiles(it.computer) != true }.associateBy({ "${FileNote.ASKS}${it.computer}/${it.comes}" }) { it }
+        asked.retainAll(passing.files.values.flatMapTo(HashSet()) { parcels -> parcels.all.map { it.ref } })
+        for ((tag, question) in questions) {
             val old = (notes[tag] as? FileNote.Asks)?.question
             val session = question.files.singleOrNull()?.agent
             val from = computers.find { it.id == question.computer }?.sessions?.find { it.ref == session }?.title?.lineSequence()?.first()
             val note = FileNote.Asks(question, from, name(question.computer))
-            // How much of each has passed changes all the time, and is no news.
-            val same = old != null && old.files.map { it.ref to it.size } == question.files.map { it.ref to it.size } && notes[tag] == note.copy(question = old)
-            if (!same) put(note, quietly = old != null && old.files.mapTo(HashSet()) { it.ref }.containsAll(question.files.map { it.ref }))
+            val same = old != null && old.asks() == question.asks() && notes[tag] == note.copy(question = old)
+            if (!same) put(note, quietly = !asked.addAll(question.files.map { it.ref }))
         }
-        notes.keys.filter { it.startsWith(FileNote.ASKS) && it !in asked }.forEach(::take)
+        notes.keys.filter { it.startsWith(FileNote.ASKS) && it !in questions }.forEach(::take)
 
         for ((computer, parcels) in passing.files) {
             val name = name(computer)
@@ -134,8 +145,11 @@ class FileTeller(
             if (parcels.known) known += computer
         }
         before = passing.files.values.flatMap { it.all }.associateTo(HashMap()) { it.ref to it.stage }
-        notes.values.filter { it.computer !in passing.files }.map { it.tag }.forEach(::take)
+        notes.values.filter { note -> computers.none { it.id == note.computer } }.map { it.tag }.forEach(::take)
     }
+
+    /** What the person reads of a question. How much of each file has passed changes all the time, and is no news. */
+    private fun FileQuestion.asks() = Triple(files.map { it.ref to it.size }, metered, stopped)
 
     /** What the note with this tag tells of, unless the person has swiped it away since. */
     private inline fun <reified T : FileNote> hanging(tag: String, files: (T) -> List<Parcel>): List<Parcel> =

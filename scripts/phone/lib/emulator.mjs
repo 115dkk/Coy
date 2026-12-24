@@ -19,8 +19,18 @@ const ANSWER_MS = 90_000;
 const words = (node) => [node.text, node.says].filter(Boolean).join(' ');
 const middle = ([left, top, right, bottom]) => ({ x: (left + right) / 2, y: (top + bottom) / 2 });
 
-/** The node to put a finger on for something that is read: the smallest one around it that takes taps, or it itself. */
+/**
+ * The node to put a finger on for something that is read: it itself or the next one that it is a part of, if that takes taps, else the
+ * smallest one around it that does. What a button is called may be a part of it with a box of its own, and larger than what is left of the
+ * button beside another one: by the boxes alone the finger went to the row in which both stand.
+ */
 export function tappable(nodes, node) {
+  if (node.takesTaps) return node;
+  for (let way = node.node ?? ''; way.includes('.'); ) {
+    way = way.slice(0, way.lastIndexOf('.'));
+    const over = nodes.find((one) => one.node === way);
+    if (over?.takesTaps && over.app === node.app) return over;
+  }
   const [left, top, right, bottom] = node.box;
   const around = nodes.filter(
     ({ box, takesTaps, app }) =>

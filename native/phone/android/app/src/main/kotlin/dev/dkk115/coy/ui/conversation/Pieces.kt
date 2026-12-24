@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.Stage
+import dev.dkk115.coy.model.Turn
 import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.ui.files.part
 import dev.dkk115.coy.ui.parts.Glyph
@@ -46,9 +47,9 @@ import dev.dkk115.coy.words.percent
 import dev.dkk115.coy.words.stageWords
 import dev.dkk115.coy.words.text
 
-/** A file of the message that is being written, and how it stands. */
+/** A file of the message that is being written, and how it stands. [turn]: what has to be done for it to go on. */
 @Immutable
-data class ShownPiece(val piece: Piece, val state: PieceState)
+data class ShownPiece(val piece: Piece, val state: PieceState, val turn: Turn = Turn.Nobody)
 
 /** The files at the field for a message. [metered]: they go over mobile data. */
 @Immutable
@@ -129,8 +130,13 @@ private fun PieceChip(shown: ShownPiece, files: FieldFiles) {
                 val file = state.file
                 when {
                     file == null -> text(R.string.files_preparing)
-                    file.stage == Stage.Moving -> resources.percent(part(file.held, file.size))
-                    else -> resources.stageWords(file.stage, comes = false, files.there)
+
+                    // The page of the files has the question, and a tap leads there.
+                    shown.turn == Turn.Ask -> text(R.string.files_paused)
+
+                    file.stage == Stage.Moving && shown.turn == Turn.Nobody -> resources.percent(part(file.held, file.size))
+
+                    else -> resources.stageWords(file.stage, comes = false, files.there, awaitsWifi = shown.turn == Turn.AwaitsWifi)
                 }
             }
         }
@@ -147,9 +153,7 @@ private fun PieceChip(shown: ShownPiece, files: FieldFiles) {
                     }
 
                     is PieceState.Going -> {
-                        if (state.file == null ||
-                            state.file.stage == Stage.Moving
-                        ) {
+                        if (state.file == null || (state.file.stage == Stage.Moving && shown.turn == Turn.Nobody)) {
                             WorkingMark(size = 16.dp)
                         } else {
                             Glyph(Icons.Clock, size = 18.dp, tint = colors.muted)

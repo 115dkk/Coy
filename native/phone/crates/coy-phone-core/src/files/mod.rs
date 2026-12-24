@@ -100,7 +100,7 @@ pub enum FileFailure {
     NoSession,
     /// The computer has no folder for downloads.
     NoDownloads,
-    /// The Coy on the computer is from before there were files.
+    /// The Coy on the computer is from before there were files. What is sent goes on by itself once there is a newer one.
     TooOld,
     /// The computer does not take it, for a reason this phone has no word for.
     Refused,

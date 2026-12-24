@@ -167,7 +167,14 @@ fun OutgoingBubble(
     modifier: Modifier = Modifier,
 ) {
     val colors = Coy.colors
-    val names = if (one.files.size > NAMED) listOf(counted(R.plurals.files, one.files.size)) else one.files.map { withoutDisguise(it.name) }
+    val names =
+        if (one.files.size >
+            NAMED
+        ) {
+            listOf(counted(R.plurals.files, one.files.size))
+        } else {
+            one.files.map { withoutDisguise(it.name.ifEmpty { text(R.string.file) }) }
+        }
     Bubble(one.text, names, modifier) {
         if (one.awaitsFiles) {
             val lost = files.any { it is PieceState.Lost }

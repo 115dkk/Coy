@@ -10,8 +10,10 @@ import dev.dkk115.coy.core.NewFile
 import dev.dkk115.coy.core.Sources
 import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Computer
+import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.FileQuestion
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.Hitch
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.Pace
@@ -29,6 +31,7 @@ import dev.dkk115.coy.model.turnOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.security.SecureRandom
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** 16 random bytes: whoever knows them could ask for the file. */
@@ -103,6 +107,12 @@ class Porter(
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = ::randomId,
     private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    /** Where other apps are asked. One that never answers keeps a thread of these. */
+    private val others: CoroutineDispatcher = Dispatchers.IO,
+    /** How long one may take for an answer, or for the next bytes of a file that is copied. */
+    private val patience: Duration = 20.seconds,
+    /** Told of files that could not even be got ready to go to a computer. */
+    private val onLost: (String, List<Parcel>) -> Unit = { _, _ -> },
 ) {
     private val asked = MutableStateFlow(Asking.entries.find { it.name == kept.getString(ASKING, null) } ?: Asking.OnMobile)
 
@@ -123,6 +133,9 @@ class Porter(
     private val lent = MutableStateFlow(kept.getStringSet(LENT, null).orEmpty().toSet())
 
     private val readying = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Those that the person took back while they were got ready. */
+    private val takenBack = HashSet<String>()
 
     /** As they can be by what is known of the computers, whatever was last heard of the files. */
     private val files: StateFlow<Map<String, Parcels>> =
@@ -168,6 +181,9 @@ class Porter(
         }
     }
 
+    /** The network is another one. What may go over it has to be said before anything does. */
+    fun heed() = say()
+
     private fun say() = cores.letMove(leaveFor(asked.value, net.value, words.value))
 
     private fun measure(passing: Passing) {
@@ -179,13 +195,18 @@ class Porter(
         speeds.value = paces.mapNotNull { (ref, pace) -> pace.steady()?.let { ref to it } }.toMap()
     }
 
+    /** Every computer has said what there is. Before that one that nobody has told of may wait for the computer that is still away. */
+    private fun allTold(): Boolean {
+        val files = cores.files.value
+        return cores.computers.value.run { isNotEmpty() && all { files[it.id]?.known == true } }
+    }
+
     /** Whether a file needs nothing any more that this phone keeps for it. */
     private fun goneNow(): (String) -> Boolean {
         // In this order: one that is not got ready any more is in the list by then.
         val ready = readying.value.keys
-        val files = cores.files.value
-        val stages = files.values.flatMap { it.all }.associateBy { it.ref.id }
-        val all = files.isNotEmpty() && files.values.all { it.known }
+        val stages = cores.files.value.values.flatMap { it.all }.associateBy { it.ref.id }
+        val all = allTold()
         return { id ->
             val file = stages[id]
             // One that failed may go on, and then the same holds for it.
@@ -199,7 +220,7 @@ class Porter(
         val gone = goneNow()
         words.update { all -> if (all.keys.any(gone)) all.filterKeys { !gone(it) } else all }
         val files = cores.files.value
-        if (files.isNotEmpty() && files.values.all { it.known }) {
+        if (allTold()) {
             val there = files.values.flatMapTo(HashSet()) { parcels -> parcels.all.map { it.ref.id } }
             hidden.update { all -> if (there.containsAll(all)) all else all intersect there }
         }
@@ -257,20 +278,25 @@ class Porter(
         say()
     }
 
-    /** The person has answered for these files, which are those they saw and no others. */
-    fun answer(files: List<FileRef>, reply: Reply) {
+    /**
+     * The person has answered for these files, which are those they saw and no others. [metered]: the question said that it is about mobile data.
+     * An answer to any other is no word about that, whatever the phone is connected over by now: a notification may be hours old.
+     */
+    fun answer(files: List<FileRef>, reply: Reply, metered: Boolean) {
         val byRef = cores.files.value
-        // An answer in a notification may come before the computers have told anything. What was asked about was offered then, or was going.
+        heardNow(files)
+        // An answer in a notification may come before the computers have told anything.
         val known = files.associateWith { ref -> byRef[ref.computer]?.all?.find { it.ref == ref } }
         when (reply) {
             Reply.No -> {
-                val (offered, going) = files.partition { known[it].let { file -> file == null || file.stage == Stage.Offered } }
+                // Whether one that nobody has told of yet was offered or on its way: to cancel it ends it either way.
+                val (offered, going) = files.partition { known[it]?.stage == Stage.Offered }
                 cores.act(offered, FileAct.Refuse)
                 cores.act(going, FileAct.Cancel)
             }
 
             Reply.Now, Reply.OnWifi -> {
-                if (reply == Reply.OnWifi || net.value != Net.Free) {
+                if (reply == Reply.OnWifi || (metered && net.value != Net.Free)) {
                     // Whatever has a word is taken as soon as it is seen to be offered ([turnOf]), also when this comes before the list does.
                     words.update { all -> all + files.map { it.id to if (reply == Reply.OnWifi) Word.WifiOnly else Word.Anywhere } }
                     write()
@@ -283,22 +309,66 @@ class Porter(
     }
 
     /** One that waits for Wi-Fi goes at once after all. */
-    fun goNow(file: FileRef) = answer(listOf(file), Reply.Now)
+    fun goNow(file: FileRef) = answer(listOf(file), Reply.Now, metered = true)
 
+    /** To go on with one is no word about mobile data either. The question comes, and says how much is left. */
     fun act(files: List<FileRef>, act: FileAct) {
-        // Whoever goes on with one by hand sees what it goes over.
-        if (act == FileAct.Resume && net.value == Net.Metered) {
-            words.update { all -> all + files.map { it.id to Word.Anywhere } }
-            write()
-            say()
-        }
-        cores.act(files, act)
+        heardNow(files)
+        val back = if (act == FileAct.Cancel) takeBack { id -> files.any { it.id == id } } else emptySet()
+        cores.act(files.filter { it.id !in back }, act)
     }
 
-    /** Takes files off the list. They stay where they are. */
+    /** When the person last said something about the files of each computer. */
+    private val said = HashMap<String, Long>()
+
+    private fun heardNow(files: List<FileRef>) = files.forEach { said[it.computer] = now() }
+
+    /** The computers that may not have heard yet what the person said about files in the last [ms]. */
+    fun telling(ms: Long): Set<String> = said
+        .filterKeys { computer ->
+            val ago = now() - said.getValue(computer)
+            val files = cores.files.value[computer]
+            // The list says a moment later that something is still to be told.
+            ago < TOLD_WITHIN_MS || (ago < ms && (files?.known != true || files.all.any { !it.told }))
+        }.keys
+
+    /** What is still got ready no computer has heard of, and it is not sent at all. Answers which those are. */
+    private fun takeBack(which: (String) -> Boolean): Set<String> {
+        val back = readying.value.keys.filter(which).toSet()
+        takenBack += back
+        readying.update { it - back }
+        return back
+    }
+
+    /** Takes files off the list. They stay where they are, and one that failed is given up: it could go on by itself otherwise. */
     fun hide(files: List<FileRef>) {
         hidden.update { all -> all + files.map { it.id } }
         write()
+        val failed = cores.files.value.values.flatMap { it.all }.filter { it.stage == Stage.Failed }.mapTo(HashSet()) { it.ref }
+        act(files.filter { it in failed }, FileAct.Cancel)
+    }
+
+    /**
+     * A computer is about to be removed, and what was to go there with it. After the last one nobody is left who could say what else is kept
+     * for nothing.
+     */
+    fun forget(computer: String) {
+        val told = cores.files.value[computer]?.all.orEmpty().map { it.ref.id }
+        val its = (told + readying.value.filterValues { it == computer }.keys).toSet()
+        val last = cores.computers.value.none { it.id != computer }
+
+        fun goes(id: String) = last || id in its
+        takeBack(::goes)
+        words.update { all -> all.filterKeys { !goes(it) } }
+        hidden.update { all -> all.filterTo(HashSet()) { !goes(it) } }
+        write()
+        read.update { all -> all.filterKeys { !goes(it) } }
+        lent.update { all -> all.filterTo(HashSet()) { !goes(it) } }
+        keepRead()
+        scope.launch(disk) {
+            sources.copied().filter(::goes).forEach(sources::drop)
+            sources.release(read.value.values.toSet())
+        }
     }
 
     // What is sent.
@@ -311,47 +381,97 @@ class Porter(
 
     /**
      * Sends files, and answers at once what a message can speak of them by. [names]: what is known of their names by now. Each is got ready in
-     * its turn: there may be thousands, and the phone needs a moment for each. [onReady]: all of them can be read from now on.
+     * its turn: there may be thousands, and the phone needs a moment for each.
      *
-     * The person has seen what they go over, so they may go over mobile data when that is all there is now.
+     * [metered]: the person was told that they go over mobile data, and they do when there is nothing else now. Without that they ask first.
      */
-    fun send(to: Destination, files: List<Uri>, names: Map<Uri, Handed> = emptyMap(), share: Boolean = true, onReady: () -> Unit = {}): List<Piece> {
+    fun send(to: Destination, files: List<Uri>, names: Map<Uri, Handed> = emptyMap(), share: Boolean, metered: Boolean): List<Piece> {
         val each = files.map { it to newId() }
         val ids = each.map { it.second }
         readying.update { all -> all + ids.associateWith { to.computer } }
-        if (net.value != Net.Free) {
+        said[to.computer] = now()
+        if (metered && net.value != Net.Free) {
             words.update { all -> all + ids.associateWith { Word.Anywhere } }
             write()
             say()
         }
         scope.launch {
             started()
-            val handed = withContext(disk) { each.map { (at, id) -> (names[at] ?: sources.look(at)) to id } }
+            val silent = HashSet<String?>()
+            val handed = each.map { (at, id) -> (names[at] ?: looked(at, silent)) to id }
             val copy = share && withContext(disk) { Sources.copies(handed.map { it.first.size }, sources.room()) }
             for (some in handed.chunked(AT_A_TIME)) {
                 val new =
-                    withContext(disk) {
-                        some.map { (file, id) ->
-                            val source = sources.take(file, id, copy)
-                            if (source.reference == file.at.toString()) read.update { it + (id to source.reference) }
-                            if (source.borrowed) lent.update { it + id }
-                            NewFile(id, source.reference, file.name, to.session?.session)
-                        }
+                    some.filter { (_, id) -> id !in takenBack }.map { (file, id) ->
+                        NewFile(id, taken(file, id, copy, silent), file.name, to.session?.session)
                     }
                 keepRead()
                 copies = copies.coerceAtLeast(0) + 1
-                // What cannot be sent at all is not in any list. The message that speaks of it says so.
-                if (cores.sendFiles(to.computer, new)) {
-                    val sent = new.map { it.id }
-                    withTimeoutOrNull(SEEN_WITHIN) {
-                        cores.files.first { all -> all[to.computer]?.all?.mapTo(HashSet()) { it.ref.id }?.containsAll(sent) == true }
-                    }
-                }
-                readying.update { it - some.mapTo(HashSet()) { (_, id) -> id } }
+                handOver(to, new.filter { it.id !in takenBack })
+                val all = some.mapTo(HashSet()) { (_, id) -> id }
+                readying.update { it - all }
+                val back = takenBack intersect all
+                if (back.isNotEmpty()) withContext(disk) { back.forEach(sources::drop) }
+                takenBack -= all
             }
-            onReady()
         }
-        return each.map { (at, id) -> Piece(id, names[at]?.name ?: at.lastPathSegment.orEmpty()) }
+        return each.map { (at, id) -> Piece(id, names[at]?.name.orEmpty()) }
+    }
+
+    /** Gives files to the computer's connection, and comes back when they are in the list. */
+    private suspend fun handOver(to: Destination, files: List<NewFile>) {
+        if (files.isEmpty()) return
+        val ids = files.map { it.id }
+        if (cores.sendFiles(to.computer, files)) {
+            withTimeoutOrNull(SEEN_WITHIN) {
+                cores.files.first { all -> all[to.computer]?.all?.mapTo(HashSet()) { it.ref.id }?.containsAll(ids) == true }
+            }
+            // Until this moment nobody could be told that one is not wanted.
+            cores.act(ids.filter { it in takenBack }.map { FileRef(to.computer, it) }, FileAct.Cancel)
+            return
+        }
+        // It is in no list, and nobody would ever hear of it again.
+        val why =
+            when ((cores.computers.value.find { it.id == to.computer } ?: return).link.let { (it as? Link.Ended)?.why }) {
+                End.Removed -> Hitch.PhoneRemoved
+                is End.ComputerTooOld -> Hitch.TooOld
+                else -> Hitch.Protocol
+            }
+        fun lost(file: NewFile) =
+            Parcel(FileRef(to.computer, file.id), comes = false, file.name, size = null, session = to.session, stage = Stage.Failed, why = why, at = now())
+        onLost(to.computer, files.map(::lost))
+        takenBack += ids
+    }
+
+    /** What another app says of a file. [silent]: the apps that did not answer in time, of which nothing more is asked. */
+    private suspend fun looked(at: Uri, silent: MutableSet<String?>): Handed {
+        val said = if (at.authority in silent) null else answered { sources.look(at) }
+        if (said == null) silent += at.authority
+        return said ?: Sources.unasked(at)
+    }
+
+    /** Gets a file ready, and answers what it goes by. One of an app that does not answer is lent, and the library waits for it. */
+    private suspend fun taken(file: Handed, id: String, copy: Boolean, silent: MutableSet<String?>): String {
+        val address = file.at.toString()
+        // Noted before the phone is asked to keep the right to it: what nobody wants is given back.
+        read.update { it + (id to address) }
+        val source = if (file.at.authority in silent) null else answered({ sources.held(id) }) { sources.take(file, id, copy) }
+        if (source == null) silent += file.at.authority
+        if (source != null && source.reference != address) read.update { it - id }
+        if (source?.borrowed != false) lent.update { it + id }
+        return source?.reference ?: address
+    }
+
+    /** What comes of a question to another app. Null when it does not answer, and [passed] says that nothing comes of it either. */
+    private suspend fun <T : Any> answered(passed: () -> Long = { 0 }, ask: () -> T): T? {
+        val answer = scope.async(others) { ask() }
+        var before = 0L
+        while (true) {
+            withTimeoutOrNull(patience) { answer.await() }?.let { return it }
+            val now = passed()
+            if (now <= before) return null
+            before = now
+        }
     }
 
     private companion object {
@@ -363,5 +483,6 @@ class Porter(
         const val LENT = "lent"
         const val AT_A_TIME = 50
         val SEEN_WITHIN = 10.seconds
+        const val TOLD_WITHIN_MS = 5_000L
     }
 }

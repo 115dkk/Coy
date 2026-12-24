@@ -27,7 +27,8 @@ have changed. `-PcoyCore=<folder>` takes one that is built already: a folder wit
 - `core/`: the one place that knows the Rust library. `Cores` owns the connections, makes the edits they tell and publishes plain state;
   a list that would come out wrong is noticed and read anew. `Book` is the file of the paired
   computers, `Pairer` one pairing from its code to its end, `PhoneKey` the key in Android's Keystore. `SharedFolder` opens the files that
-  are received and `Sources` those that are sent: the library reads and writes them, and no byte of them passes through Kotlin.
+  are received and `Sources` those that are sent: the library reads and writes them, and none of them passes through Kotlin but
+  a small share, which is copied first. `NetworkNews` says what the network costs before anything goes on over it.
 - `model/`: that plain state, and what the screens make of it (`Home`, `Cells`). Nothing in it changes once it is made.
 - `markdown/`: a reply as blocks. What was read stays as it is while the reply grows.
 - `store/`: what outlives the app: drafts, messages that are still to go out, the last known sessions, the look, the lock. `Porter` sees to

@@ -26,11 +26,13 @@ data class FileWork(
     val ready: Boolean = false,
     /** Some can be read only for as long as the app is held. The person was told that they go as soon as the computer is there. */
     val lent: Boolean = false,
+    /** The computers that have not heard yet what the person said about files. */
+    val telling: Set<String> = emptySet(),
 )
 
-fun fileWorkOf(passing: Passing, lent: Boolean): FileWork {
+fun fileWorkOf(passing: Passing, lent: Boolean, telling: Set<String> = emptySet()): FileWork {
     val unheard = passing.files.filterValues { parcels -> parcels.all.any { it.stage == Stage.Unheard } }.keys
-    return FileWork(passing.moving.mapTo(HashSet()) { it.ref.computer } + unheard, passing.ready.isNotEmpty(), lent)
+    return FileWork(passing.moving.mapTo(HashSet()) { it.ref.computer } + unheard, passing.ready.isNotEmpty(), lent, telling)
 }
 
 /** Someone may have switched the computer off while it worked. After this long without a word nobody waits for it any more. */
@@ -57,10 +59,12 @@ fun stayFor(
     val waiting = lively.sumOf { it.answerable.size }
     // What waits for a connection goes out with the next one, and there is no telling when that is.
     val going = outgoing.any { one -> (one.state == Outgoing.State.Going || one.state == Outgoing.State.Unsure) && lively.any { it.id == one.computer } }
-    val passing = files.ready || (files.lent && held.isNotEmpty()) || lively.any { it.id in files.computers }
+    // The app may have been asleep for hours before the person answered a notification, and the computer is not back yet.
+    val telling = held.any { it.id in files.telling }
+    val passing = files.ready || telling || (files.lent && held.isNotEmpty()) || lively.any { it.id in files.computers }
     val lasting = always && held.isNotEmpty()
     // What another app has lent is held from the first moment: the share is over when its sheet is closed.
     val needed = if (inSight) lasting || files.lent || files.ready else pairing || deciding || going || passing || working + waiting > 0 || lasting
     if (!needed) return null
-    return Stay((if (always || deciding || files.lent) held else lively).map { it.name to it.there }, working, waiting, pairing, passing)
+    return Stay((if (always || deciding || files.lent || telling) held else lively).map { it.name to it.there }, working, waiting, pairing, passing)
 }
