@@ -14,8 +14,8 @@ use servo::{
     ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, CreateNewWebViewRequest, Cursor, DeviceIntRect, DeviceIntSize, DevicePoint,
     EmbedderControl, EmbedderControlId, EventLoopWaker, Image, ImeEvent, InputEvent, Key, KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton,
     MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts, PixelFormat, Preferences, RenderingContext, Servo, ServoBuilder,
-    SimpleDialog, SoftwareRenderingContext, StringRequest, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WebViewPoint,
-    WheelDelta, WheelEvent, WheelMode,
+    SimpleDialog, SoftwareRenderingContext, StringRequest, TraversalId, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate,
+    WebViewPoint, WheelDelta, WheelEvent, WheelMode,
 };
 use url::Url;
 
@@ -31,6 +31,8 @@ const WINDOWS: usize = 8;
 const PASTES: Duration = Duration::from_secs(2);
 /// How long an address may take to answer before one who asks for it again gets a new view for it.
 const PATIENCE: Duration = Duration::from_secs(3);
+/// How long after it was refused an address a page may still stand in the way of another: one that asks again and again always does.
+const REFUSED: Duration = Duration::from_millis(500);
 
 fn failed(what: &'static str) -> impl Fn(&dyn std::fmt::Debug) -> EngineError {
     move |error| {
@@ -125,7 +127,8 @@ impl ServoPage {
         let Some(to) = to.or(goes.as_ref().map(|(there, _)| there)).cloned().or_else(|| self.view.url()) else {
             return false;
         };
-        let lost = self.seen.closed.get() || !self.seen.dialogs.borrow().is_empty();
+        let refused = self.seen.refused.get().is_some_and(|at| at.elapsed() < REFUSED);
+        let lost = refused || self.seen.closed.get() || !self.seen.dialogs.borrow().is_empty();
         match goes {
             None if !lost => {
                 self.seen.sets_out(&to);
@@ -348,6 +351,8 @@ struct Seen {
     windows: RefCell<Vec<(WebView, Rc<NewWindow>)>>,
     /// The address the page is on its way to, and since when.
     goes: RefCell<Option<(Url, Instant)>>,
+    /// When it was last refused one.
+    refused: Cell<Option<Instant>>,
     /// Nothing can be loaded into its view any more.
     closed: Cell<bool>,
 }
@@ -363,6 +368,7 @@ impl Seen {
     fn starts_over(&self, url: &Url) {
         self.moves.set(false);
         self.closed.set(false);
+        self.refused.take();
         self.pasted.take();
         self.windows.take();
         for (number, ..) in self.dialogs.take() {
@@ -388,8 +394,10 @@ impl WebViewDelegate for Seen {
         self.tell.facts(|facts| facts.url = url.into());
     }
 
-    fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
-        self.goes.take();
+    fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
+        if self.goes.take().is_some() {
+            self.tell.facts(|facts| facts.loading = loads(view.load_status()));
+        }
         self.tell.facts(|facts| (facts.back, facts.forward) = (current > 0, current + 1 < entries.len()));
     }
 
@@ -398,7 +406,13 @@ impl WebViewDelegate for Seen {
     }
 
     fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
-        self.tell.facts(|facts| facts.loading = matches!(status, LoadStatus::Started | LoadStatus::HeadParsed));
+        // While it is on its way this is still said of the page that it leaves.
+        self.tell.facts(|facts| facts.loading = self.goes.borrow().is_some() || loads(status));
+    }
+
+    /// The page that was gone back to is there as it was left, and Servo says nothing of its load. What it said last was of the other page.
+    fn notify_traversal_complete(&self, _: WebView, _: TraversalId) {
+        self.tell.facts(|facts| facts.loading = false);
     }
 
     fn notify_favicon_changed(&self, view: WebView) {
@@ -439,6 +453,7 @@ impl WebViewDelegate for Seen {
         if self.tell.may_load(&url) {
             self.sets_out(&url);
         } else {
+            self.refused.set(Some(Instant::now()));
             // To an answer without content a page stays where it is. A load that is cancelled would show an error in its place.
             load.intercept(WebResourceResponse::new(url).status_code(http::StatusCode::NO_CONTENT)).finish();
         }
@@ -523,6 +538,10 @@ impl WebViewDelegate for NewWindow {
     fn notify_closed(&self, _: WebView) {
         self.asked.set(true);
     }
+}
+
+fn loads(status: LoadStatus) -> bool {
+    matches!(status, LoadStatus::Started | LoadStatus::HeadParsed)
 }
 
 fn icon(image: &Image) -> Option<String> {
