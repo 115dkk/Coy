@@ -333,14 +333,14 @@ impl Client {
                 }
             }
         };
-        tokio::time::timeout(WAIT, answered).await.expect("no answer")
+        mixdog_rt::time::timeout(WAIT, answered).await.expect("no answer")
     }
 }
 
 async fn eventually(what: &str, holds: impl Fn() -> bool) {
-    let held = tokio::time::timeout(WAIT, async {
+    let held = mixdog_rt::time::timeout(WAIT, async {
         while !holds() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            mixdog_rt::time::sleep(Duration::from_millis(10)).await;
         }
     });
     held.await.unwrap_or_else(|_| panic!("never came: {what}"));

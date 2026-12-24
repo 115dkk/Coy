@@ -22,5 +22,7 @@ status: accepted (2026-12-20)
 ## Consequences
 
 - The engine runs only on the PC that runs the local core and the desktop. SSH server cores have no engine: web_fetch rendering and office layout answer "unsupported" there.
+- To the core the engine host is its own child and no desktop (`engine_process.rs`, `outgoing/engine_host.rs`). It is known by the `hostId` the core gave it, a page is asked of that claim alone, and its connection keeps no core running. While it lists only `host/browser/surface/attach`, it is to every question about a browser or a desktop as if it were not there. Whoever gives it more of the lane changes `only_shows_pages`.
+- The engine gets the token every local client uses, since the core has no other. So an engine that is taken over by a page can do what the person's desktop can. The first slice shows pages of this computer only; before it shows the web, it needs a token that is good for its claim alone.
 - Pointer and scroll coordinates on the Frame channel are logical pixels from the view's top-left corner, whatever the frame's device scale; the engine multiplies them by the scale `Resize` gave it. Spike S2 first sent frame pixels, and at 2x the producer drew the pointer at twice its offset (issue #7).
 - The first slice opens tabs with the existing `browser/command` `tabOpen` action. Lane requests from the brain that the slice does not implement answer "not supported yet".
