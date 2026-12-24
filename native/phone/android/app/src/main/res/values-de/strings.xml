@@ -493,7 +493,7 @@
     <string name="file_unreadable_there">Der Computer konnte die Datei nicht lesen. Prüfen Sie, ob sie noch da ist, und versuchen Sie es erneut.</string>
     <string name="file_unwritable_here">Die Datei konnte auf diesem Smartphone nicht gespeichert werden. Wählen Sie den Ordner unter Einstellungen › Dateien empfangen neu und versuchen Sie es erneut.</string>
     <string name="file_unwritable_there">Die Datei konnte auf dem Computer nicht gespeichert werden. Prüfen Sie, ob Coy in den Ordner schreiben darf, und versuchen Sie es erneut.</string>
-    <string name="file_waiting">Wartet, bis es an der Reihe ist</string>
+    <string name="file_waiting">In der Warteschlange</string>
     <string name="file_went">Gesendet</string>
     <plurals name="files">
         <item quantity="one">%1$d Datei</item>

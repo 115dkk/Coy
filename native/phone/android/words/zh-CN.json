@@ -59,9 +59,9 @@
   "file_changed_there": "文件在电脑上被修改。请从电脑重新发送。",
   "file_choices": "此文件的更多操作",
   "file_from": "来自 {{computer}}",
-  "file_from_agent": "由电脑上的智能体发送",
+  "file_from_agent": "由电脑上的代理发送",
   "file_from_computer": "来自电脑",
-  "file_from_session": "由“{{session}}”中的智能体发送",
+  "file_from_session": "由“{{session}}”中的代理发送",
   "file_goes_on": "连接后继续",
   "file_gone": "文件已不存在",
   "file_gone_why": "它已在这部手机上被移动或删除。",
@@ -243,7 +243,7 @@
   "share_pick": "选择对话",
   "share_title": "发送到电脑",
   "share_where": "发送位置",
-  "share_words": "让智能体做什么？（可选）",
+  "share_words": "让代理做什么？（可选）",
   "show_lines": {
     "other": "查看全部 {{count}} 行"
   },

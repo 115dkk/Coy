@@ -59,9 +59,9 @@
   "file_changed_there": "Tệp đã thay đổi trên máy tính. Hãy gửi lại từ đó.",
   "file_choices": "Thao tác khác với tệp",
   "file_from": "Gửi từ {{computer}}",
-  "file_from_agent": "Do một tác nhân trên máy tính gửi",
+  "file_from_agent": "Do một agent trên máy tính gửi",
   "file_from_computer": "Gửi từ máy tính",
-  "file_from_session": "Do tác nhân trong “{{session}}” gửi",
+  "file_from_session": "Do agent trong “{{session}}” gửi",
   "file_goes_on": "Sẽ tiếp tục khi kết nối",
   "file_gone": "Tệp không còn ở đó",
   "file_gone_why": "Tệp đã được chuyển hoặc xóa trên điện thoại này.",
@@ -243,7 +243,7 @@
   "share_pick": "Chọn cuộc trò chuyện",
   "share_title": "Gửi đến máy tính",
   "share_where": "Nơi nhận",
-  "share_words": "Tác nhân cần làm gì với tệp này? (không bắt buộc)",
+  "share_words": "Agent cần làm gì với tệp này? (không bắt buộc)",
   "show_lines": {
     "other": "Xem tất cả {{count}} dòng"
   },

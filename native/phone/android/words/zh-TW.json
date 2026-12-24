@@ -59,9 +59,9 @@
   "file_changed_there": "檔案在電腦上遭到修改。請從電腦重新傳送。",
   "file_choices": "此檔案的更多動作",
   "file_from": "來自 {{computer}}",
-  "file_from_agent": "由電腦上的代理程式傳送",
+  "file_from_agent": "由電腦上的代理傳送",
   "file_from_computer": "來自電腦",
-  "file_from_session": "由「{{session}}」中的代理程式傳送",
+  "file_from_session": "由「{{session}}」中的代理傳送",
   "file_goes_on": "連線後繼續",
   "file_gone": "檔案已不存在",
   "file_gone_why": "它已在這部手機上移動或刪除。",
@@ -243,7 +243,7 @@
   "share_pick": "選擇對話",
   "share_title": "傳送至電腦",
   "share_where": "傳送位置",
-  "share_words": "要代理程式做什麼？（選填）",
+  "share_words": "要代理做什麼？（選填）",
   "show_lines": {
     "other": "顯示全部 {{count}} 行"
   },

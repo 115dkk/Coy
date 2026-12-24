@@ -425,9 +425,9 @@
     <string name="file_choices">此文件的更多操作</string>
     <string name="file_folder">打开文件夹</string>
     <string name="file_from">来自 %1$s</string>
-    <string name="file_from_agent">由电脑上的智能体发送</string>
+    <string name="file_from_agent">由电脑上的代理发送</string>
     <string name="file_from_computer">来自电脑</string>
-    <string name="file_from_session">由“%1$s”中的智能体发送</string>
+    <string name="file_from_session">由“%1$s”中的代理发送</string>
     <string name="file_goes_on">连接后继续</string>
     <string name="file_gone">文件已不存在</string>
     <string name="file_gone_why">它已在这部手机上被移动或删除。</string>
@@ -645,7 +645,7 @@
     <string name="share_pick">选择对话</string>
     <string name="share_title">发送到电脑</string>
     <string name="share_where">发送位置</string>
-    <string name="share_words">让智能体做什么？（可选）</string>
+    <string name="share_words">让代理做什么？（可选）</string>
     <string name="show_less">收起</string>
     <plurals name="show_lines">
         <item quantity="other">查看全部 %1$d 行</item>

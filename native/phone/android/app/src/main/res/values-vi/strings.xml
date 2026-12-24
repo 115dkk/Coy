@@ -425,9 +425,9 @@
     <string name="file_choices">Thao tác khác với tệp</string>
     <string name="file_folder">Mở thư mục</string>
     <string name="file_from">Gửi từ %1$s</string>
-    <string name="file_from_agent">Do một tác nhân trên máy tính gửi</string>
+    <string name="file_from_agent">Do một agent trên máy tính gửi</string>
     <string name="file_from_computer">Gửi từ máy tính</string>
-    <string name="file_from_session">Do tác nhân trong “%1$s” gửi</string>
+    <string name="file_from_session">Do agent trong “%1$s” gửi</string>
     <string name="file_goes_on">Sẽ tiếp tục khi kết nối</string>
     <string name="file_gone">Tệp không còn ở đó</string>
     <string name="file_gone_why">Tệp đã được chuyển hoặc xóa trên điện thoại này.</string>
@@ -645,7 +645,7 @@
     <string name="share_pick">Chọn cuộc trò chuyện</string>
     <string name="share_title">Gửi đến máy tính</string>
     <string name="share_where">Nơi nhận</string>
-    <string name="share_words">Tác nhân cần làm gì với tệp này? (không bắt buộc)</string>
+    <string name="share_words">Agent cần làm gì với tệp này? (không bắt buộc)</string>
     <string name="show_less">Thu gọn</string>
     <plurals name="show_lines">
         <item quantity="other">Xem tất cả %1$d dòng</item>

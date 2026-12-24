@@ -425,9 +425,9 @@
     <string name="file_choices">此檔案的更多動作</string>
     <string name="file_folder">開啟資料夾</string>
     <string name="file_from">來自 %1$s</string>
-    <string name="file_from_agent">由電腦上的代理程式傳送</string>
+    <string name="file_from_agent">由電腦上的代理傳送</string>
     <string name="file_from_computer">來自電腦</string>
-    <string name="file_from_session">由「%1$s」中的代理程式傳送</string>
+    <string name="file_from_session">由「%1$s」中的代理傳送</string>
     <string name="file_goes_on">連線後繼續</string>
     <string name="file_gone">檔案已不存在</string>
     <string name="file_gone_why">它已在這部手機上移動或刪除。</string>
@@ -645,7 +645,7 @@
     <string name="share_pick">選擇對話</string>
     <string name="share_title">傳送至電腦</string>
     <string name="share_where">傳送位置</string>
-    <string name="share_words">要代理程式做什麼？（選填）</string>
+    <string name="share_words">要代理做什麼？（選填）</string>
     <string name="show_less">收合</string>
     <plurals name="show_lines">
         <item quantity="other">顯示全部 %1$d 行</item>
