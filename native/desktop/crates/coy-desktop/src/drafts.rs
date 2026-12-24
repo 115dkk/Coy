@@ -30,6 +30,8 @@ pub const SOON: Duration = Duration::from_millis(500);
 /// How long the program waits for the disk before it ends.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// In Coy's home.
+/// What a crash has left is older than this when Coy looks for it. Nothing is lost by finding it a day later.
+const LEFT_BEHIND: Duration = Duration::from_secs(60 * 60);
 const FOLDER: &str = "desktop-drafts";
 const DRAFT: &str = "draft.json";
 /// What the lock on a draft has behind its name.
@@ -261,8 +263,9 @@ fn read_one(folder: &Path) -> Option<Draft> {
 }
 
 /// Takes away what a crash has left: the folder of a draft that was not written yet or was being taken away, with all that is attached, and
-/// locks of drafts that are gone. Nobody can read these again. What another window holds is about to be written.
-fn sweep(folder: &Path) {
+/// locks of drafts that are gone. Nobody can read these again. What another window holds is about to be written, and one that is only just making
+/// its lock does not hold it yet: whatever is younger than `age` stays for a later start.
+fn sweep(folder: &Path, age: Duration) {
     let id = |entry: fs::DirEntry| {
         let name = entry.file_name().into_string().ok()?;
         name.strip_suffix(LOCKED).map(str::to_owned).or_else(|| entry.path().is_dir().then_some(name))
@@ -271,7 +274,11 @@ fn sweep(folder: &Path) {
     for id in ids {
         let own = folder.join(&id);
         let is_there = || own.join(DRAFT).try_exists().unwrap_or(true);
-        if is_there() {
+        let is_young = |path: &Path| {
+            let made = fs::metadata(path).and_then(|file| file.modified());
+            made.map_or_else(|error| error.kind() != io::ErrorKind::NotFound, |at| at.elapsed().map_or(true, |since| since < age))
+        };
+        if is_there() || is_young(&own) || is_young(&lock_of(folder, &id)) {
             continue;
         }
         let Ok(file) = own_file(&lock_of(folder, &id)) else { continue };
@@ -310,7 +317,7 @@ fn patiently(act: impl Fn() -> io::Result<()>) -> io::Result<()> {
 
 /// Writes what it is told to until nobody can tell it anything any more.
 fn write(folder: &Path, jobs: mpsc::Receiver<Job>) {
-    sweep(folder);
+    sweep(folder, LEFT_BEHIND);
     // What is attached to each draft, and in which file it is.
     let mut written: HashMap<String, Vec<(Attachment, String)>> = HashMap::new();
     for job in jobs {
@@ -527,10 +534,15 @@ mod tests {
         // One of a later version, which nobody here can read.
         fs::create_dir_all(all.join("later")).unwrap();
         fs::write(all.join("later").join(DRAFT), "{}").unwrap();
+        let names = || {
+            let mut names: Vec<_> = fs::read_dir(&all).unwrap().flatten().map(|entry| entry.file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
         drafts(&folder).flush();
-        let mut names: Vec<_> = fs::read_dir(&all).unwrap().flatten().map(|entry| entry.file_name().into_string().unwrap()).collect();
-        names.sort();
-        assert_eq!(names, ["held", "held.lock", "later"]);
+        assert_eq!(names(), ["held", "held.lock", "later", "left", "nothing.lock"], "they may be another window's, which is at work on them");
+        sweep(&all, Duration::ZERO);
+        assert_eq!(names(), ["held", "held.lock", "later"]);
         drop(held);
     }
 
@@ -557,6 +569,20 @@ mod tests {
             one.forget(&id);
             assert!(second.take(&owner).is_none());
             one.flush();
+        }
+    }
+
+    /// Each window looks for what a crash has left while it starts, and the other one is written in at that moment.
+    #[test]
+    fn a_window_that_starts_leaves_what_is_just_begun_in_another_one_alone() {
+        let owner = Owner::Session("sess_a".into());
+        for _ in 0..200 {
+            let folder = tempfile::tempdir().unwrap();
+            let (mut one, mut second) = (drafts(&folder), drafts(&folder));
+            let id = one.keep(None, owner.clone(), prompt("begun", Vec::new())).unwrap();
+            assert!(one.held.contains_key(&id));
+            one.flush();
+            assert!(second.take(&owner).is_none());
         }
     }
 
