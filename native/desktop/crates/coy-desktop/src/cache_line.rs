@@ -132,11 +132,13 @@ fn next(settings: &PromptCacheSettings, used: i64) -> &'static str {
 /// In how many milliseconds the line says something else; `None` when time alone changes nothing any more.
 fn changes_in(cache: &CacheStatus, now: i64) -> Option<u64> {
     let Stand::Live(left) = Stand::of(cache, now) else { return None };
-    let step = match left {
-        ..=SECONDS => (left - 1) % 1_000 + 1,
+    let step = if left <= SECONDS {
+        (left - 1) % 1_000 + 1
+    } else if left < SECONDS + 60_000 {
         // Two minutes say the same as so many seconds.
-        ..180_000 => left - SECONDS + 1_000,
-        _ => left % 60_000 + 1,
+        left - SECONDS + 1_000
+    } else {
+        left % 60_000 + 1
     };
     let acts = cache.keep.as_ref().and_then(|keep| keep.acts_at).map(|at| at - now).filter(|wait| *wait > 0);
     Some(acts.map_or(step, |acts| acts.min(step)).unsigned_abs())
@@ -174,7 +176,7 @@ impl CacheLine {
 
     /// The popover opens: what becomes of a conversation without a cache is read anew, for a page of Settings may have changed it.
     pub fn open(&mut self, cx: &mut Context<Self>) {
-        let Some(core) = &self.core else { return };
+        let Some(core) = self.core.as_ref().filter(|_| self.is_known()) else { return };
         let asked = core.spawn(Core::prompt_cache(core.client.clone()));
         self.reading = Some(cx.spawn(async move |this, cx| {
             let Some(answer) = asked.await else { return };

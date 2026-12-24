@@ -38,6 +38,7 @@ pub struct GeneralPanel {
 impl GeneralPanel {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let cache = cx.new(|cx| CacheGroup::new(None, cx));
+        cx.observe(&cache, |_, _, cx| cx.notify()).detach();
         let mut panel = GeneralPanel { core: None, compaction: None, error: None, cache, sessions: None };
         panel.set_core(core, cx);
         panel
@@ -125,7 +126,7 @@ impl Render for GeneralPanel {
             .children(self.error.clone().map(|detail| widgets::error_notice(detail, None, &app)))
             .child(widgets::card(vec![awake], &app))
             .child(widgets::group(t(cx, "Conversation"), None, vec![rail], &app))
-            .child(self.cache.clone())
+            .children((!self.cache.read(cx).is_empty()).then(|| self.cache.clone()))
             .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
             .child(sessions)
     }

@@ -35,18 +35,38 @@ const MARGIN_MS: u64 = 15_000;
 const HOUR_MS: u64 = 3_600_000;
 const FIVE_MINUTES_MS: u64 = 300_000;
 
-/// What a choice says on its button and what it does.
-type Words = (&'static str, &'static str);
+/// Some choices of which one holds.
+struct Choices<T: 'static> {
+    id: &'static str,
+    /// Each with what its button says and what it does.
+    all: &'static [(T, &'static str, &'static str)],
+    change: fn(T) -> PromptCacheChange,
+}
 
-const BEFORE: [(CacheBefore, Words); 2] = [
-    (CacheBefore::Refresh, ("Refresh it", "The conversation stays as it is.")),
-    (CacheBefore::Summary, ("Prepare a summary", "It is written before the end, and used only if you come back after it.")),
-];
-const WHEN_GONE: [(CacheWhenGone, Words); 3] = [
-    (CacheWhenGone::HeadEdits, ("The head tidies its context", "It takes out what it no longer needs. You can put everything back.")),
-    (CacheWhenGone::Summarise, ("Summarize", "The head goes on from a summary of the conversation. You can still read all of it.")),
-    (CacheWhenGone::Leave, ("Leave everything", "Your next message sends the whole conversation again, at the full price.")),
-];
+impl<T: Copy + PartialEq> Choices<T> {
+    /// What the choice that holds does.
+    fn does(&self, held: T) -> &'static str {
+        self.all.iter().find(|(choice, ..)| *choice == held).map_or("", |(.., help)| help)
+    }
+}
+
+const BEFORE: Choices<CacheBefore> = Choices {
+    id: "cache-before",
+    all: &[
+        (CacheBefore::Refresh, "Refresh it", "The conversation stays as it is."),
+        (CacheBefore::Summary, "Prepare a summary", "It is written before the end, and used only if you come back after it."),
+    ],
+    change: |before| PromptCacheChange { before: Some(before), ..PromptCacheChange::default() },
+};
+const WHEN_GONE: Choices<CacheWhenGone> = Choices {
+    id: "cache-when-gone",
+    all: &[
+        (CacheWhenGone::HeadEdits, "The head tidies its context", "It takes out what it no longer needs. You can put everything back."),
+        (CacheWhenGone::Summarise, "Summarize", "The head goes on from a summary of the conversation. You can still read all of it."),
+        (CacheWhenGone::Leave, "Leave everything", "Your next message sends the whole conversation again, at the full price."),
+    ],
+    change: |when_gone| PromptCacheChange { when_gone: Some(when_gone), ..PromptCacheChange::default() },
+};
 /// What is said of a summary that was chosen while Auto-compact is off.
 const BEFORE_IDLE: &str = "Auto-compact is off, so the cache is refreshed instead.";
 const WHEN_GONE_IDLE: &str = "Auto-compact is off, so everything stays.";
@@ -96,7 +116,7 @@ impl Core {
 
 /// Whether the core does not know the call.
 fn is_missing(error: &ClientError) -> bool {
-    matches!(error, ClientError::Rpc(body) if i64::from(body.code) == i64::from(METHOD_NOT_FOUND))
+    matches!(error, ClientError::Rpc(body) if body.code == METHOD_NOT_FOUND)
 }
 
 pub struct CacheGroup {
@@ -139,6 +159,11 @@ impl CacheGroup {
         (self.asking, self.error) = (None, None);
         self.read(cx);
         cx.notify();
+    }
+
+    /// Whether there is nothing to show: it was not read yet, or the core is an older one.
+    pub fn is_empty(&self) -> bool {
+        self.held.is_none() && self.error.is_none()
     }
 
     /// Reads the settings anew. While a change is being saved, its answer will say them.
@@ -226,31 +251,24 @@ impl CacheGroup {
     }
 
     /// A button for each choice, of which one is on.
-    fn choices<T: Copy + PartialEq + 'static>(
-        &self,
-        id: &'static str,
-        all: &[(T, Words)],
-        held: T,
-        ready: bool,
-        change: fn(T) -> PromptCacheChange,
-        app: &AppTheme,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let button = |(at, (choice, (label, _))): (usize, &(T, Words))| {
-            let (choice, on) = (*choice, *choice == held);
-            widgets::button((id, at), t(cx, label), if on { Look::Primary } else { Look::Plain }, ready, app)
-                .when(ready && !on, |button| button.on_click(cx.listener(move |this, _, _, cx| this.change(change(choice), cx))))
-        };
-        h_flex().flex_wrap().gap(px(6.)).children(all.iter().enumerate().map(button).collect::<Vec<_>>())
+    fn choices<T: Copy + PartialEq>(&self, choices: &Choices<T>, held: T, ready: bool, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let mut buttons = h_flex().flex_wrap().gap(px(6.));
+        for (at, (choice, label, _)) in choices.all.iter().enumerate() {
+            let (on, change) = (*choice == held, (choices.change)(*choice));
+            let button = widgets::button((choices.id, at), t(cx, label), if on { Look::Primary } else { Look::Plain }, ready, app);
+            buttons = buttons.child(button.when(ready && !on, |button| button.on_click(cx.listener(move |this, _, _, cx| this.change(change.clone(), cx)))));
+        }
+        buttons
     }
 
     /// When to act: how much of the time is left then.
     fn slider(&self, ready: bool, app: &AppTheme, cx: &App) -> Div {
         let left = t_with(cx, "{{left}} left", &[("left", Arg::Str(&format!("{}%", self.share)))]);
-        let line = Slider::new(&self.line).disabled(!ready).accessibility_label(t(cx, "When to act"));
+        let line = Slider::new(&self.line).disabled(!ready).bg(app.accent_bg).accessibility_label(t(cx, "When to act"));
         h_flex()
             .w(px(280.))
             .gap(px(12.))
+            .when(!ready, |slider| slider.opacity(0.5))
             .child(div().flex_1().px(px(8.)).child(line))
             .child(div().w(px(72.)).flex_none().text_right().text_size(app.font_ui).font_weight(fonts::LABEL).text_color(app.text).child(left))
     }
@@ -280,21 +298,15 @@ impl Render for CacheGroup {
         let keep = Self::row(t(cx, "Keep the cache during breaks"), help, keep, false, &app);
         let when = leads(&cx.global::<I18n>().0, &held, self.share);
         let when = Self::row(t(cx, "When to act"), when.into(), self.slider(connected && on, &app, cx), false, &app);
-        let before = |before| PromptCacheChange { before: Some(before), ..PromptCacheChange::default() };
-        let how = self.choices("cache-before", &BEFORE, held.before, connected && on, before, &app, cx);
-        let help = if held.before_applies { does(&BEFORE, held.before) } else { BEFORE_IDLE };
+        let how = self.choices(&BEFORE, held.before, connected && on, &app, cx);
+        // While nothing is done, nothing is done instead of it either.
+        let help = if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE };
         let how = Self::row(t(cx, "How"), t(cx, help), how, false, &app);
-        let when_gone = |when_gone| PromptCacheChange { when_gone: Some(when_gone), ..PromptCacheChange::default() };
-        let gone = self.choices("cache-when-gone", &WHEN_GONE, held.when_gone, connected, when_gone, &app, cx);
-        let help = if held.when_gone_applies { does(&WHEN_GONE, held.when_gone) } else { WHEN_GONE_IDLE };
+        let gone = self.choices(&WHEN_GONE, held.when_gone, connected, &app, cx);
+        let help = if held.when_gone_applies { WHEN_GONE.does(held.when_gone) } else { WHEN_GONE_IDLE };
         let gone = Self::row(t(cx, "When the cache is gone"), t(cx, help), gone, true, &app);
         group.child(widgets::group(t(cx, "Prompt cache"), None, vec![keep, when, how, gone], &app))
     }
-}
-
-/// What the choice that is on does.
-fn does<T: Copy + PartialEq>(all: &[(T, Words)], held: T) -> &'static str {
-    all.iter().find(|(choice, _)| *choice == held).map_or("", |(_, (_, help))| help)
 }
 
 #[cfg(test)]
@@ -340,8 +352,8 @@ mod tests {
 
     #[test]
     fn the_choices_are_named_in_the_catalogs() {
-        let words = BEFORE.iter().map(|(_, words)| words).chain(WHEN_GONE.iter().map(|(_, words)| words));
-        let texts = words.flat_map(|(label, help)| [*label, *help]).chain([BEFORE_IDLE, WHEN_GONE_IDLE]);
+        let words = BEFORE.all.iter().map(|(_, label, help)| [*label, *help]).chain(WHEN_GONE.all.iter().map(|(_, label, help)| [*label, *help]));
+        let texts = words.flatten().chain([BEFORE_IDLE, WHEN_GONE_IDLE]);
         assert_eq!(untranslated(texts), [] as [String; 0]);
     }
 }

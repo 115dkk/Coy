@@ -194,7 +194,8 @@ fn edit_text(strings: &Strings, edit: &ContextEdit) -> String {
     let sizes: Vec<_> = sizes.iter().map(|(name, size)| (*name, Arg::Str(size))).collect();
     let said = strings.t_with(edit.said(), &sizes);
     match &edit.failure {
-        Some(failure) => format!("{said} \u{b7} {}", notices::failure(strings, failure)),
+        // The turn has gone on without it: there is nothing for the person to do.
+        Some(failure) => format!("{said} \u{b7} {}", notices::failure(strings, &Failure { recovery: String::new(), ..Failure::clone(failure) })),
         None => said,
     }
 }
@@ -430,6 +431,46 @@ mod tests {
         assert_eq!(line_text(&status(labelled.clone())), "Reviewing · 3 files");
         labelled.label = None;
         assert_eq!(line_text(&status(labelled)), "3 files", "the core's name for a kind of row is no word for a person");
+    }
+
+    #[test]
+    fn an_edit_of_the_context_is_one_line_and_its_parts_say_what_they_were() {
+        let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
+        let row = |state: &str, detail: Option<&str>| {
+            let entries = serde_json::json!([
+                { "id": "a", "kind": "result", "title": "read \"a.rs\"", "tokens": 9 },
+                { "id": "b", "kind": "input", "title": "input of write \"b.rs\"", "tokens": 8 },
+                { "id": "c", "kind": "answer", "title": "your answer \"What I did\"", "tokens": 7 },
+                { "id": "d", "kind": "result", "title": "shell \"\"", "tokens": 6 },
+                { "id": "e", "kind": "result", "title": "something else", "tokens": 5 },
+            ]);
+            let item = serde_json::json!({ "type": "contextEdit", "id": "e", "tokensBefore": 38_413, "tokensAfter": 246, "state": state, "entries": entries,
+                "meta": { "detail": detail } });
+            Row::read(&item).unwrap()
+        };
+        assert_eq!(shape(&row("running", None)), Shape::Divider);
+        assert_eq!(divider_text(&en, &row("done", None)), "Context tidied · 38.4k → 246 tokens");
+        let failed = row("failed", Some("400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"no\"}}"));
+        assert_eq!(divider_text(&en, &failed), "The context could not be tidied: nothing was taken out · The provider rejected this request.");
+        let states = ["running", "done", "kept", "stopped", "limit", "failed", "undone"].map(|state| row(state, None));
+        let keys = states.iter().filter_map(|row| if let Row::ContextEdit { edit, .. } = row { Some(edit.said()) } else { None });
+        let words = keys.chain(["The head's answer", "Result of {{tool}}", "Input of {{tool}}"]);
+        assert_eq!(crate::strings::tests::untranslated(words), [] as [String; 0]);
+
+        let Row::ContextEdit { edit, .. } = row("done", None) else { panic!("an edit") };
+        let parts: Vec<_> = edit.parts.iter().map(|part| taken_out(&ko, part)).collect();
+        let named = |about: &str, kind: Option<&str>| (about.to_owned(), kind.map(str::to_owned));
+        assert_eq!(
+            parts,
+            [
+                named("a.rs", Some("read 결과")),
+                named("b.rs", Some("write 입력")),
+                named("What I did", Some("리더의 답변")),
+                named("shell 결과", None),
+                named("something else", None),
+            ]
+        );
+        assert_eq!([parts_shown(8, false), parts_shown(9, false), parts_shown(9, true)], [8, 8, 9]);
     }
 
     #[test]
