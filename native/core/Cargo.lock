@@ -6277,9 +6277,12 @@ dependencies = [
 name = "mixdog-fsio"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "mixdog-fsio",
  "mixdog-rt",
  "mixdog-workspace-hack",
+ "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6936,6 +6939,35 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+]
+
+[[package]]
+name = "mixdog-parcel"
+version = "0.0.0"
+dependencies = [
+ "mixdog-parcel",
+ "mixdog-rt",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "mixdog-parcel-folder"
+version = "0.0.0"
+dependencies = [
+ "mixdog-fsio",
+ "mixdog-js",
+ "mixdog-parcel",
+ "mixdog-rt",
+ "mixdog-statefile",
+ "mixdog-workspace-hack",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

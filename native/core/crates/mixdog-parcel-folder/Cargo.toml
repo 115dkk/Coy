@@ -1,0 +1,32 @@
+[package]
+name = "mixdog-parcel-folder"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+description = "The ends of a mixdog-parcel transfer on a computer: a source that is a file, and a store that is a folder"
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+mixdog-fsio = { workspace = true }
+mixdog-parcel = { workspace = true }
+mixdog-statefile = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
+
+[dev-dependencies]
+mixdog-parcel = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync"] }
+# Every workspace crate this crate's tests build, with its test-only features, so a test build has one feature set
+# whatever packages are selected (<build-tools>\unify-test-features.py).
+mixdog-fsio = { workspace = true, features = ["elide-syncs"] }
+mixdog-js = { workspace = true, features = ["prefilter-probe"] }
+mixdog-rt = { workspace = true, features = ["test-support", "virtual-clock"] }
