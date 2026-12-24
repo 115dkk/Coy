@@ -91,6 +91,8 @@ struct Held<P> {
     cursor: Option<ToDesktop>,
     caret: Option<ToDesktop>,
     dialogs: Vec<Dialog>,
+    /// Why there is no page to see, or not the one that was asked for, if it came about while no desktop was there.
+    missed: Option<ToDesktop>,
 }
 
 #[derive(Deserialize)]
@@ -245,6 +247,7 @@ impl<E: Engine> Host<E> {
             cursor: None,
             caret: None,
             dialogs: Vec::new(),
+            missed: None,
         };
         self.pages.insert(page, held);
         Ok(answer)
@@ -257,9 +260,13 @@ impl<P: Page> Held<P> {
         self.visible && self.until.is_none()
     }
 
-    fn say(&self, message: &ToDesktop) {
+    fn say(&mut self, message: &ToDesktop) {
         // Without a desktop there is nobody to tell, and one that comes is told what still counts. It hears `ready` before all else.
-        if self.until.is_none() && self.link.send(message) == Err(SendError::TooLong) {
+        if self.until.is_some() {
+            if matches!(message, ToDesktop::Elsewhere { .. } | ToDesktop::Failed { .. }) {
+                self.missed = Some(message.clone());
+            }
+        } else if self.link.send(message) == Err(SendError::TooLong) {
             eprintln!("a page said more than its link takes at once");
         }
     }
@@ -281,11 +288,9 @@ impl<P: Page> Held<P> {
         let (max_width, max_height) = limits.frame;
         self.say(&ToDesktop::Ready { page_id: id.into(), frames: self.name.clone(), max_width, max_height });
         self.say(&ToDesktop::Facts(self.facts.clone()));
-        for message in [&self.cursor, &self.caret].into_iter().flatten() {
-            self.say(message);
-        }
-        for dialog in &self.dialogs {
-            self.say(&ToDesktop::Dialog(dialog.clone()));
+        let known = [self.cursor.clone(), self.caret.clone(), self.missed.take()].into_iter().flatten();
+        for message in known.chain(self.dialogs.clone().into_iter().map(ToDesktop::Dialog)) {
+            self.say(&message);
         }
         self.show(true);
         self.frames.heartbeat();

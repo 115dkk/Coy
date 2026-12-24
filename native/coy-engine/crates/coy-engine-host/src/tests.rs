@@ -245,9 +245,15 @@ fn a_page_that_lands_elsewhere_is_never_shown_there() {
     // The page takes input again.
     desktop.press(Button::Next);
     desktop.arrives("http://localhost:3000/page-1");
-    // With nowhere to go back to.
+    // With nowhere to go back to. The page was led away before its desktop came, which hears of it all the same: nothing else explains the
+    // empty page.
     let answer = core.attach(json!({"url": format!("http://localhost:3000{REDIRECT}")}));
-    assert_eq!(returns(&Desktop::at(&answer)).1, "about:blank");
+    // The answer to this comes a turn later.
+    core.attach(json!({"url": HERE}));
+    let desktop = Desktop::at(&answer);
+    assert_eq!(desktop.elsewhere(), landed[0]);
+    desktop.say(ToEngine::Reload);
+    desktop.arrives("about:blank");
 }
 
 #[test]
