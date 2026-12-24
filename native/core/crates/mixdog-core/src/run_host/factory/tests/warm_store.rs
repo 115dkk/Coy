@@ -887,3 +887,77 @@ async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
     }
     assert!(bodies[4].contains("prompt op-4") && bodies[4].contains("still warm"));
 }
+
+/// [`ClaudeEcho`], whose third attempt finds that somebody rewrote the history since the turn read it.
+struct Overtaken {
+    inner: Arc<ClaudeEcho>,
+    session: std::sync::OnceLock<(Arc<SessionDirectory>, ThreadId)>,
+    attempts: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl ProviderAdapter for Overtaken {
+    fn release_send(&self, _group: &str) {}
+    fn id(&self) -> &ProviderId {
+        self.inner.id()
+    }
+    fn codec(&self) -> &dyn WireCodec {
+        self.inner.codec()
+    }
+    fn retry_policy(&self) -> &RetryPolicy {
+        self.inner.retry_policy()
+    }
+    fn keepalive(&self) -> &KeepaliveSchedule {
+        self.inner.keepalive()
+    }
+    async fn attempt(&self, request: Arc<ModelRequest>) -> Result<Box<dyn ModelStream>, ProviderError> {
+        if self.attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 2 {
+            let (directory, id) = self.session.get().expect("the session");
+            directory.deps().cache_tail.rebuilt(id.as_str(), None, SENT as i64);
+            return Err(ProviderError::tail_refused(mixdog_core_api::domain::cache_tail::TailRefusal::Stale));
+        }
+        self.inner.attempt(request).await
+    }
+}
+
+/// A turn that already ran a tool reads its history again, because it was rewritten meanwhile: the request that follows has the
+/// message it answers, once and in its place, and the call with its result.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_history_read_again_has_the_message_the_turn_answers() {
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let mut calls = says("I look.");
+    calls.insert(2, StreamEvent::ToolCallDone(ToolCall { id: "c1".into(), name: "grep".into(), arguments: json!({ "pattern": "x" }), native_type: None }));
+    calls.retain(|event| !matches!(event, StreamEvent::Completed { .. }));
+    calls.push(StreamEvent::Completed { stop: Some(StopReason::ToolUse), pricing_model: None, request_ms: None });
+    let (inner, mut heard) = claude("anthropic", vec![says("hello"), calls, says("found it")]);
+    let provider = Arc::new(Overtaken { inner: inner.clone(), session: Default::default(), attempts: Default::default() });
+    let pool: Vec<Arc<dyn Tool>> = vec![Arc::new(Says(named_spec("grep"), "a match".into()))];
+    let world =
+        turn_world_full(provider.clone(), Arc::new(NoMcp), Vec::new(), false, Some(store), Some(pool), Arc::new(MockFileService::default()), true).await;
+    let mut header = anthropic();
+    header["tools"] = json!([{ "name": "grep" }]);
+    let (id, handle) = started_thread(&world, header).await;
+    let _ = provider.session.set((world.directory.clone(), id.clone()));
+    let mut sent = Vec::new();
+    for (op, requests) in [("op-1", 1), ("op-2", 2)] {
+        let covered = handle.header_snapshot().get("turnCoverage").cloned();
+        handle
+            .request(request("turn/start", json!({ "threadId": id, "opId": op, "input": { "prompt": format!("prompt {op}") } }), op))
+            .await
+            .expect("turn/start");
+        for _ in 0..requests {
+            sent.push(mixdog_rt::time::timeout(Duration::from_secs(30), heard.recv()).await.expect("a request within 30 s").expect("alive"));
+        }
+        let settled = || (handle.header_snapshot().get("turnCoverage").cloned() != covered && !handle.turn_busy()).then_some(());
+        eventually_on_awaiting(|| format!("turn {op} settled"), &[handle.stepped()], settled).await;
+    }
+    assert_eq!(provider.attempts.load(std::sync::atomic::Ordering::SeqCst), 4, "one attempt was refused");
+    let body = String::from_utf8(inner.codec.encode(&sent[2]).expect("encodes").body.to_vec()).unwrap();
+    let at = |text: &str| {
+        assert_eq!(body.matches(text).count(), 1, "{text} once in {body}");
+        body.find(text).unwrap()
+    };
+    let order = [at("prompt op-1"), at("hello"), at("prompt op-2"), at("I look."), at("a match")];
+    assert!(order.is_sorted(), "{order:?} in {body}");
+}

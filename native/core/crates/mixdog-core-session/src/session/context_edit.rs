@@ -6,6 +6,7 @@
 pub mod parts;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use mixdog_agent::compact::pressure::{invalidate_context_usage_snapshot, invalidate_provider_context_baseline};
@@ -20,6 +21,9 @@ use mixdog_store::schema::blob::Slot;
 use mixdog_store::schema::record::{Form, Header, HeaderChange, ItemRecord};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
+
+use super::SessionLanes;
+use super::seams::ThreadStore;
 
 const DOMAIN: &str = "context-edit";
 const UNDO: &str = "thread/contextEdit/undo";
@@ -82,26 +86,31 @@ pub fn originals(history: &[ItemRecord]) -> HashMap<String, Value> {
     history.iter().filter(|record| record.form == Form::Message).filter_map(|record| Some((record.iid.as_str().to_owned(), body_of(record)?.clone()))).collect()
 }
 
-async fn history_of(deps: &super::SessionDeps, thread: &ThreadId) -> Result<Vec<ItemRecord>, CoreError> {
-    deps.store.unheld(thread).await;
-    let (store, id) = (deps.store.clone(), thread.clone());
-    let (_, rows) = on_lane_wait(deps.lanes.io, &CancellationToken::new(), move |lane| store.history_rows(lane, &id)).await??;
+async fn history_of(store: &Arc<dyn ThreadStore>, lanes: SessionLanes, thread: &ThreadId) -> Result<Vec<ItemRecord>, CoreError> {
+    store.unheld(thread).await;
+    let (store, id) = (store.clone(), thread.clone());
+    let (_, rows) = on_lane_wait(lanes.io, &CancellationToken::new(), move |lane| store.history_rows(lane, &id)).await??;
     Ok(rows)
 }
 
-/// The context `rows` of `thread` for a copy of the conversation: whole again. The copy's history is made of these rows alone, so
-/// what stood only in the source's history would be lost to it.
-pub(super) async fn whole(deps: &super::SessionDeps, thread: &ThreadId, rows: Vec<(ItemId, Value)>) -> Result<Vec<(ItemId, Value)>, CoreError> {
+/// The context `rows` of `thread` whole again, for whoever has nothing but these rows: a copy of the conversation, whose history
+/// is made of them, and the file a hook reads. What stands only in the session's own history would be lost to both.
+pub(super) async fn whole(
+    store: &Arc<dyn ThreadStore>,
+    lanes: SessionLanes,
+    thread: &ThreadId,
+    rows: Vec<(ItemId, Value)>,
+) -> Result<Vec<(ItemId, Value)>, CoreError> {
     if rows.iter().all(|(_, row)| parts::taken_out(row).is_empty()) {
         return Ok(rows);
     }
-    Ok(undone(&rows, None, &originals(&history_of(deps, thread).await?)).0)
+    Ok(undone(&rows, None, &originals(&history_of(store, lanes, thread).await?)).0)
 }
 
 impl super::SessionDirectory {
     /// The whole stored history of `thread`, what compactions took out of the context among it.
     pub async fn history_records(&self, thread: &ThreadId) -> Result<Vec<ItemRecord>, CoreError> {
-        history_of(self.deps(), thread).await
+        history_of(&self.deps().store, self.deps().lanes, thread).await
     }
 
     /// The original of the part `name` of `thread`'s context, as the head reads it again.
@@ -148,7 +157,7 @@ impl super::SessionDirectory {
 }
 
 /// `thread/contextEdit/undo`.
-pub struct ContextEditService(pub std::sync::Arc<super::SessionDirectory>);
+pub struct ContextEditService(pub Arc<super::SessionDirectory>);
 
 #[async_trait]
 impl DomainService for ContextEditService {

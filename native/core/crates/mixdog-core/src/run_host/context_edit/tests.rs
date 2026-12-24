@@ -216,3 +216,48 @@ fn a_row_holds_the_item() {
         json!({ "id": "edit-1", "tokensBefore": 10, "tokensAfter": 10, "entries": [{ "id": "t1", "kind": "result", "title": "shell", "tokens": 5 }], "state": "failed", "kind": "contextEdit", "detail": "overloaded" })
     );
 }
+
+/// What OpenAI Responses and Gemini keep beside an answer to replay it (its reasoning items, signed text parts and thoughts, a
+/// call's signature) goes with a part that is taken out: nothing of it is sent, and the calls keep their results.
+#[test]
+fn what_a_provider_keeps_of_an_answer_goes_with_it() {
+    let shapes: [(&str, fn(&mut Value)); 2] = [
+        ("responses", |row| {
+            let calls: Vec<Value> = row["toolCalls"].as_array().cloned().unwrap_or_default();
+            let mut items = vec![json!({ "type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "sealed" })];
+            if let Some(text) = row["content"].as_str().filter(|text| !text.is_empty()) {
+                items.push(json!({ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": text }] }));
+            }
+            let call =
+                |call: &Value| json!({ "type": "function_call", "call_id": call["id"], "name": call["name"], "arguments": call["arguments"].to_string() });
+            items.extend(calls.iter().map(call));
+            row["providerReplay"] = json!({ "version": 1, "provider": "openai", "items": items });
+            row["reasoningItems"] = json!([{ "type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "sealed" }]);
+        }),
+        ("gemini", |row| {
+            row.as_object_mut().unwrap().shift_remove("providerReplay");
+            let text = row["content"].clone();
+            row["providerMetadata"] = json!({
+                "accountRouting": { "provider": "gemini", "accountId": "a" },
+                "gemini": { "textParts": [{ "text": text, "thoughtSignature": "c2lnbmVk" }], "thoughtParts": [{ "text": SECRET, "thought": true, "thoughtSignature": "c2lnbmVk" }] },
+            });
+            for call in row["toolCalls"].as_array_mut().into_iter().flatten() {
+                call["thoughtSignature"] = json!("c2lnbmVk");
+            }
+        }),
+    ];
+    for (shape, stored) in shapes {
+        let mut whole = conversation();
+        whole.iter_mut().filter(|(iid, _)| matches!(iid.as_str(), "a1" | "a2")).for_each(|(_, row)| stored(row));
+        let rows = all_out(&whole);
+        for (wire, model, codec) in wires() {
+            let sent = body(&*codec, model, &rows);
+            assert!(!sent.contains(SECRET), "{shape} on {wire}: {sent}");
+            assert_eq!(sent.matches("brings it back").count(), 3, "{shape} on {wire}: {sent}");
+            let calls = sent.matches("cargo test\\\"").count() + sent.matches("\"command\":\"cargo test\"").count();
+            assert!(calls >= 1 && !sent.contains("sealed"), "{shape} on {wire}: the other call is there, and no reasoning without its answer: {sent}");
+        }
+        let kept = &rows.iter().find(|(iid, _)| iid.as_str() == "a1").unwrap().1;
+        assert_eq!(kept.pointer("/providerMetadata/accountRouting/accountId").is_some(), shape == "gemini", "the account stays");
+    }
+}

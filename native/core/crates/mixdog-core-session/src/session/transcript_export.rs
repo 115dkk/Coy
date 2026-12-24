@@ -87,6 +87,7 @@ impl TranscriptFiles {
         let (store, id) = (self.store.clone(), thread.clone());
         let log_id = on_lane(self.lanes.io, &token, move |lane| store.read_log_id(lane, &id)).await??;
         let rows = read_context(&self.store, &self.lanes, thread).await?;
+        let rows = super::context_edit::whole(&self.store, self.lanes, thread, rows).await?;
         Ok(Some((
             log_id,
             header,

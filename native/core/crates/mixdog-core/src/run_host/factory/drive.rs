@@ -723,7 +723,12 @@ async fn prepare_drive(
     }
     // The entry this turn would read is gone: the head may take out of its context what it no longer needs. What follows sees the
     // context as it is committed, on the generation that commit began.
+    let again = submitted
+        .options
+        .as_ref()
+        .is_some_and(|options| options.kickoff == Some(true) || options.retry_failed_turn == Some(true) || options.retry_turn_id.is_some());
     if stale.is_empty()
+        && !again
         && let Some(editor) = parts.context_editor()
     {
         let waiting =

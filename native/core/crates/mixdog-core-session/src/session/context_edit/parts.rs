@@ -98,6 +98,10 @@ fn set(row: &mut Map<String, Value>, part: &Part, value: Value) {
     }
     if *part != Part::Result {
         REPLAYED.iter().for_each(|key| drop(row.shift_remove(*key)));
+        // Gemini's thoughts and text parts, beside the account that served the answer.
+        if let Some(Value::Object(metadata)) = row.get_mut("providerMetadata") {
+            metadata.shift_remove("gemini");
+        }
     }
 }
 

@@ -47,6 +47,15 @@ fn tidies() -> Script {
                 parts::take_out(row, iid.as_str(), &part, "[taken out by you]", "edit-1");
             }
             replacement.push((run.input_item.clone(), run.input_body.clone()));
+            let deciding = ThreadItem::ContextEdit {
+                id: ItemId::from("edit-1"),
+                tokens_before: 40_000,
+                tokens_after: 40_000,
+                entries: Vec::new(),
+                state: ContextEditState::Running,
+                meta: Default::default(),
+            };
+            run.port.item_started(deciding).await.expect("shown");
             run.port.context_changed(ContextChange { replacement, row: row("done"), first: true }).await.expect("edited");
             run.port.commit_item(visible_row("a3", "assistant", json!({ "role": "assistant", "content": "Go on." }))).await.expect("answer");
             RunOutcome::Completed(Default::default())
@@ -93,7 +102,11 @@ fn row_in(context: &[(String, Value)], iid: &str) -> Value {
 }
 
 fn shown_edit(handle: &SessionHandle) -> Option<ThreadItem> {
-    handle.cell.view.load_full().items.iter().find(|item| matches!(item.as_ref(), ThreadItem::ContextEdit { .. })).map(|item| item.as_ref().clone())
+    let view = handle.cell.view.load_full();
+    let mut edits = view.items.iter().filter(|item| matches!(item.as_ref(), ThreadItem::ContextEdit { .. }));
+    let shown = edits.next().map(|item| item.as_ref().clone());
+    assert!(edits.next().is_none(), "one row, whatever became of it");
+    shown
 }
 
 /// The call and its result as the transcript has them: the row clients show, and what is stored of it.
