@@ -6277,9 +6277,12 @@ dependencies = [
 name = "mixdog-fsio"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "mixdog-fsio",
  "mixdog-rt",
  "mixdog-workspace-hack",
+ "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
