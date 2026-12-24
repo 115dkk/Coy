@@ -6,7 +6,7 @@
 //!
 //! - `link.rs` asks the core for the page and has the thread that carries frames, input and words.
 //! - `sheet.rs` is the page as an element, `input.rs` what a person does in it, `dialog.rs` what a script of it asks.
-//! - `choice.rs` is the list of a `<select>`.
+//! - `choice.rs` is the list of a `<select>`, `files.rs` the files that a page wants.
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one.
 //!
 //! **A page is loaded when its tab is first shown**, and goes on while it is hidden: what was filled in is still there. Nothing is painted or
@@ -15,6 +15,7 @@
 mod address;
 mod choice;
 mod dialog;
+mod files;
 mod input;
 mod link;
 mod sheet;
@@ -28,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use coy_i18n::Arg;
-use coy_page_link::{Facts, Files, Menu, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
+use coy_page_link::{Facts, Menu, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
 use futures_core::Stream;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -74,7 +75,7 @@ const SLOW: Duration = Duration::from_millis(300);
 const KEEPS: Duration = Duration::from_millis(50);
 /// How long after a click or a key what the page opens is taken for what the person wanted.
 const FOLLOWS: Duration = Duration::from_secs(1);
-/// The same of what it copies, and of a list that it asks the person with. A page that is busy copies late, and nothing would
+/// The same of what it copies, and of a list and files that it asks the person with. A page that is busy copies late, and nothing would
 /// say that the clipboard has not got it.
 const LATELY: Duration = Duration::from_secs(5);
 /// The connection to the core may have been lost together with the page, and says so a moment later.
@@ -248,6 +249,9 @@ pub struct PageDocument {
     asked: Vec<Asked>,
     /// The list that the person chooses from.
     list: Option<List>,
+    /// The files that the page waits for, and whether the system's dialog is open, which may be for a page that has gone.
+    picking: Option<u64>,
+    dialog_is_open: bool,
     /// A key that went down in the list. The page does not hear that it comes up.
     eaten: Option<String>,
     hand: Hand,
@@ -318,6 +322,8 @@ impl PageDocument {
             told_of_browser: false,
             asked: Vec::new(),
             list: None,
+            picking: None,
+            dialog_is_open: false,
             eaten: None,
             hand: Hand::default(),
             cursor: CursorStyle::Arrow,
@@ -601,10 +607,12 @@ impl PageDocument {
             ToDesktop::DialogGone { id } => {
                 self.done_asking(id, window, cx);
                 self.close_list(Some(id), cx);
+                self.picking.take_if(|picking| *picking == id);
             }
             ToDesktop::Choice(choice) => self.open_list(choice, window, cx),
-            // Nothing is shown for these yet.
-            ToDesktop::Files(Files { id, .. }) | ToDesktop::Menu(Menu { id, .. }) => self.say(ToEngine::Leave { id }),
+            ToDesktop::Files(files) => self.pick_files(files, window, cx),
+            // Nothing is shown for it yet.
+            ToDesktop::Menu(Menu { id, .. }) => self.say(ToEngine::Leave { id }),
             ToDesktop::Failed { why, .. } => {
                 self.leaves(window, cx);
                 self.dies(why, cx);
@@ -699,6 +707,7 @@ impl PageDocument {
             self.done_asking(id, window, cx);
         }
         self.close_list(None, cx);
+        self.picking = None;
     }
 
     // What the engine is told.

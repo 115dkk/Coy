@@ -62,6 +62,9 @@ impl PageDocument {
     /// The person goes away from the page, and what it has asked goes with it. Its script waits for an answer all the same, and that is no.
     pub(super) fn leaves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_list(cx);
+        if let Some(id) = self.picking.take() {
+            self.say(ToEngine::Leave { id });
+        }
         while let Some(id) = self.asked.first().map(Asked::id) {
             self.answer(id, false, window, cx);
         }
