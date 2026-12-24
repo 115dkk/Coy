@@ -228,3 +228,39 @@ async fn a_secret_in_a_title_is_not_stored() {
         directory.undo_context_edit(&handle.id, &ItemId::from("edit-1")).await.expect("undone");
     }
 }
+
+/// A compaction writes its summary and keeps the newest rows word for word, the lines that stand in among them. What of the edit is
+/// still in the context is put back beside the summary; what the summary took the place of stays summed up, and can be read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_undo_after_a_compaction_puts_back_what_the_compaction_kept() {
+    let world = World::new().await;
+    let summary = |id: &str| (ItemId::from(id.to_owned()), json!({ "role": "user", "content": "[summary]", "meta": { "source": "compact-summary" } }));
+    let compacted = async |id: &str, kept: Vec<(ItemId, Value)>| {
+        let snapshot = world.context().await.into_iter().map(|(iid, _)| iid).collect();
+        let replacement = std::iter::once(summary(id)).chain(kept).collect();
+        let compaction = super::super::run::Compaction { replacement, at: 5, dropped_count: 0, dropped: None };
+        world.directory.commit_compaction(&world.handle.id, snapshot, compaction, None).await.expect("compacted");
+    };
+    world.says("run").await;
+    let answer = world.context().await.last().expect("the answer").0.clone();
+    world.says("a last exchange").await;
+    let before = world.context().await;
+    world.says(&format!("take edit-1 t1 {}", answer.as_str())).await;
+    // Every row is kept.
+    let edited = world.context().await;
+    compacted("sum-1", edited.clone()).await;
+    assert_eq!(world.undo("edit-1").await, json!({ "undone": true, "restored": 2 }));
+    let after = world.context().await;
+    assert_eq!((&after[0], &after[1..=before.len()]), (&summary("sum-1"), &before[..]), "the summary, and every row as it was");
+
+    // The next one keeps the answer and what follows it.
+    world.says(&format!("take edit-2 t1 {}", answer.as_str())).await;
+    let edited = world.context().await;
+    let at = edited.iter().position(|(iid, _)| *iid == answer).expect("the answer");
+    compacted("sum-2", edited[at..].to_vec()).await;
+    assert_eq!(world.undo("edit-2").await, json!({ "undone": true, "restored": 1 }));
+    let after = world.context().await;
+    assert_eq!((left_out(&after), &after[1].1["content"]), (0, &json!("answer to run")));
+    assert!(after.iter().all(|(iid, _)| iid.as_str() != "t1"), "what the summary stands for is not back beside it");
+    assert_eq!(world.directory.original_part(&world.handle.id, "t1").await.expect("read"), Some("one long output".to_owned()));
+}
