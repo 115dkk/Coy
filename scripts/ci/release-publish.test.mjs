@@ -617,6 +617,19 @@ test('no release opens the web in its page tab', () => {
   }
 });
 
+// Behind the engine's fence no program can be started (ADR 0029). The feature that lets one through is for trying the rules by hand.
+test('no release has an engine whose fence lets a program through', () => {
+  const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
+  assert.match(read('native/coy-engine/crates/coy-engine-fence/Cargo.toml'), /^around = \[\]/m);
+  assert.doesNotMatch(read('native/coy-engine/crates/coy-engine-fence/Cargo.toml'), /^default = /m);
+  for (const crate of ['coy-engine-host', 'coy-engine'])
+    assert.doesNotMatch(read(`native/coy-engine/crates/${crate}/Cargo.toml`), /\baround\b/, crate);
+  assert.match(
+    read('native/coy-engine/crates/coy-engine-host/Cargo.toml'),
+    /^coy-engine-fence = \{ path = "\.\.\/coy-engine-fence" \}$/m
+  );
+});
+
 test('only what is published is proved, by an action of a fixed version, and both steps wait for the look', () => {
   const steps = release.jobs.publish.steps;
   const [look, proof, publish] = [

@@ -1071,9 +1071,9 @@ jobs:
           toolchain: ${{ steps.rust-pin.outputs.version }}
           components: clippy
       - name: Clippy
-        run: cargo clippy -p coy-engine-host --all-targets --locked -- -D warnings
+        run: cargo clippy -p coy-engine-host -p coy-engine-fence --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo test -p coy-engine-host --locked
+        run: cargo test -p coy-engine-host -p coy-engine-fence --locked
       # The notice names every crate that Servo brings along. They are downloaded for it (1.4 GB), and nothing of them is built.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: runner.os == 'Linux'
