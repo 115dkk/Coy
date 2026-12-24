@@ -248,12 +248,12 @@ export class Emulator {
     await this.shell('rm', there);
   }
 
-  /** Whether everything goes over mobile data now. */
-  async onMobileData() {
+  /** What everything goes over now: `WIFI`, `CELLULAR`, or nothing. */
+  async way() {
     const said = await this.shell('dumpsys', 'connectivity');
     const [, network] = /Active default network: (\d+)/.exec(said) ?? [];
     const agent = said.split('\n').find((line) => network && line.includes(`NetworkAgentInfo{network{${network}}`));
-    return /Transports: CELLULAR/.test(agent ?? '');
+    return /Transports: (\w+)/.exec(agent ?? '')?.[1];
   }
 
   /** The bytes that apps may still write. */

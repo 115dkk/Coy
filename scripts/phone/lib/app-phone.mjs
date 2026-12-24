@@ -82,6 +82,8 @@ export class AppPhone {
     await happens();
     await delay(2000);
     await emulator.network(true);
+    // Mobile data is there first. A file that is shared then has to be asked about.
+    await until('the Wi-Fi again', async () => (await emulator.way()) === 'WIFI');
   }
 
   async answered(answer) {
@@ -151,7 +153,7 @@ export class AppPhone {
   /** The phone leaves the Wi-Fi, and does so only a moment after it is told to. */
   async leavesWifi() {
     await this.emulator.network(false, ['wifi']);
-    await until('mobile data alone', () => this.emulator.onMobileData());
+    await until('mobile data alone', async () => (await this.emulator.way()) === 'CELLULAR');
     await delay(2000);
   }
 

@@ -60,11 +60,11 @@ test('the network that everything goes over is told from the others that are the
   let active = 101;
   phone.shell = async () =>
     `Active default network: ${active}\n\nCurrent Networks:\n${agent(100, 'WIFI')}\n${agent(101, 'CELLULAR')}`;
-  assert.equal(await phone.onMobileData(), true);
+  assert.equal(await phone.way(), 'CELLULAR');
   active = 100;
-  assert.equal(await phone.onMobileData(), false);
+  assert.equal(await phone.way(), 'WIFI');
   active = 'none';
-  assert.equal(await phone.onMobileData(), false);
+  assert.equal(await phone.way(), undefined);
   phone.shell = async () =>
     'Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-5 6000000 1000000 5000000 17% /data';
   assert.equal(await phone.room(), 5_000_000 * 1024);
