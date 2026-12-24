@@ -161,7 +161,7 @@ impl Work {
     /// Takes away what nobody needs: the version before when the current one has worked for a day, those that did not work, and what was left
     /// when something broke off. Nothing goes that a program still runs from, as the core of an older version does until its turn is over.
     ///
-    /// Gives back what should be gone and is not. That is no error: the next time tries it again. Once after each start and then every few
+    /// Gives back what should be gone and is not. That is no error: the next time tries it again. Once when Coy has arrived and then every few
     /// hours is often enough.
     pub fn tidy(&self) -> Result<Vec<PathBuf>, Error> {
         let mut left = Vec::new();

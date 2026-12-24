@@ -173,6 +173,12 @@ impl State {
         self.0.insert("starts".into(), json!(starts[old..]));
     }
 
+    /// This one neither arrived nor failed.
+    pub(crate) fn not_started(&mut self, process: u32) {
+        let others: Vec<_> = self.starts().into_iter().filter(|start| *start != process).collect();
+        self.0.insert("starts".into(), json!(others));
+    }
+
     pub(crate) fn arrive(&mut self, now: u64, by: u32) {
         let at = self.arrived().map(|arrived| arrived.at).filter(|&at| self.can_be(at, now)).unwrap_or(now);
         self.0.insert("arrived".into(), json!({ "at": at, "by": by }));

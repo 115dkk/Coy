@@ -18,7 +18,10 @@ cp target/release/coy-start /tmp/coy-trial/Coy
 
 ## What the desktop owes it
 
-- [`Home::arrived`](crates/coy-home/src/lib.rs) from every process of the desktop that gets to where it is of use, also from one that only hands over to a window that is there. Two starts in a row that end without it, and the starter goes back to the version before.
+- [`Home::arrived`](crates/coy-home/src/lib.rs) from every process of the desktop that gets to where it is of use, also from one that only hands over to a window of its own version. Two starts in a row that end without it, and the starter goes back to the version before. So it is tried again when it could not be written down.
+- [`Home::left_to_another`](crates/coy-home/src/lib.rs) from one that hands over to a window of another version, which is there when an update came while Coy was open. Such a start says nothing about the new version, and `arrived` would let its day begin before it ever ran.
+- An end when it gets stuck. As long as a process runs that has not arrived, the starter takes it for one that is on its way, and does not go back.
+- `Work::tidy` only after `arrived`.
 - It passes over arguments that it does not know. The starter puts `--fell-back-from <version>` before the others, and may start a version that is older than that argument.
 - `coy-desktop` stays the name of its program at the top of the archive. The starter is older than the versions that it starts.
 

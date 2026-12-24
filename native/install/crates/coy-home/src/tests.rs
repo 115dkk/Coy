@@ -147,6 +147,27 @@ fn a_version_that_arrives_once_starts_counting_anew() {
     }
 }
 
+/// An update came while Coy was open, and the person clicks to see the window again. That window is of the version before.
+#[test]
+fn a_start_that_leaves_the_person_to_an_older_window_says_nothing() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    trial.change(|state| state.switch_to(&v("0.2.0"), None));
+    let click = || {
+        assert_eq!(trial.change(|state| state.next_start(&trial.0)), plain("0.2.0"));
+        trial.change(|state| state.started(std::process::id()));
+        trial.0.left_to_another().unwrap();
+        trial.state()
+    };
+    for _ in 0..5 {
+        let state = click();
+        assert_eq!((state.starts(), state.arrived()), (vec![], None), "it neither failed nor worked");
+    }
+    // It speaks for itself alone.
+    trial.start();
+    assert_eq!(click().starts(), [0]);
+}
+
 /// Linux starts no program that somebody has open to write it, and a process that another test just starts has open for a moment whatever this
 /// one has. So nobody copies a program while somebody starts one.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
