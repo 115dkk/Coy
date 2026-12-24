@@ -190,11 +190,11 @@ async function holdOneEachWay({ core, phone, folder, root }) {
     return join(root, name);
   };
   const [up, down, received] = [write('recording.wav'), write('build.apk'), join(root, 'received')];
-  const only = async (of, way) => (await of.call('files/list', {})).transfers.find((transfer) => transfer.way === way);
+  const only = async (way) => (await core.call('files/list', {})).transfers.find((transfer) => transfer.way === way);
   /** Answers the id once it is paused, and nothing when the computer was faster than the lab. */
   const hold = async (way, program) => {
     for (const end = Date.now() + HANG_MS; Date.now() < end; ) {
-      const transfer = await only(core, way);
+      const transfer = await only(way);
       if (transfer?.state === 'done') {
         assert.equal(await program.end(), 0, program.said.stderr);
         say(`   ${transfer.name} was there before it could be held`);
@@ -212,14 +212,24 @@ async function holdOneEachWay({ core, phone, folder, root }) {
   const sent = await hold('toComputer', phone.files.send(up));
   await core.call('files/send', { phone: id, path: down, note: 'the build' });
   const taken = await hold('toPhone', phone.files.receive(received));
+  let kept;
   return {
+    /** The computer sleeps, and the person sends something to it all the same. */
+    async whileAway() {
+      writeFileSync(join(root, 'note.txt'), 'sent to a computer that was not there');
+      kept = phone.files.send(join(root, 'note.txt'));
+      await kept.hears('stderr', 'unheard ');
+    },
     async goOn(next) {
+      assert.equal(await kept.end(), 0, kept.said.stderr);
+      assert.equal(readFileSync(join(folder, 'note.txt'), 'utf8'), 'sent to a computer that was not there');
       for (const [held, way] of [
         [sent, 'toComputer'],
         [taken, 'toPhone'],
       ]) {
         if (!held) continue;
-        const { state, name, held: bytes, size } = await only(next, way);
+        const { transfers } = await next.call('files/list', {});
+        const { state, name, held: bytes, size } = transfers.find((transfer) => transfer.id === held);
         assert.equal(state, 'paused', `${name} in the next core`);
         assert.ok(bytes > 0 && bytes < size, `${name} has ${bytes} of ${size}`);
         say(`   ${name} goes on at ${Math.round((100 * bytes) / size)} %`);
@@ -231,10 +241,11 @@ async function holdOneEachWay({ core, phone, folder, root }) {
       const same = (one, other) => assert.ok(readFileSync(one).equals(readFileSync(other)), `${other} is ${one}`);
       same(up, join(folder, 'recording.wav'));
       same(down, join(received, 'build.apk'));
-      for (const way of ['toComputer', 'toPhone']) {
-        await until(`the end of the file ${way} in the core`, async () => (await only(next, way)).state === 'done');
-      }
-      say('   both files are whole on the other side');
+      await until('the end of every file in the core', async () => {
+        const { transfers } = await next.call('files/list', {});
+        return transfers.length === 3 && transfers.every((transfer) => transfer.state === 'done');
+      });
+      say('   both files are whole on the other side, and so is one that was sent while the computer was away');
     },
   };
 }
@@ -319,6 +330,7 @@ async function lab(options) {
     const files = phone.files && (await holdOneEachWay({ core, phone, folder, root }));
     // As the desktop app does it. The app is still connected.
     await core.stop({ reason: 'userStop' });
+    await files?.whileAway();
     core = await start();
     await files?.goOn(core);
     await phone.readsAll();
