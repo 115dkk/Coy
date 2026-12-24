@@ -1108,6 +1108,25 @@ async fn a_shelf_that_never_answers_holds_nobody_up() {
     assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
 }
 
+/// The phone's memory is full when the person sends the file that was to make room.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_that_could_not_be_written_is_written_later() {
+    let core = Core::new().await;
+    core.is_away.store(true, Ordering::SeqCst);
+    let app = App::open(&core).await;
+    let (notes, aside) = (core.folder.path().join("notes"), core.folder.path().join("aside"));
+    std::fs::rename(&notes, &aside).unwrap();
+    let id = app.send(write(&core, "film.mp4", &noise(1000)));
+    app.until(id, "its size", |transfer| transfer.size == 1000).await;
+    sleep(Duration::from_millis(200)).await;
+    std::fs::rename(&aside, &notes).unwrap();
+    app.end().await;
+    let app = App::open(&core).await;
+    assert_eq!(app.files.list().items.len(), 1);
+    core.is_away.store(false, Ordering::SeqCst);
+    app.is(id, FileState::Done).await;
+}
+
 /// An app that writes into Android's shared folder has only the name to go by.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shelf_is_given_a_name_that_leads_nowhere() {

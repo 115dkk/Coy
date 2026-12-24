@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
 use mixdog_parcel::{Facts, Landed, Offer, OfferId};
 use serde::{Deserialize, Serialize};
@@ -89,15 +90,19 @@ impl Notes {
     }
 }
 
-pub(super) type Edit = Box<dyn FnOnce(&mut Content) + Send>;
+/// A change of the notes. Made twice it is the same change.
+pub(super) type Edit = Box<dyn Fn(&mut Content) + Send>;
+
+/// How long a note that could not be written waits for another try, when nothing else is noted before.
+const WRITE_AGAIN: Duration = Duration::from_secs(10);
 
 enum Order {
     Write(Edit),
     Tell(oneshot::Sender<()>),
 }
 
-/// Writes the notes in their order on a thread of its own, so that whoever has something to note goes on at once. A note that cannot be
-/// written is given up: it is for an app that is ended, and this one knows it.
+/// Writes the notes in their order on a thread of its own, so that whoever has something to note goes on at once. One that cannot be
+/// written, on a phone whose memory is full for one, is kept and tried again: somebody may be sending a file away to make room.
 #[derive(Clone)]
 pub(super) struct Scribe(mpsc::Sender<Order>);
 
@@ -105,17 +110,22 @@ impl Scribe {
     pub fn new(notes: Notes) -> io::Result<Self> {
         let (orders, ordered) = mpsc::channel();
         std::thread::Builder::new().name("file notes".to_owned()).spawn(move || {
-            while let Ok(first) = ordered.recv() {
+            let mut edits: Vec<Edit> = Vec::new();
+            loop {
+                let next = if edits.is_empty() { ordered.recv().map_err(RecvTimeoutError::from) } else { ordered.recv_timeout(WRITE_AGAIN) };
+                if matches!(next, Err(RecvTimeoutError::Disconnected)) {
+                    return;
+                }
                 // Everything that has come by now at once: a hundred photos are shared in one moment.
-                let (mut edits, mut asked) = (Vec::new(), Vec::new());
-                for order in std::iter::once(first).chain(ordered.try_iter()) {
+                let mut asked = Vec::new();
+                for order in next.into_iter().chain(ordered.try_iter()) {
                     match order {
                         Order::Write(edit) => edits.push(edit),
                         Order::Tell(written) => asked.push(written),
                     }
                 }
-                if !edits.is_empty() {
-                    let _ = notes.change(|content| edits.into_iter().for_each(|edit| edit(content)));
+                if !edits.is_empty() && notes.change(|content| edits.iter().for_each(|edit| edit(content))).is_ok() {
+                    edits.clear();
                 }
                 for written in asked {
                     let _ = written.send(());
@@ -129,7 +139,7 @@ impl Scribe {
         let _ = self.0.send(Order::Write(edit));
     }
 
-    /// Until everything that was given to it is on the disk.
+    /// Until everything that was given to it is on the disk, or could not be written.
     pub async fn is_done(&self) {
         let (tell, told) = oneshot::channel();
         if self.0.send(Order::Tell(tell)).is_ok() {

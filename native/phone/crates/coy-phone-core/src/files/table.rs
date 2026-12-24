@@ -257,7 +257,7 @@ impl Table {
         self.wished
     }
 
-    fn edit(&mut self, edit: impl FnOnce(&mut Content) + std::marker::Send + 'static) {
+    fn edit(&mut self, edit: impl Fn(&mut Content) + std::marker::Send + 'static) {
         self.edits.push(Box::new(edit));
     }
 
@@ -275,7 +275,7 @@ impl Table {
         let noted = Sending { source, name, note, session, facts: None, at, is_heard: false, failed: None };
         self.withdrawn.retain(|gone| gone.id != id.to_string());
         self.sends.insert(id, Send::new(noted.clone()));
-        self.edit(move |content| drop(content.sends.insert(id, noted)));
+        self.edit(move |content| drop(content.sends.insert(id, noted.clone())));
     }
 
     pub fn wish(&mut self, id: OfferId, wish: Wish) {
@@ -318,8 +318,8 @@ impl Table {
 
     fn note_send(&mut self, id: OfferId) {
         let noted = self.sends.get(&id).map(|send| send.noted.clone());
-        self.edit(move |content| match noted {
-            Some(noted) => drop(content.sends.insert(id, noted)),
+        self.edit(move |content| match &noted {
+            Some(noted) => drop(content.sends.insert(id, noted.clone())),
             None => drop(content.sends.remove(&id)),
         });
     }
@@ -333,7 +333,7 @@ impl Table {
             if list.is_empty() {
                 content.wishes.remove(&id);
             } else {
-                content.wishes.insert(id, list);
+                content.wishes.insert(id, list.clone());
             }
         });
     }
