@@ -401,6 +401,42 @@ fn an_engine_at_rest_sleeps_and_one_that_is_woken_gets_its_turn() {
     assert!((1..1000).contains(&turns.try_iter().count()));
 }
 
+/// A page of the web that is still heard after it was left.
+struct Echoing(StandIn, Option<Tell>, bool);
+
+impl Engine for Echoing {
+    type Page = stand_in::Sheet;
+    fn open(&mut self, url: &url::Url, tell: Tell) -> Result<Self::Page, EngineError> {
+        self.1 = Some(tell.clone());
+        self.0.open(url, tell)
+    }
+    fn turn(&mut self) {
+        self.0.turn();
+        if let Some(tell) = &self.1 {
+            tell.facts(|facts| {
+                self.2 |= facts.url.contains("example.com");
+                if self.2 {
+                    (facts.title, facts.loading) = ("Sign in".into(), true);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn a_page_of_the_web_that_was_left_gives_its_name_to_no_other() {
+    let (_host, mut core) = host(LIMITS, |_| Echoing(StandIn::default(), None, false));
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    let title = desktop.arrives(HERE).title;
+    desktop.press(Button::Redirect);
+    desktop.elsewhere();
+    thread::sleep(Duration::from_millis(500));
+    let heard: Vec<Facts> = desktop.said.try_iter().filter_map(|message| if let ToDesktop::Facts(facts) = message { Some(facts) } else { None }).collect();
+    let last = heard.last().expect("the page does not come back");
+    assert_eq!((last.url.as_str(), last.title.as_str(), last.loading), (HERE, title.as_str(), false));
+    assert!(heard.iter().all(|facts| facts.title != "Sign in"), "{heard:?}");
+}
+
 /// Every page has a new title at each turn, and asks for the next turn at once.
 struct Restless(StandIn, Waker, Vec<Tell>, u32);
 

@@ -46,6 +46,9 @@ pub(crate) const LIMITS: Limits = Limits { alone: Duration::from_secs(10), beat:
 /// told would be work for the window that shows it.
 const HEARD: Duration = Duration::from_millis(16);
 
+/// How long after a page of the web was left it may still be heard. It is not gone at once, and nothing tells whose title a title is.
+const ECHO: Duration = Duration::from_secs(2);
+
 /// `about:blank`, where a page goes that has nowhere to go back to.
 const NOWHERE: &str = "about:blank";
 
@@ -92,6 +95,8 @@ struct Held<P> {
     broken: bool,
     /// The address it is at and may not be at. Nobody sees it until it has left.
     astray: Option<String>,
+    /// Until when it may still say what the page said that it has left.
+    echo: Option<Instant>,
     // What a desktop that comes back has to be told again.
     facts: Facts,
     cursor: Option<ToDesktop>,
@@ -250,6 +255,7 @@ impl<E: Engine> Host<E> {
             sized: false,
             broken: false,
             astray: None,
+            echo: None,
             facts,
             cursor: None,
             caret: None,
@@ -426,10 +432,20 @@ impl<P: Page> Held<P> {
 
     /// The engine asks before it loads an address, but it may learn of one only once it is there: Servo does not say where a redirect leads.
     /// Such a page is not shown. It goes back where it came from, and the address to the person's browser if it is one for it.
-    fn believe(&mut self, facts: Facts) {
+    fn believe(&mut self, mut facts: Facts) {
         let url = Url::parse(&facts.url).ok();
         if url.as_ref().is_some_and(at_home) {
-            self.astray = None;
+            let now = Instant::now();
+            if self.astray.take().is_some() {
+                self.echo = Some(now + ECHO);
+                if self.facts.url != facts.url {
+                    self.facts = Facts { url: facts.url.clone(), ..Facts::default() };
+                }
+            }
+            if self.facts.url == facts.url && self.echo.is_some_and(|until| until > now) {
+                (facts.title, facts.icon, facts.loading) = (self.facts.title.clone(), self.facts.icon.clone(), false);
+                self.tell.facts(|known| known.clone_from(&facts));
+            }
             self.facts = facts;
             return self.say(&ToDesktop::Facts(self.facts.clone()));
         }
