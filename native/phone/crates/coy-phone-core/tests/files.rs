@@ -1108,6 +1108,48 @@ async fn a_shelf_that_never_answers_holds_nobody_up() {
     assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
 }
 
+/// Files of a drive that needs a network it does not have, and a card that has died. What lies elsewhere passes them.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_hangs_on_a_dead_shelf_lets_the_others_pass() {
+    struct Partly(Folder);
+    fn hang_if(is_dead: bool) {
+        while is_dead {
+            std::thread::park();
+        }
+    }
+    impl Shelf for Partly {
+        fn store(&self, offer: &Offer) -> io::Result<Box<dyn Store>> {
+            hang_if(offer.name.starts_with("dead"));
+            self.0.store(offer)
+        }
+        fn source(&self, reference: &str) -> io::Result<Box<dyn Source>> {
+            hang_if(reference.contains("dead"));
+            self.0.source(reference)
+        }
+    }
+    let core = Core::new().await;
+    let mut app = App::with(&core, Arc::new(Partly(Folder::new(landed(&core)))), Box::new(|_| true)).await;
+    app.is_online().await;
+    for nth in 0..4 {
+        app.send(write(&core, &format!("dead{nth}"), b"x"));
+    }
+    let sent = app.send(write(&core, "photo.jpg", b"x"));
+    app.is(sent, FileState::Done).await;
+
+    for nth in 0..5 {
+        let id = core.offer(if nth < 4 { "dead" } else { "alive" }, vec![1]);
+        app.is(id, FileState::Offered).await;
+        app.files.accept(&id.to_string());
+        if nth < 4 {
+            app.is(id, FileState::Moving).await;
+        } else {
+            // It has no line until the others let go of theirs: when the network changes, or after a while.
+            app.phone.network_changed();
+            app.is(id, FileState::Done).await;
+        }
+    }
+}
+
 /// The phone's memory is full when the person sends the file that was to make room.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_note_that_could_not_be_written_is_written_later() {

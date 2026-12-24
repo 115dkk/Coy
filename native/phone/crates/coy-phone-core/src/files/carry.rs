@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 
 use mixdog_parcel::{
     Control, Ended, Facts, Held, Landed, OfferId, Progress, Role, Side, Store, Volume, Why, Worker, already_landed, give_way, open, receive, refuse, send,
@@ -75,6 +76,19 @@ pub(super) struct Seat {
     pub cut: CancellationToken,
 }
 
+/// How long a shelf may take to open a file. The core waits no longer for the first word.
+const OPEN_WITHIN: Duration = Duration::from_secs(20);
+
+/// What `work` gives, unless the line is let go before or the shelf takes too long. One that never answers keeps a thread, but not a line
+/// that others wait for.
+async fn opened<T: Send + 'static>(cut: &CancellationToken, work: impl FnOnce() -> io::Result<T> + Send + 'static) -> Result<io::Result<T>, Ended> {
+    tokio::select! {
+        opened = on_a_thread(work) => Ok(opened),
+        () = cut.cancelled() => Err(Ended::Broken("it was let go".to_owned())),
+        () = tokio::time::sleep(OPEN_WITHIN) => Err(Ended::Broken("the shelf does not answer".to_owned())),
+    }
+}
+
 pub(super) async fn carry(shared: &Arc<Shared>, seat: Seat) -> Result<Option<Landed>, Ended> {
     let Seat { id, way, work, control, progress, cut } = seat;
     let broken = |error: &dyn std::fmt::Display| Ended::Broken(error.to_string());
@@ -89,9 +103,9 @@ pub(super) async fn carry(shared: &Arc<Shared>, seat: Seat) -> Result<Option<Lan
         Work::TellOfLanding => already_landed(stream).await.map(|()| None),
         Work::GiveUp(why) => Err(turned_down(stream, why.why(), "this phone cannot go on with it").await),
         Work::Receive(offer) => {
-            let opened = {
+            let opening = {
                 let (shelf, notes, offer) = (shared.shelf.clone(), shared.notes.clone(), offer.clone());
-                on_a_thread(move || {
+                opened(&cut, move || {
                     // Before the first byte, so that what a transfer leaves is found again.
                     notes.change(|content| {
                         content.receives.entry(offer.id).or_insert_with(|| Receiving { offer: offer.clone(), landed: None });
@@ -102,7 +116,7 @@ pub(super) async fn carry(shared: &Arc<Shared>, seat: Seat) -> Result<Option<Lan
                     Ok((store, volume, missing))
                 })
             };
-            let (store, volume, missing) = match opened.await {
+            let (store, volume, missing) = match opening.await? {
                 Ok(opened) => opened,
                 Err(error) => return Err(turned_down(stream, why_of(&error, Why::Unwritable), &error.to_string()).await),
             };
@@ -120,7 +134,7 @@ pub(super) async fn carry(shared: &Arc<Shared>, seat: Seat) -> Result<Option<Lan
         }
         Work::Send(sending) => {
             let shelf = shared.shelf.clone();
-            match on_a_thread(move || shelf.source(&sending.source)).await {
+            match opened(&cut, move || shelf.source(&sending.source)).await? {
                 Ok(source) => send(stream, source, &OwnThread, control, progress).await.map(|_| None),
                 Err(error) => Err(turned_down(stream, why_of(&error, Why::Unreadable), &error.to_string()).await),
             }

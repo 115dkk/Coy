@@ -24,6 +24,9 @@ pub(super) const SMALL: u64 = 8 * 1024 * 1024;
 /// The files that are looked at or offered at a time, and the wishes that are told.
 const MOST_CALLS: usize = 4;
 
+/// A look at a file that takes longer than that is one that may take for ever.
+const HANGS_AFTER: Duration = Duration::from_secs(5);
+
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
@@ -103,15 +106,20 @@ struct Send {
     noted: Sending,
     patience: Patience,
     looked_at: Option<Instant>,
-    /// Somebody looks at it, or offers it.
-    is_busy: bool,
+    /// Since when somebody looks at it, or offers it.
+    busy: Option<Instant>,
     /// The core may have heard of it: it was asked and has not answered.
     is_open: bool,
 }
 
 impl Send {
     fn new(noted: Sending) -> Self {
-        Self { noted, patience: Patience::new(), looked_at: None, is_busy: false, is_open: false }
+        Self { noted, patience: Patience::new(), looked_at: None, busy: None, is_open: false }
+    }
+
+    /// Whether it counts for [`MOST_CALLS`]. One on a drive that does not answer must not keep the others from being sent.
+    fn takes_a_call(&self) -> bool {
+        self.busy.is_some_and(|since| since.elapsed() < HANGS_AFTER)
     }
 }
 
@@ -441,7 +449,7 @@ impl Table {
         let mut lost = Vec::new();
         for (id, send) in &mut self.sends {
             // One that it is asked for right now it may have after all.
-            send.is_open &= send.is_busy;
+            send.is_open &= send.busy.is_some();
             if send.noted.is_heard && !self.rows.iter().any(|row| row.id == *id) && !self.odd.contains(id) {
                 lost.push(*id);
             }
@@ -476,14 +484,14 @@ impl Table {
 
     /// The files nobody has looked at. The caller does, and says so with [`looked`](Self::looked).
     pub fn next_looks(&mut self) -> Vec<(OfferId, String)> {
-        let busy = self.sends.values().filter(|send| send.is_busy).count();
+        let busy = self.sends.values().filter(|send| send.takes_a_call()).count();
         let mut waiting: Vec<_> =
-            self.sends.iter_mut().filter(|(_, send)| send.noted.facts.is_none() && send.noted.failed.is_none() && !send.is_busy).collect();
+            self.sends.iter_mut().filter(|(_, send)| send.noted.facts.is_none() && send.noted.failed.is_none() && send.busy.is_none()).collect();
         waiting.sort_by_key(|(_, send)| send.noted.at);
         let looks = waiting.into_iter().take(MOST_CALLS.saturating_sub(busy));
         looks
             .map(|(id, send)| {
-                send.is_busy = true;
+                send.busy = Some(Instant::now());
                 (*id, send.noted.source.clone())
             })
             .collect()
@@ -491,7 +499,7 @@ impl Table {
 
     pub fn looked(&mut self, id: OfferId, facts: Option<Facts>) {
         let Some(send) = self.sends.get_mut(&id) else { return };
-        (send.is_busy, send.is_open) = (false, false);
+        (send.busy, send.is_open) = (None, false);
         match facts {
             Some(facts) => {
                 (send.noted.facts, send.looked_at) = (Some(facts), Some(Instant::now()));
@@ -520,19 +528,19 @@ impl Table {
         if !self.is_current || self.is_full {
             return Vec::new();
         }
-        let busy = self.sends.values().filter(|send| send.is_busy).count();
+        let busy = self.sends.values().filter(|send| send.takes_a_call()).count();
         let (rows, odd) = (&self.rows, &self.odd);
         let is_due = |(id, send): &(&OfferId, &mut Send)| {
-            let Send { noted, patience, is_busy, is_open, .. } = &**send;
+            let Send { noted, patience, busy, is_open, .. } = &**send;
             let is_unheard = !rows.iter().any(|row| row.id == **id);
-            is_unheard && !odd.contains(id) && noted.facts.is_some() && noted.failed.is_none() && !is_busy && !is_open && patience.is_over()
+            is_unheard && !odd.contains(id) && noted.facts.is_some() && noted.failed.is_none() && busy.is_none() && !is_open && patience.is_over()
         };
         let mut due: Vec<_> = self.sends.iter_mut().filter(is_due).collect();
         due.sort_by_key(|(_, send)| send.noted.at);
         let offers = due.into_iter().take(MOST_CALLS.saturating_sub(busy));
         offers
             .map(|(id, send)| {
-                (send.is_busy, send.is_open) = (true, true);
+                (send.busy, send.is_open) = (Some(Instant::now()), true);
                 let is_fresh = send.looked_at.is_some_and(|at| at.elapsed() < Duration::from_secs(10));
                 (*id, send.noted.clone(), is_fresh)
             })
@@ -542,7 +550,7 @@ impl Table {
     /// The core answered an offer that was made when `since` was the last that was heard. `true` when the list has to be read again.
     pub fn offered(&mut self, id: OfferId, heard: Heard, since: u64) -> bool {
         let Some(send) = self.sends.get_mut(&id) else { return false };
-        send.is_busy = false;
+        send.busy = None;
         send.is_open = matches!(heard, Heard::Lost);
         match heard {
             Heard::Yes(seen) => self.answered(*seen, since),
@@ -775,8 +783,10 @@ impl Table {
     /// When to look again although nothing happens.
     pub fn next_look(&self) -> Option<Instant> {
         let rows = self.rows.iter().filter(|row| row.live.is_none() && waits(&row.seen)).filter_map(|row| row.patience.until);
-        let sends =
-            self.sends.values().filter(|send| !send.is_busy && !send.noted.is_heard && send.noted.failed.is_none()).filter_map(|send| send.patience.until);
+        let sends = self.sends.values().filter(|send| !send.noted.is_heard && send.noted.failed.is_none()).filter_map(|send| match send.busy {
+            Some(since) => Some(since + HANGS_AFTER),
+            None => send.patience.until,
+        });
         let wishes = self.wishes.values().filter(|wishes| wishes.asked.is_none()).filter_map(|wishes| wishes.patience.until);
         let shows = self.is_at_work().then(|| Instant::now() + SHOW_EVERY);
         // One that is over already was looked at, and waits for something else.
