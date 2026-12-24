@@ -148,8 +148,8 @@ class FilesTest {
         files(file("1", FileState.OFFERED, name = "film.mp4"))
         val asks = note("files/ask/")!!
         assertEquals("Receive over mobile data?", asks.extras.getString(Notification.EXTRA_TITLE))
-        assertEquals(listOf("Decline", "Receive on Wi-Fi", "Receive"), asks.actions.map { it.title })
-        asks.press("Receive on Wi-Fi")
+        assertEquals(listOf("Decline", "On Wi-Fi", "Receive"), asks.actions.map { it.title })
+        asks.press("On Wi-Fi")
         assertEquals(listOf("accept 1"), did)
         assertEquals("it does not move yet", false to emptyList<String>(), app.fakeDesk.rules.last())
         files(file("1", FileState.WAITING, name = "film.mp4"))

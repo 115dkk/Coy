@@ -506,13 +506,13 @@
     <string name="file_refused">Rifiutato</string>
     <string name="file_refused_there">Il computer non ha accettato il file. Controlla Coy sul computer, poi invialo di nuovo.</string>
     <string name="file_send_now">Invia ora con i dati mobili</string>
-    <string name="file_send_wifi">Invia con il Wi-Fi</string>
+    <string name="file_send_wifi">Con il Wi-Fi</string>
     <string name="file_sends_wifi">Verrà inviato con il Wi-Fi</string>
     <string name="file_share">Condividi</string>
     <string name="file_speed">%1$s/s</string>
     <string name="file_take">Ricevi</string>
     <string name="file_take_now">Ricevi ora con i dati mobili</string>
-    <string name="file_take_wifi">Ricevi con il Wi-Fi</string>
+    <string name="file_take_wifi">Con il Wi-Fi</string>
     <string name="file_too_old">Coy sul computer è troppo vecchio per i file. Aggiornalo, poi riprova.</string>
     <string name="file_unheard">Verrà inviato quando il computer è connesso</string>
     <string name="file_unknown_here">Questo telefono non ha più traccia del file. Invialo di nuovo.</string>

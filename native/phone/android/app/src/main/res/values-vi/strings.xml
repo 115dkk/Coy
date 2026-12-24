@@ -450,13 +450,13 @@
     <string name="file_refused">Đã từ chối</string>
     <string name="file_refused_there">Máy tính không nhận tệp. Hãy kiểm tra Coy trên máy tính rồi gửi lại.</string>
     <string name="file_send_now">Gửi ngay bằng dữ liệu di động</string>
-    <string name="file_send_wifi">Gửi khi có Wi-Fi</string>
+    <string name="file_send_wifi">Khi có Wi-Fi</string>
     <string name="file_sends_wifi">Sẽ gửi khi có Wi-Fi</string>
     <string name="file_share">Chia sẻ</string>
     <string name="file_speed">%1$s/giây</string>
     <string name="file_take">Nhận</string>
     <string name="file_take_now">Nhận ngay bằng dữ liệu di động</string>
-    <string name="file_take_wifi">Nhận khi có Wi-Fi</string>
+    <string name="file_take_wifi">Khi có Wi-Fi</string>
     <string name="file_too_old">Coy trên máy tính quá cũ nên chưa hỗ trợ tệp. Hãy cập nhật rồi thử lại.</string>
     <string name="file_unheard">Sẽ gửi khi kết nối với máy tính</string>
     <string name="file_unknown_here">Điện thoại này không còn thông tin về tệp. Hãy gửi lại.</string>

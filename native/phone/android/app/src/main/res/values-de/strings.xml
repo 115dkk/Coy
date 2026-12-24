@@ -478,13 +478,13 @@
     <string name="file_refused">Abgelehnt</string>
     <string name="file_refused_there">Der Computer hat die Datei nicht angenommen. Prüfen Sie Coy auf dem Computer und senden Sie sie erneut.</string>
     <string name="file_send_now">Jetzt über mobile Daten senden</string>
-    <string name="file_send_wifi">Im WLAN senden</string>
+    <string name="file_send_wifi">Im WLAN</string>
     <string name="file_sends_wifi">Wird im WLAN gesendet</string>
     <string name="file_share">Teilen</string>
     <string name="file_speed">%1$s/s</string>
     <string name="file_take">Empfangen</string>
     <string name="file_take_now">Jetzt über mobile Daten empfangen</string>
-    <string name="file_take_wifi">Im WLAN empfangen</string>
+    <string name="file_take_wifi">Im WLAN</string>
     <string name="file_too_old">Coy auf dem Computer ist zu alt für Dateien. Aktualisieren Sie es und versuchen Sie es erneut.</string>
     <string name="file_unheard">Wird gesendet, sobald der Computer verbunden ist</string>
     <string name="file_unknown_here">Dieses Smartphone kennt die Datei nicht mehr. Senden Sie sie erneut.</string>

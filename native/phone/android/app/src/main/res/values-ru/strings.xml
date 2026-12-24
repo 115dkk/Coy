@@ -534,13 +534,13 @@
     <string name="file_refused">Отклонён</string>
     <string name="file_refused_there">Компьютер не принял файл. Проверьте Coy на компьютере и отправьте файл снова.</string>
     <string name="file_send_now">Отправить сейчас по мобильной сети</string>
-    <string name="file_send_wifi">Отправить по Wi-Fi</string>
+    <string name="file_send_wifi">По Wi-Fi</string>
     <string name="file_sends_wifi">Будет отправлен по Wi-Fi</string>
     <string name="file_share">Поделиться</string>
     <string name="file_speed">%1$s/с</string>
     <string name="file_take">Получить</string>
     <string name="file_take_now">Получить сейчас по мобильной сети</string>
-    <string name="file_take_wifi">Получить по Wi-Fi</string>
+    <string name="file_take_wifi">По Wi-Fi</string>
     <string name="file_too_old">Версия Coy на компьютере слишком старая для файлов. Обновите её и попробуйте снова.</string>
     <string name="file_unheard">Будет отправлен, когда появится связь с компьютером</string>
     <string name="file_unknown_here">На телефоне больше нет записи об этом файле. Отправьте его снова.</string>

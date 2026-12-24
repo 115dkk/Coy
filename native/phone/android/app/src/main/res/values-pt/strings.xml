@@ -506,13 +506,13 @@
     <string name="file_refused">Recusado</string>
     <string name="file_refused_there">O computador não aceitou o arquivo. Verifique o Coy no computador e envie novamente.</string>
     <string name="file_send_now">Enviar agora usando dados móveis</string>
-    <string name="file_send_wifi">Enviar no Wi-Fi</string>
+    <string name="file_send_wifi">No Wi-Fi</string>
     <string name="file_sends_wifi">Será enviado no Wi-Fi</string>
     <string name="file_share">Compartilhar</string>
     <string name="file_speed">%1$s/s</string>
     <string name="file_take">Receber</string>
     <string name="file_take_now">Receber agora usando dados móveis</string>
-    <string name="file_take_wifi">Receber no Wi-Fi</string>
+    <string name="file_take_wifi">No Wi-Fi</string>
     <string name="file_too_old">O Coy no computador é antigo demais para arquivos. Atualize-o e tente novamente.</string>
     <string name="file_unheard">Será enviado ao conectar com o computador</string>
     <string name="file_unknown_here">Este celular não tem mais registro do arquivo. Envie-o novamente.</string>

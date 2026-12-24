@@ -478,13 +478,13 @@
     <string name="file_refused">Declined</string>
     <string name="file_refused_there">The computer didn’t accept the file. Check Coy on the computer, then send it again.</string>
     <string name="file_send_now">Send now over mobile data</string>
-    <string name="file_send_wifi">Send on Wi-Fi</string>
+    <string name="file_send_wifi">On Wi-Fi</string>
     <string name="file_sends_wifi">Will be sent on Wi-Fi</string>
     <string name="file_share">Share</string>
     <string name="file_speed">%1$s/s</string>
     <string name="file_take">Receive</string>
     <string name="file_take_now">Receive now over mobile data</string>
-    <string name="file_take_wifi">Receive on Wi-Fi</string>
+    <string name="file_take_wifi">On Wi-Fi</string>
     <string name="file_too_old">Coy on the computer is too old for files. Update it, then try again.</string>
     <string name="file_unheard">Will be sent when connected to the computer</string>
     <string name="file_unknown_here">This phone has no record of the file any more. Send it again.</string>
