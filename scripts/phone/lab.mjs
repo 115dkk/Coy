@@ -5,7 +5,8 @@
 //   1. The core opens the pairing screen, the phone reads the code from it, both show the same digits, and the phone is in.
 //   2. A task starts from the phone, and its answer grows there and is whole.
 //   3. A command waits for leave. The phone gives it, and the command runs once.
-//   4. The core stops and starts again: the phone finds it and has the conversation.
+//   4. The core stops and starts again, with a file on its way in each direction where the phone knows files: the phone finds it, has
+//      the conversation, and both files arrive whole.
 //   5. The PC throws the phone out: it is out at once and does not get in again.
 //   6. The core is killed while the pairing screen is up: the person has their own desktop back. `--kills` does it that many times.
 // The phone is the software phone, or the app in an Android emulator, which loses the network and is thrown out of the memory on
@@ -15,16 +16,20 @@
 //   The emulator is the one of the SDK in ANDROID_HOME. The PC's screen is read by lib/read-screen.py with the Python of
 //   COY_LAB_PYTHON. Linux needs Xvfb, openbox, xdotool and ImageMagick besides, Windows PowerShell 7.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import {
+  closeSync,
   copyFileSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
@@ -169,6 +174,56 @@ export async function killCores({ first, start, screen, before, times }) {
   }
 }
 
+/** A file from the phone into the folder of its session, and one to the phone. Each is held once it moves, so that a stop of the core
+ *  finds it on its way however fast the computer is. `arrive` lets them go on with the core that came after. */
+async function sendBothWays({ core, phone, folder, root }) {
+  const block = randomBytes(1 << 20);
+  const write = (name) => {
+    const file = openSync(join(root, name), 'w');
+    // Each megabyte differs from the others in its first bytes, so that a piece in the wrong place shows.
+    for (let at = 0; at < 128; at += 1) {
+      block.writeUInt32BE(at, 0);
+      writeSync(file, block);
+    }
+    closeSync(file);
+    return join(root, name);
+  };
+  const [up, down] = [write('recording.wav'), write('build.apk')];
+  const all = async (of) => (await of.call('files/list', {})).transfers;
+  const [{ id }] = (await core.call('reach/read', {})).phones;
+  const received = join(root, 'received');
+  await core.call('files/send', { phone: id, path: down, note: 'the build' });
+  phone.files.begin(up, received);
+  const held = [];
+  await until('both files on their way', async () => {
+    for (const transfer of await all(core)) {
+      if (transfer.state !== 'moving' || held.includes(transfer.id)) continue;
+      assert.equal((await core.call('files/pause', { id: transfer.id })).transfer.state, 'paused');
+      held.push(transfer.id);
+    }
+    return held.length === 2;
+  });
+  return {
+    async arrive(next) {
+      for (const transfer of await all(next)) {
+        assert.equal(transfer.state, 'paused', 'the next core knows of it');
+        await next.call('files/resume', { id: transfer.id });
+      }
+      await phone.files.ended();
+      const same = (one, other) => assert.ok(readFileSync(one).equals(readFileSync(other)), `${other} is ${one}`);
+      same(up, join(folder, 'recording.wav'));
+      same(down, join(received, 'build.apk'));
+      const states = (
+        await until('the word of both', async () => {
+          const list = await all(next);
+          return list.every(({ state }) => state === 'done') && list;
+        })
+      ).map(({ way, place }) => `${way} ${place ?? ''}`.trim());
+      say(`   both files are whole on the other side: ${states.join(', ')}`);
+    },
+  };
+}
+
 async function lab(options) {
   const evidence = resolve(options.evidence);
   mkdirSync(evidence, { recursive: true });
@@ -246,9 +301,11 @@ async function lab(options) {
     assert.equal(readFileSync(join(folder, 'made.txt'), 'utf8').trim(), 'made', 'the command ran once');
 
     say('4. the core stops and starts again');
+    const files = phone.files && (await sendBothWays({ core, phone, folder, root }));
     // As the desktop app does it. The phone is still connected.
     await core.stop({ reason: 'userStop' });
     core = await start();
+    await files?.arrive(core);
     await phone.readsAll();
 
     say('5. the phone is thrown out');

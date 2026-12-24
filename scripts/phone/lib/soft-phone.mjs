@@ -84,6 +84,21 @@ export class SoftPhone {
     assert.equal(reading.said.stdout, this.conversation);
   }
 
+  /** Files, one each way at a time. The app has none yet, and then the lab goes without them. */
+  files = {
+    begin: (path, folder) => {
+      this.moving = [
+        this.run(...this.host, 'send-file', path, '--session', this.session),
+        this.run(...this.host, 'receive', folder),
+      ];
+    },
+    ended: async () => {
+      for (const moving of this.moving) assert.equal(await moving.end(), 0, moving.said.stderr);
+      const [sent, received] = this.moving.map(({ said }) => said.stdout.trim().split('\n').at(-1).split('\t')[0]);
+      assert.deepEqual([sent, received], ['done', 'done']);
+    },
+  };
+
   /** Asks for the sessions and answers why the PC does not let it in. */
   async refused() {
     const trying = this.run(...this.host, 'list');
