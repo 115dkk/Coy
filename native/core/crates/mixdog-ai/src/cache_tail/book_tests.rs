@@ -821,6 +821,11 @@ async fn a_warm_of_an_unloaded_session_reaches_its_next_load() {
     assert!(!books.loaded(session), "nothing stays open after the warm");
     assert!(kept.kept(session).is_some(), "the warm's evidence is kept");
 
+    // Somebody opens the session, reads and leaves: no book was opened, so none was committed.
+    books.release(session);
+    assert!(kept.kept(session).is_some(), "the evidence is still the next load's to read");
+    assert_eq!(books.proven(session, Some(&header), warm_at + 1).map(|entry| entry.touched_at), Some(warm_at));
+
     let later = anthropic(&body(2, "5m"));
     let past_send = warm_at + TTL_5M_MS as i64 - 1;
     assert_eq!(book.judge(&on_a, &later, past_send), Judgment::Cold(Cold::Expired), "the header alone has expired");

@@ -258,9 +258,10 @@ impl Books {
 
     /// `session_id` left memory (unloaded, closed or deleted): its book is no longer open and is loaded again from the
     /// header, which its owner committed it to, on its next use; a kept one is no longer needed. A rewrite in flight or
-    /// offered is released, not orphaned: its waiters wake and admit again, on the reloaded book.
+    /// offered is released, not orphaned: its waiters wake and admit again, on the reloaded book. A session that was only
+    /// looked at opened no book and committed none: the kept one stays, as its next use reads it.
     pub fn release(&self, session_id: &str) {
-        if let Some(kept) = &self.kept {
+        if let Some(kept) = self.kept.as_ref().filter(|_| self.loaded(session_id)) {
             kept.drop_kept(session_id);
         }
         self.retire(session_id);
