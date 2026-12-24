@@ -36,6 +36,8 @@ const HELD_UP: Duration = Duration::from_secs(2);
 const PATIENCE: Duration = Duration::from_secs(3);
 /// How many questions of a page that was left are answered for the person.
 const ANSWERS: usize = 8;
+/// How many pages and frames that have asked something are known at a time.
+const ASKERS: usize = 8;
 /// How many choices, files and menus may be open at a time. Each comes of something the person has pressed, and the desktop closes the one before.
 const CONTROLS: usize = 8;
 /// Runs in every page and every frame of one. Servo 0.9 takes the list of a `<select>` back as soon as the field gets the keys, and a press gives
@@ -289,6 +291,9 @@ impl Page for ServoPage {
     }
 
     fn input(&mut self, event: Wire) {
+        if matches!(event, Wire::PointerDown { .. } | Wire::KeyDown { .. }) {
+            self.seen.touched.set(true);
+        }
         let scale = self.view.hidpi_scale_factor().get();
         let point = |x: f32, y: f32| WebViewPoint::Device(DevicePoint::new(x * scale, y * scale));
         let event = match event {
@@ -519,8 +524,10 @@ struct Seen {
     controls: RefCell<Vec<(u64, EmbedderControlId, Control)>>,
     /// Which entry of the history is there.
     place: Cell<usize>,
-    /// The last question that was shown, and which entry was there.
-    asker: Cell<Option<(EmbedderControlId, usize)>>,
+    /// The page and the frames that have asked something, each by its last question, and which entry was there.
+    askers: RefCell<Vec<(EmbedderControlId, usize)>>,
+    /// The person has pressed something since the page came. No list, files or menu can come of anything else.
+    touched: Cell<bool>,
     left: RefCell<Vec<Left>>,
     /// The field that takes text.
     field: Cell<Option<EmbedderControlId>>,
@@ -552,7 +559,7 @@ impl Seen {
         }
         self.closes_all();
         self.place.set(0);
-        self.asker.take();
+        self.askers.take();
         self.left.take();
         if self.field.take().is_some() {
             self.tell.caret(None);
@@ -565,11 +572,8 @@ impl Seen {
         self.closes_all();
         let from = self.place.replace(place);
         let mut left = self.left.borrow_mut();
-        if let Some((page, at)) = self.asker.take()
-            && at == from
-        {
-            left.push(Left { page, place: from, answered: 0, held: Vec::new() });
-        }
+        let askers = self.askers.take().into_iter().filter(|(_, at)| *at == from);
+        left.extend(askers.map(|(page, _)| Left { page, place: from, answered: 0, held: Vec::new() }));
         let back: Vec<_> = left.extract_if(.., |page| page.place == place).collect();
         drop(left);
         for (id, dialog) in back.into_iter().flat_map(|page| page.held) {
@@ -593,11 +597,22 @@ impl Seen {
         None
     }
 
-    /// Asks the person without a script that waits. A page that was left asks nobody.
+    fn asks(&self, id: EmbedderControlId) {
+        let (mut askers, place) = (self.askers.borrow_mut(), self.place.get());
+        askers.retain(|(known, at)| *at == place && known.pipeline_id != id.pipeline_id);
+        if askers.len() >= ASKERS {
+            askers.remove(0);
+        }
+        askers.push((id, place));
+    }
+
+    /// Asks the person without a script that waits. A page that was left asks nobody, and one that is known by nothing yet may be that one until
+    /// the person has pressed something in the page that is there.
     fn opens(&self, id: EmbedderControlId, ask: impl FnOnce(&Tell) -> (u64, Control)) {
-        if self.left.borrow().iter().any(|left| left.page.pipeline_id == id.pipeline_id) {
+        if !self.touched.get() || self.left.borrow().iter().any(|left| left.page.pipeline_id == id.pipeline_id) {
             return;
         }
+        self.asks(id);
         let (number, control) = ask(&self.tell);
         let mut controls = self.controls.borrow_mut();
         controls.push((number, id, control));
@@ -617,6 +632,7 @@ impl Seen {
 
     /// Another page is there. What was open belongs to the one before.
     fn closes_all(&self) {
+        self.touched.set(false);
         for (number, ..) in self.controls.take() {
             self.tell.gone(number);
         }
@@ -628,7 +644,7 @@ impl Seen {
             SimpleDialog::Confirm(_) => (DialogKind::Confirm, None),
             SimpleDialog::Prompt(prompt) => (DialogKind::Prompt, Some(prompt.current_value().to_owned())),
         };
-        self.asker.set(Some((id, self.place.get())));
+        self.asks(id);
         let number = self.tell.dialog(kind, dialog.message().to_owned(), value);
         self.dialogs.borrow_mut().push((number, id, dialog));
     }
