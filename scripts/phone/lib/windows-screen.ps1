@@ -51,7 +51,12 @@ public static class InputDesktop
         thread.Start();
         thread.Join();
         // Windows keeps a desktop for as long as anybody holds it, and what becomes of one that nobody holds is what the lab asks.
-        if (desktop != IntPtr.Zero && !CloseDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error(), "CloseDesktop");
+        // The thread can still be on its way out for a moment after it was joined, and no desktop is closed under a thread.
+        for (int tries = 0; desktop != IntPtr.Zero && !CloseDesktop(desktop); tries += 1)
+        {
+            if (tries == 100) throw new Win32Exception(Marshal.GetLastWin32Error(), "CloseDesktop");
+            Thread.Sleep(20);
+        }
         if (failure != null) throw new Exception(failure.Message, failure);
         return done;
     }
