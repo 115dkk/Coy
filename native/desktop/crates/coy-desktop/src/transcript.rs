@@ -35,7 +35,7 @@ use crate::strings::{self, I18n, now_ms, t, t_with};
 use crate::theme::AppTheme;
 use crate::tool_words;
 use crate::widgets::{Look, action};
-use crate::workbench::{self, DiffOf, DocumentKey, FilePath, Open, Spot, links};
+use crate::workbench::{self, DiffOf, DocumentKey, FilePath, Open, Spot, links, page};
 use crate::working_mark::WorkingMark;
 
 mod agent_card;
@@ -341,13 +341,25 @@ pub struct RowView {
     /// The same of an edit of the context, and what is known of it beside its row.
     edited: context_card::Edited,
     marks: find::Marks,
+    /// The addresses of this computer in the output of a tool.
+    addresses: Vec<(Range<usize>, String)>,
+}
+
+/// The addresses that a click on the output of a tool leads to, where Coy can show them.
+fn addresses_of(row: &Row, cx: &App) -> Vec<(Range<usize>, String)> {
+    match row {
+        Row::ToolCall { card, .. } if page::is_offered(cx) => page::in_output(&card.displayed_result_body_text),
+        _ => Vec::new(),
+    }
 }
 
 /// The Markdown a row shows, now or once it is opened.
-fn markdown_of(row: &Row) -> Option<String> {
+fn markdown_of(row: &Row, cx: &App) -> Option<String> {
     match row {
         // An answer that still comes stays as it is, so that what is added to it need not be read from the start.
-        Row::AgentMessage { meta, text } => Some(if meta.status == Some(ItemStatus::InProgress) { text.clone() } else { links::linked(text).into_owned() }),
+        Row::AgentMessage { meta, text } => {
+            Some(if meta.status == Some(ItemStatus::InProgress) { text.clone() } else { links::linked(text, page::is_offered(cx)).into_owned() })
+        }
         Row::Reasoning { .. } => Some(rows::reasoning_text(row)),
         // What a sub-agent answered.
         Row::ToolCall { card, .. } if card.job.as_ref().is_some_and(|job| job.report && job.agent.is_some()) => Some(card.displayed_result_body_text.clone()),
@@ -357,9 +369,10 @@ fn markdown_of(row: &Row) -> Option<String> {
 
 impl RowView {
     pub fn new(row: Arc<Row>, transcript: WeakEntity<TranscriptView>, cx: &mut Context<Self>) -> Self {
-        let markdown = markdown_of(&row).map(|text| cx.new(|cx| TextViewState::markdown(&text, cx)));
+        let markdown = markdown_of(&row, cx).map(|text| cx.new(|cx| TextViewState::markdown(&text, cx)));
         let open = rows::starts_open(&row);
         RowView {
+            addresses: addresses_of(&row, cx),
             row,
             transcript,
             open,
@@ -399,10 +412,11 @@ impl RowView {
 
     /// A newer value of the same row: Markdown that extends the last text is appended, not parsed again.
     pub fn set_row(&mut self, row: Arc<Row>, cx: &mut Context<Self>) {
-        if let (Some(markdown), Some(text)) = (&self.markdown, markdown_of(&row)) {
+        if let (Some(markdown), Some(text)) = (&self.markdown, markdown_of(&row, cx)) {
             markdown.update(cx, |state, cx| state.set_text(&text, cx));
         }
         self.tool_tick = None;
+        self.addresses = addresses_of(&row, cx);
         self.row = row;
         cx.notify();
     }
@@ -600,7 +614,7 @@ impl RowView {
                         .text_size(app.font_code)
                         .line_height(app.line_ui)
                         .code_font(cx)
-                        .child(self.marks.text(Part::Body, card.displayed_result_body_text.clone(), app)),
+                        .child(self.marks.text_with(Part::Body, card.displayed_result_body_text.clone(), &self.addresses, app)),
                 )
             })
             .children(verdict.as_ref().map(|verdict| crate::verdict::band(verdict, app, cx)))

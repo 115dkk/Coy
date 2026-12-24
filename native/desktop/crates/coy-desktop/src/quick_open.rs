@@ -349,8 +349,8 @@ impl QuickOpen {
             add("Commands", Choice::Command(entry.command), entry.about, &names, None, format!("/{}", entry.name));
         }
         for (at, shortcut) in keys::TABLE.iter().enumerate() {
-            // Those of a terminal are doubles, and this one is here already.
-            if shortcut.holds == Holds::InTerminal || shortcut.label == COMMANDS {
+            // Those of a terminal are doubles, those of a page are for whoever is in one, and this one is here already.
+            if matches!(shortcut.holds, Holds::InTerminal | Holds::InPage) || shortcut.label == COMMANDS {
                 continue;
             }
             add("Shortcuts", Choice::Shortcut(at), shortcut.label, "", None, shortcut.shown());
