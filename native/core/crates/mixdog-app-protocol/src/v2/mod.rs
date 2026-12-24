@@ -22,6 +22,7 @@ pub use mixdog_app_protocol_params::v2::approval;
 pub use mixdog_app_protocol_params::v2::cache;
 pub use mixdog_app_protocol_params::v2::config;
 pub use mixdog_app_protocol_params::v2::domain;
+pub use mixdog_app_protocol_params::v2::files;
 pub use mixdog_app_protocol_params::v2::import_progress;
 pub use mixdog_app_protocol_params::v2::op;
 pub use mixdog_app_protocol_params::v2::params;

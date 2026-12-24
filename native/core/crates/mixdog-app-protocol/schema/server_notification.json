@@ -1107,6 +1107,267 @@
       ],
       "type": "object"
     },
+    "FileFailure": {
+      "oneOf": [
+        {
+          "description": "The source is not what was offered any more. It has to be offered again.",
+          "enum": [
+            "changed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "No room on the receiving side.",
+          "enum": [
+            "noSpace"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The sending side cannot read the source.",
+          "enum": [
+            "unreadable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The receiving side cannot write the file.",
+          "enum": [
+            "unwritable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The phone does not know it, or not any more.",
+          "enum": [
+            "unknownOffer"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The phone was removed.",
+          "enum": [
+            "phoneRemoved"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The two sides did not understand each other.",
+          "enum": [
+            "protocol"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "FileFrom": {
+      "description": "Who sends it.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "enum": [
+                "person"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "enum": [
+                "agent"
+              ],
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "session"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FileNews": {
+      "description": "The answer to every `files/` call that changes a transfer, and the news of `files/changed`.",
+      "properties": {
+        "transfer": {
+          "$ref": "#/definitions/FileTransfer"
+        }
+      },
+      "required": [
+        "transfer"
+      ],
+      "type": "object"
+    },
+    "FileState": {
+      "oneOf": [
+        {
+          "enum": [
+            "moving",
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The phone has not answered.",
+          "enum": [
+            "offered"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Agreed, and nobody is connected for it now. The phone dials.",
+          "enum": [
+            "waiting"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "By either side. Nobody dials until it is resumed.",
+          "enum": [
+            "paused"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The file is there, whole.",
+          "enum": [
+            "done"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The phone did not want it.",
+          "enum": [
+            "refused"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "`why` says what a person has to do. What came is kept while it can still be of use, and `files/resume` goes on from there.",
+          "enum": [
+            "failed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "FileTransfer": {
+      "description": "One file on its way, or one that was.",
+      "properties": {
+        "at": {
+          "description": "Milliseconds since 1970: when it was offered, and when its state last changed.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "changedAt": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "from": {
+          "$ref": "#/definitions/FileFrom"
+        },
+        "held": {
+          "description": "The bytes that have passed.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "32 lower-case hexadecimal digits.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "description": "What the file is for, in the words of whoever sends it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phone": {
+          "description": "The phone at the other end, as `reach/read` names it.",
+          "type": "string"
+        },
+        "place": {
+          "description": "Where it landed on this computer. Not for a phone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "stamp": {
+          "description": "What tells this version of the source from another. For the phone alone, which compares it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/definitions/FileState"
+        },
+        "threadId": {
+          "description": "The session a file for the computer goes to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "way": {
+          "$ref": "#/definitions/FileWay"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FileFailure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it `failed`."
+        }
+      },
+      "required": [
+        "at",
+        "changedAt",
+        "from",
+        "held",
+        "id",
+        "name",
+        "phone",
+        "size",
+        "state",
+        "way"
+      ],
+      "type": "object"
+    },
+    "FileWay": {
+      "enum": [
+        "toPhone",
+        "toComputer"
+      ],
+      "type": "string"
+    },
     "FsChangedParams": {
       "properties": {
         "changedPaths": {
@@ -10407,6 +10668,25 @@
         },
         "params": {
           "$ref": "#/definitions/PairingUpdate"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "A file on its way changed its state, or came further. To the clients of this computer and to the phone concerned.",
+      "properties": {
+        "method": {
+          "enum": [
+            "files/changed"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/FileNews"
         }
       },
       "required": [

@@ -4098,6 +4098,118 @@
       ],
       "type": "object"
     },
+    "FilesAnswerParams": {
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "accept",
+        "id",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "FilesListParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "FilesOfferParams": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "16 random bytes as 32 lower-case hexadecimal digits, of the phone's making. The same id again is the same offer.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "stamp": {
+          "type": "string"
+        },
+        "threadId": {
+          "description": "The session the file is for. It lands in that session's folder, else in `Coy` in the downloads.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "opId",
+        "size",
+        "stamp"
+      ],
+      "type": "object"
+    },
+    "FilesSendParams": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "path": {
+          "description": "The whole path of a file of this computer.",
+          "type": "string"
+        },
+        "phone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "path",
+        "phone"
+      ],
+      "type": "object"
+    },
+    "FilesTransferParams": {
+      "additionalProperties": false,
+      "description": "Params of `files/pause`, `files/resume` and `files/cancel`.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "opId"
+      ],
+      "type": "object"
+    },
     "FsUnwatchParams": {
       "description": "Params of `fs/unwatch`.",
       "properties": {
@@ -17021,6 +17133,172 @@
         },
         "params": {
           "$ref": "#/definitions/ReachPhoneRemoveParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The files on their way between this computer and its phones, and the ones that were (ADR 0027).",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "files/list"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FilesListParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Offers a file of this computer to a phone, which answers with `files/answer`.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "files/send"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/FilesSendParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "A phone offers a file, and the computer agrees at once or refuses.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "files/offer"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/FilesOfferParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The phone's answer to a file it was offered.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "files/answer"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/FilesAnswerParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "files/pause"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/FilesTransferParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Goes on with a transfer that was paused, or that failed for a reason somebody has seen to.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "files/resume"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/FilesTransferParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Ends a transfer, and what came of it is thrown away. A file that is whole already lands all the same.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "files/cancel"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/FilesTransferParams"
         }
       },
       "required": [

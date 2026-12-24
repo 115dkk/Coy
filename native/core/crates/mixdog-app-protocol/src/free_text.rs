@@ -91,6 +91,9 @@ pub static FREE_TEXT: &[(Kind, &str, &[&str])] = &[
     (Kind::Request, "thread/name/set", &["/title"]),
     (Kind::Request, "project/update", &["/alias"]),
     (Kind::Request, "reach/phone/rename", &["/name"]),
+    // A file's name is cleaned before it names anything, and a note is only shown.
+    (Kind::Request, "files/offer", &["/name", "/note"]),
+    (Kind::Request, "files/send", &["/note"]),
     (Kind::Request, "remoteAccess/setName", &["/name"]),
     (Kind::Request, "remoteAccess/setClientAlias", &["/alias"]),
     (Kind::Request, "room/create", &["/input/name"]),

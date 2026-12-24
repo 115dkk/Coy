@@ -218,6 +218,8 @@ crate::notification_definitions! {
     // ---- connection-scoped
     ReachUpdated => "reach/updated" (crate::v2::reach::ReachState) @connection,
     ReachPairingUpdated => "reach/pairing/updated" (crate::v2::reach::PairingUpdate) @connection,
+    /// A file on its way changed its state, or came further. To the clients of this computer and to the phone concerned.
+    FilesChanged => "files/changed" (crate::v2::files::FileNews) @connection,
     Error => "error" (ErrorNotificationParams) @connection,
     ServerRequestResolved => "serverRequest/resolved" (ServerRequestResolvedParams) @connection,
     HostNotificationShow => "host/notification/show" (HostNotificationShowParams) @connection,
