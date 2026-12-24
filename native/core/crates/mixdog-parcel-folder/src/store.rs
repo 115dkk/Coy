@@ -25,6 +25,8 @@ use mixdog_statefile::Opts;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::mark;
+
 /// The version of the record.
 const VERSION: u32 = 1;
 
@@ -64,6 +66,8 @@ pub struct FolderStore {
     file: Option<File>,
     /// The source whose bytes are written, once they are.
     facts: Option<Facts>,
+    /// Says of the whole file that it came from elsewhere. A test has another one.
+    pub(crate) mark: fn(&Path) -> io::Result<()>,
 }
 
 impl FolderStore {
@@ -76,7 +80,7 @@ impl FolderStore {
         }
         let place = |ending: &str| folder.join(format!(".coy-{}.{ending}", offer.id));
         let (partial, record) = (place("part"), place("json"));
-        let mut store = Self { folder, name: clean_file_name(&offer.name), partial, record, file: None, facts: None };
+        let mut store = Self { folder, name: clean_file_name(&offer.name), partial, record, file: None, facts: None, mark: mark::from_elsewhere };
         store.file = match store.claim(OpenOptions::new().read(true).write(true)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             claimed => Some(claimed?),
@@ -264,6 +268,8 @@ impl Store for FolderStore {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "the partial file is not whole"));
         }
         flushed(file.sync_all(&Unlaned))?;
+        // Before it has a name by which anybody could open it. Not every volume can hold it, and the file is worth more than its mark.
+        let _ = (self.mark)(&self.partial);
         // The lock goes after the rename, so that no other store takes the file for a partial one.
         let name = self.take_a_name()?;
         self.file = None;

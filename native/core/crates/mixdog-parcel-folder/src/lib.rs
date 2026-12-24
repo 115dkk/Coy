@@ -4,6 +4,7 @@
 //! Every call blocks. The transfer makes them on the thread of its `Worker`, which hands out no proof of a lane, so they go
 //! through [`mixdog_fsio::Unlaned`]. Opening a source or a store blocks as well, and that is on the caller's thread.
 
+mod mark;
 mod source;
 mod store;
 
