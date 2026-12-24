@@ -229,8 +229,9 @@ private fun Entry(file: Parcel, onClick: () -> Unit, modifier: Modifier, buttons
                 Text(withoutDisguise(file.name), style = Type.entry, maxLines = if (largeText) 3 else 2, overflow = TextOverflow.MiddleEllipsis)
                 under()
             }
-            // In the middle of the two lines that most have. One with more to say has them at its top all the same.
-            Row(Modifier.offset(y = (-2).dp)) { buttons() }
+            // In the middle of the two lines that most have. One with more to say has them at its top all the same. They move to the left
+            // together: one that was moved alone would lie over the edge of the other.
+            Row(Modifier.offset(x = (-4).dp, y = (-2).dp)) { buttons() }
         }
     }
 }
@@ -255,7 +256,7 @@ private fun Going(file: Parcel, shown: FilesShown, actions: FilesActions, onMore
             } else {
                 IconAct(Icons.Pause, "${text(R.string.files_pause)}, $name", { actions.pause(file.ref) })
             }
-            IconAct(Icons.More, "${text(R.string.file_choices)}, $name", onMore, Modifier.offset(x = (-4).dp), tint = colors.muted)
+            IconAct(Icons.More, "${text(R.string.file_choices)}, $name", onMore, tint = colors.muted)
         },
     ) {
         val amount = resources.amount(file.held, file.size).takeIf { moves || file.held > 0 } ?: file.size?.let(resources::bytes)
@@ -284,7 +285,6 @@ private fun Past(file: Parcel, actions: FilesActions, onMore: () -> Unit, modifi
                 Icons.More,
                 "${text(R.string.file_choices)}, ${withoutDisguise(file.name)}",
                 onMore,
-                Modifier.offset(x = (-4).dp),
                 tint = colors.muted,
             )
         },

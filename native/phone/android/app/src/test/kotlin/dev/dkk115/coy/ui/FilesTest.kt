@@ -295,6 +295,48 @@ class FilesTest {
         assertTrue(service.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 
+    private fun box(says: String) = rule.onNodeWithContentDescription(says).fetchSemanticsNode().boundsInWindow
+
+    /** Puts a finger on the screen where [says] stands for a screen reader, as the lab does it, for 60 ms. */
+    private fun touch(says: String) {
+        val at = box(says).center
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            rule.runOnUiThread {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at.x, at.y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+                rule.activity.window.decorView.dispatchTouchEvent(event)
+            }
+            pause(60)
+        }
+    }
+
+    /** The page is open while the computer is away. When that is back, one file arrives and the others turn out to be paused. */
+    @Test
+    @Config(qualifiers = "ko-rKR-w411dp-h914dp-420dpi")
+    fun `the button of a file takes the finger that comes down in its middle`() {
+        core.away()
+        files(file("n", FileState.UNHEARD, comes = false, name = "note.txt"), file("r", FileState.WAITING, comes = false, name = "recording.wav"))
+        rule.onNodeWithText("파일 2개").performClick()
+        settle()
+        pause(1_000)
+        core.online()
+        settle()
+        files(
+            file("n", FileState.DONE, comes = false, name = "note.txt", size = 37),
+            file("b", FileState.PAUSED, name = "build.apk", size = 134_000_000, held = 2_800_000),
+            file("r", FileState.PAUSED, comes = false, name = "recording.wav", size = 134_000_000, held = 1_500_000),
+        )
+        pause(2_000)
+        for (name in listOf("recording.wav", "build.apk")) {
+            val (goesOn, more) = box("재개, $name") to box("이 파일의 다른 작업, $name")
+            assertTrue("$goesOn lies under $more", goesOn.right <= more.left)
+        }
+        touch("재개, recording.wav")
+        assertEquals(listOf("resume r"), did)
+        touch("재개, build.apk")
+        assertEquals(listOf("resume r", "resume b"), did)
+    }
+
     private fun sharing(at: Uri) = Intent(Intent.ACTION_SEND, null, app, SendActivity::class.java).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, at)
 
     @Test
