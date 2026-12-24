@@ -891,6 +891,7 @@ name = "coy-engine-host"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "coy-engine-fence",
  "coy-frame-channel",
  "coy-page-link",
  "futures-core",
@@ -908,6 +909,7 @@ dependencies = [
 name = "coy-frame-channel"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "memmap2",
 ]
 

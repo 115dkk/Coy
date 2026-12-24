@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use coy_i18n::Arg;
-use coy_page_link::{Facts, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
+use coy_page_link::{Facts, Folders, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
 use futures_core::Stream;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -98,6 +98,12 @@ impl Global for Known {}
 /// The connection to the core is another, or gone.
 pub(super) fn set_core(core: Option<&Core>, cx: &mut App) {
     cx.default_global::<Known>().offered = core.is_some_and(link::is_offered);
+}
+
+/// The folders that this program and the engine have in common. The engine tells no path, and none that it told would be opened
+/// (docs/adr/0029). The core of this computer has the same variables, so it knows the same data folder.
+fn folders() -> Option<Folders> {
+    mixdog_launch::crash_capture::paths::data_dir().map(|data| Folders::of_data(&data))
 }
 
 /// Whether pages can be shown here at all.
@@ -505,7 +511,8 @@ impl PageDocument {
 
     fn attached(&mut self, way: Result<Way, NoPage>, window: &mut Window, cx: &mut Context<Self>) {
         let opened = way.and_then(|way| {
-            let opened = Pipe::open(&way).map_err(|error| NoPage::Failed(error.to_string().into()))?;
+            let folders = folders().ok_or_else(|| NoPage::Failed("nobody knows where Coy's folder is".into()))?;
+            let opened = Pipe::open(&way, folders.frames()).map_err(|error| NoPage::Failed(error.to_string().into()))?;
             Ok((way, opened))
         });
         let (way, (pipe, mut incoming, mut news)) = match opened {

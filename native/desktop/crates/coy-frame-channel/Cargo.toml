@@ -10,3 +10,6 @@ workspace = true
 
 [dependencies]
 memmap2 = "=0.9.12"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2" # How a file is opened that somebody else has made.

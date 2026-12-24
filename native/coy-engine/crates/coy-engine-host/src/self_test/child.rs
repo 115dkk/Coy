@@ -2,13 +2,14 @@ use std::collections::hash_map::RandomState;
 use std::fs;
 use std::hash::BuildHasher;
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use coy_frame_channel::{FrameReader, InputEvent};
+use coy_page_link::Folders;
 use serde_json::Value;
 
 use super::Probe;
@@ -28,8 +29,9 @@ fn safe_text(text: &str) -> bool {
         && !text.chars().any(char::is_control)
 }
 
-pub struct Profile(pub PathBuf);
-impl Profile {
+/// Coy's data folder for the length of the test.
+pub struct Data(PathBuf);
+impl Data {
     pub fn create() -> Probe<Self> {
         let path = std::env::temp_dir().join(nonce());
         let builder = &mut fs::DirBuilder::new();
@@ -41,8 +43,13 @@ impl Profile {
         builder.create(&path).map_err(|_| "profile creation failed")?;
         Ok(Self(path))
     }
+
+    /// The guest makes it, and the folders beside it.
+    fn profile(&self) -> PathBuf {
+        self.0.join("engine").join("profile")
+    }
 }
-impl Drop for Profile {
+impl Drop for Data {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
@@ -67,18 +74,19 @@ impl Drop for Process {
     fn drop(&mut self) {
         self.kill();
         self.reader.take();
-        #[cfg(unix)]
-        let _ = fs::remove_file(std::env::temp_dir().join(format!("coy-frames-{}", self.channel)));
     }
 }
 
 pub struct Session<'a> {
     server: &'a Server,
-    profile: &'a Path,
+    profile: PathBuf,
+    frames: PathBuf,
     process: Option<Process>,
     pub picture: Picture,
     pub reports: Vec<String>,
     pub gl: Value,
+    /// What the guest says of its fence.
+    pub fence: Value,
     pub peak: u64,
     pub deadline: Instant,
     sample: Option<Value>,
@@ -88,14 +96,16 @@ pub struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    pub fn new(server: &'a Server, profile: &'a Path, deadline: Instant) -> Self {
+    pub fn new(server: &'a Server, data: &Data, deadline: Instant) -> Self {
         Self {
             server,
-            profile,
+            profile: data.profile(),
+            frames: Folders::of_data(&data.0).frames(),
             process: None,
             picture: Picture::default(),
             reports: vec![],
             gl: Value::Null,
+            fence: Value::Null,
             peak: 0,
             deadline,
             sample: None,
@@ -119,7 +129,7 @@ impl<'a> Session<'a> {
             .arg("--guest")
             .arg(&channel)
             .arg(format!("{}/?{run}", self.server.origin))
-            .arg(self.profile)
+            .arg(&self.profile)
             .stdin(Stdio::null())
             .stderr(Stdio::inherit())
             .stdout(Stdio::piped())
@@ -160,6 +170,9 @@ impl<'a> Session<'a> {
                     };
                 }
             }
+            if let Some(fence) = data.get("fence") {
+                self.fence = fence.clone();
+            }
             if let Some(peak) = data["peak_bytes"].as_u64() {
                 self.peak = self.peak.max(peak);
             }
@@ -177,6 +190,7 @@ impl<'a> Session<'a> {
                     "software context" => "software context creation failed",
                     "make current" => "make current failed",
                     "channel creation" => "channel creation failed",
+                    "folders" => "the engine's folders cannot be made",
                     _ => "guest reported an error",
                 });
             }
@@ -191,7 +205,7 @@ impl<'a> Session<'a> {
             return Err("guest exited unexpectedly");
         }
         if p.reader.is_none() {
-            p.reader = FrameReader::open(&p.channel).ok();
+            p.reader = FrameReader::open(&self.frames, &p.channel).ok();
         }
         if let Some(reader) = &mut p.reader {
             if self.watchdog && reader.writer_silence_micros() > 5_000_000 {
