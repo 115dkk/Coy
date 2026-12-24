@@ -23,6 +23,7 @@ use tokio::sync::oneshot;
 /// What stays free on the disk. Coy keeps its sessions there, and a person may pick a film without a thought of how large it is.
 const FREE: u64 = 1 << 30;
 /// How much is copied before it is asked again whether anybody still wants it.
+#[cfg(not(windows))]
 const PIECE: u64 = 64 << 20;
 
 /// The files of one pick, where the engine can read them. They go when this is dropped.
