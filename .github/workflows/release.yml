@@ -18,6 +18,8 @@ name: Release
 #   coy          the desktop app (coy-desktop) with the core's archive unpacked under core/, where the app looks for coyd.
 #                Both are built from checkouts stamped with one version, and each build proves it on the packed folder:
 #                the app starts its core and the core accepts the app's initialize (scripts/check-desktop-bundle.mjs).
+#                core/native-tools/engine/ holds the browser engine (coy-engine, ADR 0002) that the core starts for a page of
+#                this computer, and the packed one has to load such a page (scripts/check-bundle-page.mjs).
 #   coy-core     the core's three programs (coyd, coy, coy-askpass), the native helpers the core runs from native-tools/
 #                beside coyd (mixdog-graph, mixdog-computer), the Office templates the core reads beside coyd
 #                and, for Linux, the GNOME Shell extension that Computer Use installs on Wayland
@@ -28,7 +30,7 @@ name: Release
 #   coy-spikes   the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames) from native/desktop.
 # Nothing is signed yet.
 #
-# The builds use no dependency cache. The CI caches of main fill the repository's 10 GB already, and four more (the core and
+# The builds, that of the engine with it, use no dependency cache. The CI caches of main fill the repository's 10 GB already, and four more (the core and
 # the desktop, on each system) would evict them for a run that happens once per release.
 
 on:
@@ -67,10 +69,17 @@ on:
       - scripts/check-archive-turn.mjs
       - scripts/check-archive-egress.mjs
       - scripts/check-desktop-bundle.mjs
+      - scripts/check-bundle-page.mjs
       - scripts/rust-core/lib/core-session.mjs
       - scripts/phone/lab.mjs
       - scripts/phone/lib/**
       - .github/actions/phone-lab-eyes/**
+      - .github/actions/build-engine/**
+      - scripts/servo/**
+      - native/coy-engine/**
+      - "!native/coy-engine/*.md"
+      - native/core/crates/mixdog-app-server-daemon/src/engine_process*
+      - native/core/crates/mixdog-app-server-daemon/src/engine_process/**
       - native/core/crates/mixdog-reach*/**
       - native/desktop/**
 
@@ -435,15 +444,59 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 3 }}
 
+  # The browser engine with Servo linked in (native/coy-engine, ADR 0002). It is the longest single build and shares nothing with the
+  # others; the bundle job packs it.
+  engine:
+    name: engine (${{ matrix.key }})
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: linux-x64
+            runner: ubuntu-22.04
+          - key: win32-x64
+            runner: windows-2022
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/build-engine
+        with:
+          stage: ${{ runner.temp }}/stage
+          evidence: ${{ runner.temp }}/evidence
+      - name: Hand the engine to the bundle job
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: engine-${{ matrix.key }}
+          path: ${{ runner.temp }}/stage
+          if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 3 }}
+      - name: Keep what the self test found
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: engine-evidence-${{ matrix.key }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The app and the core in one folder per platform: coy-desktop at the top and the core's archive unpacked under core/,
   # where the app looks for coyd (mixdog-launch core_binary). The two were built in separate jobs from checkouts stamped with
   # one version; the check starts the packed app in a fresh home and passes only once its core has accepted the app's
   # initialize, which is what a version mismatch would refuse.
   bundle:
     name: bundle (${{ matrix.key }})
-    needs: [plan, build, desktop]
+    needs: [plan, build, desktop, engine]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -470,7 +523,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           for attempt in 1 2 3; do
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev xvfb xauth mesa-vulkan-drivers && break
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev xvfb xauth mesa-vulkan-drivers libegl1 libgl1-mesa-dri && break
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep $((attempt * 10))
           done
@@ -482,7 +535,11 @@ jobs:
         with:
           name: desktop-app-${{ matrix.key }}
           path: desktop-app
-      # An artifact keeps no file modes: the app gets its executable bit back. The core's programs keep theirs inside the
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: engine-${{ matrix.key }}
+          path: engine
+      # An artifact keeps no file modes: the app and the engine get their executable bit back. The core's programs keep theirs inside the
       # core's archive. The licence and the notice at the top are the app's; core/ carries the core's own.
       - name: Assemble the bundle
         env:
@@ -496,16 +553,26 @@ jobs:
           tar -xzf "core-archive/coy-core-${VERSION}-${KEY}.tar.gz" -C "dist/$dir/core"
           cp "desktop-app/coy-desktop${EXE}" "dist/$dir/"
           chmod +x "dist/$dir/coy-desktop${EXE}"
+          # Where the core looks for the engine (mixdog-app-server-daemon, engine_process/program.rs).
+          cp -r engine "dist/$dir/core/native-tools/engine"
+          chmod +x "dist/$dir/core/native-tools/engine/coy-engine${EXE}"
           cp native/desktop/bundle-readme.txt "dist/$dir/README.txt"
           cp LICENSE NOTICE.md "dist/$dir/"
           cp LICENSES/rust-crates-desktop-NOTICE.txt "dist/$dir/licenses/rust-crates-NOTICE.txt"
-          cp LICENSES/MIT.txt LICENSES/Apache-2.0.txt LICENSES/desktop-fonts-OFL-1.1.txt "dist/$dir/licenses/"
+          cp LICENSES/rust-crates-engine-NOTICE.txt "dist/$dir/licenses/"
+          cp LICENSES/MIT.txt LICENSES/Apache-2.0.txt LICENSES/MPL-2.0.txt LICENSES/desktop-fonts-OFL-1.1.txt "dist/$dir/licenses/"
+          if [[ "$RUNNER_OS" == Windows ]]; then cp LICENSES/angle-BSD-3-Clause.txt "dist/$dir/licenses/"; fi
           find "dist/$dir" -maxdepth 2 | sort
       - name: Start the packed app against its core
         env:
           KEY: ${{ matrix.key }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/check-desktop-bundle.mjs --bundle "dist/coy-${VERSION}-${KEY}"
+      - name: Open a page of this computer with the packed engine
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/check-bundle-page.mjs --bundle "dist/coy-${VERSION}-${KEY}"
       - name: Pack the bundle
         env:
           KEY: ${{ matrix.key }}
@@ -668,7 +735,7 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: [plan, main_gate, gate, build, desktop, bundle, phone-lab]
+    needs: [plan, main_gate, gate, build, desktop, engine, bundle, phone-lab]
     # One of the two gates is always skipped, and a skipped need would skip this job without a status function. A pull request's
     # plan is the pull request's own code, so what it says is not enough here.
     if: >-
@@ -678,6 +745,7 @@ jobs:
       && (needs.main_gate.outputs.passed == 'true' || needs.gate.result == 'success')
       && needs.build.result == 'success'
       && needs.desktop.result == 'success'
+      && needs.engine.result == 'success'
       && needs.bundle.result == 'success'
       && needs.phone-lab.result == 'success'
     runs-on: ubuntu-22.04
@@ -717,7 +785,7 @@ jobs:
               echo "[Every commit](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${TAG})"
             fi
             printf '\n## Files\n\n'
-            echo '- `coy-'"${TAG#v}"'-*` holds the desktop app (`coy-desktop`) and, under `core/`, the core it starts, one archive per platform; `README.txt` inside says how to run it. Start here.'
+            echo '- `coy-'"${TAG#v}"'-*` holds the desktop app (`coy-desktop`) and, under `core/`, the core it starts and the browser engine for pages of this computer (`coy-engine`, with Servo), one archive per platform; `README.txt` inside says how to run it. Start here.'
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the files the core reads beside `coyd` (the Office templates and, on Linux, the GNOME Shell extension that finds windows on Wayland), one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
             echo '- The programs have their own names, data folder (`~/.coy`), daemon and keychain entries, so they run beside an installed Mixdog without reading or changing its data (docs/adr/0007).'

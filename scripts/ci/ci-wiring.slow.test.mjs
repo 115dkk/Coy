@@ -126,11 +126,11 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
   });
 }
 
-test('the release gates the exact build commit and only publishes after the build, desktop, bundle and phone-lab jobs pass', () => {
-  const { main_gate: wait, gate: call, build, desktop, bundle, publish, 'phone-lab': lab } = release.jobs;
+test('the release gates the exact build commit and only publishes after the build, desktop, engine, bundle and phone-lab jobs pass', () => {
+  const { main_gate: wait, gate: call, build, desktop, engine, bundle, publish, 'phone-lab': lab } = release.jobs;
   assert.equal(call.uses, './.github/workflows/ci.yml');
   assert.equal(call.with.ref, '${{ needs.plan.outputs.sha }}');
-  for (const job of [build, desktop, bundle, lab]) {
+  for (const job of [build, desktop, engine, bundle, lab]) {
     assert.equal(stepsOf(job).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
   }
   // A new tag is on main's tip, whose own run of ci.yml is waited for; the commit of any other publication gets a run here.
@@ -140,8 +140,17 @@ test('the release gates the exact build commit and only publishes after the buil
   const waiting = stepsOf(wait).find((step) => step.id === 'wait');
   assert.equal(waiting.env.SHA, call.with.ref);
   assert.deepEqual(gate.on.push.branches, ['main']);
-  for (const job of [build, desktop]) assert.equal(job.if, "needs.plan.outputs.build == 'true'");
-  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'main_gate', 'phone-lab', 'plan']);
+  for (const job of [build, desktop, engine]) assert.equal(job.if, "needs.plan.outputs.build == 'true'");
+  assert.deepEqual(needsOf(publish).sort(), [
+    'build',
+    'bundle',
+    'desktop',
+    'engine',
+    'gate',
+    'main_gate',
+    'phone-lab',
+    'plan',
+  ]);
   assert.equal(
     publish.if,
     [
@@ -149,13 +158,14 @@ test('the release gates the exact build commit and only publishes after the buil
       "github.event_name != 'pull_request'",
       publishes,
       "(needs.main_gate.outputs.passed == 'true' || needs.gate.result == 'success')",
-      ...['build', 'desktop', 'bundle', 'phone-lab'].map((job) => `needs.${job}.result == 'success'`),
+      ...['build', 'desktop', 'engine', 'bundle', 'phone-lab'].map((job) => `needs.${job}.result == 'success'`),
     ].join(' && ')
   );
   // A phone is paired with the bundle that is published, not with a build of its own.
   assert.ok(needsOf(lab).includes('bundle'));
-  // The bundle packs what the two build jobs made, from checkouts stamped with one version.
-  assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'plan']);
+  // The bundle packs what the build jobs made. The app and the core come from checkouts stamped with one version; the engine learns the
+  // core's from the core.
+  assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'engine', 'plan']);
   for (const job of [build, desktop]) {
     const stamp = stepsOf(job).find((step) => step.name === 'Stamp the version');
     assert.equal(stamp?.run, 'node scripts/set-core-version.mjs "$VERSION"');
@@ -1110,8 +1120,16 @@ test('every crate the released programs link makes a release due', () => {
   for (const [job, workspace] of [
     ['build', 'native/core'],
     ['desktop', 'native/desktop'],
+    ['engine', 'native/coy-engine'],
   ]) {
-    const steps = release.jobs[job].steps.map(({ run = '' }) => run).join('\n');
+    // The engine's steps are an action's, which a run by hand uses too.
+    const steps = release.jobs[job].steps
+      .flatMap(({ uses = '', run = '' }) =>
+        uses.startsWith('./')
+          ? parse(read(`${uses.slice(2)}/action.yml`)).runs.steps.map((step) => step.run ?? '')
+          : run
+      )
+      .join('\n');
     const args = ['metadata', '--locked', '--no-deps', '--format-version', '1'];
     const metadata = execFileSync('cargo', args, { cwd: join(root, workspace), encoding: 'utf8', maxBuffer: 1 << 28 });
     const crates = new Map(JSON.parse(metadata).packages.map((crate) => [crate.name, crate]));
@@ -1132,7 +1150,10 @@ test('every crate the released programs link makes a release due', () => {
       }
     };
     const programs = [...steps.matchAll(/ -p ([a-z-]+)/g)].map(([, name]) => name).filter((name) => crates.has(name));
-    assert.ok(programs.length > 2, `the programs that ${job} builds: ${programs}`);
+    assert.ok(
+      programs.length >= { build: 3, desktop: 3, engine: 1 }[job],
+      `the programs that ${job} builds: ${programs}`
+    );
     programs.forEach(link);
     assert.ok(linked.size > programs.length);
     for (const name of linked) {
