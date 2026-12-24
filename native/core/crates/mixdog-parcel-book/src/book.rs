@@ -3,6 +3,8 @@
 //! One lock holds the rows, and everybody hears of a change under it, so the last word anybody hears is about the last change. The
 //! disk is written behind it, each time with the rows as they are then.
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -51,7 +53,7 @@ pub const MOST_OPEN: usize = 100;
 /// The longest note that goes with a file, in characters.
 pub const MAX_NOTE_CHARS: usize = 500;
 
-/// Those that ended stay so long, and no more of them than that.
+/// Those that ended stay so long, and no more of one phone's than that.
 const ENDED_STAY: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const MOST_ENDED: usize = 200;
 
@@ -611,19 +613,21 @@ impl Book {
 
     fn forget_the_oldest(&self, pages: &mut Pages) {
         let until = self.now().saturating_sub(u64::try_from(ENDED_STAY.as_millis()).unwrap_or(u64::MAX));
-        let ended = |row: &Row| !row.transfer.is_open() && row.live.is_none();
-        let mut times: Vec<u64> = pages.rows.iter().filter(|row| ended(row)).map(|row| row.transfer.changed_at).collect();
-        times.sort_unstable();
-        let mut too_many = times.len().saturating_sub(MOST_ENDED);
-        let newest_to_go = too_many.checked_sub(1).map(|last| times[last]);
-        pages.rows.retain(|row| {
-            let changed_at = row.transfer.changed_at;
-            let goes = ended(row) && (changed_at < until || (too_many > 0 && newest_to_go.is_some_and(|newest| changed_at <= newest)));
-            if goes {
-                too_many = too_many.saturating_sub(1);
-            }
-            !goes
-        });
+        let mut ended: Vec<(u64, usize)> = Vec::new();
+        for (at, row) in pages.rows.iter().enumerate().filter(|(_, row)| !row.transfer.is_open() && row.live.is_none()) {
+            ended.push((row.transfer.changed_at, at));
+        }
+        ended.sort_unstable_by_key(|row| Reverse(*row));
+        // Counted for each phone, so that none can make the core forget what another may still go on with.
+        let mut newer: HashMap<&str, usize> = HashMap::new();
+        let mut goes = vec![false; pages.rows.len()];
+        for (changed_at, at) in ended {
+            let newer = newer.entry(&pages.rows[at].transfer.phone).or_default();
+            goes[at] = changed_at < until || *newer >= MOST_ENDED;
+            *newer += 1;
+        }
+        let mut goes = goes.into_iter();
+        pages.rows.retain(|_| goes.next() != Some(true));
     }
 
     /// Throws away the partial files of offers the book does not know, a day after their last change. Such a one stays when the core

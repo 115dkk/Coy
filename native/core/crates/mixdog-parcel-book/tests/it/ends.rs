@@ -49,6 +49,21 @@ async fn of_those_that_ended_the_newest_two_hundred_stay() {
     assert!(there.contains(&open.id) && ended[3..].iter().all(|id| there.contains(id)) && !ended[..3].iter().any(|id| there.contains(id)));
 }
 
+/// What one phone does cannot make the core forget another's: with a failed transfer its partial file would go too.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_phone_has_its_own_two_hundred() {
+    let core = Core::new().await;
+    let path = core.write("a", b"a");
+    let kept = core.send(PHONE, &path).await.unwrap();
+    core.book.act(None, &kept.id.to_string(), Act::Cancel).await.unwrap();
+    for _ in 0..201 {
+        core.clock.fetch_add(1, Ordering::SeqCst);
+        let one = core.send(OTHER, &path).await.unwrap();
+        core.book.act(Some(OTHER), &one.id.to_string(), Act::Refuse).await.unwrap();
+    }
+    assert_eq!((core.book.list(Some(PHONE)).len(), core.book.list(Some(OTHER)).len()), (1, 200));
+}
+
 /// The partial files of two transfers: the book knows the one, and lost the other.
 #[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "a test makes files older than they are")]
 #[tokio::test(flavor = "multi_thread")]
