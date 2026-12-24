@@ -93,9 +93,10 @@ fn an_engine_finds_what_the_one_before_it_has_written() {
 #[test]
 fn a_program_in_the_persons_own_folder_starts_behind_the_fence() {
     let place = Place::new();
+    support::close_to_others(&place.0);
+    // It has the rights that the folder hands down, as one that was unpacked there.
     let program = place.0.join("fenced.exe");
     fs::copy(example("fenced"), &program).unwrap();
-    support::close_to_others(&place.0);
     holds(&run(&program, &place, false, |_| {}));
 }
 

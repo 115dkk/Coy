@@ -94,11 +94,11 @@ mod of_windows {
         }
     }
 
-    /// Leaves nobody but the person, the system and the administrators in a folder and all that is in it.
+    /// Leaves nobody but the person, the system and the administrators in a folder and in what is put there from now on.
     pub fn close_to_others(folder: &Path) {
         let user = format!("{}:(OI)(CI)F", std::env::var("USERNAME").unwrap());
         let mut icacls = Command::new("icacls");
-        icacls.arg(folder).args(["/inheritance:r", "/grant:r", &user, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/T", "/Q"]);
+        icacls.arg(folder).args(["/inheritance:r", "/grant:r", &user, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q"]);
         assert!(icacls.status().unwrap().success());
     }
 
