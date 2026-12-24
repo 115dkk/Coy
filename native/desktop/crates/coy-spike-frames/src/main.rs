@@ -5,6 +5,8 @@
 //! frames per second, frame age, copy time, skipped frames and the input round trip. The report goes to a file and the
 //! clipboard.
 
+#![allow(clippy::print_stdout, reason = "the smoke run says so on its standard output")]
+
 mod metrics;
 mod producer;
 mod smoke;
@@ -191,7 +193,8 @@ impl FrameSpike {
     fn summary_line(&self) -> String {
         let m = &self.metrics;
         format!(
-            "{}x{} (scale {}, target {} fps): shown fps p50 {} p5 {}, frame age p50 {} ms p95 {} ms, copy p50 {} ms p95 {} ms, frame interval p95 {} ms, skipped {} of {}, input round trip p50 {} ms p95 {} ms",
+            "{}x{} (scale {}, target {} fps): shown fps p50 {} p5 {}, frame age p50 {} ms p95 {} ms, copy p50 {} ms p95 {} ms, frame interval p95 {} ms, \
+            skipped {} of {}, input round trip p50 {} ms p95 {} ms",
             self.image_size.0,
             self.image_size.1,
             self.run_scale,

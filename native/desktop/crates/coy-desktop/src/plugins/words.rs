@@ -144,6 +144,7 @@ pub fn is_busy(message: &str) -> bool {
     refusal(message) == Refusal::Words(BUSY)
 }
 
+#[allow(clippy::disallowed_methods, reason = "a test may wait")]
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};

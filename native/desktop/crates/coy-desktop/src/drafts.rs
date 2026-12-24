@@ -10,6 +10,8 @@
 //! Two new tasks of one folder have two drafts, and a second window of Coy, which is a program of its own, sees nothing of what the first one has
 //! in its fields: each holds a lock on its drafts, which the system takes away when the program ends in whatever way.
 
+#![allow(clippy::disallowed_methods, reason = "the drafts have a thread of their own; at the start and at the end the window waits for it")]
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};

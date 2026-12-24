@@ -437,6 +437,7 @@ fn nameable(name: &str) -> bool {
 /// What the text of the command field comes to when it is more than a program: a command line that was pasted whole, as the
 /// instructions of most servers give it, or a path in quotes, as a file manager copies it. Quotes hold words together. `None` for a
 /// text that stays as it is, one with quotes that do not end or the path of a program that is there.
+#[allow(clippy::disallowed_methods, reason = "asked once, when a command was put in")]
 fn command_line(text: &str) -> Option<(String, Vec<String>)> {
     if Path::new(text).is_file() {
         return None;

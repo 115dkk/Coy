@@ -1,5 +1,7 @@
 //! Real sockets, raw keys and WebSockets. The host here has no core behind it: it can go silent at any step.
 
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -93,7 +95,7 @@ impl Host {
         TlsAcceptor::from(Arc::new(config)).accept(tcp).await
     }
 
-    #[allow(clippy::result_large_err)] // tungstenite's callback
+    #[allow(clippy::result_large_err, reason = "the callback's type is tungstenite's")]
     async fn socket(&self, alpn: Alpn) -> Socket {
         let stream = self.tls(alpn, self.phone.public_key().digest()).await.unwrap();
         assert_eq!(tls::peer(stream.get_ref().1, alpn).unwrap().into_key(), self.phone.public_key());

@@ -525,6 +525,7 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
 }
 
 /// Where the links on the way to `folder` lead.
+#[allow(clippy::disallowed_methods, reason = "asked on a thread for what waits")]
 async fn real_path(folder: &str) -> Option<Arc<str>> {
     let folder = folder.to_owned();
     let real = tokio::task::spawn_blocking(move || std::fs::canonicalize(folder)).await.ok()?.ok()?;

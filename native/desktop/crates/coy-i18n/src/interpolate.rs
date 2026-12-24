@@ -1,5 +1,3 @@
-use std::fmt::Write;
-
 use crate::{Arg, Locale};
 
 /// Scan only the template, never the inserted values. As in i18next with
@@ -20,8 +18,8 @@ pub(crate) fn interpolate(mut text: &str, locale: Locale, count: Option<i64>, ar
                     text = resolve_particle(value, text, &mut output);
                 }
             }
-            Some(Arg::Int(n)) => write!(output, "{n}").unwrap(),
-            None => write!(output, "{{{{{placeholder}}}}}").unwrap(),
+            Some(Arg::Int(n)) => output.push_str(&n.to_string()),
+            None => output.extend(["{{", placeholder, "}}"]),
         }
     }
     output.push_str(text);

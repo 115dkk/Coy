@@ -1648,7 +1648,8 @@ impl Shell {
                     t(cx, "Another version of Coy is running"),
                     Some(t_with(
                         cx,
-                        "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.",
+                        "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start \
+                        its own.",
                         &versions,
                     )),
                 )

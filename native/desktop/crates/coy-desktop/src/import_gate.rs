@@ -1,5 +1,7 @@
 //! The Mixdog import gate (ADR 0016) and the desktop's own preferences file, without a window.
 
+#![allow(clippy::disallowed_methods, reason = "the import runs beside the window; the preferences are a few kilobytes beside the core's own data")]
+
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fs;

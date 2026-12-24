@@ -1,6 +1,8 @@
 //! The pairing screen's card on every monitor, at every scale and text size and in every language, measured with the system's own
 //! text engine: nothing overlaps, nothing is cut, the way out is always there and always in the same place, the code is legible.
 
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;

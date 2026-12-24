@@ -1,0 +1,35 @@
+# The window is drawn by one thread, and whatever makes that thread wait makes the window stand still. Files are the core's to read; what the
+# app reads itself, it reads beside the window (`cx.background_spawn`, a thread of its own). A module that does so says it once, at its top.
+# Clippy reads the file nearest to the crate and no other, so ../../clippy.toml is restated here.
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+allow-unwrap-in-tests = true
+
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "the window stands still; wait with `cx.background_executor().timer`" },
+    { path = "std::process::Command::new", reason = "a program is the core's to start; what the app starts itself, it starts beside the window" },
+    { path = "std::fs::read", reason = "read files beside the window" },
+    { path = "std::fs::read_to_string", reason = "read files beside the window" },
+    { path = "std::fs::read_dir", reason = "read folders beside the window" },
+    { path = "std::fs::write", reason = "write files beside the window" },
+    { path = "std::fs::copy", reason = "copy files beside the window" },
+    { path = "std::fs::rename", reason = "move files beside the window" },
+    { path = "std::fs::remove_file", reason = "delete files beside the window" },
+    { path = "std::fs::remove_dir_all", reason = "delete folders beside the window" },
+    { path = "std::fs::create_dir_all", reason = "make folders beside the window" },
+    { path = "std::fs::metadata", reason = "a folder on a network can take long to answer; ask beside the window" },
+    { path = "std::fs::canonicalize", reason = "a folder on a network can take long to answer; ask beside the window" },
+    { path = "std::fs::File::open", reason = "read files beside the window" },
+    { path = "std::fs::File::create", reason = "write files beside the window" },
+    { path = "std::fs::OpenOptions::open", reason = "open files beside the window" },
+    { path = "std::path::Path::exists", reason = "a folder on a network can take long to answer; ask beside the window" },
+    { path = "std::path::Path::try_exists", reason = "a folder on a network can take long to answer; ask beside the window" },
+    { path = "std::path::Path::is_file", reason = "a folder on a network can take long to answer; ask beside the window" },
+    { path = "std::path::Path::is_dir", reason = "a folder on a network can take long to answer; ask beside the window" },
+    { path = "std::path::Path::canonicalize", reason = "a folder on a network can take long to answer; ask beside the window" },
+    { path = "std::path::Path::metadata", reason = "a folder on a network can take long to answer; ask beside the window" },
+    { path = "std::path::Path::read_dir", reason = "read folders beside the window" },
+    { path = "std::sync::mpsc::Receiver::recv", reason = "the window stands still until something comes" },
+    { path = "std::sync::mpsc::Receiver::recv_timeout", reason = "the window stands still until something comes" },
+    { path = "std::thread::JoinHandle::join", reason = "the window stands still until the thread has ended" },
+]

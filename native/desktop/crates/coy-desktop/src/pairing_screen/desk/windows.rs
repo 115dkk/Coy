@@ -29,7 +29,7 @@ use crate::pairing_screen::backdrop::Picture;
 /// Lets no input method load into this program, before its first window: on a desktop of its own some show a black screen or never come
 /// to rest (https://keepass.info/help/kb/sec_desk.html), and nothing is written here.
 pub fn no_input_method() {
-    // All ones: every thread of the program.
+    // SAFETY: the call takes a number alone. All ones: every thread of the program.
     if unsafe { ImmDisableIME(u32::MAX) } == 0 {
         log::warn!("the input method could not be switched off");
     }
@@ -38,13 +38,15 @@ pub fn no_input_method() {
 /// A desktop this program opened.
 struct Opened(HDESK);
 
-// A handle of a desktop is a number of the whole process.
+// SAFETY: a handle of a desktop is a number of the whole process, good on every thread.
 unsafe impl Send for Opened {}
+// SAFETY: as above, and nothing changes it.
 unsafe impl Sync for Opened {}
 
 impl Opened {
     /// The desktop the person is on now.
     fn input() -> Option<Opened> {
+        // SAFETY: the call takes numbers alone; what it gives back is looked at below.
         let desktop = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS | DESKTOP_WRITEOBJECTS | DESKTOP_SWITCHDESKTOP) };
         (!desktop.is_null()).then_some(Opened(desktop))
     }
@@ -56,7 +58,8 @@ impl Opened {
 
 impl Drop for Opened {
     fn drop(&mut self) {
-        // Refused while a thread is still on it; the end of the process closes it then.
+        // SAFETY: the handle is this value's own and is not used after it. Refused while a thread is still on it; the end of the
+        // process closes it then.
         unsafe { CloseDesktop(self.0) };
     }
 }
@@ -64,12 +67,14 @@ impl Drop for Opened {
 fn name(desktop: HDESK) -> Option<Vec<u16>> {
     let mut name = [0_u16; 256];
     let mut bytes = 0;
+    // SAFETY: `name` and `bytes` are written to while the call runs, and it is told how many bytes `name` has.
     let read = unsafe { GetUserObjectInformationW(desktop, UOI_NAME, name.as_mut_ptr().cast(), size_of_val(&name) as u32, &mut bytes) };
     (read != 0).then(|| name.into_iter().take_while(|unit| *unit != 0).collect())
 }
 
 /// The name of the desktop this thread draws on.
 fn own_name() -> Option<Vec<u16>> {
+    // SAFETY: the calls take no memory of ours, and the handle they give is not to be closed.
     name(unsafe { GetThreadDesktop(GetCurrentThreadId()) })
 }
 
@@ -111,6 +116,7 @@ impl Desk {
         let style = WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS;
         let mut is = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         let (width, height) = (monitor.width as i32, monitor.height as i32);
+        // SAFETY: Windows checks the handle of a window itself and refuses one that is gone; `is` lives through the call that fills it.
         unsafe {
             GetWindowRect(window, &mut is);
             let there = (is.left, is.top, is.right - is.left, is.bottom - is.top) == (monitor.left, monitor.top, width, height);
@@ -126,25 +132,30 @@ impl Desk {
 
     /// Gives a window the keyboard.
     pub fn focus(&self, window: Handle) {
+        // SAFETY: Windows checks the handle itself and refuses that of a window that is gone.
         unsafe { SetForegroundWindow(window.0 as isize as *mut core::ffi::c_void) };
     }
 }
 
 unsafe extern "system" fn note_monitor(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {
+    // SAFETY: `found` is the list that `monitors` handed over, which nobody else touches until the call that brought it here is over.
     unsafe { (*(found as *mut Vec<HMONITOR>)).push(monitor) };
     1
 }
 
 fn monitors() -> Vec<Monitor> {
     let mut found: Vec<HMONITOR> = Vec::new();
+    // SAFETY: `note_monitor` is called before this returns and never after, so `found` is there for it.
     unsafe { EnumDisplayMonitors(null_mut(), null(), Some(note_monitor), &raw mut found as LPARAM) };
     let read = |handle: HMONITOR| {
         let empty = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, rcMonitor: empty, rcWork: empty, dwFlags: 0 };
         let (mut across, mut down) = (USER_DEFAULT_SCREEN_DPI, USER_DEFAULT_SCREEN_DPI);
+        // SAFETY: `info` is a valid structure for the call to fill, and `cbSize` holds its size, as the call requires.
         if unsafe { GetMonitorInfoW(handle, &mut info) } == 0 {
             return None;
         }
+        // SAFETY: both numbers live through the call; they keep what they hold when it fails.
         unsafe { GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut across, &mut down) };
         let RECT { left, top, right, bottom } = info.rcMonitor;
         let (width, height) = (u32::try_from(right - left).ok()?, u32::try_from(bottom - top).ok()?);
@@ -157,6 +168,7 @@ fn monitors() -> Vec<Monitor> {
 /// Called by a thread that has no window: it joins the person's desktop to look at it.
 pub fn look_around() -> Seen {
     let Some(input) = Opened::input() else { return Seen::default() };
+    // SAFETY: the calls change this thread alone, which has no window, and `input` is open while they run.
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if SetThreadDesktop(input.0) == 0 {
@@ -165,6 +177,7 @@ pub fn look_around() -> Seen {
         }
     }
     let mut pointer = POINT { x: 0, y: 0 };
+    // SAFETY: `pointer` is a valid structure for the call to fill.
     let pointer = (unsafe { GetCursorPos(&mut pointer) } != 0).then_some((pointer.x, pointer.y));
     Seen::of(pointer, monitors(), |monitor| monitor.scale.unwrap_or(1.), picture)
 }
@@ -173,6 +186,7 @@ pub fn look_around() -> Seen {
 fn picture(monitor: &Monitor) -> Option<Picture> {
     let (width, height) = (monitor.width as i32, monitor.height as i32);
     let mut pixels = vec![0_u8; monitor.width as usize * monitor.height as usize * 4];
+    // SAFETY: the structure holds numbers alone, and zero is one of each.
     let mut format: BITMAPINFO = unsafe { std::mem::zeroed() };
     format.bmiHeader = BITMAPINFOHEADER {
         biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -184,6 +198,8 @@ fn picture(monitor: &Monitor) -> Option<Picture> {
         biCompression: BI_RGB,
         ..format.bmiHeader
     };
+    // SAFETY: `pixels` has four bytes for each of the width times height pixels that `format` asks for, so `GetDIBits` stays inside
+    // it; a call that is given a handle that could not be made fails, and each handle is given back once.
     let rows = unsafe {
         let screen = CreateDCW(w!("DISPLAY"), null(), null(), null());
         let memory = CreateCompatibleDC(screen);
@@ -220,6 +236,7 @@ impl WayBack {
 
     /// Takes the person back, when they are on this program's desktop. The lock screen and a consent of Windows' are left alone.
     pub fn take(&self) {
+        // SAFETY: `to` is open as long as this value is there.
         if Opened::input().and_then(|input| input.name()).as_ref() == Some(&self.own) && unsafe { SwitchDesktop(self.to.0) } == 0 {
             log::warn!("the person's desktop did not come back: {}", std::io::Error::last_os_error());
         }

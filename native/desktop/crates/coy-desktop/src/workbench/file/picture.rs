@@ -125,7 +125,8 @@ impl Picture {
 
     /// Whether it is larger than the room, so that it has two sizes to be seen in.
     pub fn is_large(&self) -> bool {
-        matches!(&self.shows, Some(Ok(drawn)) if self.whole || drawn.width as f32 > f32::from(self.room.width) || drawn.height as f32 > f32::from(self.room.height))
+        let Some(Ok(drawn)) = &self.shows else { return false };
+        self.whole || drawn.width as f32 > f32::from(self.room.width) || drawn.height as f32 > f32::from(self.room.height)
     }
 }
 

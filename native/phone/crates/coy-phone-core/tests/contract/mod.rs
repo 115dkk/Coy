@@ -1,4 +1,7 @@
 //! Exercise each use of a named enum, not just one instance of each Rust type. A new use must get a verdict.
+
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
 use super::*;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;

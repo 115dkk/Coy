@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
 use std::{sync::Arc, time::Duration};
 
 use coy_presentation::{

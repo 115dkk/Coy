@@ -156,7 +156,7 @@ impl Packet {
     fn decode(&self) -> Option<InputEvent> {
         use InputEvent::*;
         let b = self.0.as_flattened();
-        let word = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+        let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
         let float = |i| f32::from_bits(word(i));
         let string = |pos: usize, len: u8| {
             let len = len as usize;
@@ -177,7 +177,7 @@ impl Packet {
             8 => ImeCommit { text: first()? },
             9 => ImeDismissed,
             10 => Resize { width: word(4), height: word(8), scale_milli: word(12) },
-            11 => Ping { sent_at_micros: u64::from_le_bytes(b[4..12].try_into().unwrap()) },
+            11 => Ping { sent_at_micros: u64::from(word(4)) | u64::from(word(8)) << 32 },
             _ => return None,
         })
     }

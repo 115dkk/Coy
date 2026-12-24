@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
 use coy_frame_channel::{ChannelError, Damage, FrameReader, FrameWriter, InputEvent::*};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};

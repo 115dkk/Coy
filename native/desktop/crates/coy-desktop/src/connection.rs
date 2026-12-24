@@ -763,7 +763,8 @@ pub(crate) mod tests {
         let (client, conn, _) = connected().await;
         let home = json!({ "provider": "p", "model": "home", "fast": false, "modelParameters": {} });
         let picked = json!({ "provider": "p", "model": "picked" });
-        let started = json!({ "thread": { "id": "sess_a", "preview": "", "title": "", "updatedAt": 1, "messageCount": 0, "cwd": "/w", "classification": {}, "projectPath": null } });
+        let started = json!({ "thread": { "id": "sess_a", "preview": "", "title": "", "updatedAt": 1, "messageCount": 0, "cwd": "/w",
+            "classification": {}, "projectPath": null } });
 
         let task = tokio::spawn(Core::start_thread(client.clone(), None, Some(picked.clone()), None));
         let (start, params) = answered(&conn, started.clone()).await;

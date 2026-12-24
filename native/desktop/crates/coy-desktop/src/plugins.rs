@@ -178,7 +178,8 @@ fn is_path(source: &str) -> bool {
     source.starts_with(['/', '~', '.', '\\']) || source.as_bytes().get(1) == Some(&b':')
 }
 
-const WARNING: &str = "The hooks and MCP servers of a plugin are programs. They run on this computer with your permissions, from the moment it is added. Add only plugins you trust.";
+const WARNING: &str = "The hooks and MCP servers of a plugin are programs. They run on this computer with your permissions, from the moment it is added. Add \
+    only plugins you trust.";
 
 /// What may stand in the field, and what it means.
 const EXAMPLES: [(&str, &str); 4] = [
@@ -409,6 +410,7 @@ impl PluginsPanel {
         cx.notify();
         // A path on a network drive that is off is answered after many seconds, in which the window must not stand still.
         let path = PathBuf::from(&source);
+        #[allow(clippy::disallowed_methods, reason = "asked beside the window")]
         let looking = cx.background_spawn(async move { path.is_file() });
         cx.spawn_in(window, async move |this, cx| {
             // The core would take the file for a plugin with nothing in it.
@@ -637,7 +639,8 @@ impl PluginsPanel {
 
     /// What a person sees who has no plugin yet.
     fn first(&self, claude: Option<Div>, app: &AppTheme, cx: &mut Context<Self>) -> Div {
-        let about = "A plugin gives Coy more to work with: skills, tools, and steps that run by themselves. Add one by its address, or add a marketplace, which is a list of plugins to choose from.";
+        let about = "A plugin gives Coy more to work with: skills, tools, and steps that run by themselves. Add one by its address, or add a marketplace, \
+            which is a list of plugins to choose from.";
         let words = v_flex().gap(px(4.)).child(title(t(cx, "No plugins yet"), app)).child(widgets::muted(t(cx, about), app));
         let start = v_flex().w_full().py(px(20.)).gap(px(14.)).child(words).child(h_flex().child(self.add_button(app, cx)));
         let rows = [Some(start), claude.map(|claude| v_flex().w_full().py(px(12.)).border_t_1().border_color(app.border_muted).child(claude))];

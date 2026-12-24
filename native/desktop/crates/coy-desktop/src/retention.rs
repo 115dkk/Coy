@@ -273,7 +273,8 @@ impl SessionsGroup {
         let title = t(cx, "Delete archived sessions automatically?");
         let about = t_with(
             cx,
-            "A session is deleted for good {{days}} days after it was archived. Those archived longer ago are deleted the next time nobody uses the computer. This cannot be undone.",
+            "A session is deleted for good {{days}} days after it was archived. Those archived longer ago are deleted the next time nobody uses the computer. \
+            This cannot be undone.",
             &[("days", coy_i18n::Arg::Int(days))],
         );
         let group = cx.entity().downgrade();

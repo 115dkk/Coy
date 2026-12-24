@@ -1,6 +1,5 @@
 //! Synthetic BGRA test pattern. No window system or text renderer needed.
 use coy_frame_channel::InputEvent;
-use std::fmt::Write;
 
 // Five bits per row, most significant pixel on the left. 0..F, U, +.
 const FONT: [[u8; 7]; 18] = [
@@ -46,7 +45,7 @@ impl Scene {
                 self.marked = false;
                 self.committed.clear();
                 for c in text.chars() {
-                    write!(self.committed, "U+{:04X} ", c as u32).unwrap();
+                    self.committed.push_str(&format!("U+{:04X} ", c as u32));
                 }
             }
             ImeUpdate { .. } => self.marked = true,

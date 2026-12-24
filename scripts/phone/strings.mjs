@@ -87,10 +87,11 @@ function between(source, start, end) {
   return source.slice(from + start.length, source.indexOf(end, from + start.length));
 }
 
-/** The string literals of a piece of Rust. */
+/** The string literals of a piece of Rust. A long one goes on in the next line after a backslash. */
 function literals(source) {
-  return [...source.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(([, text]) =>
+  return [...source.matchAll(/"((?:[^"\\]|\\.)*)"/gs)].map(([, text]) =>
     text
+      .replace(/\\\r?\n\s*/g, '')
       .replace(/\\u\{([0-9a-f]+)\}/g, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
       .replace(/\\(.)/g, '$1')
   );

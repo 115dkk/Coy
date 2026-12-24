@@ -1,6 +1,6 @@
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError},
 };
 use tokio::sync::mpsc;
 
@@ -51,7 +51,7 @@ impl Changes {
         if self.wake.is_closed() {
             return;
         }
-        let mut queue = self.queue.lock().unwrap();
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
         if queue.iter().any(|old| old.reset && old.lanes_changed && old.approvals_changed && (old.thread_id.is_none() || old.thread_id == change.thread_id)) {
             return;
         }
@@ -74,7 +74,7 @@ impl Changes {
 
 impl ChangeReceiver {
     pub fn try_recv(&mut self) -> Option<ChangeSet> {
-        self.queue.lock().unwrap().pop_front()
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner).pop_front()
     }
 
     pub async fn recv(&mut self) -> Option<ChangeSet> {
