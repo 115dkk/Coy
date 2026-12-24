@@ -7,6 +7,7 @@
 use std::rc::Rc;
 
 use coy_i18n::{Arg, Strings};
+use coy_presentation::reading::short_tokens;
 use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Enter, IndentInline, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
@@ -15,8 +16,10 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use mixdog_app_protocol::v2::cache::CacheStatus;
 
 use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
+use crate::cache_line::CacheLine;
 use crate::commands::{self, Command};
 use crate::connection::Core;
 use crate::fonts;
@@ -180,6 +183,8 @@ pub struct Composer {
     /// How full the session's context is.
     context: Option<ContextUse>,
     context_open: bool,
+    /// How long the provider holds its cache, for the same popover.
+    cache: Entity<CacheLine>,
     /// Whether ultracode is on; `None` in a session that cannot have it.
     ultracode: Option<bool>,
     /// How wide the row of buttons was when it was last drawn.
@@ -247,6 +252,7 @@ impl Composer {
             runs: cx.new(|_| RunStrip::default()),
             context: None,
             context_open: false,
+            cache: cx.new(|_| CacheLine::default()),
             ultracode: None,
             row_width: Pixels::MAX,
             palette: Palette::default(),
@@ -332,7 +338,7 @@ impl Composer {
             Command::Settings => cx.emit(ComposerEvent::Settings(None)),
             Command::Page(category) => cx.emit(ComposerEvent::Settings(Some(category))),
             Command::Project => self.palette.show_projects(),
-            Command::Context => self.context_open = true,
+            Command::Context => self.show_context(true, cx),
             Command::Model => self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx)),
             Command::Effort => self.picker.update(cx, |picker, cx| picker.open_efforts(true, cx)),
             Command::Daybreak => self.picker.update(cx, |picker, cx| picker.switch_daybreak(cx)),
@@ -490,6 +496,7 @@ impl Composer {
 
     /// The session or the project whose files and skills are offered.
     pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, project: Option<&str>, cx: &mut Context<Self>) {
+        self.cache.update(cx, |line, _| line.set_core(core));
         if self.mentions.update(cx, |mentions, _| mentions.set_work(core, thread, project)) {
             self.palette.unmark();
             self.follow_list(cx);
@@ -769,11 +776,20 @@ impl Composer {
         }
     }
 
-    pub fn set_context(&mut self, context: Option<ContextUse>, cx: &mut Context<Self>) {
-        if self.context != context {
+    pub fn set_context(&mut self, context: Option<ContextUse>, cache: Option<CacheStatus>, cx: &mut Context<Self>) {
+        let was_known = self.cache.read(cx).is_known();
+        let known = cache.is_some();
+        self.cache.update(cx, |line, cx| line.set(cache, context.map_or(0, |context| context.used), cx));
+        if self.context != context || known != was_known {
             self.context = context;
             cx.notify();
         }
+    }
+
+    fn show_context(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.context_open = open;
+        self.cache.update(cx, |line, cx| if open { line.open(cx) } else { line.close() });
+        cx.notify();
     }
 
     pub fn set_ultracode(&mut self, ultracode: Option<bool>, cx: &mut Context<Self>) {
@@ -839,12 +855,11 @@ impl Composer {
         let trigger = Button::new("context").ghost().h(px(28.)).px(px(8.)).tooltip(label).child(
             h_flex().gap(px(6.)).text_size(app.font_meta).text_color(ink).children((!narrow).then(|| bar(px(24.), px(4.)))).child(format!("{percent}%")),
         );
-        let popover = Popover::new("context-popover").anchor(Anchor::BottomRight).open(self.context_open).trigger(trigger).on_open_change(cx.listener(
-            |this, open: &bool, _, cx| {
-                this.context_open = *open;
-                cx.notify();
-            },
-        ));
+        let popover = Popover::new("context-popover")
+            .anchor(Anchor::BottomRight)
+            .open(self.context_open)
+            .trigger(trigger)
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| this.show_context(*open, cx)));
         if !self.context_open {
             return Some(popover);
         }
@@ -852,9 +867,8 @@ impl Composer {
         let enabled = self.blocked.is_none();
         let compact = widgets::action("compact", t(cx, "Compact context"), Look::Plain, enabled, app).when(enabled, |button| {
             button.on_click(cx.listener(|this, _, _, cx| {
-                this.context_open = false;
+                this.show_context(false, cx);
                 cx.emit(ComposerEvent::Compact);
-                cx.notify();
             }))
         });
         let line = h_flex().w_full().justify_between().gap(px(24.)).text_size(app.font_ui).line_height(app.line_ui);
@@ -869,6 +883,8 @@ impl Composer {
                             .child(div().text_color(app.text_muted).child(tokens)),
                     )
                     .child(bar(px(252.), px(6.)))
+                    // What follows is about the button below, and not about the cache.
+                    .when(self.cache.read(cx).is_known(), |list| list.child(self.cache.clone()).child(div().w_full().h(px(1.)).bg(app.border_muted)))
                     .child(widgets::muted(t(cx, "The agent keeps only a summary of the conversation so far. You can still read all of it."), app))
                     .child(h_flex().w_full().justify_end().child(compact)),
             ),
@@ -1132,16 +1148,6 @@ const DAYBREAK: f32 = 120.;
 /// From this share on, the figure warns.
 const NEARLY_FULL: i64 = 80;
 
-/// 842, 12.3k, 1.2M: one decimal, none where it would be zero.
-fn short_tokens(tokens: i64) -> String {
-    let (value, unit) = match tokens {
-        ..1_000 => return tokens.to_string(),
-        1_000..999_950 => (tokens as f64 / 1e3, "k"),
-        _ => (tokens as f64 / 1e6, "M"),
-    };
-    format!("{value:.1}").trim_end_matches(".0").to_owned() + unit
-}
-
 fn picture_of(attachment: &Attachment) -> Option<ImageSource> {
     if let Content::Picture(picture) = &attachment.content { Some(picture.clone().into()) } else { None }
 }
@@ -1174,14 +1180,10 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use coy_presentation::Activity;
 
-    use super::{EnterOutcome, RouteLabel, Running, Wait, on_enter, short_tokens};
+    use super::{EnterOutcome, RouteLabel, Running, Wait, on_enter};
 
     #[test]
-    fn tokens_are_short_and_the_buttons_are_in_the_catalogs() {
-        let short = [(842, "842"), (1_000, "1k"), (12_345, "12.3k"), (999_949, "999.9k"), (999_950, "1M"), (1_250_000, "1.2M")];
-        for (tokens, text) in short {
-            assert_eq!(short_tokens(tokens), text);
-        }
+    fn the_buttons_are_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
         for text in [
             "Context usage",

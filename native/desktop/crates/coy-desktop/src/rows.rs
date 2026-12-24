@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
 pub use coy_presentation::reading::{ToolState, reasoning_summary, reasoning_text, tool_has_body, tool_outcome, tool_state};
-use coy_presentation::{Failure, Job, JobState, Row, SessionChange};
+use coy_presentation::{ContextEdit, Failure, Job, JobState, Row, SessionChange, TakenOut};
 use mixdog_protocol::item::TurnEndChangeState;
-use mixdog_protocol::{CompactionStatus, ItemStatus, TurnEndChanges, TurnEndStatus};
+use mixdog_protocol::{CompactionStatus, ContextEditKind, ItemStatus, TurnEndChanges, TurnEndStatus};
 
 use crate::notices;
 use crate::strings::elapsed;
@@ -22,7 +22,7 @@ pub enum Shape {
     Reasoning,
     /// A tool call, as a card from the presentation model's tool card.
     Tool,
-    /// A context compaction or a change of the session itself, as a divider.
+    /// A context compaction, an edit of the context or a change of the session itself, as a divider.
     Divider,
     /// The end of a turn: its status and how long it ran.
     TurnEnd,
@@ -38,7 +38,7 @@ pub fn shape(row: &Row) -> Shape {
         Row::AgentMessage { .. } => Shape::Agent,
         Row::Reasoning { .. } => Shape::Reasoning,
         Row::ToolCall { .. } => Shape::Tool,
-        Row::ContextCompaction { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
+        Row::ContextCompaction { .. } | Row::ContextEdit { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
         Row::Notice { notice, .. } if notices::is_route_change(notice) => Shape::Divider,
         Row::Notice { .. } => Shape::Notice,
         Row::TurnEnd { .. } => Shape::TurnEnd,
@@ -174,6 +174,7 @@ pub fn divider_text(strings: &Strings, row: &Row) -> String {
         Row::ContextCompaction { meta, status, .. } => (meta, status),
         Row::StatusRow { change: Some(change), .. } => return change_text(strings, change),
         Row::Notice { notice, .. } => return notices::text(strings, notice),
+        Row::ContextEdit { edit, .. } => return edit_text(strings, edit),
         _ => return String::new(),
     };
     if let Some(label) = meta.label.as_deref().filter(|label| !label.trim().is_empty()) {
@@ -185,6 +186,41 @@ pub fn divider_text(strings: &Strings, row: &Row) -> String {
         _ => "Conversation compacted",
     };
     strings.t(key).into_owned()
+}
+
+/// How the head's edit of its context stands, and for one that failed what the provider said.
+fn edit_text(strings: &Strings, edit: &ContextEdit) -> String {
+    let sizes = edit.sizes();
+    let sizes: Vec<_> = sizes.iter().map(|(name, size)| (*name, Arg::Str(size))).collect();
+    let said = strings.t_with(edit.said(), &sizes);
+    match &edit.failure {
+        // The turn has gone on without it: there is nothing for the person to do.
+        Some(failure) => format!("{said} \u{b7} {}", notices::failure(strings, &Failure { recovery: String::new(), ..Failure::clone(failure) })),
+        None => said,
+    }
+}
+
+/// What a part is that the head took out of its context: what it was about, and of what it was.
+pub fn taken_out(strings: &Strings, part: &TakenOut) -> (String, Option<String>) {
+    let of = |key: &str| strings.t_with(key, &[("tool", Arg::Str(&part.tool))]);
+    let kind = match part.kind {
+        ContextEditKind::Answer => Some(strings.t("The head's answer").into_owned()),
+        _ if part.tool.is_empty() => None,
+        ContextEditKind::Result => Some(of("Result of {{tool}}")),
+        ContextEditKind::Input => Some(of("Input of {{tool}}")),
+    };
+    match kind {
+        Some(kind) if part.about.is_empty() => (kind, None),
+        kind => (part.about.clone(), kind),
+    }
+}
+
+/// How many parts of an edit are named before the rest is asked for.
+const PARTS_SHOWN: usize = 8;
+
+/// How many of `parts` are named.
+pub fn parts_shown(parts: usize, all: bool) -> usize {
+    if all { parts } else { parts.min(PARTS_SHOWN) }
 }
 
 /// What changed about the session (`sessionChangeDivider`).
@@ -395,6 +431,46 @@ mod tests {
         assert_eq!(line_text(&status(labelled.clone())), "Reviewing · 3 files");
         labelled.label = None;
         assert_eq!(line_text(&status(labelled)), "3 files", "the core's name for a kind of row is no word for a person");
+    }
+
+    #[test]
+    fn an_edit_of_the_context_is_one_line_and_its_parts_say_what_they_were() {
+        let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
+        let row = |state: &str, detail: Option<&str>| {
+            let entries = serde_json::json!([
+                { "id": "a", "kind": "result", "title": "read \"a.rs\"", "tokens": 9 },
+                { "id": "b", "kind": "input", "title": "input of write \"b.rs\"", "tokens": 8 },
+                { "id": "c", "kind": "answer", "title": "your answer \"What I did\"", "tokens": 7 },
+                { "id": "d", "kind": "result", "title": "shell \"\"", "tokens": 6 },
+                { "id": "e", "kind": "result", "title": "something else", "tokens": 5 },
+            ]);
+            let item = serde_json::json!({ "type": "contextEdit", "id": "e", "tokensBefore": 38_413, "tokensAfter": 246, "state": state, "entries": entries,
+                "meta": { "detail": detail } });
+            Row::read(&item).unwrap()
+        };
+        assert_eq!(shape(&row("running", None)), Shape::Divider);
+        assert_eq!(divider_text(&en, &row("done", None)), "Context tidied · 38.4k → 246 tokens");
+        let failed = row("failed", Some("400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"no\"}}"));
+        assert_eq!(divider_text(&en, &failed), "The context could not be tidied: nothing was taken out · The provider rejected this request.");
+        let states = ["running", "done", "kept", "stopped", "limit", "failed", "undone"].map(|state| row(state, None));
+        let keys = states.iter().filter_map(|row| if let Row::ContextEdit { edit, .. } = row { Some(edit.said()) } else { None });
+        let words = keys.chain(["The head's answer", "Result of {{tool}}", "Input of {{tool}}"]);
+        assert_eq!(crate::strings::tests::untranslated(words), [] as [String; 0]);
+
+        let Row::ContextEdit { edit, .. } = row("done", None) else { panic!("an edit") };
+        let parts: Vec<_> = edit.parts.iter().map(|part| taken_out(&ko, part)).collect();
+        let named = |about: &str, kind: Option<&str>| (about.to_owned(), kind.map(str::to_owned));
+        assert_eq!(
+            parts,
+            [
+                named("a.rs", Some("read 결과")),
+                named("b.rs", Some("write 입력")),
+                named("What I did", Some("리더의 답변")),
+                named("shell 결과", None),
+                named("something else", None),
+            ]
+        );
+        assert_eq!([parts_shown(8, false), parts_shown(9, false), parts_shown(9, true)], [8, 8, 9]);
     }
 
     #[test]
