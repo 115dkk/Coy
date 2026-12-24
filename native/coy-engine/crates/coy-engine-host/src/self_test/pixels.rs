@@ -3,17 +3,11 @@ use std::time::{Duration, Instant};
 
 use coy_frame_channel::Frame;
 
+use crate::pixels::swizzle;
+
 pub const SMALL: (u32, u32) = (1280, 900);
 pub const LARGE: (u32, u32) = (2560, 1800);
 const CORNERS: [[u8; 4]; 4] = [[224, 35, 69, 255], [41, 184, 92, 255], [39, 82, 206, 255], [249, 173, 24, 255]];
-
-pub fn swizzle(src: &[u8], dst: &mut [u8]) {
-    assert_eq!(src.len(), dst.len());
-    assert!(src.len().is_multiple_of(4));
-    for (&[r, g, b, a], bgra) in src.as_chunks::<4>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
-        *bgra = [b, g, r, a];
-    }
-}
 
 #[derive(Default)]
 pub struct Picture {

@@ -1,0 +1,36 @@
+[package]
+name = "coy-engine-host"
+description = "The engine host without its engine: the core's requests, the desktops' links, the pages and their frames, and the self test."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.22"
+coy-frame-channel.workspace = true
+coy-page-link.workspace = true
+getrandom = "0.4"
+# Its PNG encoder alone, for a page's icon and the self test's first frame.
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+# The core speaks WebSocket. Servo brings this release along for its pages.
+tungstenite = "0.30"
+url.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2" # Process CPU clock, including Servo's worker threads.
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_System_ProcessStatus", # Peak working set.
+    "Win32_System_Threading", # Current process and CPU times.
+] }
+
+[dev-dependencies]
+futures-core = "0.3"

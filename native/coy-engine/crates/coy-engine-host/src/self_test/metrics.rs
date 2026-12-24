@@ -68,7 +68,7 @@ impl Arrivals {
         let p5 = self.rates.get(self.rates.len().div_ceil(20).saturating_sub(1));
         let cpu = before["cpu_ms"].as_f64().zip(after["cpu_ms"].as_f64()).map(|(a, b)| b - a);
         after["cpu_ms"] = json!(cpu);
-        after.as_object_mut().unwrap().remove("id");
+        after.as_object_mut().and_then(|sample| sample.remove("id"));
         json!({"frames":self.copy.count,"seconds":elapsed.as_secs_f64(),"fps":self.copy.count as f64 / elapsed.as_secs_f64(),
             "p5_fps":p5, "copy_ms":self.copy.ms(), "guest":after})
     }

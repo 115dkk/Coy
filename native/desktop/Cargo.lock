@@ -1371,6 +1371,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "coy-page-link"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "futures-channel",
+ "futures-core",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "subtle",
+ "url",
+]
+
+[[package]]
 name = "coy-presentation"
 version = "0.0.0"
 dependencies = [

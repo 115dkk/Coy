@@ -1,0 +1,168 @@
+//! The messages: a line of JSON each, told apart by `type`.
+use serde::{Deserialize, Serialize};
+
+/// What the desktop says to the engine.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ToEngine {
+    /// The first line of a connection, which [`crate::PageClient`] writes by itself.
+    Hello {
+        token: String,
+    },
+    /// Go there. What is not of this computer comes back as [`ToDesktop::Elsewhere`].
+    Navigate {
+        url: String,
+    },
+    Back,
+    Forward,
+    Reload,
+    Stop,
+    /// Whether anybody can see the page: a hidden one is not painted, and its frame channel does not beat. It is visible once a desktop has
+    /// come.
+    Visible {
+        on: bool,
+    },
+    /// Whether the keyboard is the page's.
+    Focus {
+        on: bool,
+    },
+    /// The clipboard's text, put in where the caret is. The engine never reads the clipboard: send this in place of the key that pastes.
+    Paste {
+        text: String,
+    },
+    /// To [`ToDesktop::Dialog`]. `text` is what stands in the field of a prompt.
+    Answer {
+        id: u64,
+        accept: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// The frame channel holds input. The channel itself wakes nobody, so this is what an engine at rest hears
+    /// ([`crate::PageClient::input_waits`]). `sent` is how many events the desktop has put in since it came. The engine takes that many and no
+    /// more, so that a key pressed after a paste does not overtake it.
+    Input {
+        sent: u64,
+    },
+    /// The tab is gone, and so is the page. Without this it waits a few seconds for the desktop to come back.
+    Close,
+    /// One of a later version. A link skips it, so it never arrives.
+    #[serde(other)]
+    Unknown,
+}
+
+/// What the engine says to the desktop.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ToDesktop {
+    /// The first message. `frames` is the name to open the frame channel by, and no frame is larger than the two sizes, in device pixels.
+    Ready { page_id: String, frames: String, max_width: u32, max_height: u32 },
+    /// All of them, each time one has changed.
+    Facts(Facts),
+    /// The pointer's shape by its CSS name (`default`, `pointer`, `ew-resize`); `none` is no pointer.
+    Cursor { kind: String },
+    /// Where the page takes text, in logical pixels of the page: the input method's window goes beside it.
+    Caret { x: f32, y: f32, width: f32, height: f32 },
+    /// The page no longer takes text.
+    CaretGone,
+    /// The page wants an address of this computer in a tab of its own.
+    Open { url: String },
+    /// The page was to go to an address of the web, and did not: always `http` or `https`.
+    Elsewhere { url: String },
+    /// The page copied or cut this. The engine never writes the clipboard.
+    Copied { text: String },
+    /// A script waits for a person. The page wrote the message, so it is not to look like the desktop's own.
+    Dialog(Dialog),
+    /// Nobody waits for the answer any more.
+    DialogGone { id: u64 },
+    /// The page has died or cannot be painted. It takes the next address, or a reload.
+    Failed { url: String, why: String },
+    /// One of a later version. A link skips it, so it never arrives.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Facts {
+    pub url: String,
+    pub title: String,
+    pub loading: bool,
+    /// Whether there is a page to go back to, and one to go forward to.
+    pub back: bool,
+    pub forward: bool,
+    /// A PNG as a `data:` address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dialog {
+    pub id: u64,
+    pub kind: DialogKind,
+    pub message: String,
+    /// What stands in the field of a prompt at first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DialogKind {
+    Alert,
+    Confirm,
+    Prompt,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_words_on_the_wire_are_the_ones_agreed_on() {
+        for (message, expected) in [
+            (ToEngine::Hello { token: "t".into() }, json!({"type": "hello", "token": "t"})),
+            (ToEngine::Navigate { url: "u".into() }, json!({"type": "navigate", "url": "u"})),
+            (ToEngine::Back, json!({"type": "back"})),
+            (ToEngine::Visible { on: true }, json!({"type": "visible", "on": true})),
+            (ToEngine::Paste { text: "한".into() }, json!({"type": "paste", "text": "한"})),
+            (ToEngine::Answer { id: 3, accept: false, text: None }, json!({"type": "answer", "id": 3, "accept": false})),
+            (ToEngine::Answer { id: 3, accept: true, text: Some("x".into()) }, json!({"type": "answer", "id": 3, "accept": true, "text": "x"})),
+            (ToEngine::Input { sent: 7 }, json!({"type": "input", "sent": 7})),
+        ] {
+            assert_eq!(serde_json::to_value(&message).unwrap(), expected);
+            assert_eq!(serde_json::from_value::<ToEngine>(expected).unwrap(), message);
+        }
+        let facts = Facts { url: "http://localhost/".into(), title: "T".into(), loading: true, back: true, forward: false, icon: None };
+        for (message, expected) in [
+            (
+                ToDesktop::Ready { page_id: "p".into(), frames: "f".into(), max_width: 1, max_height: 2 },
+                json!({"type": "ready", "pageId": "p", "frames": "f", "maxWidth": 1, "maxHeight": 2}),
+            ),
+            (ToDesktop::Facts(facts), json!({"type": "facts", "url": "http://localhost/", "title": "T", "loading": true, "back": true, "forward": false})),
+            (ToDesktop::Caret { x: 1., y: 2., width: 3., height: 4.5 }, json!({"type": "caret", "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.5})),
+            (ToDesktop::CaretGone, json!({"type": "caretGone"})),
+            (
+                ToDesktop::Dialog(Dialog { id: 1, kind: DialogKind::Prompt, message: "m".into(), value: Some("v".into()) }),
+                json!({"type": "dialog", "id": 1, "kind": "prompt", "message": "m", "value": "v"}),
+            ),
+            (ToDesktop::Failed { url: "u".into(), why: "w".into() }, json!({"type": "failed", "url": "u", "why": "w"})),
+        ] {
+            assert_eq!(serde_json::to_value(&message).unwrap(), expected);
+            assert_eq!(serde_json::from_value::<ToDesktop>(expected).unwrap(), message);
+        }
+    }
+
+    #[test]
+    fn a_word_of_a_later_version_is_unknown_and_a_known_one_said_wrongly_is_none() {
+        let later = json!({"type": "teleport", "to": {"x": [1, 2]}});
+        assert_eq!(serde_json::from_value::<ToEngine>(later.clone()).unwrap(), ToEngine::Unknown);
+        assert_eq!(serde_json::from_value::<ToDesktop>(later).unwrap(), ToDesktop::Unknown);
+        // A later version may also say more with a word that is known.
+        assert_eq!(serde_json::from_value::<ToEngine>(json!({"type": "back", "steps": 2})).unwrap(), ToEngine::Back);
+        for wrong in [json!({"type": "navigate"}), json!({"type": "visible", "on": 1}), json!({"kind": "back"}), json!([]), json!("back"), json!({"type": 7})] {
+            assert!(serde_json::from_value::<ToEngine>(wrong.clone()).is_err(), "{wrong}");
+        }
+    }
+}

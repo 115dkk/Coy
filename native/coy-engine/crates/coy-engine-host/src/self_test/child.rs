@@ -11,11 +11,10 @@ use std::time::{Duration, Instant};
 use coy_frame_channel::{FrameReader, InputEvent};
 use serde_json::Value;
 
-use crate::fixture::Server;
-use crate::metrics::{Arrivals, CLOSE, read_message};
-use crate::pixels::Picture;
-
-pub type Probe<T> = Result<T, &'static str>;
+use super::Probe;
+use super::fixture::Server;
+use super::metrics::{Arrivals, CLOSE, read_message};
+use super::pixels::Picture;
 
 fn nonce() -> String {
     format!("coy-{:016x}", RandomState::new().hash_one(std::process::id()))
@@ -126,7 +125,7 @@ impl<'a> Session<'a> {
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|_| "spawn failed")?;
-        let output = child.stdout.take().unwrap();
+        let output = child.stdout.take().expect("the output is a pipe");
         let (send, messages) = mpsc::channel();
         self.process = Some(Process { child, messages, channel, reader: None, report_prefix: format!("{run} ") });
         thread::Builder::new()
@@ -187,7 +186,7 @@ impl<'a> Session<'a> {
 
     fn poll(&mut self, arrivals: Option<&mut Arrivals>) -> Probe<()> {
         self.messages()?;
-        let p = self.process.as_mut().unwrap();
+        let p = self.process.as_mut().ok_or("guest not running")?;
         if p.child.try_wait().map_err(|_| "child status failed")?.is_some() {
             return Err("guest exited unexpectedly");
         }
@@ -256,7 +255,7 @@ impl<'a> Session<'a> {
         self.sample = None;
         self.send(InputEvent::Ping { sent_at_micros: self.serial })?;
         self.wait(5, |s| s.sample.is_some())?;
-        Ok(self.sample.take().unwrap())
+        self.sample.take().ok_or("no sample")
     }
 
     pub fn measure(&mut self, seconds: u64) -> Probe<Value> {
@@ -282,7 +281,7 @@ impl<'a> Session<'a> {
         self.send(InputEvent::Ping { sent_at_micros: CLOSE })?;
         while Instant::now() < end {
             self.messages()?;
-            if let Some(status) = self.process.as_mut().unwrap().child.try_wait().map_err(|_| "cannot wait for guest")? {
+            if let Some(status) = self.process.as_mut().ok_or("guest not running")?.child.try_wait().map_err(|_| "cannot wait for guest")? {
                 if !status.success() {
                     return Err("guest exit failed");
                 }

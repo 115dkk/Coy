@@ -1,0 +1,30 @@
+[package]
+name = "coy-engine"
+description = "The program that paints web pages for Coy: Servo behind coy-engine-host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+coy-engine-host = { path = "../coy-engine-host" }
+coy-frame-channel.workspace = true
+# The status code of an answer that Servo takes in place of a page's.
+http = "1"
+serde_json.workspace = true
+servo = { version = "=0.9.0", default-features = false, features = [
+    "aws-lc-rs", # Let Servo install its TLS provider.
+    "bundled", # Embed resources and use bundled FreeType without a Servo checkout.
+    "harfrust", # Shape text with one backend, including the Hangul sample.
+    "js_jit", # Match the JIT configuration of the SpiderMonkey release archives.
+] }
+url.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# ANGLE instead of the system's OpenGL: it draws with Direct3D 11, which Windows has without a graphics card too. The system's OpenGL
+# needs a driver, and gave no context on a machine without one. Its two libraries have to lie beside the program.
+servo = { version = "=0.9.0", default-features = false, features = ["no-wgl"] }

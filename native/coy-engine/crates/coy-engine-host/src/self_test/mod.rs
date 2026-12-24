@@ -1,3 +1,13 @@
+//! `coy-engine --self-test <folder>`: whether the engine paints a page without a window, takes keys and Korean, and how fast it is. The page
+//! is one of the test's own, served on this computer, and the engine runs in a second process (`--guest`) that this one drives over a frame
+//! channel. README.md says what the evidence means.
+#![allow(clippy::print_stdout, reason = "it says how each step went, and its guest reports over a pipe")]
+
+mod child;
+mod fixture;
+pub mod metrics;
+pub mod pixels;
+
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -5,9 +15,11 @@ use std::time::{Duration, Instant};
 use coy_frame_channel::InputEvent;
 use serde_json::{Value, json};
 
-use crate::child::{Probe, Profile, Session};
-use crate::fixture::Server;
-use crate::pixels::{LARGE, SMALL};
+use child::{Profile, Session};
+use fixture::Server;
+use pixels::{LARGE, SMALL};
+
+pub type Probe<T> = Result<T, &'static str>;
 
 const STEPS: [(&str, bool, u64); 10] = [
     ("start", true, 75),
@@ -256,9 +268,9 @@ pub fn run(dir: &Path) -> Probe<bool> {
         }
         let ok = ok && !expired;
         let ms = start.elapsed().as_millis();
-        results["steps"].as_array_mut().unwrap().push(json!({"name":name,"needed":needed,"ok":ok,"ms":ms,"detail":detail}));
+        results["steps"].as_array_mut().expect("the steps are a list").push(json!({"name":name,"needed":needed,"ok":ok,"ms":ms,"detail":detail}));
         println!("{name} {} in {ms} ms.", if ok { "passed" } else { "failed" });
-        fs::write(&path, serde_json::to_vec_pretty(&results).unwrap()).map_err(|_| "cannot write result")?;
+        fs::write(&path, serde_json::to_vec_pretty(&results).map_err(|_| "cannot write result")?).map_err(|_| "cannot write result")?;
     }
     let saved = fs::read(&path).map_err(|_| "cannot read result")?;
     let parsed = serde_json::from_slice(&saved).map_err(|_| "invalid result")?;

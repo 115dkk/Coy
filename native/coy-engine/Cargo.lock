@@ -866,14 +866,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "coy-engine-spike"
+name = "coy-engine"
 version = "0.0.0"
 dependencies = [
+ "coy-engine-host",
  "coy-frame-channel",
- "image",
- "libc",
+ "http",
  "serde_json",
  "servo",
+ "url",
+]
+
+[[package]]
+name = "coy-engine-host"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "coy-frame-channel",
+ "coy-page-link",
+ "futures-core",
+ "getrandom 0.4.4",
+ "image",
+ "libc",
+ "serde",
+ "serde_json",
+ "tungstenite",
+ "url",
  "windows-sys 0.61.2",
 ]
 
@@ -882,6 +900,19 @@ name = "coy-frame-channel"
 version = "0.0.0"
 dependencies = [
  "memmap2",
+]
+
+[[package]]
+name = "coy-page-link"
+version = "0.0.0"
+dependencies = [
+ "futures-channel",
+ "futures-core",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "subtle",
+ "url",
 ]
 
 [[package]]
