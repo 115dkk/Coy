@@ -118,8 +118,12 @@ impl Work {
     /// with the archive that it carries.
     pub fn put_in(&self, archive: Archive, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error> {
         let (version, made) = (archive.proven().version.clone(), archive.proven().made);
-        let versions = self.home.versions();
+        let (versions, folder) = (self.home.versions(), self.home.version(&version));
         fs::create_dir_all(&versions).map_err(writing(&versions))?;
+        // One that somebody took the desktop out of may be there already, and its core may still finish a turn.
+        if in_use(&folder) {
+            return Err(writing(&folder)(ErrorKind::ResourceBusy.into()));
+        }
         let new = versions.join(format!("{NOT_YET}{version}"));
         remove(&new).map_err(writing(&new))?;
         fs::create_dir(&new).map_err(writing(&new))?;
@@ -136,8 +140,6 @@ impl Work {
             return Err(error);
         }
         step("unpacked");
-        let folder = self.home.version(&version);
-        // One that somebody took the program out of is there already.
         self.set_aside(&folder)?;
         rename(&new, &folder, SCANNED).map_err(writing(&folder))?;
         sync_folder(&versions).map_err(writing(&versions))?;
@@ -191,9 +193,11 @@ impl Work {
         }
         step("set aside");
         for (path, name) in entries(&self.home.versions()) {
-            if (name.starts_with(NOT_YET) || name.starts_with(GONE))
-                && let Err(error) = remove(&path)
-            {
+            if !name.starts_with(NOT_YET) && !name.starts_with(GONE) {
+                continue;
+            }
+            let removed = if in_use(&path) { Err(ErrorKind::ResourceBusy.into()) } else { remove(&path) };
+            if let Err(error) = removed {
                 log::info!("{} cannot be deleted yet: {error}", path.display());
                 left.push(path);
             }
