@@ -1324,10 +1324,10 @@ pub(crate) enum Inbox {
         cancel: Option<mixdog_agent::cancel::Cancel>,
         tx: oneshot::Sender<Result<super::turn_ops::CompactionCommit, CoreError>>,
     },
-    /// A model context rewritten between turns ([`super::context_edit`]), made of the one whose rows are `snapshot`. `false`: a
-    /// turn runs or began meanwhile.
+    /// A model context rewritten between turns ([`super::context_edit`]), made of `snapshot`. `false`: a turn runs, or the context
+    /// is another one by now.
     CommitContextChange {
-        snapshot: Vec<mixdog_core_api::ids::ItemId>,
+        snapshot: Vec<(mixdog_core_api::ids::ItemId, Value)>,
         change: super::context_edit::ContextChange,
         tx: oneshot::Sender<Result<bool, CoreError>>,
     },
@@ -2423,6 +2423,8 @@ pub(crate) struct SessionActor {
     /// The user conversation rows this actor has taken (a prompt, a carried or posted user row): an inheritance decided on
     /// an empty heir writes only while the count still stands ([`Inbox::ConversationRows`]).
     conversation_rows: u64,
+    /// The records so far that changed what the model context is read from (`context_change`).
+    context_moves: u64,
     /// `None`: not read yet; `Some(None)`: the failed turn has none.
     retry_provenance: Option<Option<Value>>,
     /// The failed message a retained retry resends (`retainedUserTurn`): the retry row keeps its id and carries its
@@ -2763,6 +2765,7 @@ impl SessionActor {
             prune_deferred: false,
             prunes: Default::default(),
             conversation_rows: 0,
+            context_moves: 0,
             retry_provenance: None,
             retry_prior: None,
             runs_begun: 0,
@@ -3016,6 +3019,7 @@ impl SessionActor {
         let record = Arc::new(record);
         // Rows leave the model context with a compaction or a rewind; a call enters it with the assistant row that makes it.
         let rows_leave = matches!(&*record, Record::Compacted(_) | Record::Rewind(_));
+        self.context_moves += u64::from(rows_leave || matches!(&*record, Record::Amend(_)) || matches!(&*record, Record::Item(item) if item.model));
         if let Record::Item(item) = &*record
             && item.role.as_ref().is_some_and(|role| role.as_str() == "assistant")
             && let Slot::Inline(body) = &item.body

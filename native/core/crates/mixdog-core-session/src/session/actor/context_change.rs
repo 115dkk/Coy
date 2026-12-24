@@ -8,9 +8,10 @@ use mixdog_core_api::ids::ItemId;
 
 /// The context as it stands when a change made between turns is committed.
 pub(in crate::session) struct ChangeRows {
-    snapshot: Vec<ItemId>,
+    snapshot: Vec<(ItemId, Value)>,
     change: ContextChange,
-    begun: u64,
+    /// The turns begun and the records that moved the context when it was read: one accepted since is in none of its rows.
+    seen: (u64, u64),
     rows: Result<Vec<(ItemId, Value)>, CoreError>,
     tx: oneshot::Sender<Result<bool, CoreError>>,
 }
@@ -69,9 +70,12 @@ impl SessionActor {
         self.accept_record(amend, Class::Normal, Display::Items(shown), notes, effects);
     }
 
-    /// A change made between turns: refused while one runs, else the context is read again, to be the one it was made of.
-    pub(super) fn commit_context_change(&mut self, snapshot: Vec<ItemId>, change: ContextChange, tx: oneshot::Sender<Result<bool, CoreError>>) {
-        if self.compaction_blocked() || self.compacting() {
+    /// A change made between turns: refused while one runs, else the context is read again, to be the one it was made of, word
+    /// for word: another client's change leaves every row where it was.
+    pub(super) fn commit_context_change(&mut self, snapshot: Vec<(ItemId, Value)>, change: ContextChange, tx: oneshot::Sender<Result<bool, CoreError>>) {
+        // What is not written yet is in none of the rows read below.
+        let unwritten = self.outbox.last_id().is_some_and(|through| self.outbox.unwritten_through(through));
+        if unwritten || self.compaction_blocked() || self.compacting() {
             return drop(tx.send(Ok(false)));
         }
         let context = ModelContext {
@@ -81,21 +85,20 @@ impl SessionActor {
             thread: self.id.clone(),
             input: ItemId::from(String::new()),
         };
-        let (jobs, begun) = (self.jobs_tx.clone(), self.runs_begun);
+        let (jobs, seen) = (self.jobs_tx.clone(), (self.runs_begun, self.context_moves));
         tokio::spawn(async move {
             let rows = context.read().await;
-            let _ = jobs.send(JobDone::ContextChangeRows(Box::new(ChangeRows { snapshot, change, begun, rows, tx })));
+            let _ = jobs.send(JobDone::ContextChangeRows(Box::new(ChangeRows { snapshot, change, seen, rows, tx })));
         });
     }
 
     pub(super) fn context_change_rows(&mut self, done: ChangeRows) {
-        let ChangeRows { snapshot, change, begun, rows, tx } = done;
+        let ChangeRows { snapshot, change, seen, rows, tx } = done;
         let rows = match rows {
             Ok(rows) => rows,
             Err(error) => return drop(tx.send(Err(error))),
         };
-        let same = rows.iter().map(|(iid, _)| iid).eq(snapshot.iter());
-        if !same || self.compaction_blocked() || self.compacting() || self.runs_begun != begun {
+        if rows != snapshot || self.compaction_blocked() || self.compacting() || (self.runs_begun, self.context_moves) != seen {
             return drop(tx.send(Ok(false)));
         }
         let (ack, durable) = oneshot::channel();

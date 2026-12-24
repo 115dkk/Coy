@@ -1781,6 +1781,7 @@ mod approvals;
 mod call_states;
 mod clear_and_attach;
 mod compaction_records;
+mod context_edit_keeps;
 mod context_edits;
 mod control_threads;
 mod eviction_and_recovery;

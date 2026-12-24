@@ -1,0 +1,110 @@
+//! What an edit of the head's own context took out can be put back, whatever happened meanwhile: the files it names are kept,
+//! two clients undo at once, somebody goes back behind the undoing.
+
+use super::super::context_edit::{ContextChange, ROW, parts};
+use super::super::testing::offload_store;
+use super::*;
+use mixdog_agent::offload::ArtifactStore;
+use mixdog_protocol::ContextEditState;
+
+fn edit_row(id: &str) -> Value {
+    json!({ "kind": ROW, "id": id, "state": "done", "tokensBefore": 40_000, "tokensAfter": 28_000, "entries": [] })
+}
+
+/// What the tool answers.
+type Output = Arc<std::sync::Mutex<String>>;
+
+/// Each turn does what its prompt says: `run` calls a tool that answers `output`, `take <edit> <row> ...` takes the content of
+/// those rows out, and anything else is answered.
+fn does_as_told(output: Output) -> Script {
+    Arc::new(move |run| {
+        let output = super::super::testing::lock(&output).clone();
+        Box::pin(async move {
+            run.port.input_durable().await.expect("input durable");
+            let mixdog_protocol::PromptContent::Text(prompt) = run.input.prompt.clone() else { panic!("a text") };
+            let turn = run.turn.as_str().to_owned();
+            if prompt == "run" {
+                let call =
+                    json!({ "role": "assistant", "content": "", "toolCalls": [{ "id": "c1", "name": "shell", "arguments": { "command": "cargo test" } }] });
+                run.port.commit_item(visible_row("call", "assistant", call)).await.expect("call");
+                run.port.commit_item(visible_row("t1", "tool", json!({ "role": "tool", "toolCallId": "c1", "content": output }))).await.expect("result");
+            }
+            if let Some(asked) = prompt.strip_prefix("take ") {
+                let (edit, taken) = asked.split_once(' ').expect("an edit and its rows");
+                let mut replacement = run.context.read().await.expect("the context");
+                for (iid, row) in replacement.iter_mut().filter(|(iid, _)| taken.split(' ').any(|taken| taken == iid.as_str())) {
+                    let part = if parts::role(row) == "tool" { parts::Part::Result } else { parts::Part::Answer };
+                    parts::take_out(row, iid.as_str(), &part, "[taken out by you]", edit);
+                }
+                replacement.push((run.input_item.clone(), run.input_body.clone()));
+                run.port.context_changed(ContextChange { replacement, row: edit_row(edit), first: true }).await.expect("edited");
+            }
+            let answer = json!({ "role": "assistant", "content": format!("answer to {prompt}"), "providerReplay": { "version": 1, "provider": "x", "items": [{ "type": "text", "text": prompt }] } });
+            run.port.commit_item(visible_row(&format!("answer-{turn}"), "assistant", answer)).await.expect("answer");
+            RunOutcome::Completed(Default::default())
+        })
+    })
+}
+
+struct World {
+    rig: Rig,
+    store: Arc<dyn super::super::ThreadStore>,
+    directory: SessionDirectory,
+    handle: Arc<SessionHandle>,
+    output: Output,
+    data: tempfile::TempDir,
+}
+
+impl World {
+    async fn new() -> Self {
+        let data = tempfile::tempdir().expect("data dir");
+        let store = real_store(data.path()).await;
+        let rig = Rig::new();
+        let output = Output::new("one long output".to_owned().into());
+        rig.set_script(does_as_told(output.clone()));
+        let directory = SessionDirectory::new(rig.deps_on(store.clone()));
+        let handle = start_thread(&directory).await;
+        Self { rig, store, directory, handle, output, data }
+    }
+
+    async fn says(&self, prompt: &str) {
+        turn(&self.handle, prompt, &uuid::Uuid::now_v7().to_string()).await;
+        eventually_on!(&[&self.handle.cell.stepped], || settled_idle(&self.handle).then_some(())).await;
+    }
+
+    async fn context(&self) -> Vec<(ItemId, Value)> {
+        self.directory.model_context(&self.handle.id).read().await.expect("the context")
+    }
+
+    async fn undo(&self, edit: &str) -> Value {
+        json!(self.directory.undo_context_edit(&self.handle.id, &ItemId::from(edit.to_owned())).await.expect("undone"))
+    }
+
+    fn shown(&self) -> Vec<(String, ContextEditState)> {
+        let view = self.handle.cell.view.load_full();
+        let of = |item: &Arc<ThreadItem>| match item.as_ref() {
+            ThreadItem::ContextEdit { id, state, .. } => Some((id.as_str().to_owned(), *state)),
+            _ => None,
+        };
+        view.items.iter().filter_map(of).collect()
+    }
+}
+
+fn left_out(rows: &[(ItemId, Value)]) -> usize {
+    rows.iter().map(|(_, row)| parts::taken_out(row).len()).sum()
+}
+
+/// Two clients put two edits back at the same moment: whatever is told as put back is in the context.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_edits_undone_at_once_are_both_undone() {
+    let world = World::new().await;
+    world.says("run").await;
+    let answer = world.context().await.last().expect("the answer").0.clone();
+    world.says("a last exchange").await;
+    world.says("take edit-1 t1").await;
+    world.says(&format!("take edit-2 {}", answer.as_str())).await;
+    assert_eq!(left_out(&world.context().await), 2);
+    let answers = tokio::join!(world.undo("edit-1"), world.undo("edit-2"));
+    assert_eq!(answers, (json!({ "undone": true, "restored": 1 }), json!({ "undone": true, "restored": 1 })));
+    assert_eq!(left_out(&world.context().await), 0, "nothing told as put back is missing");
+}

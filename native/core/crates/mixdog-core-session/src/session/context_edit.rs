@@ -23,10 +23,13 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::SessionLanes;
+use super::actor::Inbox;
 use super::seams::ThreadStore;
 
 const DOMAIN: &str = "context-edit";
 const UNDO: &str = "thread/contextEdit/undo";
+/// How often an undoing is made anew because the context changed under it.
+const UNDO_LOOKS: usize = 4;
 /// The kind of the display row an edit shows.
 pub const ROW: &str = "contextEdit";
 
@@ -72,6 +75,10 @@ pub fn undone(context: &[(ItemId, Value)], edit: Option<&str>, originals: &HashM
         })
         .collect();
     (rows, back)
+}
+
+fn closed() -> CoreError {
+    CoreError::Internal { incident_id: "context-edit-closed".into() }
 }
 
 fn body_of(record: &ItemRecord) -> Option<&Value> {
@@ -122,36 +129,52 @@ impl super::SessionDirectory {
 
     /// Puts back what the edit `item` of `thread` took out, as far as it is still in the context.
     pub async fn undo_context_edit(&self, thread: &ThreadId, item: &ItemId) -> Result<ThreadContextEditUndoResponse, CoreError> {
+        // Whoever changes the context in between (another client puts another edit back) has this one look again.
+        for _ in 0..UNDO_LOOKS {
+            if let Some(answer) = self.undo_as_it_stands(thread, item).await? {
+                return Ok(answer);
+            }
+        }
+        Err(failed(DOMAIN, "the conversation is at work: undo the edit once its turn has ended"))
+    }
+
+    /// `None`: a turn runs, or the context changed while this was made of it, and nothing is written.
+    async fn undo_as_it_stands(&self, thread: &ThreadId, item: &ItemId) -> Result<Option<ThreadContextEditUndoResponse>, CoreError> {
+        // The context is read from the disk: what the session took just now (another edit put back) has to be there. A write that
+        // fails leaves it unwritten, and the commit refuses.
+        let (tx, landed) = tokio::sync::oneshot::channel();
+        self.actor_of(thread).await?.send(Inbox::WritesLanded { tx }).await.map_err(|_| closed())?;
+        let _ = landed.await;
+        // Read before the history: who undoes the same edit meanwhile is found in the row's state, never taken for a compaction.
+        let context = self.model_context(thread).read().await?;
         let history = self.history_records(thread).await?;
         let shown = history.iter().rev().filter(|record| record.form == Form::Display && record.iid.as_str() == item.as_str()).find_map(body_of);
         let Some(shown) = shown.filter(|row| row.get("kind").and_then(Value::as_str) == Some(ROW)) else {
             return Err(failed(DOMAIN, format!("this conversation has no edit {}", item.as_str())));
         };
         if shown.get("state").and_then(Value::as_str) == Some("undone") {
-            return Ok(ThreadContextEditUndoResponse { undone: true, restored: 0 });
+            return Ok(Some(ThreadContextEditUndoResponse { undone: true, restored: 0 }));
         }
-        let context = self.model_context(thread).read().await?;
         let (replacement, restored) = undone(&context, Some(item.as_str()), &originals(&history));
         if restored == 0 {
             // A compaction came after it: the parts are in no context any more, and nothing is there to put back.
-            return Ok(ThreadContextEditUndoResponse { undone: false, restored: 0 });
+            return Ok(Some(ThreadContextEditUndoResponse { undone: false, restored: 0 }));
         }
         let mut row = shown.clone();
         row["state"] = json!("undone");
-        let snapshot = context.into_iter().map(|(iid, _)| iid).collect();
-        if !self.commit_context_change(thread, snapshot, ContextChange { replacement, row, first: false }).await? {
-            return Err(failed(DOMAIN, "the conversation is at work: undo the edit once its turn has ended"));
-        }
-        Ok(ThreadContextEditUndoResponse { undone: true, restored: restored as u64 })
+        let committed = self.commit_context_change(thread, context, ContextChange { replacement, row, first: false }).await?;
+        Ok(committed.then_some(ThreadContextEditUndoResponse { undone: true, restored: restored as u64 }))
     }
 
-    /// Commits `change`, made of the context whose rows are `snapshot`. `false`: a turn runs or began meanwhile, and nothing of it
-    /// is written.
-    async fn commit_context_change(&self, thread: &ThreadId, snapshot: Vec<ItemId>, change: ContextChange) -> Result<bool, CoreError> {
-        let handle = self.open_handle(thread, &mixdog_core_api::call::CallContext::internal(DOMAIN)).await?;
+    async fn actor_of(&self, thread: &ThreadId) -> Result<tokio::sync::mpsc::Sender<Inbox>, CoreError> {
+        Ok(self.open_handle(thread, &mixdog_core_api::call::CallContext::internal(DOMAIN)).await?.inbox.clone())
+    }
+
+    /// Commits `change`, made of the context `snapshot`. `false`: a turn runs, or the context is another one by now, and nothing
+    /// of it is written.
+    async fn commit_context_change(&self, thread: &ThreadId, snapshot: Vec<(ItemId, Value)>, change: ContextChange) -> Result<bool, CoreError> {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let closed = || CoreError::Internal { incident_id: "context-edit-closed".into() };
-        handle.inbox.send(super::actor::Inbox::CommitContextChange { snapshot, change, tx }).await.map_err(|_| closed())?;
+        self.actor_of(thread).await?.send(Inbox::CommitContextChange { snapshot, change, tx }).await.map_err(|_| closed())?;
         rx.await.map_err(|_| closed())?
     }
 }
