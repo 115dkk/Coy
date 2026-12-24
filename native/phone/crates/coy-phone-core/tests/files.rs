@@ -1035,9 +1035,10 @@ async fn a_small_file_does_not_wait_for_large_ones() {
     let small = core.offer("photo.jpg", noise(8 * 1024 * 1024));
     app.is(small, FileState::Offered).await;
     app.files.accept(&small.to_string());
-    app.is(small, FileState::Done).await;
+    app.is(small, FileState::Moving).await;
     let stands: Vec<_> = large.iter().map(|id| app.now(*id).state).collect();
     assert_eq!(stands, [FileState::Moving, FileState::Moving, FileState::Moving, FileState::Waiting]);
+    app.is(small, FileState::Done).await;
 }
 
 /// The phone has no place for it, and the line breaks before the core has heard so.

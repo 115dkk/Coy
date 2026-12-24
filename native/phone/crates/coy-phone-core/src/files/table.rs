@@ -812,6 +812,8 @@ impl Table {
         let held = match progress {
             _ if landed.is_some() => seen.size,
             Some(progress) if progress.state != State::Starting => progress.held,
+            // The core counts what was on its way as well.
+            _ if seen.way == FileWay::ToPhone && row.reached > 0 => row.reached,
             _ => seen.held,
         };
         let (state, why) = self.state_of(row);
