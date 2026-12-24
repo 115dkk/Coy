@@ -4,7 +4,7 @@
 
 - `crates/coy-engine-host` is all of it that is not Servo: the core's requests, the links to desktops, the pages and their frames, which addresses a page may go to, and the self test. It builds and is tested anywhere: `cargo test` in this folder.
 - `crates/coy-engine` is the program, with Servo behind the host's `Engine` and `Page`. `-p coy-engine` builds it.
-- The host's example `stand-in` is a program that speaks like `coy-engine` and draws without Servo: `cargo build --example stand-in`, then `COY_ENGINE_BIN=<path>` for the core. Each of its pages has a field that takes keys, the input method and a paste, and a button for each thing a page can ask of a desktop. `/redirect` leads to the web and `/crash` dies.
+- The host's example `stand-in` is a program that speaks like `coy-engine` and draws without Servo: `cargo build --example stand-in`, then `COY_ENGINE_BIN=<path>` for the core. Each of its pages has a field that takes keys, the input method and a paste, and a button for each thing a page can ask of a desktop: lists, files, a folder, links and a picture among them. `/redirect` leads to the web and `/crash` dies.
 
 The desktop's side is `native/desktop/crates/coy-page-link` (messages) and `coy-frame-channel` (frames and input).
 
@@ -16,7 +16,9 @@ The desktop's side is `native/desktop/crates/coy-page-link` (messages) and `coy-
 
 - It does not say where a redirect leads before it has followed it. A page that is redirected to the web is fetched, but never shown: the host sends it back and the address to the person's browser.
 - It has no call to stop a load, so `stop` runs `window.stop()` in the page.
-- Lists, file and colour pickers, context menus and tooltips have no message yet. Each is answered as if the person had closed it.
+- It opens the list of a `<select>` for the mouse alone, and takes it back as soon as the field gets or loses the keys. A press gives a field the keys after it has opened the list, so the adapter puts a small script into every page that gives it the keys before. In a shadow root it opens no list at all.
+- A field for files goes on to say "No file chosen" after the person has picked some, although the page has them. The same script sends the field an event that makes it look again.
+- Colour pickers and tooltips have no message yet. A colour picker is answered as if the person had closed it.
 
 ## The build
 

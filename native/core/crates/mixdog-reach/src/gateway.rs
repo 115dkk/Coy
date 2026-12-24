@@ -53,6 +53,9 @@ use crate::door;
 use crate::door::Entered;
 use crate::door::PhoneStream;
 use crate::door::Tls;
+use crate::files;
+use crate::files::FilesStream;
+use crate::files::LastHeard;
 use crate::identity;
 use crate::identity::IdentityError;
 use crate::listen;
@@ -75,6 +78,10 @@ use crate::state::ReachState;
 use crate::state::{PairingEnd, PairingState, PairingUpdate};
 use crate::strangers::Stranger;
 use crate::strangers::Strangers;
+use crate::talk;
+use crate::talk::Heard as Hears;
+use crate::talk::Said;
+use crate::talk::Talks;
 
 /// The gateway's bounds and times. The defaults are the product's; a test shortens what it would have to wait for.
 #[derive(Clone, Debug)]
@@ -126,8 +133,8 @@ impl Default for Options {
     }
 }
 
-/// What the gateway needs of the core around it. None of these may call the gateway back, but for [`serve`](Self::serve): the
-/// others are called while it decides.
+/// What the gateway needs of the core around it. None of these may call the gateway back, but for [`serve`](Self::serve) and
+/// [`serve_files`](Self::serve_files): the others are called while it decides.
 #[async_trait]
 pub trait Core: Send + Sync {
     /// The device registry learns of a phone's connection, before the connection exists: `attach_peer_in`, with the browser text
@@ -146,6 +153,9 @@ pub trait Core: Send + Sync {
     /// Hands the connection to the server that drives it (`spawn_gateway_drive`). The server then says when the connection has
     /// initialized: [`Gateway::initialized`].
     fn serve(&self, accepted: AcceptedConnection);
+
+    /// A paired phone made a connection for a file. Returns at once; what serves the connection keeps the stream until it is done.
+    fn serve_files(&self, association: &str, stream: FilesStream);
 
     /// Up interfaces and their prefix lengths. Zero means unknown.
     fn interfaces(&self) -> Vec<(IpAddr, u8)>;
@@ -240,6 +250,28 @@ struct Connection {
     initialized: Arc<Notify>,
 }
 
+/// One phone's connection for a file, until its stream is dropped.
+struct Filing {
+    generation: u64,
+    association: AssociationId,
+    end: CancellationToken,
+    heard: LastHeard,
+}
+
+/// The place of a connection for a file. Dropped, it is free.
+pub(crate) struct Place {
+    inner: Weak<Inner>,
+    generation: u64,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        if let Some(inner) = self.inner.upgrade() {
+            inner.live().files.retain(|filing| filing.generation != self.generation);
+        }
+    }
+}
+
 /// The pairing that is under way.
 struct UnderWay {
     id: String,
@@ -253,6 +285,9 @@ struct Live {
     standing: Standing,
     host: Option<KeyDigest>,
     connections: Vec<Connection>,
+    files: Vec<Filing>,
+    /// When each phone's conversation last carried something, for its files.
+    talks: Talks,
     generations: u64,
     /// A phone was seen since the file was written.
     seen: bool,
@@ -323,6 +358,8 @@ impl Gateway {
             phones,
             standing,
             connections: Vec::new(),
+            files: Vec::new(),
+            talks: Talks::new(),
             generations: 0,
             seen: false,
             removals: 0,
@@ -526,6 +563,7 @@ impl Gateway {
             let mut live = self.inner.live();
             live.stopping = true;
             live.close(|_| true, CloseCode::GoingAway);
+            live.cut_files(|_| true);
         }
         self.inner.stop.cancel();
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner));
@@ -583,6 +621,13 @@ impl Live {
     fn close(&self, which: impl Fn(&Connection) -> bool, code: CloseCode) {
         for connection in self.connections.iter().filter(|connection| which(connection)) {
             connection.sink.close(code);
+        }
+    }
+
+    /// Ends the connections for files of the phones `which` picks. There is no goodbye: a transfer goes on where it stopped.
+    fn cut_files(&self, which: impl Fn(&AssociationId) -> bool) {
+        for filing in self.files.iter().filter(|filing| which(&filing.association)) {
+            filing.end.cancel();
         }
     }
 
@@ -687,6 +732,7 @@ impl Inner {
         live.settings = settings;
         if !settings.enabled {
             live.close(|_| true, CloseCode::GoingAway);
+            live.cut_files(|_| true);
         }
         self.steer(&mut live, false);
         self.publish_of(&live);
@@ -767,6 +813,7 @@ impl Inner {
     fn association_ended(&self, live: &Live, id: &str) {
         let connections = live.connections.iter().filter(|c| c.association.as_str() == id).map(|c| c.id).collect();
         live.close(|c| c.association.as_str() == id, CloseCode::PolicyViolation);
+        live.cut_files(|association| association.as_str() == id);
         self.core.association_ended(id, connections);
     }
 
@@ -869,6 +916,7 @@ impl Inner {
         let live = self.live();
         match alpn {
             Alpn::Phone => live.is_open_to_phones().then(|| Arc::clone(&tls.phones)),
+            Alpn::Files => live.is_open_to_phones().then(|| Arc::clone(&tls.files)),
             Alpn::Pairing => (live.waiting.is_some() && !live.stopping).then(|| Arc::clone(&tls.pairing)),
         }
     }
@@ -894,6 +942,8 @@ impl Inner {
             let generation = live.generations;
             // One id for each connection: two of one phone overlap, and each is attached to its own record.
             let peer_id = format!("{association}-{generation:x}");
+            let talk = talk::of(&mut live.talks, &association);
+            let (read, write) = (Hears(read, talk.clone()), Said(write, talk));
             self.core.attach_peer(generation, &peer_id, association.as_str(), &name);
             let mut accepted = match self.hub.attach(ConnectionOrigin::Relay { peer_id: peer_id.clone() }, read, write) {
                 Ok(accepted) => accepted,
@@ -921,6 +971,36 @@ impl Inner {
         };
         self.seen.notify_one();
         self.core.serve(accepted);
+    }
+
+    /// [`let_in`](Self::let_in) for a connection for a file. From the question to the entry in `files` nobody else has the lock.
+    fn let_file_in(self: &Arc<Self>, key: &PublicKey, stream: Box<PhoneStream>, end: CancellationToken) {
+        let (association, stream) = {
+            let mut live = self.live();
+            let digest = key.digest();
+            let known = if live.is_open_to_phones() { live.phones.iter().find(|phone| phone.has_key(&digest)) } else { None };
+            let Some(association) = known.map(|phone| phone.id.clone()) else {
+                tracing::info!("a phone that was removed or shut out while it connected for a file is not let in");
+                return;
+            };
+            let own: Vec<_> = live.files.iter().enumerate().filter(|(_, other)| other.association == association).collect();
+            if own.len() >= files::MOST
+                && let Some(at) = own.iter().min_by_key(|(_, other)| other.heard.at()).map(|(at, _)| *at)
+            {
+                // A phone makes no more than that at a time. After a change of its network it makes them anew while the old ones are
+                // still taken for alive here, for as long as a silent line may be.
+                tracing::debug!("the longest silent connection of a phone makes room for a new one");
+                live.files.remove(at).end.cancel();
+            }
+            live.generations += 1;
+            let generation = live.generations;
+            let talked = talk::of(&mut live.talks, &association).subscribe();
+            let heard = LastHeard::now();
+            live.files.push(Filing { generation, association: association.clone(), end: end.clone(), heard: heard.clone() });
+            let place = Place { inner: Arc::downgrade(self), generation };
+            (association, FilesStream { stream, end, heard, talked, _place: place })
+        };
+        self.core.serve_files(association.as_str(), stream);
     }
 
     /// The connection `generation` is closing: the phone is gone from it, whatever becomes of its socket.
@@ -1113,9 +1193,11 @@ async fn open(inner: &Arc<Inner>, identity: &mut Option<(KeyDigest, Arc<Tls>)>, 
             }
             let key: Arc<dyn Signer> = Arc::new(key);
             let system = |error: tls::TlsError| (ListenerFailure::System, error.to_string());
-            let phones = tls::server_config(Arc::clone(&key), Arc::new(Known(Arc::downgrade(inner)))).map_err(system)?;
+            let known: Arc<dyn ClientKeys> = Arc::new(Known(Arc::downgrade(inner)));
+            let phones = tls::server_config(Arc::clone(&key), Arc::clone(&known)).map_err(system)?;
+            let files = tls::files_server_config(Arc::clone(&key), known).map_err(system)?;
             let pairing = tls::pairing_server_config(Arc::clone(&key)).map_err(system)?;
-            let made = (digest, Arc::new(Tls { phones: Arc::new(phones), pairing: Arc::new(pairing) }));
+            let made = (digest, Arc::new(Tls { phones: Arc::new(phones), files: Arc::new(files), pairing: Arc::new(pairing) }));
             identity.insert(made).clone()
         }
     };
@@ -1146,6 +1228,12 @@ async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: 
             drop(stranger);
             if !cut.is_cancelled() {
                 mixdog_rt::spawn("reach.attach", TaskClass::Control, async move { inner.let_in(&key, read, write, cut) });
+            }
+        }
+        Ok(Ok(Entered::Files { key, stream })) => {
+            drop(stranger);
+            if !cut.is_cancelled() {
+                inner.let_file_in(&key, stream, cut);
             }
         }
         Ok(Ok(Entered::Pairing { key, socket })) => ceremony::greet(&inner, socket, key, deadline, stranger).await,

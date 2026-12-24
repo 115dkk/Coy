@@ -320,6 +320,148 @@
     },
     {
       "class": "C1",
+      "method": "files/list",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "relay"
+      ],
+      "params": "Option<FilesListParams>",
+      "result": "FilesListResponse",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "files/send",
+      "mutation": {
+        "domain": "files",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "files",
+        "kind": "domain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "FilesSendParams",
+      "result": "FileNews",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "files/offer",
+      "mutation": {
+        "domain": "files",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "files",
+        "kind": "domain"
+      },
+      "origins": [
+        "relay"
+      ],
+      "params": "FilesOfferParams",
+      "result": "FileNews",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "files/answer",
+      "mutation": {
+        "domain": "files",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "files",
+        "kind": "domain"
+      },
+      "origins": [
+        "relay"
+      ],
+      "params": "FilesAnswerParams",
+      "result": "FileNews",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "files/pause",
+      "mutation": {
+        "domain": "files",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "files",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "relay"
+      ],
+      "params": "FilesTransferParams",
+      "result": "FileNews",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "files/resume",
+      "mutation": {
+        "domain": "files",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "files",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "relay"
+      ],
+      "params": "FilesTransferParams",
+      "result": "FileNews",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "files/cancel",
+      "mutation": {
+        "domain": "files",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "files",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "relay"
+      ],
+      "params": "FilesTransferParams",
+      "result": "FileNews",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
       "method": "ultracode/list",
       "mutation": {
         "kind": "none"
@@ -14068,6 +14210,11 @@
       "delivery": "connection",
       "method": "reach/pairing/updated",
       "params": "crate::v2::reach::PairingUpdate"
+    },
+    {
+      "delivery": "connection",
+      "method": "files/changed",
+      "params": "crate::v2::files::FileNews"
     },
     {
       "delivery": "connection",

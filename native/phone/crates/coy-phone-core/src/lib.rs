@@ -7,11 +7,14 @@
 //! Over a connection a person sees the sessions, opens conversations, sends messages, stops a turn, starts a task and answers what
 //! is asked. What changes comes from one [`Updates`] as edits of the lists an app shows, so an app needs no other state than those.
 //!
+//! Files pass beside the conversation, over connections of their own ([`files`]).
+//!
 //! The rows are the desktop's own (`coy-presentation`), and so are the marks in the list of sessions and the cards' choices.
 
 mod change;
 mod connection;
 mod error;
+pub mod files;
 mod link;
 pub mod reach;
 mod requests;

@@ -120,6 +120,34 @@ fn a_checkpoint_cuts_off_what_does_not_count() {
     assert_eq!(read(partial_and_record(folder.path(), 1).0), content[..70]);
 }
 
+/// What an earlier try left behind the bytes that count is free for the next. What this one has written is not.
+#[cfg(unix)]
+#[test]
+fn only_what_goes_away_counts_as_free() {
+    const HOLE: u64 = 1 << 40;
+    let folder = folder();
+    let offer = source(folder.path(), b"abc");
+    let free = mixdog_fsio::volume(&Unlaned, folder.path()).unwrap().free;
+    let is_free = |store: &mut FolderStore| store.volume().unwrap().unwrap().free > free / 2 + HOLE;
+    let mut store = FolderStore::open(folder.path(), &offer).unwrap();
+    store.begin(&offer.facts(), 0).unwrap();
+    store.write(HOLE, b"x").unwrap();
+    assert!(!is_free(&mut store));
+    drop(store);
+    assert!(is_free(&mut FolderStore::open(folder.path(), &offer).unwrap()));
+}
+
+/// So that Windows asks before it opens one. The stream goes with the file to its name.
+#[cfg(windows)]
+#[test]
+fn a_file_that_landed_bears_the_mark_of_the_web() {
+    let folder = folder();
+    let landed = land(folder.path(), &source(folder.path(), b"abc"), b"abc").unwrap();
+    let marked = mixdog_fsio::read_to_string(&Unlaned, format!("{}:Zone.Identifier", landed.place)).unwrap();
+    assert_eq!(marked, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    assert_eq!(read(&landed.place), b"abc");
+}
+
 #[test]
 fn a_file_that_is_not_whole_gets_no_name() {
     let (folder, outside) = (folder(), folder());

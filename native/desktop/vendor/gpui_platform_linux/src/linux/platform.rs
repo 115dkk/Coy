@@ -38,6 +38,7 @@ use gpui::{
     PlatformWindow, PowerMode, Result, RunnableVariant, Task, ThermalState, WindowAppearance,
     WindowButtonLayout, WindowParams, WindowingModes, WindowingRequest,
 };
+use gpui::PathPromptKind; // Coy
 #[cfg(any(feature = "wayland", feature = "x11"))]
 use gpui::{ClipboardEntry, ExternalPaths, Pixels, Point, px};
 
@@ -819,10 +820,19 @@ impl Platform for LinuxPlatform {
         &self,
         options: PathPromptOptions,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+        self.prompt_for_paths_of(options, Vec::new())
+    }
+
+    // Coy: the body is upstream's `prompt_for_paths`, with the kinds of files handed to the portal.
+    fn prompt_for_paths_of(
+        &self,
+        options: PathPromptOptions,
+        kinds: Vec<PathPromptKind>,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
         let (done_tx, done_rx) = oneshot::channel();
 
         #[cfg(not(any(feature = "wayland", feature = "x11")))]
-        let _ = (done_tx.send(Ok(None)), options);
+        let _ = (done_tx.send(Ok(None)), options, kinds);
 
         #[cfg(any(feature = "wayland", feature = "x11"))]
         let identifier = self.connection.borrow().window_identifier();
@@ -843,6 +853,7 @@ impl Platform for LinuxPlatform {
                     .accept_label(options.prompt.as_ref().map(gpui::SharedString::as_str))
                     .multiple(options.multiple)
                     .directory(options.directories)
+                    .filters(kinds.iter().map(file_filter)) // Coy
                     .send()
                     .await
                 {
@@ -1323,6 +1334,27 @@ pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::S
         }
     }
     state
+}
+
+/// Coy: a kind of files as the portal's dialog takes it. Its patterns are told apart by case, so each letter stands there in both.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+fn file_filter(kind: &PathPromptKind) -> ashpd::desktop::file_chooser::FileFilter {
+    let filter = ashpd::desktop::file_chooser::FileFilter::new(&kind.name);
+    if kind.extensions.is_empty() {
+        return filter.glob("*");
+    }
+    kind.extensions.iter().fold(filter, |filter, extension| {
+        let mut pattern = String::from("*.");
+        for letter in extension.chars() {
+            let (small, large) = (letter.to_ascii_lowercase(), letter.to_ascii_uppercase());
+            if small == large {
+                pattern.push(letter);
+            } else {
+                pattern.extend(['[', small, large, ']']);
+            }
+        }
+        filter.glob(&pattern)
+    })
 }
 
 /// Coy: the files that a file manager's `text/uri-list` or `x-special/gnome-copied-files` names, and their paths as text for a

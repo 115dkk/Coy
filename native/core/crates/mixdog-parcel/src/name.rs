@@ -1,14 +1,17 @@
-//! Names of files that another computer thought of.
+//! Names of files, and notes to them, that another computer thought of.
 
 /// The longest name [`clean_file_name`] gives, in bytes of UTF-8. File systems take 255, which leaves room for the number of
 /// [`other_name`] and for what a program adds while it writes.
 pub const MAX_NAME_BYTES: usize = 200;
 
+/// The longest note [`clean_note`] gives, in characters.
+pub const MAX_NOTE_CHARS: usize = 500;
+
 /// The longest ending that is kept as one, with its dot.
 const MAX_ENDING_BYTES: usize = 16;
 
-/// `name` as a name any system can hold: the last part of a path of either system, without what would break a line or turn
-/// the direction of the text (`gpj.exe` shown as `exe.jpg`), with `_` for the characters Windows refuses. The receiving side
+/// `name` as a name any system can hold: the last part of a path of either system, without what would break a line, turn the
+/// direction of the text (`gpj.exe` shown as `exe.jpg`) or not show at all, with `_` for the characters Windows refuses. The receiving side
 /// applies it, whatever the sending side says.
 pub fn clean_file_name(name: &str) -> String {
     let last = name.split(['/', '\\']).rfind(|part| !trim_end(part).is_empty()).unwrap_or_default();
@@ -17,7 +20,7 @@ pub fn clean_file_name(name: &str) -> String {
     if clean.is_empty() {
         return "file".to_owned();
     }
-    if is_device(&clean) {
+    if is_device(&clean) || is_of_a_partial(&clean) {
         clean.insert(0, '_');
     }
     if clean.len() > MAX_NAME_BYTES {
@@ -26,6 +29,15 @@ pub fn clean_file_name(name: &str) -> String {
         clean = trim_end(&format!("{stem}{ending}")).to_owned();
     }
     clean
+}
+
+/// `note` as one line of what can be seen, and no more than [`MAX_NOTE_CHARS`] of it. `None` when nothing is left.
+pub fn clean_note(note: &str) -> Option<String> {
+    // Where a line ends two words do.
+    let line = |character: char| if matches!(character, '\t' | '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}') { ' ' } else { character };
+    let seen: String = note.replace("\r\n", "\n").chars().map(line).filter(|character| !is_hidden(*character)).collect();
+    let cut: String = seen.trim().chars().take(MAX_NOTE_CHARS).collect();
+    Some(cut.trim_end().to_owned()).filter(|note| !note.is_empty())
 }
 
 /// The `nth` name to try when `name` is taken: `report.pdf`, 2 gives `report (2).pdf`. The first is `name` itself.
@@ -46,9 +58,23 @@ fn is_refused(character: char) -> bool {
     matches!(character, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
 }
 
-/// Control characters, the ends of a line and a paragraph, and the marks and brackets that change the direction of text.
+/// Control characters, the ends of a line and a paragraph, and what shows as nothing: marks and brackets that change the direction of
+/// text, characters without a width, fillers. The selectors that choose the look of the character before them stay, for emoji need them.
 fn is_hidden(character: char) -> bool {
-    character.is_control() || matches!(character, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    character.is_control()
+        || matches!(
+            character,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180e}'
+                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
+                | '\u{fff0}'..='\u{fffb}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e007f}'
+        )
+}
+
+/// Whether `name` is one of those a store gives what it holds in part, `.coy-<id>.part` and `.coy-<id>.json`. A whole file of that
+/// name would be taken for something that was left, and thrown away.
+fn is_of_a_partial(name: &str) -> bool {
+    let (prefix, id) = (name.get(..5), name.get(5..37));
+    prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case(".coy-")) && id.is_some_and(|id| id.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 /// Whether Windows takes `name` for a device, whatever its ending and its case.
@@ -97,6 +123,14 @@ mod tests {
             ("a\0b\nc\td\u{7f}\u{85}e\u{2028}f", "abcdef"),
             ("invoice\u{202e}fdp.exe", "invoicefdp.exe"),
             ("\u{2066}\u{200f}a\u{61c}.txt", "a.txt"),
+            ("re\u{200b}port\u{feff}.p\u{200d}df\u{2060}", "report.pdf"),
+            ("\u{3164}\u{ad}a\u{e0041}b\u{180e}", "ab"),
+            ("\u{2764}\u{fe0f}.jpg", "\u{2764}\u{fe0f}.jpg"),
+            // What only shows once they are gone.
+            ("C\u{200b}ON", "_CON"),
+            (".co\u{200b}y-0123456789abcdef0123456789abcdef.part", "_.coy-0123456789abcdef0123456789abcdef.part"),
+            ("a/.\u{200b}.", "file"),
+            ("name.\u{200b}", "name"),
             ("name. . .", "name"),
             ("name.txt \u{a0}", "name.txt"),
             // Devices of Windows.
@@ -109,16 +143,38 @@ mod tests {
             ("COM0", "COM0"),
             ("COM10", "COM10"),
             ("console.log", "console.log"),
+            // Partial files of ours.
+            (".coy-0123456789abcdef0123456789abcdef.part", "_.coy-0123456789abcdef0123456789abcdef.part"),
+            (".COY-0123456789ABCDEF0123456789abcdef", "_.COY-0123456789ABCDEF0123456789abcdef"),
+            (".coy-0123456789abcdef0123456789abcde", ".coy-0123456789abcdef0123456789abcde"),
+            (".coy-theme.json", ".coy-theme.json"),
             // Nothing left.
             ("", "file"),
             ("...", "file"),
             ("../..", "file"),
             (" \u{202e}\n", "file"),
+            ("\u{200b}\u{3164}", "file"),
             ("/", "file"),
         ] {
             assert_eq!(clean_file_name(given), clean, "{given:?}");
             assert_eq!(clean_file_name(clean), clean, "cleaning twice changes {clean:?}");
         }
+    }
+
+    #[test]
+    fn a_note_is_one_line_that_can_be_seen() {
+        for (given, clean) in [
+            ("the build", Some("the build")),
+            ("  빌드\r\n두 번째\t줄 ", Some("빌드 두 번째 줄")),
+            ("a\0b\u{202e}c\u{200b}d\u{1b}[31m", Some("abcd[31m")),
+            ("", None),
+            (" \n\u{200b}\u{3164}", None),
+        ] {
+            assert_eq!(clean_note(given).as_deref(), clean, "{given:?}");
+        }
+        assert_eq!(clean_note(&"\u{200b}가".repeat(MAX_NOTE_CHARS + 1)), Some("가".repeat(MAX_NOTE_CHARS)));
+        // The cut would leave a space at the end.
+        assert_eq!(clean_note(&format!("{} b", "a".repeat(MAX_NOTE_CHARS - 1))), Some("a".repeat(MAX_NOTE_CHARS - 1)));
     }
 
     #[test]

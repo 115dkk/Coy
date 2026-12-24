@@ -58,7 +58,7 @@ where
 {
     let mut line = Line::new(stream);
     let measures = control.measures();
-    let job = match job::write(worker, store, measures.tail.min(MAX_TAIL_BYTES)) {
+    let job = match job::write(worker, store, measures.tail.min(MAX_TAIL_BYTES), measures.room_every) {
         Ok(job) => job,
         Err(error) => {
             let ended = Ended::here(Why::Later, error);

@@ -5402,6 +5402,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         reach: reach.clone(),
         ops: domain_inputs.scopes.scopes("remoteAccess").map_err(ComposeError::ComposeDomains)?,
     }))?;
+    builder
+        .register(Arc::new(crate::files::Service { reach: reach.clone(), ops: domain_inputs.scopes.scopes("files").map_err(ComposeError::ComposeDomains)? }))?;
     builder.register(pc_access.clone())?;
     // computer/userControl (the Computer Use pill), computer/pointerReleased and dev/computer/run (s3-13, g25-fu-cu-b: a `test-hooks`
     // build started with MIXDOGD_TEST_HOOKS=1 serves the harness over the pool; the name stays in SERVICE_PENDING: an ordinary start

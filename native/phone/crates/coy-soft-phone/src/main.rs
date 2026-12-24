@@ -6,6 +6,7 @@
 #![allow(clippy::print_stdout, reason = "a phone without a screen: it speaks to the lab over its standard output")]
 
 mod direct;
+mod files;
 mod local;
 mod print;
 
@@ -42,10 +43,16 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   take-back <session> <name>   prints the waiting message if it came back
   stop <session>          stops the running turn
 
+  files                   the files between this phone and the host, the newest first
+  send-file <path>        sends a file and ends when the host has it: [--session <session>] [--note <text>] [--transfer <id>]
+  receive <folder>        takes every file that is offered and ends when one has landed, or [--count <files>]
+  refuse-file | pause-file | resume-file | cancel-file <id>
+
 What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
 for a question its options by number, or words of your own.
 For new: [--ultracode on|off] [--model <provider>/<id> [--effort <effort>]]
 --file <mime>=<path>: attach a file to say or new. Repeat for each file.
+--transfer <id>: goes on with the file that was sent under this id. Files need --host.
 --submission <uuid>: the saved name for say or new. A retry uses the same one.
 --store: the folder for hosts and the software key (default .coy-soft-phone in your home folder).
 --core: the discovery file of the core, the one of this machine's core when it is not named.";
@@ -64,6 +71,7 @@ enum Command {
     Thumbnail(String),
     TakeBack(String, String),
     Stop(String),
+    Files(files::Command),
 }
 
 enum Action {
@@ -102,6 +110,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         None => None,
     };
     let submission = option("--submission");
+    let (session, note, transfer, count) = (option("--session"), option("--note"), option("--transfer"), option("--count"));
     let effort = option("--effort");
     let model = match option("--model") {
         Some(value) => {
@@ -124,6 +133,9 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         || (model.is_some() && !matches!(command, "new" | "set-model"))
         || ((!files.is_empty() || submission.is_some()) && !matches!(command, "new" | "say"))
     {
+        return None;
+    }
+    if ((session.is_some() || note.is_some() || transfer.is_some()) && command != "send-file") || (count.is_some() && command != "receive") {
         return None;
     }
     let submission = || submission.unwrap_or_else(mixdog_app_server_client::engine::new_op_id);
@@ -152,6 +164,17 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             ["thumbnail", reference] => Command::Thumbnail(reference.into()),
             ["take-back", session, name] => Command::TakeBack(session.into(), name.into()),
             ["stop", session] => Command::Stop(session.into()),
+            _ if host.is_none() => return None,
+            ["files"] => Command::Files(files::Command::List),
+            ["send-file", path] => Command::Files(files::Command::Send { path: path.into(), session, note, transfer }),
+            ["receive", folder] => {
+                let count = count.map_or(Some(1), |count| count.parse().ok())?;
+                Command::Files(files::Command::Receive { folder: folder.into(), count })
+            }
+            ["refuse-file", id] => Command::Files(files::Command::Refuse(id.into())),
+            ["pause-file", id] => Command::Files(files::Command::Pause(id.into())),
+            ["resume-file", id] => Command::Files(files::Command::Resume(id.into())),
+            ["cancel-file", id] => Command::Files(files::Command::Cancel(id.into())),
             _ => return None,
         }),
     };
@@ -175,14 +198,18 @@ async fn main() -> ExitCode {
 
 async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     let Options { core, host, device, store, action } = options;
-    let store = || store.or_else(|| std::env::home_dir().map(|home| home.join(".coy-soft-phone"))).ok_or("name a folder with --store");
+    let store = || store.clone().or_else(|| std::env::home_dir().map(|home| home.join(".coy-soft-phone"))).ok_or("name a folder with --store");
     let command = match action {
         Action::Hosts => return direct::list(&store()?),
         Action::Pair(invitation) => return direct::pair(&store()?, &invitation, &device).await,
         Action::Use(command) => command,
     };
     let (phone, updates) = if let Some(id) = host {
-        direct::connect(&store()?, &id, device)?
+        let (phone, updates) = direct::connect(&store()?, &id, device)?;
+        if let Command::Files(command) = command {
+            return files::run(command, phone, updates, store()?).await;
+        }
+        (phone, updates)
     } else {
         let core = core.map_or_else(local::LocalCore::here, |file| local::LocalCore::new(file.into()));
         Connection::start(ConnectionOptions {
@@ -244,6 +271,8 @@ impl Screen {
                 }
                 Ok(())
             }
+            // They need no conversation, and never come here.
+            Command::Files(_) => Ok(()),
             Command::Archive(session, true) => self.phone.archive(&session).await,
             Command::Archive(session, false) => self.phone.unarchive(&session).await,
             Command::Show(session) => {
@@ -488,6 +517,13 @@ mod tests {
             "ultracode a on",
             "runs a",
             "stop-run a r",
+            "files",
+            "send-file a.bin --session s --note text --transfer id",
+            "receive folder --count 3",
+            "refuse-file id",
+            "pause-file id",
+            "resume-file id",
+            "cancel-file id",
         ] {
             let options = args(&format!("{command} --host one --store folder")).unwrap();
             assert_eq!(options.host.as_deref(), Some("one"));
@@ -495,6 +531,9 @@ mod tests {
             assert!(matches!(options.action, Action::Use(_)));
         }
         assert!(args("--host one --core file list").is_none());
+        for bad in ["files", "send-file a.bin", "receive a --host one --count many", "receive a --host one --note text", "list --count 2"] {
+            assert!(args(bad).is_none(), "{bad}");
+        }
         assert!(matches!(args("hosts --store folder").unwrap().action, Action::Hosts));
         let pair = args("pair invitation --name Pocket --store folder").unwrap();
         assert!(matches!(pair.action, Action::Pair(_)));

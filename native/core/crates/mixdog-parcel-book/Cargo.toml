@@ -1,0 +1,54 @@
+[package]
+name = "mixdog-parcel-book"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+description = "The book of the files that pass between this computer and its phones: what was offered, what became of it, and the connections they come over"
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+async-trait = { workspace = true }
+mixdog-app-protocol-params = { workspace = true }
+mixdog-fsio = { workspace = true }
+mixdog-parcel = { workspace = true }
+mixdog-parcel-folder = { workspace = true }
+mixdog-protocol = { workspace = true }
+mixdog-rt = { workspace = true }
+mixdog-statefile = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "sync"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
+
+[dev-dependencies]
+# The real gateway in front of the book, and a phone in software.
+base64 = { workspace = true }
+mixdog-app-protocol = { workspace = true }
+mixdog-app-server-transport = { workspace = true }
+mixdog-core-api = { workspace = true, features = ["mock"] }
+mixdog-reach = { workspace = true, features = ["test-support"] }
+mixdog-reach-wire = { workspace = true }
+mixdog-secrets = { workspace = true, features = ["count-work", "test-support"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt", "rt-multi-thread", "test-util"] }
+tokio-rustls = { workspace = true, features = ["ring"] }
+# Every workspace crate this crate's tests build, with its test-only features, so a test build has one feature set
+# whatever packages are selected (<build-tools>\unify-test-features.py).
+mixdog-fsio = { workspace = true, features = ["elide-syncs"] }
+mixdog-image-egress = { workspace = true, features = ["test-support"] }
+mixdog-js = { workspace = true, features = ["prefilter-probe"] }
+mixdog-parcel = { workspace = true, features = ["test-support"] }
+mixdog-rt = { workspace = true, features = ["test-support", "virtual-clock"] }
+mixdog-spawn = { workspace = true, features = ["core", "core-test", "lease-clock", "scripted-shell"] }

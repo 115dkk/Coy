@@ -68,7 +68,7 @@ impl Kit<'_> {
         let offer = self.offer("a.bin", content.len());
         assert_eq!(self.held(&offer), NOTHING, "a new offer holds nothing");
         let mut store = self.open(&offer);
-        store.room().expect("the room, or that it is not known");
+        store.volume().expect("the volume, or that it is not known");
         store.begin(&offer.facts(), 0).expect("begin");
         store.write(0, &content[..1000]).expect("write");
         store.write(1000, &content[1000..1500]).expect("write");

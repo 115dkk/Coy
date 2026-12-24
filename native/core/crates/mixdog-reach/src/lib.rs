@@ -4,6 +4,7 @@
 //! - [`gateway`]: the whole of it. It owns this PC's key, the list of phones, the port and the connections; the core around it
 //!   stands behind the trait [`Core`].
 //! - `door`: one socket on its way in. What has not proved a key reaches nothing else and counts against its own bound.
+//! - `files`: a phone's connection for one file, which another part of the core serves.
 //! - `ceremony` and [`screen`]: a pairing, and the screen it runs on.
 //!
 //! What a phone and a host share is `mixdog-reach-wire`.
@@ -12,6 +13,7 @@ mod addresses;
 mod ceremony;
 mod cut;
 mod door;
+mod files;
 #[cfg(windows)]
 mod firewall;
 mod gateway;
@@ -22,8 +24,10 @@ pub mod screen;
 mod settings;
 pub mod state;
 mod strangers;
+mod talk;
 
 pub use addresses::invitation_addresses;
+pub use files::FilesStream;
 pub use gateway::Core;
 pub use gateway::Gateway;
 pub use gateway::GatewayIn;

@@ -314,8 +314,8 @@ impl Store for Slow {
     fn tail(&mut self, held: u64, length: usize) -> io::Result<Vec<u8>> {
         self.store.tail(held, length)
     }
-    fn room(&mut self) -> io::Result<Option<u64>> {
-        self.store.room()
+    fn volume(&mut self) -> io::Result<Option<mixdog_parcel::Volume>> {
+        self.store.volume()
     }
     fn begin(&mut self, facts: &Facts, from: u64) -> io::Result<()> {
         self.store.begin(facts, from)

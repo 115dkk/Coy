@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use mixdog_reach_wire::tls::Alpn;
+use tokio::net::TcpStream;
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout};
+use tokio_rustls::client::TlsStream;
 
 use super::{Association, DialFailure, Hosts, Signer, dial, hosts, transport};
 use crate::{Connector, Target, TransportHalves};
@@ -17,6 +19,8 @@ pub struct PinnedConnector {
     hosts: Hosts,
     state: Mutex<State>,
     network: watch::Sender<()>,
+    /// When the conversation last carried something: a file gives way to it.
+    talk: watch::Sender<Option<Instant>>,
 }
 
 struct State {
@@ -47,7 +51,7 @@ impl PinnedConnector {
     pub fn new(mut host: Association, hosts: Hosts, signer: Arc<dyn Signer>) -> Self {
         host.addresses.sort_by_key(|a| Reverse(a.last_worked));
         let state = State { host, hints: Vec::new(), version: None, failure: None };
-        Self { signer, hosts, state: Mutex::new(state), network: watch::Sender::new(()) }
+        Self { signer, hosts, state: Mutex::new(state), network: watch::Sender::new(()), talk: watch::Sender::new(None) }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -64,6 +68,36 @@ impl PinnedConnector {
     /// Probe an open socket or abandon a dial on the old network. Also wake a connection waiting on its ladder.
     pub fn network_changed(&self) {
         self.network.send_replace(());
+    }
+
+    /// Changes each time the network does.
+    pub(crate) fn network(&self) -> watch::Receiver<()> {
+        self.network.subscribe()
+    }
+
+    /// A connection for a file, with the same key and to the same addresses as the conversation's.
+    pub(crate) async fn open_for_file(&self) -> Result<TlsStream<TcpStream>, DialFailure> {
+        let mut network = self.network.subscribe();
+        let racing = async {
+            loop {
+                let (addresses, key) = {
+                    let mut state = self.state();
+                    (state.addresses(), state.host.host)
+                };
+                let race = dial::race_for_file(addresses, key, self.signer.clone(), |endpoint| self.state().discard(endpoint));
+                tokio::select! {
+                    _ = network.changed() => continue,
+                    result = race => break result,
+                }
+            }
+        };
+        let opened = timeout(dial::ALL, racing).await.unwrap_or(Err(DialFailure::Unreachable))?;
+        self.state().host.worked(opened.endpoint, hosts::now());
+        Ok(opened.stream)
+    }
+
+    pub(crate) fn talked(&self) -> watch::Receiver<Option<Instant>> {
+        self.talk.subscribe()
     }
 
     async fn connect(&self) -> Result<TransportHalves, DialFailure> {
@@ -85,7 +119,7 @@ impl PinnedConnector {
         state.discard(opened.endpoint);
         state.host.worked(opened.endpoint, hosts::now());
         let (hosts, id, key) = (self.hosts.clone(), state.host.id.clone(), state.host.host);
-        Ok(transport::halves(opened.socket, network, move || {
+        Ok(transport::halves(opened.socket, network, self.talk.clone(), move || {
             // A slow disk must not hold up the greeting. A failed write leaves the previous good addresses in place.
             let _ = hosts.online(&id, key, opened.endpoint, hosts::now());
         }))

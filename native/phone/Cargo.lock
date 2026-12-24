@@ -309,6 +309,7 @@ dependencies = [
  "futures",
  "mixdog-app-protocol",
  "mixdog-app-server-client",
+ "mixdog-parcel",
  "mixdog-protocol",
  "mixdog-reach-wire",
  "proc-macro2",
@@ -962,6 +963,18 @@ dependencies = [
  "rand",
  "regress",
  "serde_json",
+]
+
+[[package]]
+name = "mixdog-parcel"
+version = "0.0.0"
+dependencies = [
+ "mixdog-rt",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

@@ -9,6 +9,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# For a trial of the engine on the web, never for a release: Servo has no sandbox for what a page does. Both ends take every http address.
+the-web = []
+
 # The engine's workspace (../../../coy-engine) builds this crate too: nothing here may ask for a version Servo pins otherwise.
 [dependencies]
 futures-channel = "0.3"

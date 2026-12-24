@@ -13,7 +13,8 @@ use mixdog_core_api::ids::{ConnectionId, Method};
 use mixdog_core_api::service::Admit;
 use mixdog_core_api::{Caller, CoreError, CoreRequest, DomainService, Reply};
 use mixdog_core_base::support::{OpScopes, coded, decode, wrong_method};
-use mixdog_reach::{Gateway, GatewayIn, Look, ReachError, ScreenProgram, Settings};
+use mixdog_parcel_book::{Book, Line};
+use mixdog_reach::{FilesStream, Gateway, GatewayIn, Look, ReachError, ScreenProgram, Settings};
 use mixdog_remote::registry::DeviceRegistry;
 use mixdog_rt::{DurabilityIo, TaskClass};
 use mixdog_secrets::SecretStore;
@@ -28,6 +29,7 @@ use crate::serving::ServingError;
 pub(crate) type Slot = Arc<OnceLock<Weak<Gateway>>>;
 pub(crate) struct Reach {
     pub gateway: Slot,
+    files: OnceLock<Arc<Book>>,
     data: PathBuf,
     io: DurabilityIo,
     secrets: Arc<dyn SecretStore>,
@@ -42,12 +44,17 @@ impl Reach {
             io,
             secrets,
             gateway: Arc::default(),
+            files: OnceLock::new(),
             #[cfg(test)]
             screen: OnceLock::new(),
         }
     }
     pub fn get(&self) -> Option<Arc<Gateway>> {
         self.gateway.get()?.upgrade()
+    }
+    /// The book of the files that pass between this computer and its phones. A core that serves nobody has none.
+    pub fn files(&self) -> Option<Arc<Book>> {
+        self.files.get().cloned()
     }
 }
 
@@ -73,8 +80,11 @@ impl mixdog_reach::Core for Host {
         self.registry.detach_peer_in(generation, peer_id);
     }
     fn association_ended(&self, id: &str, connections: Vec<ConnectionId>) {
-        let (id, events, cleanup) = (id.to_owned(), self.events.clone(), self.cleanup.clone());
+        let (id, events, cleanup, files) = (id.to_owned(), self.events.clone(), self.cleanup.clone(), self.reach.files());
         mixdog_rt::spawn("reach.unpair", TaskClass::Work, async move {
+            if let Some(files) = files {
+                files.phone_removed(&id).await;
+            }
             // Two removals must not overwrite each other's notification changes.
             let Ok(_guard) = cleanup.enter(&mixdog_rt::CancellationToken::new()).await else { return };
             events.association_ended(&id, connections).await;
@@ -82,6 +92,12 @@ impl mixdog_reach::Core for Host {
     }
     fn serve(&self, accepted: AcceptedConnection) {
         crate::server::spawn_gateway_drive(self.server.clone(), accepted);
+    }
+    fn serve_files(&self, association: &str, stream: FilesStream) {
+        if let Some(files) = self.reach.files() {
+            let line = Line { end: stream.end(), talked: stream.talked() };
+            files.serve(association, stream, line);
+        }
     }
     fn interfaces(&self) -> Vec<(IpAddr, u8)> {
         mixdog_core_domains::domains::desktop_residual_b::interface_networks()
@@ -105,6 +121,16 @@ impl mixdog_reach::Core for Host {
 
 pub(crate) async fn open(core: &ComposedCore, running: &Running, lifecycle: &Arc<Lifecycle>) -> Result<Arc<Gateway>, ServingError> {
     let reach = core.reach();
+    let files = crate::files::open(
+        reach.data.clone(),
+        reach.io,
+        reach.gateway.clone(),
+        core.session_directory(),
+        core.remote().registry.clone(),
+        running.outgoing.clone(),
+    )
+    .await;
+    reach.files.set(files.clone()).map_err(|_| ServingError::Bound("files of phones"))?;
     let host = Host {
         events: core.remote().events.clone(),
         cleanup: Arc::new(mixdog_rt::Gate::new()),
@@ -135,6 +161,13 @@ pub(crate) async fn open(core: &ComposedCore, running: &Running, lifecycle: &Arc
         .await,
     );
     reach.gateway.set(Arc::downgrade(&gateway)).map_err(|_| ServingError::Bound("phone gateway"))?;
+    let phones = gateway.read();
+    // A list that could not be read says nothing about who was removed.
+    if phones.problem.is_none() {
+        files.only_phones(&phones.phones.into_iter().map(|phone| phone.id).collect::<Vec<_>>()).await;
+    }
+    // By then the gateway has cut the connections.
+    core.on_stop("files of phones", async move { files.stop(std::time::Duration::from_secs(3)).await });
     let mut state = gateway.watch();
     let outgoing = running.outgoing.clone();
     mixdog_rt::spawn("reach.updates", TaskClass::Control, async move {

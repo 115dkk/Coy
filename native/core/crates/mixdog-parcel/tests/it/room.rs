@@ -22,15 +22,16 @@ fn why<T: std::fmt::Debug>(ended: Option<Result<T, Ended>>, side: Side) -> Why {
     *why
 }
 
+/// Of 209 bytes 10 stay free, and of 210 as well.
 #[tokio::test]
 async fn a_file_that_does_not_fit_is_refused_before_the_first_byte() {
-    let world = world_on(Disk::of(199, true));
+    let world = world_on(Disk::of(209, true));
     let tried = world.dial(None, false).await;
     assert_eq!((why(tried.sent, Side::There), why(tried.landed, Side::Here)), (Why::NoSpace, Why::NoSpace));
     assert!(world.disk.begun().is_empty());
     assert_eq!(world.file.read_to(), 0);
 
-    let world = world_on(Disk::of(200, true));
+    let world = world_on(Disk::of(210, true));
     world.dial(None, false).await.landed.unwrap().unwrap();
 }
 
@@ -44,7 +45,7 @@ async fn a_disk_that_fills_up_ends_it_and_what_is_held_stays() {
     assert_eq!(held, world.file.bytes()[..96], "the blocks that fitted, and no gap");
 
     // The person makes room, and only the missing bytes come.
-    let roomy = World { disk: Disk::of(200, true), ..world_on(Disk::new()) };
+    let roomy = World { disk: Disk::of(210, true), ..world_on(Disk::new()) };
     let mut store = roomy.disk.store(&roomy.offer);
     store.begin(&roomy.offer.facts(), 0).unwrap();
     store.write(0, &held).unwrap();
@@ -53,6 +54,20 @@ async fn a_disk_that_fills_up_ends_it_and_what_is_held_stays() {
     roomy.dial(None, false).await.landed.unwrap().unwrap();
     assert_eq!(roomy.disk.begun(), [0, 96], "the room of what is held is not asked for again");
     assert_eq!(roomy.disk.landed()[0].1, roomy.file.bytes());
+}
+
+/// The disk would take the bytes, but not without its reserve.
+#[tokio::test]
+async fn what_others_write_meanwhile_does_not_cost_the_reserve() {
+    let world = world_on(Disk::of(1000, true));
+    world.disk.others_will_hold(1000 - 50 - 100, 32);
+    let tried = world.dial(None, false).await;
+    assert_eq!((why(tried.sent, Side::There), why(tried.landed, Side::Here)), (Why::NoSpace, Why::NoSpace));
+    assert_eq!(world.disk.held(world.offer.id), world.file.bytes()[..96]);
+    // And it goes on once there is room.
+    world.disk.others_hold(0);
+    world.dial(None, false).await.landed.unwrap().unwrap();
+    assert_eq!((world.disk.begun(), &world.disk.landed()[0].1), (vec![0, 96], &world.file.bytes()));
 }
 
 #[tokio::test]

@@ -209,6 +209,30 @@ fn a_pairing_takes_a_stranger_and_nothing_else() {
     assert_eq!(error, Error::NoApplicationProtocol);
 }
 
+/// A paired phone has two kinds of connection, and one made for the one is never taken for the other. For files too the host takes
+/// nobody it does not know.
+#[test]
+fn a_connection_for_files_is_one_of_its_own() {
+    let (pc, known, stranger) = (key(), key(), key());
+    let files = || tls::files_server_config(pc.clone(), Arc::new(Known(vec![known.public_key().digest()]))).unwrap();
+    let met = meet(phone(&known, &pc, Alpn::Files), files());
+    assert_eq!(tls::peer(&met.server, Alpn::Files).map(tls::Peer::into_key), Ok(known.public_key()));
+    for (connection, end) in [(&**met.server, "host"), (&**met.client, "phone")] {
+        for other in [Alpn::Phone, Alpn::Pairing] {
+            assert_eq!(tls::peer(connection, other), Err(TlsError::Alpn), "{end}");
+        }
+    }
+    let dialled = [Alpn::Phone, Alpn::Files, Alpn::Pairing];
+    for (at, server) in [host(&pc, &[&known]), files(), tls::pairing_server_config(pc.clone()).unwrap()].into_iter().enumerate() {
+        for (other, alpn) in dialled.into_iter().enumerate().filter(|(other, _)| *other != at) {
+            let (error, _) = meet(phone(&known, &pc, alpn), server.clone()).refused_by_host();
+            assert_eq!(error, Error::NoApplicationProtocol, "{other} at {at}");
+        }
+    }
+    let met = meet(phone(&stranger, &pc, Alpn::Files), files());
+    assert_eq!(met.server_error, Some(Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure)));
+}
+
 /// rustls takes a client that names no protocol; `peer` does not, on either end.
 #[test]
 fn a_peer_that_names_no_protocol_is_no_peer() {

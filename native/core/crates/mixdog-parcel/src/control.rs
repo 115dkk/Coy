@@ -5,11 +5,14 @@ use std::time::Duration;
 use mixdog_rt::time::Instant;
 use tokio::sync::watch;
 
-use crate::wire::MAX_BLOCK_BYTES;
 use crate::wire::MAX_TAIL_BYTES;
 
 /// How far the bytes granted run ahead of the bytes written, when nobody says otherwise.
 pub const DEFAULT_WINDOW: u64 = 8 * 1024 * 1024;
+
+/// The bytes in one `Data`. A quarter of what the messages allow: with a small window the receiver then allows the next block while
+/// one is on its way, where a block as large as the window would leave the line empty for a round trip each time.
+const BLOCK_BYTES: usize = 64 * 1024;
 
 /// How often [`Progress`] changes at most, apart from a change of state.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -27,16 +30,19 @@ pub struct Measures {
     pub checkpoint_after: Duration,
     /// The bytes after which the source's facts are read again.
     pub facts_every: u64,
+    /// The time after which the receiving side looks again how much of its disk is free.
+    pub room_every: Duration,
 }
 
 impl Default for Measures {
     fn default() -> Self {
         Self {
-            block: MAX_BLOCK_BYTES,
+            block: BLOCK_BYTES,
             tail: MAX_TAIL_BYTES,
             checkpoint_bytes: 64 * 1024 * 1024,
             checkpoint_after: Duration::from_secs(2),
             facts_every: 64 * 1024 * 1024,
+            room_every: Duration::from_secs(1),
         }
     }
 }

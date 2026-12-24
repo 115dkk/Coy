@@ -77,6 +77,7 @@ pub mod exec;
 pub mod exec_events;
 pub mod feature_probes;
 pub mod fencing_ownership;
+mod files;
 pub mod held_home_draft;
 pub mod held_requests;
 #[cfg(test)]

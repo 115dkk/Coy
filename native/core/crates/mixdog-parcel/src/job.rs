@@ -3,6 +3,8 @@
 //! When the transfer's future is dropped, both channels close. The job then ends after the call it is in, without a checkpoint.
 
 use std::io;
+use std::time::Duration;
+use std::time::Instant;
 
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -77,8 +79,12 @@ pub(crate) enum ReadAnswer {
 
 pub(crate) type Reading = Job<Read, ReadAnswer>;
 
+/// The facts are read again after so long, however few bytes were read since. A receiver may allow the next byte when it likes, and
+/// must not get what was written to the source meanwhile.
+const FACTS_AFTER: Duration = Duration::from_secs(1);
+
 pub(crate) fn read(worker: &dyn Worker, source: Box<dyn Source>, facts_every: u64) -> io::Result<Reading> {
-    let mut reader = Reader { source, facts: None, unchecked: 0, facts_every };
+    let mut reader = Reader { source, facts: None, unchecked: 0, facts_every, checked_at: Instant::now() };
     Job::start(worker, move |order| reader.work(order).unwrap_or_else(ReadAnswer::Failed))
 }
 
@@ -89,6 +95,7 @@ struct Reader {
     /// The bytes read since the facts were.
     unchecked: u64,
     facts_every: u64,
+    checked_at: Instant,
 }
 
 impl Reader {
@@ -113,7 +120,8 @@ impl Reader {
                 let Some(bytes) = self.piece(at, length)? else { return Ok(SHORTER) };
                 self.unchecked += length as u64;
                 // After the read, so that what was read before a change never leaves as if it were read before it.
-                if self.unchecked >= self.facts_every && !self.is_the_same()? {
+                let is_due = self.unchecked >= self.facts_every || self.checked_at.elapsed() >= FACTS_AFTER;
+                if is_due && !self.is_the_same()? {
                     return Ok(OTHER);
                 }
                 ReadAnswer::Piece { at, bytes }
@@ -124,7 +132,7 @@ impl Reader {
     }
 
     fn is_the_same(&mut self) -> io::Result<bool> {
-        self.unchecked = 0;
+        (self.unchecked, self.checked_at) = (0, Instant::now());
         Ok(Some(self.source.facts()?) == self.facts)
     }
 
@@ -179,9 +187,9 @@ pub(crate) enum WriteAnswer {
 
 pub(crate) type Writing = Job<Write, WriteAnswer>;
 
-/// `tail` is the longest last piece to compare.
-pub(crate) fn write(worker: &dyn Worker, store: Box<dyn Store>, tail: u64) -> io::Result<Writing> {
-    let mut writer = Writer { store, tail, written: None, failed: false };
+/// `tail` is the longest last piece to compare, and `look_after` the time after which the volume is asked again how much is free.
+pub(crate) fn write(worker: &dyn Worker, store: Box<dyn Store>, tail: u64, look_after: Duration) -> io::Result<Writing> {
+    let mut writer = Writer { store, tail, written: None, room: None, look_after, failed: false };
     Job::start(worker, move |order| writer.work(order))
 }
 
@@ -190,6 +198,9 @@ struct Writer {
     tail: u64,
     /// The end of what is written, once the store has begun.
     written: Option<u64>,
+    /// What may still be written, by the last look at the volume, and when that was.
+    room: Option<(u64, Instant)>,
+    look_after: Duration,
     /// A call failed. Bytes behind the ones that are missing must not be written: the number would count the gap as held.
     failed: bool,
 }
@@ -226,7 +237,7 @@ impl Writer {
                     let bytes = self.store.tail(held.bytes, usize::try_from(length).map_err(io::Error::other)?)?;
                     (bytes.len() as u64 == length).then(|| Tail { length, sha256: Sha::of(&bytes) })
                 };
-                WriteAnswer::Found { held, tail, room: self.store.room()? }
+                WriteAnswer::Found { held, tail, room: self.store.volume()?.map(|volume| volume.room(0)) }
             }
             Write::Begin { facts, from } => {
                 self.store.begin(&facts, from)?;
@@ -234,10 +245,12 @@ impl Writer {
                 WriteAnswer::Began
             }
             Write::Bytes(bytes) => {
-                let written = self.written.as_mut().ok_or_else(not_begun)?;
-                self.store.write(*written, &bytes)?;
-                *written += bytes.len() as u64;
-                WriteAnswer::Wrote(*written)
+                let written = self.written.ok_or_else(not_begun)?;
+                self.take_room(bytes.len() as u64)?;
+                self.store.write(written, &bytes)?;
+                let written = written + bytes.len() as u64;
+                self.written = Some(written);
+                WriteAnswer::Wrote(written)
             }
             Write::Checkpoint => {
                 let written = self.written.ok_or_else(not_begun)?;
@@ -250,6 +263,19 @@ impl Writer {
             }
             Write::Leave { .. } => WriteAnswer::Left,
         })
+    }
+
+    /// Other programs write to the volume too, so what was free at the start is not what is free now. A write that would touch the
+    /// reserve is not made.
+    fn take_room(&mut self, bytes: u64) -> io::Result<()> {
+        let left = self.room.filter(|(left, at)| *left >= bytes && at.elapsed() < self.look_after);
+        let (left, at) = match left {
+            Some(left) => left,
+            None => (self.store.volume()?.map_or(u64::MAX, |volume| volume.room(0)), Instant::now()),
+        };
+        let rest = left.checked_sub(bytes).ok_or_else(|| io::Error::new(io::ErrorKind::StorageFull, "what is left of the disk stays free"))?;
+        self.room = Some((rest, at));
+        Ok(())
     }
 }
 
@@ -283,13 +309,28 @@ mod tests {
         work();
     }
 
+    /// A receiver that allows nothing until the source has been written to gets none of what was written.
+    #[test]
+    fn what_was_written_during_a_long_wait_never_leaves() {
+        let file = MemoryFile::new([1; 48]);
+        let mut reader = Reader { source: file.source(), facts: None, unchecked: 0, facts_every: u64::MAX, checked_at: Instant::now() };
+        let mut work = |order, waits: Duration| {
+            reader.checked_at = reader.checked_at.checked_sub(waits).unwrap();
+            reader.work(order).unwrap()
+        };
+        assert!(matches!(work(Read::Facts, Duration::ZERO), ReadAnswer::Facts(_)));
+        assert!(matches!(work(Read::Piece { at: 0, length: 16 }, FACTS_AFTER), ReadAnswer::Piece { .. }));
+        file.write(|bytes| bytes.fill(2));
+        assert!(matches!(work(Read::Piece { at: 16, length: 16 }, FACTS_AFTER), ReadAnswer::Changed(_)));
+    }
+
     /// The blocks behind the one that failed are at the job already. Written, they would stand in its place.
     #[test]
     fn nothing_is_written_behind_a_write_that_failed() {
         let (file, disk) = (MemoryFile::new([1; 48]), Disk::new());
         let offer = file.offer(OfferId::from_bytes([1; 16]), "a.bin");
         disk.fail_at(16);
-        let mut writer = Writer { store: disk.store(&offer), tail: 24, written: None, failed: false };
+        let mut writer = Writer { store: disk.store(&offer), tail: 24, written: None, room: None, look_after: Duration::ZERO, failed: false };
         assert!(matches!(writer.work(Write::Begin { facts: offer.facts(), from: 0 }), WriteAnswer::Began));
         assert!(matches!(writer.work(Write::Bytes(vec![1; 16])), WriteAnswer::Wrote(16)));
         assert!(matches!(writer.work(Write::Bytes(vec![2; 16])), WriteAnswer::Failed(_)));

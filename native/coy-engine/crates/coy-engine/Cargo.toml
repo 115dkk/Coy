@@ -10,6 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A trial of the web by hand (coy-page-link). No release is built with it.
+the-web = ["coy-engine-host/the-web"]
+
 [dependencies]
 coy-engine-host = { path = "../coy-engine-host" }
 coy-frame-channel.workspace = true

@@ -4,6 +4,7 @@ pub mod approval;
 pub mod cache;
 pub mod config;
 pub mod domain;
+pub mod files;
 pub mod import_progress;
 pub mod op;
 pub mod params;

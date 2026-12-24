@@ -18,7 +18,7 @@ extern crate self as coy_engine_host;
 use std::io;
 use std::time::Duration;
 
-pub use coy_page_link::{DialogKind, Facts};
+pub use coy_page_link::{Choice, DialogKind, Edit, Facts, Files, Menu, Row, ToDesktop};
 pub use engine::{Engine, EngineError, Page, Painted, Size, Tell, Waker};
 pub use start::Start;
 

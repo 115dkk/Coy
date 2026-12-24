@@ -37,7 +37,7 @@ use tokio::sync::watch;
 
 /// The whole protocol in small steps: a hundred bytes pass every seam a hundred gigabytes do.
 pub fn small() -> Measures {
-    Measures { block: 16, tail: 24, checkpoint_bytes: 40, checkpoint_after: Duration::from_secs(2), facts_every: 32 }
+    Measures { block: 16, tail: 24, checkpoint_bytes: 40, checkpoint_after: Duration::from_secs(2), facts_every: 32, room_every: Duration::ZERO }
 }
 
 /// A control over [`small`] steps, with three blocks under way.

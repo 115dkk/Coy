@@ -84,6 +84,19 @@ export class SoftPhone {
     assert.equal(reading.said.stdout, this.conversation);
   }
 
+  /** The app has no files yet, and then the lab goes without them. */
+  files = {
+    /** Into the session's folder. With an `id` it goes on with the file that was sent under it. */
+    send: (path, id) =>
+      this.run(...this.host, 'send-file', path, '--session', this.session, ...(id ? ['--transfer', id] : [])),
+    receive: (folder) => this.run(...this.host, 'receive', folder),
+    resume: async (id) => {
+      const resuming = this.run(...this.host, 'resume-file', id);
+      assert.equal(await resuming.end(), 0, resuming.said.stderr);
+      assert.match(resuming.said.stdout, new RegExp(`^waiting\t${id}\t`));
+    },
+  };
+
   /** Asks for the sessions and answers why the PC does not let it in. */
   async refused() {
     const trying = this.run(...this.host, 'list');

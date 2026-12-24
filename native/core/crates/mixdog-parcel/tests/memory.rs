@@ -120,7 +120,7 @@ impl Store for Looks {
         Err(io::ErrorKind::Unsupported.into())
     }
 
-    fn room(&mut self) -> io::Result<Option<u64>> {
+    fn volume(&mut self) -> io::Result<Option<mixdog_parcel::Volume>> {
         Ok(None)
     }
 
@@ -175,7 +175,7 @@ const PIPE: usize = 64 * 1024;
 
 /// What may be alive in all: the window, one block more (while a block is on the line, it is there twice: where it is written from
 /// and where it is read to), the pipe, and small things.
-const MAY_BE_ALIVE: usize = DEFAULT_WINDOW as usize + 256 * 1024 + 2 * PIPE + 64 * 1024;
+const MAY_BE_ALIVE: usize = DEFAULT_WINDOW as usize + 64 * 1024 + 2 * PIPE + 64 * 1024;
 
 #[tokio::test]
 async fn a_slow_store_and_a_fast_sender_hold_no_more_than_the_window() {
@@ -195,11 +195,11 @@ async fn a_slow_store_and_a_fast_sender_hold_no_more_than_the_window() {
         // Each block that is written lets one more in.
         for block in 1..=8 {
             let_one_through.send(()).unwrap();
-            while read() < DEFAULT_WINDOW + block * 256 * 1024 {
+            while read() < DEFAULT_WINDOW + block * 64 * 1024 {
                 tokio::task::yield_now().await;
             }
             mixdog_rt::time::sleep(Duration::from_millis(5)).await;
-            assert_eq!(read(), DEFAULT_WINDOW + block * 256 * 1024);
+            assert_eq!(read(), DEFAULT_WINDOW + block * 64 * 1024);
         }
         drop(let_one_through);
     })
@@ -246,7 +246,7 @@ async fn bytes_that_come_one_by_one_take_no_more_room_than_blocks() {
     let most = MOST.load(Ordering::SeqCst) - before;
     println!("{most} bytes allocated for {WINDOW}");
     // A block's room is made at once for the bytes to come. Frame by frame it would be many megabytes.
-    assert!(most < WINDOW as usize + 2 * 256 * 1024 + 2 * PIPE, "{most}");
+    assert!(most < WINDOW as usize + 2 * 64 * 1024 + 2 * PIPE, "{most}");
 }
 
 /// Run it by hand, optimised: `CARGO_PROFILE_DEV_OPT_LEVEL=3 cargo nextest run -p mixdog-parcel --run-ignored only --no-capture`.

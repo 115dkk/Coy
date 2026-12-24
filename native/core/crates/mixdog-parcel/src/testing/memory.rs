@@ -18,6 +18,7 @@ use crate::offer::Offer;
 use crate::offer::OfferId;
 use crate::offer::Stamp;
 use crate::other_name;
+use crate::volume::Volume;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -130,6 +131,9 @@ struct Content {
     capacity: Option<u64>,
     /// Whether it says how much room is left.
     says_room: bool,
+    /// What other programs hold of it, and what they will once a write reaches so far.
+    others: u64,
+    others_come: Option<(u64, u64)>,
     begun: Vec<u64>,
     /// The write that begins here fails, once.
     fails_at: Option<u64>,
@@ -148,7 +152,7 @@ impl Disk {
         Self::default()
     }
 
-    /// A disk that takes `capacity` bytes, and that says so beforehand or not.
+    /// A disk that takes `capacity` bytes, and that says so beforehand or not. One that says so keeps its reserve.
     pub fn of(capacity: u64, says_room: bool) -> Self {
         let disk = Self::new();
         {
@@ -160,6 +164,16 @@ impl Disk {
 
     pub fn store(&self, offer: &Offer) -> Box<dyn Store> {
         Box::new(MemoryStore { disk: self.clone(), life: lock(&self.0).life, id: offer.id, name: clean_file_name(&offer.name) })
+    }
+
+    /// Other programs hold so many bytes of it from now on.
+    pub fn others_hold(&self, bytes: u64) {
+        lock(&self.0).others = bytes;
+    }
+
+    /// They will once a write begins at `at` or behind it.
+    pub fn others_will_hold(&self, bytes: u64, at: u64) {
+        lock(&self.0).others_come = Some((at, bytes));
     }
 
     /// The power goes. The stores that are open do nothing any more. Says how many bytes were lost.
@@ -203,7 +217,7 @@ impl Disk {
 impl Content {
     fn used(&self) -> u64 {
         let partial = self.partial.values().map(|partial| partial.bytes.len());
-        partial.chain(self.landed.iter().map(|(_, bytes)| bytes.len())).sum::<usize>() as u64
+        partial.chain(self.landed.iter().map(|(_, bytes)| bytes.len())).sum::<usize>() as u64 + self.others
     }
 }
 
@@ -236,9 +250,10 @@ impl Store for MemoryStore {
         self.with(|partial| Ok(partial.saved[..held as usize][held as usize - length..].to_vec()))
     }
 
-    fn room(&mut self) -> io::Result<Option<u64>> {
+    fn volume(&mut self) -> io::Result<Option<Volume>> {
         let content = self.content()?;
-        Ok(content.capacity.filter(|_| content.says_room).map(|capacity| capacity - content.used()))
+        let size = content.capacity.filter(|_| content.says_room);
+        Ok(size.map(|size| Volume { number: 1, free: size.saturating_sub(content.used()), size }))
     }
 
     fn begin(&mut self, facts: &Facts, from: u64) -> io::Result<()> {
@@ -258,6 +273,9 @@ impl Store for MemoryStore {
         }
         if content.fails_at.take_if(|fails_at| *fails_at == at).is_some() {
             return Err(io::Error::other("the disk hiccups"));
+        }
+        if let Some((_, bytes)) = content.others_come.take_if(|(from, _)| *from <= at) {
+            content.others = bytes;
         }
         let partial = content.partial.get_mut(&self.id).ok_or(io::ErrorKind::NotFound)?;
         assert_eq!(at, partial.bytes.len() as u64, "bytes were written out of order");

@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::offer::Facts;
+use crate::volume::Volume;
 
 /// Where the bytes come from. Every call may block.
 pub trait Source: Send {
@@ -37,8 +38,9 @@ pub trait Store: Send {
     /// The `length` bytes before `held`, to compare them with the source's.
     fn tail(&mut self, held: u64, length: usize) -> io::Result<Vec<u8>>;
 
-    /// Free bytes, if the system says.
-    fn room(&mut self) -> io::Result<Option<u64>>;
+    /// The volume the bytes go to, as it is now; `None` when the system does not say. What [`begin`](Self::begin) will take away of an
+    /// earlier try counts as free. It is asked again every second while bytes are written, and has to be cheap.
+    fn volume(&mut self) -> io::Result<Option<Volume>>;
 
     /// Bytes of `facts` follow from `from`, which is 0 or what is held. What lies behind it goes away, and the number of it
     /// first: a crash after this call must not find an old number over new bytes.

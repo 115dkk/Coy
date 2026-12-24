@@ -1,5 +1,6 @@
-//! One socket on its way in: TLS, the choice between a paired phone and a pairing, and the WebSocket upgrade. What comes out
-//! has proved a key and has asked in the right words; until then nothing of it reaches the rest of the core.
+//! One socket on its way in: TLS, the choice between a paired phone, one of its files and a pairing, and but for the files the
+//! WebSocket upgrade. What comes out has proved a key and has asked in the right words; until then nothing of it reaches the rest of
+//! the core.
 
 use std::io;
 use std::sync::Arc;
@@ -46,9 +47,10 @@ pub(crate) type PairingSocket = Box<WebSocketStream<PairingStream>>;
 // Empty fragments cost no payload and never complete a message. Count the upgrade and every frame header too.
 const PAIRING_BYTES: u64 = 64 * 1024;
 
-/// The configurations of this PC's key, one for each kind of connection. Neither takes what the other is for.
+/// The configurations of this PC's key, one for each kind of connection. None takes what another is for.
 pub(crate) struct Tls {
     pub(crate) phones: Arc<ServerConfig>,
+    pub(crate) files: Arc<ServerConfig>,
     pub(crate) pairing: Arc<ServerConfig>,
 }
 
@@ -56,6 +58,8 @@ pub(crate) struct Tls {
 pub(crate) enum Entered {
     /// A phone whose key was known when the handshake asked.
     Phone { key: PublicKey, read: WsRead<PhoneStream>, write: WsWrite<PhoneStream> },
+    /// The same for one file. What is on the stream is `mixdog-parcel`'s, and nothing of it was read.
+    Files { key: PublicKey, stream: Box<PhoneStream> },
     /// Anybody who dialled for a pairing.
     Pairing { key: PublicKey, socket: PairingSocket },
 }
@@ -78,7 +82,7 @@ pub(crate) enum Refused {
 fn wanted(hello: &ClientHello<'_>) -> Option<Alpn> {
     let mut named = hello.alpn()?;
     let only = named.next().filter(|_| named.next().is_none())?;
-    [Alpn::Phone, Alpn::Pairing].into_iter().find(|alpn| alpn.as_bytes() == only)
+    [Alpn::Phone, Alpn::Files, Alpn::Pairing].into_iter().find(|alpn| alpn.as_bytes() == only)
 }
 
 /// Takes `stream` through TLS and the upgrade. `open` gives the configuration for what a client dials for, or nothing while that
@@ -111,6 +115,10 @@ pub(crate) async fn enter(
             let screen = Screen { core_version: Some(core_version) };
             let (read, write) = accept_stream(stream, screen, bounded(limits.max_inbound_frame_bytes as usize)).await.map_err(Box::new)?;
             Ok(Entered::Phone { key, read, write })
+        }
+        Alpn::Files => {
+            stranger.proved();
+            Ok(Entered::Files { key, stream: Box::new(stream) })
         }
         Alpn::Pairing => {
             let screen = Screen { core_version: None };

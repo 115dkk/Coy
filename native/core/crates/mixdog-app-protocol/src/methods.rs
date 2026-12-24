@@ -8,6 +8,7 @@ use crate::v2;
 use crate::v2::browser_engine::*;
 use crate::v2::connections::*;
 use crate::v2::desktop_residual::*;
+use crate::v2::files::*;
 use crate::v2::params::*;
 use crate::v2::reach::*;
 use crate::v2::ultracode::*;
@@ -152,6 +153,68 @@ crate::client_request_definitions! {
         class: C2,
         mutation: op(RemoteAccess),
         origins: [Local],
+    },
+    /// The files on their way between this computer and its phones, and the ones that were (ADR 0027).
+    FilesList => "files/list" {
+        params: Option<FilesListParams>,
+        result: FilesListResponse,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Relay],
+    },
+    /// Offers a file of this computer to a phone, which answers with `files/answer`.
+    FilesSend => "files/send" {
+        params: FilesSendParams,
+        result: FileNews,
+        scope: none,
+        class: C2,
+        mutation: op(Files),
+        origins: [Local],
+    },
+    /// A phone offers a file, and the computer agrees at once or refuses.
+    FilesOffer => "files/offer" {
+        params: FilesOfferParams,
+        result: FileNews,
+        scope: none,
+        class: C2,
+        mutation: op(Files),
+        origins: [Relay],
+    },
+    /// The phone's answer to a file it was offered.
+    FilesAnswer => "files/answer" {
+        params: FilesAnswerParams,
+        result: FileNews,
+        scope: none,
+        class: C2,
+        mutation: op(Files),
+        origins: [Relay],
+    },
+    FilesPause => "files/pause" {
+        params: FilesTransferParams,
+        result: FileNews,
+        scope: none,
+        class: C2,
+        mutation: op(Files),
+        origins: [Local, Relay],
+    },
+    /// Goes on with a transfer that was paused, or that failed for a reason somebody has seen to.
+    FilesResume => "files/resume" {
+        params: FilesTransferParams,
+        result: FileNews,
+        scope: none,
+        class: C2,
+        mutation: op(Files),
+        origins: [Local, Relay],
+    },
+    /// Ends a transfer, and what came of it is thrown away. A file that is whole already lands all the same.
+    FilesCancel => "files/cancel" {
+        params: FilesTransferParams,
+        result: FileNews,
+        scope: none,
+        class: C2,
+        mutation: op(Files),
+        origins: [Local, Relay],
     },
     /// The ultracode runs of a session, those that ended included.
     UltracodeList => "ultracode/list" {

@@ -3,6 +3,7 @@
 mod access;
 mod bench;
 mod entering;
+mod files;
 mod pairing;
 mod phone;
 mod program;

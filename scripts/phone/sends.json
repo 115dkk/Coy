@@ -6,6 +6,12 @@
     "blob/put": ["bytesB64", "digest", "offset"],
     "blob/read": ["digest", "length", "offset"],
     "desktop/attachment/thumbnail": ["attachmentRef"],
+    "files/answer": ["accept", "id", "opId"],
+    "files/cancel": ["id", "opId"],
+    "files/list": [],
+    "files/offer": ["id", "name", "note", "opId", "size", "stamp", "threadId"],
+    "files/pause": ["id", "opId"],
+    "files/resume": ["id", "opId"],
     "initialize": [
       "capabilities",
       "capabilities.approvalsInbox",

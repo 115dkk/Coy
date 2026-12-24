@@ -19,11 +19,14 @@ use mixdog_parcel::Held;
 use mixdog_parcel::Landed;
 use mixdog_parcel::Offer;
 use mixdog_parcel::Store;
+use mixdog_parcel::Volume;
 use mixdog_parcel::clean_file_name;
 use mixdog_parcel::other_name;
 use mixdog_statefile::Opts;
 use serde::Deserialize;
 use serde::Serialize;
+
+use crate::mark;
 
 /// The version of the record.
 const VERSION: u32 = 1;
@@ -64,6 +67,8 @@ pub struct FolderStore {
     file: Option<File>,
     /// The source whose bytes are written, once they are.
     facts: Option<Facts>,
+    /// Says of the whole file that it came from elsewhere. A test has another one.
+    pub(crate) mark: fn(&Path) -> io::Result<()>,
 }
 
 impl FolderStore {
@@ -76,7 +81,7 @@ impl FolderStore {
         }
         let place = |ending: &str| folder.join(format!(".coy-{}.{ending}", offer.id));
         let (partial, record) = (place("part"), place("json"));
-        let mut store = Self { folder, name: clean_file_name(&offer.name), partial, record, file: None, facts: None };
+        let mut store = Self { folder, name: clean_file_name(&offer.name), partial, record, file: None, facts: None, mark: mark::from_elsewhere };
         store.file = match store.claim(OpenOptions::new().read(true).write(true)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             claimed => Some(claimed?),
@@ -216,13 +221,15 @@ impl Store for FolderStore {
         Ok(bytes)
     }
 
-    /// With the bytes behind the ones that are held, which go away when the transfer begins.
-    fn room(&mut self) -> io::Result<Option<u64>> {
+    fn volume(&mut self) -> io::Result<Option<Volume>> {
         // A drive that does not say how much room it has may have enough.
-        let Ok(free) = mixdog_fsio::available_space(&Unlaned, &self.folder) else { return Ok(None) };
-        let held = self.held()?.bytes;
-        let length = self.file.as_ref().map_or(Ok(0), |file| file.metadata(&Unlaned).map(|metadata| metadata.len()))?;
-        Ok(Some(free.saturating_add(length - held)))
+        let Some(volume) = mixdog_fsio::volume(&Unlaned, &self.folder).ok().filter(|volume| volume.size > 0) else { return Ok(None) };
+        // The bytes behind the ones that are held go away when the transfer begins, and only then.
+        let goes = match &self.file {
+            Some(file) if self.facts.is_none() => file.metadata(&Unlaned)?.len().saturating_sub(self.held()?.bytes),
+            _ => 0,
+        };
+        Ok(Some(Volume { number: volume.number, free: volume.free.saturating_add(goes), size: volume.size }))
     }
 
     fn begin(&mut self, facts: &Facts, from: u64) -> io::Result<()> {
@@ -264,6 +271,8 @@ impl Store for FolderStore {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "the partial file is not whole"));
         }
         flushed(file.sync_all(&Unlaned))?;
+        // Before it has a name by which anybody could open it. Not every volume can hold it, and the file is worth more than its mark.
+        let _ = (self.mark)(&self.partial);
         // The lock goes after the rename, so that no other store takes the file for a partial one.
         let name = self.take_a_name()?;
         self.file = None;

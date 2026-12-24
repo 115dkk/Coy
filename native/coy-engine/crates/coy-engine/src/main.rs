@@ -1,6 +1,8 @@
 //! `coy-engine`: Servo for Coy's core and desktop. `--serve` is how the core starts it, `--self-test` is what CI runs.
 mod adapter;
 mod guest;
+#[cfg(feature = "the-web")]
+mod trial;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -26,6 +28,8 @@ fn main() -> ExitCode {
                 error
             })
         }
+        #[cfg(feature = "the-web")]
+        [mode, folder, steps] if mode == "--trial" => trial::run(Path::new(folder), &steps.to_string_lossy()).map_err(|EngineError(error)| error),
         _ => {
             eprintln!("Usage: coy-engine --serve | --self-test <folder>");
             return ExitCode::from(2);

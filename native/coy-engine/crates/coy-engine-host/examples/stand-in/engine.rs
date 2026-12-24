@@ -1,14 +1,15 @@
 //! Pages without an engine.
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META};
-use coy_engine_host::{DialogKind, Engine, EngineError, Page, Painted, Size, Tell, pixels};
+use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Files, Menu, Page, Painted, Row, Size, Tell, pixels};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent};
 use url::Url;
 
-use super::draw::{Canvas, INK, LETTER, MARK, PAPER, plain};
+use super::draw::{CHOSEN, Canvas, INK, LETTER, MARK, PAPER, plain};
 
 /// Long enough to see that a page loads.
 const LOAD: Duration = Duration::from_millis(150);
@@ -44,6 +45,79 @@ pub fn button(at: usize) -> [f32; 4] {
     [16., 104. + 38. * at as f32, 220., 30.]
 }
 
+/// What a person is asked with, in a second column.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Thing {
+    /// One of the lists of [`lists`].
+    List(usize),
+    File,
+    Files,
+    Folder,
+    /// Links and a picture, for the right button.
+    Link,
+    LinkElsewhere,
+    Picture,
+}
+
+pub const THINGS: [(Thing, &str); 9] = [
+    (Thing::List(0), ""),
+    (Thing::List(1), ""),
+    (Thing::File, "FILE"),
+    (Thing::Files, "PICTURES"),
+    (Thing::Folder, "FOLDER"),
+    (Thing::Link, "LINK"),
+    (Thing::LinkElsewhere, "LINK ELSEWHERE"),
+    (Thing::Picture, "PICTURE"),
+    // At the foot of the page, where nothing fits below.
+    (Thing::List(2), ""),
+];
+
+pub fn thing(at: usize, height: f32) -> [f32; 4] {
+    if at + 1 == THINGS.len() { [16., height - 46., 90., 30.] } else { [252., 104. + 38. * at as f32, 220., 30.] }
+}
+
+/// A `<select>`: its rows, and whether several may be chosen.
+pub struct List {
+    rows: Vec<Row>,
+    multiple: bool,
+}
+
+pub fn lists() -> [List; 3] {
+    let row = |label: &str| Row { label: label.into(), ..Row::default() };
+    let (heading, within) = (|label: &str| Row { heading: true, ..row(label) }, |label: &str| Row { within: true, ..row(label) });
+    let places = vec![
+        Row { chosen: true, ..row("어디든 좋아요") },
+        heading("아시아"),
+        within("대한민국"),
+        within("일본"),
+        Row { disabled: true, ..within("몽골 (매진)") },
+        heading("Europe"),
+        within("Deutschland"),
+        within("France"),
+        within("Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogoch, a village in Wales with the longest name of all"),
+        row("Zebra"),
+    ];
+    let wishes = ["김치", "Käse", "Tomaten", "Oliven", "버섯", "Zwiebeln"].iter().enumerate();
+    let wishes = wishes.map(|(at, label)| Row { chosen: at == 1, disabled: at == 3, ..row(label) }).collect();
+    let years = (1900..2027).rev().map(|year| Row { chosen: year == 1990, ..row(&year.to_string()) }).collect();
+    [List { rows: places, multiple: false }, List { rows: wishes, multiple: true }, List { rows: years, multiple: false }]
+}
+
+impl List {
+    /// The numbers of the options that are chosen.
+    pub fn chosen(&self) -> Vec<usize> {
+        self.rows.iter().filter(|row| !row.heading).enumerate().filter(|(_, row)| row.chosen).map(|(at, _)| at).collect()
+    }
+
+    fn label(&self) -> String {
+        let chosen = self.chosen();
+        match (&chosen[..], self.multiple) {
+            ([at], false) => self.rows.iter().filter(|row| !row.heading).nth(*at).map(|row| row.label.clone()).unwrap_or_default(),
+            _ => format!("{} CHOSEN", chosen.len()),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct StandIn {
     pages: Vec<Weak<RefCell<State>>>,
@@ -65,9 +139,12 @@ impl Engine for StandIn {
             field: String::new(),
             marked: None,
             typing: false,
+            all: false,
             cursor: "default",
             asked: None,
             dialogs: 0,
+            lists: lists(),
+            open: None,
             answer: String::new(),
             dirty: true,
         };
@@ -101,9 +178,14 @@ struct State {
     marked: Option<String>,
     /// The caret is in the field.
     typing: bool,
+    /// All of the field's text is selected.
+    all: bool,
     cursor: &'static str,
     asked: Option<u64>,
     dialogs: usize,
+    lists: [List; 3],
+    /// What the desktop shows of [`THINGS`], or the menu.
+    open: Option<(u64, Option<Thing>)>,
     answer: String,
     dirty: bool,
 }
@@ -146,6 +228,42 @@ impl Page for Sheet {
             state.dirty = true;
         }
     }
+    fn choose(&mut self, id: u64, options: Vec<usize>) {
+        let mut state = self.0.borrow_mut();
+        if let Some(Some(Thing::List(at))) = state.closes(id) {
+            let rows = state.lists[at].rows.iter_mut().filter(|row| !row.heading).enumerate();
+            rows.for_each(|(at, row)| row.chosen = options.contains(&at));
+            state.answer = format!("CHOSEN {options:?}");
+        }
+    }
+    fn pick(&mut self, id: u64, paths: Vec<PathBuf>) {
+        let mut state = self.0.borrow_mut();
+        if state.closes(id).is_some() {
+            let names: Vec<_> = paths.iter().filter_map(|path| path.file_name()).map(|name| name.to_string_lossy()).collect();
+            state.answer = format!("{}: {}", names.len(), names.join(" & "));
+            state.tell.facts(|facts| facts.title = format!("Picked {}", names.join(" & ")));
+        }
+    }
+    fn edit(&mut self, id: u64, edit: Edit) {
+        let mut state = self.0.borrow_mut();
+        if state.closes(id) != Some(None) {
+            return;
+        }
+        if matches!(edit, Edit::Cut | Edit::Copy) {
+            state.tell.copied(state.field.clone());
+        }
+        if edit == Edit::Cut {
+            state.field.clear();
+        }
+        state.type_in(true);
+        state.all = edit == Edit::SelectAll;
+    }
+    fn leave(&mut self, id: u64) {
+        let mut state = self.0.borrow_mut();
+        if state.closes(id).is_some() {
+            state.answer = "LEFT".into();
+        }
+    }
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
         self.0.borrow_mut().paint(frames)
     }
@@ -174,8 +292,8 @@ impl State {
     fn load(&mut self) {
         self.loads_until = Some(Instant::now() + LOAD);
         self.type_in(false);
-        if let Some(id) = self.asked.take() {
-            self.tell.dialog_gone(id);
+        for id in self.asked.take().into_iter().chain(self.open.take().map(|(id, _)| id)) {
+            self.tell.gone(id);
         }
         let url = self.history[self.at].clone();
         let color = self.color();
@@ -191,6 +309,7 @@ impl State {
             // What a page of the web may try before it is left.
             self.tell.copied("of the web".into());
             self.asked = Some(self.tell.dialog(DialogKind::Confirm, "Who asks?".into(), None));
+            self.opens(Some(Thing::File), |tell| tell.files(Files::default()));
         }
         if self.history[self.at].path() == "/crash" {
             self.tell.failed("the stand-in dies at this address");
@@ -224,6 +343,9 @@ impl State {
     fn put(&mut self, text: &str) {
         if self.typing {
             self.marked = None;
+            if self.all {
+                self.field.clear();
+            }
             self.field.push_str(text);
             self.type_in(true);
         }
@@ -238,17 +360,25 @@ impl State {
             self.tell.caret(None);
             self.marked = None;
         }
-        self.typing = on;
+        (self.typing, self.all) = (on, false);
         self.dirty = true;
+    }
+
+    /// What was open under this number, which it is no more.
+    fn closes(&mut self, id: u64) -> Option<Option<Thing>> {
+        self.dirty = true;
+        self.open.take_if(|(open, _)| *open == id).map(|(_, thing)| thing)
     }
 
     fn input(&mut self, event: InputEvent) {
         let over = |x: f32, y: f32| BUTTONS.into_iter().enumerate().find(|(at, _)| inside(button(*at), x, y)).map(|(_, (button, _))| button);
+        let height = self.size.height as f32 / self.size.scale;
+        let thing_at = |x: f32, y: f32| THINGS.into_iter().enumerate().find(|(at, _)| inside(thing(*at, height), x, y)).map(|(at, (kind, _))| (at, kind));
         match event {
             InputEvent::PointerMove { x, y } => {
                 let kind = if inside(FIELD, x, y) {
                     "text"
-                } else if over(x, y).is_some() {
+                } else if over(x, y).is_some() || thing_at(x, y).is_some() {
                     "pointer"
                 } else {
                     "default"
@@ -261,7 +391,26 @@ impl State {
                 self.type_in(inside(FIELD, x, y));
                 if let Some(button) = over(x, y) {
                     self.press(button);
+                } else if let Some((at, kind)) = thing_at(x, y) {
+                    self.press_thing(kind, thing(at, height));
                 }
+            }
+            InputEvent::PointerDown { x, y, button: 2, .. } => {
+                let writes = inside(FIELD, x, y);
+                if writes != self.typing {
+                    self.type_in(writes);
+                }
+                let kind = thing_at(x, y).map(|(_, kind)| kind);
+                let beside = |path: &str| self.history[self.at].join(path).ok().map(String::from);
+                let link = match kind {
+                    Some(Thing::Link) => beside("/linked"),
+                    Some(Thing::LinkElsewhere) => Some("https://example.com/linked".into()),
+                    _ => None,
+                };
+                let edits = [(Edit::Cut, writes && self.all), (Edit::Copy, writes && self.all), (Edit::SelectAll, writes && !self.field.is_empty())];
+                let edits = edits.into_iter().filter(|(_, can)| *can).map(|(edit, _)| edit).collect();
+                let picture = (kind == Some(Thing::Picture)).then(|| beside("/picture.png")).flatten();
+                self.opens(None, |tell| tell.menu(Menu { x, y, link, picture, writes, edits, ..Menu::default() }));
             }
             InputEvent::Scroll { dy, .. } => {
                 self.scroll = (self.scroll - dy).max(0.);
@@ -339,6 +488,38 @@ impl State {
         self.dirty = true;
     }
 
+    fn press_thing(&mut self, kind: Thing, [x, y, width, height]: [f32; 4]) {
+        let kinds = |kinds: &[&str]| kinds.iter().map(|&kind| kind.to_owned()).collect();
+        match kind {
+            Thing::List(at) => {
+                let List { rows, multiple } = &self.lists[at];
+                let choice = Choice { x, y, width, height, multiple: *multiple, rows: rows.clone(), ..Choice::default() };
+                self.opens(Some(kind), |tell| tell.choice(choice).0);
+            }
+            Thing::File => self.opens(Some(kind), |tell| tell.files(Files::default())),
+            Thing::Files => {
+                let files = Files { multiple: true, kinds: kinds(&["png", "jpg", "jpeg", "webp", "gif"]), ..Files::default() };
+                self.opens(Some(kind), |tell| tell.files(files));
+            }
+            Thing::Folder => self.opens(Some(kind), |tell| tell.files(Files { folder: true, ..Files::default() })),
+            Thing::Link => {
+                if let Ok(url) = self.history[self.at].join("/linked") {
+                    self.go(&url);
+                }
+            }
+            Thing::LinkElsewhere => self.press(Button::Elsewhere),
+            Thing::Picture => {}
+        }
+    }
+
+    /// Asks the desktop for one of these. The one before is over.
+    fn opens(&mut self, kind: Option<Thing>, ask: impl FnOnce(&Tell) -> u64) {
+        if let Some((id, _)) = self.open.take() {
+            self.tell.gone(id);
+        }
+        self.open = Some((ask(&self.tell), kind));
+    }
+
     /// Each address has its own.
     fn color(&self) -> [u8; 4] {
         let sum = self.history[self.at].as_str().bytes().fold(7u32, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte.into()));
@@ -358,8 +539,11 @@ impl State {
         let mut end = FIELD[0] + 6.;
         for (text, marked) in [(Some(&self.field), false), (self.marked.as_ref(), true)] {
             let Some(text) = text else { continue };
-            canvas.text(text, end, FIELD[1] + 8., INK);
             let width = plain(text).len() as f32 * LETTER.0;
+            if self.all {
+                canvas.rect([end, FIELD[1] + 5., width, 20.], CHOSEN);
+            }
+            canvas.text(text, end, FIELD[1] + 8., INK);
             if marked {
                 canvas.rect([end, FIELD[1] + 25., width, 2.], MARK);
             }
@@ -373,7 +557,14 @@ impl State {
             canvas.rect(place, if kind == Button::Move && self.moves { MARK } else { PAPER });
             canvas.text(label, place[0] + 8., place[1] + 8., INK);
         }
-        canvas.text(&self.answer, 252., button(5)[1] + 8., INK);
+        for (at, (kind, label)) in THINGS.into_iter().enumerate() {
+            let place = thing(at, height as f32 / scale);
+            canvas.rect(place, PAPER);
+            let label = if let Thing::List(at) = kind { self.lists[at].label() } else { label.into() };
+            let room = ((place[2] - 16.) / LETTER.0) as usize;
+            canvas.text(&plain(&label).chars().take(room).collect::<String>(), place[0] + 8., place[1] + 8., INK);
+        }
+        canvas.text(&self.answer, 16., button(6)[1] + 8., INK);
         frames.publish(Damage::default()).map_err(failed)?;
         Ok(Painted::Frame)
     }

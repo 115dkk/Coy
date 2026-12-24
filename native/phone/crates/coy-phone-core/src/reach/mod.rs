@@ -1,7 +1,7 @@
 //! Direct connections to hosts. Only a pairing supplies a key; an address never does.
 
 mod dial;
-mod hosts;
+pub(crate) mod hosts;
 mod pairing;
 mod pinned;
 mod transport;

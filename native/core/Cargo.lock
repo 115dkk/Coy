@@ -4804,6 +4804,7 @@ dependencies = [
  "bytes",
  "chrono",
  "chrono-tz",
+ "dirs",
  "fancy-regex",
  "futures",
  "libc",
@@ -4845,6 +4846,8 @@ dependencies = [
  "mixdog-mcp",
  "mixdog-migrate",
  "mixdog-office-base",
+ "mixdog-parcel",
+ "mixdog-parcel-book",
  "mixdog-protocol",
  "mixdog-reach",
  "mixdog-reach-wire",
@@ -5032,6 +5035,7 @@ dependencies = [
  "mixdog-migrate",
  "mixdog-office",
  "mixdog-office-com",
+ "mixdog-parcel",
  "mixdog-protocol",
  "mixdog-reach",
  "mixdog-rt",
@@ -6129,6 +6133,7 @@ dependencies = [
  "mixdog-mcp",
  "mixdog-migrate",
  "mixdog-office-com",
+ "mixdog-parcel",
  "mixdog-reach",
  "mixdog-repl",
  "mixdog-rt",
@@ -6513,6 +6518,7 @@ dependencies = [
  "mixdog-launch",
  "mixdog-mcp",
  "mixdog-migrate",
+ "mixdog-parcel",
  "mixdog-reach",
  "mixdog-rt",
  "mixdog-scm",
@@ -6955,6 +6961,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixdog-parcel-book"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "mixdog-app-protocol",
+ "mixdog-app-protocol-params",
+ "mixdog-app-server-transport",
+ "mixdog-core-api",
+ "mixdog-fsio",
+ "mixdog-image-egress",
+ "mixdog-js",
+ "mixdog-parcel",
+ "mixdog-parcel-folder",
+ "mixdog-protocol",
+ "mixdog-reach",
+ "mixdog-reach-wire",
+ "mixdog-rt",
+ "mixdog-secrets",
+ "mixdog-spawn",
+ "mixdog-statefile",
+ "mixdog-workspace-hack",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "mixdog-parcel-folder"
 version = "0.0.0"
 dependencies = [
@@ -7057,6 +7098,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "bytes",
  "futures",
  "libc",
  "mixdog-app-protocol",
@@ -7192,6 +7234,7 @@ dependencies = [
  "mixdog-markdown-ansi",
  "mixdog-mcp",
  "mixdog-migrate",
+ "mixdog-parcel",
  "mixdog-reach",
  "mixdog-rt",
  "mixdog-scm",
@@ -7756,6 +7799,7 @@ dependencies = [
  "mixdog-mcp",
  "mixdog-migrate",
  "mixdog-office-com",
+ "mixdog-parcel",
  "mixdog-reach",
  "mixdog-rt",
  "mixdog-scm",

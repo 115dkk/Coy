@@ -37,6 +37,26 @@ pub enum ToEngine {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
+    /// To [`ToDesktop::Choice`]: all options that are chosen from now on, by their place among the options that were told. A heading has no
+    /// place.
+    Choose {
+        id: u64,
+        options: Vec<u32>,
+    },
+    /// To [`ToDesktop::Files`]: what the person has picked, by whole paths.
+    Picked {
+        id: u64,
+        paths: Vec<String>,
+    },
+    /// To [`ToDesktop::Menu`]: what is to be done with the text there. A paste is none of these: leave the menu and send [`ToEngine::Paste`].
+    Edit {
+        id: u64,
+        edit: Edit,
+    },
+    /// To a choice, files or a menu: the person has left it, and the page stays as it is.
+    Leave {
+        id: u64,
+    },
     /// The frame channel holds input. The channel itself wakes nobody, so this is what an engine at rest hears
     /// ([`crate::PageClient::input_waits`]). `sent` is how many events the desktop has put in since it came. The engine takes that many and no
     /// more, so that a key pressed after a paste does not overtake it.
@@ -72,8 +92,15 @@ pub enum ToDesktop {
     Copied { text: String },
     /// A script waits for a person. The page wrote the message, so it is not to look like the desktop's own.
     Dialog(Dialog),
-    /// Nobody waits for the answer any more.
+    /// Nobody waits for the answer any more: to a dialog, a choice, files or a menu.
     DialogGone { id: u64 },
+    /// The person has pressed a `<select>`, and chooses in a list that the desktop shows. Each of these three is answered once: with what the
+    /// person did, or with [`ToEngine::Leave`].
+    Choice(Choice),
+    /// The page wants files of the person, which the system's own dialog picks.
+    Files(Files),
+    /// The person has pressed the right button in a place where the page has no menu of its own.
+    Menu(Menu),
     /// The page has died or cannot be painted. It takes the next address, or a reload.
     Failed { url: String, why: String },
     /// One of a later version. A link skips it, so it never arrives.
@@ -114,6 +141,87 @@ pub enum DialogKind {
     Prompt,
 }
 
+/// The places are in logical pixels of the page.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    pub id: u64,
+    /// The field that was pressed.
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    /// Any number of options may be chosen, not one.
+    #[serde(default, skip_serializing_if = "is_not")]
+    pub multiple: bool,
+    pub rows: Vec<Row>,
+}
+
+/// A line of a choice: an option, or the heading of those that are `within` its group. There may be thousands, so only what is so is said.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "is_not")]
+    pub heading: bool,
+    #[serde(default, skip_serializing_if = "is_not")]
+    pub within: bool,
+    #[serde(default, skip_serializing_if = "is_not")]
+    pub disabled: bool,
+    #[serde(default, skip_serializing_if = "is_not")]
+    pub chosen: bool,
+}
+
+fn is_not(so: &bool) -> bool {
+    !so
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Files {
+    pub id: u64,
+    #[serde(default, skip_serializing_if = "is_not")]
+    pub multiple: bool,
+    /// A folder is wanted, with all that is in it.
+    #[serde(default, skip_serializing_if = "is_not")]
+    pub folder: bool,
+    /// How the names of files end that the page has a use for (`png`). It is a wish: without one, and also with one, every file will do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kinds: Vec<String>,
+}
+
+/// What lies under the pointer. Going back, forward and loading anew are the desktop's own to offer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Menu {
+    pub id: u64,
+    /// Where it was pressed, in logical pixels of the page.
+    pub x: f32,
+    pub y: f32,
+    /// Where the link there leads, and where the picture there is from. The page wrote both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+    /// Text can be written there.
+    #[serde(default, skip_serializing_if = "is_not")]
+    pub writes: bool,
+    /// Which edits would do something.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<Edit>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Edit {
+    Cut,
+    Copy,
+    SelectAll,
+    /// One of a later version.
+    #[serde(other)]
+    Unknown,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,6 +237,10 @@ mod tests {
             (ToEngine::Paste { text: "한".into() }, json!({"type": "paste", "text": "한"})),
             (ToEngine::Answer { id: 3, accept: false, text: None }, json!({"type": "answer", "id": 3, "accept": false})),
             (ToEngine::Answer { id: 3, accept: true, text: Some("x".into()) }, json!({"type": "answer", "id": 3, "accept": true, "text": "x"})),
+            (ToEngine::Choose { id: 4, options: vec![0, 7] }, json!({"type": "choose", "id": 4, "options": [0, 7]})),
+            (ToEngine::Picked { id: 5, paths: vec!["/a".into()] }, json!({"type": "picked", "id": 5, "paths": ["/a"]})),
+            (ToEngine::Edit { id: 6, edit: Edit::SelectAll }, json!({"type": "edit", "id": 6, "edit": "selectAll"})),
+            (ToEngine::Leave { id: 6 }, json!({"type": "leave", "id": 6})),
             (ToEngine::Input { sent: 7 }, json!({"type": "input", "sent": 7})),
         ] {
             assert_eq!(serde_json::to_value(&message).unwrap(), expected);
@@ -147,6 +259,33 @@ mod tests {
                 ToDesktop::Dialog(Dialog { id: 1, kind: DialogKind::Prompt, message: "m".into(), value: Some("v".into()) }),
                 json!({"type": "dialog", "id": 1, "kind": "prompt", "message": "m", "value": "v"}),
             ),
+            (
+                ToDesktop::Choice(Choice {
+                    id: 4,
+                    x: 1.,
+                    y: 2.,
+                    width: 3.,
+                    height: 4.,
+                    multiple: true,
+                    rows: vec![
+                        Row { label: "g".into(), heading: true, ..Row::default() },
+                        Row { label: "a".into(), within: true, chosen: true, ..Row::default() },
+                        Row { label: "b".into(), disabled: true, ..Row::default() },
+                    ],
+                }),
+                json!({"type": "choice", "id": 4, "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0, "multiple": true, "rows": [
+                    {"label": "g", "heading": true}, {"label": "a", "within": true, "chosen": true}, {"label": "b", "disabled": true},
+                ]}),
+            ),
+            (
+                ToDesktop::Files(Files { id: 5, multiple: true, folder: false, kinds: vec!["png".into()] }),
+                json!({"type": "files", "id": 5, "multiple": true, "kinds": ["png"]}),
+            ),
+            (
+                ToDesktop::Menu(Menu { id: 6, x: 1., y: 2., link: Some("l".into()), picture: None, writes: true, edits: vec![Edit::Copy, Edit::SelectAll] }),
+                json!({"type": "menu", "id": 6, "x": 1.0, "y": 2.0, "link": "l", "writes": true, "edits": ["copy", "selectAll"]}),
+            ),
+            (ToDesktop::DialogGone { id: 6 }, json!({"type": "dialogGone", "id": 6})),
             (ToDesktop::Failed { url: "u".into(), why: "w".into() }, json!({"type": "failed", "url": "u", "why": "w"})),
         ] {
             assert_eq!(serde_json::to_value(&message).unwrap(), expected);
@@ -159,6 +298,11 @@ mod tests {
         let later = json!({"type": "teleport", "to": {"x": [1, 2]}});
         assert_eq!(serde_json::from_value::<ToEngine>(later.clone()).unwrap(), ToEngine::Unknown);
         assert_eq!(serde_json::from_value::<ToDesktop>(later).unwrap(), ToDesktop::Unknown);
+        let menu = json!({"type": "menu", "id": 1, "x": 0, "y": 0, "edits": ["translate", "copy"]});
+        assert_eq!(
+            serde_json::from_value::<ToDesktop>(menu).unwrap(),
+            ToDesktop::Menu(Menu { id: 1, edits: vec![Edit::Unknown, Edit::Copy], ..Menu::default() })
+        );
         // A later version may also say more with a word that is known.
         assert_eq!(serde_json::from_value::<ToEngine>(json!({"type": "back", "steps": 2})).unwrap(), ToEngine::Back);
         for wrong in [json!({"type": "navigate"}), json!({"type": "visible", "on": 1}), json!({"kind": "back"}), json!([]), json!("back"), json!({"type": 7})] {

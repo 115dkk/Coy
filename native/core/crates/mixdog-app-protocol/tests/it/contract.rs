@@ -1282,6 +1282,24 @@ fn a_page_of_the_engine_is_for_this_computers_desktop() {
     assert_eq!(asked.requires, Some("host.browserEngine"));
 }
 
+/// Who may do what with a file: a phone never names a path of the computer, and nobody answers for a phone.
+#[test]
+fn a_file_is_offered_by_the_side_that_has_it() {
+    use mixdog_app_protocol::common::Origin::{Local, Relay};
+    let rows: Vec<_> = CLIENT_METHODS.iter().filter(|row| row.method.starts_with("files/")).map(|row| (row.method, row.origins)).collect();
+    let both: &[_] = &[Local, Relay];
+    let wanted: [(&str, &[_]); 7] = [
+        ("files/list", both),
+        ("files/send", &[Local]),
+        ("files/offer", &[Relay]),
+        ("files/answer", &[Relay]),
+        ("files/pause", both),
+        ("files/resume", both),
+        ("files/cancel", both),
+    ];
+    assert_eq!(rows, wanted);
+}
+
 #[test]
 fn reach_is_local_and_only_the_screen_can_confirm() {
     use mixdog_app_protocol::common::Origin;
