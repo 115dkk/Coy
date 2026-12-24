@@ -504,7 +504,7 @@ async fn nothing_is_armed_while_warming_is_off_and_turning_it_off_ends_every_cha
     f.warmer.note_enabled(true);
     f.arm_default();
     assert!(f.warmer.chain_state("s1").is_some());
-    f.touches.record("other", Touch { touch_at: T0, ttl_ms: HOUR, prompt_tokens: 70_000.0, account_id: None });
+    f.touches.record("other", Touch { touch_at: T0, ttl_ms: HOUR, prompt_tokens: 70_000.0, account_id: None, refreshes: 0 });
     f.warmer.note_enabled(false);
     assert!(f.warmer.chain_state("s1").is_none());
     assert_eq!(f.pending_timers(), 0);
@@ -766,7 +766,7 @@ async fn forgetting_a_sessions_prefix_drops_its_chain_touch_and_warm_use_and_kee
 async fn a_restart_rearms_the_sessions_whose_entry_is_still_alive_and_drops_the_expired_touches() {
     let f = fixture().await;
     *lock(&f.deps.last_sent) = Some(arc(Req::default()));
-    let alive = Touch { touch_at: T0 + 1000.0, ttl_ms: HOUR, prompt_tokens: 70_000.0, account_id: Some("acct-1".into()) };
+    let alive = Touch { touch_at: T0 + 1000.0, ttl_ms: HOUR, prompt_tokens: 70_000.0, account_id: Some("acct-1".into()), refreshes: 0 };
     f.touches.record("alive", alive.clone());
     f.touches.record("expired", Touch { touch_at: T0 - 2.0 * HOUR, ttl_ms: HOUR, ..alive });
     assert_eq!(f.warmer.rearm_after_restart().await, 1);
@@ -780,7 +780,7 @@ async fn a_restart_rearms_the_sessions_whose_entry_is_still_alive_and_drops_the_
 #[tokio::test]
 async fn a_restart_arms_nothing_while_warming_is_off_or_for_a_session_whose_request_is_gone_or_ineligible() {
     let f = fixture().await;
-    let touch = || Touch { touch_at: T0 + 1000.0, ttl_ms: HOUR, prompt_tokens: 70_000.0, account_id: None };
+    let touch = || Touch { touch_at: T0 + 1000.0, ttl_ms: HOUR, prompt_tokens: 70_000.0, account_id: None, refreshes: 0 };
     f.touches.record("s1", touch());
     assert_eq!(f.warmer.rearm_after_restart().await, 0, "no request to replay");
     assert!(f.touches.get("s1").is_none(), "nothing to repeat: the touch goes");

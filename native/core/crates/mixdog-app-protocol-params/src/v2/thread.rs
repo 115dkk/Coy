@@ -2007,6 +2007,9 @@ pub struct ThreadContext {
     #[serde(default)]
     #[cfg_attr(feature = "codegen", ts(type = "number", optional))]
     pub compact_boundary_tokens: Option<i64>,
+    /// Until when the provider holds the conversation's prompt cache; absent from a core that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<super::cache::CacheStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

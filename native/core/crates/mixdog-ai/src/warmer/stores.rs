@@ -107,6 +107,8 @@ pub struct Touch {
     pub ttl_ms: f64,
     pub prompt_tokens: f64,
     pub account_id: Option<String>,
+    /// How many refreshes the entry had since the conversation's last own request (`super::keep`): a restart goes on with it.
+    pub refreshes: u32,
 }
 
 impl Touch {
@@ -121,6 +123,9 @@ impl Touch {
         map.insert("promptTokens".into(), number(self.prompt_tokens));
         if let Some(id) = self.account_id.as_ref().filter(|id| !id.is_empty()) {
             map.insert("accountId".into(), json!(id));
+        }
+        if self.refreshes > 0 {
+            map.insert("refreshes".into(), json!(self.refreshes));
         }
         Value::Object(map)
     }
@@ -148,7 +153,12 @@ struct TouchState {
     uses: Vec<(String, WarmUse)>,
     /// The cache books of sessions that are not loaded, as their warms left them (`crate::cache_tail::KeptBooks`).
     books: Vec<(String, Value)>,
+    /// What each session last sent, as Coy's status compares its next request with it (`crate::cache_keep`): `{ at, … }`.
+    entries: Vec<(String, Value)>,
 }
+
+/// How long what a session last sent is kept: past every lifetime a provider names, the entry is gone for its age alone.
+const ENTRY_KEPT_MS: f64 = 48.0 * 60.0 * 60_000.0;
 
 /// Whether a kept book still proves an entry inside its lifetime at `now`: past that, it tells a load nothing its header
 /// does not.
@@ -176,6 +186,7 @@ impl TouchStore {
                 ttl_ms: num(value.get("ttlMs")),
                 prompt_tokens: num(value.get("promptTokens")),
                 account_id: value.get("accountId").filter(|a| !a.is_null() && a.as_str() != Some("")).map(mixdog_js::value_to_string),
+                refreshes: num(value.get("refreshes")).clamp(0.0, 1_000_000.0) as u32,
             };
             if value.is_object() && touch.valid() {
                 state.touches.push((id.clone(), touch));
@@ -191,6 +202,11 @@ impl TouchStore {
                 state.books.push((id.clone(), book.clone()));
             }
         }
+        for (id, entry) in entries(stored.as_ref(), "entries") {
+            if entry.is_object() {
+                state.entries.push((id.clone(), entry.clone()));
+            }
+        }
         Ok(Self { state: Mutex::new(state), writer: Writer::spawn(path, io, log, "touch store"), now })
     }
 
@@ -203,7 +219,12 @@ impl TouchStore {
         let uses: Map<String, Value> =
             state.uses.iter().map(|(id, u)| (id.clone(), json!({ "at": u.at, "provider": u.provider, "model": u.model, "accountId": u.account_id }))).collect();
         let books: Map<String, Value> = state.books.iter().cloned().collect();
-        json!({ "version": 1, "touches": touches, "warmUses": uses, "cacheTailBooks": books })
+        state.entries.retain(|(_, entry)| num(entry.get("at")) + ENTRY_KEPT_MS > now);
+        let mut doc = json!({ "version": 1, "touches": touches, "warmUses": uses, "cacheTailBooks": books });
+        if !state.entries.is_empty() {
+            doc["entries"] = Value::Object(state.entries.iter().cloned().collect());
+        }
+        doc
     }
 
     fn changed(&self, mut state: MutexGuard<'_, TouchState>) {
@@ -244,6 +265,27 @@ impl TouchStore {
         if state.touches.len() != before {
             self.changed(state);
         }
+    }
+
+    /// What the session last sent ([`Self::record_entry`]).
+    pub fn entry(&self, session_id: &str) -> Option<Value> {
+        lock(&self.state).entries.iter().find(|(id, _)| id == session_id).map(|(_, entry)| entry.clone())
+    }
+
+    /// Records what the session last sent; `None`: it is deleted.
+    pub fn record_entry(&self, session_id: &str, entry: Option<Value>) {
+        if session_id.is_empty() {
+            return;
+        }
+        let mut state = lock(&self.state);
+        let held = state.entries.iter().position(|(id, _)| id == session_id);
+        match (held, entry) {
+            (Some(at), Some(entry)) => state.entries[at].1 = entry,
+            (None, Some(entry)) => state.entries.push((session_id.to_owned(), entry)),
+            (Some(at), None) => drop(state.entries.remove(at)),
+            (None, None) => return,
+        }
+        self.changed(state);
     }
 
     /// Every session's last successful warm use.
@@ -493,7 +535,7 @@ mod tests {
         let store = TouchStore::open(dir.path().join("touches.json"), io, Arc::new(|_| {}), now).await.unwrap();
         let warm = WarmUse { at: 10_000, provider: "anthropic-oauth".into(), model: "claude-opus-4-7".into(), account_id: "acct".into() };
         // Short 5-minute prompt-cache touch expires long before a 30m-24h idle auto-clear window.
-        store.record("s1", Touch { touch_at: 10_000.0, ttl_ms: 5.0 * 60_000.0, prompt_tokens: 1000.0, account_id: None });
+        store.record("s1", Touch { touch_at: 10_000.0, ttl_ms: 5.0 * 60_000.0, prompt_tokens: 1000.0, account_id: None, refreshes: 0 });
         store.record_warm_use("s1", warm.clone());
 
         clock.store(10_000 + 60 * 60_000, Ordering::SeqCst);

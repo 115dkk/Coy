@@ -147,6 +147,15 @@ impl SettingsEffects for DaemonSettingsEffects {
         self.warmer.note_enabled(enabled);
     }
 
+    fn note_prompt_cache_changed(&self) {
+        self.warmer.note_keep_changed();
+        // Switched on while conversations rest: those whose entry still lives are kept from here.
+        let warmer = self.warmer.clone();
+        drop(mixdog_rt::spawn("cache-keep-rearm", mixdog_rt::TaskClass::Work, async move {
+            warmer.rearm_after_restart().await;
+        }));
+    }
+
     /// The saved option is already the config's: the provider caches drop, a switched-off
     /// provider leaves the registry at once, a switched-on one initializes in the background.
     async fn sync_developer_option(&self, id: &str) {

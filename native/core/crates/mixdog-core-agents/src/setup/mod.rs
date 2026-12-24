@@ -185,7 +185,7 @@ const OPEN_TARGETS: [(&str, &str); 21] = [
     ("connection", "Desktop only: Settings → Connection"),
 ];
 
-const NATIVE: [&str; 18] = [
+const NATIVE: [&str; 19] = [
     "open",
     "status",
     "set_memory_enabled",
@@ -197,6 +197,7 @@ const NATIVE: [&str; 18] = [
     "set_worktree_settings",
     "set_bot_order",
     "set_cache_warming_enabled",
+    "set_prompt_cache",
     "set_output_style",
     "set_desktop_settings",
     "set_appearance",
@@ -223,6 +224,7 @@ fn applies_to(action: &str) -> &'static str {
         "schedule_quota_resume" => "that session's stopped turn, resent at the provider's reset time",
         "cancel_quota_resume" => "that session: its pending resume is dropped; the turn stays stopped",
         "set_cache_warming_enabled" => "the next prompt-cache warm of every session; no restart required",
+        "set_prompt_cache" => "every conversation, resting ones included; what happens once a cache is gone, from its next turn",
         "set_agent_permission" => "that agent's next action of the kind, in every session",
         "set_agent_connector" => "that agent's next connector tool call, in every session",
         "set_agent_connector_tool" => "that agent's next call of the tool, in every session",
@@ -635,6 +637,12 @@ impl SetupService {
                 let settings = self.settings()?;
                 let view = settings.set_cache_warming_enabled(args.get("enabled").unwrap_or(&Value::Null)).await.map_err(from_modules)?;
                 Ok(serde_json::json!({ "promptCacheWarming": view["enabled"] }))
+            }
+            "set_prompt_cache" => {
+                let settings = self.settings()?;
+                Ok(
+                    serde_json::json!({ "promptCache": settings.set_prompt_cache(args.get("promptCache").unwrap_or(&Value::Null)).await.map_err(from_modules)? }),
+                )
             }
             "set_output_style" => {
                 let styles = self

@@ -18,6 +18,7 @@ pub use mixdog_app_protocol_host::v2::server_download;
 pub use mixdog_app_protocol_host::v2::takeover;
 pub use mixdog_app_protocol_host::v2::takeover_state;
 pub use mixdog_app_protocol_params::v2::approval;
+pub use mixdog_app_protocol_params::v2::cache;
 pub use mixdog_app_protocol_params::v2::config;
 pub use mixdog_app_protocol_params::v2::domain;
 pub use mixdog_app_protocol_params::v2::import_progress;

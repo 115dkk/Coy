@@ -833,6 +833,19 @@ async fn a_warm_of_an_unloaded_session_reaches_its_next_load() {
     assert!(matches!(ask_turn(&reloaded, &on_a, &later).await, Verdict::Send(_)), "and the header judges as the kept book did");
     books.release(session);
 
+    // The session stays loaded and the process ends without a word: the copy kept at the refresh is what the next one reads.
+    let open = books.gate(session, Some(&header), settings(warm_at));
+    let Verdict::Send(permit) = open.0.admit(Admission { purpose: Purpose::Warm, route: &on_a, manifest: &manifest, generation: None, unreduced: None }).await
+    else {
+        panic!("the warm is admitted inside the lifetime")
+    };
+    open.0.settle(&permit, Some(Counters { read: Some(extent), created: Some(0), created_5m: Some(0), created_1h: Some(0) }));
+    books.keep_open(session);
+    assert!(books.loaded(session), "a loaded session keeps its book");
+    let restarted = super::Books::kept_in(kept.clone()).gate(session, Some(&header), settings(past_send));
+    assert!(matches!(ask_turn(&restarted, &on_a, &later).await, Verdict::Send(_)), "the next process judges from the refresh");
+    books.release(session);
+
     kept.keep(session, header.clone());
     let mut moved = header.clone();
     moved["lastSendAt"] = json!(T0 + 1_000);

@@ -323,6 +323,9 @@ pub fn stored_form(config: &Doc) -> Doc {
     if config.get("promptCacheWarming") == Some(&Value::Bool(true)) {
         next.insert("promptCacheWarming".into(), Value::Bool(true));
     }
+    if let Some(cache) = config.get("promptCache").filter(|v| v.is_object()) {
+        next.insert("promptCache".into(), cache.clone());
+    }
     if let Some(order) = config.get("botOrder").filter(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
         next.insert("botOrder".into(), order.clone());
     }

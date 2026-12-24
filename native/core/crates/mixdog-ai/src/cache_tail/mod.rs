@@ -6,6 +6,7 @@
 pub mod book;
 pub mod evidence;
 pub mod manifest;
+pub mod shown;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -272,6 +273,14 @@ impl Books {
         if let Some(kept) = &self.kept {
             kept.keep(session_id, snapshot);
         }
+    }
+
+    /// A copy of the open book of a loaded session is kept beside the header, which its owner writes at the next send only:
+    /// after a crash or a restart the next open knows the refreshes since then.
+    pub fn keep_open(&self, session_id: &str) {
+        let (Some(held), Some(kept)) = (self.held(session_id), &self.kept) else { return };
+        let book = lock(&held.book).to_json();
+        kept.keep(session_id, book);
     }
 
     /// Closes the open book of `session_id`; what it learned since its last snapshot.

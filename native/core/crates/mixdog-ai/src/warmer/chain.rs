@@ -19,6 +19,7 @@ use async_trait::async_trait;
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
+use super::keep::{KeepPolicy, Keeping, Step};
 use super::plan::{CacheStrategy, Gap, LEAD_MS, Plan, PlanInput, Prices, TurnKind, entry_lapsed, plan_cache_warm, warm_delay_ms, warm_rewrote};
 use super::stores::{GapStore, Touch, TouchStore};
 use super::stream::{WarmFailure, WarmUsage};
@@ -188,24 +189,28 @@ pub struct ChainState {
     pub refresh_at: f64,
 }
 
-struct ChainInner {
-    ttl_ms: f64,
-    touch_at: f64,
-    prompt_tokens: f64,
+pub(super) struct ChainInner {
+    pub(super) ttl_ms: f64,
+    pub(super) touch_at: f64,
+    pub(super) prompt_tokens: f64,
     account_id: String,
-    latency_ms: Option<f64>,
+    pub(super) latency_ms: Option<f64>,
     refresh_at: f64,
-    timer: Option<Box<dyn TimerHandle>>,
-    controller: Option<CancellationToken>,
+    pub(super) timer: Option<Box<dyn TimerHandle>>,
+    pub(super) controller: Option<CancellationToken>,
+    /// The refreshes since the last real request (`super::keep`).
+    pub(super) done: u32,
+    /// The timer rings then instead of at the chosen moment (`super::keep`).
+    pub(super) asks_again: Option<f64>,
 }
 
-struct Chain {
-    request: Arc<dyn WarmRequest>,
+pub(super) struct Chain {
+    pub(super) request: Arc<dyn WarmRequest>,
     inner: Mutex<ChainInner>,
 }
 
 impl Chain {
-    fn inner(&self) -> MutexGuard<'_, ChainInner> {
+    pub(super) fn inner(&self) -> MutexGuard<'_, ChainInner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -219,6 +224,7 @@ impl Chain {
             prompt_tokens: c.prompt_tokens,
             account_id: c.account_id.clone(),
             latency_ms: c.latency_ms,
+            done: c.done,
         }
     }
 }
@@ -231,6 +237,7 @@ struct Suspended {
     prompt_tokens: f64,
     account_id: String,
     latency_ms: Option<f64>,
+    done: u32,
 }
 
 /// A running turn of a session, as the warmer holds it.
@@ -252,14 +259,16 @@ impl Turn {
 }
 
 #[derive(Default)]
-struct State {
-    chains: HashMap<String, Arc<Chain>>,
+pub(super) struct State {
+    pub(super) chains: HashMap<String, Arc<Chain>>,
     turns: HashMap<String, Arc<Turn>>,
     /// Sessions whose warm read little of what it rewrote while the entry was inside its
     /// lifetime: no later chain is armed until the prefix is dropped.
     missed: HashSet<String>,
     /// The synchronous on/off state, always definite once read.
     on: Option<bool>,
+    /// Why the chain of a session that has not sent since ended (`super::keep`).
+    pub(super) ended: HashMap<String, Keeping>,
 }
 
 /// The facts of one finished warm.
@@ -272,19 +281,21 @@ struct Finished<'a> {
 }
 
 pub struct Warmer {
-    deps: Arc<dyn WarmDeps>,
-    touches: Arc<TouchStore>,
+    pub(super) deps: Arc<dyn WarmDeps>,
+    pub(super) touches: Arc<TouchStore>,
     gaps: Arc<GapStore>,
-    state: Mutex<State>,
+    pub(super) state: Mutex<State>,
+    /// Coy's rule for the head of a session and a plain chat (`super::keep`); none: upstream's rule for everybody.
+    pub(super) policy: std::sync::OnceLock<Arc<dyn KeepPolicy>>,
 }
 
 impl Warmer {
     /// The warmer over `deps` and the two stores.
     pub fn new(deps: Arc<dyn WarmDeps>, touches: Arc<TouchStore>, gaps: Arc<GapStore>) -> Arc<Self> {
-        Arc::new(Self { deps, touches, gaps, state: Mutex::new(State::default()) })
+        Arc::new(Self { deps, touches, gaps, state: Mutex::new(State::default()), policy: std::sync::OnceLock::new() })
     }
 
-    fn state(&self) -> MutexGuard<'_, State> {
+    pub(super) fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -301,12 +312,18 @@ impl Warmer {
         if enabled {
             return;
         }
-        let ids: Vec<String> = self.state().chains.keys().cloned().collect();
-        for id in ids {
-            self.cancel(&id);
+        // What Coy's own setting keeps is none of this switch's.
+        let chains: Vec<(String, Arc<Chain>)> = self.state().chains.iter().map(|(id, chain)| (id.clone(), chain.clone())).collect();
+        for (id, chain) in chains {
+            if self.terms(chain.request.as_ref()).is_none() {
+                self.cancel(&id);
+                self.touches.forget(&id);
+            }
         }
-        for id in self.touches.ids() {
-            self.touches.forget(&id);
+        if !self.keeps() {
+            for id in self.touches.ids() {
+                self.touches.forget(&id);
+            }
         }
     }
 
@@ -360,9 +377,14 @@ impl Warmer {
         if session_id.is_empty() {
             return;
         }
-        self.state().missed.remove(session_id);
+        {
+            let mut state = self.state();
+            state.missed.remove(session_id);
+            state.ended.remove(session_id);
+        }
         self.touches.forget(session_id);
         self.touches.forget_warm_use(session_id);
+        self.tell(session_id);
     }
 
     /// A session deleted for good drops everything it learned and touched.
@@ -372,9 +394,11 @@ impl Warmer {
             let mut state = self.state();
             state.turns.remove(session_id);
             state.missed.remove(session_id);
+            state.ended.remove(session_id);
         }
         self.touches.forget(session_id);
         self.touches.forget_warm_use(session_id);
+        self.touches.record_entry(session_id, None);
         self.gaps.forget(session_id);
     }
 
@@ -432,6 +456,7 @@ impl Warmer {
                 prompt_tokens: c.prompt_tokens,
                 account_id: c.account_id.clone(),
                 latency_ms: c.latency_ms,
+                done: c.done,
             });
             drop(c);
             self.stop_chain(session_id, &chain, "turn entered", true);
@@ -454,7 +479,8 @@ impl Warmer {
         if self.state().chains.contains_key(session_id) {
             return;
         }
-        if self.deps.now() < chain.touch_at + chain.ttl_ms - LEAD_MS {
+        let lead = if self.terms(chain.request.as_ref()).is_some() { 0.0 } else { LEAD_MS };
+        if self.deps.now() < chain.touch_at + chain.ttl_ms - lead {
             let latency = chain.latency_ms;
             let restored = self.start_chain(session_id, chain);
             restored.inner().latency_ms = latency;
@@ -496,11 +522,17 @@ impl Warmer {
         let c = chain.inner();
         self.touches.record(
             session_id,
-            Touch { touch_at: c.touch_at, ttl_ms: c.ttl_ms, prompt_tokens: c.prompt_tokens, account_id: Some(c.account_id.clone()).filter(|a| !a.is_empty()) },
+            Touch {
+                touch_at: c.touch_at,
+                ttl_ms: c.ttl_ms,
+                prompt_tokens: c.prompt_tokens,
+                account_id: Some(c.account_id.clone()).filter(|a| !a.is_empty()),
+                refreshes: c.done,
+            },
         );
     }
 
-    fn stop_chain(&self, session_id: &str, chain: &Arc<Chain>, reason: &str, quiet: bool) {
+    pub(super) fn stop_chain(&self, session_id: &str, chain: &Arc<Chain>, reason: &str, quiet: bool) {
         {
             let mut state = self.state();
             if !state.chains.get(session_id).is_some_and(|held| Arc::ptr_eq(held, chain)) {
@@ -520,6 +552,7 @@ impl Warmer {
         }
         if !quiet {
             self.deps.log(&format!("{session_id}: stopped ({reason})"));
+            self.note_ended(session_id, chain, reason);
         }
     }
 
@@ -535,9 +568,15 @@ impl Warmer {
                 refresh_at: 0.0,
                 timer: None,
                 controller: None,
+                done: from.done,
+                asks_again: None,
             }),
         });
-        self.state().chains.insert(session_id.to_owned(), chain.clone());
+        {
+            let mut state = self.state();
+            state.ended.remove(session_id);
+            state.chains.insert(session_id.to_owned(), chain.clone());
+        }
         self.schedule(session_id, &chain);
         chain
     }
@@ -552,6 +591,7 @@ impl Warmer {
                 return;
             }
             c.touch_at = at;
+            c.asks_again = None;
             c.timer.take()
         };
         if let Some(timer) = timer {
@@ -559,12 +599,14 @@ impl Warmer {
         }
         self.record_touch(session_id, &chain);
         self.schedule(session_id, &chain);
+        self.tell(session_id);
     }
 
-    fn schedule(self: &Arc<Self>, session_id: &str, chain: &Arc<Chain>) {
+    pub(super) fn schedule(self: &Arc<Self>, session_id: &str, chain: &Arc<Chain>) {
+        let kept = self.kept_at(chain);
         let (refresh_at, delay) = {
             let c = chain.inner();
-            let refresh_at = c.touch_at + warm_delay_ms(c.ttl_ms);
+            let refresh_at = kept.unwrap_or_else(|| c.touch_at + warm_delay_ms(c.ttl_ms));
             (refresh_at, f64::max(0.0, refresh_at - self.deps.now()))
         };
         let (warmer, id, held) = (self.clone(), session_id.to_owned(), chain.clone());
@@ -594,13 +636,20 @@ impl Warmer {
         {
             self.gaps.open_gap(session_id, request.sent_at());
         }
-        if !self.enabled() {
+        self.state().ended.remove(session_id);
+        let kept = request.as_deref().is_some_and(|request| self.terms(request).is_some());
+        if !kept && !self.enabled() {
             if !session_id.is_empty() {
                 self.touches.forget(session_id);
             }
             return;
         }
-        let Some(request) = request.filter(|r| !session_id.is_empty() && ineligibility(r.as_ref()).is_none()) else { return };
+        let Some(request) = request.filter(|r| !session_id.is_empty() && ineligibility(r.as_ref()).is_none()) else {
+            if kept && !session_id.is_empty() {
+                self.note_unkept(session_id);
+            }
+            return;
+        };
         if self.state().missed.contains(session_id) {
             self.touches.forget(session_id);
             return;
@@ -614,9 +663,10 @@ impl Warmer {
         }
         let chain = self.start_chain(
             session_id,
-            Suspended { request, ttl_ms, touch_at, prompt_tokens, account_id: response.account_id.clone().unwrap_or_default(), latency_ms: None },
+            Suspended { request, ttl_ms, touch_at, prompt_tokens, account_id: response.account_id.clone().unwrap_or_default(), latency_ms: None, done: 0 },
         );
         self.record_touch(session_id, &chain);
+        self.tell(session_id);
     }
 
     /// Daemon start: the in-memory chains died with the previous process. Re-arms every touched
@@ -624,7 +674,7 @@ impl Warmer {
     /// lead left, replaying the request its next turn rebuilds. An expired touch is dropped.
     /// Answers how many chains were armed.
     pub async fn rearm_after_restart(self: &Arc<Self>) -> usize {
-        if !self.enabled() {
+        if !self.enabled() && !self.keeps() {
             return 0;
         }
         let candidates = self.restart_candidates();
@@ -634,7 +684,7 @@ impl Warmer {
         self.deps.providers_ready().await;
         let mut armed = 0;
         for (id, touch) in candidates {
-            if !self.enabled() {
+            if !self.enabled() && !self.keeps() {
                 return armed;
             }
             let (request, read) = match self.deps.last_sent_request(&id).await {
@@ -644,7 +694,7 @@ impl Warmer {
                     (None, false)
                 }
             };
-            if !self.enabled() {
+            if !self.enabled() && !self.keeps() {
                 return armed;
             }
             if self.state().chains.contains_key(&id) {
@@ -658,6 +708,12 @@ impl Warmer {
                 }
                 continue;
             };
+            // Whoever keeps nothing of this conversation has no chain to come back to; upstream's rule needs its lead.
+            let learned = self.terms(request.as_ref()).is_none();
+            if learned && (!self.enabled() || self.deps.now() >= touch.touch_at + touch.ttl_ms - LEAD_MS) {
+                self.touches.forget(&id);
+                continue;
+            }
             self.start_chain(
                 &id,
                 Suspended {
@@ -667,9 +723,11 @@ impl Warmer {
                     prompt_tokens: touch.prompt_tokens,
                     account_id: touch.account_id.unwrap_or_default(),
                     latency_ms: None,
+                    done: touch.refreshes,
                 },
             );
             armed += 1;
+            self.tell(&id);
         }
         armed
     }
@@ -682,7 +740,8 @@ impl Warmer {
                 continue;
             }
             let Some(touch) = self.touches.get(&id) else { continue };
-            if self.deps.now() >= touch.touch_at + touch.ttl_ms - LEAD_MS {
+            let lead = if self.keeps() { 0.0 } else { LEAD_MS };
+            if self.deps.now() >= touch.touch_at + touch.ttl_ms - lead {
                 self.touches.forget(&id);
                 continue;
             }
@@ -722,19 +781,40 @@ impl Warmer {
         if !self.is_current(session_id, chain) {
             return;
         }
-        chain.inner().timer = None;
-        if self.deps.turn_in_flight(session_id) {
+        {
+            let mut c = chain.inner();
+            c.timer = None;
+            c.asks_again = None;
+        }
+        // A kept conversation is refreshed while its turn waits too: a request of the turn ends this chain before it leaves.
+        let kept = self.step(session_id, chain, self.deps.now());
+        let by_share = kept.is_some();
+        if !by_share && self.deps.turn_in_flight(session_id) {
             return self.stop_chain(session_id, chain, "turn in flight", false);
         }
-        let plan = match self.plan_for(session_id, chain, self.deps.now()).await {
-            Ok(plan) => plan,
-            Err(message) => return self.stop_chain(session_id, chain, &message, false),
-        };
-        if !self.is_current(session_id, chain) {
-            return;
-        }
-        if let Plan::Stop(reason) = plan {
-            return self.stop_chain(session_id, chain, reason, false);
+        match kept {
+            Some(Step::Refresh) => {}
+            Some(Step::Wait(at)) => {
+                chain.inner().asks_again = Some(at);
+                return self.reschedule(session_id, chain);
+            }
+            Some(Step::Stop(stopped)) => return self.stop_chain(session_id, chain, stopped.name(), false),
+            Some(Step::Summarised) => {
+                self.stop_chain(session_id, chain, "summary written", true);
+                return self.tell(session_id);
+            }
+            None => {
+                let plan = match self.plan_for(session_id, chain, self.deps.now()).await {
+                    Ok(plan) => plan,
+                    Err(message) => return self.stop_chain(session_id, chain, &message, false),
+                };
+                if !self.is_current(session_id, chain) {
+                    return;
+                }
+                if let Plan::Stop(reason) = plan {
+                    return self.stop_chain(session_id, chain, reason, false);
+                }
+            }
         }
         // A registry re-initialization replaced the instance the request was captured on: its
         // replay would run on a retired instance.
@@ -749,7 +829,7 @@ impl Warmer {
         };
         // Last check before dispatch, after the final await: a turn that began during the lookups
         // has the cache to itself.
-        if self.deps.turn_in_flight(session_id) {
+        if !by_share && self.deps.turn_in_flight(session_id) {
             return self.stop_chain(session_id, chain, "turn in flight", false);
         }
         let sent_at = self.deps.now();
@@ -762,6 +842,11 @@ impl Warmer {
         }
         let cancel = CancellationToken::new();
         chain.inner().controller = Some(cancel.clone());
+        // Whoever ended the chain since the last look saw no controller to cancel: nothing is sent beside a request of the turn.
+        if !self.is_current(session_id, chain) {
+            chain.inner().controller = None;
+            return;
+        }
         let seen: Mutex<(Option<WarmUsage>, Option<f64>)> = Mutex::new((None, None));
         let outcome = self
             .deps
@@ -810,6 +895,7 @@ impl Warmer {
         {
             let mut c = chain.inner();
             c.touch_at = sent_at;
+            c.done = c.done.saturating_add(1);
             c.latency_ms = Some(reported_at.unwrap_or_else(|| self.deps.now()) - sent_at);
         }
         self.record_touch(session_id, chain);
@@ -824,5 +910,6 @@ impl Warmer {
             },
         );
         self.schedule(session_id, chain);
+        self.tell(session_id);
     }
 }

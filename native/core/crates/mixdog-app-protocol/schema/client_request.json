@@ -1411,6 +1411,33 @@
       ],
       "type": "object"
     },
+    "CacheBefore": {
+      "description": "What is done when the chosen share of the lifetime is left.",
+      "enum": [
+        "refresh",
+        "summary"
+      ],
+      "type": "string"
+    },
+    "CacheWhenGone": {
+      "description": "What happens to a conversation whose cache is gone when its next turn begins.",
+      "oneOf": [
+        {
+          "enum": [
+            "summarise",
+            "leave"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The head takes out of its own context what it no longer needs.",
+          "enum": [
+            "headEdits"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "ChannelCallParams": {
       "description": "Channel-bridge tool call (today's channel `POST /call`).",
       "properties": {
@@ -2146,6 +2173,18 @@
       },
       "type": "object"
     },
+    "ConfigGetPromptCacheSettingsParams": {
+      "description": "Params of `config/getPromptCacheSettings`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ConfigGetReactionSettingsParams": {
       "description": "Params of `config/getReactionSettings`.",
       "properties": {
@@ -2758,6 +2797,29 @@
         }
       },
       "required": [
+        "opId"
+      ],
+      "type": "object"
+    },
+    "ConfigSetPromptCacheSettingsParams": {
+      "additionalProperties": false,
+      "description": "Params of `config/setPromptCacheSettings`: the fields to change, the others stay.",
+      "properties": {
+        "input": {
+          "$ref": "#/definitions/PromptCacheChange"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
         "opId"
       ],
       "type": "object"
@@ -10222,6 +10284,49 @@
         "mediaType",
         "type"
       ],
+      "type": "object"
+    },
+    "PromptCacheChange": {
+      "additionalProperties": false,
+      "description": "The fields to change; the others stay as they are.",
+      "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheBefore"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keep": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "share": {
+          "description": "A whole number from 2 to 20.",
+          "format": "uint8",
+          "maximum": 20.0,
+          "minimum": 2.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "whenGone": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheWhenGone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
       "type": "object"
     },
     "PromptContent": {
@@ -20818,6 +20923,29 @@
       "type": "object"
     },
     {
+      "description": "How long a resting conversation's prompt cache is kept, and what happens once it is gone.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "config/getPromptCacheSettings"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConfigGetPromptCacheSettingsParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "Today's session read action `getCompactionSettings`.",
       "properties": {
         "id": {
@@ -21314,6 +21442,29 @@
         },
         "params": {
           "$ref": "#/definitions/ConfigSetCacheWarmingEnabledParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Changes some of the prompt cache's settings; answers all of them as they are then.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "config/setPromptCacheSettings"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConfigSetPromptCacheSettingsParams"
         }
       },
       "required": [

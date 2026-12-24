@@ -143,6 +143,18 @@ async fn prompt_cache_warming_is_stored_once_the_settings_are_wired() {
 }
 
 #[tokio::test]
+async fn the_prompt_caches_settings_change_in_part_and_a_share_outside_its_range_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, config, _) = human_service(dir.path(), false).await;
+    let service = service.with_settings(Settings::new(config, Arc::new(NoEffects), Arc::new(|_| None)));
+    let change = |patch: serde_json::Value| json!({ "action": "set_prompt_cache", "promptCache": patch });
+    let answered = settings_call(&service, &change(json!({ "share": 20 }))).await.unwrap();
+    assert_eq!((&answered["promptCache"]["share"], &answered["promptCache"]["keep"]), (&json!(20), &json!(true)));
+    let refused = settings_call(&service, &change(json!({ "share": 1 }))).await.unwrap_err();
+    assert_eq!(refused, "usage: share is a whole number from 2 to 20");
+}
+
+#[tokio::test]
 async fn the_bot_order_keeps_trimmed_distinct_ids_in_order_and_refuses_anything_else_whole() {
     let dir = tempfile::tempdir().unwrap();
     let (service, config, _) = human_service(dir.path(), false).await;

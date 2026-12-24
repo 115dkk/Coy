@@ -269,6 +269,7 @@ mod tests {
                 "connector" => json!("gmail"),
                 "worktree" => json!({"newTaskDefault": "branch"}),
                 "networkProxy" => json!({"mode": "system"}),
+                "promptCache" => json!({"share": 10}),
                 "actionKind" => json!("comment"),
                 "permissionMode" => json!("ask"),
                 "permission" => json!("auto"),

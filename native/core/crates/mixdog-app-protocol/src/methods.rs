@@ -1700,6 +1700,15 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
+    /// How long a resting conversation's prompt cache is kept, and what happens once it is gone.
+    ConfigGetPromptCacheSettings => "config/getPromptCacheSettings" {
+        params: ConfigGetPromptCacheSettingsParams,
+        result: v2::cache::PromptCacheSettings,
+        scope: thread_or_shared_read(thread_id, "config"),
+        class: C1,
+        mutation: none,
+        origins: [Local],
+    },
     /// Today's session read action `getCompactionSettings`.
     ConfigGetCompactionSettings => "config/getCompactionSettings" {
         params: ConfigGetCompactionSettingsParams,
@@ -1897,6 +1906,15 @@ crate::client_request_definitions! {
         class: C2,
         mutation: op(Config),
         origins: [Local, Ssh, Relay],
+    },
+    /// Changes some of the prompt cache's settings; answers all of them as they are then.
+    ConfigSetPromptCacheSettings => "config/setPromptCacheSettings" {
+        params: ConfigSetPromptCacheSettingsParams,
+        result: v2::cache::PromptCacheSettings,
+        scope: thread_or_global(thread_id, "config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local],
     },
     /// Today's session configure action `setRecapEnabled`.
     ConfigSetRecapEnabled => "config/setRecapEnabled" {

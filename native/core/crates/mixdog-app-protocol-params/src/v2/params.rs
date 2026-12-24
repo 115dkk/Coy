@@ -1851,6 +1851,16 @@ pub struct ConfigGetCacheWarmingSettingsParams {
     pub thread_id: Option<ThreadId>,
 }
 
+/// Params of `config/getPromptCacheSettings`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct ConfigGetPromptCacheSettingsParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+}
+
 /// Params of `config/getCompactionSettings`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
@@ -2088,6 +2098,20 @@ pub struct ConfigSetCacheWarmingEnabledParams {
 }
 
 has_op_id!(ConfigSetCacheWarmingEnabledParams);
+
+/// Params of `config/setPromptCacheSettings`: the fields to change, the others stay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct ConfigSetPromptCacheSettingsParams {
+    pub op_id: OpId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+    pub input: crate::v2::cache::PromptCacheChange,
+}
+
+has_op_id!(ConfigSetPromptCacheSettingsParams);
 
 /// Params of `config/setRecapEnabled`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

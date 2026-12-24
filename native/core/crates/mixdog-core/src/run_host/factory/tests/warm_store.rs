@@ -604,7 +604,7 @@ async fn after_a_restart_an_open_session_is_rearmed_and_a_closed_one_leaves_no_c
     let _ = p.turn(&mut heard, &closed, &handle, "op-1").await;
     assert!(p.close().close(closed.as_str(), "manual").await);
     // A touch the close did not reach (a process that ended between the tombstone and the warmer).
-    p.touches.record(closed.as_str(), Touch { touch_at: SENT, ttl_ms: HOUR, prompt_tokens: 70_000.0, account_id: None });
+    p.touches.record(closed.as_str(), Touch { touch_at: SENT, ttl_ms: HOUR, prompt_tokens: 70_000.0, account_id: None, refreshes: 0 });
     p.touches.flush().await;
     p.gaps.flush().await;
     drop(p);
