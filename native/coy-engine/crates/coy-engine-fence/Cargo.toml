@@ -1,0 +1,27 @@
+[package]
+name = "coy-engine-fence"
+description = "Takes from the engine's process every right but those that it needs to show pages (docs/adr/0029), and tries whether they are gone."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A fence around a program that was built without one, for a trial of the rules by hand (examples/around.rs). It lets that one program be
+# started, which nothing else allows. No release is built with it.
+around = []
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4.8"
+libc = "0.2"
+
+[[example]]
+name = "around"
+required-features = ["around"]
+
+[dev-dependencies]
+serde_json.workspace = true

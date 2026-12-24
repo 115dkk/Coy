@@ -1,0 +1,84 @@
+//! The fence around the engine's process (docs/adr/0029). A page that takes the engine over has the rights of its process, so the process gives
+//! up every right that showing pages does not need, before it shows one: [`enter`]. Whether it worked is not taken on trust. The process then
+//! tries each thing that it must not be able to do: [`Fenced::proven`].
+//!
+//! - **Linux**: the process closes itself in, with Landlock (which files) and a filter for system calls (everything else). `linux/`.
+//! - Any other system has no fence, and [`enter`] says so.
+//!
+//! What every engine needs (the system's libraries, fonts, certificates and the name server's address) this crate knows. What is this one's
+//! alone comes in [`Grounds`].
+mod bait;
+#[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
+#[cfg_attr(not(target_os = "linux"), path = "elsewhere.rs")]
+mod system;
+
+use std::fmt;
+use std::path::PathBuf;
+
+pub use bait::{Bait, Try};
+
+/// The folders that this engine may reach beside what every engine needs. Each has to exist.
+#[derive(Clone, Debug, Default)]
+pub struct Grounds {
+    /// It reads what is in them.
+    pub read: Vec<PathBuf>,
+    /// It does there what it likes. The folder that holds the first of them is where a file lies that it must not be able to read
+    /// ([`Bait`]), so that folder is not to be in any of the three lists.
+    pub write: Vec<PathBuf>,
+    /// It makes files there that another program has in its memory too. It may do what it likes but make one shorter: whoever has the file in its
+    /// memory is ended by the system when it reads a part that is gone.
+    pub share: Vec<PathBuf>,
+}
+
+/// The process has no more rights than it needs. There is no way back, so nothing happens when this is dropped.
+#[derive(Debug)]
+pub struct Fenced {
+    how: String,
+    bait: Bait,
+}
+
+impl Fenced {
+    /// Tries each thing that this process must not be able to do, and says which it could do. One is too many: whoever asks takes the process
+    /// for one without a fence then.
+    pub fn proven(&self) -> Vec<Try> {
+        self.bait.tries()
+    }
+}
+
+/// What the fence is made of, for a log.
+impl fmt::Display for Fenced {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.how)
+    }
+}
+
+/// There is no fence, or not all of one, for this reason in words for a log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unfenced(pub String);
+
+impl fmt::Display for Unfenced {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unfenced {}
+
+/// Goes behind the fence. To be called while the process has one thread, and before it opens anything: what is open stays open, so the fence
+/// closes all but the standard streams.
+pub fn enter(grounds: &Grounds) -> Result<Fenced, Unfenced> {
+    let unfit = |path: &&PathBuf| !path.is_absolute() || !path.is_dir();
+    if let Some(path) = grounds.read.iter().chain(&grounds.write).chain(&grounds.share).find(unfit) {
+        return Err(Unfenced(format!("{} is no folder that there is", path.display())));
+    }
+    system::prepare()?;
+    let bait = Bait::laid(grounds).map_err(|error| Unfenced(format!("there is nothing to try the fence with: {error}")))?;
+    system::enter(grounds).map(|how| Fenced { how, bait })
+}
+
+/// [`enter`] for a process that becomes `program` next. That one can be started behind this fence, again and again, and no other can.
+#[cfg(all(target_os = "linux", feature = "around"))]
+pub fn enter_around(grounds: &Grounds, program: &std::path::Path) -> Result<(), Unfenced> {
+    system::prepare()?;
+    system::enter_around(grounds, program).map(drop)
+}
