@@ -352,6 +352,23 @@ class FilesTest {
     }
 
     @Test
+    fun `the notification for what is on its way loses the name with the lock of the phone`() {
+        rule.runOnUiThread { app.lock.set(true) }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        files(file("1", FileState.WAITING, name = "salaries.xlsx"))
+        val service = Robolectric.buildService(StayService::class.java).create().startCommand(0, 1)
+        pause(1_100)
+
+        fun shown() = notes.activeNotifications.first { it.id == Notifications.STAYING && it.tag == null }.notification
+        assertTrue("salaries" in shown().extras.toString())
+        assertEquals("the phone may lock before anybody writes it anew", Notification.VISIBILITY_SECRET, shown().visibility)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        pause(1_100)
+        assertFalse("salaries" in shown().extras.toString())
+        service.destroy()
+    }
+
+    @Test
     fun `what another app hands over is taken for no more than it is`() {
         fun of(intent: Intent) = Shared.of(intent, "dev.dkk115.coy")
         val (one, two) = shared("1") to shared("2")

@@ -359,6 +359,8 @@ class Notifications(
         val going = passing.traffic.flatMap { it.files }.filter { it.stage != Stage.Paused && passing.turn(it) != Turn.AwaitsWifi }
         if (going.isEmpty() && passing.ready.isEmpty()) return null
         val whole = builder(Kind.Passing).setOngoing(true).setShowWhen(false).setCategory(Notification.CATEGORY_PROGRESS)
+        // Between the moment in which the phone locks and the one in which this is written anew it still has the name of the file.
+        if (locked()) whole.setVisibility(if (veiled()) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_SECRET)
         val at = passing.traffic.singleOrNull()?.computer?.let(Place::Files)
         whole.setContentIntent(opens(at ?: Place.Home, "passing"))
         // A small file is there before anybody has read that it comes.
