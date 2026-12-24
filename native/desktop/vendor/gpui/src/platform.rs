@@ -486,6 +486,15 @@ pub trait Platform: 'static {
         &self,
         options: PathPromptOptions,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>>;
+    /// Coy: `prompt_for_paths` with the kinds of files to offer. A platform that cannot say so in its dialog offers every file.
+    fn prompt_for_paths_of(
+        &self,
+        options: PathPromptOptions,
+        kinds: Vec<PathPromptKind>,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+        let _ = kinds;
+        self.prompt_for_paths(options)
+    }
     fn prompt_for_new_path(
         &self,
         directory: &Path,
@@ -3169,6 +3178,15 @@ pub struct PathPromptOptions {
     pub multiple: bool,
     /// The prompt to show to a user when selecting a path
     pub prompt: Option<SharedString>,
+}
+
+/// Coy: a kind of files that a file dialog offers, for [`App::prompt_for_paths_of`]. The dialog begins with the first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathPromptKind {
+    /// What the person reads.
+    pub name: SharedString,
+    /// How the names of these files end, without the dot. None means every file.
+    pub extensions: Vec<SharedString>,
 }
 
 /// What kind of prompt styling to show
