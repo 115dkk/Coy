@@ -594,7 +594,7 @@
   "This name is too long. Choose a shorter one.": "Tên này quá dài. Hãy chọn tên ngắn hơn.",
   "This repository has several remotes. Say in the terminal which one this branch belongs to: git push -u <remote> <branch>": "Kho lưu trữ này có nhiều kho từ xa. Hãy cho biết trong terminal nhánh này thuộc kho nào: git push -u <remote> <branch>",
   "This shell is not installed on this computer.": "Shell này chưa được cài đặt trên máy tính này.",
-  "This branch has commits that are in no other branch. They are lost when it is deleted.": "Nhánh này có các commit không nằm trong nhánh nào khác. Chúng sẽ mất khi nhánh bị xóa.",
+  "Some commits of this branch were not merged. Those that are in no other branch are lost when it is deleted.": "Một số commit của nhánh này chưa được hợp nhất. Những commit không có trong nhánh nào khác sẽ mất khi xóa nhánh.",
   "This branch is not on the remote yet. Push it first.": "Nhánh này chưa có trên kho từ xa. Hãy đẩy nhánh lên trước.",
   "This change is too large to display here.": "Thay đổi này quá lớn nên không thể hiển thị ở đây.",
   "This file is too large to change a part of it here.": "Tệp này quá lớn nên không thể chỉ sửa một phần của tệp ở đây.",

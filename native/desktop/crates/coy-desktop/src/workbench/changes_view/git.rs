@@ -336,15 +336,23 @@ impl Refusal {
             "PATCH_NOT_APPLIED" => Refusal::ChangedSince,
             "COMMIT_NOT_FOUND" | "COMMIT_AMBIGUOUS" => Refusal::CommitIsGone,
             _ if says("no commits yet") || says("do not have the initial commit") || says("nothing to amend") => Refusal::NoCommit,
-            _ if says("git branch -D ") => Refusal::Unmerged,
+            // Who wants no advice of Git does not get the command.
+            _ if says("git branch -D ") || says("' is not fully merged") => Refusal::Unmerged,
             _ if says("git config --global user.") || says("empty ident name") => Refusal::WhoAreYou,
             _ if says("(fetch first)") || says("(non-fast-forward)") || says("git push --help") => Refusal::RemoteIsAhead,
             _ if says("git branch --set-upstream-to") => Refusal::NoUpstream,
             _ if says("CONFLICT (") || says("Automatic merge failed") || says("unmerged files") || says("unresolved conflict") => Refusal::Conflicts,
             _ if says(" would be overwritten by ") => Refusal::InTheWay,
             // It goes on with the rest, and what is in the way of a new file is not looked at before.
-            _ if says("could not restore untracked files from stash") && !only_the_marker(message) => Refusal::StashDoesNotFit,
-            _ if says(".lock': File exists") => Refusal::Locked,
+            _ if says("could not restore untracked files from stash") => {
+                // The status comes after it, in which there is "no changes added to commit".
+                if only_the_marker(message) {
+                    return None;
+                }
+                Refusal::StashDoesNotFit
+            }
+            // Another lock, as that of a branch, has a name of its own, which Git says.
+            _ if says("index.lock': File exists") => Refusal::Locked,
             _ if says("patch does not apply") || says("patch failed:") => Refusal::ChangedSince,
             _ if says("is not a valid branch name") => Refusal::BadBranchName,
             _ if says("a branch named '") && says("already exists") => Refusal::Other(Trouble::Taken),
@@ -378,7 +386,7 @@ impl Refusal {
         match self {
             Refusal::Dirty(_) => "The project folder has uncommitted changes. Commit or stash them before switching branches.",
             Refusal::Working => "Sessions or workers still use an affected folder. Finish or move them before continuing.",
-            Refusal::Unmerged => "This branch has commits that are in no other branch. They are lost when it is deleted.",
+            Refusal::Unmerged => "Some commits of this branch were not merged. Those that are in no other branch are lost when it is deleted.",
             Refusal::NoCommit => "There is no commit yet. Make the first one.",
             Refusal::NoRemote => "This repository has no remote. Add one in the terminal: git remote add origin <address>",
             Refusal::WhichRemote => "This repository has several remotes. Say in the terminal which one this branch belongs to: git push -u <remote> <branch>",
@@ -642,6 +650,8 @@ mod tests {
         };
         let end = "error: could not restore untracked files from stash";
         assert!(said(&format!(".coy/project.id already exists, no checkout\n{end}")));
+        let status = "On branch main\nChanges not staged for commit:\n\tmodified:   a\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")";
+        assert!(said(&format!(".coy/project.id already exists, no checkout\n{end}\n{status}")), "as Git 2.43 says it");
         assert!(said(&format!("sub/.coy/project.id already exists, no checkout\n{end}")));
         assert!(!said(&format!(".coy/project.id already exists, no checkout\nnew.md already exists, no checkout\n{end}")));
         assert!(!said(&format!("my.coy/project.id already exists, no checkout\n{end}")));
@@ -741,6 +751,7 @@ mod tests {
             Some(Refusal::NoUpstream)
         );
         assert_eq!(failed("the hook says no"), None);
+        assert_eq!(failed("fatal: cannot lock ref 'refs/heads/a': Unable to create '/w/.git/refs/heads/a.lock': File exists."), None);
         assert_eq!(told("NO_REMOTE", "No Git remote is configured"), Some(Refusal::NoRemote));
         assert_eq!(told("WORKTREE_UNSUPPORTED_REPO", "The repository has no commits yet; commit once first."), Some(Refusal::NoCommit));
         let dirty = json!({ "code": "WORKTREE_DIRTY", "message": "x", "detail": { "type": "worktreeDirty", "count": 1, "files": ["src/a.rs"] } });
@@ -777,6 +788,7 @@ mod tests {
             ("You do not have the initial commit yet", Refusal::NoCommit),
             ("error: Committing is not possible because you have unmerged files.\nfatal: Exiting because of an unresolved conflict.", Refusal::Conflicts),
             ("fatal: Unable to create '/w/.git/index.lock': File exists.\n\nAnother git process seems to be running", Refusal::Locked),
+            ("error: the branch 'one' is not fully merged.", Refusal::Unmerged),
             ("error: patch failed: a.rs:1\nerror: a.rs: patch does not apply", Refusal::ChangedSince),
             ("fatal: 'a b' is not a valid branch name", Refusal::BadBranchName),
             ("fatal: a branch named 'main' already exists", Refusal::Other(Trouble::Taken)),
