@@ -65,7 +65,10 @@ impl Notes {
         fs::create_dir_all(&folder)?;
         // An id of the core's making, which names a file here.
         let core: String = core.chars().filter(char::is_ascii_alphanumeric).collect();
-        Ok(Self { path: folder.join(format!("files.{core}.json")), folder })
+        let notes = Self { path: folder.join(format!("files.{core}.json")), folder };
+        let _lock = hosts::lock_folder(&notes.folder)?;
+        hosts::remove_unfinished(&notes.folder, &notes.path);
+        Ok(notes)
     }
 
     /// Nothing when there is no file, or none that reads: the phone then only forgets where something came from.
@@ -145,5 +148,22 @@ impl Scribe {
         if self.0.send(Order::Tell(tell)).is_ok() {
             let _ = told.await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An app that is ended while it writes leaves the next version half done beside the last one.
+    #[test]
+    fn half_a_note_is_taken_away_at_the_next_start() {
+        let folder = tempfile::tempdir().unwrap();
+        let notes = Notes::open(folder.path().to_owned(), "a-1").unwrap();
+        notes.change(|content| drop(content.wishes.insert(OfferId::from_bytes([1; 16]), vec![Wish::Pause]))).unwrap();
+        let half = tempfile::Builder::new().prefix("files.a1.json.").tempfile_in(folder.path()).unwrap().keep().unwrap().1;
+        fs::write(folder.path().join("files.a2.json"), "of another core").unwrap();
+        assert_eq!(Notes::open(folder.path().to_owned(), "a-1").unwrap().read().unwrap().wishes.len(), 1);
+        assert!(!half.exists() && folder.path().join("files.a2.json").exists());
     }
 }

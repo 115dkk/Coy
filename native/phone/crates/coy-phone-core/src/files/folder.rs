@@ -119,6 +119,13 @@ impl FolderStore {
         self.file.as_ref().zip(self.facts.as_ref()).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the transfer has not begun"))
     }
 
+    /// The record, and what an app that was ended left of one it was writing.
+    fn remove_record(&self) -> io::Result<()> {
+        remove(&self.record)?;
+        hosts::remove_unfinished(&self.folder, &self.record);
+        Ok(())
+    }
+
     fn sync_folder(&self) -> io::Result<()> {
         #[cfg(unix)]
         File::open(&self.folder)?.sync_all()?;
@@ -227,7 +234,7 @@ impl Store for FolderStore {
         }
         // The number goes first, and for good: a crash after the cut would leave it over other bytes.
         if from == 0 {
-            remove(&self.record)?;
+            self.remove_record()?;
             self.sync_folder()?;
         }
         file.set_len(from)?;
@@ -263,13 +270,13 @@ impl Store for FolderStore {
         let target = self.take_a_name()?;
         self.file = None;
         self.sync_folder()?;
-        let _ = remove(&self.record);
+        let _ = self.remove_record();
         let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
         Ok(Landed { name, place: target.to_string_lossy().into_owned() })
     }
 
     fn discard(&mut self) -> io::Result<()> {
-        remove(&self.record)?;
+        self.remove_record()?;
         // Windows removes no file that is open.
         #[cfg(not(unix))]
         drop(self.file.take());
@@ -332,5 +339,30 @@ mod tests {
         let mut into = [0; 8];
         assert_eq!(FileSource::open(&path).unwrap().read_at(1, &mut into).unwrap(), 2);
         assert_eq!(&into[..2], b"wo");
+    }
+
+    /// The app was ended while it wrote down how much counts.
+    #[test]
+    fn half_a_record_goes_with_the_partial_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let facts = Facts { size: 3, stamp: Stamp::new("s").unwrap() };
+        let offer = |byte: u8| Offer {
+            id: mixdog_parcel::OfferId::from_bytes([byte; 16]),
+            name: "a.txt".into(),
+            size: 3,
+            stamp: facts.stamp.clone(),
+            from: mixdog_parcel::From::Person,
+            note: None,
+        };
+        for byte in [1, 2] {
+            fs::write(folder.path().join(format!(".coy-{}.json.x1y2z3", offer(byte).id)), "{").unwrap();
+        }
+        let mut store = FolderStore::open(folder.path(), &offer(1)).unwrap();
+        store.begin(&facts, 0).unwrap();
+        store.write(0, b"abc").unwrap();
+        store.finish().unwrap();
+        FolderStore::open(folder.path(), &offer(2)).unwrap().discard().unwrap();
+        let left: Vec<_> = fs::read_dir(folder.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(left, ["a.txt"]);
     }
 }

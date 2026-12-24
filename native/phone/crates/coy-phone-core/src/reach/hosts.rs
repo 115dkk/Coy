@@ -6,7 +6,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mixdog_reach_wire::clean_name;
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 
 use super::{AssociationId, KeyDigest};
 
@@ -97,9 +96,14 @@ pub(crate) fn lock_folder(folder: &Path) -> io::Result<File> {
     }
 }
 
+/// The beginning of the name that the next version of the file at `path` has until it is whole.
+fn unfinished(path: &Path) -> String {
+    format!("{}.", path.file_name().unwrap_or_default().to_string_lossy())
+}
+
 /// Puts `value` in the place of the file at `path` in `folder`, whole or not at all.
 pub(crate) fn replace(folder: &Path, path: &Path, value: &impl Serialize) -> io::Result<()> {
-    let mut next = NamedTempFile::new_in(folder)?;
+    let mut next = tempfile::Builder::new().prefix(&unfinished(path)).tempfile_in(folder)?;
     serde_json::to_writer(&mut next, value).map_err(io::Error::other)?;
     next.flush()?;
     next.as_file().sync_all()?;
@@ -107,6 +111,16 @@ pub(crate) fn replace(folder: &Path, path: &Path, value: &impl Serialize) -> io:
     #[cfg(unix)]
     File::open(folder)?.sync_all()?;
     Ok(())
+}
+
+/// Takes away what a [`replace`] of the file at `path` left when the app was ended in the middle of it. Nobody else may be replacing it now.
+pub(crate) fn remove_unfinished(folder: &Path, path: &Path) {
+    let begins = unfinished(path);
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&begins) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Each change reads the current file under the same lock as the rename. Locking the file itself would protect the old
