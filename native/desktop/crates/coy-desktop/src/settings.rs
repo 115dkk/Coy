@@ -1,6 +1,9 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
 //! area. Model instructions, Auto mode, Ultracode and Phone are Coy's own; those of Mixdog's that are missing come later and are not shown.
 
+use std::path::PathBuf;
+use std::sync::LazyLock;
+
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -434,14 +437,14 @@ impl SettingsView {
             )
             .into_any_element(),
         ];
-        let (folder, detail) = licence_place();
-        let open = folder.clone();
+        let (folder, detail) = &*LICENCES;
         rows.push(
             widgets::row(
                 t(cx, "Licenses"),
                 vec![],
-                Some(SharedString::from(detail)),
-                open.filter(|path| path.exists())
+                Some(detail.clone()),
+                folder
+                    .clone()
                     .map(|path| {
                         widgets::action("about-licences", t(cx, "Open folder"), widgets::Look::Plain, true, app)
                             .on_click(move |_, _, cx| cx.reveal_path(&path))
@@ -466,13 +469,15 @@ fn mixdog_rt_name() -> SharedString {
 
 /// Where the licences are: an archive's `licenses` folder beside the program (release.yml packs `LICENSE` and the crate
 /// notice there), else the repository's `LICENSES/` with the desktop's and the core's crate notices.
-fn licence_place() -> (Option<std::path::PathBuf>, String) {
+/// Asked once: the page is drawn often.
+#[allow(clippy::disallowed_methods, reason = "asked once, of the program's own folder")]
+static LICENCES: LazyLock<(Option<PathBuf>, SharedString)> = LazyLock::new(|| {
     let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("licenses")));
     match beside.filter(|dir| dir.is_dir()) {
-        Some(dir) => (Some(dir.clone()), format!("{} · LICENSE, rust-crates-NOTICE.txt", dir.display())),
-        None => (None, "LICENSES/ · rust-crates-desktop-NOTICE.txt, rust-crates-NOTICE.txt".to_owned()),
+        Some(dir) => (Some(dir.clone()), format!("{} · LICENSE, rust-crates-NOTICE.txt", dir.display()).into()),
+        None => (None, "LICENSES/ · rust-crates-desktop-NOTICE.txt, rust-crates-NOTICE.txt".into()),
     }
-}
+});
 
 /// The three Appearance tiles; choosing one saves it and applies it at once (Settings and the wizard share them).
 pub fn appearance_tiles(app: &AppTheme, cx: &mut App) -> Div {

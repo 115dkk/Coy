@@ -193,6 +193,7 @@ pub fn label(name: &str, strings: &Strings) -> SharedString {
 }
 
 /// Reads a dropped or picked file. Slow: not for the thread that draws.
+#[allow(clippy::disallowed_methods, reason = "the composer calls it beside the window")]
 pub fn read(path: &Path) -> Result<Taken, Refusal> {
     let name: SharedString = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into();
     let is_picture = prompt::picture_path(path);
@@ -394,6 +395,7 @@ pub fn written(path: &Path) -> String {
     if path.contains(char::is_whitespace) { format!("\"{path}\"") } else { path }
 }
 
+#[allow(clippy::disallowed_methods, reason = "a test may wait")]
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};

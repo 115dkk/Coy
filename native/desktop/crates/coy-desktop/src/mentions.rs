@@ -181,6 +181,7 @@ struct Recent {
 }
 
 /// Looks at the files: those that are named have to be there, and of the changed ones the last changed comes first.
+#[allow(clippy::disallowed_methods, reason = "the composer calls it beside the window")]
 fn look(named: Vec<String>, status: Option<Value>, project: &str) -> Recent {
     let folder = Path::new(project);
     let status = status.unwrap_or_default();
@@ -609,6 +610,7 @@ impl Mentions {
     }
 }
 
+#[allow(clippy::disallowed_methods, reason = "a test may wait")]
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};

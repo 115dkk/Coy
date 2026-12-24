@@ -114,6 +114,7 @@ pub fn ask_name(title: SharedString, name: SharedString, window: &mut Window, cx
     });
 }
 
+#[allow(clippy::disallowed_methods, reason = "a test may wait")]
 #[cfg(test)]
 mod tests {
     /// In a dialog of the Kit that is opened past `ask`, Enter confirms while the focus is on Cancel.

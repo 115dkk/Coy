@@ -1033,6 +1033,7 @@ impl Render for AgentsPanel {
     }
 }
 
+#[allow(clippy::disallowed_methods, reason = "a test may wait")]
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};

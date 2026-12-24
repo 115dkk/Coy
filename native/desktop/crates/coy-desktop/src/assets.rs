@@ -33,6 +33,7 @@ impl AssetSource for CoyAssets {
     }
 }
 
+#[allow(clippy::disallowed_methods, reason = "a test may wait")]
 #[cfg(test)]
 mod tests {
     use gpui_kit::assets::IconName;

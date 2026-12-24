@@ -410,6 +410,7 @@ impl PluginsPanel {
         cx.notify();
         // A path on a network drive that is off is answered after many seconds, in which the window must not stand still.
         let path = PathBuf::from(&source);
+        #[allow(clippy::disallowed_methods, reason = "asked beside the window")]
         let looking = cx.background_spawn(async move { path.is_file() });
         cx.spawn_in(window, async move |this, cx| {
             // The core would take the file for a plugin with nothing in it.

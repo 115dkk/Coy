@@ -31,6 +31,8 @@ allow_attributes_without_reason = "deny"
 undocumented_unsafe_blocks = "deny"
 # The pairing screen speaks to the app over its standard output: a stray line there would be read as a message.
 print_stdout = "deny"
+# What makes the thread of the window wait: crates/coy-desktop/clippy.toml.
+disallowed_methods = "deny"
 # A panic closes the window with everything in it. `expect` stays, because it says why the value is there.
 unwrap_used = "deny"
 

@@ -82,6 +82,7 @@ pub fn started_in() -> Option<Place> {
 
 /// A launcher starts a program in its own folder, the home folder, the root of a drive or the system's folder. The person chose
 /// none of these, and a task must not write into the first or the last.
+#[allow(clippy::disallowed_methods, reason = "asked once, before the first window")]
 fn chosen(folder: &Path, program: Option<&Path>, home: Option<&Path>, system: Option<&Path>) -> bool {
     let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let folder = real(folder);
@@ -146,10 +147,12 @@ impl Folders {
 
 /// Asks the folders whether they are there, in their order, and gives each answer as it comes. The question can hold its thread
 /// for a minute, so each has one of its own, and the next question waits for an answer only a moment.
+#[allow(clippy::disallowed_methods, reason = "each question has a thread of its own")]
 pub fn look(folders: Vec<String>) -> UnboundedReceiver<(String, bool)> {
     look_with(folders, |folder| Path::new(folder).is_dir())
 }
 
+#[allow(clippy::disallowed_methods, reason = "a thread of its own waits")]
 fn look_with(folders: Vec<String>, there: impl Fn(&str) -> bool + Clone + Send + 'static) -> UnboundedReceiver<(String, bool)> {
     let (tell, answers) = unbounded_channel();
     if !folders.is_empty() {
@@ -348,6 +351,7 @@ fn project_line(name: SharedString, parent: Option<SharedString>, app: &AppTheme
     h_flex().w(px(300.)).gap(px(16.)).justify_between().child(div().max_w(px(180.)).flex_none().truncate().child(name)).children(parent.map(lies))
 }
 
+#[allow(clippy::disallowed_methods, reason = "a test may wait")]
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the Kit's glob brings GPUI's own `test` attribute, which would shadow Rust's.

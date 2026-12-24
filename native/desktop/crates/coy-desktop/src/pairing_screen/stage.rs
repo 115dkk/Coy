@@ -255,6 +255,7 @@ fn dress(stage: &Entity<Stage>, cx: &mut App) {
 
 /// Opens the windows and says so once each of them has shown a frame. The first frame is the desktop as it was: whatever brings
 /// the windows before the person, nothing seems to happen until the desktop dims.
+#[allow(clippy::disallowed_methods, reason = "the thread is joined beside the windows")]
 async fn come_up(stage: &Entity<Stage>, seen: JoinHandle<Seen>, cx: &mut AsyncApp) {
     let seen = within(PATIENCE, cx.background_executor().spawn(async move { seen.join().unwrap_or_default() }), "there is no picture of the desktop", cx);
     let seen = seen.await.unwrap_or_default();
