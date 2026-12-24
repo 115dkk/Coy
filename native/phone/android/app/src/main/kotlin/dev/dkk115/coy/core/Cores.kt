@@ -271,6 +271,8 @@ class Cores(
                 note("no files: $failure")
                 Files.None
             }
+        // Whoever waits for one hears that there are none.
+        if (one.files.value == Files.None) passing.update { it + (id to Parcels(known = true)) }
     }
 
     private fun closeFiles(one: Held) {

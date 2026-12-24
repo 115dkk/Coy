@@ -78,7 +78,6 @@ import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Waiting
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
-import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
@@ -123,8 +122,8 @@ data class Talk(
     val asks: List<Ask> = emptyList(),
     /** The files of the message that is being written. */
     val pieces: List<ShownPiece> = emptyList(),
-    /** What has become of a file that a message speaks of. */
-    val stateOf: (Piece) -> PieceState = { if (it.landed) PieceState.There else PieceState.Going(null) },
+    /** What has become of the files that messages speak of, by their ids. */
+    val states: Map<String, PieceState> = emptyMap(),
     /** What is sent goes over mobile data. */
     val metered: Boolean = false,
 ) {
@@ -304,7 +303,7 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
                 { actions.takeBack(one.id) },
                 { actions.withoutFiles(one.id) },
                 actions.files,
-                one.files.map(talk.stateOf),
+                one.files.map { talk.states[it.id] ?: if (it.landed) PieceState.There else PieceState.Going(null) },
                 Modifier.widthIn(max = ReadingColumn).padding(horizontal = Edge).padding(top = gap.dp),
             )
         }

@@ -448,7 +448,7 @@ class Shown(private val korean: Boolean) {
                 "o1",
                 listOf(Piece("p3", film)),
             )
-        return talkDone().let { it.copy(outgoing = listOf(waits), pieces = pieces, stateOf = state) }
+        return talkDone().let { it.copy(outgoing = listOf(waits), pieces = pieces, states = mapOf("p3" to state(Piece("p3", film)))) }
     }
 
     fun talkPieceLost(): Talk {
@@ -456,7 +456,14 @@ class Shown(private val korean: Boolean) {
         val state = { piece: Piece -> piece.state(files.files["pc"], emptySet()) }
         val text = say("이 녹음을 글로 옮겨 줘", "Schreib diese Aufnahme ab")
         val lost = Outgoing("o1", "pc", "notes", null, false, text, NOW, Outgoing.State.Waiting, "o1", listOf(Piece("p1", voice)))
-        return talkDone().let { it.copy(outgoing = listOf(lost), pieces = listOf(ShownPiece(Piece("p1", voice), state(Piece("p1", voice)))), stateOf = state) }
+        return talkDone().let {
+            it.copy(
+                outgoing = listOf(lost),
+                pieces = listOf(ShownPiece(Piece("p1", voice), state(Piece("p1", voice)))),
+                states =
+                    mapOf("p1" to state(Piece("p1", voice))),
+            )
+        }
     }
 
     /** What another app shares, over the first screen of the phone. */

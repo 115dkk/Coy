@@ -25,6 +25,7 @@ import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Net
+import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.homeOf
@@ -53,6 +54,9 @@ import dev.dkk115.coy.ui.task.Start
 import dev.dkk115.coy.words.text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -109,6 +113,20 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
     )
 }
 
+/** The files that the messages of a conversation speak of. */
+private data class SpokenFiles(
+    /** Those of the message that is being written. */
+    val pieces: List<ShownPiece> = emptyList(),
+    val states: Map<String, PieceState> = emptyMap(),
+    val metered: Boolean = false,
+)
+
+private fun CoyApp.spokenOf(ref: SessionRef): Flow<SpokenFiles> = combine(porter.passing, pieces.all, outbox.all) { passing, pieces, outgoing ->
+    fun state(piece: Piece) = piece.state(passing.files[ref.computer], passing.ready.keys)
+    val waiting = outgoing.filter { it.ref == ref }.flatMap { it.files }
+    SpokenFiles(pieces[ref].orEmpty().map { ShownPiece(it, state(it)) }, waiting.associate { it.id to state(it) }, passing.net == Net.Metered)
+}.distinctUntilChanged()
+
 @Composable
 internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boolean) {
     DisposableEffect(ref) {
@@ -133,7 +151,8 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     LaunchedEffect(conversation) { conversation?.let(app.outbox::saw) }
     val computer = computers.find { it.id == ref.computer }
     val session = computer?.sessions?.find { it.ref == ref }
-    val passing by app.porter.passing.collectAsStateWithLifecycle()
+    // How far each file is changes a few times a second. A conversation is drawn anew only for those that it speaks of.
+    val spoken by remember(ref) { app.spokenOf(ref) }.collectAsStateWithLifecycle(SpokenFiles())
     val resources = LocalResources.current
     val talk =
         Talk(
@@ -145,7 +164,9 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             conversation = conversation,
             cells = shown?.second.orEmpty(),
             outgoing = remember(outgoing, conversation) { conversation?.let { unseen(outgoing, it) }.orEmpty() },
-            metered = passing.net == Net.Metered,
+            metered = spoken.metered,
+            pieces = spoken.pieces,
+            states = spoken.states,
             asks =
                 remember(
                     computer?.answerable,
@@ -153,14 +174,10 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 ) { computer?.answerable.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) } },
         )
     val field = remember(ref) { app.drafts.message(ref) }
-    val pieces by app.pieces.all.collectAsStateWithLifecycle()
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
             if (picked.isNotEmpty()) app.send(Destination(ref.computer, ref), picked, emptyMap(), "", share = false)
         }
-    val files = passing.files[ref.computer]
-    val stateOf = { piece: Piece -> piece.state(files, passing.ready.keys) }
-    val shownPieces = pieces[ref].orEmpty().map { ShownPiece(it, stateOf(it)) }
     val actions =
         remember(app, places, ref, back) {
             TalkActions(
@@ -189,7 +206,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 withoutFiles = app.outbox::withoutFiles,
             )
         }
-    ConversationScreen(talk.copy(pieces = shownPieces, stateOf = stateOf), field, actions)
+    ConversationScreen(talk, field, actions)
 }
 
 /** A task that has no session yet. Its message stands where it will stand, so the screen does not change when the session comes. */

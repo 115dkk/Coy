@@ -9,6 +9,7 @@ import dev.dkk115.coy.core.Handed
 import dev.dkk115.coy.core.NewFile
 import dev.dkk115.coy.core.Sources
 import dev.dkk115.coy.model.Asking
+import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.FileQuestion
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Net
@@ -79,8 +80,10 @@ data class Passing(
 
     /** Some file is to go over Wi-Fi alone, whether there is any now or not. */
     val wantsWifi: Boolean by lazy {
-        val open = setOf(Stage.Offered, Stage.Waiting, Stage.Moving)
-        asking != Asking.Never && files.values.any { parcels -> parcels.all.any { words[it.ref.id] == Word.WifiOnly && it.stage in open } }
+        val held = setOf(Stage.Paused, Stage.Done, Stage.Refused, Stage.Cancelled, Stage.Failed)
+        val stages = files.values.flatMap { it.all }.associate { it.ref.id to it.stage }
+        // The app may have been started for such a file. Then no computer has told of it yet, and it is wanted all the same.
+        asking != Asking.Never && words.any { (id, word) -> word == Word.WifiOnly && stages[id] !in held }
     }
 }
 
@@ -94,6 +97,8 @@ class Porter(
     private val kept: SharedPreferences,
     private val net: StateFlow<Net>,
     private val scope: CoroutineScope,
+    /** Comes back once the computers are known: a share may be what the app was started for. */
+    private val started: suspend () -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = ::randomId,
     private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
@@ -118,10 +123,23 @@ class Porter(
 
     private val readying = MutableStateFlow<Map<String, String>>(emptyMap())
 
+    /** Nothing moves at a computer that is away, whatever was last heard of it. */
+    private val files: StateFlow<Map<String, Parcels>> =
+        combine(cores.files, cores.computers) { files, computers -> settled(files, computers) }
+            .stateIn(scope, SharingStarted.Eagerly, settled(cores.files.value, cores.computers.value))
+
+    private fun settled(files: Map<String, Parcels>, computers: List<Computer>): Map<String, Parcels> {
+        val away = computers.filter { !it.there }.mapTo(HashSet()) { it.id }
+        return files.mapValues { (computer, parcels) ->
+            if (computer !in away || parcels.all.none { it.stage == Stage.Moving }) return@mapValues parcels
+            parcels.copy(all = parcels.all.map { if (it.stage == Stage.Moving) it.copy(stage = Stage.Waiting) else it })
+        }
+    }
+
     val passing: StateFlow<Passing> =
-        combine(combine(cores.files, asked, net, ::Triple), words, hidden, readying) { (files, asking, net), words, hidden, ready ->
+        combine(combine(files, asked, net, ::Triple), words, hidden, readying) { (files, asking, net), words, hidden, ready ->
             Passing(files, asking, net, words, hidden, ready)
-        }.stateIn(scope, SharingStarted.Eagerly, Passing(cores.files.value, asked.value, net.value, words.value, hidden.value))
+        }.stateIn(scope, SharingStarted.Eagerly, Passing(files.value, asked.value, net.value, words.value, hidden.value))
 
     private val paces = HashMap<FileRef, Pace>()
     private val speeds = MutableStateFlow<Map<FileRef, Long>>(emptyMap())
@@ -295,6 +313,7 @@ class Porter(
             say()
         }
         scope.launch {
+            started()
             val handed = withContext(disk) { each.map { (at, id) -> (names[at] ?: sources.look(at)) to id } }
             val copy = share && withContext(disk) { Sources.copies(handed.map { it.first.size }, sources.room()) }
             for (some in handed.chunked(AT_A_TIME)) {

@@ -98,6 +98,10 @@ class StayService : Service() {
             } catch (refused: ForegroundServiceStartNotAllowedException) {
                 // The app has been away for too long. It connects again when it is opened.
                 Log.w("Coy", "cannot stay connected: $refused")
+            } catch (refused: SecurityException) {
+                // The other app has named a file and not lent it. What becomes of that is told where the file is.
+                Log.w("Coy", "not lent: $refused")
+                if (shared != null) start(context)
             }
         }
     }

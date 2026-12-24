@@ -17,6 +17,7 @@ import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Stage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +102,30 @@ class PorterTest {
         porter.goNow(ref("a"))
         assertEquals(false to listOf("a"), desk.rules.last())
         assertFalse(porter.passing.value.wantsWifi)
+    }
+
+    @Test
+    fun `the phone still wakes the app for it when the app was started for just that`() {
+        net.value = Net.Metered
+        val cores = connected()
+        core.files(file("a", FileState.OFFERED))
+        porter(cores).answer(listOf(ref("a")), Reply.OnWifi)
+        // Nobody has told of any file yet.
+        val again = porter(Cores(scope, desk = CompletableDeferred<FileDesk?>(desk)))
+        assertTrue(again.passing.value.wantsWifi)
+        core.files(file("a", FileState.PAUSED))
+        assertFalse("the person holds it", porter(cores).passing.value.wantsWifi)
+    }
+
+    @Test
+    fun `nothing moves at a computer that is away`() {
+        val porter = porter()
+        core.files(file("a", FileState.MOVING, held = 10))
+        assertEquals(Stage.Moving, porter.passing.value.moving.single().stage)
+        core.away()
+        assertEquals(Stage.Waiting, porter.passing.value.moving.single().stage)
+        core.online()
+        assertEquals(Stage.Moving, porter.passing.value.moving.single().stage)
     }
 
     @Test

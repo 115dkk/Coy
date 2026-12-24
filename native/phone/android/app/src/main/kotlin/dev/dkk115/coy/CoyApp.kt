@@ -82,7 +82,7 @@ open class CoyApp : Application() {
     private val desk by lazy { scope.async(Dispatchers.IO) { desk() } }
     val cores by lazy { Cores(scope, note, { network.allowed.value }, desk) }
     private val net by lazy { MutableStateFlow(netNow()) }
-    val porter by lazy { Porter(cores, sources, passed, net, scope) }
+    val porter by lazy { Porter(cores, sources, passed, net, scope, { computers.started() }) }
     private val connections by lazy { book() }
     val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note) }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
@@ -175,7 +175,7 @@ open class CoyApp : Application() {
     /** Files that another app shares, or that were picked in a conversation, and what the person says about them. */
     fun send(to: Destination, files: List<Uri>, names: Map<Uri, Handed>, words: String, share: Boolean) {
         // Before the sheet is closed, with which the right to read them ends.
-        if (share && files.isNotEmpty()) StayService.start(this, clipOf(files))
+        if (share) files.chunked(AT_A_TIME).forEach { StayService.start(this, clipOf(it)) }
         val sent = if (files.isEmpty()) emptyList() else porter.send(to, files, names, share)
         val talk = to.session ?: return
         // Without a word they lie in the field of the conversation, for the person to say there what to do with them.
@@ -285,5 +285,8 @@ open class CoyApp : Application() {
 
     private companion object {
         const val FOLDER = "folder"
+
+        /** What the phone hands over with one start has to fit into a megabyte. */
+        const val AT_A_TIME = 500
     }
 }
