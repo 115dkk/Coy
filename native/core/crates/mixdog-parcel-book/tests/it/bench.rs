@@ -150,7 +150,8 @@ impl Core {
     }
 
     pub fn path(&self, name: &str) -> PathBuf {
-        self.folder.path().join(name)
+        // With the separators of this system: a place is compared as the text that a person sees.
+        self.folder.path().join(name).components().collect()
     }
 
     pub fn make_folder(&self, name: &str) -> String {

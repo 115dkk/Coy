@@ -166,9 +166,14 @@ async fn everything_a_relay_connection_may_call_but_the_phone_only_calls_a_local
     use mixdog_app_protocol::{CLIENT_METHODS, Origin};
     let phone_only = phone_only_calls();
     for spec in CLIENT_METHODS.iter().filter(|spec| spec.allows(Origin::Relay) && phone_only.iter().all(|(method, _)| spec.method != *method)) {
-        assert!(spec.allows(Origin::Local) && spec.allows(Origin::Ssh), "{} is relay-only", spec.method);
+        assert!(spec.allows(Origin::Local), "{} is relay-only", spec.method);
+        assert_eq!(spec.allows(Origin::Ssh), !NOT_OVER_SSH.contains(&spec.method), "{} over SSH", spec.method);
     }
 }
+
+/// The files between this computer and its phones (docs/adr/0027). Whoever is connected over SSH sits at another computer, and has no say in
+/// what this one and its owner's phone pass to each other.
+const NOT_OVER_SSH: [&str; 4] = ["files/list", "files/pause", "files/resume", "files/cancel"];
 
 #[tokio::test]
 async fn the_phone_only_calls_are_refused_to_a_local_and_an_ssh_connection_and_served_to_a_relay_one() {
@@ -199,7 +204,8 @@ async fn the_phone_only_calls_are_refused_to_a_local_and_an_ssh_connection_and_s
 // `REMOTE_WEBRTC_SCREEN_DISPLAYS_METHOD`), and the phone's download stages: Node serves `fileDownloadAuthorize`, `fileDownloadBegin`
 // and `fileDownloadFinish` only in the relay's method table (`remote-methods.ts:874`, `fileDownloadRemoteMethods`), so the desktop's
 // own window and an SSH client never call them (`transfer/readRange` and `transfer/endRead` also serve their local reads).
-fn phone_only_calls() -> [(&'static str, serde_json::Value); 7] {
+// Coy's: a phone's offer of a file, and its answer to one of the computer's.
+fn phone_only_calls() -> [(&'static str, serde_json::Value); 9] {
     [
         (
             "transfer/authorizeRead",
@@ -211,6 +217,8 @@ fn phone_only_calls() -> [(&'static str, serde_json::Value); 7] {
         ("browser/stream", serde_json::json!({ "sessionId": "s1", "on": true })),
         ("browser/webrtcSignal", serde_json::json!({ "signal": {} })),
         ("browser/screenDisplays", serde_json::json!({})),
+        ("files/offer", serde_json::json!({ "opId": "01890a5d-ac96-774b-bcce-b302099a8057", "id": "0a".repeat(16), "name": "a.txt", "size": 1, "stamp": "s" })),
+        ("files/answer", serde_json::json!({ "opId": "01890a5d-ac96-774b-bcce-b302099a8058", "id": "0a".repeat(16), "accept": true })),
     ]
 }
 

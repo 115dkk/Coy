@@ -24,6 +24,9 @@ pub(super) const SMALL: u64 = 8 * 1024 * 1024;
 /// The files that are looked at or offered at a time, and the wishes that are told.
 const MOST_CALLS: usize = 4;
 
+/// A look at a file that takes longer than that is one that may take for ever.
+const HANGS_AFTER: Duration = Duration::from_secs(5);
+
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
@@ -79,8 +82,15 @@ struct Row {
     given_up: Option<FileFailure>,
     /// The number of the volume it is received on, once somebody has looked.
     volume: Option<u64>,
-    /// The notes were read again for where it comes from.
-    is_searched: bool,
+    search: Search,
+}
+
+/// Whether the notes were read again for where a file comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Search {
+    No,
+    Runs,
+    Over,
 }
 
 struct Live {
@@ -96,15 +106,20 @@ struct Send {
     noted: Sending,
     patience: Patience,
     looked_at: Option<Instant>,
-    /// Somebody looks at it, or offers it.
-    is_busy: bool,
+    /// Since when somebody looks at it, or offers it.
+    busy: Option<Instant>,
     /// The core may have heard of it: it was asked and has not answered.
     is_open: bool,
 }
 
 impl Send {
     fn new(noted: Sending) -> Self {
-        Self { noted, patience: Patience::new(), looked_at: None, is_busy: false, is_open: false }
+        Self { noted, patience: Patience::new(), looked_at: None, busy: None, is_open: false }
+    }
+
+    /// Whether it counts for [`MOST_CALLS`]. One on a drive that does not answer must not keep the others from being sent.
+    fn takes_a_call(&self) -> bool {
+        self.busy.is_some_and(|since| since.elapsed() < HANGS_AFTER)
     }
 }
 
@@ -172,6 +187,8 @@ pub(super) struct Table {
     /// It knows nothing of files.
     pub is_old: bool,
     is_full: bool,
+    /// When a place there was last free, as `heard` counts.
+    freed: u64,
     /// A transfer ended, and there may be something to throw away or to forget.
     pub is_untidy: bool,
     pub is_closing: bool,
@@ -234,6 +251,7 @@ impl Table {
             is_current: false,
             is_old: false,
             is_full: false,
+            freed: 0,
             is_untidy: false,
             is_closing: false,
         };
@@ -257,7 +275,7 @@ impl Table {
         self.wished
     }
 
-    fn edit(&mut self, edit: impl FnOnce(&mut Content) + std::marker::Send + 'static) {
+    fn edit(&mut self, edit: impl Fn(&mut Content) + std::marker::Send + 'static) {
         self.edits.push(Box::new(edit));
     }
 
@@ -275,7 +293,7 @@ impl Table {
         let noted = Sending { source, name, note, session, facts: None, at, is_heard: false, failed: None };
         self.withdrawn.retain(|gone| gone.id != id.to_string());
         self.sends.insert(id, Send::new(noted.clone()));
-        self.edit(move |content| drop(content.sends.insert(id, noted)));
+        self.edit(move |content| drop(content.sends.insert(id, noted.clone())));
     }
 
     pub fn wish(&mut self, id: OfferId, wish: Wish) {
@@ -318,8 +336,8 @@ impl Table {
 
     fn note_send(&mut self, id: OfferId) {
         let noted = self.sends.get(&id).map(|send| send.noted.clone());
-        self.edit(move |content| match noted {
-            Some(noted) => drop(content.sends.insert(id, noted)),
+        self.edit(move |content| match &noted {
+            Some(noted) => drop(content.sends.insert(id, noted.clone())),
             None => drop(content.sends.remove(&id)),
         });
     }
@@ -333,7 +351,7 @@ impl Table {
             if list.is_empty() {
                 content.wishes.remove(&id);
             } else {
-                content.wishes.insert(id, list);
+                content.wishes.insert(id, list.clone());
             }
         });
     }
@@ -346,10 +364,16 @@ impl Table {
             if let Some(send) = self.sends.remove(&id) {
                 self.withdrawn.push(shown_send(id, &send.noted, (FileState::Cancelled, None), true));
             }
-            self.wishes.remove(&id);
+            // An app before this one may have asked the core. Then the list names it, and the core has to hear the wish.
+            let is_all_known = self.is_known;
+            if is_all_known {
+                self.wishes.remove(&id);
+            }
             self.edit(move |content| {
                 content.sends.remove(&id);
-                content.wishes.remove(&id);
+                if is_all_known {
+                    content.wishes.remove(&id);
+                }
             });
         }
     }
@@ -367,7 +391,7 @@ impl Table {
         let ends = is_ended(&seen) || is_over(&seen);
         self.is_untidy |= ends;
         if ends || seen.state == mixdog_app_protocol::v2::files::FileState::Failed {
-            self.is_full = false;
+            (self.is_full, self.freed) = (false, heard);
         }
         match self.row_mut(&id) {
             Some(row) => {
@@ -380,8 +404,13 @@ impl Table {
                 (row.seen, row.heard, row.spoken_of) = (seen, heard, heard);
             }
             None => {
-                let (live, given_up, volume, patience) = (None, None, None, Patience::new());
-                self.rows.insert(0, Row { id, seen, heard, spoken_of: heard, live, reached: 0, patience, given_up, volume, is_searched: false });
+                let (live, given_up, volume, patience, search) = (None, None, None, Patience::new(), Search::No);
+                self.rows.insert(0, Row { id, seen, heard, spoken_of: heard, live, reached: 0, patience, given_up, volume, search });
+                // The app that asked the core to take it was ended before it heard the answer. This one took it back.
+                if let Some(at) = self.withdrawn.iter().position(|gone| gone.id == id.to_string()) {
+                    self.withdrawn.remove(at);
+                    self.wish(id, Wish::Cancel);
+                }
             }
         }
         if let Some(send) = self.sends.get_mut(&id).filter(|send| !send.noted.is_heard || send.noted.failed.is_some()) {
@@ -420,7 +449,7 @@ impl Table {
         let mut lost = Vec::new();
         for (id, send) in &mut self.sends {
             // One that it is asked for right now it may have after all.
-            send.is_open &= send.is_busy;
+            send.is_open &= send.busy.is_some();
             if send.noted.is_heard && !self.rows.iter().any(|row| row.id == *id) && !self.odd.contains(id) {
                 lost.push(*id);
             }
@@ -455,14 +484,14 @@ impl Table {
 
     /// The files nobody has looked at. The caller does, and says so with [`looked`](Self::looked).
     pub fn next_looks(&mut self) -> Vec<(OfferId, String)> {
-        let busy = self.sends.values().filter(|send| send.is_busy).count();
+        let busy = self.sends.values().filter(|send| send.takes_a_call()).count();
         let mut waiting: Vec<_> =
-            self.sends.iter_mut().filter(|(_, send)| send.noted.facts.is_none() && send.noted.failed.is_none() && !send.is_busy).collect();
+            self.sends.iter_mut().filter(|(_, send)| send.noted.facts.is_none() && send.noted.failed.is_none() && send.busy.is_none()).collect();
         waiting.sort_by_key(|(_, send)| send.noted.at);
         let looks = waiting.into_iter().take(MOST_CALLS.saturating_sub(busy));
         looks
             .map(|(id, send)| {
-                send.is_busy = true;
+                send.busy = Some(Instant::now());
                 (*id, send.noted.source.clone())
             })
             .collect()
@@ -470,7 +499,7 @@ impl Table {
 
     pub fn looked(&mut self, id: OfferId, facts: Option<Facts>) {
         let Some(send) = self.sends.get_mut(&id) else { return };
-        (send.is_busy, send.is_open) = (false, false);
+        (send.busy, send.is_open) = (None, false);
         match facts {
             Some(facts) => {
                 (send.noted.facts, send.looked_at) = (Some(facts), Some(Instant::now()));
@@ -499,19 +528,19 @@ impl Table {
         if !self.is_current || self.is_full {
             return Vec::new();
         }
-        let busy = self.sends.values().filter(|send| send.is_busy).count();
+        let busy = self.sends.values().filter(|send| send.takes_a_call()).count();
         let (rows, odd) = (&self.rows, &self.odd);
         let is_due = |(id, send): &(&OfferId, &mut Send)| {
-            let Send { noted, patience, is_busy, is_open, .. } = &**send;
+            let Send { noted, patience, busy, is_open, .. } = &**send;
             let is_unheard = !rows.iter().any(|row| row.id == **id);
-            is_unheard && !odd.contains(id) && noted.facts.is_some() && noted.failed.is_none() && !is_busy && !is_open && patience.is_over()
+            is_unheard && !odd.contains(id) && noted.facts.is_some() && noted.failed.is_none() && busy.is_none() && !is_open && patience.is_over()
         };
         let mut due: Vec<_> = self.sends.iter_mut().filter(is_due).collect();
         due.sort_by_key(|(_, send)| send.noted.at);
         let offers = due.into_iter().take(MOST_CALLS.saturating_sub(busy));
         offers
             .map(|(id, send)| {
-                (send.is_busy, send.is_open) = (true, true);
+                (send.busy, send.is_open) = (Some(Instant::now()), true);
                 let is_fresh = send.looked_at.is_some_and(|at| at.elapsed() < Duration::from_secs(10));
                 (*id, send.noted.clone(), is_fresh)
             })
@@ -521,12 +550,13 @@ impl Table {
     /// The core answered an offer that was made when `since` was the last that was heard. `true` when the list has to be read again.
     pub fn offered(&mut self, id: OfferId, heard: Heard, since: u64) -> bool {
         let Some(send) = self.sends.get_mut(&id) else { return false };
-        send.is_busy = false;
+        send.busy = None;
         send.is_open = matches!(heard, Heard::Lost);
         match heard {
             Heard::Yes(seen) => self.answered(*seen, since),
             Heard::No(why) => self.give_up_sending(id, why),
-            Heard::Full => self.is_full = true,
+            // Unless one has ended since the question.
+            Heard::Full => self.is_full = self.freed <= since,
             Heard::NotNow | Heard::Unknown => send.patience.begin(false),
             Heard::Lost => return true,
         }
@@ -560,7 +590,8 @@ impl Table {
     pub fn told(&mut self, id: OfferId, nth: u64, heard: Heard, since: u64) -> bool {
         if let Some(wishes) = self.wishes.get_mut(&id) {
             wishes.asked = None;
-            let is_settled = matches!(heard, Heard::Yes(_) | Heard::No(_) | Heard::Unknown);
+            // One that the core does not know goes with its file, or takes it back, once the list has said so.
+            let is_settled = matches!(heard, Heard::Yes(_) | Heard::No(_));
             if is_settled {
                 wishes.list.retain(|(_, other)| *other != nth);
                 self.note_wishes(id);
@@ -570,7 +601,8 @@ impl Table {
         }
         match heard {
             Heard::Yes(seen) => self.answered(*seen, since),
-            Heard::Full => self.is_full = true,
+            // Unless one has ended since the question.
+            Heard::Full => self.is_full = self.freed <= since,
             Heard::Lost | Heard::Unknown => return true,
             Heard::No(_) | Heard::NotNow => {}
         }
@@ -594,6 +626,7 @@ impl Table {
                 _ if !matches!(shown.state, FileState::Waiting | FileState::Moving) => continue,
                 (None, FileWay::ToComputer) => match self.sends.get(&id) {
                     Some(send) => Work::Send(Box::new(send.noted.clone())),
+                    None if row.search == Search::Runs => continue,
                     None => Work::GiveUp(FileFailure::UnknownOffer),
                 },
                 (None, FileWay::ToPhone) => match row.seen.stamp.clone().and_then(Stamp::new) {
@@ -611,12 +644,15 @@ impl Table {
 
     /// Whether the notes have to be read again before a file is given up that this phone does not know: another program may have sent it.
     pub fn searches(&mut self, id: &OfferId) -> bool {
-        self.row_mut(id).is_some_and(|row| !std::mem::replace(&mut row.is_searched, true))
+        self.row_mut(id).filter(|row| row.search == Search::No).map(|row| row.search = Search::Runs).is_some()
     }
 
     pub fn found(&mut self, id: OfferId, noted: Option<Sending>) {
+        if let Some(row) = self.row_mut(&id) {
+            row.search = Search::Over;
+        }
         if let Some(noted) = noted {
-            self.sends.entry(id).or_insert_with(|| Send::new(noted));
+            self.sends.entry(id).or_insert_with(|| Send::new(Sending { is_heard: true, ..noted }));
         }
     }
 
@@ -747,8 +783,10 @@ impl Table {
     /// When to look again although nothing happens.
     pub fn next_look(&self) -> Option<Instant> {
         let rows = self.rows.iter().filter(|row| row.live.is_none() && waits(&row.seen)).filter_map(|row| row.patience.until);
-        let sends =
-            self.sends.values().filter(|send| !send.is_busy && !send.noted.is_heard && send.noted.failed.is_none()).filter_map(|send| send.patience.until);
+        let sends = self.sends.values().filter(|send| !send.noted.is_heard && send.noted.failed.is_none()).filter_map(|send| match send.busy {
+            Some(since) => Some(since + HANGS_AFTER),
+            None => send.patience.until,
+        });
         let wishes = self.wishes.values().filter(|wishes| wishes.asked.is_none()).filter_map(|wishes| wishes.patience.until);
         let shows = self.is_at_work().then(|| Instant::now() + SHOW_EVERY);
         // One that is over already was looked at, and waits for something else.
@@ -812,6 +850,8 @@ impl Table {
         let held = match progress {
             _ if landed.is_some() => seen.size,
             Some(progress) if progress.state != State::Starting => progress.held,
+            // The core counts what was on its way as well.
+            _ if seen.way == FileWay::ToPhone && row.reached > 0 => row.reached,
             _ => seen.held,
         };
         let (state, why) = self.state_of(row);
@@ -971,5 +1011,79 @@ mod tests {
         assert_eq!(table.leftovers(true), (Vec::new(), Vec::new()));
         table.hear_all(Vec::new(), Vec::new(), 0, 1);
         assert_eq!(table.leftovers(true), (vec![offer], Vec::new()));
+    }
+
+    fn sending(at: u64, is_heard: bool) -> Sending {
+        let facts = Some(Facts { size: 5, stamp: Stamp::new("s").unwrap() });
+        Sending { source: "a".into(), name: "a".into(), note: None, session: None, facts, at, is_heard, failed: None }
+    }
+
+    fn noted(sends: &[(u8, Sending)]) -> Table {
+        let mut content = Content::default();
+        content.sends = sends.iter().map(|(byte, noted)| (id(*byte), noted.clone())).collect();
+        Table::new(content)
+    }
+
+    /// The app was ended while it asked the core, and the person cancels before the two meet again.
+    #[test]
+    fn a_file_that_was_taken_back_is_cancelled_when_the_core_has_it_after_all() {
+        let mut content = Content::default();
+        content.sends = BTreeMap::from([(id(1), sending(1, false))]);
+        let mut table = Table::new(content.clone());
+        table.wish(id(1), Wish::Cancel);
+        assert_eq!(stands(&table, 1).0, FileState::Cancelled);
+        table.edits.iter().for_each(|edit| edit(&mut content));
+        // The same app, and one that starts once more before the core is there.
+        for mut table in [table, Table::new(content)] {
+            table.hear_all(vec![seen(1, "toComputer", 5, "waiting")], Vec::new(), 0, 1);
+            assert_eq!((table.show().items.len(), stands(&table, 1).0, table.due().len()), (1, FileState::Cancelled, 0));
+            assert_eq!(table.next_wishes().iter().map(|(id, wish, _)| (*id, *wish)).collect::<Vec<_>>(), [(id(1), Wish::Cancel)]);
+        }
+        // Mostly the core has never heard of it.
+        let mut table = noted(&[(1, sending(1, false))]);
+        table.wish(id(1), Wish::Cancel);
+        table.hear_all(Vec::new(), Vec::new(), 0, 1);
+        assert!(table.wishes.is_empty() && stands(&table, 1).0 == FileState::Cancelled);
+    }
+
+    /// The core forgot it in the moment in which it was asked to cancel it.
+    #[test]
+    fn a_cancel_outlives_a_core_that_does_not_know_the_file() {
+        let mut table = noted(&[(1, sending(1, true))]);
+        table.hear_all(vec![seen(1, "toComputer", 5, "waiting")], Vec::new(), 0, 1);
+        table.wish(id(1), Wish::Cancel);
+        let (_, _, nth) = table.next_wishes()[0];
+        assert!(table.told(id(1), nth, Heard::Unknown, table.heard), "the list says more");
+        table.hear_all(Vec::new(), Vec::new(), table.heard, 1);
+        assert_eq!((stands(&table, 1).0, table.next_offers().len()), (FileState::Cancelled, 0));
+    }
+
+    /// The word that the core is full comes behind the word that a place is free.
+    #[test]
+    fn a_place_that_is_free_since_the_question_is_asked_for() {
+        let mut table = noted(&[(1, sending(1, false))]);
+        table.hear_all(vec![seen(2, "toComputer", 5, "moving")], Vec::new(), 0, 1);
+        assert_eq!(table.next_offers().len(), 1);
+        let since = table.heard;
+        table.hear(seen(2, "toComputer", 5, "done"));
+        table.offered(id(1), Heard::Full, since);
+        assert_eq!(table.next_offers().len(), 1);
+        table.offered(id(1), Heard::Full, table.heard);
+        assert_eq!(table.next_offers().len(), 0, "until another one ends");
+    }
+
+    /// Another program of this phone sent it, and its note is being read.
+    #[test]
+    fn a_file_is_not_given_up_while_its_note_is_looked_for() {
+        let mut table = noted(&[]);
+        for byte in [1, 2] {
+            table.hear(seen(byte, "toComputer", 5, "waiting"));
+            assert!(table.searches(&id(byte)));
+        }
+        assert!(table.due().is_empty());
+        table.found(id(1), None);
+        table.found(id(2), Some(sending(1, true)));
+        let due = table.due();
+        assert!(matches!(&*due, [Due { work: Work::GiveUp(FileFailure::UnknownOffer), .. }, Due { work: Work::Send(_), .. }]));
     }
 }

@@ -47,6 +47,26 @@ struct List {
     odd: Vec<OfferId>,
 }
 
+impl List {
+    /// An answer that is no list says nothing, least of all that there are no files.
+    fn read(answer: Json) -> Result<Self, ClientError> {
+        #[derive(Deserialize)]
+        struct Answer {
+            transfers: Vec<Json>,
+        }
+        let Answer { transfers } = Answer::deserialize(answer).map_err(|error| ClientError::ProtocolViolation(error.to_string()))?;
+        let mut list = Self { transfers: Vec::new(), odd: Vec::new() };
+        for transfer in transfers {
+            let id: Option<OfferId> = transfer["id"].as_str().and_then(|id| id.parse().ok());
+            match serde_json::from_value(transfer) {
+                Ok(transfer) => list.transfers.push(transfer),
+                Err(_) => list.odd.extend(id),
+            }
+        }
+        Ok(list)
+    }
+}
+
 struct Keeper {
     shared: Arc<Shared>,
     tell: mpsc::UnboundedSender<Message>,
@@ -140,9 +160,9 @@ impl Keeper {
                 self.is_whole = true;
             }
             Message::List(Err(ClientError::Rpc(body)), _) if body.code == METHOD_NOT_FOUND => self.shared.with(|table| table.is_too_old()),
-            Message::List(Err(ClientError::Rpc(_)), _) => self.list_at = Some(Instant::now() + LIST_AGAIN),
             // It is asked again when the connection is back.
-            Message::List(Err(_), _) => {}
+            Message::List(Err(ClientError::ConnectionLost | ClientError::ClientClosed), _) => {}
+            Message::List(Err(_), _) => self.list_at = Some(Instant::now() + LIST_AGAIN),
             Message::Looked(id, facts) => self.shared.with(|table| table.looked(id, facts)),
             Message::Renewed(id, facts) => self.shared.with(|table| table.renewed(id, facts)),
             Message::Offered(id, heard, since) => asks_again = self.shared.with(|table| table.offered(id, heard, since)),
@@ -198,27 +218,12 @@ impl Keeper {
 
     /// Reads the list beside everything else.
     fn read_list(&mut self) {
-        #[derive(Deserialize)]
-        struct Answer {
-            transfers: Vec<serde_json::Value>,
-        }
         self.list_at = None;
         let Some(client) = self.client.clone() else { return };
         let (tell, since) = (self.tell.clone(), self.shared.with(|table| table.heard));
         tokio::spawn(async move {
             let answer = client.call_raw("files/list", json!({}), CallOptions::default()).await;
-            let list = answer.map(|answer| {
-                let mut list = List { transfers: Vec::new(), odd: Vec::new() };
-                for transfer in Answer::deserialize(answer).map(|answer| answer.transfers).unwrap_or_default() {
-                    let id: Option<OfferId> = transfer["id"].as_str().and_then(|id| id.parse().ok());
-                    match serde_json::from_value(transfer) {
-                        Ok(transfer) => list.transfers.push(transfer),
-                        Err(_) => list.odd.extend(id),
-                    }
-                }
-                list
-            });
-            let _ = tell.send(Message::List(list, since));
+            let _ = tell.send(Message::List(answer.and_then(List::read), since));
         });
     }
 
@@ -266,8 +271,10 @@ impl Keeper {
             }
             let (tell, id) = (self.tell.clone(), due.id);
             if matches!(due.work, Work::GiveUp(FileFailure::UnknownOffer)) && self.shared.with(|table| table.searches(&id)) {
-                let notes = self.shared.notes.clone();
+                let (shared, notes) = (self.shared.clone(), self.shared.notes.clone());
                 tokio::spawn(async move {
+                    // What was just taken back must not be found there.
+                    shared.scribe.is_done().await;
                     let noted = on_a_thread(move || Ok(notes.read()?.sends.remove(&id))).await;
                     let _ = tell.send(Message::Found(id, noted.ok().flatten()));
                 });
@@ -374,5 +381,17 @@ fn heard(answer: Result<Json, ClientError>) -> Heard {
         Some(ErrorData::InvalidParams { .. }) => Heard::No(FileFailure::Refused),
         _ if body.code == METHOD_NOT_FOUND => Heard::No(FileFailure::TooOld),
         _ => Heard::NotNow,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_that_is_no_list_is_not_an_empty_one() {
+        assert!(List::read(json!({})).is_err() && List::read(json!(null)).is_err());
+        let list = List::read(json!({ "transfers": [{ "id": "00".repeat(16), "state": "teleported" }, 5] })).unwrap();
+        assert_eq!((list.transfers.len(), list.odd.len()), (0, 1));
     }
 }
