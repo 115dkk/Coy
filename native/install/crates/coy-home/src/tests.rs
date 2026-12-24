@@ -345,6 +345,27 @@ fn a_day_is_a_day_also_when_the_clock_is_wrong() {
     assert!(over(MADE + 3 * DAY));
 }
 
+/// A virus scanner has the state for a moment, and nobody else may even read it. Without it the starter would start whatever is newest, and a
+/// desktop that cannot say that it arrived counts as one that failed.
+#[cfg(windows)]
+#[test]
+fn a_state_that_somebody_holds_is_waited_for() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    for name in ["state.json", "state.json.new"] {
+        let path = trial.0.root().join(name);
+        let held = std::fs::File::options().read(true).write(true).create(true).truncate(false).share_mode(0).open(path).unwrap();
+        let lets_go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        assert_eq!(trial.start(), plain("0.1.0"), "{name}");
+        trial.0.arrived(&v("0.1.0")).unwrap();
+        lets_go.join().unwrap();
+    }
+}
+
 /// Runs a test of this file as a program of its own, which ends at `step`.
 fn child(test: &str, home: &Home, step: &str) -> Command {
     let mut child = Command::new(std::env::current_exe().unwrap());

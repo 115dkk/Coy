@@ -45,8 +45,7 @@ impl Work {
     pub fn begin(home: &Home) -> Result<Self, Error> {
         fs::create_dir_all(home.root()).map_err(writing(home.root()))?;
         let path = home.root().join("work.lock");
-        let lock =
-            lock(&path, Duration::from_millis(500)).map_err(|error| if error.kind() == ErrorKind::WouldBlock { Error::Busy } else { writing(&path)(error) })?;
+        let lock = lock(&path, Duration::from_millis(500)).map_err(writing(&path))?;
         Ok(Self { home: home.clone(), checker: Checker::new(), wire: Wire::default(), room: Room::default(), _lock: lock })
     }
 

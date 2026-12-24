@@ -5,6 +5,9 @@ use std::io::{self, ErrorKind, Write as _};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+/// So long a virus scanner may have a file of a few hundred bytes. The person waits for it when Coy starts.
+const A_MOMENT: Duration = Duration::from_secs(1);
+
 /// Holds the file until it is dropped. The system lets go of it when the process ends, however that happens, so no lock is ever left over.
 /// `WouldBlock` says that somebody else still had it after `wait`.
 pub fn lock(path: &Path, wait: Duration) -> io::Result<File> {
@@ -25,7 +28,7 @@ pub fn lock(path: &Path, wait: Duration) -> io::Result<File> {
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut beside = path.as_os_str().to_owned();
     beside.push(".new");
-    let mut file = File::create(&beside)?;
+    let mut file = patiently(A_MOMENT, || File::create(&beside))?;
     file.write_all(&bytes[..bytes.len() / 2])?;
     step("half of the state is written");
     file.write_all(&bytes[bytes.len() / 2..])?;
@@ -39,11 +42,21 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// A new name for a file or a folder. Windows refuses that while a virus scanner or the search index reads what is in it, which they do with
-/// everything that is new, so there this tries again until `wait` is over.
+/// everything that is new.
 pub fn rename(from: &Path, to: &Path, wait: Duration) -> io::Result<()> {
+    patiently(wait, || fs::rename(from, to))
+}
+
+/// All of a small file.
+pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+    patiently(A_MOMENT, || fs::read(path))
+}
+
+/// Tries again until `wait` is over what Windows refuses because somebody else has the file.
+fn patiently<T>(wait: Duration, action: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let until = Instant::now() + if cfg!(windows) { wait } else { Duration::ZERO };
     loop {
-        match fs::rename(from, to) {
+        match action() {
             Err(error) if error.kind() == ErrorKind::PermissionDenied && Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
             // ERROR_SHARING_VIOLATION, for which there is no kind.
             Err(error) if cfg!(windows) && error.raw_os_error() == Some(32) && Instant::now() < until => {

@@ -46,7 +46,7 @@ pub struct Start {
 
 impl State {
     pub(crate) fn read(path: &Path) -> io::Result<Self> {
-        match std::fs::read(path) {
+        match disk::read(path) {
             // No crash leaves half a file, so one that is no JSON was damaged by something else. What it said can be found out again: the
             // folders of the versions are there.
             Ok(bytes) => Ok(Self(serde_json::from_slice(&bytes).unwrap_or_default())),

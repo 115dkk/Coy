@@ -60,6 +60,8 @@ pub(crate) fn writing(path: &Path) -> impl FnOnce(io::Error) -> Error {
             io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
                 Error::NoRoom { folder: path.parent().unwrap_or(path).to_owned(), missing: crate::room::KEPT_FREE }
             }
+            // The one who has the state or the home did not let go of it.
+            io::ErrorKind::WouldBlock => Error::Busy,
             why => Error::NotWritable { path: path.to_owned(), why },
         }
     }
