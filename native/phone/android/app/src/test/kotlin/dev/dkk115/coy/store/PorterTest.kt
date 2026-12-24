@@ -2,6 +2,7 @@ package dev.dkk115.coy.store
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import dev.dkk115.coy.core.Closing
 import dev.dkk115.coy.core.Cores
@@ -17,6 +18,7 @@ import dev.dkk115.coy.core.LinkState
 import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Sources
 import dev.dkk115.coy.model.Asking
+import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.SessionRef
@@ -193,6 +195,49 @@ class PorterTest {
         assertEquals(setOf("a"), porter(cores).passing.value.hidden)
         core.files(file("b", FileState.DONE))
         assertEquals("the computer has forgotten it too", emptySet<String>(), porter(cores).passing.value.hidden)
+    }
+
+    private fun copy(id: String) = File(folder.root, "outgoing/$id").apply { parentFile!!.mkdirs() }
+
+    /** The app was ended while a share for the laptop waited. In the next run the other computer is the first that answers. */
+    @Test
+    fun `what waits for a computer that has told nothing yet is kept, whatever the others say`() {
+        net.value = Net.Metered
+        val cores = connected()
+        val laptop = FakeCore()
+        cores.expect(Computer("laptop", "Laptop"))
+        copy("mine").writeText("a recording")
+        copy("old").writeText("another")
+        context.getSharedPreferences("files", Context.MODE_PRIVATE).edit(commit = true) {
+            putStringSet("anywhere", setOf("mine"))
+            putStringSet("hidden", setOf("mine"))
+        }
+        val porter = porter(cores)
+        core.files(file("old", FileState.DONE, comes = false))
+        assertTrue("it has not been sent", copy("mine").exists())
+        assertFalse("and this one has", copy("old").exists())
+        assertEquals(setOf("mine"), porter.passing.value.words.keys)
+        assertEquals(setOf("mine"), porter.passing.value.hidden)
+        cores.add("laptop", "Laptop", way = laptop.way)
+        laptop.online()
+        laptop.files(file("other", FileState.DONE))
+        assertFalse("nobody knows of it", copy("mine").exists())
+        assertTrue(porter.passing.value.words.isEmpty() && porter.passing.value.hidden.isEmpty())
+    }
+
+    @Test
+    fun `a computer that is removed takes along what was to go there, also the last one`() {
+        net.value = Net.Metered
+        val cores = connected()
+        val porter = porter(cores)
+        copy("a").writeText("a recording")
+        core.files(file("a", FileState.UNHEARD, comes = false))
+        porter.answer(listOf(ref("a")), Reply.Now)
+        copy("b").writeText("one that nobody has told of")
+        porter.forget("pc")
+        cores.remove("pc")
+        assertEquals(emptyList<String>(), copy("a").parentFile!!.list().orEmpty().toList())
+        assertTrue(porter.passing.value.words.isEmpty())
     }
 
     private fun shared(name: String, content: String): Uri = Uri.parse("content://other.app/$name").also {

@@ -209,6 +209,7 @@ open class CoyApp : Application() {
 
     /** Forgets a computer and everything that is on this phone because of it. */
     fun remove(computer: String) {
+        porter.forget(computer)
         computers.remove(computer)
         drafts.forget(computer)
         outbox.forget(computer)

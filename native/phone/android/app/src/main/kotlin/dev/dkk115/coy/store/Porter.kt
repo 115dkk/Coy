@@ -179,13 +179,18 @@ class Porter(
         speeds.value = paces.mapNotNull { (ref, pace) -> pace.steady()?.let { ref to it } }.toMap()
     }
 
+    /** Every computer has said what there is. Before that one that nobody has told of may wait for the computer that is still away. */
+    private fun allTold(): Boolean {
+        val files = cores.files.value
+        return cores.computers.value.run { isNotEmpty() && all { files[it.id]?.known == true } }
+    }
+
     /** Whether a file needs nothing any more that this phone keeps for it. */
     private fun goneNow(): (String) -> Boolean {
         // In this order: one that is not got ready any more is in the list by then.
         val ready = readying.value.keys
-        val files = cores.files.value
-        val stages = files.values.flatMap { it.all }.associateBy { it.ref.id }
-        val all = files.isNotEmpty() && files.values.all { it.known }
+        val stages = cores.files.value.values.flatMap { it.all }.associateBy { it.ref.id }
+        val all = allTold()
         return { id ->
             val file = stages[id]
             // One that failed may go on, and then the same holds for it.
@@ -199,7 +204,7 @@ class Porter(
         val gone = goneNow()
         words.update { all -> if (all.keys.any(gone)) all.filterKeys { !gone(it) } else all }
         val files = cores.files.value
-        if (files.isNotEmpty() && files.values.all { it.known }) {
+        if (allTold()) {
             val there = files.values.flatMapTo(HashSet()) { parcels -> parcels.all.map { it.ref.id } }
             hidden.update { all -> if (there.containsAll(all)) all else all intersect there }
         }
@@ -299,6 +304,29 @@ class Porter(
     fun hide(files: List<FileRef>) {
         hidden.update { all -> all + files.map { it.id } }
         write()
+    }
+
+    /**
+     * A computer is about to be removed, and what was to go there with it. After the last one nobody is left who could say what else is kept
+     * for nothing.
+     */
+    fun forget(computer: String) {
+        val told = cores.files.value[computer]?.all.orEmpty().map { it.ref.id }
+        val its = (told + readying.value.filterValues { it == computer }.keys).toSet()
+        val last = cores.computers.value.none { it.id != computer }
+
+        fun goes(id: String) = last || id in its
+        readying.update { all -> all.filterKeys { !goes(it) } }
+        words.update { all -> all.filterKeys { !goes(it) } }
+        hidden.update { all -> all.filterTo(HashSet()) { !goes(it) } }
+        write()
+        read.update { all -> all.filterKeys { !goes(it) } }
+        lent.update { all -> all.filterTo(HashSet()) { !goes(it) } }
+        keepRead()
+        scope.launch(disk) {
+            sources.copied().filter(::goes).forEach(sources::drop)
+            sources.release(read.value.values.toSet())
+        }
     }
 
     // What is sent.

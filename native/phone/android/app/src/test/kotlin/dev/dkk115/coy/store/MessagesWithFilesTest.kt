@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -155,6 +156,15 @@ class MessagesWithFilesTest {
         // Before it has said what there is, what was seen stays.
         core.files(known = false)
         assertEquals(2, cores.files.value.getValue("home").all.size)
+        // And what is sent meanwhile stands beside it, for it is there before the core has heard of it.
+        cores.add("home", "Home", anew = true, way = core.way)
+        runCurrent()
+        core.files(file("3", FileState.UNHEARD, comes = false), known = false)
+        assertEquals(listOf("3", "1", "2"), cores.files.value.getValue("home").all.map { it.ref.id })
+        assertFalse(cores.files.value.getValue("home").known)
+        core.online()
+        core.files(file("3", FileState.WAITING, comes = false))
+        assertEquals(listOf("3"), cores.files.value.getValue("home").all.map { it.ref.id })
         val closing = cores.closingFiles("home")
         cores.remove("home")
         cores.forgetFiles("a-1", closing)

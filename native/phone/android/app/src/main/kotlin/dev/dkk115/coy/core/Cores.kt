@@ -294,6 +294,9 @@ class Cores(
     private inner class ToldOfFiles(val id: String, val one: Held, val connection: CoreConnectionInterface, val generation: Int) : FilesObserver {
         private var files: List<Parcel> = emptyList()
 
+        /** What there was when the core last said so, over the connection before this one at first. */
+        private var before = passing.value[id]?.all.orEmpty()
+
         override fun updated(edits: List<FileEdit>, known: Boolean) {
             if (one.generation != generation) return
             try {
@@ -305,8 +308,10 @@ class Cores(
                     }
                 }
                 files = next.onlyOnce { it.ref.id }
-                // Until the core has told what there is, what was seen before is seen still.
-                passing.update { all -> if (known || all[id]?.known != true) all + (id to Parcels(files, known)) else all }
+                // Until the core has told what there is, what was seen before is seen still, beside what is sent meanwhile.
+                if (known) before = files
+                val seen = if (known) files else (files + before).distinctBy { it.ref.id }
+                passing.update { it + (id to Parcels(seen, known)) }
             } catch (failure: WrongList) {
                 note("the files could not be taken in: $failure")
                 scope.launch {
