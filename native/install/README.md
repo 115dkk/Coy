@@ -1,0 +1,42 @@
+# Installing Coy and bringing it up to date
+
+The parts without a screen of [ADR 0028](../../docs/adr/0028-coy-installs-beside-its-older-version.md). Nothing uses them yet.
+
+- `crates/coy-home` is where an installed Coy lies and which of its versions is to be started: the folders, `state.json` and the locks. The other two and the desktop share it.
+- `crates/coy-release` gets a newer version: which one comes next, the download, the check that Coy's release workflow made it, unpacking, switching, and taking the older ones away. It blocks, and belongs on a thread of its caller's.
+- `crates/coy-start` is the program that a shortcut names. It is called `Coy` where it lies. It starts the version that `state.json` names, with the arguments that it was given.
+
+## Try it
+
+```sh
+cargo run --release --example update -- /tmp/coy-trial 0.1.0-pre.22
+cp target/release/coy-start /tmp/coy-trial/Coy
+/tmp/coy-trial/Coy
+```
+
+`COY_UPDATE_STOPS_AT=40` ends the first program after 40 % of the download as a crash would. Started again, it goes on from there.
+
+## What the desktop owes it
+
+- [`Home::arrived`](crates/coy-home/src/lib.rs) from every process of the desktop that gets to where it is of use, also from one that only hands over to a window that is there. Two starts in a row that end without it, and the starter goes back to the version before.
+- It passes over arguments that it does not know. The starter puts `--fell-back-from <version>` before the others, and may start a version that is older than that argument.
+- `coy-desktop` stays the name of its program at the top of the archive. The starter is older than the versions that it starts.
+
+## `state.json`
+
+Versions of different age read and write it, so each leaves what it does not know as it found it, and an entry never changes its meaning. What is new gets a name of its own.
+
+| Entry      | What it says                                                                                          |
+| ---------- | ----------------------------------------------------------------------------------------------------- |
+| `current`  | the version to be started                                                                             |
+| `previous` | the version before, for as long as there is a way back                                                |
+| `made`     | when the current one was made, by its proof, in seconds since 1970: a clock that shows less is wrong  |
+| `arrived`  | `at`: when the current one first reached its core; `by`: the process that did so last                 |
+| `starts`   | the processes that were started for the current one and have not arrived                              |
+| `failed`   | versions that nobody gets without asking: they did not arrive twice in a row, or the person went back |
+
+## Tests
+
+`cargo test` in this folder. The tests of `coy-release` run against a GitHub and a Sigstore on the same computer. Those have other roots, and the rules for addresses and proofs are the ones of the program. The real proof of v0.1.0-pre.23 is in `crates/coy-release/fixtures`; `the_real_archives_are_unpacked` wants its archives too and is run by hand.
+
+`what_cannot_be_deleted_is_tried_again` tries nothing as root on Linux: run it as somebody else.

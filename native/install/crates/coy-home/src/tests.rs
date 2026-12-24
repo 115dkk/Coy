@@ -1,0 +1,315 @@
+use super::*;
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const DAY: u64 = 24 * 60 * 60;
+/// When the version was made that the tests switch to.
+const MADE: u64 = 1_798_135_435;
+
+/// A home of its own for each test, gone when the test is over.
+struct Trial(Home);
+
+impl Trial {
+    fn with(versions: &[&str]) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!("coy-home-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let trial = Self(Home::at(std::env::temp_dir().join(name)));
+        std::fs::create_dir_all(trial.0.root()).unwrap();
+        versions.iter().for_each(|version| trial.install(version));
+        trial
+    }
+
+    fn install(&self, version: &str) {
+        std::fs::create_dir_all(self.0.version(&v(version))).unwrap();
+        std::fs::write(self.0.program(&v(version)), b"").unwrap();
+    }
+
+    /// Changes the state and writes it down.
+    fn change<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
+        let mut held = self.0.hold(PATIENCE).unwrap();
+        let changed = change(&mut held.state);
+        held.keep().unwrap();
+        changed
+    }
+
+    fn state(&self) -> State {
+        self.0.state().unwrap()
+    }
+
+    fn write(&self, text: &str) {
+        std::fs::write(self.0.root().join("state.json"), text).unwrap();
+    }
+
+    fn text(&self) -> String {
+        std::fs::read_to_string(self.0.root().join("state.json")).unwrap()
+    }
+
+    /// Starts as the starter does, with a process that has ended by the next start.
+    fn start(&self) -> Option<Start> {
+        self.change(|state| {
+            let start = state.next_start(&self.0);
+            state.started(0);
+            start
+        })
+    }
+}
+
+impl Drop for Trial {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.0.root());
+    }
+}
+
+fn v(text: &str) -> Version {
+    version(text).unwrap()
+}
+
+fn plain(version: &str) -> Option<Start> {
+    Some(Start { version: v(version), instead_of: None })
+}
+
+fn back(version: &str, instead_of: &str) -> Option<Start> {
+    Some(Start { version: v(version), instead_of: Some(v(instead_of)) })
+}
+
+#[test]
+fn a_program_lies_in_a_home_only_with_the_state_beside_the_versions() {
+    let trial = Trial::with(&["0.1.0-pre.22"]);
+    let version = v("0.1.0-pre.22");
+    let desktop = trial.0.program(&version);
+    assert_eq!(Home::around(&desktop), None, "a folder that looks like one is none yet");
+    trial.change(|state| state.switch_to(&version, None));
+    assert_eq!(Home::around(&desktop), Some((trial.0.clone(), version.clone())));
+    assert_eq!(Home::around(&trial.0.version(&version).join("core").join("coyd")), Some((trial.0.clone(), version)), "the core lies deeper");
+    assert_eq!(Home::around(&trial.0.root().join(STARTER)), None, "the starter is of no version");
+    assert_eq!(Home::around(&trial.0.root().join("elsewhere").join("0.1.0-pre.22").join(PROGRAM)), None);
+    assert_eq!(Home::around(Path::new("coy-0.1.0-pre.22-linux-x64/coy-desktop")), None, "unpacked by hand");
+}
+
+#[test]
+fn what_is_no_version_gets_no_folder() {
+    for no in ["", "..", ".", "1.2", "v1.2.3", "1.2.3+4", "1.2.3/..", "1.2.3-../x", r"1.2.3-a\b", "1.2.3 "] {
+        assert_eq!(version(no), None, "{no:?}");
+    }
+    let trial = Trial::with(&["0.1.0-pre.9", "0.1.0-pre.10", "0.1.0"]);
+    std::fs::create_dir(trial.0.versions().join(".new-0.2.0")).unwrap();
+    assert_eq!(trial.0.all(), [v("0.1.0"), v("0.1.0-pre.10"), v("0.1.0-pre.9")]);
+}
+
+#[test]
+fn a_version_that_does_not_arrive_twice_gives_way_to_the_one_before() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    assert_eq!(trial.start(), plain("0.1.0"));
+    trial.0.arrived(&v("0.1.0")).unwrap();
+    trial.change(|state| state.switch_to(&v("0.2.0"), Some(MADE)));
+    assert_eq!(trial.start(), plain("0.2.0"));
+    assert_eq!(trial.start(), plain("0.2.0"));
+    assert_eq!(trial.start(), back("0.1.0", "0.2.0"));
+    let state = trial.state();
+    assert_eq!((state.current(), state.previous(), state.failed()), (Some(v("0.1.0")), None, vec![v("0.2.0")]));
+    // It stays there, and there is nothing to go back to from the one that works.
+    (0..5).for_each(|_| assert_eq!(trial.start(), plain("0.1.0")));
+}
+
+#[test]
+fn a_version_that_arrives_once_starts_counting_anew() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    trial.change(|state| state.switch_to(&v("0.2.0"), None));
+    for _ in 0..4 {
+        assert_eq!(trial.start(), plain("0.2.0"));
+        trial.0.arrived(&v("0.1.0")).unwrap();
+        assert_eq!(trial.state().starts().len(), 1, "another version says nothing about this one");
+        trial.0.arrived(&v("0.2.0")).unwrap();
+        assert_eq!(trial.state().starts().len(), 0);
+    }
+}
+
+/// Linux starts no program that somebody has open to write it, and a process that another test just starts has open for a moment whatever this
+/// one has. So nobody copies a program while somebody starts one.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+fn spawn(command: &mut Command) -> Child {
+    let _one = ONE_AT_A_TIME.lock();
+    command.spawn().unwrap()
+}
+
+/// The person clicks again because the first start takes long, or while the window is there.
+#[test]
+fn a_start_beside_one_that_runs_is_no_failure() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    // This test is the program that runs, so it has to lie in the version's folder.
+    let lie = trial.0.version(&v("0.2.0")).join("running").with_extension(std::env::consts::EXE_EXTENSION);
+    {
+        let _one = ONE_AT_A_TIME.lock();
+        std::fs::copy(std::env::current_exe().unwrap(), &lie).unwrap();
+    }
+    let mut running = spawn(Command::new(&lie).args(["--exact", "tests::stays_until_it_is_ended", "--ignored"]).stdout(Stdio::null()));
+    trial.change(|state| {
+        state.switch_to(&v("0.1.0"), None);
+        state.switch_to(&v("0.2.0"), None);
+        [0, running.id(), 0, 0].into_iter().for_each(|start| state.started(start));
+    });
+    assert_eq!(trial.start(), plain("0.2.0"), "one of them is on its way");
+    trial.change(|state| {
+        state.arrive(MADE, running.id());
+        [0, 0, 0].into_iter().for_each(|start| state.started(start));
+    });
+    assert_eq!(trial.start(), plain("0.2.0"), "the window is there");
+    running.kill().unwrap();
+    running.wait().unwrap();
+    assert_eq!(trial.start(), back("0.1.0", "0.2.0"));
+}
+
+#[test]
+#[ignore = "another test runs it as a program of its own"]
+fn stays_until_it_is_ended() {
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+#[test]
+fn a_version_whose_program_is_gone_is_passed_over_but_not_given_up() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    trial.change(|state| state.switch_to(&v("0.2.0"), None));
+    std::fs::remove_file(trial.0.program(&v("0.2.0"))).unwrap();
+    (0..3).for_each(|_| assert_eq!(trial.start(), back("0.1.0", "0.2.0")));
+    assert_eq!(trial.state().failed(), []);
+    trial.install("0.2.0");
+    assert_eq!(trial.state().current(), Some(v("0.2.0")));
+}
+
+#[test]
+fn without_a_state_the_newest_version_is_started() {
+    let trial = Trial::with(&["0.1.0-pre.9", "0.1.0-pre.10"]);
+    for damaged in [None, Some(""), Some("{\"current\": \"0.1"), Some("[]"), Some("{\"current\": 7}"), Some("{\"current\": \"../../bin\"}")] {
+        let _ = std::fs::remove_file(trial.0.root().join("state.json"));
+        damaged.into_iter().for_each(|text| trial.write(text));
+        assert_eq!(trial.start(), plain("0.1.0-pre.10"), "{damaged:?}");
+        assert_eq!(trial.state().current(), Some(v("0.1.0-pre.10")));
+    }
+    assert_eq!(Trial::with(&[]).start(), None);
+}
+
+#[test]
+fn what_another_version_wrote_stays() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    trial.write(r#"{"current": "0.2.0", "previous": "0.1.0", "channel": {"name": "slow"}, "arrived": "in a form of 2031", "starts": {"a": 1}}"#);
+    assert_eq!(trial.start(), plain("0.2.0"));
+    assert!(trial.text().contains(r#""name": "slow""#), "{}", trial.text());
+    assert!(trial.text().contains("in a form of 2031"), "{}", trial.text());
+    trial.0.arrived(&v("0.2.0")).unwrap();
+    assert!(trial.text().contains(r#""name": "slow""#), "{}", trial.text());
+}
+
+#[test]
+fn the_way_back_leads_to_a_version_that_worked() {
+    let trial = Trial::with(&["0.1.0", "0.2.0", "0.3.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    trial.0.arrived(&v("0.1.0")).unwrap();
+    trial.change(|state| state.switch_to(&v("0.2.0"), None));
+    trial.change(|state| state.switch_to(&v("0.3.0"), None));
+    assert_eq!(trial.state().previous(), Some(v("0.1.0")), "nobody ever started 0.2.0");
+    trial.0.arrived(&v("0.3.0")).unwrap();
+    assert_eq!(trial.change(|state| state.go_back(&trial.0)), Some(v("0.1.0")));
+    assert_eq!(trial.state().failed(), [v("0.3.0")], "or it would be the next update");
+    assert_eq!(trial.change(|state| state.go_back(&trial.0)), None);
+    trial.change(|state| state.switch_to(&v("0.3.0"), None));
+    assert_eq!(trial.state().failed(), [], "the person asked for it again");
+}
+
+#[test]
+fn a_day_is_a_day_also_when_the_clock_is_wrong() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    let begin = || trial.change(|state| (state.switch_to(&v("0.1.0"), None), state.switch_to(&v("0.2.0"), Some(MADE)))).0;
+    let arrive = |now| trial.0.arrived_at(&v("0.2.0"), now).unwrap();
+    let over = |now| trial.state().proved_itself(now);
+
+    begin();
+    assert!(!over(MADE + 9 * DAY), "it never arrived");
+    arrive(MADE + 60);
+    assert!(!over(MADE + DAY));
+    arrive(MADE + 3600);
+    assert!(over(MADE + 60 + DAY), "a second start does not begin the day anew");
+
+    // The battery of the clock is empty: it says 1970, and then the network puts it right.
+    begin();
+    arrive(100);
+    assert!(!over(MADE + 60));
+    assert!(!over(MADE + 9 * DAY));
+    arrive(MADE + 9 * DAY);
+    assert!(over(MADE + 10 * DAY));
+
+    // It was years ahead, and then it is put right.
+    begin();
+    arrive(MADE + 900 * DAY);
+    assert!(!over(MADE + 2 * DAY));
+    arrive(MADE + 2 * DAY);
+    assert!(over(MADE + 3 * DAY));
+}
+
+/// Runs a test of this file as a program of its own, which ends at `step`.
+fn child(test: &str, home: &Home, step: &str) -> Command {
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child.args(["--exact", test, "--ignored"]).env("COY_TEST_HOME", home.root()).env("COY_TEST_ENDS_AT", step).stdout(Stdio::null()).stderr(Stdio::null());
+    child
+}
+
+fn home_of_the_child() -> Home {
+    Home::at(std::env::var_os("COY_TEST_HOME").unwrap())
+}
+
+#[test]
+fn a_crash_leaves_the_old_state_or_the_new_one() {
+    for (step, after) in [("half of the state is written", "0.1.0"), ("the state lies beside the old one", "0.1.0"), ("the state has its name", "0.2.0")] {
+        let trial = Trial::with(&["0.1.0", "0.2.0"]);
+        trial.change(|state| state.switch_to(&v("0.1.0"), None));
+        assert!(!spawn(&mut child("tests::switches", &trial.0, step)).wait().unwrap().success(), "it did not end at {step:?}");
+        assert_eq!(trial.state().current(), Some(v(after)), "{step}");
+        // And whoever comes next is not kept from working by what is left.
+        assert!(spawn(&mut child("tests::switches", &trial.0, "")).wait().unwrap().success());
+        assert_eq!(trial.state().current(), Some(v("0.2.0")));
+    }
+}
+
+#[test]
+#[ignore = "another test runs it as a program of its own"]
+fn switches() {
+    let mut held = home_of_the_child().hold(PATIENCE).unwrap();
+    held.state.switch_to(&v("0.2.0"), Some(MADE));
+    held.keep().unwrap();
+}
+
+#[test]
+fn nothing_is_lost_when_many_write_at_once() {
+    let trial = Trial::with(&["0.1.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    let mut children: Vec<_> = (0..4).map(|_| spawn(&mut child("tests::adds_ten", &trial.0, ""))).collect();
+    assert!(children.iter_mut().all(|child| child.wait().unwrap().success()));
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&trial.text()).unwrap()["failed"].as_array().unwrap().len(), 40);
+}
+
+#[test]
+#[ignore = "another test runs it as a program of its own"]
+fn adds_ten() {
+    let home = home_of_the_child();
+    for turn in 0..10 {
+        let mut held = home.hold(PATIENCE).unwrap();
+        held.state.add_failed(&format!("1.{}.{turn}", std::process::id()));
+        held.keep().unwrap();
+    }
+}
+
+#[test]
+fn a_lock_waits_and_then_says_so() {
+    let trial = Trial::with(&[]);
+    let held = trial.0.hold(PATIENCE).unwrap();
+    assert_eq!(trial.0.hold(Duration::from_millis(50)).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    let home = trial.0.clone();
+    let waits = std::thread::spawn(move || home.hold(PATIENCE).map(drop));
+    std::thread::sleep(Duration::from_millis(50));
+    drop(held);
+    waits.join().unwrap().unwrap();
+}
