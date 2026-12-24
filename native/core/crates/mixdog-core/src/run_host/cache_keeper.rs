@@ -246,6 +246,10 @@ impl CacheKeeper {
             // Upstream's rule has no moment and no count to tell.
             Rule::Learned => return None,
         };
+        // Written already, and held until somebody comes back after the end: nothing more is done.
+        if settings.before == Before::Summary && self.parts.store.summary_prep(thread).holds() {
+            return Some(CacheKeep { acts_at: None, action: CacheKeepAction::Summary, done: 0, most: 0, stopped: None });
+        }
         // A summary is the session's own timer's: a route without a refresh has one all the same.
         if settings.before == Before::Summary
             && let Some(at) = self.summary_at(thread, header)
@@ -389,7 +393,8 @@ impl WhenGone for CacheKeeper {
             state: status.state,
             rested: self.rested(&header, status.touched_at),
             held: self.parts.store.summary_prep(thread).holds(),
-            context_tokens: self.sent(thread.as_str()).map(|sent| sent.context_tokens),
+            // A provider that reports no usage leaves the size open.
+            context_tokens: Some(self.last_size(thread)).filter(|tokens| *tokens > 0),
         })
     }
 }

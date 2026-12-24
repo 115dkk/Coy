@@ -819,7 +819,7 @@ fn says(text: &str) -> Vec<StreamEvent> {
 /// without tools and cache markers, and the turn's own request goes out edited, once. While the entry lives nobody is asked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
-    use super::super::super::cache_keeper::{CacheKeeper, KeeperParts, KeptSends};
+    use super::super::super::cache_keeper::{CacheKeeper, KeeperParts};
     use super::super::super::compaction_world::tests::services_over;
 
     let data = tempfile::tempdir().expect("data dir");
