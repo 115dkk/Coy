@@ -11,6 +11,8 @@
 //! No version ever changes: a new one gets a folder of its own beside the others, and then `state.json` names it. So no running program is
 //! replaced, and what was there before is still there.
 mod disk;
+#[cfg(windows)]
+mod entry;
 mod running;
 mod state;
 
@@ -30,6 +32,9 @@ pub const STARTER: &str = if cfg!(windows) { "Coy.exe" } else { "Coy" };
 /// What the starter gives the desktop before all other arguments when it did not start the version that it should have, with that version
 /// after it.
 pub const FELL_BACK: &str = "--fell-back-from";
+
+/// Where Windows has what it shows of Coy under "Installed apps", for this person alone. The setup writes it.
+pub const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Coy";
 
 /// How long somebody waits who wants to change the state while somebody else does. That takes a few milliseconds.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -136,7 +141,11 @@ impl Home {
             return Ok(());
         }
         held.state.arrive(now, std::process::id());
-        held.keep()
+        held.keep()?;
+        // "Installed apps" shows a version, and Coy changes its own. Nothing depends on it.
+        #[cfg(windows)]
+        let _ = entry::shows(ENTRY, &self.root, version);
+        Ok(())
     }
 
     /// This process of the desktop ends because a window of another version is there, as after an update while Coy is open. Its own version did
@@ -145,6 +154,14 @@ impl Home {
         let mut held = self.hold(PATIENCE)?;
         held.state.not_started(std::process::id());
         held.keep()
+    }
+
+    /// Nobody knows any more which version is to be started. What is left of a home without its versions is gone after that.
+    pub fn forget(&self) -> io::Result<()> {
+        ["state.json", "state.json.new", "state.lock"].into_iter().try_for_each(|name| match std::fs::remove_file(self.root.join(name)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        })
     }
 
     fn state_file(&self) -> PathBuf {

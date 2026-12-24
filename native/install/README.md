@@ -37,6 +37,7 @@ Versions of different age read and write it, so each leaves what it does not kno
 | `arrived`  | `at`: when the current one first reached its core; `by`: the process that did so last                                                                                                                         |
 | `starts`   | the processes that were started for the current one and have not arrived                                                                                                                                      |
 | `failed`   | versions that nobody gets without asking: they did not arrive twice in a row, the person went back, or they had to be fetched a second time because their program was gone. The current one can be among them |
+| `setup`    | the version of the setup that the starter and the program for removing Coy came with                                                                                                                          |
 
 ## Tests
 

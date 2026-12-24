@@ -18,5 +18,6 @@ serde_json.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
+    "Win32_System_Registry", # The version under "Installed apps".
     "Win32_System_Threading", # Whether a process still runs, and from which file.
 ] }
