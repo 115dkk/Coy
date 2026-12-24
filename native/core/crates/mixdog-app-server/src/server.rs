@@ -106,6 +106,7 @@ use crate::lanes::Lane;
 use crate::lanes::Placed;
 use crate::lanes::Refusal;
 use crate::outgoing::Outgoing;
+use crate::outgoing::only_shows_pages;
 use crate::serialization::KeyedQueues;
 use crate::serialization::QueueKey;
 use crate::sharded::lock;
@@ -1006,19 +1007,21 @@ impl Shared {
                 let shared = Arc::clone(self);
                 let conn = Arc::clone(conn);
                 let spec = meta.spec;
-                // A window is never the host: the method table refuses it already, and this is the second line.
-                let window = self.window(conn.id).is_some();
+                let serves = params.serves.map(|listed| listed.into_iter().collect());
+                // A window is never the host: the method table refuses it already, and this is the second line. The claim to show pages is
+                // the engine's, whose requests do not come here.
+                let refused = self.window(conn.id).is_some() || only_shows_pages(serves.as_ref());
                 Dispatch::Later(
                     TaskClass::Work,
                     Box::pin(async move {
-                        if window {
+                        if refused {
                             return Err(CoreError::PermissionDenied { method: spec.method.into(), origin });
                         }
                         let declared = conn.session().is_some_and(|session| session.host.is_some());
                         if !declared {
                             return Err(CoreError::CapabilityUnavailable { capability: "host".into(), detail: "notDeclared".into() });
                         }
-                        shared.outgoing.claim(params.host_id, &conn, params.serves.map(|listed| listed.into_iter().collect()), params.resources);
+                        shared.outgoing.claim(params.host_id, &conn, serves, params.resources);
                         Ok(Reply::Value(empty_result()))
                     }),
                 )

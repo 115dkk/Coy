@@ -249,6 +249,23 @@ async fn an_engine_claims_its_own_name_for_its_one_method() {
     assert!(rig.outgoing.is_host_claimant(ConnectionId(1)) && !rig.outgoing.is_host_claimant(ConnectionId(3)));
 }
 
+/// The token of every client makes no engine: whoever has it and wants to show the desktop its pages is refused.
+#[tokio::test(start_paused = true)]
+async fn nobody_else_claims_to_show_pages() {
+    let rig = Rig::new();
+    let client = rig.ready(1, json!({ "host": { "browserEngine": { "version": 1 } } }));
+    for (id, serves) in [(1, json!([ATTACH])), (2, json!([ATTACH, ATTACH]))] {
+        client.request(id, "host/claim", json!({ "hostId": HOST, "serves": serves }));
+        let answer = client.response(id).await;
+        assert!(denied(&answer, "host/claim"), "{answer}");
+    }
+    // A desktop that serves the whole lane may be called what it likes: no page is asked of it.
+    client.request(3, "host/claim", json!({ "hostId": HOST }));
+    assert_eq!(client.response(3).await["result"], json!({}));
+    assert!(rig.outgoing.attach_to_engine(&HostId::from(HOST), json!({})).await.is_err());
+    assert_eq!(told(&client), Vec::<Value>::new());
+}
+
 fn pending(id: &str, method: &'static str, thread: &str) -> PendingServerRequest {
     PendingServerRequest {
         id: ServerRequestId(id.to_owned()),

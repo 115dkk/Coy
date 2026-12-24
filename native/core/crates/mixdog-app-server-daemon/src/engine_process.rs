@@ -2,15 +2,16 @@
 //! desktop the way to it (`browser/surface/attach`), and ends the engine when nobody has a page any more.
 //!
 //! One program runs at a time, since its profile folder has one owner. It is told on its standard input where this core listens,
-//! connects like any local client, and claims with the `hostId` it was given ([`StartLine`]): that claim is the start's success. All
-//! who ask meanwhile wait for the same start. A program that ends by itself is started again by the next one who asks, but not for a
-//! while when it has done so three times in a minute.
+//! connects with a token that is good for this start and for showing pages alone ([`WayIn`], ADR 0029), and claims with the `hostId` it
+//! was given ([`StartLine`]): that claim is the start's success. All who ask meanwhile wait for the same start. A program that ends by
+//! itself is started again by the next one who asks, but not for a while when it has done so three times in a minute.
 //!
 //! The rules are here. The program and the connections are behind [`Launcher`] and [`Door`], so the rules are tested without either.
 
 mod door;
 mod program;
 
+use std::any::Any;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -87,7 +88,7 @@ const PAUSE: Duration = Duration::from_secs(30);
 pub struct StartLine {
     /// `ws://127.0.0.1:<port>/rpc`.
     pub endpoint: String,
-    /// Opens it (`Authorization: Bearer`).
+    /// Opens it once (`Authorization: Bearer`). Made for this start.
     pub token: String,
     /// The name the program claims with, new for each start.
     pub host_id: String,
@@ -119,15 +120,23 @@ pub trait Started: Send {
     fn kill(&self);
 }
 
+/// How one start of the program gets into the core.
+pub struct WayIn {
+    /// Where the core listens.
+    pub endpoint: String,
+    /// Lets one connection in, as the engine host it was made for.
+    pub token: String,
+    /// Dropped when that start is over, however it ends: then the token is forgotten, and whoever came in with it is out.
+    pub held: Box<dyn Any + Send + Sync>,
+}
+
 /// The core's side of the program's connection.
 #[async_trait]
 pub trait Door: Send + Sync {
-    /// Where the core listens, and the token that opens it; `None` for a core that takes no connections.
-    fn way_in(&self) -> Option<(String, String)>;
+    /// A new way in for `host`; `None` for a core that takes no connections.
+    fn way_in(&self, host: &HostId) -> Option<WayIn>;
     /// The connection that claimed as `host`, once one has.
     async fn claimed(&self, host: &HostId) -> ConnectionId;
-    /// The program's connection is the core's own child: it keeps no core running.
-    fn own(&self, connection: ConnectionId);
     async fn attach(&self, host: &HostId, params: Value) -> Result<Value, HostError>;
     fn close(&self, connection: ConnectionId);
 }
@@ -211,7 +220,6 @@ impl Usage {
 impl Run {
     fn new() -> Arc<Self> {
         Arc::new(Self {
-            // Not to be guessed: whoever claims with it is taken for the engine.
             host: HostId::from(format!("engine-{:032x}", rand::random::<u128>())),
             phase: watch::Sender::new(Phase::Starting),
             usage: Mutex::new(Usage { asking: 0, pages: None, gave: false, since: Instant::now() }),
@@ -311,12 +319,11 @@ pub struct ComposedEngine {
 impl ComposedEngine {
     pub async fn new(
         outgoing: &Arc<mixdog_app_server::Outgoing>,
-        lifecycle: &Arc<crate::late_lifecycle::LateLifecycle>,
         native: &Arc<mixdog_core::run_host::native_tools::NativeToolPaths>,
         data_dir: &Path,
         stop: &CancellationToken,
     ) -> Self {
-        let door = Arc::new(CoreDoor::new(outgoing.clone(), lifecycle.clone()));
+        let door = Arc::new(CoreDoor::new(outgoing.clone()));
         let launcher = Arc::new(EngineProgram::new(native.clone()));
         let supervisor = EngineSupervisor::new(launcher, door.clone(), data_dir.join("engine").join("profile"), stop);
         supervisor.look().await;
@@ -473,7 +480,8 @@ impl Inner {
 
     async fn live(&self, run: &Run) -> End {
         let Some(program) = self.find().await else { return End::Wanted(NoPage::NotInstalled) };
-        let Some((endpoint, token)) = self.door.way_in() else { return End::Wanted(NoPage::NotServing) };
+        // `_held` goes with this run, on every way out of it.
+        let Some(WayIn { endpoint, token, held: _held }) = self.door.way_in(&run.host) else { return End::Wanted(NoPage::NotServing) };
         let profile = self.profile.to_string_lossy().into_owned();
         let line = StartLine { endpoint, token, host_id: run.host.as_str().to_owned(), profile, version: mixdog_rt::app_version().to_owned() };
         // Not given up by a stop: a start that is dropped halfway is killed by nobody but the system.
@@ -493,7 +501,6 @@ impl Inner {
                 return End::AtTheStart(if words.is_empty() { late } else { format!("{late}\n{words}") });
             }
         };
-        self.door.own(connection);
         run.phase.send_replace(Phase::Serving(connection));
         loop {
             tokio::select! {

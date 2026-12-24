@@ -1,5 +1,6 @@
 //! A desktop gets a page of the engine host through the real server: real sockets, the real claim table and method table, and the
-//! real supervisor. The engine is a client that connects as `coy-engine` does, from nothing but the line it was started with.
+//! real supervisor. The engine is a client that connects as `coy-engine` does, from nothing but the line it was started with. So does
+//! the page that has taken it over, in the last test.
 //!
 //! The core behind the server is the mock with this one service (a composed core needs a database). The clock is the real one, so
 //! what takes time is tested in `src/engine_process/tests.rs`.
@@ -9,10 +10,13 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use futures::SinkExt;
 use futures::StreamExt;
+use mixdog_app_protocol::CLIENT_METHODS;
 use mixdog_app_protocol::limits::Limits;
 use mixdog_app_protocol::v1::CapabilityState;
 use mixdog_app_protocol::v1::ServerCapabilities;
@@ -38,6 +42,7 @@ use mixdog_app_server_daemon::mcp_surface::ToolBridges;
 use mixdog_app_server_daemon::server::Running;
 use mixdog_app_server_transport::ConnectionHub;
 use mixdog_app_server_transport::websocket::BearerAuth;
+use mixdog_app_server_transport::websocket::EngineTokens;
 use mixdog_app_server_transport::websocket::ListenerOrigin;
 use mixdog_app_server_transport::websocket::WINDOW_HEADER;
 use mixdog_app_server_transport::websocket::WebSocketListener;
@@ -127,9 +132,12 @@ impl CoreHandle for Core {
     }
 }
 
-/// Starts engines that are tasks of this process.
+/// Starts engines that are tasks of this process. One that is `handed_over` does nothing by itself: the test speaks for it.
 #[derive(Default)]
-struct Engines(Mutex<Vec<StartLine>>);
+struct Engines {
+    lines: Mutex<Vec<StartLine>>,
+    handed_over: AtomicBool,
+}
 
 struct Engine {
     task: JoinHandle<()>,
@@ -156,9 +164,13 @@ impl Launcher for Engines {
     }
 
     async fn start(&self, _: &Path, line: StartLine) -> Result<Box<dyn Started>, String> {
-        self.0.lock().unwrap().push(line.clone());
+        self.lines.lock().unwrap().push(line.clone());
         let (tell, gone) = watch::channel(false);
+        let handed_over = self.handed_over.load(Ordering::SeqCst);
         let task = tokio::spawn(async move {
+            if handed_over {
+                std::future::pending::<()>().await;
+            }
             // What the program gets is JSON.
             engine(&serde_json::to_value(line).unwrap()).await;
             tell.send_replace(true);
@@ -169,13 +181,8 @@ impl Launcher for Engines {
 
 /// An engine host: it claims, opens a page for each request, and ends with its connection. `http://localhost/crash` ends it at once.
 async fn engine(line: &Value) {
-    let text = |key: &str| line[key].as_str().unwrap().to_owned();
-    let address: SocketAddr = text("endpoint").strip_prefix("ws://").unwrap().strip_suffix("/rpc").unwrap().parse().unwrap();
-    let mut core = Client::dial(address, &text("token"), &[]).await;
-    let client = json!({ "name": "coy-engine", "version": text("version"), "kind": "cli" });
-    let declared = json!({ "host": { "browserEngine": { "version": 1 } } });
-    core.call("initialize", json!({ "clientInfo": client, "capabilities": declared })).await;
-    let claimed = core.call("host/claim", json!({ "hostId": text("hostId"), "serves": [HOST_ATTACH] })).await;
+    let mut core = Client::engine(line).await;
+    let claimed = core.call("host/claim", json!({ "hostId": line["hostId"], "serves": [HOST_ATTACH] })).await;
     assert_eq!(claimed["result"], json!({}));
     let mut pages = 0;
     while let Some(frame) = core.next().await {
@@ -213,7 +220,7 @@ impl Harness {
 
         let outgoing = Outgoing::new();
         let engines = Arc::new(Engines::default());
-        let door = Arc::new(CoreDoor::new(outgoing.clone(), clients.clone()));
+        let door = Arc::new(CoreDoor::new(outgoing.clone()));
         let engine = EngineSupervisor::new(engines.clone(), door.clone(), PathBuf::from("/data/engine/profile"), &mixdog_rt::CancellationToken::new());
         engine.look().await;
 
@@ -226,17 +233,25 @@ impl Harness {
             Some(WindowScope { id: Arc::from(origin.window_id()?), role: WindowRole::Main })
         };
         assert!(server.set_window_of(Arc::new(window_of)).is_ok());
-        let listen = async |origin| WebSocketListener::bind("127.0.0.1:0".parse().unwrap(), hub.clone(), BearerAuth::new(TOKEN), origin).await.unwrap();
-        let (first, second) = (listen(ListenerOrigin::Loopback).await, listen(ListenerOrigin::SshTunnel).await);
+        let tokens = EngineTokens::new(hub.clone());
+        let listen = async |auth, origin| WebSocketListener::bind("127.0.0.1:0".parse().unwrap(), hub.clone(), auth, origin).await.unwrap();
+        let first = listen(BearerAuth::new(TOKEN).with_engines(tokens.clone()), ListenerOrigin::Loopback).await;
+        let second = listen(BearerAuth::new(TOKEN), ListenerOrigin::SshTunnel).await;
         let (local, ssh) = (first.local_addr(), second.local_addr());
-        door.open(local.port(), TOKEN, hub.clone());
+        door.open(local.port(), tokens, hub.clone());
         let running = Running { server, hub, outgoing: outgoing.clone() };
         tokio::spawn(async move { running.serve_transports(first, second).await });
         Self { local, ssh, outgoing, engine, engines, lifecycle, grace }
     }
 
     fn starts(&self) -> usize {
-        self.engines.0.lock().unwrap().len()
+        self.engines.lines.lock().unwrap().len()
+    }
+
+    /// The line of the newest engine, once there are `starts`.
+    async fn line(&self, starts: usize) -> Value {
+        eventually("the start of an engine", || self.starts() == starts).await;
+        serde_json::to_value(self.engines.lines.lock().unwrap().last().unwrap()).unwrap()
     }
 
     /// Whether an agent finds a browser: the feature its tools are listed by, the pane its commands go to and the lane.
@@ -284,18 +299,40 @@ fn server_config(browser_engine: CapabilityState) -> ServerConfig {
 struct Client {
     socket: WebSocketStream<TcpStream>,
     calls: u64,
+    /// The notifications and the last request that came while it waited for an answer.
+    heard: Vec<String>,
+    asked: Option<Value>,
 }
 
 impl Client {
     async fn dial(address: SocketAddr, token: &str, headers: &[(&'static str, &str)]) -> Self {
+        Self::try_dial(address, token, headers).await.unwrap()
+    }
+
+    /// The error is the status of the refusal.
+    async fn try_dial(address: SocketAddr, token: &str, headers: &[(&'static str, &str)]) -> Result<Self, u16> {
         let mut request = format!("ws://{address}/rpc").into_client_request().unwrap();
         request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
         for (name, value) in headers {
             request.headers_mut().insert(tokio_tungstenite::tungstenite::http::HeaderName::from_bytes(name.as_bytes()).unwrap(), value.parse().unwrap());
         }
         let tcp = TcpStream::connect(address).await.unwrap();
-        let (socket, _) = tokio_tungstenite::client_async(request, tcp).await.unwrap();
-        Self { socket, calls: 0 }
+        match tokio_tungstenite::client_async(request, tcp).await {
+            Ok((socket, _)) => Ok(Self { socket, calls: 0, heard: Vec::new(), asked: None }),
+            Err(tokio_tungstenite::tungstenite::Error::Http(refused)) => Err(refused.status().as_u16()),
+            Err(other) => panic!("{other}"),
+        }
+    }
+
+    /// The connection of the engine that was started with `line`, let in and greeted.
+    async fn engine(line: &Value) -> Self {
+        let (address, token) = way_in(line);
+        let mut core = Self::dial(address, &token, &[]).await;
+        let client = json!({ "name": "coy-engine", "version": line["version"], "kind": "cli" });
+        let declared = json!({ "host": { "browserEngine": { "version": 1, "features": [] } } });
+        let greeted = core.call("initialize", json!({ "clientInfo": client, "capabilities": declared })).await;
+        assert_eq!(greeted["result"], json!({}), "it is told nothing of the core: {greeted}");
+        core
     }
 
     /// A desktop's connection, and what the core said of the engine.
@@ -328,13 +365,22 @@ impl Client {
         let answered = async {
             loop {
                 let frame = self.next().await.expect("the core closed the connection");
-                if frame["id"] == json!(id) && frame.get("method").is_none() {
-                    return frame;
+                match frame["method"].as_str() {
+                    None if frame["id"] == json!(id) => return frame,
+                    None => {}
+                    Some(_) if frame.get("id").is_some() => self.asked = Some(frame),
+                    Some(method) => self.heard.push(method.to_owned()),
                 }
             }
         };
         mixdog_rt::time::timeout(WAIT, answered).await.expect("no answer")
     }
+}
+
+/// Where the line leads, and the token.
+fn way_in(line: &Value) -> (SocketAddr, String) {
+    let text = |key: &str| line[key].as_str().unwrap().to_owned();
+    (text("endpoint").strip_prefix("ws://").unwrap().strip_suffix("/rpc").unwrap().parse().unwrap(), text("token"))
 }
 
 async fn eventually(what: &str, holds: impl Fn() -> bool) {
@@ -411,4 +457,71 @@ async fn an_engine_changes_nothing_for_agents_and_keeps_no_core_running() {
     let refused = late.call(ATTACH, json!({ "url": "http://localhost/" })).await;
     assert_eq!(refused["error"]["data"], json!({ "reason": "capabilityUnavailable", "capability": "browserEngine", "detail": "notServing" }), "{refused}");
     assert_eq!(harness.starts(), 1);
+}
+
+/// A page has taken the engine over. It has the token, knows this server's every method and speaks for the engine from its first word on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_that_took_the_engine_over_gets_no_further_than_its_connection() {
+    let harness = Harness::start().await;
+    harness.engines.handed_over.store(true, Ordering::SeqCst);
+    let (mut desktop, _) = Client::desktop(harness.local, &[], json!({ "approvalsInbox": true })).await;
+    let asks = async |mut desktop: Client| {
+        let answer = desktop.call(ATTACH, json!({ "url": "http://localhost/" })).await;
+        (desktop, answer)
+    };
+    let asking = tokio::spawn(asks(desktop));
+    let line = harness.line(1).await;
+    let (address, token) = way_in(&line);
+    assert_eq!((address, token.len()), (harness.local, 64));
+    assert_ne!(token, TOKEN);
+
+    // At the doors.
+    assert_eq!(Client::try_dial(harness.ssh, &token, &[]).await.err(), Some(401));
+    let mut engine = Client::engine(&line).await;
+    for headers in [&[][..], &[(WINDOW_HEADER, "w-1")]] {
+        assert_eq!(Client::try_dial(harness.local, &token, headers).await.err(), Some(401), "it is spent");
+    }
+
+    // Through the table, before the claim and after it.
+    let claim = json!({ "hostId": line["hostId"], "serves": [HOST_ATTACH] });
+    for claimed in [false, true] {
+        if claimed {
+            assert_eq!(engine.call("host/claim", claim.clone()).await["result"], json!({}));
+        }
+        for spec in CLIENT_METHODS {
+            let answer = engine.call(spec.method, json!({ "threadId": "x", "hostId": line["hostId"], "opId": "x", "url": "http://localhost/" })).await;
+            assert_eq!(answer["error"]["data"]["reason"], json!("permissionDenied"), "{}: {answer}", spec.method);
+        }
+    }
+    assert_eq!(harness.starts(), 1, "it cannot ask for an engine");
+
+    // What the desktop is told goes past it. The next thing it hears is the question for the page, whose answer the desktop gets.
+    harness.outgoing.notify_local(Method("reach/pairing/updated"), &json!({ "code": "123456" }));
+    let next = engine.call("thread/list", json!({})).await;
+    assert_eq!(next["error"]["data"]["reason"], json!("permissionDenied"));
+    let asked = engine.asked.take().expect("the question for the page came between");
+    assert_eq!(asked["method"], json!(HOST_ATTACH));
+    engine.send(json!({ "id": asked["id"], "result": { "pageId": "page-1", "address": "127.0.0.1:4000", "token": "one-time" } })).await;
+    let answer;
+    (desktop, answer) = asking.await.unwrap();
+    assert_eq!(answer["result"]["pageId"], json!("page-1"), "{answer}");
+    assert_eq!(desktop.heard, ["reach/pairing/updated"]);
+    assert_eq!(engine.heard, Vec::<String>::new());
+
+    // A picture ends the connection, and with it the engine, which is given a while. Its token does not come back.
+    engine.socket.send(Message::Binary(vec![0; 64].into())).await.unwrap();
+    assert_eq!(engine.next().await, None);
+    let asking = tokio::spawn(asks(desktop));
+    let line = harness.line(2).await;
+    assert_eq!(Client::try_dial(harness.local, &token, &[]).await.err(), Some(401));
+
+    // The next one lets the core go as if it were not there, also when it has not claimed, and goes with the core. Whoever holds on to
+    // its connection is left with nothing.
+    let mut engine = Client::engine(&line).await;
+    assert!(harness.grace.armed().is_empty(), "a desktop is here");
+    asking.abort();
+    eventually("the core's leave after its last client", || !harness.grace.armed().is_empty()).await;
+    harness.engine.stop().await;
+    assert_eq!(mixdog_rt::time::timeout(WAIT, engine.next()).await.expect("the core closes it"), None);
+    assert_eq!(Client::try_dial(harness.local, &way_in(&line).1, &[]).await.err(), Some(401));
 }
