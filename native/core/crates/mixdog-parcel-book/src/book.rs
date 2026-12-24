@@ -491,7 +491,7 @@ impl Book {
     }
 
     /// Removes the partial file of a transfer that nobody goes on with. Nobody waits for it, and what it leaves the sweep finds.
-    fn throw_away(&self, transfer: &Transfer, turn: Arc<Gate>) {
+    pub(crate) fn throw_away(&self, transfer: &Transfer, turn: Arc<Gate>) {
         let transfer = transfer.clone();
         mixdog_rt::spawn("files.discard", TaskClass::Work, async move {
             // A connection that is still on its way to the folder looks at the state again once it has its turn, and leaves.

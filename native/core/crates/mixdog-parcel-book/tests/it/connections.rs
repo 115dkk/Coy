@@ -10,6 +10,7 @@ use mixdog_parcel::Source as _;
 use mixdog_parcel::Why;
 use mixdog_parcel::already_landed;
 use mixdog_parcel::open;
+use mixdog_parcel::refuse;
 use mixdog_parcel_book::Act;
 use mixdog_parcel_book::Transfer;
 use mixdog_parcel_folder::FileSource;
@@ -281,6 +282,41 @@ async fn a_phone_cannot_read_what_became_of_a_file_it_was_offered() {
     let ended = greedy.receives(&core, &Transfer { size: now.size, stamp: now.stamp, ..sent.clone() }).await;
     assert_eq!(ended.unwrap_err().why(), Some(Why::Changed), "{:?}", greedy.disk.landed());
     assert_eq!(core.now(sent.id), (Failed, Some(FileFailure::Changed)));
+}
+
+/// However a transfer ends that nobody can go on with, its partial file goes with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_end_beside_a_break_leaves_no_partial_file() {
+    let core = Core::new().await;
+    // The person cancels it in the moment in which its line breaks.
+    for round in 0..40 {
+        let phone = Phone { offer: mixdog_parcel::OfferId::from_bytes([round; 16]), ..Phone::new(PHONE, noise(25, 400_000)) };
+        core.offer(&phone, "a.bin", Some("s1")).await.unwrap();
+        let line = phone.dial(&core, 4096);
+        let cut = line.cut.clone();
+        let running = phone.sending(line, Control::new());
+        until("a partial file", || !core.names("project").is_empty()).await;
+        cut.cancel();
+        core.book.act(None, &phone.offer.to_string(), Act::Cancel).await.unwrap();
+        assert!(running.await.unwrap().is_err());
+        assert_eq!(core.state(phone.offer), Cancelled);
+        until("an empty folder", || core.names("project").is_empty()).await;
+    }
+    // The phone has forgotten what it offered.
+    let phone = Phone::new(PHONE, noise(26, 3_000_000));
+    core.offer(&phone, "b.bin", Some("s1")).await.unwrap();
+    let line = phone.dial(&core, 4096);
+    let cut = line.cut.clone();
+    let running = phone.sending(line, Control::new());
+    until("some bytes", || held(&core, phone.offer) > 100_000).await;
+    cut.cancel();
+    assert!(running.await.unwrap().is_err());
+    core.comes_to(phone.offer, Waiting).await;
+    let mut line = phone.dial(&core, 4096);
+    open(&mut line.near, phone.offer, Role::Sender).await.unwrap();
+    refuse(line.near, Why::UnknownOffer, None).await;
+    until("the end of it", || core.now(phone.offer) == (Failed, Some(FileFailure::UnknownOffer))).await;
+    until("an empty folder", || core.names("project").is_empty()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

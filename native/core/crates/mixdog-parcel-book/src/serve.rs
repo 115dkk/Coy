@@ -23,6 +23,7 @@ use mixdog_parcel::refuse;
 use mixdog_parcel::send;
 use mixdog_parcel_folder::FileSource;
 use mixdog_parcel_folder::FolderStore;
+use mixdog_rt::Gate;
 use mixdog_rt::GateGuard;
 use mixdog_rt::TaskClass;
 use mixdog_rt::time;
@@ -38,6 +39,7 @@ use crate::ends;
 use crate::ends::Landing;
 use crate::ends::OwnThread;
 use crate::ends::on_a_thread;
+use crate::transfer::Transfer;
 
 /// How often others hear how far a transfer is, apart from a change of its state.
 const NEWS_EVERY: Duration = Duration::from_millis(500);
@@ -272,9 +274,12 @@ impl Book {
             }
         };
         let last = *progress.borrow();
-        self.settle(&key, nth, &ended, last);
+        let left = self.settle(&key, nth, &ended, last);
         // The next connection for the same file may have the folder now.
         drop(turn);
+        if let Some((transfer, turn)) = left {
+            self.throw_away(&transfer, turn);
+        }
         self.note().await;
     }
 
@@ -285,10 +290,11 @@ impl Book {
         }
     }
 
-    /// What the end of a connection means for the transfer.
-    fn settle(&self, key: &Key, nth: u64, ended: &Result<(), Ended>, last: Progress) {
+    /// What the end of a connection means for the transfer. Answers it when a partial file may be left that nobody goes on with: a
+    /// cancel that comes just behind a break finds the connection putting away what it has.
+    fn settle(&self, key: &Key, nth: u64, ended: &Result<(), Ended>, last: Progress) -> Option<(Transfer, Arc<Gate>)> {
         let mut pages = self.pages();
-        let Some(row) = pages.row(key) else { return };
+        let row = pages.row(key)?;
         if row.live.as_ref().is_some_and(|live| live.nth == nth) {
             row.live = None;
         }
@@ -319,6 +325,8 @@ impl Book {
                 transfer.held = last.held;
             }
         });
+        let is_left = ended.is_err() && row.transfer.way == FileWay::ToComputer && !row.transfer.keeps_a_partial();
+        is_left.then(|| (row.transfer.clone(), row.turn.clone()))
     }
 }
 
