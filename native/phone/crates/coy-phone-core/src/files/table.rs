@@ -179,6 +179,8 @@ pub(super) struct Table {
     /// It knows nothing of files.
     pub is_old: bool,
     is_full: bool,
+    /// When a place there was last free, as `heard` counts.
+    freed: u64,
     /// A transfer ended, and there may be something to throw away or to forget.
     pub is_untidy: bool,
     pub is_closing: bool,
@@ -241,6 +243,7 @@ impl Table {
             is_current: false,
             is_old: false,
             is_full: false,
+            freed: 0,
             is_untidy: false,
             is_closing: false,
         };
@@ -380,7 +383,7 @@ impl Table {
         let ends = is_ended(&seen) || is_over(&seen);
         self.is_untidy |= ends;
         if ends || seen.state == mixdog_app_protocol::v2::files::FileState::Failed {
-            self.is_full = false;
+            (self.is_full, self.freed) = (false, heard);
         }
         match self.row_mut(&id) {
             Some(row) => {
@@ -544,7 +547,8 @@ impl Table {
         match heard {
             Heard::Yes(seen) => self.answered(*seen, since),
             Heard::No(why) => self.give_up_sending(id, why),
-            Heard::Full => self.is_full = true,
+            // Unless one has ended since the question.
+            Heard::Full => self.is_full = self.freed <= since,
             Heard::NotNow | Heard::Unknown => send.patience.begin(false),
             Heard::Lost => return true,
         }
@@ -589,7 +593,8 @@ impl Table {
         }
         match heard {
             Heard::Yes(seen) => self.answered(*seen, since),
-            Heard::Full => self.is_full = true,
+            // Unless one has ended since the question.
+            Heard::Full => self.is_full = self.freed <= since,
             Heard::Lost | Heard::Unknown => return true,
             Heard::No(_) | Heard::NotNow => {}
         }
@@ -1041,6 +1046,20 @@ mod tests {
         assert!(table.told(id(1), nth, Heard::Unknown, table.heard), "the list says more");
         table.hear_all(Vec::new(), Vec::new(), table.heard, 1);
         assert_eq!((stands(&table, 1).0, table.next_offers().len()), (FileState::Cancelled, 0));
+    }
+
+    /// The word that the core is full comes behind the word that a place is free.
+    #[test]
+    fn a_place_that_is_free_since_the_question_is_asked_for() {
+        let mut table = noted(&[(1, sending(1, false))]);
+        table.hear_all(vec![seen(2, "toComputer", 5, "moving")], Vec::new(), 0, 1);
+        assert_eq!(table.next_offers().len(), 1);
+        let since = table.heard;
+        table.hear(seen(2, "toComputer", 5, "done"));
+        table.offered(id(1), Heard::Full, since);
+        assert_eq!(table.next_offers().len(), 1);
+        table.offered(id(1), Heard::Full, table.heard);
+        assert_eq!(table.next_offers().len(), 0, "until another one ends");
     }
 
     /// Another program of this phone sent it, and its note is being read.
