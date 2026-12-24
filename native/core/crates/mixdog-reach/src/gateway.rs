@@ -972,7 +972,7 @@ impl Inner {
     }
 
     /// [`let_in`](Self::let_in) for a connection for a file. From the question to the entry in `files` nobody else has the lock.
-    fn let_file_in(self: &Arc<Self>, key: &PublicKey, stream: PhoneStream, end: CancellationToken) {
+    fn let_file_in(self: &Arc<Self>, key: &PublicKey, stream: Box<PhoneStream>, end: CancellationToken) {
         let (association, stream) = {
             let mut live = self.live();
             let digest = key.digest();

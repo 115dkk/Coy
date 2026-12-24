@@ -22,7 +22,7 @@ pub(crate) const MOST: usize = 4;
 /// The bytes of a connection a paired phone made for a file. Nothing of it has been read. Dropped, it is closed and its place is
 /// free.
 pub struct FilesStream {
-    pub(crate) stream: PhoneStream,
+    pub(crate) stream: Box<PhoneStream>,
     pub(crate) end: CancellationToken,
     pub(crate) talked: watch::Receiver<Option<Instant>>,
     /// After the stream, so that the socket is gone when the place is free.

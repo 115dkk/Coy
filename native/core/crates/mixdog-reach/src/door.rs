@@ -59,7 +59,7 @@ pub(crate) enum Entered {
     /// A phone whose key was known when the handshake asked.
     Phone { key: PublicKey, read: WsRead<PhoneStream>, write: WsWrite<PhoneStream> },
     /// The same for one file. What is on the stream is `mixdog-parcel`'s, and nothing of it was read.
-    Files { key: PublicKey, stream: PhoneStream },
+    Files { key: PublicKey, stream: Box<PhoneStream> },
     /// Anybody who dialled for a pairing.
     Pairing { key: PublicKey, socket: PairingSocket },
 }
@@ -118,7 +118,7 @@ pub(crate) async fn enter(
         }
         Alpn::Files => {
             stranger.proved();
-            Ok(Entered::Files { key, stream })
+            Ok(Entered::Files { key, stream: Box::new(stream) })
         }
         Alpn::Pairing => {
             let screen = Screen { core_version: None };
