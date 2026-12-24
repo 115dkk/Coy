@@ -24,3 +24,8 @@ status: accepted (2026-12-20)
 - The engine runs only on the PC that runs the local core and the desktop. SSH server cores have no engine: web_fetch rendering and office layout answer "unsupported" there.
 - Pointer and scroll coordinates on the Frame channel are logical pixels from the view's top-left corner, whatever the frame's device scale; the engine multiplies them by the scale `Resize` gave it. Spike S2 first sent frame pixels, and at 2x the producer drew the pointer at twice its offset (issue #7).
 - The first slice opens tabs with the existing `browser/command` `tabOpen` action. Lane requests from the brain that the slice does not implement answer "not supported yet".
+
+## Amended: the first slice (2026-12-24)
+
+- The frame channel carries frames, input, IME and the size. Navigation, facts about the page, dialogs and the clipboard's text go over the Page link, a loopback TCP connection with a line of JSON per message (`coy-page-link`). Shared memory wakes nobody: the desktop rings on that link when it has put input into the channel, so that an engine at rest uses no processor time.
+- The first slice opens a page with `browser/surface/attach` itself, not with `tabOpen`, and shows pages of this computer only. The engine claims that one method, tells the core with `host/browser/pages` how many pages it has open, and gets its endpoint, token, host id, profile folder and the core's version as a line on its standard input.
