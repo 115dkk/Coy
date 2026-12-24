@@ -462,6 +462,15 @@ impl Table {
             }
             self.note_send(id);
         }
+        // It has a word for files now. What failed for the want of one goes on by itself: the person has seen to all there was. What they
+        // said of it meanwhile holds.
+        let refused = self.sends.iter().filter(|(_, send)| send.noted.failed == Some(FileFailure::TooOld)).map(|(id, _)| *id).collect::<Vec<_>>();
+        for id in refused {
+            if let Some(send) = self.sends.get_mut(&id) {
+                (send.noted.failed, send.looked_at, send.patience) = (None, None, Patience::new());
+            }
+            self.note_send(id);
+        }
         let nobodys =
             self.wishes.keys().filter(|id| self.row(id).is_none() && !self.sends.contains_key(id) && !self.odd.contains(id)).copied().collect::<Vec<_>>();
         for id in nobodys {
@@ -471,7 +480,7 @@ impl Table {
         self.withdraw();
     }
 
-    /// The core has no word for files. What was to be sent says so.
+    /// The core has no word for files. What was to be sent says so, until a newer core says what there is.
     pub fn is_too_old(&mut self) {
         (self.is_known, self.is_old) = (true, true);
         let waiting = self.sends.iter().filter(|(_, send)| send.noted.failed.is_none()).map(|(id, _)| *id).collect::<Vec<_>>();
@@ -950,6 +959,28 @@ mod tests {
         table.hear(seen(1, "toPhone", 600, "failed"));
         table.hear(seen(1, "toPhone", 600, "waiting"));
         assert!(table.has_room(&id(1), volume(8), 600));
+    }
+
+    /// The person tries again before the newer core has said what there is, and has held or taken back the others.
+    #[test]
+    fn what_an_old_core_did_not_take_goes_to_the_next_one() {
+        let mut table = Table::new(Content::default());
+        for byte in 1..=4 {
+            let file = NewFile { id: id(byte).to_string(), source: "a".into(), name: "a".into(), note: None, session: None };
+            table.send(id(byte), file, 1);
+        }
+        table.wish(id(2), Wish::Pause);
+        table.is_too_old();
+        table.wish(id(1), Wish::Resume);
+        table.wish(id(3), Wish::Cancel);
+        // As the keeper does it for as long as it knows of no newer one.
+        table.is_too_old();
+        assert_eq!(stands(&table, 1), (FileState::Failed, Some(FileFailure::TooOld)));
+        table.give_up_sending(id(4), FileFailure::Unreadable);
+        table.hear_all(Vec::new(), Vec::new(), 0, 1);
+        assert_eq!([1, 2, 3, 4].map(|byte| stands(&table, byte).0), [FileState::Unheard, FileState::Paused, FileState::Cancelled, FileState::Failed]);
+        let looks: Vec<_> = table.next_looks().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(looks, [id(1), id(2)]);
     }
 
     #[test]

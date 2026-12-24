@@ -340,10 +340,12 @@ class Porter(
         return back
     }
 
-    /** Takes files off the list. They stay where they are. */
+    /** Takes files off the list. They stay where they are, and one that failed is given up: it could go on by itself otherwise. */
     fun hide(files: List<FileRef>) {
         hidden.update { all -> all + files.map { it.id } }
         write()
+        val failed = cores.files.value.values.flatMap { it.all }.filter { it.stage == Stage.Failed }.mapTo(HashSet()) { it.ref }
+        act(files.filter { it in failed }, FileAct.Cancel)
     }
 
     /**

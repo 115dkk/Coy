@@ -260,6 +260,15 @@ class PorterTest {
         assertEquals("the computer has forgotten it too", emptySet<String>(), porter(cores).passing.value.hidden)
     }
 
+    /** The computer may get a newer Coy next week. */
+    @Test
+    fun `one that failed and is taken off the list is given up`() {
+        val porter = porter()
+        core.files(file("a", FileState.FAILED, comes = false, why = FileProblem.TOO_OLD), file("b", FileState.DONE))
+        porter.hide(listOf(ref("a"), ref("b")))
+        assertEquals(listOf("cancel a"), did)
+    }
+
     private fun copy(id: String) = File(folder.root, "outgoing/$id").apply { parentFile!!.mkdirs() }
 
     /** The app was ended while a share for the laptop waited. In the next run the other computer is the first that answers. */
