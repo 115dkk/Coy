@@ -4,7 +4,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use coy_frame_channel::{FrameReader, InputEvent};
-use coy_page_link::{DialogKind, Facts, PageClient, ToDesktop, ToEngine};
+use coy_page_link::{Choice, DialogKind, Edit, Facts, Files, Menu, PageClient, ToDesktop, ToEngine};
 use serde_json::{Value, json};
 
 use crate::core::{Core, End};
@@ -19,7 +19,7 @@ mod stand_in;
 #[path = "../tests/support/mod.rs"]
 mod support;
 
-use stand_in::{BUTTONS, Button, FIELD, REDIRECT, StandIn, button};
+use stand_in::{BUTTONS, Button, FIELD, REDIRECT, StandIn, THINGS, Thing, button, thing};
 use support::{ATTACH, FakeCore, accept, follow, listen};
 
 const SOON: Duration = Duration::from_secs(5);
@@ -99,6 +99,27 @@ impl Desktop {
         self.click(button(BUTTONS.iter().position(|(button, _)| *button == wanted).unwrap()));
     }
 
+    fn press_thing(&mut self, wanted: Thing) {
+        self.click(place(wanted));
+    }
+
+    fn right_click(&mut self, [x, y, ..]: [f32; 4]) {
+        self.input(InputEvent::PointerDown { x: x + 3., y: y + 3., button: 2, clicks: 1 });
+        self.input(InputEvent::PointerUp { x: x + 3., y: y + 3., button: 2 });
+    }
+
+    fn choice(&self) -> Choice {
+        self.hears(|message| if let ToDesktop::Choice(choice) = message { Some(choice.clone()) } else { None })
+    }
+
+    fn files(&self) -> Files {
+        self.hears(|message| if let ToDesktop::Files(files) = message { Some(files.clone()) } else { None })
+    }
+
+    fn menu(&self) -> Menu {
+        self.hears(|message| if let ToDesktop::Menu(menu) = message { Some(menu.clone()) } else { None })
+    }
+
     /// The next message that is wanted. Others are passed over.
     fn hears<T>(&self, wanted: impl Fn(&ToDesktop) -> Option<T>) -> T {
         let deadline = Instant::now() + SOON;
@@ -135,6 +156,15 @@ impl Desktop {
         }
         last
     }
+}
+
+fn place(wanted: Thing) -> [f32; 4] {
+    thing(THINGS.iter().position(|(thing, _)| *thing == wanted).unwrap(), 400.)
+}
+
+/// The labels of the options that are chosen.
+fn chosen(choice: &Choice) -> Vec<&str> {
+    choice.rows.iter().filter(|row| row.chosen).map(|row| row.label.as_str()).collect()
 }
 
 #[test]
@@ -232,7 +262,7 @@ fn a_page_that_lands_elsewhere_is_never_shown_there() {
                         return (named, facts.url);
                     }
                 }
-                ToDesktop::Copied { .. } | ToDesktop::Dialog(_) => panic!("a page of the web was heard"),
+                ToDesktop::Copied { .. } | ToDesktop::Dialog(_) | ToDesktop::Files(_) => panic!("a page of the web was heard"),
                 _ => {}
             }
         }
@@ -280,6 +310,93 @@ fn a_dialog_waits_for_its_answer_and_outlives_its_desktop() {
     desktop.press(Button::Dialog);
     let third = dialog(&desktop);
     assert_eq!((third.kind, third.value.as_deref()), (DialogKind::Prompt, Some("")));
+}
+
+#[test]
+fn a_choice_is_taken_once_and_one_that_is_left_stays_as_it_was() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    let list = Thing::List(0);
+    desktop.press_thing(list);
+    let first = desktop.choice();
+    assert_eq!([first.x, first.y, first.width, first.height], place(list));
+    assert_eq!((chosen(&first), first.multiple, first.rows[1].heading), (vec!["어디든 좋아요"], false, true));
+    // The headings have no number.
+    desktop.say(ToEngine::Choose { id: first.id, options: vec![1] });
+    desktop.say(ToEngine::Choose { id: first.id, options: vec![2] });
+    desktop.press_thing(list);
+    let second = desktop.choice();
+    assert_eq!(chosen(&second), ["대한민국"]);
+    desktop.say(ToEngine::Leave { id: second.id });
+    desktop.say(ToEngine::Choose { id: second.id, options: vec![2] });
+    desktop.press_thing(list);
+    assert_eq!(chosen(&desktop.choice()), ["대한민국"]);
+
+    desktop.press_thing(Thing::List(1));
+    let wishes = desktop.choice();
+    assert_eq!((chosen(&wishes), wishes.multiple), (vec!["Käse"], true));
+    desktop.say(ToEngine::Choose { id: wishes.id, options: vec![0, 5] });
+    desktop.press_thing(Thing::List(1));
+    let wishes = desktop.choice();
+    assert_eq!(chosen(&wishes), ["김치", "Zwiebeln"]);
+    // The page goes with the list open.
+    desktop.say(ToEngine::Reload);
+    assert_eq!(desktop.hears(|message| if let ToDesktop::DialogGone { id } = message { Some(*id) } else { None }), wishes.id);
+}
+
+#[test]
+fn a_page_gets_the_files_that_were_picked_and_says_what_lies_under_the_pointer() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.press_thing(Thing::Files);
+    let files = desktop.files();
+    assert_eq!((files.multiple, files.folder, files.kinds[0].as_str()), (true, false, "png"));
+    desktop.say(ToEngine::Picked { id: files.id, paths: vec!["/a/one.png".into(), "/b/two.png".into()] });
+    desktop.hears(|message| matches!(message, ToDesktop::Facts(facts) if facts.title == "Picked one.png & two.png").then_some(()));
+
+    desktop.right_click(place(Thing::Link));
+    let menu = desktop.menu();
+    assert_eq!((menu.link.as_deref(), menu.picture, menu.writes, menu.edits), (Some("http://localhost:3000/linked"), None, false, vec![]));
+    desktop.right_click(place(Thing::Picture));
+    assert_eq!(desktop.menu().picture.as_deref(), Some("http://localhost:3000/picture.png"));
+    desktop.right_click(FIELD);
+    let menu = desktop.menu();
+    assert_eq!((menu.writes, menu.edits), (true, vec![]));
+    desktop.say(ToEngine::Leave { id: menu.id });
+    desktop.say(ToEngine::Paste { text: "글".into() });
+    desktop.right_click(FIELD);
+    let menu = desktop.menu();
+    assert_eq!(menu.edits, [Edit::SelectAll]);
+    desktop.say(ToEngine::Edit { id: menu.id, edit: Edit::SelectAll });
+    desktop.right_click(FIELD);
+    let menu = desktop.menu();
+    assert_eq!(menu.edits, [Edit::Cut, Edit::Copy, Edit::SelectAll]);
+    desktop.say(ToEngine::Edit { id: menu.id, edit: Edit::Cut });
+    assert_eq!(desktop.hears(|message| if let ToDesktop::Copied { text } = message { Some(text.clone()) } else { None }), "글");
+}
+
+#[test]
+fn what_a_person_was_asked_ends_with_the_desktop_and_a_page_nobody_sees_asks_nothing() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.press_thing(Thing::List(0));
+    let lost = desktop.choice().id;
+    let page = desktop.page.clone();
+    drop(desktop);
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE, "pageId": page})));
+    desktop.say(ToEngine::Visible { on: false });
+    desktop.press_thing(Thing::File);
+    // It is asked for and refused before anybody looks again.
+    thread::sleep(Duration::from_millis(200));
+    desktop.say(ToEngine::Visible { on: true });
+    // The page has been told about both that they were left, so this one takes the place of none.
+    desktop.press_thing(Thing::List(1));
+    let asked = desktop.hears(|message| match message {
+        ToDesktop::Choice(choice) => Some(choice.id),
+        ToDesktop::Files(_) | ToDesktop::DialogGone { .. } => panic!("{message:?}"),
+        _ => None,
+    });
+    assert!(asked > lost + 1, "{asked} {lost}");
 }
 
 #[test]

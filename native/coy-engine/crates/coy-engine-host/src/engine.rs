@@ -1,6 +1,7 @@
 //! The seam an engine stands behind. All of it happens on the program's main thread, which Servo asks for.
 use std::cell::{Cell, RefCell};
 use std::fmt;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,7 +9,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use coy_frame_channel::{FrameWriter, InputEvent};
-use coy_page_link::{Dialog, DialogKind, Facts, Place, ToDesktop, place};
+use coy_page_link::{Choice, Dialog, DialogKind, Edit, Facts, Files, Menu, Place, ToDesktop, place};
 use url::Url;
 
 use crate::host::Wake;
@@ -42,6 +43,15 @@ pub trait Page {
     fn paste(&mut self, text: String);
     /// To [`Tell::dialog`], once.
     fn answer(&mut self, id: u64, accept: bool, text: Option<String>);
+    /// To [`Tell::choice`]: of the options that were shown these are chosen from now on, by their numbers. The others are not, and one that was
+    /// not shown stays as it is.
+    fn choose(&mut self, id: u64, options: Vec<usize>);
+    /// To [`Tell::files`]: the person has picked these.
+    fn pick(&mut self, id: u64, paths: Vec<PathBuf>);
+    /// To [`Tell::menu`]: do this with the text where the person has pressed.
+    fn edit(&mut self, id: u64, edit: Edit);
+    /// To each of the three, in place of its answer: the person has left it, and nothing changes.
+    fn leave(&mut self, id: u64);
     /// Paints into the frame channel if there is something new. Only a page that is visible is asked.
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError>;
     /// How long after a turn of its engine the page wants the next, although nothing wakes the program: while it moves. None lets the program
@@ -106,6 +116,14 @@ const LONGEST_MESSAGE: usize = 16 * 1024;
 /// So may its address be, of which a script may make a store for all that the page holds. No other program is started with a longer one, and
 /// what is told of the page has to fit into a message of the link.
 const LONGEST_ADDRESS: usize = 64 * 1024;
+/// How many lines a list to choose from may have, how long each may be, and how many bytes all of them may take on the link, which passes on
+/// no message of over a megabyte.
+const MOST_ROWS: usize = 10_000;
+const LONGEST_LABEL: usize = 300;
+const LONGEST_LIST: usize = 900 * 1024;
+/// How many endings of file names a page may name, and how long one may be. For every kind of picture there are some sixty.
+const MOST_KINDS: usize = 1000;
+const LONGEST_KIND: usize = 32;
 /// How many windows and addresses of the web a page may ask for in one turn. A person wants one.
 const LONGEST_ROW: usize = 8;
 
@@ -118,7 +136,8 @@ struct Told {
     facts: RefCell<Facts>,
     changed: Cell<bool>,
     said: RefCell<Vec<ToDesktop>>,
-    dialogs: Cell<u64>,
+    /// The number of the last question.
+    asked: Cell<u64>,
 }
 
 impl Tell {
@@ -166,19 +185,58 @@ impl Tell {
 
     /// A script waits for a person. The answer comes with the number this returns.
     pub fn dialog(&self, kind: DialogKind, mut message: String, mut value: Option<String>) -> u64 {
-        let id = self.0.dialogs.get() + 1;
-        self.0.dialogs.set(id);
         shorten(&mut message, LONGEST_MESSAGE);
         if let Some(value) = &mut value {
             shorten(value, LONGEST_MESSAGE);
         }
-        self.say(ToDesktop::Dialog(Dialog { id, kind, message, value }));
+        self.ask(|id| ToDesktop::Dialog(Dialog { id, kind, message, value }))
+    }
+
+    /// The person has pressed a list to choose from. The answer comes with the number this returns; its own `id` counts for nothing, nor does
+    /// that of [`Tell::files`] and [`Tell::menu`]. The second number says how many options are shown: a page that has more than a person would
+    /// ever read keeps the rest to itself.
+    pub fn choice(&self, mut choice: Choice) -> (u64, usize) {
+        choice.rows.truncate(MOST_ROWS);
+        let mut bytes = 0;
+        choice.rows.retain_mut(|row| {
+            shorten(&mut row.label, LONGEST_LABEL);
+            // Once one does not fit, none after it does, or the numbers would be those of others.
+            bytes += serde_json::to_vec(row).map_or(LONGEST_LIST, |row| row.len() + 1);
+            bytes <= LONGEST_LIST
+        });
+        let options = choice.rows.iter().filter(|row| !row.heading).count();
+        (self.ask(|id| ToDesktop::Choice(Choice { id, ..choice })), options)
+    }
+
+    /// The page wants files.
+    pub fn files(&self, mut files: Files) -> u64 {
+        files.kinds.retain(|kind| kind.len() <= LONGEST_KIND);
+        files.kinds.truncate(MOST_KINDS);
+        self.ask(|id| ToDesktop::Files(Files { id, ..files }))
+    }
+
+    /// The person has pressed the right button, and the page leaves it to the desktop to show a menu.
+    pub fn menu(&self, menu: Menu) -> u64 {
+        let short = |address: Option<String>| address.filter(|address| address.len() <= LONGEST_ADDRESS);
+        let (link, picture) = (short(menu.link), short(menu.picture));
+        self.ask(|id| ToDesktop::Menu(Menu { id, link, picture, ..menu }))
+    }
+
+    fn ask(&self, question: impl FnOnce(u64) -> ToDesktop) -> u64 {
+        let id = self.0.asked.get() + 1;
+        self.0.asked.set(id);
+        self.say(question(id));
         id
     }
 
-    /// The script waits no more, although nobody answered.
-    pub fn dialog_gone(&self, id: u64) {
-        self.say(ToDesktop::DialogGone { id });
+    /// Nobody waits for the answer to this question any more. If the desktop has not heard of it yet, it never does.
+    pub fn gone(&self, id: u64) {
+        let mut said = self.0.said.borrow_mut();
+        let before = said.len();
+        said.retain(|message| question(message) != Some(id));
+        if said.len() == before {
+            said.push(ToDesktop::DialogGone { id });
+        }
     }
 
     /// The page has died.
@@ -207,10 +265,20 @@ impl Tell {
         self.0.changed.get() || !self.0.said.borrow().is_empty()
     }
 
-    /// The facts if they have changed, and everything else since the last time.
-    pub(crate) fn take(&self) -> (Option<Facts>, Vec<ToDesktop>) {
+    /// The facts if they have changed, and everything else since the last time. The host takes it, and whoever drives a page without one.
+    pub fn take(&self) -> (Option<Facts>, Vec<ToDesktop>) {
         let facts = self.0.changed.replace(false).then(|| self.0.facts.borrow().clone());
         (facts, self.0.said.take())
+    }
+}
+
+/// The number of the question that a message asks.
+pub(crate) fn question(message: &ToDesktop) -> Option<u64> {
+    match message {
+        ToDesktop::Dialog(Dialog { id, .. }) | ToDesktop::Choice(Choice { id, .. }) | ToDesktop::Files(Files { id, .. }) | ToDesktop::Menu(Menu { id, .. }) => {
+            Some(*id)
+        }
+        _ => None,
     }
 }
 
@@ -235,6 +303,8 @@ fn shorten_address(text: &mut String) {
 
 #[cfg(test)]
 mod tests {
+    use coy_page_link::Row;
+
     use super::*;
 
     #[test]
@@ -277,6 +347,54 @@ mod tests {
             tell.facts(|facts| facts.url = url);
             assert_eq!(tell.take().0.unwrap().url, expected);
         }
+    }
+
+    #[test]
+    fn a_list_to_choose_from_always_fits_into_a_message_and_keeps_its_numbers() {
+        let tell = Tell::default();
+        let told = |rows: Vec<Row>| {
+            let (id, options) = tell.choice(Choice { id: 77, multiple: true, rows, ..Choice::default() });
+            let Some(message @ ToDesktop::Choice(_)) = tell.take().1.pop() else { panic!("no choice") };
+            assert!(serde_json::to_vec(&message).unwrap().len() < coy_page_link::LONGEST_LINE);
+            let ToDesktop::Choice(choice) = message else { unreachable!() };
+            assert_eq!(choice.id, id);
+            assert!(choice.multiple);
+            (choice.rows, options)
+        };
+        let row = |label: &str| Row { label: label.into(), ..Row::default() };
+        let (rows, options) = told(vec![Row { heading: true, ..row("g") }, Row { within: true, ..row("a") }, row(&"한".repeat(200))]);
+        assert_eq!((rows.len(), options, rows[2].label.len()), (3, 2, LONGEST_LABEL));
+        // Steam's years, and more than anybody reads.
+        assert_eq!(told(vec![row("1990"); 120]).1, 120);
+        assert_eq!(told(vec![row("1990"); 20_000]).1, MOST_ROWS);
+        // Each of these takes six bytes for one on the link.
+        let (rows, options) = told(vec![row(&"\u{1}".repeat(300)); 20_000]);
+        assert!((400..MOST_ROWS).contains(&options) && rows.len() == options, "{options}");
+    }
+
+    #[test]
+    fn what_a_page_wants_of_files_and_says_of_a_place_is_bounded() {
+        let tell = Tell::default();
+        let id = tell.files(Files { kinds: [vec!["x".repeat(33)], vec!["png".into(); 3000]].concat(), ..Files::default() });
+        let Some(ToDesktop::Files(files)) = tell.take().1.pop() else { panic!("no files") };
+        assert_eq!((files.id, files.kinds.len(), files.kinds[0].as_str()), (id, MOST_KINDS, "png"));
+        let long = Some(format!("data:image/png;base64,{}", "A".repeat(LONGEST_ADDRESS)));
+        let id = tell.menu(Menu { link: Some("http://localhost/".into()), picture: long, writes: true, ..Menu::default() });
+        let menu = Menu { id, link: Some("http://localhost/".into()), writes: true, ..Menu::default() };
+        assert_eq!(tell.take().1, [ToDesktop::Menu(menu)]);
+    }
+
+    #[test]
+    fn a_question_that_is_taken_back_at_once_is_not_heard_of() {
+        let tell = Tell::default();
+        let first = tell.choice(Choice::default()).0;
+        tell.gone(first);
+        assert_eq!(tell.take(), (None, vec![]));
+        let second = tell.menu(Menu::default());
+        assert_ne!(first, second);
+        tell.take();
+        tell.gone(second);
+        assert_eq!(tell.take().1, [ToDesktop::DialogGone { id: second }]);
     }
 
     #[test]

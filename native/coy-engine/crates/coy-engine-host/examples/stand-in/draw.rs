@@ -4,6 +4,8 @@ pub type Color = [u8; 4];
 pub const PAPER: Color = [250, 250, 250, 255];
 pub const INK: Color = [40, 30, 30, 255];
 pub const MARK: Color = [40, 120, 250, 255];
+/// Behind selected text.
+pub const CHOSEN: Color = [250, 210, 170, 255];
 
 /// The width and height a letter takes, with the space around it.
 pub const LETTER: (f32, f32) = (12., 18.);

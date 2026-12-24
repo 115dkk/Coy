@@ -1,5 +1,6 @@
 //! The main loop, and the pages with their links and frames.
 use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::core::{ATTACH, Core, End, FromCore, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, Refusal};
-use crate::engine::{Engine, Page, Painted, Size, Tell, Waker};
+use crate::engine::{Engine, Page, Painted, Size, Tell, Waker, question};
 use crate::keys;
 
 /// Everything that ends the main loop's sleep.
@@ -102,6 +103,9 @@ struct Held<P> {
     cursor: Option<ToDesktop>,
     caret: Option<ToDesktop>,
     dialogs: Vec<Dialog>,
+    /// The choices, files and menus that are open on the desktop, by their numbers. They are for the person who has just pressed something, so
+    /// one that comes back is not told of them again.
+    open: Vec<u64>,
     /// Why there is no page to see, or not the one that was asked for, if it came about while no desktop was there.
     missed: Option<ToDesktop>,
 }
@@ -195,6 +199,7 @@ impl<E: Engine> Host<E> {
                     Heard::Said(message) => held.obey(message),
                     Heard::Ended(_) => {
                         held.until = Some(Instant::now() + self.limits.alone);
+                        held.leaves();
                         held.show(false);
                         held.page.focus(false);
                     }
@@ -225,6 +230,7 @@ impl<E: Engine> Host<E> {
         if let Some(held) = known.and_then(|id| self.pages.get_mut(&id)) {
             // Whoever comes last has the page. The link before it closes as it is dropped.
             (held.link, held.number, held.until) = (link, number, until);
+            held.leaves();
             held.show(false);
             return Ok(answer);
         }
@@ -260,6 +266,7 @@ impl<E: Engine> Host<E> {
             cursor: None,
             caret: None,
             dialogs: Vec::new(),
+            open: Vec::new(),
             missed: None,
         };
         self.pages.insert(page, held);
@@ -273,15 +280,33 @@ impl<P: Page> Held<P> {
         self.visible && self.until.is_none()
     }
 
-    fn say(&mut self, message: &ToDesktop) {
+    /// Answers whether the desktop hears it.
+    fn say(&mut self, message: &ToDesktop) -> bool {
         // Without a desktop there is nobody to tell, and one that comes is told what still counts. It hears `ready` before all else.
         if self.until.is_some() {
             if matches!(message, ToDesktop::Elsewhere { .. } | ToDesktop::Failed { .. }) {
                 self.missed = Some(message.clone());
             }
-        } else if self.link.send(message) == Err(SendError::TooLong) {
+            return false;
+        }
+        let sent = self.link.send(message);
+        if sent == Err(SendError::TooLong) {
             eprintln!("a page said more than its link takes at once");
         }
+        sent.is_ok()
+    }
+
+    /// The desktop has gone, and nobody answers what was open there.
+    fn leaves(&mut self) {
+        for id in std::mem::take(&mut self.open) {
+            self.page.leave(id);
+        }
+    }
+
+    /// Whether this one was open. It is answered once.
+    fn closes(&mut self, id: u64) -> bool {
+        let at = self.open.iter().position(|open| *open == id);
+        at.map(|at| self.open.remove(at)).is_some()
     }
 
     fn show(&mut self, on: bool) {
@@ -317,8 +342,12 @@ impl<P: Page> Held<P> {
                     self.broken = false;
                     self.page.navigate(&url);
                 }
-                Ok((Place::Elsewhere, url)) => self.say(&ToDesktop::Elsewhere { url: url.into() }),
-                Ok((Place::Nowhere, _)) | Err(_) => self.say(&ToDesktop::Failed { url, why: "this is no address of a page".into() }),
+                Ok((Place::Elsewhere, url)) => {
+                    self.say(&ToDesktop::Elsewhere { url: url.into() });
+                }
+                Ok((Place::Nowhere, _)) | Err(_) => {
+                    self.say(&ToDesktop::Failed { url, why: "this is no address of a page".into() });
+                }
             },
             ToEngine::Back => self.page.back(),
             ToEngine::Forward => self.page.forward(),
@@ -338,6 +367,26 @@ impl<P: Page> Held<P> {
                 if let Some(at) = self.dialogs.iter().position(|dialog| dialog.id == id) {
                     self.dialogs.remove(at);
                     self.page.answer(id, accept, text);
+                }
+            }
+            ToEngine::Choose { id, options } => {
+                if self.closes(id) {
+                    self.page.choose(id, options.into_iter().map(|option| option as usize).collect());
+                }
+            }
+            ToEngine::Picked { id, paths } => {
+                if self.closes(id) {
+                    self.page.pick(id, paths.into_iter().map(PathBuf::from).collect());
+                }
+            }
+            ToEngine::Edit { id, edit } => {
+                if self.closes(id) {
+                    self.page.edit(id, edit);
+                }
+            }
+            ToEngine::Leave { id } => {
+                if self.closes(id) {
+                    self.page.leave(id);
                 }
             }
             // Not for the page.
@@ -410,10 +459,22 @@ impl<P: Page> Held<P> {
                 self.believe(facts);
             }
             for message in said {
+                let opens = question(&message).filter(|_| !matches!(message, ToDesktop::Dialog(_)));
                 if self.astray.is_some() {
                     // Nobody sees who asks. A script that waits is told no.
                     if let ToDesktop::Dialog(dialog) = message {
                         self.page.answer(dialog.id, false, None);
+                    } else if let Some(id) = opens {
+                        self.page.leave(id);
+                    }
+                    continue;
+                }
+                if let Some(id) = opens {
+                    // The person has pressed something and gone to another tab.
+                    if self.shown() && self.say(&message) {
+                        self.open.push(id);
+                    } else {
+                        self.page.leave(id);
                     }
                     continue;
                 }
@@ -422,7 +483,10 @@ impl<P: Page> Held<P> {
                     ToDesktop::Caret { .. } => self.caret = Some(message.clone()),
                     ToDesktop::CaretGone => self.caret = None,
                     ToDesktop::Dialog(dialog) => self.dialogs.push(dialog.clone()),
-                    ToDesktop::DialogGone { id } => self.dialogs.retain(|dialog| dialog.id != *id),
+                    ToDesktop::DialogGone { id } => {
+                        self.dialogs.retain(|dialog| dialog.id != *id);
+                        self.closes(*id);
+                    }
                     _ => {}
                 }
                 self.say(&message);
@@ -447,7 +511,8 @@ impl<P: Page> Held<P> {
                 self.tell.facts(|known| known.clone_from(&facts));
             }
             self.facts = facts;
-            return self.say(&ToDesktop::Facts(self.facts.clone()));
+            self.say(&ToDesktop::Facts(self.facts.clone()));
+            return;
         }
         if self.astray.as_ref() == Some(&facts.url) {
             return;
