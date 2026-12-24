@@ -898,6 +898,49 @@ async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
     assert!(bodies[4].contains("prompt op-4") && bodies[4].contains("still warm"));
 }
 
+/// Somebody puts back what the head took out and writes again hours later, when the cache is gone for its age too: the message goes
+/// out with the whole conversation, and the head is not asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_context_that_was_put_back_goes_out_whole_however_late() {
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let long = "a sentence of a long answer. ".repeat(6_000);
+    let pass = "{\"do\":\"remove\",\"ids\":[\"1\"]}\n{\"do\":\"finish\"}";
+    let (provider, mut heard) = claude("anthropic", vec![says(&long), says("short"), says(pass), says("on we go"), says("whole again")]);
+    let (world, mocked) = editing(provider.clone(), store, data.path()).await;
+    let mut header = anthropic();
+    header["providerCacheOpts"] = json!({ "cacheStrategy": strategy() });
+    let (id, handle) = started_thread(&world, header).await;
+    let mut asked: Vec<String> = Vec::new();
+    // Every request is sent at `SENT`; the time each message comes at, and how many requests it makes.
+    for (op, hours, requests) in [("op-1", 0.0, 1), ("op-2", 0.0, 1), ("op-3", 3.0, 2), ("op-4", 90.0, 1)] {
+        *lock(&mocked.now) = SENT + hours * HOUR + 1000.0;
+        let covered = handle.header_snapshot().get("turnCoverage").cloned();
+        handle
+            .request(request("turn/start", json!({ "threadId": id, "opId": op, "input": { "prompt": format!("prompt {op}") } }), op))
+            .await
+            .expect("turn/start");
+        for _ in 0..requests {
+            let sent = mixdog_rt::time::timeout(Duration::from_secs(30), heard.recv()).await.unwrap_or_else(|_| panic!("{op}: a request within 30 s"));
+            asked.push(String::from_utf8(provider.codec.encode(&sent.expect("alive")).expect("encodes").body.to_vec()).unwrap());
+        }
+        let settled = || (handle.header_snapshot().get("turnCoverage").cloned() != covered && !handle.turn_busy()).then_some(());
+        eventually_on_awaiting(|| format!("turn {op} settled"), &[handle.stepped()], settled).await;
+        assert!(heard.try_recv().is_err(), "{op}: nothing else was sent");
+        if op == "op-3" {
+            assert!(!asked.last().unwrap().contains(&long), "the head took it out");
+            world.rig.clock.0.store((SENT + 4.0 * HOUR) as u64, std::sync::atomic::Ordering::SeqCst);
+            let edit = world.directory.history_records(&id).await.expect("history").into_iter().rev().find_map(|row| {
+                let mixdog_store::schema::blob::Slot::Inline(body) = &row.body else { return None };
+                (body["kind"] == "contextEdit").then(|| mixdog_core_api::ids::ItemId::from(row.iid.as_str().to_owned()))
+            });
+            let answer = world.directory.undo_context_edit(&id, &edit.expect("the edit")).await.expect("undone");
+            assert_eq!((answer.undone, answer.restored), (true, 1));
+        }
+    }
+    assert!(asked.last().unwrap().contains(&long), "the person put it back");
+}
+
 /// [`ClaudeEcho`], while whose third answer a call in the background ends: its provisional row takes the final result.
 struct MeanwhileEnds {
     inner: Arc<ClaudeEcho>,

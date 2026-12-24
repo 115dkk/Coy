@@ -1,7 +1,7 @@
 //! A rewritten model context lands ([`super::super::context_edit`]): the head's edit inside its turn, and its undoing between
 //! turns.
 
-use super::super::context_edit::{ContextChange, header_change};
+use super::super::context_edit::{ContextChange, PUT_BACK_AT, header_change};
 use super::super::turn_ops::SideEnd;
 use super::*;
 use mixdog_core_api::ids::ItemId;
@@ -41,7 +41,11 @@ impl SessionActor {
             replacement: Slot::Inline(replacement.into_iter().map(|(iid, body)| ReplacementEntry { iid: iid.as_str().to_owned(), body }).collect()),
         });
         self.accept_record(context, Class::Normal, Display::None, Vec::new(), Vec::new());
-        let header = header_change(&self.projected.header, &self.deps.cache_tail, &self.id, self.deps.clock.now_ms());
+        let now = self.deps.clock.now_ms();
+        let mut header = header_change(&self.projected.header, &self.deps.cache_tail, &self.id, now);
+        if !first {
+            header.set.insert(PUT_BACK_AT.into(), Value::from(now));
+        }
         self.accept_record(Record::Meta(MetaRecord { op: None, change: Slot::Inline(header) }), Class::Normal, Display::None, Vec::new(), Vec::new());
         self.accept_edit_row(turn, &id, row, first, vec![durable]);
         self.outbox.end_unit();

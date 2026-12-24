@@ -43,6 +43,17 @@ fn what_parts_the_next_request_from_the_entry_is_named() {
     assert_eq!(broken(&Sent { rewritten: true, ..sent() }, &with(json!({}))), Some(GoneWhy::Rewritten));
 }
 
+/// What somebody put back counts for the next message, however late, and no longer once that one was answered.
+#[test]
+fn a_context_put_back_counts_until_the_next_request() {
+    let put_back = |at: i64, sent_at: i64| header(json!({ "contextPutBackAt": at, "lastProviderSendAt": sent_at }));
+    assert!(put_back_since(Some(&sent()), &put_back(2_000, 1_000)));
+    assert!(put_back_since(None, &put_back(2_000, 1_000)), "the record of the send is dropped after two days, the header stays");
+    assert!(!put_back_since(Some(&sent()), &put_back(2_000, 3_000)));
+    assert!(!put_back_since(Some(&Sent { at: 3_000, ..sent() }), &put_back(2_000, 1_000)));
+    assert!(!put_back_since(Some(&sent()), &header(json!({}))));
+}
+
 #[test]
 fn a_record_of_what_was_sent_reads_as_it_was_written() {
     let rewritten = Sent { rewritten: true, ..sent() };

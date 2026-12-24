@@ -34,6 +34,9 @@ const UNDO_LOOKS: usize = 4;
 /// The kind of the display row an edit shows.
 pub const ROW: &str = "contextEdit";
 
+/// The header field that says when somebody put an edit back: the message after it goes out whole, however long ago the cache ended.
+pub const PUT_BACK_AT: &str = "contextPutBackAt";
+
 /// The rows the model context restarts at, and the row the person reads of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContextChange {

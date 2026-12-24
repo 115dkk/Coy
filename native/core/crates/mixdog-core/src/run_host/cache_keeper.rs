@@ -28,6 +28,7 @@ use mixdog_core_api::ids::ThreadId;
 use mixdog_core_config::config::Config;
 use mixdog_core_ports::ports::threads::Section;
 use mixdog_core_session::session::cache_gone::{Gone, WhenGone};
+use mixdog_core_session::session::context_edit::PUT_BACK_AT;
 use mixdog_store::agent_mode::{is_agent_owner, session_mode_of};
 use mixdog_store::schema::record::Header;
 use serde_json::{Value, json};
@@ -118,6 +119,17 @@ pub(super) fn next_route(header: &Header) -> (String, String, String) {
     (canonical_route_provider(&picked("provider")), picked("model"), account)
 }
 
+/// When the conversation last sent a request that was answered.
+fn last_send(sent: Option<&Sent>, header: &Header) -> Option<i64> {
+    let recorded = header.get("lastProviderSendAt").and_then(Value::as_f64).filter(|at| at.is_finite() && *at > 0.0).map(|at| at as i64);
+    sent.map(|sent| sent.at).into_iter().chain(recorded).max()
+}
+
+/// Whether somebody put an edit of the context back after that send.
+fn put_back_since(sent: Option<&Sent>, header: &Header) -> bool {
+    header.get(PUT_BACK_AT).and_then(Value::as_i64).is_some_and(|at| last_send(sent, header).is_none_or(|sent| sent <= at))
+}
+
 fn declared_lifetime(header: &Header) -> Lifetime {
     let strategy = header.get("providerCacheOpts").and_then(|opts| opts.get("cacheStrategy"));
     tail_cache_lifetime_ms(text_of(header, "provider"), strategy).map_or(Lifetime::Unnamed, Lifetime::Named)
@@ -181,7 +193,6 @@ impl CacheKeeper {
     pub fn status(&self, thread: &ThreadId, header: &Header) -> Status {
         let now = self.parts.clock.now_ms();
         let sent = self.sent(thread.as_str());
-        let recorded = header.get("lastProviderSendAt").and_then(Value::as_f64).filter(|at| at.is_finite() && *at > 0.0).map(|at| at as i64);
         let books = self.parts.directory.directory().map(|directory| directory.deps().cache_tail.clone());
         let proven = books.and_then(|books| books.proven(thread.as_str(), header.get("cacheTailBook"), now));
         // The warmer's touch is the same proof, kept across a restart while the thread is not loaded.
@@ -189,7 +200,7 @@ impl CacheKeeper {
         let proven = proven.into_iter().chain(touched).max_by_key(|entry| entry.touched_at);
         entry_status(&Facts {
             now,
-            last_send: sent.as_ref().map(|sent| sent.at).into_iter().chain(recorded).max(),
+            last_send: last_send(sent.as_ref(), header),
             lifetime: declared_lifetime(header),
             proven,
             broken: sent.as_ref().and_then(|sent| broken(sent, header)),
@@ -205,6 +216,10 @@ impl CacheKeeper {
     /// entry its request would read is gone.
     pub fn head_edits(&self, thread: &ThreadId, header: &Header) -> bool {
         if self.settings().when_gone != mixdog_ai::cache_keep::WhenGone::HeadEdits || !is_kept(header) {
+            return false;
+        }
+        // Whoever put everything back meant it for the message after that, also when it comes a day later.
+        if put_back_since(self.sent(thread.as_str()).as_ref(), header) {
             return false;
         }
         let status = self.status(thread, header);

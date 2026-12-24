@@ -179,7 +179,8 @@ context what it no longer needs:
   with everything put back.
 
 A context somebody just shaped (a compaction, a rewind, an edit undone) is left
-as it is. A change of the tools or the instructions also ends an entry, but is
+as it is. After an edit was undone that holds for the next message, however late
+it comes. A change of the tools or the instructions also ends an entry, but is
 noticed only by the next answer.
 
 **No summary without Auto-compact.** With `compaction.auto` off nothing puts a
