@@ -904,6 +904,9 @@ impl Shared {
             capabilities: {
                 let mut capabilities = config.capabilities.clone();
                 capabilities.remote = mixdog_app_protocol::remote_flags::remote_capabilities((config.native_push)());
+                if origin != Origin::Local || window.is_some() {
+                    capabilities.browser_engine = v1::CapabilityState::Unavailable { detail: v1::ENGINE_NOT_LOCAL.to_owned() };
+                }
                 capabilities
             },
             connection: v1::ConnectionInfo { origin, device, window: window.map(|window| window.id.to_string()) },

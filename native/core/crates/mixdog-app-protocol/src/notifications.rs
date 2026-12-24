@@ -430,6 +430,10 @@ pub enum ClientNotification {
     #[serde(rename = "host/browser/userInput")]
     #[cfg_attr(feature = "codegen", ts(rename = "host/browser/userInput"))]
     HostBrowserUserInput(crate::v2::browser_engine::HostBrowserUserInputParams),
+    /// How many pages the engine host the core started has open.
+    #[serde(rename = "host/browser/pages")]
+    #[cfg_attr(feature = "codegen", ts(rename = "host/browser/pages"))]
+    HostBrowserPages(crate::v2::browser_surface::HostBrowserPagesParams),
     /// The phone painted a JPEG-view frame (`browser/frame`): its next one may go out.
     #[serde(rename = "browser/streamAck")]
     #[cfg_attr(feature = "codegen", ts(rename = "browser/streamAck"))]
@@ -506,6 +510,7 @@ pub static CLIENT_NOTIFICATIONS: &[crate::common::NotificationSpec] = &[
     crate::common::NotificationSpec { method: "host/browser/events", params: "HostBrowserEventsParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/page/facts", params: "HostBrowserPageFactsParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/userInput", params: "HostBrowserUserInputParams", delivery: None },
+    crate::common::NotificationSpec { method: "host/browser/pages", params: "HostBrowserPagesParams", delivery: None },
     crate::common::NotificationSpec { method: "browser/streamAck", params: "BrowserStreamAckParams", delivery: None },
     crate::common::NotificationSpec { method: "host/notification/clicked", params: "HostNotificationClickedParams", delivery: None },
     crate::common::NotificationSpec { method: "host/window/closed", params: "HostWindowClosedParams", delivery: None },

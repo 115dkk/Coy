@@ -542,12 +542,9 @@ impl Running {
         let limits = core.limits().clone();
         let hub = ConnectionHub::new(limits.clone())?;
         let origins = hub.clone();
-        let server = AppServer::new(
-            core.clone(),
-            outgoing.clone(),
-            Arc::new(move |id| origins.origin_of(id)),
-            ServerConfig { native_push: core.native_push_offered(), ..server_config(limits, core.defaults_separation()) },
-        )?;
+        let mut config = ServerConfig { native_push: core.native_push_offered(), ..server_config(limits, core.defaults_separation()) };
+        config.capabilities.browser_engine = core.page_engine().supervisor.capability();
+        let server = AppServer::new(core.clone(), outgoing.clone(), Arc::new(move |id| origins.origin_of(id)), config)?;
         // One sink for every connection line, served or not.
         let sink = core.log_line_sink();
         server.set_connection_log(sink.clone()).unwrap_or_else(|_| unreachable!("a server built a line above has no connection log yet"));
@@ -600,6 +597,8 @@ pub(crate) fn server_config(limits: Limits, defaults_separation: mixdog_app_prot
             remote: mixdog_app_protocol::remote_flags::remote_capabilities(false),
             // The server holds a window-scoped connection to the window method table and echoes its id (`connection.window`).
             window_scope: 1,
+            // Whether the engine is installed: `Running::build` puts what the core found.
+            browser_engine: CapabilityState::Unavailable { detail: mixdog_app_protocol::v1::ENGINE_NOT_INSTALLED.to_owned() },
         },
         native_push: Arc::new(|| false),
         limits,

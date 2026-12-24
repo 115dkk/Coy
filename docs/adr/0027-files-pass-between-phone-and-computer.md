@@ -1,5 +1,5 @@
 ---
-status: proposed (2026-12-24); the scope and the defaults of decision 4 are the owner's, the rest is to be proven by the first slice
+status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first slice stands and has proven decisions 2, 3 and 7 on one computer; the network and the phone are to come
 ---
 
 # Files pass between the phone and the computer, whoever sends them
@@ -17,8 +17,8 @@ Raising the numbers is not enough. A piece in base64 is a third larger, a long t
 ## Decisions
 
 1. **A file is offered, and the receiving side decides.** An offer has an id, a name, a size, who sends it (the person, or which session's agent) and what it is for. The other side accepts, and pulls the bytes. Both sides can offer and both can receive: nothing in the messages says "phone" or "computer", so an agent on the phone needs no second protocol.
-2. **The bytes have a connection of their own.** It goes to the same door, with the same pinned certificates (ADR 0010) and an application protocol name of its own, and carries raw bytes instead of JSON. The offers and the progress stay on the conversation's connection. A transfer yields to the conversation.
-3. **The size is bounded by the free space of the receiving side alone.** Neither side holds more than a few blocks in memory. A transfer has no lifetime. It ends when it is complete, cancelled, or the phone is removed. The receiving side writes a partial file next to the target and a list of the blocks it holds, each with its digest. After a lost connection, a change of network or a restart it asks for the missing blocks only. A source that changed meanwhile is told, and never mixed. The file gets its name when every block is there and on the disk.
+2. **The bytes have a connection of their own**, one for each transfer. It goes to the same door, with the same pinned certificates (ADR 0010) and an application protocol name of its own, and carries raw bytes instead of JSON. The offers and the progress stay on the conversation's connection. A transfer yields to the conversation.
+3. **The size is bounded by the free space of the receiving side alone.** The receiver grants how far the sender may go, from what it has written and a window of 8 MiB. So neither side holds more than the window, to pause is to grant nothing more, and a smaller window makes a transfer yield to the conversation. A transfer has no lifetime. It ends when it is complete, cancelled, or the phone is removed. The receiving side writes a partial file next to the target and a small record beside it. Bytes come in order, so what is missing is always the end of the file, and one number says where to go on. It is raised only when the bytes below it are on the disk. After a lost connection, a change of network or a restart the transfer goes on there, if the source has the same size and stamp and the last piece held (up to 1 MiB) has the same digest on both sides. A source that changed is told and starts again from nothing; bytes of two versions are never mixed. The file gets its name when every byte is there and on the disk.
 4. **On Wi-Fi the phone receives by itself, on mobile data it asks first** and says how large the file is. The person can change either: always ask, ask on mobile data (the default), never ask. A Wi-Fi that Android calls metered, such as another phone's hotspot, counts as mobile data. A transfer that began on Wi-Fi stops and asks when the phone falls back to mobile data.
 5. **Files land where the person finds them.** On the phone that is `Download/Coy`, or a folder the person chose. On the computer it is the folder of the session the file was sent to, else `Coy` in the downloads. A file never replaces another, and nothing is opened or run by itself. A name is cleaned of what the receiving system cannot hold, and of paths.
 6. **An agent sends with a tool**, under the rules its reading tools have: what it may not read it cannot send, and auto mode judges the call as any other. The conversation shows the file with its progress. A file the person sends from the phone goes to a session as a path on the computer, not as an attachment inside the prompt, so the limits of attachments do not apply to it.
@@ -28,7 +28,7 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 
 ## Order
 
-1. The crate with its messages, tested against itself: a file of 20 GiB in constant memory (sparse, so that it costs no disk), breaks at every step, a changed source, a full disk.
+1. _Done._ The crate with its messages (`mixdog-parcel`), and a file that is sent and a folder that receives for the computer (`mixdog-parcel-folder`). Cut after every byte count in both directions, with and without a crash of the receiver, a transfer ends with the file that was sent. 20 GiB went through in under 9 MB of memory. The phone gets a store of its own, held to the same kit of checks.
 2. The core's door and the software phone, both ways.
 3. The app: receive, the question on mobile data, the setting, and "share to Coy" from other apps.
 4. The agent's tool, and the row in the conversation on both sides.
@@ -44,3 +44,10 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 - **Raising Mixdog's limits.** Cheapest, but the three faults above stay. Those methods remain for what they serve today.
 - **Binary frames on the conversation's connection** (ADR 0010 foresaw them). One lost packet then stops the conversation as well, because both share one stream.
 - **A folder kept the same on both sides.** Another product, with conflicts and deletions of its own. Offers can carry it later.
+- **A list of blocks with their digests**, as this ADR first had it. It allows holes, but nothing here makes any: one connection delivers in order. The list would have cost a digest of every block on both sides and a record that grows with the file.
+
+## Known limits
+
+- Other bytes under the same size and time of change, deeper than the last 1 MiB of what is held, cannot be noticed.
+- A stick with FAT or exFAT may give a file another number when it is plugged in again. That reads as a change, and the transfer starts over.
+- The number is raised before the sender knows, so a crash between the file's naming and the note of it can bring a second copy, never a loss.

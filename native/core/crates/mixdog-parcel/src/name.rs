@@ -1,0 +1,158 @@
+//! Names of files that another computer thought of.
+
+/// The longest name [`clean_file_name`] gives, in bytes of UTF-8. File systems take 255, which leaves room for the number of
+/// [`other_name`] and for what a program adds while it writes.
+pub const MAX_NAME_BYTES: usize = 200;
+
+/// The longest ending that is kept as one, with its dot.
+const MAX_ENDING_BYTES: usize = 16;
+
+/// `name` as a name any system can hold: the last part of a path of either system, without what would break a line or turn
+/// the direction of the text (`gpj.exe` shown as `exe.jpg`), with `_` for the characters Windows refuses. The receiving side
+/// applies it, whatever the sending side says.
+pub fn clean_file_name(name: &str) -> String {
+    let last = name.split(['/', '\\']).rfind(|part| !trim_end(part).is_empty()).unwrap_or_default();
+    let clean: String = last.chars().filter(|character| !is_hidden(*character)).map(|character| if is_refused(character) { '_' } else { character }).collect();
+    let mut clean = trim_end(&clean).to_owned();
+    if clean.is_empty() {
+        return "file".to_owned();
+    }
+    if is_device(&clean) {
+        clean.insert(0, '_');
+    }
+    if clean.len() > MAX_NAME_BYTES {
+        let (stem, ending) = split_ending(&clean);
+        let stem = &stem[..stem.floor_char_boundary(MAX_NAME_BYTES - ending.len())];
+        clean = trim_end(&format!("{stem}{ending}")).to_owned();
+    }
+    clean
+}
+
+/// The `nth` name to try when `name` is taken: `report.pdf`, 2 gives `report (2).pdf`. The first is `name` itself.
+pub fn other_name(name: &str, nth: u32) -> String {
+    if nth < 2 {
+        return name.to_owned();
+    }
+    let (stem, ending) = split_ending(name);
+    format!("{stem} ({nth}){ending}")
+}
+
+/// Windows drops them from the end of a name without a word, and the file would have another name than the one shown.
+fn trim_end(name: &str) -> &str {
+    name.trim_end_matches(|character: char| character == '.' || character.is_whitespace())
+}
+
+fn is_refused(character: char) -> bool {
+    matches!(character, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+}
+
+/// Control characters, the ends of a line and a paragraph, and the marks and brackets that change the direction of text.
+fn is_hidden(character: char) -> bool {
+    character.is_control() || matches!(character, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Whether Windows takes `name` for a device, whatever its ending and its case.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end().to_uppercase();
+    let numbered = || {
+        let digit = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))?;
+        Some(matches!(digit, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+    };
+    matches!(&*stem, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered() == Some(true)
+}
+
+/// The name and its ending, dot included: `a.tar.gz` ends in `.tar.gz`, while `.bashrc` and `v1.2 notes` have no ending.
+fn split_ending(name: &str) -> (&str, &str) {
+    let ending_at = |name: &str| {
+        let at = name.rfind('.').filter(|at| *at > 0)?;
+        let ending = &name[at + 1..];
+        (!ending.is_empty() && ending.len() < MAX_ENDING_BYTES && ending.chars().all(char::is_alphanumeric)).then_some(at)
+    };
+    let Some(at) = ending_at(name) else { return (name, "") };
+    let packed = ending_at(&name[..at]).filter(|inner| name[*inner..at].eq_ignore_ascii_case(".tar"));
+    name.split_at(packed.unwrap_or(at))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_one_any_system_can_hold() {
+        for (given, clean) in [
+            ("report.pdf", "report.pdf"),
+            ("내 영상 🦀.mp4", "내 영상 🦀.mp4"),
+            (".gitignore", ".gitignore"),
+            // Paths of either system, also ones that lead out.
+            ("/etc/passwd", "passwd"),
+            ("../../.ssh/authorized_keys", "authorized_keys"),
+            (r"C:\Users\me\a.txt", "a.txt"),
+            (r"..\..\a/b\c.txt", "c.txt"),
+            ("folder/", "folder"),
+            ("folder/..", "folder"),
+            ("C:a.txt", "C_a.txt"),
+            ("a.txt:hidden", "a.txt_hidden"),
+            // What a system refuses, or shows as something else.
+            ("a<b>c\"d|e?f*g", "a_b_c_d_e_f_g"),
+            ("a\0b\nc\td\u{7f}\u{85}e\u{2028}f", "abcdef"),
+            ("invoice\u{202e}fdp.exe", "invoicefdp.exe"),
+            ("\u{2066}\u{200f}a\u{61c}.txt", "a.txt"),
+            ("name. . .", "name"),
+            ("name.txt \u{a0}", "name.txt"),
+            // Devices of Windows.
+            ("CON", "_CON"),
+            ("nul.txt", "_nul.txt"),
+            ("Com1.tar.gz", "_Com1.tar.gz"),
+            ("lpt³", "_lpt³"),
+            ("aux .c", "_aux .c"),
+            ("conout$", "_conout$"),
+            ("COM0", "COM0"),
+            ("COM10", "COM10"),
+            ("console.log", "console.log"),
+            // Nothing left.
+            ("", "file"),
+            ("...", "file"),
+            ("../..", "file"),
+            (" \u{202e}\n", "file"),
+            ("/", "file"),
+        ] {
+            assert_eq!(clean_file_name(given), clean, "{given:?}");
+            assert_eq!(clean_file_name(clean), clean, "cleaning twice changes {clean:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_name_keeps_its_ending() {
+        let cut = clean_file_name(&format!("{}.tar.gz", "가".repeat(100)));
+        assert_eq!(cut, format!("{}.tar.gz", "가".repeat((MAX_NAME_BYTES - 7) / 3)));
+        assert_eq!(clean_file_name(&"a".repeat(500)), "a".repeat(MAX_NAME_BYTES));
+        // The cut would leave a space at the end.
+        assert_eq!(clean_file_name(&format!("{} b", "a".repeat(MAX_NAME_BYTES - 1))), "a".repeat(MAX_NAME_BYTES - 1));
+        // Too long to be an ending.
+        assert_eq!(clean_file_name(&format!("a.{}", "b".repeat(500))), format!("a.{}", "b".repeat(MAX_NAME_BYTES - 2)));
+        for length in MAX_NAME_BYTES - 8..MAX_NAME_BYTES + 8 {
+            let clean = clean_file_name(&format!("{}🦀.mp4", "a".repeat(length)));
+            assert!(clean.len() <= MAX_NAME_BYTES && clean.ends_with(".mp4"), "{length}");
+            assert_eq!(clean_file_name(&clean), clean);
+        }
+    }
+
+    #[test]
+    fn another_name_has_a_number_before_the_ending() {
+        for (name, nth, other) in [
+            ("report.pdf", 1, "report.pdf"),
+            ("report.pdf", 2, "report (2).pdf"),
+            ("a.tar.gz", 2, "a (2).tar.gz"),
+            ("a.TAR.xz", 10, "a (10).TAR.xz"),
+            ("report.final.pdf", 3, "report.final (3).pdf"),
+            ("Makefile", 2, "Makefile (2)"),
+            (".bashrc", 2, ".bashrc (2)"),
+            (".tar.gz", 2, ".tar (2).gz"),
+            ("v1.2 notes", 2, "v1.2 notes (2)"),
+        ] {
+            assert_eq!(other_name(name, nth), other);
+        }
+        let longest = other_name(&clean_file_name(&"a".repeat(500)), u32::MAX);
+        assert!(longest.len() <= 255 && clean_file_name(&other_name("a.b", 2)) == "a (2).b");
+    }
+}

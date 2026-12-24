@@ -398,6 +398,8 @@ pub async fn attach(booting: Booting, core: Arc<ComposedCore>, outgoing: Arc<mix
     // either port is published.
     let ssh_rpc =
         WebSocketListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), running.hub.clone(), BearerAuth::new(&token), ListenerOrigin::SshTunnel).await?;
+    // Before the listener accepts, so that no client asks for a page of an engine that has no way in.
+    core.page_engine().door.open(rpc.local_addr().port(), &token, running.hub.clone());
     discovery.set_rpc_port(rpc.local_addr().port());
     discovery.set_ssh_rpc_port(ssh_rpc.local_addr().port());
     discovery.set_model_proxy(mixdog_ai::service::admin_models::model_proxy_client_mode(&|name| std::env::var(name).ok()));
@@ -417,6 +419,8 @@ pub async fn attach(booting: Booting, core: Arc<ComposedCore>, outgoing: Arc<mix
     // The relay opens last (DS 7.2 "relay starts at core boot"): the listener, the lifecycle and the dialer are bound, so a phone that gets through at once finds a serving core.
     let runtime = core.remote().runtime.clone();
     core.on_stop("remote access", async move { runtime.close().await });
+    let page_engine = core.page_engine().supervisor.clone();
+    core.on_stop("browser engine", async move { page_engine.stop().await });
     crate::domain_seams::remote::start_remote(core.remote(), core.state_publisher().clone()).await;
     Ok(Serving { lifecycle, sections, release, discovery, core_port, runtime_root, _control: control, _gateway: gateway })
 }

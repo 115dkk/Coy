@@ -100,6 +100,7 @@ mod tests {
                         "browser/bridge/run",
                         "browser/bridge/turn",
                         "browser/bridge/abort",
+                        "browser/surface/attach",
                         "remoteHosts/touch",
                         "transfer/serverDownload/begin",
                         "transfer/serverDownload/step",

@@ -17,6 +17,7 @@ mod dir;
 pub mod elide;
 mod file;
 mod ops;
+mod place;
 mod proof;
 
 pub use dir::DirBuilder;
@@ -48,6 +49,9 @@ pub use ops::symlink_dir;
 pub use ops::symlink_file;
 pub use ops::symlink_metadata;
 pub use ops::write;
+pub use place::Identity;
+pub use place::available_space;
+pub use place::rename_new;
 pub use proof::IoLane;
 pub use proof::ReadProof;
 pub use proof::Unlaned;

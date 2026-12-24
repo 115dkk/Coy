@@ -241,6 +241,7 @@ fn phone_only_server(origins: ConnectionHub) -> mixdog_app_server::AppServer {
                 voice: available(),
                 remote: Default::default(),
                 window_scope: 1,
+                browser_engine: available(),
             },
             native_push: Arc::new(|| false),
             limits: Limits::default(),

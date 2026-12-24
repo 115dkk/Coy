@@ -675,3 +675,117 @@ async fn a_host_request_the_claimant_never_answers_ends_at_its_capability_deadli
     assert_eq!(call.await.unwrap(), Err(unavailable("timedOut")));
     assert_abandoned(&host.frames(1).await.remove(0).body, &request);
 }
+
+const ATTACH: &str = "host/browser/surface/attach";
+/// The first request of the engine lane, which every browser of an agent begins with.
+const LANE: Method = Method("host/browser/pages/resolve");
+
+/// A desktop as upstream's, which claims every method of the browser, its lane and more.
+async fn desktop_browser(rig: &Rig, id: u64) -> super::Client {
+    claimed_as(rig, id, "pc", json!({ "browser": true, "visualize": true, "systemProxy": true, "browserEngine": { "version": 1 } })).await
+}
+
+/// The engine host the core started. It declares more than it shows here: what counts is the one method it lists.
+async fn engine_host(rig: &Rig, id: u64, host_id: &str) -> super::Client {
+    claimed_serving(rig, id, host_id, json!({ "browser": true, "visualize": true, "browserEngine": { "version": 1 } }), Some(&[ATTACH])).await
+}
+
+/// ADR 0009: the engine host's claim and a desktop's stand beside each other, whichever came last. Each is asked for its own.
+#[tokio::test(start_paused = true)]
+async fn an_engine_host_and_a_desktop_serve_side_by_side() {
+    use mixdog_core_api::ids::ConnectionId;
+    use mixdog_core_api::ids::HostId;
+    for engine_first in [true, false] {
+        let rig = Rig::new();
+        let (engine, desktop) = if engine_first {
+            let engine = engine_host(&rig, 2, "engine-1").await;
+            (engine, desktop_browser(&rig, 1).await)
+        } else {
+            let desktop = desktop_browser(&rig, 1).await;
+            (engine_host(&rig, 2, "engine-1").await, desktop)
+        };
+        // The desktop lists no methods, so it would take the engine's request too: the page is asked of the engine by its name.
+        let outgoing = rig.outgoing.clone();
+        let page = tokio::spawn(async move { outgoing.attach_to_engine(&HostId::from("engine-1"), json!({ "url": "http://localhost/" })).await });
+        let request = engine.frames(1).await.remove(0).body;
+        assert_eq!((&request["method"], &request["params"]), (&json!(ATTACH), &json!({ "url": "http://localhost/" })));
+        engine.send(json!({ "id": request["id"], "result": { "pageId": "p" } }));
+        assert_eq!(page.await.unwrap(), Ok(json!({ "pageId": "p" })));
+
+        for (capability, method) in [(HostCapability::Browser, BROWSER), (HostCapability::BrowserEngine, LANE)] {
+            let outgoing = rig.outgoing.clone();
+            let call = tokio::spawn(async move { outgoing.request(capability, method, json!({})).await });
+            let request = desktop.frames(1).await.remove(0).body;
+            assert_eq!(request["method"], json!(method.as_str()));
+            desktop.send(json!({ "id": request["id"], "result": "desktop" }));
+            assert_eq!(call.await.unwrap(), Ok(json!("desktop")));
+        }
+        for capability in [HostCapability::Browser, HostCapability::BrowserEngine, HostCapability::Visualize] {
+            assert!(rig.outgoing.serves(capability), "{capability:?}");
+            assert!(rig.outgoing.serves_capability(ConnectionId(1), capability), "{capability:?} is the desktop's");
+        }
+        assert!(rig.outgoing.is_visualize_claimant(ConnectionId(1)) && rig.outgoing.is_host_claimant(ConnectionId(1)));
+        assert!(!rig.outgoing.is_host_claimant(ConnectionId(2)), "an engine host has none of a desktop's rights");
+        assert!(engine.drain().is_empty() && desktop.drain().is_empty());
+    }
+}
+
+/// With no desktop, an engine host that shows pages leaves the browser as absent as it is without one.
+#[tokio::test(start_paused = true)]
+async fn an_engine_host_is_no_browser() {
+    let rig = Rig::new();
+    let engine = engine_host(&rig, 1, "engine-1").await;
+    for (capability, method) in
+        [(HostCapability::Browser, BROWSER), (HostCapability::BrowserEngine, LANE), (HostCapability::Visualize, Method("host/visualize/command"))]
+    {
+        assert!(!rig.outgoing.serves(capability), "{capability:?}");
+        assert!(!rig.outgoing.serves_method(capability, method), "{capability:?}");
+        assert_eq!(rig.outgoing.request(capability, method, json!({})).await, Err(unavailable("unsupportedMethod")));
+        assert!(rig.outgoing.notify(capability, method, json!({})).is_err());
+    }
+    assert!(engine.drain().is_empty(), "nothing was sent to it");
+}
+
+/// The page is asked of the engine with the name the core gave it: not of an earlier one, nor of a client that says it is one.
+#[tokio::test(start_paused = true)]
+async fn an_engine_host_is_known_by_the_name_the_core_gave_it() {
+    use mixdog_core_api::ids::ConnectionId;
+    use mixdog_core_api::ids::HostId;
+    let rig = Rig::new();
+    let other = engine_host(&rig, 1, "engine-0").await;
+    let wanted = HostId::from("engine-1");
+    assert_eq!(rig.outgoing.attach_to_engine(&wanted, json!({})).await, Err(unavailable("noClaimant")));
+    let outgoing = rig.outgoing.clone();
+    let claimed = tokio::spawn({
+        let wanted = wanted.clone();
+        async move { outgoing.engine_claimed(&wanted).await }
+    });
+    // One that has the name and is a desktop's claim is none either: it lists other methods.
+    let _named = claimed_serving(&rig, 2, "engine-1", json!({ "browserEngine": { "version": 1 } }), Some(&[LANE.as_str()])).await;
+    tokio::task::yield_now().await;
+    assert!(!claimed.is_finished());
+    let engine = engine_host(&rig, 3, "engine-1").await;
+    assert_eq!(claimed.await.unwrap(), ConnectionId(3));
+    assert!(other.drain().is_empty());
+    drop(engine);
+    assert_eq!(rig.outgoing.attach_to_engine(&wanted, json!({})).await, Err(unavailable("noClaimant")));
+}
+
+/// What a desktop's claim attached to the process (its proxy resolver, its folders for ssh) stays when an engine host claims.
+#[tokio::test]
+async fn an_engine_hosts_claim_attaches_nothing_and_clears_nothing() {
+    use std::sync::atomic::Ordering;
+    struct Count(std::sync::atomic::AtomicUsize);
+    impl crate::ClaimHook for Count {
+        fn claimed(&self, _: &[HostCapability], _: Option<&mixdog_app_protocol::v2::connections::HostClaimResources>) -> Option<Box<dyn std::any::Any + Send>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            None
+        }
+    }
+    let rig = Rig::new();
+    let hook = std::sync::Arc::new(Count(Default::default()));
+    assert!(rig.outgoing.set_claim_hook(hook.clone()).is_ok());
+    let _desktop = desktop_browser(&rig, 1).await;
+    let _engine = engine_host(&rig, 2, "engine-1").await;
+    assert_eq!(hook.0.load(Ordering::SeqCst), 1);
+}
