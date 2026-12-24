@@ -426,6 +426,8 @@ class PorterTest {
         assertEquals(10L, endless.size)
         for (copy in listOf(true, false)) assertEquals(Sources.Source("${endless.at}", borrowed = true), sources.take(endless, "b", copy))
         assertEquals(listOf("a"), outgoing.list().orEmpty().toList())
+        app.calls = "a".repeat(1 shl 20)
+        assertEquals("no screen has to draw all of that", 1_000, sources.look(endless.at).name.length)
     }
 
     @Test

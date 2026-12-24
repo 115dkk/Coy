@@ -47,7 +47,8 @@ class Sources(private val context: Context, private val copies: File, private va
         } catch (_: RuntimeException) {
             // It is found out when the file is read.
         }
-        return unasked(at).let { Handed(at, name?.ifBlank { null } ?: it.name, size?.takeIf { it >= 0 }) }
+        // No file is called as long as this. The name goes to the screen before anybody has cleaned it.
+        return unasked(at).let { Handed(at, name?.take(LONGEST)?.ifBlank { null } ?: it.name, size?.takeIf { it >= 0 }) }
     }
 
     /**
@@ -148,6 +149,8 @@ class Sources(private val context: Context, private val copies: File, private va
     companion object {
         /** A share up to this size is copied: what is written or spoken into a phone, and some photos. */
         private const val SMALL = 256L * 1024 * 1024
+
+        private const val LONGEST = 1_000
 
         /** Some apps say nothing of the size by saying 0. */
         private const val SLIP = 1L shl 20

@@ -153,7 +153,7 @@ class SendActivity : ComponentActivity() {
         // After a start the computers are found one by one. What stands here once one has said what there is, or once the person has begun to
         // write, stays: they are about to press send, and look somewhere else.
         val settled = (computer.there && computer.known) || words.text.toString() != shared.words
-        LaunchedEffect(settled) {
+        LaunchedEffect(settled, computer.id) {
             if (!settled) return@LaunchedEffect
             if (chosen == null) chosen = computer.id
             if (picked == null) picked = listOfNotNull(talk?.session)

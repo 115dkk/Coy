@@ -178,7 +178,8 @@ class RealCoreTest {
                     emptyMap(),
                     "$time 받아 적어 주세요",
                     share = true,
-                    metered = false,
+                    // The phone is on mobile data, and the sheet says so.
+                    metered = true,
                 )
             }
             until("the recording there") { word("landed").endsWith(name) }

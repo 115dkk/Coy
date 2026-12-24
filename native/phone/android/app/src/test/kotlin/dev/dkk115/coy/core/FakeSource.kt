@@ -14,13 +14,21 @@ import java.util.concurrent.CountDownLatch
 open class FakeSource : ContentProvider() {
     /** What it says of the size, when that is not so. */
     var claims: Long? = null
+    var calls: String? = null
 
     override fun onCreate() = true
 
     private fun file(uri: Uri) = File(uri.path.orEmpty())
 
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, order: String?): Cursor =
-        MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf<Any>(file(uri).name, claims ?: file(uri).length())) }
+        MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
+            addRow(
+                arrayOf<Any>(
+                    calls ?: file(uri).name,
+                    claims ?: file(uri).length(),
+                ),
+            )
+        }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.parseMode(mode))
 
