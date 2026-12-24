@@ -126,6 +126,36 @@ fn a_server_that_cannot_go_on_begins_anew() {
     }
 }
 
+/// A proxy that knows no parts and lets nothing through that takes longer than a while. It would bring the same beginning for ever.
+#[test]
+fn it_does_not_begin_anew_for_ever() {
+    let whole: fn(&Question, &Released) -> Reply = |_, released| ok(released.archive.clone());
+    let no_such_part: fn(&Question, &Released) -> Reply = |question, released| match question.from() {
+        0 => released.answer(question),
+        _ => status(416),
+    };
+    for (answer, begins) in [(whole, &[0, 200_000, 200_000][..]), (no_such_part, &[0, 200_000, 0, 200_000])] {
+        // It would not end here by itself either.
+        let way = Way::of(move |time, question, released| if time < 20 { Reply { cut: Some(200_000), ..answer(question, released) } } else { status(500) });
+        assert_eq!(way.take(), Err(Error::Unreachable));
+        assert_eq!(way.begins(), begins);
+        way.assert_untouched();
+    }
+}
+
+/// Whoever answers for GitHub can say any number.
+#[test]
+fn a_size_that_cannot_be_is_not_even_asked_for() {
+    let way = Way::with(|_, right| right);
+    for size in [u64::MAX, u64::MAX / 4, (8 << 30) + 1] {
+        let mut release = way.released.release.clone();
+        release.archive.size = size;
+        assert_eq!(take(&way.work(), &release), Err(Error::Unfit), "{size}");
+        assert_eq!(way.server.paths(), [""; 0]);
+    }
+    way.assert_untouched();
+}
+
 #[test]
 fn what_is_not_the_archive_is_thrown_away() {
     let longer = |body: &[u8]| [body, &[0; 10]].concat();

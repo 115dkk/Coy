@@ -73,6 +73,11 @@ impl Work {
 
     /// Downloads a release and compares it with its proof. The proof comes first: nothing is downloaded that would not be taken.
     pub fn download(&self, release: &Release, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<Archive, Error> {
+        // Nothing says yet that this number is true.
+        if release.archive.size > unpack::LARGE {
+            log::warn!("{} is said to have {} bytes", release.archive.name, release.archive.size);
+            return Err(Error::Unfit);
+        }
         let downloads = self.home.downloads();
         fs::create_dir_all(&downloads).map_err(writing(&downloads))?;
         let part = releases::part(&release.archive.name);
@@ -247,8 +252,10 @@ impl Work {
             file.set_len(0).map_err(writing(path))?;
             done = 0;
         }
-        self.room.is_there(path.parent().unwrap_or(path), size - done + size.saturating_mul(UNPACKED))?;
-        // Each round is one connection. One that brings something is followed by another, however often they break off.
+        self.room.is_there(path.parent().unwrap_or(path), size - done + size * UNPACKED)?;
+        // Each round is one connection. One that brings something is followed by another, however often they break off. But it begins anew only
+        // once: a proxy that knows no parts and breaks off each time would bring the same beginning for ever.
+        let mut anew = false;
         while done < size {
             let begin = done;
             let range = format!("bytes={begin}-");
@@ -257,12 +264,18 @@ impl Work {
             let answer = self.wire.get(agent, address, headers, None)?;
             let whole = match (answer.status(), text(answer.headers(), "content-range").and_then(content_range)) {
                 (StatusCode::PARTIAL_CONTENT, Some((from, whole))) if from == begin => Some(whole),
+                (StatusCode::OK | StatusCode::RANGE_NOT_SATISFIABLE | StatusCode::PARTIAL_CONTENT, _) if begin > 0 && anew => {
+                    log::info!("{address} cannot be gone on with, and breaks off");
+                    return Err(Error::Unreachable);
+                }
                 (StatusCode::OK, _) => {
+                    anew |= begin > 0;
                     done = 0;
                     text(answer.headers(), "content-length").and_then(|length| length.parse().ok())
                 }
                 (StatusCode::RANGE_NOT_SATISFIABLE | StatusCode::PARTIAL_CONTENT, _) if begin > 0 => {
                     file.set_len(0).map_err(writing(path))?;
+                    anew = true;
                     done = 0;
                     continue;
                 }
