@@ -245,9 +245,15 @@ fn a_page_that_lands_elsewhere_is_never_shown_there() {
     // The page takes input again.
     desktop.press(Button::Next);
     desktop.arrives("http://localhost:3000/page-1");
-    // With nowhere to go back to.
+    // With nowhere to go back to. The page was led away before its desktop came, which hears of it all the same: nothing else explains the
+    // empty page.
     let answer = core.attach(json!({"url": format!("http://localhost:3000{REDIRECT}")}));
-    assert_eq!(returns(&Desktop::at(&answer)).1, "about:blank");
+    // The answer to this comes a turn later.
+    core.attach(json!({"url": HERE}));
+    let desktop = Desktop::at(&answer);
+    assert_eq!(desktop.elsewhere(), landed[0]);
+    desktop.say(ToEngine::Reload);
+    desktop.arrives("about:blank");
 }
 
 #[test]
@@ -393,6 +399,78 @@ fn an_engine_at_rest_sleeps_and_one_that_is_woken_gets_its_turn() {
     }
     thread::sleep(Duration::from_millis(100));
     assert!((1..1000).contains(&turns.try_iter().count()));
+}
+
+/// A page of the web that is still heard after it was left.
+struct Echoing(StandIn, Option<Tell>, bool);
+
+impl Engine for Echoing {
+    type Page = stand_in::Sheet;
+    fn open(&mut self, url: &url::Url, tell: Tell) -> Result<Self::Page, EngineError> {
+        self.1 = Some(tell.clone());
+        self.0.open(url, tell)
+    }
+    fn turn(&mut self) {
+        self.0.turn();
+        if let Some(tell) = &self.1 {
+            tell.facts(|facts| {
+                self.2 |= facts.url.contains("example.com");
+                if self.2 {
+                    (facts.title, facts.loading) = ("Sign in".into(), true);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn a_page_of_the_web_that_was_left_gives_its_name_to_no_other() {
+    let (_host, mut core) = host(LIMITS, |_| Echoing(StandIn::default(), None, false));
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    let title = desktop.arrives(HERE).title;
+    desktop.press(Button::Redirect);
+    desktop.elsewhere();
+    thread::sleep(Duration::from_millis(500));
+    let heard: Vec<Facts> = desktop.said.try_iter().filter_map(|message| if let ToDesktop::Facts(facts) = message { Some(facts) } else { None }).collect();
+    let last = heard.last().expect("the page does not come back");
+    assert_eq!((last.url.as_str(), last.title.as_str(), last.loading), (HERE, title.as_str(), false));
+    assert!(heard.iter().all(|facts| facts.title != "Sign in"), "{heard:?}");
+}
+
+/// Every page has a new title at each turn, and asks for the next turn at once.
+struct Restless(StandIn, Waker, Vec<Tell>, u32);
+
+impl Engine for Restless {
+    type Page = stand_in::Sheet;
+    fn open(&mut self, url: &url::Url, tell: Tell) -> Result<Self::Page, EngineError> {
+        self.2.push(tell.clone());
+        self.0.open(url, tell)
+    }
+    fn turn(&mut self) {
+        self.3 += 1;
+        for tell in &self.2 {
+            tell.facts(|facts| facts.title = self.3.to_string());
+            self.1.wake();
+        }
+        self.0.turn();
+    }
+}
+
+#[test]
+fn a_page_with_a_new_title_every_moment_is_heard_as_often_as_a_window_is_drawn() {
+    let (_host, mut core) = host(LIMITS, |waker| Restless(StandIn::default(), waker, Vec::new(), 0));
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.settles();
+    while desktop.said.try_recv().is_ok() {}
+    thread::sleep(Duration::from_millis(500));
+    let titles: Vec<u32> =
+        desktop.said.try_iter().filter_map(|message| if let ToDesktop::Facts(facts) = message { facts.title.parse().ok() } else { None }).collect();
+    assert!((5..=40).contains(&titles.len()), "{}", titles.len());
+    // It had many more, and is still painted.
+    assert!(titles.last().unwrap() - titles[0] > 10 * titles.len() as u32, "{titles:?}");
+    desktop.press(Button::Next);
+    desktop.arrives("http://localhost:3000/page-1");
+    desktop.settles().unwrap();
 }
 
 #[test]

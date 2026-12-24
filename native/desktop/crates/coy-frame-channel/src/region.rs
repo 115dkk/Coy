@@ -123,6 +123,12 @@ impl Region {
     pub fn init(file: &File, layout: Layout) -> Result<Self, ChannelError> {
         let epoch = unix_micros();
         file.set_len(layout.len as u64)?;
+        // Up to here nothing of the file is on the disk but its length, and a disk that is full says so to whoever first writes to a part of
+        // it, with a signal that ends the program. The reader writes to the header and to the ring, so those two get their room now.
+        #[cfg(unix)]
+        for (at, len) in [(0, HEADER), (layout.ring, layout.len - layout.ring)] {
+            std::os::unix::fs::FileExt::write_all_at(file, &vec![0; len], at as u64)?;
+        }
         let map = map_file(file)?;
         let header = control(&map);
         // The new file is zero-filled, including all counters and `latest`.

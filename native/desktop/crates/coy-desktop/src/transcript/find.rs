@@ -15,6 +15,7 @@ use crate::find_bar::{BarEvent, Count, FindBar};
 use crate::found::{self, Needle};
 use crate::session_search::{Message, show_passage};
 use crate::shell::Shell;
+use crate::workbench::page;
 
 /// How strong the wash of a found place is, and that of the one that is shown. The text keeps its ink on it, the grey of a comment in code too,
 /// so neither is stronger than it takes to tell the two apart.
@@ -453,16 +454,37 @@ impl Marks {
 
     /// A text of the row with its marks.
     pub(super) fn text(&self, part: Part, text: String, app: &AppTheme) -> AnyElement {
+        self.text_with(part, text, &[], app)
+    }
+
+    /// The same, with the addresses in it that a click leads to.
+    pub(super) fn text_with(&self, part: Part, text: String, links: &[(Range<usize>, String)], app: &AppTheme) -> AnyElement {
         let valid = |range: &Range<usize>| range.start < range.end && text.is_char_boundary(range.start) && text.is_char_boundary(range.end);
         let places = self.places.iter().enumerate().filter(|(_, (of, range))| *of == part && valid(range));
         let washes: Vec<_> = places.map(|(at, (_, range))| (range.clone(), self.current == Some(at))).collect();
-        if washes.is_empty() {
+        if washes.is_empty() && links.is_empty() {
             return text.into_any_element();
         }
         let shown = washes.iter().find(|(_, shown)| *shown).map(|(range, _)| range.start);
         let highlights = washes.into_iter().map(|(range, shown)| (range, HighlightStyle { background_color: Some(wash(shown, app)), ..Default::default() }));
-        let text = StyledText::new(text).with_highlights(highlights);
+        let line = HighlightStyle { underline: Some(UnderlineStyle { thickness: px(1.), ..Default::default() }), ..Default::default() };
+        let lines = links.iter().map(|(range, _)| (range.clone(), line));
+        let text = StyledText::new(text).with_highlights(combine_highlights(highlights, lines));
         let (layout, reveal) = (text.layout().clone(), self.reveal.clone());
+        let text = if links.is_empty() {
+            text.into_any_element()
+        } else {
+            let (layout, links) = (text.layout().clone(), links.to_vec());
+            // It shows the hand over a link. A click that is over before the window is drawn once more escapes it, so that is heard around it.
+            let text = InteractiveText::new("words", text).on_click(links.iter().map(|(range, _)| range.clone()).collect(), |_, _, _| {});
+            let text = div().id("output").child(text).on_click(move |event, window, cx| {
+                let at = layout.index_for_position(event.position()).ok();
+                if let Some((_, link)) = at.and_then(|at| links.iter().find(|(range, _)| range.contains(&at))) {
+                    page::follow(link, event.modifiers().control, window, cx);
+                }
+            });
+            text.into_any_element()
+        };
         let scroll = move |_: Bounds<Pixels>, window: &mut Window, _: &mut App| {
             if let Some(place) = shown.filter(|_| reveal.take()).and_then(|at| layout.position_for_index(at)) {
                 window.request_autoscroll(Bounds::new(place, size(px(1.), layout.line_height())));

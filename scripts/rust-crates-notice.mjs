@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Writes LICENSES/rust-crates-NOTICE.txt (core, the default), LICENSES/rust-crates-desktop-NOTICE.txt (desktop), the
-// notice of the Android app's library, LICENSES/rust-crates-phone-NOTICE.txt (phone), or that of a native helper,
+// notice of the Android app's library, LICENSES/rust-crates-phone-NOTICE.txt (phone), that of the browser engine,
+// LICENSES/rust-crates-engine-NOTICE.txt (engine), or that of a native helper,
 // LICENSES/rust-crates-graph-NOTICE.txt (graph) or LICENSES/rust-crates-computer-NOTICE.txt (computer): every third-party
 // crate linked into the selected binaries, with its version, licence expression and copyright lines, then the licence
 // texts those crates carry beyond MIT.txt and Apache-2.0.txt.
-// Usage: node scripts/rust-crates-notice.mjs [--set core|desktop|graph|computer|phone] [--check]
+// Usage: node scripts/rust-crates-notice.mjs [--set core|desktop|graph|computer|phone|engine] [--check]
 // --check writes nothing and fails when the notice differs from what this would write.
 // A licence expression it cannot parse, a licence id it does not know, a crate without a licence
 // and a licence whose text no listed crate carries stop either run with the crate named. MIXDOG_CARGO, when set, is the
@@ -747,8 +748,11 @@ the crates sharing a text are named in its heading, and their copyright lines ar
 `;
 
 /** The header of a native helper's notice: one program built from its own workspace under native/. */
-const helperHeader = (program) => {
-  const title = `Rust crates linked into ${program}, the native helper the core runs from native-tools/`;
+const helperHeader = (
+  program,
+  title = `Rust crates linked into ${program}, the native helper the core runs from native-tools/`,
+  more = ''
+) => {
   return `${title}
 ${'='.repeat(title.length)}
 
@@ -767,8 +771,17 @@ else Apache-2.0, else the first licence offered. Every licence in a conjunction 
 The MIT permission notice is in MIT.txt and the Apache License 2.0 in Apache-2.0.txt (both in this directory).
 Every other licence text that a listed crate carries follows the list, verbatim from the first crate that ships it;
 the crates sharing a text are named in its heading, and their copyright lines are in the list.
-`;
+${more}`;
 };
+
+const ENGINE_HEADER = helperHeader(
+  'coy-engine',
+  'Rust crates linked into coy-engine, the browser engine the core runs from native-tools/engine/',
+  `
+The crates of Servo and SpiderMonkey under the Mozilla Public License 2.0, whose text is among those that follow, are used
+as they were published. The source code of each is at https://crates.io/crates/<name>/<version>.
+`
+);
 
 const PHONE_TITLE = "Rust crates linked into libcoy_phone.so, the phone's core that Coy's Android app carries";
 const PHONE_HEADER = `${PHONE_TITLE}
@@ -824,6 +837,7 @@ const SETS = {
     // Mozilla's crates (UniFFI) name their licence and do not carry its text. This notice alone sends the reader to the file.
     beside: ['MPL-2.0.txt'],
   },
+  engine: { ...helperSet('coy-engine', 'rust-crates-engine-NOTICE.txt'), header: ENGINE_HEADER },
 };
 
 /** The notice for `crates` (as describeCrate gives them, sorted). */

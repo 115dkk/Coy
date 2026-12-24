@@ -69,8 +69,9 @@ const ENGINE: &str = "browserEngine";
 const CLAIM: Duration = Duration::from_secs(20);
 /// From the question for a page to its answer.
 const ANSWER: Duration = Duration::from_secs(20);
-/// How long an engine without a page is kept.
-const IDLE: Duration = Duration::from_secs(120);
+/// How long an engine without a page is kept. Not longer: a script that never ends goes on in Servo after its tab was closed, until the
+/// engine ends. To start it again takes a second or two.
+const IDLE: Duration = Duration::from_secs(20);
 /// How long an engine that lost its connection, or was asked to end, may take to end.
 const LEAVE: Duration = Duration::from_secs(5);
 /// The longest the core's own end waits for the engine's.
@@ -363,6 +364,7 @@ impl EngineSupervisor {
                 return Err(why);
             }
             let Ok(answer) = timeout(ANSWER, self.0.door.attach(&run.host, params.clone())).await else {
+                self.0.give_up(run);
                 return Err(NoPage::TimedOut);
             };
             match answer {
@@ -519,6 +521,21 @@ impl Inner {
             run.phase.send_replace(Phase::Leaving);
         }
         unused
+    }
+
+    /// The engine does not answer, though its connection lives: it is ended, and the next who asks gets another. Its other pages go with
+    /// it. They stand still as well, for all of them are painted by the thread that is held up.
+    fn give_up(&self, run: &Run) {
+        let _state = locked(&self.state);
+        // Several may have waited for the same answer, and one that has ended meanwhile is not to look alive again.
+        run.phase.send_if_modified(|phase| {
+            let serves = matches!(phase, Phase::Serving(_));
+            if serves {
+                *phase = Phase::Leaving;
+            }
+            serves
+        });
+        run.lost.cancel();
     }
 
     /// Waits for the end of a program that has no connection any more, and kills it when it does not come.

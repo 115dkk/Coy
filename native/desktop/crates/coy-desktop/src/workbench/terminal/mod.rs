@@ -40,6 +40,7 @@ use super::document::{AnyDocument, Closing, Document, DocumentEvent, DocumentKey
 use super::folder::{Folder, FolderId};
 use super::fs::Trouble;
 use super::keys::Find;
+use super::page;
 use crate::confirm::Question;
 use crate::connection::Core;
 use crate::strings::{self, I18n, t, t_with};
@@ -147,8 +148,8 @@ pub fn summon(folder: &Folder, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// What the plus at the end of the tabs offers: the usual shell, the others that the computer has, the terminals of this folder that have no
-/// tab, and the commands that the agent left running.
+/// What the plus at the end of the tabs offers: the usual shell, the others that the computer has, a page, the terminals of this folder that
+/// have no tab, and the commands that the agent left running.
 pub fn new_menu(menu: PopupMenu, folder: &Folder, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let board = board(cx);
     if let Some(core) = super::workbench(cx).and_then(|workbench| workbench.read(cx).core.clone()) {
@@ -180,6 +181,10 @@ fn offer(mut menu: PopupMenu, folder: &Folder, profiles: &[Profile], jobs: &Jobs
     menu = menu.max_w(px(420.)).scrollable(true).item(entry(t(cx, "New terminal"), Source::Shell { profile: String::new() }));
     for profile in profiles.iter().filter(|profile| !profile.default) {
         menu = menu.item(entry(profile.label.clone().into(), Source::Shell { profile: profile.id.clone() }));
+    }
+    if page::is_offered(cx) {
+        let folder = folder.clone();
+        menu = menu.separator().item(PopupMenuItem::new(t(cx, "New page")).on_click(move |_, window, cx| page::new(&folder, window, cx)));
     }
     let open: Vec<SharedString> = super::open_documents(cx)
         .iter()

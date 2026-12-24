@@ -355,6 +355,7 @@ test('what an archive holds, and what decides it, makes a release due; tests, to
     'native/core/Cargo.lock',
     'native/desktop/assets/i18n/locales/ko.json',
     'native/mixdog-graph/src/main.rs',
+    'native/coy-engine/crates/coy-engine/src/main.rs',
     'native/mixdog-secure-desktop/src/inject.rs',
     'native/gnome-extension/coy-windows@115dkk.github.io/extension.js',
     'src/rules/shared/05-tool-calls.md',
@@ -380,8 +381,8 @@ test('what an archive holds, and what decides it, makes a release due; tests, to
     'native/core/crates/a/src/session/undo_tests.rs',
     'native/core/crates/a/src/turn_ops_tests/stops.rs',
     'native/core/crates/a/benches/b.rs',
+    'native/coy-engine/crates/coy-engine-host/examples/stand-in/main.rs',
     'native/core/crates/mixdog-testkit/src/lib.rs',
-    'native/coy-engine/crates/coy-engine/src/main.rs',
   ])
     assert.ok(!ships(path), path);
 });

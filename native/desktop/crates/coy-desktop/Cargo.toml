@@ -16,7 +16,10 @@ path = "src/main.rs"
 [dependencies]
 gpui-kit.workspace = true
 log.workspace = true
+# A page of this computer in the work pane (docs/adr/0009): its frames, and what is said beside them.
+coy-frame-channel = { path = "../coy-frame-channel" }
 coy-i18n = { path = "../coy-i18n" }
+coy-page-link = { path = "../coy-page-link" }
 coy-presentation = { path = "../coy-presentation" }
 coy-terminal = { path = "../coy-terminal" }
 coy-theme = { path = "../coy-theme" }
@@ -35,6 +38,8 @@ mixdog-rt = { path = "../../../core/crates/mixdog-rt" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Pictures in a prompt; the core's own alphabet for them.
 base64 = "0.23"
+# What the engine says of a page comes as a stream.
+futures-core = "0.3"
 # A screenshot off the Windows clipboard is a bitmap, which no provider takes (the version GPUI already locks).
 image = { version = "0.25", default-features = false, features = ["bmp", "png"] }
 indexmap = "2"
@@ -51,6 +56,7 @@ similar = { version = "2", features = ["unicode"] }
 # The system's preferred interface languages (the version GPUI already locks).
 sys-locale = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+url = "2"
 
 # The pairing screen keeps the standard output for the core alone.
 [target.'cfg(unix)'.dependencies]

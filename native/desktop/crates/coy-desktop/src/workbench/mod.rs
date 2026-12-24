@@ -1,6 +1,6 @@
 //! The workbench: what a session works on, beside its conversation. The side panel shows the sessions, the files of the folder, a search
-//! in them or what changed; the work pane has documents in tabs: a file, a diff, a terminal. Both belong to the folder and not to the
-//! session, so two sessions of one folder share them, and another folder's come back as they were left.
+//! in them or what changed; the work pane has documents in tabs: a file, a diff, a terminal, a page of this computer. Both belong to the
+//! folder and not to the session, so two sessions of one folder share them, and another folder's come back as they were left.
 //!
 //! [`Workbench`] is the frame. The shell makes it, tells it which core and which folder there is, and has it drawn around the sessions and
 //! the conversation ([`Workbench::frame`]). Everybody else uses the functions of this module, which need no reference to anything:
@@ -36,6 +36,7 @@ mod layout;
 pub mod links;
 mod long;
 mod makers;
+pub mod page;
 mod pane;
 mod prefs;
 pub mod search_view;
@@ -410,6 +411,7 @@ impl Workbench {
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core;
         watch::set_core(self.core.clone(), cx);
+        page::set_core(self.core.as_ref(), cx);
         for pane in self.panes.values().cloned().collect::<Vec<_>>() {
             pane.update(cx, |pane, cx| pane.set_core(self.core.clone(), window, cx));
         }

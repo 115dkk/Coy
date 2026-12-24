@@ -331,6 +331,27 @@ async fn a_program_without_its_connection_is_replaced() {
     assert_eq!(rig.starts(), 2);
 }
 
+/// Its connection lives and nothing answers: a page holds up its main thread, or the system has stopped it.
+#[tokio::test(start_paused = true)]
+async fn a_program_that_does_not_answer_is_replaced() {
+    let rig = Rig::new(Manner::Stays);
+    rig.answers(None);
+    let asking = [rig.asking(), rig.asking()];
+    pass(21 * SECOND).await;
+    for asked in asking {
+        assert_eq!(asked.await.unwrap(), Err(NoPage::TimedOut));
+    }
+    let silent = rig.program();
+    rig.answers(Some(Ok(page())));
+    let next = rig.asking();
+    pass(3 * SECOND).await;
+    assert!(!silent.killed() && rig.starts() == 1, "two would share one profile");
+    pass(3 * SECOND).await;
+    assert!(silent.killed());
+    assert!(next.await.unwrap().is_ok());
+    assert_eq!(rig.starts(), 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn three_ends_in_a_minute_leave_it_alone_for_thirty_seconds() {
     let rig = Rig::new(Manner::EndsAtOnce);
@@ -368,7 +389,7 @@ async fn ends_after_the_claim_count_too() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn two_minutes_without_a_page_end_it() {
+async fn twenty_seconds_without_a_page_end_it() {
     let rig = Rig::new(Manner::Claims);
     assert!(rig.attach().await.is_ok());
     let connection = rig.connection();
@@ -376,11 +397,11 @@ async fn two_minutes_without_a_page_end_it() {
     pass(600 * SECOND).await;
     assert!(locked(&rig.world.closed).is_empty(), "it has a page");
     rig.says_pages(connection, 0);
-    pass(100 * SECOND).await;
+    pass(10 * SECOND).await;
     // Another client's word does not count, and the same word again does not begin the time anew.
     rig.says_pages(ConnectionId(99), 1);
     rig.says_pages(connection, 0);
-    pass(19 * SECOND).await;
+    pass(9 * SECOND).await;
     assert!(locked(&rig.world.closed).is_empty());
     pass(2 * SECOND).await;
     assert_eq!(*locked(&rig.world.closed), [connection], "asked to end by the end of its connection");
@@ -389,7 +410,7 @@ async fn two_minutes_without_a_page_end_it() {
     for _ in 0..4 {
         assert!(rig.attach().await.is_ok());
         rig.says_pages(rig.connection(), 0);
-        pass(121 * SECOND).await;
+        pass(21 * SECOND).await;
     }
     assert_eq!((rig.starts(), locked(&rig.world.closed).len()), (5, 5));
 }
@@ -399,14 +420,13 @@ async fn one_who_asks_keeps_it() {
     let rig = Rig::new(Manner::Claims);
     assert!(rig.attach().await.is_ok());
     rig.says_pages(rig.connection(), 0);
-    pass(110 * SECOND).await;
+    pass(10 * SECOND).await;
     rig.answers(None);
     let asking = rig.asking();
     pass(15 * SECOND).await;
     assert!(locked(&rig.world.closed).is_empty(), "it is being asked for a page");
-    pass(6 * SECOND).await;
-    assert_eq!(asking.await.unwrap(), Err(NoPage::TimedOut));
-    pass(118 * SECOND).await;
+    asking.abort();
+    pass(18 * SECOND).await;
     assert!(locked(&rig.world.closed).is_empty(), "the time begins with the last who asked");
     pass(3 * SECOND).await;
     assert_eq!(locked(&rig.world.closed).len(), 1);
@@ -425,7 +445,7 @@ async fn an_engine_that_never_tells_its_pages_keeps_them() {
     assert_eq!(rig.attach().await, Err(NoPage::Refused("not of this computer".into())));
     rig.answers(Some(Err(HostError::Rpc { code: -32603, message: "32 pages are open".into(), data: None })));
     assert_eq!(rig.attach().await, Err(NoPage::Failed("32 pages are open".into())));
-    pass(121 * SECOND).await;
+    pass(21 * SECOND).await;
     assert_eq!(locked(&rig.world.closed).len(), 1);
 }
 
@@ -434,7 +454,7 @@ async fn an_unused_program_that_stays_is_killed_and_the_next_waits_for_its_end()
     let rig = Rig::new(Manner::Stays);
     assert!(rig.attach().await.is_ok());
     rig.says_pages(rig.connection(), 0);
-    pass(121 * SECOND).await;
+    pass(21 * SECOND).await;
     let first = rig.program();
     assert_eq!(locked(&rig.world.closed).len(), 1);
     let asking = rig.asking();
