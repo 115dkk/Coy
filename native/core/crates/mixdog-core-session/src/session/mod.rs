@@ -33,6 +33,7 @@ mod archived_read;
 pub mod attachments;
 pub mod auto_compact;
 pub mod auto_retention;
+pub mod cache_gone;
 mod cards;
 #[cfg(test)]
 mod channel_notification_tests;

@@ -2437,7 +2437,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         }),
         mixdog_core_domains::domains::ai_account::provider_changes::RETRY_DELAYS.to_vec(),
     );
-    let warm::WarmParts { side_store, side_wiring, rotation, account_gate, warm_touches, warmer } = warm::build_warm(
+    let warm::WarmParts { side_store, side_wiring, rotation, account_gate, warm_touches, warmer, cache_keeper } = warm::build_warm(
         &b,
         warm::WarmInputs {
             boot: &boot,
@@ -2457,6 +2457,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             process: &process,
             ledger_source: &ledger_source,
             now_ms_epoch: &now_ms_epoch,
+            late: &late,
         },
     )
     .await?;
@@ -3516,7 +3517,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
                 bot_sources: late_bot_sources.clone(),
                 io: b.tokens.interactive_io,
             })
-            .with_attachments(late_attachments.clone()),
+            .with_attachments(late_attachments.clone())
+            .with_cache(cache_keeper.clone()),
         ),
         agents: late_agent_port.clone(),
         explorer: explorer.clone(),
@@ -4240,7 +4242,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             reuses: reuses.clone(),
         })
         .with_warm_uses(warm_touches.clone())
-        .with_saved_requests(side_store.clone()),
+        .with_saved_requests(side_store.clone())
+        .with_cache(cache_keeper.clone()),
     ); // the cache warmer's record: the idle auto-clear measures idleness from the last use of the prompt cache, warms included
     // A thread that unloads or closes lets go of the media meters its compaction prepared and any pinned ext-host worker state.
     side_store.on_end({
@@ -4461,7 +4464,10 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             });
             let live_workspace: Arc<dyn mixdog_core_session::session::worktree::LiveWorkspace> = late_live_workspace.clone();
             let context_status: Arc<dyn mixdog_core_session::session::thread_context::ContextStatusHost> =
-                Arc::new(mixdog_core_session::session::thread_context::LiveContextStatus::new(context_world.clone()));
+                Arc::new(mixdog_core::run_host::cache_keeper::CacheInStatus::new(
+                    Arc::new(mixdog_core_session::session::thread_context::LiveContextStatus::new(context_world.clone())),
+                    cache_keeper.clone(),
+                ));
             let (data_dir, tokens, clock, features, route_change, quota, session_search) = (
                 b.data_dir.clone(),
                 b.tokens,
@@ -6157,7 +6163,10 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // `thread/contextStatus` (`ThreadContextService`) over the same world; `thread/backgroundTerminals/*`, `thread/listShellJobs`, `thread/listStoppableShellJobs`
     // (`ShellJobsService`) over the one `SessionThreads`, the shell control and a git sight on the maintenance lane; both share the one `thread` op scope (in `OP_SCOPES`).
     builder.register(Arc::new(mixdog_core_session::session::thread_context::ThreadContextService::new(Arc::new(
-        mixdog_core_session::session::thread_context::LiveContextStatus::new(context_world.clone()),
+        mixdog_core::run_host::cache_keeper::CacheInStatus::new(
+            Arc::new(mixdog_core_session::session::thread_context::LiveContextStatus::new(context_world.clone())),
+            cache_keeper.clone(),
+        ),
     ))))?;
     builder.register(Arc::new(mixdog_core_session::session::shell_jobs::ShellJobsService::new(
         b.shell_control.clone(),

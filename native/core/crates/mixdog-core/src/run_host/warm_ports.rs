@@ -217,14 +217,17 @@ fn arm_response(side: &SideMaterial, reply: &ModelResponse) -> ArmResponse {
 
 impl SendWarmth for SessionWarmth {
     fn sending(&self, thread: &ThreadId, provider_name: &str, side: &SideMaterial, sent_at: u64) {
-        if self.warmer.enabled() {
-            self.warmer.note_activity(thread.as_str(), Some(self.request(thread, provider_name, side, sent_at).as_ref()));
+        // A refresh under way is dropped before the request leaves (`warmer::keep`).
+        let request = self.request(thread, provider_name, side, sent_at);
+        if self.warmer.enabled_for(request.as_ref()) {
+            self.warmer.note_activity(thread.as_str(), Some(request.as_ref()));
         }
     }
 
     fn settled(&self, thread: &ThreadId, provider_name: &str, side: &SideMaterial, sent_at: u64, reply: &ModelResponse) {
-        if self.warmer.enabled() {
-            self.warmer.arm(thread.as_str(), Some(self.request(thread, provider_name, side, sent_at)), &arm_response(side, reply));
+        let request = self.request(thread, provider_name, side, sent_at);
+        if self.warmer.enabled_for(request.as_ref()) {
+            self.warmer.arm(thread.as_str(), Some(request), &arm_response(side, reply));
         }
     }
 
@@ -556,12 +559,10 @@ impl WarmRequest for SavedWarm {
         self.provider_generation
     }
 
-    /// A stored warm's rebuild opened the book of a session that is not loaded: the warm's evidence is kept for the session's
-    /// next load and the book leaves memory, so between warms the chain holds nothing open.
+    /// The warm's evidence is kept for the session's next load. A stored warm's rebuild opened the book of a session that is
+    /// not loaded, which leaves memory with that: between warms the chain holds nothing open.
     fn warmed(&self) {
-        if matches!(*self.source.lock().unwrap_or_else(PoisonError::into_inner), Source::Stored(_)) {
-            self.store.keep_book(&self.session_id);
-        }
+        self.store.keep_book(&self.session_id);
     }
 }
 
@@ -620,6 +621,7 @@ impl WarmProviders for ProvidersWarm {
                     let at = gate_target(request, target);
                     let log = self.log.clone();
                     let report = move |line: &str| log(line);
+                    self.gate.read_anew(&at).await;
                     let ctx = WarmContext { gate: self.gate.as_ref(), target: &at, deadlines: self.deadlines, report: &report };
                     warm.send_cache_warm(&sent, &ctx, cancel, on_usage).await
                 }

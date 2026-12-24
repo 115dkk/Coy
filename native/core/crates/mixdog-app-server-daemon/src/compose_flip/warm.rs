@@ -26,6 +26,7 @@ pub(super) struct WarmInputs<'a> {
     pub process: &'a mixdog_core::run_host::process::ProcessServices,
     pub ledger_source: &'a Arc<mixdog_core::run_host::ledger_source::LedgerSource>,
     pub now_ms_epoch: &'a Arc<dyn Fn() -> u64 + Send + Sync>,
+    pub late: &'a Arc<mixdog_core::run_host::compose_parts::LateDirectory>,
 }
 
 pub(super) struct WarmParts {
@@ -35,6 +36,7 @@ pub(super) struct WarmParts {
     pub account_gate: Arc<mixdog_ai::warmer::gate::AccountGate>,
     pub warm_touches: Arc<mixdog_ai::warmer::stores::TouchStore>,
     pub warmer: Arc<mixdog_ai::warmer::Warmer>,
+    pub cache_keeper: Arc<mixdog_core::run_host::cache_keeper::CacheKeeper>,
 }
 
 pub(super) async fn build_warm(b: &Built, inputs: WarmInputs<'_>) -> Result<WarmParts, ComposeError> {
@@ -56,6 +58,7 @@ pub(super) async fn build_warm(b: &Built, inputs: WarmInputs<'_>) -> Result<Warm
         process,
         ledger_source,
         now_ms_epoch,
+        late,
     } = inputs;
     // The one side-question store and what a capture reads; `SideWiring` hands out the request source, the next-request source (the warmer's and `TurnPathParts.next`) and the questions service.
     let side_store = Arc::new(mixdog_core::run_host::side_question_store::SideQuestionStore::new());
@@ -137,30 +140,40 @@ pub(super) async fn build_warm(b: &Built, inputs: WarmInputs<'_>) -> Result<Warm
         mixdog_core::run_host::builder_env::CatalogCaps::new(b.catalog.clone(), &*process.env),
         side_wiring.next(), // as `Arc<dyn WarmStore>`: the session's stored request and its language and role per warm (`cache-warm.mjs:207`)
     ));
-    let warmer: Arc<mixdog_ai::warmer::Warmer> = mixdog_ai::warmer::Warmer::new(
-        Arc::new(mixdog_ai::warmer::process::ProcessWarmDeps {
-            now: now_wall,
-            timers: mixdog_ai::warmer::process::TokioTimers,
-            config: Arc::new(mixdog_core::run_host::warm_ports::ConfigWarm::new(config.clone())),
-            sessions: warm_sessions.clone(),
-            providers: Arc::new(mixdog_core::run_host::warm_ports::ProvidersWarm::new(
-                registry.clone(),
-                b.catalog.clone(),
-                account_gate.clone(),
-                mixdog_ai::warmer::send::deadlines_from_env(|name| (b.env)(name)),
-                warm_log.clone(),
-            )),
-            pricing: Arc::new(mixdog_ai::catalog::pricing::CatalogPricing(b.catalog.clone())),
-            ledger: {
-                let ledger_source = ledger_source.clone();
-                Arc::new(move || (ledger_source.sink())())
-            },
-            log: warm_log,
-        }),
-        warm_touches.clone(),
-        warm_gaps,
-    );
+    let warm_deps = Arc::new(mixdog_ai::warmer::process::ProcessWarmDeps {
+        now: now_wall,
+        timers: mixdog_ai::warmer::process::TokioTimers,
+        config: Arc::new(mixdog_core::run_host::warm_ports::ConfigWarm::new(config.clone())),
+        sessions: warm_sessions.clone(),
+        providers: Arc::new(mixdog_core::run_host::warm_ports::ProvidersWarm::new(
+            registry.clone(),
+            b.catalog.clone(),
+            account_gate.clone(),
+            mixdog_ai::warmer::send::deadlines_from_env(|name| (b.env)(name)),
+            warm_log.clone(),
+        )),
+        pricing: Arc::new(mixdog_ai::catalog::pricing::CatalogPricing(b.catalog.clone())),
+        ledger: {
+            let ledger_source = ledger_source.clone();
+            Arc::new(move || (ledger_source.sink())())
+        },
+        log: warm_log,
+    });
+    let warmer: Arc<mixdog_ai::warmer::Warmer> = mixdog_ai::warmer::Warmer::new(warm_deps.clone(), warm_touches.clone(), warm_gaps);
+    // Coy's rule on that warmer: the person's settings, and the status clients and the head are told (ADR 0026).
+    let cache_keeper = mixdog_core::run_host::cache_keeper::CacheKeeper::new(mixdog_core::run_host::cache_keeper::KeeperParts {
+        warmer: warmer.clone(),
+        touches: warm_touches.clone(),
+        config: config.clone(),
+        prices: Arc::new(move |request, ttl_ms, prompt_tokens| warm_deps.prices_now(request, ttl_ms, prompt_tokens)),
+        store: side_store.clone(),
+        directory: late.clone(),
+        clock: clock_agent.clone(),
+    });
     // The store tells the warmer of every main-loop send (`side-question-store.mjs`): built before it, bound here.
-    side_store.bind_warm(Arc::new(mixdog_core::run_host::warm_ports::SessionWarmth::new(warmer.clone(), warm_sessions)));
-    Ok(WarmParts { side_store, side_wiring, rotation, account_gate, warm_touches, warmer })
+    side_store.bind_warm(Arc::new(mixdog_core::run_host::cache_keeper::KeptSends::new(
+        Arc::new(mixdog_core::run_host::warm_ports::SessionWarmth::new(warmer.clone(), warm_sessions)),
+        cache_keeper.clone(),
+    )));
+    Ok(WarmParts { side_store, side_wiring, rotation, account_gate, warm_touches, warmer, cache_keeper })
 }

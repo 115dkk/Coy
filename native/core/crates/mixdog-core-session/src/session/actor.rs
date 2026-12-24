@@ -3140,6 +3140,13 @@ impl SessionActor {
             let context = figures.clone().unwrap_or_default();
             self.accept_view_after(Some(entry), Change::Section(Section::Context(context)), Vec::new(), Vec::new());
         }
+        // Another route has another prompt cache, or none.
+        if moves.route
+            && let Some(cache) = self.deps.compaction.cache_shown(&self.id, &self.projected.header)
+        {
+            let context = mixdog_app_protocol::v2::thread::ThreadContext { cache: Some(cache), ..Default::default() };
+            self.accept_view_after(Some(entry), Change::Section(Section::Context(context)), Vec::new(), Vec::new());
+        }
         if moves.route {
             let route = self.deps.compaction.route_config(&self.projected.header);
             self.accept_view_after(Some(entry), Change::Section(Section::Route(route)), Vec::new(), Vec::new());

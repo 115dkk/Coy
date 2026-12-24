@@ -101,6 +101,10 @@ impl SideAsks {
     }
 }
 
+/// The idle rule's figures where the person's own choice about the prompt cache decides (`super::super::cache_gone`).
+const EVERY_CONVERSATION: super::super::idle_auto_clear::IdleConfig =
+    super::super::idle_auto_clear::IdleConfig { enabled: true, idle_ms: 0.0, min_context_percent: Some(0.0) };
+
 impl SessionActor {
     /// Routes one of [`super::super::turn_ops::is_actor_method`].
     pub(super) fn turn_op(&mut self, req: CoreRequest, tx: Waiter) -> Result<(), (CoreError, Waiter)> {
@@ -436,7 +440,10 @@ impl SessionActor {
                 return None;
             }
         }
-        let config = self.deps.compaction.route_config(&self.acked.header).auto_clear.as_ref().and_then(idle_config_of)?;
+        let decides = self.deps.compaction.when_gone().is_some();
+        let config = self.deps.compaction.route_config(&self.acked.header).auto_clear.as_ref().and_then(idle_config_of);
+        // The person's own choice does not look at the clock: any conversation may have lost its entry.
+        let config = if decides { config.unwrap_or(EVERY_CONVERSATION) } else { config? };
         // A stamped turn is a conversation the model sees (the stamp is written when a turn settles); a thread with none has
         // nothing to clear.
         let header = &self.acked.header;
@@ -448,6 +455,9 @@ impl SessionActor {
         });
         let activity = session_activity_timestamp(&session, 0.0, self.deps.compaction.cache_warm_use_at(&self.id), &|_| None);
         let now = self.deps.clock.now_ms() as f64;
+        if decides {
+            return stamped.then_some((config, activity, now));
+        }
         (idle_window_elapsed(&config, activity, now) && self.summarises_alone()).then_some((config, activity, now))
     }
 
@@ -472,6 +482,10 @@ impl SessionActor {
         let header = &self.acked.header;
         if super::super::close::is_worker(header) || self.deleting || self.tombstoned || self.cell.closed.load(SeqCst) {
             return None;
+        }
+        // Whoever chose a summary for the end of the cache has one, whatever the idle rule says.
+        if self.deps.compaction.summary_chosen(&self.id, header) {
+            return Some(EVERY_CONVERSATION);
         }
         let route = self.deps.compaction.route_config(header);
         route.auto_clear.as_ref().and_then(super::super::idle_auto_clear::idle_config_of).filter(|config| config.enabled && self.summarises_alone())
@@ -547,7 +561,12 @@ impl SessionActor {
         self.idle_clearing = true;
         let (config, activity, now) = gate;
         let (jobs, gauge, thread) = (self.jobs_tx.clone(), self.deps.context_status.clone(), self.id.clone());
+        let decides = self.deps.compaction.when_gone();
         tokio::spawn(async move {
+            if let Some(decides) = decides {
+                let _ = jobs.send(JobDone::IdleClearChecked(decides.before_turn(&thread).await == super::super::cache_gone::Gone::Summarise));
+                return;
+            }
             let status = gauge.context_status(Some(thread), None).await.unwrap_or(Value::Null);
             let _ = jobs.send(JobDone::IdleClearChecked(idle_auto_clear_due(&config, activity, now, &context_status_of(&status))));
         });

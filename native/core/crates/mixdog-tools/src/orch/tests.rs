@@ -72,6 +72,7 @@ impl SessionPort for Stub {
             model: Some("claude-x".into()),
             effort: Some("high".into()),
             fast: false,
+            cache: None,
         }
     }
     async fn list_projects(&self) -> Vec<ProjectRow> {

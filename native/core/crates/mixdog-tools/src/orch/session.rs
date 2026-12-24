@@ -95,6 +95,9 @@ pub struct SessionStatus {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub fast: bool,
+    /// Until when the provider holds this conversation's prompt cache, as a time and as minutes left, and what is done about it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache: Option<Value>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]

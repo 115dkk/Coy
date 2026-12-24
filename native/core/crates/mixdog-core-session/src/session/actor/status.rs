@@ -236,6 +236,7 @@ impl SessionActor {
             auto_compact_token_limit: positive(compaction.and_then(|c| c.get("triggerTokens")))
                 .or_else(|| positive(compaction.and_then(|c| c.get("autoCompactTokenLimit"))))
                 .or_else(|| positive(self.projected.header.get("autoCompactTokenLimit"))),
+            cache: status.get("cache").and_then(|cache| serde_json::from_value(cache.clone()).ok()),
             ..Default::default()
         }
     }
