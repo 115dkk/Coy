@@ -33,6 +33,8 @@ const PASTES: Duration = Duration::from_secs(2);
 const HELD_UP: Duration = Duration::from_secs(2);
 /// How long an address that is being loaded is not asked for once more.
 const PATIENCE: Duration = Duration::from_secs(3);
+/// How many questions of a page that was left are answered for the person.
+const ANSWERS: usize = 8;
 
 fn failed(what: &'static str) -> impl Fn(&dyn std::fmt::Debug) -> EngineError {
     move |error| {
@@ -191,12 +193,14 @@ impl Page for ServoPage {
 
     fn back(&mut self) {
         if self.view.can_go_back() {
+            self.seen.leaves_for(self.seen.place.get().saturating_sub(1));
             let _ = self.view.go_back(1);
         }
     }
 
     fn forward(&mut self) {
         if self.view.can_go_forward() {
+            self.seen.leaves_for(self.seen.place.get() + 1);
             let _ = self.view.go_forward(1);
         }
     }
@@ -295,18 +299,7 @@ impl Page for ServoPage {
         let Some(at) = dialogs.iter().position(|(number, ..)| *number == id) else {
             return;
         };
-        match dialogs.remove(at).2 {
-            SimpleDialog::Alert(dialog) => dialog.confirm(),
-            SimpleDialog::Confirm(dialog) if accept => dialog.confirm(),
-            SimpleDialog::Confirm(dialog) => dialog.dismiss(),
-            SimpleDialog::Prompt(mut dialog) if accept => {
-                if let Some(text) = text {
-                    dialog.set_current_value(&text);
-                }
-                dialog.confirm();
-            }
-            SimpleDialog::Prompt(dialog) => dialog.dismiss(),
-        }
+        answer(dialogs.remove(at).2, accept, text);
     }
 
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
@@ -344,6 +337,31 @@ impl Page for ServoPage {
     }
 }
 
+fn answer(dialog: SimpleDialog, accept: bool, text: Option<String>) {
+    match dialog {
+        SimpleDialog::Alert(dialog) => dialog.confirm(),
+        SimpleDialog::Confirm(dialog) if accept => dialog.confirm(),
+        SimpleDialog::Confirm(dialog) => dialog.dismiss(),
+        SimpleDialog::Prompt(mut dialog) if accept => {
+            if let Some(text) = text {
+                dialog.set_current_value(&text);
+            }
+            dialog.confirm();
+        }
+        SimpleDialog::Prompt(dialog) => dialog.dismiss(),
+    }
+}
+
+/// A page that has asked something and was gone back or forward from. Servo keeps it for the way to it, and its script may go on.
+struct Left {
+    /// One of its questions, which names it.
+    page: EmbedderControlId,
+    /// Where in the history it is.
+    place: usize,
+    answered: usize,
+    held: Vec<(EmbedderControlId, SimpleDialog)>,
+}
+
 /// What Servo says of a page.
 #[derive(Default)]
 struct Seen {
@@ -353,6 +371,11 @@ struct Seen {
     moves: Cell<bool>,
     /// The scripts that wait, by the number the desktop has for them.
     dialogs: RefCell<Vec<(u64, EmbedderControlId, SimpleDialog)>>,
+    /// Which entry of the history is there.
+    place: Cell<usize>,
+    /// The last question that was shown, and which entry was there.
+    asker: Cell<Option<(EmbedderControlId, usize)>>,
+    left: RefCell<Vec<Left>>,
     /// The field that takes text.
     field: Cell<Option<EmbedderControlId>>,
     /// What a person has pasted, each for the one time Servo asks for it.
@@ -381,10 +404,56 @@ impl Seen {
         for (number, ..) in self.dialogs.take() {
             self.tell.dialog_gone(number);
         }
+        self.place.set(0);
+        self.asker.take();
+        self.left.take();
         if self.field.take().is_some() {
             self.tell.caret(None);
         }
         self.tell.facts(|facts| *facts = Facts { url: url.to_string(), loading: true, ..Facts::default() });
+    }
+
+    /// A person goes to another entry of the history. What the page there had still to ask is shown now.
+    fn leaves_for(&self, place: usize) {
+        let from = self.place.replace(place);
+        let mut left = self.left.borrow_mut();
+        if let Some((page, at)) = self.asker.take()
+            && at == from
+        {
+            left.push(Left { page, place: from, answered: 0, held: Vec::new() });
+        }
+        let back: Vec<_> = left.extract_if(.., |page| page.place == place).collect();
+        drop(left);
+        for (id, dialog) in back.into_iter().flat_map(|page| page.held) {
+            self.show(id, dialog);
+        }
+    }
+
+    /// Gives the question back if the page that asks is there. One that was left is told "no", as it was when it was left, for the page that
+    /// is there now may share its thread. One that asks on and on is let wait, or the two would keep a processor busy.
+    fn of_the_page_there(&self, id: EmbedderControlId, dialog: SimpleDialog) -> Option<SimpleDialog> {
+        let mut left = self.left.borrow_mut();
+        let Some(page) = left.iter_mut().find(|left| left.page.pipeline_id == id.pipeline_id) else {
+            return Some(dialog);
+        };
+        if page.answered < ANSWERS {
+            page.answered += 1;
+            answer(dialog, false, None);
+        } else {
+            page.held.push((id, dialog));
+        }
+        None
+    }
+
+    fn show(&self, id: EmbedderControlId, dialog: SimpleDialog) {
+        let (kind, value) = match &dialog {
+            SimpleDialog::Alert(_) => (DialogKind::Alert, None),
+            SimpleDialog::Confirm(_) => (DialogKind::Confirm, None),
+            SimpleDialog::Prompt(prompt) => (DialogKind::Prompt, Some(prompt.current_value().to_owned())),
+        };
+        self.asker.set(Some((id, self.place.get())));
+        let number = self.tell.dialog(kind, dialog.message().to_owned(), value);
+        self.dialogs.borrow_mut().push((number, id, dialog));
     }
 }
 
@@ -403,6 +472,7 @@ impl WebViewDelegate for Seen {
 
     fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
         self.begun.take();
+        self.place.set(current);
         // The empty page is not fetched from anywhere.
         self.asked.borrow_mut().take_if(|(url, _)| entries.get(current).is_some_and(|here| same(url, here)));
         if self.sent.take() {
@@ -487,13 +557,9 @@ impl WebViewDelegate for Seen {
         let id = control.id();
         match control {
             EmbedderControl::SimpleDialog(dialog) => {
-                let (kind, value) = match &dialog {
-                    SimpleDialog::Alert(_) => (DialogKind::Alert, None),
-                    SimpleDialog::Confirm(_) => (DialogKind::Confirm, None),
-                    SimpleDialog::Prompt(prompt) => (DialogKind::Prompt, Some(prompt.current_value().to_owned())),
-                };
-                let number = self.tell.dialog(kind, dialog.message().to_owned(), value);
-                self.dialogs.borrow_mut().push((number, id, dialog));
+                if let Some(dialog) = self.of_the_page_there(id, dialog) {
+                    self.show(id, dialog);
+                }
             }
             EmbedderControl::InputMethod(field) => {
                 let (place, scale) = (field.position(), view.hidpi_scale_factor().get());
@@ -515,6 +581,9 @@ impl WebViewDelegate for Seen {
             }
             *known != id
         });
+        for page in self.left.borrow_mut().iter_mut() {
+            page.held.retain(|(known, _)| *known != id);
+        }
     }
 }
 

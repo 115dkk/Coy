@@ -231,6 +231,22 @@ mod tests {
     }
 
     #[test]
+    fn the_desktops_last_word_arrives_though_the_engine_is_still_speaking() {
+        for _ in 0..40 {
+            let (server, heard) = server(SOON);
+            let (desktop, incoming) = crate::PageClient::connect(&server.address().to_string(), server.token());
+            assert!(matches!(heard.recv_timeout(SOON), Ok(Heard::Attached)));
+            let speaking = thread::spawn(move || while server.send(&ToDesktop::CaretGone).is_ok() {});
+            thread::sleep(Duration::from_millis(3));
+            desktop.send(&ToEngine::Close).unwrap();
+            drop((incoming, desktop));
+            assert!(matches!(heard.recv_timeout(SOON), Ok(Heard::Said(ToEngine::Close))));
+            assert!(matches!(heard.recv_timeout(SOON), Ok(Heard::Ended(End::Closed))));
+            speaking.join().unwrap();
+        }
+    }
+
+    #[test]
     fn dropping_a_server_ends_its_threads_with_and_without_a_desktop() {
         let (alone, heard) = server(SOON);
         let address = alone.address();
@@ -252,6 +268,8 @@ mod tests {
         let mut said = String::new();
         desktop.read_to_string(&mut said).unwrap();
         assert_eq!(said, "{\"type\":\"caretGone\"}\n");
+        // The link ends when both have closed it: on Windows nothing else wakes the thread that reads.
+        drop(desktop);
         assert!(matches!(heard.recv_timeout(SOON), Ok(Heard::Ended(End::Closed))));
         assert!(matches!(heard.recv_timeout(SOON), Err(mpsc::RecvTimeoutError::Disconnected)));
     }

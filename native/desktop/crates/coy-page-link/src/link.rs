@@ -15,7 +15,7 @@ pub const LONGEST_LINE: usize = 1024 * 1024;
 
 /// What may wait to be written. Past it the other end has stopped reading.
 const LONGEST_QUEUE: usize = 8 * LONGEST_LINE;
-/// How long the other end may leave a line unread.
+/// How long the other end may leave a line unread, and how long it may take to close its half after this one.
 const WRITE: Duration = Duration::from_secs(10);
 
 /// Why a link ended.
@@ -72,6 +72,8 @@ struct Waiting {
     /// The last line is a bell.
     bell: bool,
     closed: bool,
+    /// Nothing is read any more either.
+    over: bool,
 }
 
 /// The lines that wait to be written. Whoever puts one in never waits.
@@ -136,6 +138,20 @@ impl Queue {
         self.more.notify_all();
     }
 
+    /// The reading has ended. Answers whether this end had closed the link before.
+    fn finish(&self) -> bool {
+        let mut waiting = lock(&self.waiting);
+        waiting.lines.clear();
+        waiting.over = true;
+        self.more.notify_all();
+        std::mem::replace(&mut waiting.closed, true)
+    }
+
+    /// Waits until the reading has ended, for as long as the other end may take.
+    fn finished(&self) {
+        let _ = self.more.wait_timeout_while(lock(&self.waiting), WRITE, |waiting| !waiting.over);
+    }
+
     fn next(&self) -> Option<Vec<u8>> {
         let mut waiting = lock(&self.waiting);
         loop {
@@ -160,39 +176,50 @@ pub(crate) fn ready(stream: &TcpStream) -> io::Result<()> {
     stream.set_write_timeout(Some(WRITE))
 }
 
-/// Writes the queue out on a thread of its own, which closes the connection when the queue ends.
+/// Writes the queue out on a thread of its own, which closes this half of the connection when the queue ends.
 pub(crate) fn write_out(name: &str, stream: TcpStream, queue: Arc<Queue>) -> io::Result<()> {
     thread::Builder::new().name(name.into()).spawn(move || {
-        while let Some(line) = queue.next() {
-            if (&stream).write_all(&line).is_err() {
-                break;
-            }
+        let mut written = true;
+        while written && let Some(line) = queue.next() {
+            written = (&stream).write_all(&line).is_ok();
         }
         queue.abandon();
+        // The other half waits for the other end. Windows cuts a connection that nobody reads when more arrives, and what was written last
+        // is lost with it. Nor does closing wake a thread there that reads.
+        if written && stream.shutdown(Shutdown::Write).is_ok() {
+            queue.finished();
+        }
         let _ = stream.shutdown(Shutdown::Both);
     })?;
     Ok(())
 }
 
-/// Reads messages until the link ends or `hear` answers false, then ends the writing too.
+/// Reads messages until the link ends, then ends the writing too. Once `hear` has answered false, the link is closed and what still comes is
+/// read for nobody.
 pub(crate) fn read_in<M: DeserializeOwned>(lines: &mut Lines, queue: &Queue, mut hear: impl FnMut(M) -> bool) -> End {
+    let mut heard = true;
     let end = loop {
         let line = match lines.next(LONGEST_LINE, None) {
             Ok(line) => line,
             Err(end) => break end,
         };
+        if !heard {
+            continue;
+        }
         match serde_json::from_slice(&line) {
             Ok(message) => {
-                if !hear(message) {
-                    break End::Closed;
+                heard = hear(message);
+                if !heard {
+                    queue.close();
                 }
             }
             Err(_) => break End::NoMessage,
         }
     };
-    queue.abandon();
+    let closed_here = queue.finish();
     let _ = lines.stream.shutdown(Shutdown::Both);
-    end
+    // Each system has errors of its own for a connection that this end has closed.
+    if closed_here && matches!(end, End::Io(_)) { End::Closed } else { end }
 }
 
 /// The lines of a connection.

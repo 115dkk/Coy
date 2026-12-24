@@ -496,12 +496,13 @@ fn a_core_that_does_not_take_the_engine_ends_it_with_the_reason() {
     let start = Start::read(start.as_bytes()).unwrap();
     let (post, hear) = queue();
     let (late, too_late) = mpsc::channel();
-    {
+    // Held on to, as the main loop does: Windows throws away what has arrived when a connection is given up, the reason among it.
+    let _engine = {
         let connecting = thread::spawn(move || Core::connect(&start, post, Duration::from_millis(50), move || late.send(()).unwrap()).unwrap());
         let mut core = accept(&listener);
         let hello = core.read();
         core.write(json!({"id": hello["id"], "error": {"code": -32600, "message": "client is outdated"}}));
-        connecting.join().unwrap();
+        connecting.join().unwrap()
     };
     let Ok(crate::host::Wake::Core(crate::core::FromCore::Ended(End::Refused(why)))) = hear.recv_timeout(SOON) else { panic!("it goes on") };
     assert!(why.contains("client is outdated"), "{why}");

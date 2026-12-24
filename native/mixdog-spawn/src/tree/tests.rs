@@ -148,6 +148,12 @@ impl Signals for ScriptedSignals {
         self.kills[self.killed.fetch_add(1, Ordering::SeqCst).min(self.kills.len() - 1)]
     }
 
+    #[cfg(unix)]
+    fn term_identified(&self, target: &Identity) -> Signalled {
+        push(&self.log, json!({"op": "term_identified", "id": target.pid}));
+        Signalled::Sent
+    }
+
     async fn exited(&self, _watched: &[Identity]) -> bool {
         self.exits
     }
@@ -472,6 +478,19 @@ impl Reader for Split {
         };
         Ok(if script.len() > 1 { script.pop_front().unwrap() } else { script[0].clone() })
     }
+}
+
+/// A child that ends first takes a parent that waits for it along, before the parent has been asked to end itself.
+#[cfg(unix)]
+#[test]
+fn what_was_kept_is_asked_to_end_from_the_oldest_on() {
+    let log = Log::default();
+    let rows = vec![proc(ROOT, 1, ROOT, "990"), proc(30, 20, ROOT, "1001"), proc(20, ROOT, ROOT, "999"), proc(25, 20, ROOT, "1001"), proc(9, 30, 9, "1200")];
+    let tree = Tree::new(Split::new(vec![(rows, Vec::new())]), ScriptedSignals::new(&log), ScriptedClock::new(&log), ROOT, None);
+    tree.keep_private_group();
+    assert!(tree.terminate_kept());
+    let asked: Vec<_> = log.lock().unwrap().iter().filter(|event| event["op"] == "term_identified").map(|event| event["id"].clone()).collect();
+    assert_eq!(asked, [20, 25, 30]);
 }
 
 /// Runs a cancel over `reader` after an observation that found the survivor `s1` at 7000; returns what it reported and
