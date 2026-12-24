@@ -1,5 +1,6 @@
 //! `coy-engine --trial <folder> <steps>`: one page on the web, driven by a list of steps, with pictures of what came of them. For the times when
-//! a site is to be tried where no desktop is. Only a build with the feature `the-web` has it.
+//! a site is to be tried where no desktop is. It has no fence, for it reads and writes wherever its steps say. Only a build with the feature
+//! `the-web` has it.
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -38,8 +39,8 @@ pub fn run(folder: &Path, steps: &str) -> Result<(), EngineError> {
     let steps: Vec<Vec<Value>> = serde_json::from_str(steps).map_err(|error| failed(&error))?;
     fs::create_dir_all(folder).map_err(|error| failed(&error))?;
     let name = format!("coy-trial-{}", std::process::id());
-    let frames = FrameWriter::create(&name, SIZE.width, SIZE.height).map_err(|error| failed(&error))?;
-    let shown = FrameReader::open(&name).map_err(|error| failed(&error))?;
+    let frames = FrameWriter::create(folder, &name, SIZE.width, SIZE.height).map_err(|error| failed(&error))?;
+    let shown = FrameReader::open(folder, &name).map_err(|error| failed(&error))?;
     let (wake, woken) = mpsc::sync_channel(1);
     let mut engine = ServoEngine::new(&folder.join("profile"), move || drop(wake.try_send(())));
     let tell = Tell::default();

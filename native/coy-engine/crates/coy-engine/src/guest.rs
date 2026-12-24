@@ -1,12 +1,12 @@
-//! The engine's process in the self test: one page on a frame channel, driven by the test's own process. It has no core and no link, and tells
-//! what it measures on its standard output.
+//! The engine's process in the self test: one page on a frame channel, driven by the test's own process, and behind the same fence as an engine of
+//! the core's. It has no core and no link, and tells what it measures on its standard output.
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use coy_engine_host::self_test::metrics::{CLOSE, emit, peak_bytes};
 use coy_engine_host::self_test::pixels::LARGE;
-use coy_engine_host::{Engine, EngineError, Page, Size, Tell};
+use coy_engine_host::{Engine, EngineError, Page, Size, Tell, confine};
 use coy_frame_channel::{FrameWriter, InputEvent};
 use serde_json::json;
 use url::Url;
@@ -15,8 +15,13 @@ use crate::adapter::ServoEngine;
 
 pub fn run(name: &str, url: &str, profile: &Path) -> Result<(), EngineError> {
     let failed = |what: &str| EngineError(what.into());
+    let confined = confine(profile, &[]).map_err(|_| failed("folders"))?;
+    emit(match &confined.fence {
+        Ok(how) => json!({"fence":{"holds":true,"how":how}}),
+        Err(why) => json!({"fence":{"holds":false,"why":why}}),
+    });
     let deadline = Instant::now() + Duration::from_secs(480);
-    let mut writer = FrameWriter::create(name, LARGE.0, LARGE.1).map_err(|_| failed("channel creation"))?;
+    let mut writer = FrameWriter::create(&confined.folders.frames(), name, LARGE.0, LARGE.1).map_err(|_| failed("channel creation"))?;
     let (tx, rx) = mpsc::sync_channel(1);
     let mut engine = ServoEngine::new(profile, move || {
         let _ = tx.try_send(());

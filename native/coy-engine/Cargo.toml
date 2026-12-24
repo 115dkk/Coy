@@ -1,10 +1,11 @@
-# The engine host (docs/adr/0002, docs/adr/0009): `coy-engine`, the program that paints web pages, and `coy-engine-host`, all of it that is
-# not Servo. A workspace of its own, because Servo pins versions the core and the desktop do not share.
+# The engine host (docs/adr/0002, docs/adr/0009): `coy-engine`, the program that paints web pages, `coy-engine-host`, all of it that is not
+# Servo, and `coy-engine-fence`, which takes its rights away (docs/adr/0029). A workspace of its own, because Servo pins versions the core and
+# the desktop do not share.
 [workspace]
 resolver = "3"
 members = ["crates/*"]
 # Servo takes 5 GB and twenty minutes to build, so nobody starts that by accident: `-p coy-engine` asks for it.
-default-members = ["crates/coy-engine-host"]
+default-members = ["crates/coy-engine-fence", "crates/coy-engine-host"]
 
 [workspace.package]
 version = "0.0.0"

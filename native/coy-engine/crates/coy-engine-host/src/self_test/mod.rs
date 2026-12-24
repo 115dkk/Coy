@@ -15,14 +15,17 @@ use std::time::{Duration, Instant};
 use coy_frame_channel::InputEvent;
 use serde_json::{Value, json};
 
-use child::{Profile, Session};
+use child::{Data, Session};
 use fixture::Server;
 use pixels::{LARGE, SMALL};
 
 pub type Probe<T> = Result<T, &'static str>;
 
-const STEPS: [(&str, bool, u64); 10] = [
+const STEPS: [(&str, bool, u64); 11] = [
     ("start", true, 75),
+    // The guest goes behind the fence as an engine does and tries each thing that it must not be able to do. A build whose fence does not hold,
+    // or that has none, is noticed here.
+    ("fence", true, 5),
     ("corners", true, 8),
     ("text", true, 5),
     ("pointer and keys", true, 16),
@@ -207,6 +210,7 @@ fn step(name: &str, s: &mut Session, dir: &Path) -> (bool, Value) {
                 "WAYLAND_DISPLAY":std::env::var_os("WAYLAND_DISPLAY").is_some(),"frame_error":result.err()}),
             )
         }
+        "fence" => (s.fence["holds"] == true, s.fence.clone()),
         "corners" => {
             let saved = s.picture.size != (0, 0) && s.picture.save(&dir.join("first.png")).is_ok();
             (saved && s.picture.corners(), json!({"rgba":s.picture.samples(),"saved":saved}))
@@ -248,8 +252,8 @@ pub fn run(dir: &Path) -> Probe<bool> {
     fs::create_dir_all(dir).map_err(|_| "cannot create evidence directory")?;
     let path = dir.join("result.json");
     let server = Server::start();
-    let profile = Profile::create();
-    let mut session = server.as_ref().ok().zip(profile.as_ref().ok()).map(|(server, profile)| Session::new(server, &profile.0, end));
+    let data = Data::create();
+    let mut session = server.as_ref().ok().zip(data.as_ref().ok()).map(|(server, data)| Session::new(server, data, end));
     let mut results = json!({"steps":[]});
     for (name, needed, seconds) in STEPS {
         let start = Instant::now();

@@ -12,7 +12,7 @@ fn ping_echo_names_the_next_publication() {
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut reader = loop {
-        if let Ok(reader) = FrameReader::open(&name) {
+        if let Ok(reader) = FrameReader::open(&std::env::temp_dir(), &name) {
             break reader;
         }
         assert!(Instant::now() < deadline);

@@ -43,14 +43,14 @@ impl Drop for Running {
 }
 
 fn host<E: Engine>(limits: Limits, engine: impl FnOnce(Waker) -> E + Send + 'static) -> (Running, FakeCore) {
-    let (listener, start) = listen();
+    let (listener, start) = listen(&support::data("none"));
     let start = Start::read(start.as_bytes()).unwrap();
     let host = thread::spawn(move || {
         let queue = queue();
         let waker = Waker::new(queue.0.clone());
         let engine = engine(waker.clone());
         let core = Core::connect(&start, queue.0.clone(), SOON, || {}).unwrap();
-        Host::new(engine, core, waker, queue, limits).run()
+        Host::new(engine, core, waker, queue, std::env::temp_dir(), limits).run()
     });
     let mut core = accept(&listener);
     core.take_on();
@@ -76,7 +76,7 @@ impl Desktop {
         let Ok(ToDesktop::Ready { page_id, frames, max_width, max_height }) = said.recv_timeout(SOON) else { panic!("not ready") };
         assert_eq!((page_id.as_str(), max_width, max_height), (answer["pageId"].as_str().unwrap(), LIMITS.frame.0, LIMITS.frame.1));
         assert_ne!(page_id, frames);
-        let mut desktop = Self { client, said, page: page_id, frames: FrameReader::open(&frames).unwrap() };
+        let mut desktop = Self { client, said, page: page_id, frames: FrameReader::open(&std::env::temp_dir(), &frames).unwrap() };
         desktop.input(InputEvent::Resize { width: 640, height: 400, scale_milli: 1000 });
         desktop
     }
@@ -609,7 +609,7 @@ fn what_the_engine_cannot_do_is_an_answer() {
 
 #[test]
 fn a_core_that_does_not_take_the_engine_ends_it_with_the_reason() {
-    let (listener, start) = listen();
+    let (listener, start) = listen(&support::data("none"));
     let start = Start::read(start.as_bytes()).unwrap();
     let (post, hear) = queue();
     let (late, too_late) = mpsc::channel();

@@ -423,6 +423,12 @@ encoding_rs 0.8.44 [(Apache-2.0 OR MIT) AND BSD-3-Clause]
     encoding_rs is copyright Mozilla Foundation.
     Copyright Mozilla Foundation
     Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
+enumflags2 0.7.12 [MIT OR Apache-2.0]
+    Copyright 2017-2023 Maik Klein, Maja Kądziołka
+    Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka
+enumflags2_derive 0.7.12 [MIT OR Apache-2.0]
+    Copyright [2017] [Maik Klein]
+    Copyright (c) 2017 Maik Klein
 enumn 0.1.14 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 env_filter 2.1.0 [MIT OR Apache-2.0]
@@ -937,6 +943,9 @@ kurbo 0.13.2 [Apache-2.0 OR MIT]
     Copyright 2021 the Kurbo Authors
     Copyright 2023 the Kurbo Authors
     Copyright 2024 the Kurbo Authors
+landlock 0.4.8 [MIT OR Apache-2.0]
+    Copyright 2020 Mickaël Salaün
+    Copyright (c) 2020 Mickaël Salaün
 lazy_static 1.5.1 [MIT OR Apache-2.0]
     Copyright 2016 lazy-static.rs Developers
 libc 0.2.192 [MIT OR Apache-2.0]

@@ -194,9 +194,20 @@ export class Emulator {
     const seen = await this.see(what, options);
     // A card that has just come takes no touch in its first moment, as a person's finger would not be meant for it.
     await delay(600);
-    const { nodes, ...node } = await this.see(what, options);
-    await this.ask({ do: 'tap', ...middle(tappable(nodes, node).box) });
-    return seen.words;
+    // A page that is still sliding in would have the finger land on what stands beside. On a slow machine it may stand still for a moment on
+    // its way, so once is not enough. Something that never rests is tapped in the end.
+    let before;
+    let still = 0;
+    for (const end = Date.now() + 5000; ; await delay(150)) {
+      const { nodes, ...node } = await this.see(what, options);
+      const at = middle(tappable(nodes, node).box);
+      still = before?.x === at.x && before.y === at.y ? still + 1 : 0;
+      if (still === 2 || Date.now() > end) {
+        await this.ask({ do: 'tap', ...at });
+        return seen.words;
+      }
+      before = at;
+    }
   }
 
   /** Types into the field that is on the screen. */

@@ -12,8 +12,8 @@ fn token() -> String {
 
 fn pair() -> (FrameWriter, FrameReader) {
     let name = token();
-    let writer = FrameWriter::create(&name, 67, 33).unwrap();
-    (writer, FrameReader::open(&name).unwrap())
+    let writer = FrameWriter::create(&env::temp_dir(), &name, 67, 33).unwrap();
+    (writer, FrameReader::open(&env::temp_dir(), &name).unwrap())
 }
 
 #[test]
@@ -150,11 +150,12 @@ fn ring_full_drops_newest_and_wraps() {
 
 #[test]
 fn rejects_bad_names_and_dimensions() {
-    for name in ["", "..", "../test", "a\\b", "a.b", "a b", "한", "a\0b"] {
-        assert!(matches!(FrameWriter::create(name, 1, 1), Err(ChannelError::BadName(_))));
-        assert!(matches!(FrameReader::open(name), Err(ChannelError::BadName(_))));
+    let long = "a".repeat(65);
+    for name in ["", "..", "../test", "a\\b", "a.b", "a b", "한", "a\0b", &long] {
+        assert!(matches!(FrameWriter::create(&env::temp_dir(), name, 1, 1), Err(ChannelError::BadName(_))));
+        assert!(matches!(FrameReader::open(&env::temp_dir(), name), Err(ChannelError::BadName(_))));
     }
-    assert!(FrameWriter::create(&token(), u32::MAX, u32::MAX).is_err());
+    assert!(FrameWriter::create(&env::temp_dir(), &token(), u32::MAX, u32::MAX).is_err());
     let (mut writer, _) = pair();
     for (w, h) in [(68, 1), (1, 34), (u32::MAX, u32::MAX)] {
         assert!(matches!(writer.frame_buffer(w,h), Err(ChannelError::TooLarge { width, height }) if (width,height)==(w,h)));
@@ -165,18 +166,18 @@ fn rejects_bad_names_and_dimensions() {
 fn unique_endpoints_permissions_and_cleanup() {
     let name = token();
     let path = env::temp_dir().join(format!("coy-frames-{name}"));
-    let writer = FrameWriter::create(&name, 3, 1).unwrap();
+    let writer = FrameWriter::create(&env::temp_dir(), &name, 3, 1).unwrap();
     assert_eq!(fs::metadata(&path).unwrap().len(), 4096 + 3 * 64 + 1024 * 256);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
-    assert!(FrameWriter::create(&name, 1, 1).is_err());
-    let reader = FrameReader::open(&name).unwrap();
-    assert!(FrameReader::open(&name).is_err());
+    assert!(FrameWriter::create(&env::temp_dir(), &name, 1, 1).is_err());
+    let reader = FrameReader::open(&env::temp_dir(), &name).unwrap();
+    assert!(FrameReader::open(&env::temp_dir(), &name).is_err());
     drop(reader);
-    drop(FrameReader::open(&name).unwrap());
+    drop(FrameReader::open(&env::temp_dir(), &name).unwrap());
     drop(writer);
     assert!(!path.exists());
 }
@@ -188,10 +189,27 @@ fn malformed_file_is_rejected() {
     let file = fs::File::create_new(&path).unwrap();
     for len in [32, 4096] {
         file.set_len(len).unwrap();
-        assert!(matches!(FrameReader::open(&name), Err(ChannelError::BadLayout(_))));
+        assert!(matches!(FrameReader::open(&env::temp_dir(), &name), Err(ChannelError::BadLayout(_))));
     }
     drop(file);
     fs::remove_file(path).unwrap();
+}
+
+/// An engine that a page has taken over may put anything into its folder.
+#[cfg(unix)]
+#[test]
+fn the_reader_opens_a_file_and_no_link_or_pipe() {
+    let folder = env::temp_dir();
+    let (theirs, link, pipe) = (token(), token(), token());
+    let _theirs = FrameWriter::create(&folder, &theirs, 3, 1).unwrap();
+    let path = |name: &str| folder.join(format!("coy-frames-{name}"));
+    std::os::unix::fs::symlink(path(&theirs), path(&link)).unwrap();
+    assert!(process::Command::new("mkfifo").arg(path(&pipe)).status().unwrap().success());
+    for name in [&link, &pipe] {
+        assert!(matches!(FrameReader::open(&folder, name), Err(ChannelError::Io(_))));
+        fs::remove_file(path(name)).unwrap();
+    }
+    assert!(FrameReader::open(&folder, &theirs).is_ok());
 }
 
 #[test]
@@ -199,7 +217,7 @@ fn cross_process() {
     const ENV: &str = "COY_S2_TEST_CHILD_NAME";
     let ping = Ping { sent_at_micros: 12345 };
     if let Ok(name) = env::var(ENV) {
-        let mut writer = FrameWriter::create(&name, 11, 17).unwrap();
+        let mut writer = FrameWriter::create(&env::temp_dir(), &name, 11, 17).unwrap();
         writer.frame_buffer(11, 17).unwrap().fill(77);
         writer.publish(Damage::default()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -217,7 +235,7 @@ fn cross_process() {
     let mut child = process::Command::new(env::current_exe().unwrap()).args(["--exact", "cross_process"]).env(ENV, &name).spawn().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut reader = loop {
-        if let Ok(reader) = FrameReader::open(&name) {
+        if let Ok(reader) = FrameReader::open(&env::temp_dir(), &name) {
             break reader;
         }
         assert!(Instant::now() < deadline);
@@ -242,7 +260,7 @@ fn cross_process() {
 fn what_the_reader_writes_to_has_its_room_from_the_start() {
     use std::os::unix::fs::MetadataExt;
     let name = token();
-    let _writer = FrameWriter::create(&name, 3840, 2400).unwrap();
+    let _writer = FrameWriter::create(&env::temp_dir(), &name, 3840, 2400).unwrap();
     let room = fs::metadata(env::temp_dir().join(format!("coy-frames-{name}"))).unwrap().blocks() * 512;
     // The header and the ring, and nothing yet of the hundred megabytes for frames.
     assert!((4096 + 1024 * 256..1_000_000).contains(&room), "{room}");

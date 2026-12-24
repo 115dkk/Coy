@@ -11,8 +11,9 @@
 //     version  the lowest X.Y.Z the next release may take. It is never below the last pre-release's, and once a stable version
 //              is out, never below that one raised by the strongest change merged since, read from the pull requests' titles.
 //   A run that finds nothing to publish builds nothing either.
-// - A tag, pushed or named in a manual run, publishes that version: the commit the tag is on, or main's tip for a new tag in a
-//   run on main.
+// - A tag named in a manual run on main publishes that version: the commit the tag is on, or main's tip for a new tag. No other
+//   run publishes, a pushed tag's neither: a release proves that this workflow on main made it, and an installed Coy takes no
+//   other (docs/adr/0028).
 // - A pull request, or a manual run without a tag, is a rehearsal: it builds and packs the commit and publishes nothing.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -221,12 +222,12 @@ async function plan(published) {
 
   const wanted = parseTag(tag);
   if (!wanted) refuse(`${tag} is not a version tag (vX.Y.Z-pre.N, or vX.Y.Z for a stable release)`);
+  if (!onMain) refuse(`only a run on main publishes: start this workflow by hand on main, with ${tag} as its tag`);
   if (!wanted.pre && line.stage !== 'stable')
     refuse(`${tag} is a stable version, and .github/release.json says that Coy publishes pre-releases`);
   const late = tooLate(tag, published);
   if (late) refuse(late);
   const isNew = !tags.includes(tag);
-  if (isNew && !onMain) refuse(`no tag ${tag} in this repository, and only a run on main makes a new one`);
   const sha = isNew ? head : git('rev-parse', `refs/tags/${tag}^{commit}`);
   const previous = lastBefore(sha) ?? '';
   const changes = previous && describeMerges(mergedSince(previous, sha).filter(({ shipped }) => shipped));

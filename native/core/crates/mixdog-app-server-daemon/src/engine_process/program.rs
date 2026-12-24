@@ -61,8 +61,9 @@ impl Launcher for EngineProgram {
     }
 }
 
-/// Whether the engine is given the variable `name` of the core's environment. It shows pages it cannot trust and has no sandbox, so
-/// it gets what a program with a window needs to run, by name, and never a key, a token or a proxy's password.
+/// Whether the engine is given the variable `name` of the core's environment. It shows pages it cannot trust, so it gets what it needs to
+/// run and draw, by name, and never a key, a token or a proxy's password. Nor does it hear of the person's screen and of the session's bus
+/// (ADR 0029): it draws into memory, and through either it could reach every other program.
 fn given(name: &str) -> bool {
     const NAMES: &[&str] = &[
         "PATH",
@@ -71,16 +72,11 @@ fn given(name: &str) -> bool {
         "TZ",
         "RUST_LOG",
         "RUST_BACKTRACE",
-        // Unix: the person's folders, the display and the graphics driver.
+        // Unix: the person's folders and the graphics driver.
         "HOME",
         "USER",
         "LOGNAME",
         "TMPDIR",
-        "DISPLAY",
-        "XAUTHORITY",
-        "XCURSOR_THEME",
-        "XCURSOR_SIZE",
-        "DBUS_SESSION_BUS_ADDRESS",
         "LD_LIBRARY_PATH",
         // Windows: without these its libraries do not find the system's folders or the person's.
         "SYSTEMROOT",
@@ -104,7 +100,7 @@ fn given(name: &str) -> bool {
         "PROCESSOR_ARCHITECTURE",
         "OS",
     ];
-    const FAMILIES: &[&str] = &["LC_", "XDG_", "WAYLAND_", "FONTCONFIG_", "MESA_", "LIBGL_", "GALLIUM_", "EGL_", "__EGL_", "__GL", "VK_"];
+    const FAMILIES: &[&str] = &["LC_", "XDG_", "FONTCONFIG_", "MESA_", "LIBGL_", "GALLIUM_", "EGL_", "__EGL_", "__GL", "VK_"];
     let name = name.to_ascii_uppercase();
     let secret = ["TOKEN", "SECRET", "PASSWORD", "KEY"].iter().any(|end| name.ends_with(end));
     !secret && (NAMES.contains(&name.as_str()) || FAMILIES.iter().any(|family| name.starts_with(family)))
@@ -248,7 +244,7 @@ mod tests {
 
     #[test]
     fn the_engine_gets_what_it_needs_to_run_and_no_key() {
-        for name in ["HOME", "Path", "LC_ALL", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "SystemRoot", "ProgramFiles(x86)", "LIBGL_ALWAYS_SOFTWARE"] {
+        for name in ["HOME", "Path", "LC_ALL", "XDG_RUNTIME_DIR", "SystemRoot", "ProgramFiles(x86)", "LIBGL_ALWAYS_SOFTWARE"] {
             assert!(given(name), "{name}");
         }
         for name in [
@@ -262,6 +258,13 @@ mod tests {
             "XDG_ACTIVATION_TOKEN",
             "DATABASE_URL",
         ] {
+            assert!(!given(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_engine_does_not_hear_of_the_screen_or_the_sessions_bus() {
+        for name in ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS", "XCURSOR_THEME", "XCURSOR_SIZE"] {
             assert!(!given(name), "{name}");
         }
     }
