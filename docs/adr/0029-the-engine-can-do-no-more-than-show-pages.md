@@ -56,4 +56,15 @@ To be solved before the web is opened:
 
 - **Names after a change of the network.** Where `/etc/resolv.conf` is a file and no link, as on Debian, whoever keeps it puts a new file into its place. The fence knows only the old one, and the engine finds no names until it is started again.
 - **A frame file that is made shorter.** On Linux 5.13 to 6.1 nothing keeps the engine from it, and the system ends the desktop when it reads a part that is gone.
+- **Room at the core's door.** The core counts a socket before it has shown a token, and lets in 128. Whoever opens as many and says nothing keeps the person's next window out until they are given up, after half a minute at most. Whoever opens more than the core may have files (1024 on Linux) ends its listener until the core is started again, for the listener stops at the first error (`accept_loop` in `websocket.rs`). Seen on Linux. It takes no token: every program here can do it, and the engine behind its fence as well.
+- **An engine that says it has a page stays.** The core ends one that has had none for twenty seconds, by the engine's own word. One that was taken over goes on after its last tab is closed, until the core ends.
 - **A name for each kind of engine.** A second engine, for the web, would belong to the same session as the first and could open its folders. On Windows each kind needs a name of its own in its token, which the other's folders deny.
+
+## Found in the second slice, the token (2026-12-24)
+
+- **The engine's messages go no way that others go.** All of them end in one file (`mixdog-app-server/src/server/engine.rs`), which answers the four it knows and refuses the rest. So neither the lanes, where a full one puts out another client's call, nor what a call does before it is looked up is open to it.
+- **What a client declares gives it more than any method.** With `initialize` alone, a client gets every approval to answer, runs the person's calls to models, or sends pictures. So what the engine says there, and in its claim, is compared word for word with what `coy-engine` sends. Whoever changes the one changes the other; a wrong word is refused, and the engine does not start.
+- **It is told by a list as well.** The core tells every connection of this computer, unasked, of the person's phones, of their pairing and of the files that pass between them. An engine's connection takes nothing but answers and the question for a page, whoever sends it.
+- **To the core it is no client.** It is not reported as one. Until its claim it used to keep the core running, and it stood among the connected clients.
+- **The token is spent by the first who shows it**, let in or not, and goes with the engine, however that ends. Whoever came in with it is out then too, should something that the engine left behind still hold the connection.
+- **The token is worth something only behind the fence.** The one of all clients lies in a file (`daemon.json`) that every program of the person's can read. On Linux the fence keeps the engine from it, which was tried once by hand. On Windows the file's rights should, and nobody has tried. The self test tries another file, not this one.

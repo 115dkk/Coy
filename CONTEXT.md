@@ -19,7 +19,7 @@ The core's requests to the machine it runs on (`host/*`: browser, computer, wind
 _Avoid_: Electron main, native bridge
 
 **Engine host**:
-The `coy-engine` process that the core starts to render and drive web pages; it joins the core as a host-role client, serves the `host/browser/*` lane and shares frames with the GUI.
+The `coy-engine` process that the core starts to render and drive web pages; it joins the core as a host-role client, with a token that lets it show pages and nothing else, and shares frames with the GUI.
 _Avoid_: browser host, webview, Chromium
 
 **Engine adapter**:

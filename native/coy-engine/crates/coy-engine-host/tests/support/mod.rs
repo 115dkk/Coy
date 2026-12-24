@@ -67,10 +67,11 @@ impl FakeCore {
 
     pub fn take_on(&mut self) {
         let hello = self.read();
+        // Word for word, as the core's own list has it (native/core/crates/mixdog-app-server/src/server/engine.rs). It takes no other.
         assert_eq!(hello["method"], "initialize");
-        assert_eq!(hello["params"]["clientInfo"], json!({"name": "coy-engine", "version": "1.2.3", "kind": "cli"}));
-        assert_eq!(hello["params"]["capabilities"]["host"]["browserEngine"], json!({"version": 1, "features": []}));
-        self.write(json!({"id": hello["id"], "result": {"serverVersion": "1.2.3"}}));
+        let client = json!({"name": "coy-engine", "version": "1.2.3", "kind": "cli"});
+        assert_eq!(hello["params"], json!({"clientInfo": client, "capabilities": {"host": {"browserEngine": {"version": 1, "features": []}}}}));
+        self.write(json!({"id": hello["id"], "result": {}}));
         assert_eq!(self.read(), json!({"method": "initialized"}));
         let claim = self.read();
         assert_eq!((&claim["method"], &claim["params"]), (&json!("host/claim"), &json!({"hostId": "engine-7", "serves": [ATTACH]})));
