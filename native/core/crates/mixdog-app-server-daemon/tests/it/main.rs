@@ -15,5 +15,7 @@ mod temp_names_replay;
 mod boundary_cross_area;
 #[path = "../credential_reads_tests.rs"]
 mod credential_reads_tests;
+#[path = "../engine_host.rs"]
+mod engine_host;
 #[path = "../window_origin.rs"]
 mod window_origin;

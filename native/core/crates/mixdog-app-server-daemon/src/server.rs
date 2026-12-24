@@ -542,12 +542,9 @@ impl Running {
         let limits = core.limits().clone();
         let hub = ConnectionHub::new(limits.clone())?;
         let origins = hub.clone();
-        let server = AppServer::new(
-            core.clone(),
-            outgoing.clone(),
-            Arc::new(move |id| origins.origin_of(id)),
-            ServerConfig { native_push: core.native_push_offered(), ..server_config(limits, core.defaults_separation()) },
-        )?;
+        let mut config = ServerConfig { native_push: core.native_push_offered(), ..server_config(limits, core.defaults_separation()) };
+        config.capabilities.browser_engine = core.page_engine().supervisor.capability();
+        let server = AppServer::new(core.clone(), outgoing.clone(), Arc::new(move |id| origins.origin_of(id)), config)?;
         // One sink for every connection line, served or not.
         let sink = core.log_line_sink();
         server.set_connection_log(sink.clone()).unwrap_or_else(|_| unreachable!("a server built a line above has no connection log yet"));

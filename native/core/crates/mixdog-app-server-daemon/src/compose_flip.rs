@@ -1206,6 +1206,8 @@ pub struct Real {
     pub connection_owners: crate::connection_close::ConnectionOwnersCell,
     /// The dialer for a phone served by this core: `serving::start` binds it once the connection hub exists (it is verified there, before the listener accepts).
     pub local_dialer: Arc<crate::domain_seams::remote::LateDialer>,
+    /// The engine host's supervisor: `serving::attach` tells it where the core listens.
+    pub page_engine: crate::engine_process::ComposedEngine,
     /// The remote access runtime and the one device registry: `serving::attach` opens the relay with them, and `CoreHandle::connection_opened` records local clients in the registry.
     pub remote: crate::domain_seams::remote::BuiltRemote,
     /// Ends the idle-time maintenance schedule (cancelled by the first stop step; awaiting `maintenance_loop` is the end of the schedule).
@@ -6520,6 +6522,9 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let browser_engine = browser_engine.with_test_hook(&*b.env, Arc::new(crate::compose_browser_engine::EngineToolRunner(engine_tool_host.clone())));
     let browser_engine = Arc::new(browser_engine);
     builder.register(browser_engine.clone())?;
+    // browser/surface/attach, host/browser/pages: the pages of the engine host the core starts itself, for this computer's desktop.
+    let page_engine = crate::engine_process::ComposedEngine::new(&b.outgoing, &late_lifecycle, &native_paths, &b.data_dir, &close_requested).await;
+    builder.register(page_engine.supervisor.clone())?;
     // The desktop's loopback browser bridge runs each command it accepts through the same engine and host commands (browser/bridge/*).
     builder.register(Arc::new(mixdog_tools::desktop::browser_bridge_run::BrowserBridgeRun::new(
         bridge_host,
@@ -6558,7 +6563,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             .with_owner(computer.scope_reports.clone())
             .with_owner(composed.host.clone())
             .with_owner(composed.client.clone())
-            .with_owner(composed.setup_requests.clone()),
+            .with_owner(composed.setup_requests.clone())
+            .with_owner(page_engine.supervisor.clone()),
         )
         .map_err(|_| ComposeError::AlreadyBound("connection owners"))?;
     crate::compose::verify_bound(&[
@@ -6646,6 +6652,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         late_lifecycle,
         connection_owners,
         local_dialer: late_dialer.clone(),
+        page_engine,
         remote: built_remote,
         directory,
         agent_dispatch,
