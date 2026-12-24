@@ -40,8 +40,8 @@ use crate::{Connection, PhoneError};
 use notes::{Notes, Scribe};
 use table::Table;
 
-/// How long [`Files::close`] takes at most, whatever a [`Shelf`] does.
-const CLOSE_WITHIN: Duration = Duration::from_millis(4500);
+/// How long [`Files::close`] takes at most.
+const CLOSE_WITHIN: Duration = Duration::from_millis(4800);
 
 /// Where an app keeps files. Both calls may block, and come on threads that may.
 pub trait Shelf: Send + Sync + 'static {

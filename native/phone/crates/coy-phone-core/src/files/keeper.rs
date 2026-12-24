@@ -18,6 +18,9 @@ use super::notes::Sending;
 use super::table::{Heard, Work};
 use super::{FileFailure, Seen, Shared, Wish, now_ms, on_a_thread};
 
+/// How long the end waits for the transfers. An app that is ended has five seconds.
+const LETTING_GO: Duration = Duration::from_secs(4);
+
 /// Between two questions for the list, when the core answers the first with an error.
 const LIST_AGAIN: Duration = Duration::from_secs(5);
 
@@ -88,14 +91,17 @@ pub(super) async fn keep(shared: Arc<Shared>) {
             () = tokio::time::sleep_until(look.unwrap_or_else(Instant::now)), if look.is_some() => {}
         }
     }
-    // The lines are cut; each transfer writes down what it has.
-    while shared.with(|table| {
-        table.close();
-        table.is_at_work()
-    }) && let Some(message) = told.recv().await
-    {
-        keeper.heard(message);
-    }
+    // The lines are cut; each transfer writes down what it has, if its shelf lets it.
+    let letting_go = async {
+        while shared.with(|table| {
+            table.close();
+            table.is_at_work()
+        }) && let Some(message) = told.recv().await
+        {
+            keeper.heard(message);
+        }
+    };
+    let _ = tokio::time::timeout(LETTING_GO, letting_go).await;
     shared.scribe.is_done().await;
 }
 

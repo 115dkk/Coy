@@ -280,7 +280,7 @@ impl Table {
 
     pub fn wish(&mut self, id: OfferId, wish: Wish) {
         if self.row(&id).is_none() {
-            if self.sends.contains_key(&id) && wish == Wish::Resume {
+            if wish == Wish::Resume && self.sends.get(&id).is_some_and(|send| !send.noted.is_heard) {
                 return self.send_again(id);
             }
             // Before the core has said what there is, it may know more than this phone.
@@ -307,7 +307,7 @@ impl Table {
     /// Goes on with one that the core has not heard of: one that it refused is looked at and offered again.
     fn send_again(&mut self, id: OfferId) {
         if let Some(send) = self.sends.get_mut(&id) {
-            (send.noted.failed, send.patience) = (None, Patience::new());
+            (send.noted.failed, send.looked_at, send.patience) = (None, None, Patience::new());
             self.note_send(id);
         }
         if let Some(wishes) = self.wishes.get_mut(&id) {
@@ -341,7 +341,7 @@ impl Table {
     /// Takes back what was cancelled before the core heard of it. One that the core is just being asked to take waits for the answer.
     fn withdraw(&mut self) {
         let is_cancelled = |id: &OfferId| self.wishes.get(id).is_some_and(|wishes| wishes.list.iter().any(|(wish, _)| *wish == Wish::Cancel));
-        let gone = self.sends.iter().filter(|(id, send)| self.row(id).is_none() && !send.is_open && is_cancelled(id));
+        let gone = self.sends.iter().filter(|(id, send)| self.row(id).is_none() && !send.noted.is_heard && !send.is_open && is_cancelled(id));
         for id in gone.map(|(id, _)| *id).collect::<Vec<_>>() {
             if let Some(send) = self.sends.remove(&id) {
                 self.withdrawn.push(shown_send(id, &send.noted, (FileState::Cancelled, None), true));
@@ -489,7 +489,7 @@ impl Table {
 
     fn give_up_sending(&mut self, id: OfferId, why: FileFailure) {
         if let Some(send) = self.sends.get_mut(&id) {
-            (send.noted.failed, send.noted.facts) = (Some(why), None);
+            send.noted.failed = Some(why);
             self.note_send(id);
         }
     }
@@ -831,8 +831,14 @@ impl Table {
     pub fn show(&self) -> FileList {
         let rows = self.rows.iter().map(|row| self.show_row(row));
         let sends = self.sends.iter().filter(|(id, _)| self.row(id).is_none()).map(|(id, send)| {
-            let state = send.noted.failed.map_or((FileState::Unheard, None), |why| (FileState::Failed, Some(why)));
-            shown_send(*id, &send.noted, self.as_wished(id, state), send.noted.failed.is_some())
+            let state = match send.noted.failed {
+                Some(why) => (FileState::Failed, Some(why)),
+                // From before the app was started. The core has not said yet how far it is.
+                None if send.noted.is_heard => (FileState::Waiting, None),
+                None => (FileState::Unheard, None),
+            };
+            let is_told = state.0 != FileState::Unheard && !self.wishes.contains_key(id);
+            shown_send(*id, &send.noted, self.as_wished(id, state), is_told)
         });
         let mut items: Vec<_> = rows.chain(sends).chain(self.withdrawn.iter().cloned()).collect();
         items.sort_by_key(|transfer| std::cmp::Reverse(transfer.at));
@@ -920,6 +926,34 @@ mod tests {
         table.told(id(1), told[0].2, Heard::Yes(Box::new(seen(1, "toPhone", 1, "done"))), table.heard);
         assert_eq!((stands(&table, 1).0, table.next_wishes().len()), (FileState::Done, 0));
         assert!(table.show().items[0].is_told);
+    }
+
+    /// The app is started again while the computer sleeps. The core knows the file, so it has to hear that it was cancelled.
+    #[test]
+    fn what_the_core_knew_before_the_app_was_ended_is_not_taken_back_behind_its_back() {
+        let noted = Sending {
+            source: "a".into(),
+            name: "a".into(),
+            note: None,
+            session: None,
+            facts: Some(Facts { size: 5, stamp: Stamp::new("s").unwrap() }),
+            at: 1,
+            is_heard: true,
+            failed: None,
+        };
+        let mut content = Content::default();
+        content.sends = BTreeMap::from([(id(1), noted.clone()), (id(2), Sending { is_heard: false, at: 2, ..noted })]);
+        let mut table = Table::new(content);
+        assert_eq!([1, 2].map(|byte| stands(&table, byte).0), [FileState::Waiting, FileState::Unheard]);
+        table.wish(id(1), Wish::Cancel);
+        table.wish(id(2), Wish::Cancel);
+        assert_eq!(
+            table.show().items.iter().map(|transfer| (transfer.state, transfer.is_told)).collect::<Vec<_>>(),
+            [(FileState::Cancelled, true), (FileState::Cancelled, false)]
+        );
+        table.hear_all(vec![seen(1, "toComputer", 5, "waiting")], Vec::new(), 0, 1);
+        assert_eq!(table.next_wishes().iter().map(|(id, wish, _)| (*id, *wish)).collect::<Vec<_>>(), [(id(1), Wish::Cancel)]);
+        assert!(table.next_offers().is_empty());
     }
 
     /// A Coy of next year has it in a state of its own.
