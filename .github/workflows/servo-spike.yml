@@ -5,6 +5,11 @@ name: servo-spike
 # (.github/actions/build-engine) and pack it. The name is that of the experiment this began as.
 on:
   workflow_dispatch:
+    inputs:
+      the_web:
+        description: "Build an engine that opens the web, for a trial by hand. It is kept for three days and never released"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,6 +40,14 @@ jobs:
         with:
           stage: ${{ runner.temp }}/stage
           evidence: ${{ runner.temp }}/evidence
+          features: ${{ inputs.the_web && 'the-web' || '' }}
+      - if: inputs.the_web
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: the-web-${{ matrix.name }}
+          path: ${{ runner.temp }}/stage
+          if-no-files-found: error
+          retention-days: 3
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

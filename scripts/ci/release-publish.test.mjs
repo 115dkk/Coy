@@ -570,3 +570,25 @@ test('the release builds neither restore nor save a cache', () => {
     for (const step of job.steps ?? []) assert.doesNotMatch(step.uses ?? '', /cache/i, name);
   }
 });
+
+// Servo has no sandbox for what a page does, so a release's page tab opens pages of this computer only (ADR 0009). The feature that lets
+// the web in is for a trial by hand.
+test('no release opens the web in its page tab', () => {
+  const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
+  assert.doesNotMatch(read('.github/workflows/release.yml'), /the-web|the_web/);
+  assert.match(read('.github/workflows/servo-spike.yml'), /inputs\.the_web && 'the-web' \|\| ''/);
+  const steps = Object.values(release.jobs).flatMap((job) => job.steps ?? []);
+  const engines = steps.filter((step) => step.uses === './.github/actions/build-engine');
+  assert.ok(engines.length > 0);
+  for (const step of engines) assert.equal(step.with.features, undefined);
+  for (const crate of [
+    'native/desktop/crates/coy-page-link',
+    'native/desktop/crates/coy-desktop',
+    'native/coy-engine/crates/coy-engine-host',
+    'native/coy-engine/crates/coy-engine',
+  ]) {
+    const manifest = read(`${crate}/Cargo.toml`);
+    assert.match(manifest, /^the-web = \[/m, crate);
+    assert.doesNotMatch(manifest, /^default = /m, crate);
+  }
+});

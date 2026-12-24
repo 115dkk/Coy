@@ -31,6 +31,7 @@ pub fn place(url: &Url) -> Place {
         Some(Host::Ipv6(address)) => address.is_loopback(),
         None => false,
     };
+    let ours = ours || cfg!(feature = "the-web");
     // A name before the host is how an address pretends to be another, and no server of one's own needs it.
     if ours && url.username().is_empty() && url.password().is_none() { Place::Here } else { Place::Elsewhere }
 }
