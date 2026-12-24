@@ -15,9 +15,12 @@ pub mod composer;
 pub mod confirm;
 pub mod connection;
 pub mod copy_button;
+pub mod drafts;
 pub mod extensions;
+pub mod find_bar;
 pub mod font_settings;
 pub mod fonts;
+pub mod found;
 pub mod general;
 pub mod idle;
 pub mod import_gate;
@@ -41,11 +44,14 @@ pub mod prompt_rail;
 pub mod provider_model;
 pub mod providers;
 pub mod question;
+pub mod quick_open;
 pub mod retention;
 pub mod rewind;
 pub mod rows;
 pub mod run_strip;
 pub mod run_words;
+pub mod search_field;
+pub mod session_search;
 pub mod settings;
 pub mod shell;
 pub mod skills;
@@ -59,4 +65,12 @@ pub mod usage;
 pub mod verdict;
 pub mod widgets;
 pub mod wizard;
+pub mod workbench;
 pub mod working_mark;
+
+/// Every source file of the app, for the tests that look through them.
+#[cfg(test)]
+fn sources(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let paths = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
+    paths.flat_map(|path| if path.is_dir() { sources(&path) } else { vec![path] }).collect()
+}

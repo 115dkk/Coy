@@ -139,8 +139,7 @@ impl SessionActor {
                 // `{afterTurn: true}`: the session tool's `compact` (`workspace-tools.mjs:268`) only marks
                 // the thread; the turn's completion runs it.
                 if params.options.as_ref().and_then(|options| options.get("afterTurn")) == Some(&Value::Bool(true)) {
-                    self.compact_scheduled = true;
-                    Ok(Value::Null)
+                    self.schedule_own_compaction().map(|()| Value::Null)
                 } else if self.ui_busy() && requested {
                     Ok(self.schedule_compact_for_turn_end())
                 } else {
@@ -153,8 +152,7 @@ impl SessionActor {
                 if self.pending_undo_blocking() {
                     return Err((undo_pending(), tx));
                 }
-                self.compact_scheduled = true;
-                Ok(json!({}))
+                self.schedule_own_compaction().map(|()| json!({}))
             }
             "turn/retryFailed" => {
                 if self.pending_undo_blocking() {
@@ -308,6 +306,11 @@ impl SessionActor {
             self.replied(op, tx, Ok(super::super::turn_ops::compact_in_turn()));
             return None;
         }
+        // Nobody asked for the summary a cold side question would need: with Auto-compact off the history stays.
+        if idle_only && !self.summarises_alone() {
+            self.replied(op, tx, Ok(json!({ "changed": false, "reason": super::super::auto_compact::AUTO_COMPACT_OFF })));
+            return None;
+        }
         // One compaction at a time: a second ask (a double trigger, another device) would commit over a history the first
         // moved, and take the cancel a Stop, a close or a delete reaches the first by.
         if self.compacting() {
@@ -400,7 +403,11 @@ impl SessionActor {
         }
         let synced = self.deps.compaction.synced_compaction(header, false);
         let settings = synced.as_ref().or_else(|| header.get("compaction"));
-        if settings.and_then(|settings| settings.get("onModelChange")) == Some(&Value::Bool(false)) || self.compacting() || self.compaction_blocked() {
+        if settings.and_then(|settings| settings.get("onModelChange")) == Some(&Value::Bool(false))
+            || !super::super::auto_compact::allowed(header, settings)
+            || self.compacting()
+            || self.compaction_blocked()
+        {
             return RouteSwitchCompaction::NotNeeded;
         }
         RouteSwitchCompaction::Compact
@@ -441,7 +448,22 @@ impl SessionActor {
         });
         let activity = session_activity_timestamp(&session, 0.0, self.deps.compaction.cache_warm_use_at(&self.id), &|_| None);
         let now = self.deps.clock.now_ms() as f64;
-        idle_window_elapsed(&config, activity, now).then_some((config, activity, now))
+        (idle_window_elapsed(&config, activity, now) && self.summarises_alone()).then_some((config, activity, now))
+    }
+
+    /// Whether this conversation may be summarised although nobody asked (Auto-compact, [`super::super::auto_compact`]).
+    pub(super) fn summarises_alone(&self) -> bool {
+        let header = &self.acked.header;
+        super::super::auto_compact::allowed(header, self.deps.compaction.synced_compaction(header, false).as_ref())
+    }
+
+    /// The session tool's `compact`: the head asks, not the person, so it is refused while Auto-compact is off.
+    fn schedule_own_compaction(&mut self) -> Result<(), CoreError> {
+        if !self.summarises_alone() {
+            return Err(mixdog_core_base::support::failed("session", super::super::auto_compact::HEAD_MAY_NOT_COMPACT));
+        }
+        self.compact_scheduled = true;
+        Ok(())
     }
 
     /// The auto-clear settings an idle summary is prepared under: a Lead or chat thread with auto-clear on. A worker's
@@ -452,7 +474,7 @@ impl SessionActor {
             return None;
         }
         let route = self.deps.compaction.route_config(header);
-        route.auto_clear.as_ref().and_then(super::super::idle_auto_clear::idle_config_of).filter(|config| config.enabled)
+        route.auto_clear.as_ref().and_then(super::super::idle_auto_clear::idle_config_of).filter(|config| config.enabled && self.summarises_alone())
     }
 
     /// A turn settled: shortly before the cache of the thread's last request expires, its summary is written in the

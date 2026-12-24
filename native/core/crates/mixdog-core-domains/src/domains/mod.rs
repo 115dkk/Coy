@@ -32,7 +32,7 @@ pub mod visualize_export;
 
 /// Namespaces the server and the thread layer serve themselves: they never reach a
 /// [`DomainService`].
-pub const CORE_NAMESPACES: &[&str] = &["app", "approval", "feed", "initialize", "initialized", "op", "thread", "turn"];
+pub const CORE_NAMESPACES: &[&str] = &["$", "app", "approval", "feed", "initialize", "initialized", "op", "thread", "turn"];
 
 /// Every request and client notification of the method table, in table order.
 fn table_methods() -> impl Iterator<Item = &'static str> {
@@ -161,5 +161,6 @@ mod tests {
         assert!(unclaimed.contains(&"config/read"));
         assert!(unclaimed.iter().all(|method| !method.starts_with("thread/")));
         assert!(!unclaimed.contains(&"initialized"));
+        assert!(!unclaimed.contains(&"$/cancelRequest"), "a core with a method that nobody claims does not start");
     }
 }

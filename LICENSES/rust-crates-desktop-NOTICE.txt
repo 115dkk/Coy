@@ -60,6 +60,8 @@ ahash 0.8.17 [MIT OR Apache-2.0]
     Copyright (c) 2018 Tom Kaitchuck
 aho-corasick 1.1.5 [Unlicense OR MIT]
     Copyright (c) 2015 Andrew Gallant
+alacritty_terminal 0.26.0 [Apache-2.0]
+    Copyright 2020 The Alacritty Project
 alloc-no-stdlib 3.0.0 [BSD-3-Clause]
     Copyright (c) 2016 Dropbox, Inc.
 alloc-stdlib 0.3.0 [BSD-3-Clause]
@@ -265,6 +267,12 @@ ctrlc 3.5.4 [MIT OR Apache-2.0]
     Copyright (c) 2017 CtrlC developers
 ctutils 0.4.9 [Apache-2.0 OR MIT]
     Copyright (c) 2025-2026 The RustCrypto Project Developers
+cursor-icon 1.2.0 [MIT OR Apache-2.0 OR Zlib]
+    Copyright 2023 Kirill Chibisov
+    Copyright (c) 2023 Kirill Chibisov
+    Copyright © 2018 W3C® (MIT, ERCIM, Keio, Beihang)
+    Copyright © [YEAR] W3C® (MIT, ERCIM, Keio, Beihang)."
+    Copyright © 2023 World Wide Web Consortium, (Massachusetts Institute of
 data-encoding 2.11.1 [MIT]
     Copyright (c) 2015-2020 Julien Cretin
     Copyright (c) 2017-2020 Google Inc.
@@ -604,6 +612,8 @@ hkdf 0.13.0 [MIT OR Apache-2.0]
     Copyright (c) 2018-2021 RustCrypto Developers
 hmac 0.13.0 [MIT OR Apache-2.0]
     Copyright (c) 2017 Artyom Pavlov
+home 0.5.12 [MIT OR Apache-2.0]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Brian Anderson <andersrb@gmail.com>
 html5ever 0.27.0 [MIT OR Apache-2.0]
     Copyright (c) 2014 The html5ever Project Developers
     Copyright 2014-2017  The html5ever Project Developers. See the
@@ -843,6 +853,8 @@ miniz_oxide 0.9.1 [MIT OR Zlib OR Apache-2.0]
     Copyright (c) 2020 Frommi
 mio 1.2.6 [MIT]
     Copyright (c) 2014 Carl Lerche and other MIO contributors
+miow 0.6.1 [MIT OR Apache-2.0]
+    Copyright (c) 2014 Alex Crichton
 moxcms 0.8.2 [BSD-3-Clause OR Apache-2.0]
     Copyright 2024 Radzivon Bartoshyk
     Copyright (c) Radzivon Bartoshyk. All rights reserved.
@@ -1248,6 +1260,8 @@ rustc_version 0.4.1 [MIT OR Apache-2.0]
     Copyright 2016 rustc-version-rs developers
 rustix 1.1.6 [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Dan Gohman <dev@sunfishcode.online>; Jakub Konka <kubkon@jakubkonka.com>
+rustix-openpty 0.2.0 [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Dan Gohman <dev@sunfishcode.online>
 rustls 0.23.49 [Apache-2.0 OR ISC OR MIT]
     Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
     Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -1332,6 +1346,8 @@ shellexpand 3.1.2 [MIT/Apache-2.0]
 shlex 2.0.1 [MIT OR Apache-2.0]
     Copyright 2015 Nicholas Allegra (comex).
     Copyright (c) 2015 Nicholas Allegra (comex).
+signal-hook 0.4.6 [MIT OR Apache-2.0]
+    Copyright (c) 2017 tokio-jsonrpc developers
 signal-hook-registry 1.4.9 [MIT OR Apache-2.0]
     Copyright (c) 2017 tokio-jsonrpc developers
 simd-adler32 0.3.10 [MIT]
@@ -1386,6 +1402,8 @@ static_assertions 1.1.0 [MIT OR Apache-2.0]
     Copyright (c) 2017 Nikolai Vazquez
 str_indices 0.4.4 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Nathan Vegdahl <cessen@cessen.com>
+streaming-iterator 0.1.9 [MIT OR Apache-2.0]
+    Copyright (c) 2016 Steven Fackler
 strict-num 0.1.1 [MIT]
     Copyright (c) 2022 Yevhenii Reizner
 string_cache 0.8.9 [MIT OR Apache-2.0]
@@ -1520,6 +1538,77 @@ tracing-core 0.1.37 [MIT]
     Copyright (c) 2014 Mathijs van de Nes
 tracing-log 0.2.0 [MIT]
     Copyright (c) 2019 Tokio Contributors
+tree-sitter 0.27.3 [MIT]
+    Copyright (c) 2018 Max Brunsfeld
+    COPYRIGHT AND PERMISSION NOTICE (ICU 58 and later)
+    Copyright © 1991-2019 Unicode, Inc. All rights reserved.
+    COPYRIGHT AND PERMISSION NOTICE
+    Copyright (c) 1995-2016 International Business Machines Corporation and others
+    Copyright (C) 2006-2008, Google Inc.
+    Copyright (c) 1999 TaBE Project.
+    Copyright (c) 1999 Pai-Hsiang Hsiao.
+    Copyright (c) 1999 Computer Systems and Communication Lab,
+    Copyright 1996 Chih-Hao Tsai @ Beckman Institute,
+    Copyright 2000, 2001, 2002, 2003 Nara Institute of Science
+    Copyright (c) 2013 International Business Machines Corporation
+    Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell.
+    Copyright (c) 2014 International Business Machines Corporation
+    Copyright (c) 2013, LeRoy Benjamin Sharon
+    Copyright 2006-2011, the V8 project authors. All rights reserved.
+    Copyright © 2005-2020 Rich Felker, et al.
+    src/regex/tre*) is Copyright © 2001-2008 Ville Laurikari and licensed
+    Copyright © 1993,2004 Sun Microsystems or
+    Copyright © 2003-2011 David Schultz or
+    Copyright © 2003-2009 Steven G. Kargl or
+    Copyright © 2003-2009 Bruce D. Evans or
+    Copyright © 2008 Stephen L. Moshier or
+    Copyright © 2017-2018 Arm Limited
+    Copyright © 1999-2019, Arm Limited.
+    Copyright © 1994 David Burren. It is licensed under a BSD license.
+    © 2016 and later: Unicode, Inc. and others.
+    Copyright (C) 1999-2015, International Business Machines
+    Copyright (C) 1999-2012, International Business Machines
+tree-sitter-bash 0.23.3 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-c 0.24.2 [MIT]
+    Copyright (c) 2014 Max Brunsfeld
+tree-sitter-c-sharp 0.23.5 [MIT]
+    Copyright (c) 2014-2023 Max Brunsfeld, Damien Guard, Amaan Qureshi, and contributors.
+tree-sitter-cpp 0.23.4 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-css 0.23.2 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-diff 0.1.0 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Michael Davis <mcarsondavis@gmail.com>
+tree-sitter-go 0.23.4 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-html 0.23.2 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-java 0.23.5 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Ayman Nadeem <aymannadeem@github.com>; Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-javascript 0.23.1 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-json 0.24.8 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-kotlin-sg 0.4.1 [MIT]
+    Copyright (c) 2019 fwcd
+tree-sitter-language 0.1.9 [MIT]
+    Copyright (c) 2018 Max Brunsfeld
+tree-sitter-md 0.5.4 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: MDeiml
+tree-sitter-python 0.23.6 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-rust 0.24.2 [MIT]
+    Copyright (c) 2017 Maxim Sokolov
+tree-sitter-sequel 0.3.13 [MIT]
+    Copyright (c) 2021 Derek Stride
+tree-sitter-toml-ng 0.7.0 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Ika <ikatyang@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-typescript 0.23.2 [MIT]
+    (no copyright line in its licence or attribution files or in the comments of its source files) authors: Max Brunsfeld <maxbrunsfeld@gmail.com>; Amaan Qureshi <amaanq12@gmail.com>
+tree-sitter-yaml 0.7.2 [MIT]
+    Copyright (c) 2024 tree-sitter-grammars contributors
+    Copyright (c) 2019-2021 Ika
 triomphe 0.1.17 [MIT OR Apache-2.0]
     Copyright (c) 2019 Manish Goregaokar
     Copyright 2012-2014 The Rust Project Developers. See the COPYRIGHT
@@ -1613,6 +1702,8 @@ vswhom 0.1.0 [MIT]
     Copyright (c) 2019 nabijaczleweli
 vswhom-sys 0.1.3 [MIT]
     Copyright (c) 2019 nabijaczleweli
+vte 0.15.0 [Apache-2.0 OR MIT]
+    Copyright (c) 2016 Joe Wilm
 waker-fn 1.2.0 [Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Stjepan Glavina <stjepang@gmail.com>
 walkdir 2.5.1 [Unlicense/MIT]
@@ -1703,9 +1794,15 @@ windows-strings 0.5.1 [MIT OR Apache-2.0]
     Copyright (c) Microsoft Corporation.
 windows-sys 0.101.0 [MIT OR Apache-2.0]
     Copyright (c) Microsoft Corporation.
+windows-sys 0.59.0 [MIT OR Apache-2.0]
+    Copyright (c) Microsoft Corporation.
 windows-sys 0.61.2 [MIT OR Apache-2.0]
     Copyright (c) Microsoft Corporation.
+windows-targets 0.52.6 [MIT OR Apache-2.0]
+    Copyright (c) Microsoft Corporation.
 windows-threading 0.2.1 [MIT OR Apache-2.0]
+    Copyright (c) Microsoft Corporation.
+windows_x86_64_msvc 0.52.6 [MIT OR Apache-2.0]
     Copyright (c) Microsoft Corporation.
 winnow 0.7.15 [MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files; no authors listed)
@@ -3346,7 +3443,7 @@ Shared (apart from copyright lines) by: libm 0.2.16
 
 ====================================================================================================
 Text 29: LICENSE-Apache-2.0_WITH_LLVM-exception of linux-raw-sys 0.12.1
-Shared (apart from copyright lines) by: linux-raw-sys 0.12.1, rustix 1.1.6
+Shared (apart from copyright lines) by: linux-raw-sys 0.12.1, rustix 1.1.6, rustix-openpty 0.2.0
 ====================================================================================================
 
                                  Apache License
@@ -5823,14 +5920,633 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 54: LICENSE of typenum 1.20.1
+Text 54: src/unicode/LICENSE of tree-sitter 0.27.3
+Shared (apart from copyright lines) by: tree-sitter 0.27.3
+====================================================================================================
+
+COPYRIGHT AND PERMISSION NOTICE (ICU 58 and later)
+
+Copyright © 1991-2019 Unicode, Inc. All rights reserved.
+Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Unicode data files and any associated documentation
+(the "Data Files") or Unicode software and any associated documentation
+(the "Software") to deal in the Data Files or Software
+without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, and/or sell copies of
+the Data Files or Software, and to permit persons to whom the Data Files
+or Software are furnished to do so, provided that either
+(a) this copyright and permission notice appear with all copies
+of the Data Files or Software, or
+(b) this copyright and permission notice appear in associated
+Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT OF THIRD PARTY RIGHTS.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS
+NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL
+DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THE DATA FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder
+shall not be used in advertising or otherwise to promote the sale,
+use or other dealings in these Data Files or Software without prior
+written authorization of the copyright holder.
+
+---------------------
+
+Third-Party Software Licenses
+
+This section contains third-party software notices and/or additional
+terms for licensed third-party software components included within ICU
+libraries.
+
+1. ICU License - ICU 1.8.1 to ICU 57.1
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright (c) 1995-2016 International Business Machines Corporation and others
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, and/or sell copies of the Software, and to permit persons
+to whom the Software is furnished to do so, provided that the above
+copyright notice(s) and this permission notice appear in all copies of
+the Software and that both the above copyright notice(s) and this
+permission notice appear in supporting documentation.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF THIRD PARTY RIGHTS. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+HOLDERS INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, OR ANY
+SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER
+RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF
+CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder
+shall not be used in advertising or otherwise to promote the sale, use
+or other dealings in this Software without prior written authorization
+of the copyright holder.
+
+All trademarks and registered trademarks mentioned herein are the
+property of their respective owners.
+
+2. Chinese/Japanese Word Break Dictionary Data (cjdict.txt)
+
+ #     The Google Chrome software developed by Google is licensed under
+ # the BSD license. Other software included in this distribution is
+ # provided under other licenses, as set forth below.
+ #
+ #  The BSD License
+ #  http://opensource.org/licenses/bsd-license.php
+ #  Copyright (C) 2006-2008, Google Inc.
+ #
+ #  All rights reserved.
+ #
+ #  Redistribution and use in source and binary forms, with or without
+ # modification, are permitted provided that the following conditions are met:
+ #
+ #  Redistributions of source code must retain the above copyright notice,
+ # this list of conditions and the following disclaimer.
+ #  Redistributions in binary form must reproduce the above
+ # copyright notice, this list of conditions and the following
+ # disclaimer in the documentation and/or other materials provided with
+ # the distribution.
+ #  Neither the name of  Google Inc. nor the names of its
+ # contributors may be used to endorse or promote products derived from
+ # this software without specific prior written permission.
+ #
+ #
+ #  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
+ # CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+ # INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ # MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ # DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+ # LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ # CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ # SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+ # BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ # LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #
+ #
+ #  The word list in cjdict.txt are generated by combining three word lists
+ # listed below with further processing for compound word breaking. The
+ # frequency is generated with an iterative training against Google web
+ # corpora.
+ #
+ #  * Libtabe (Chinese)
+ #    - https://sourceforge.net/project/?group_id=1519
+ #    - Its license terms and conditions are shown below.
+ #
+ #  * IPADIC (Japanese)
+ #    - http://chasen.aist-nara.ac.jp/chasen/distribution.html
+ #    - Its license terms and conditions are shown below.
+ #
+ #  ---------COPYING.libtabe ---- BEGIN--------------------
+ #
+ #  /*
+ #   * Copyright (c) 1999 TaBE Project.
+ #   * Copyright (c) 1999 Pai-Hsiang Hsiao.
+ #   * All rights reserved.
+ #   *
+ #   * Redistribution and use in source and binary forms, with or without
+ #   * modification, are permitted provided that the following conditions
+ #   * are met:
+ #   *
+ #   * . Redistributions of source code must retain the above copyright
+ #   *   notice, this list of conditions and the following disclaimer.
+ #   * . Redistributions in binary form must reproduce the above copyright
+ #   *   notice, this list of conditions and the following disclaimer in
+ #   *   the documentation and/or other materials provided with the
+ #   *   distribution.
+ #   * . Neither the name of the TaBE Project nor the names of its
+ #   *   contributors may be used to endorse or promote products derived
+ #   *   from this software without specific prior written permission.
+ #   *
+ #   * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ #   * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ #   * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ #   * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ #   * REGENTS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ #   * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ #   * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ #   * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ #   * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ #   * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ #   * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+ #   * OF THE POSSIBILITY OF SUCH DAMAGE.
+ #   */
+ #
+ #  /*
+ #   * Copyright (c) 1999 Computer Systems and Communication Lab,
+ #   *                    Institute of Information Science, Academia
+ #       *                    Sinica. All rights reserved.
+ #   *
+ #   * Redistribution and use in source and binary forms, with or without
+ #   * modification, are permitted provided that the following conditions
+ #   * are met:
+ #   *
+ #   * . Redistributions of source code must retain the above copyright
+ #   *   notice, this list of conditions and the following disclaimer.
+ #   * . Redistributions in binary form must reproduce the above copyright
+ #   *   notice, this list of conditions and the following disclaimer in
+ #   *   the documentation and/or other materials provided with the
+ #   *   distribution.
+ #   * . Neither the name of the Computer Systems and Communication Lab
+ #   *   nor the names of its contributors may be used to endorse or
+ #   *   promote products derived from this software without specific
+ #   *   prior written permission.
+ #   *
+ #   * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ #   * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ #   * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ #   * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ #   * REGENTS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ #   * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ #   * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ #   * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ #   * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ #   * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ #   * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+ #   * OF THE POSSIBILITY OF SUCH DAMAGE.
+ #   */
+ #
+ #  Copyright 1996 Chih-Hao Tsai @ Beckman Institute,
+ #      University of Illinois
+ #  c-tsai4@uiuc.edu  http://casper.beckman.uiuc.edu/~c-tsai4
+ #
+ #  ---------------COPYING.libtabe-----END--------------------------------
+ #
+ #
+ #  ---------------COPYING.ipadic-----BEGIN-------------------------------
+ #
+ #  Copyright 2000, 2001, 2002, 2003 Nara Institute of Science
+ #  and Technology.  All Rights Reserved.
+ #
+ #  Use, reproduction, and distribution of this software is permitted.
+ #  Any copy of this software, whether in its original form or modified,
+ #  must include both the above copyright notice and the following
+ #  paragraphs.
+ #
+ #  Nara Institute of Science and Technology (NAIST),
+ #  the copyright holders, disclaims all warranties with regard to this
+ #  software, including all implied warranties of merchantability and
+ #  fitness, in no event shall NAIST be liable for
+ #  any special, indirect or consequential damages or any damages
+ #  whatsoever resulting from loss of use, data or profits, whether in an
+ #  action of contract, negligence or other tortuous action, arising out
+ #  of or in connection with the use or performance of this software.
+ #
+ #  A large portion of the dictionary entries
+ #  originate from ICOT Free Software.  The following conditions for ICOT
+ #  Free Software applies to the current dictionary as well.
+ #
+ #  Each User may also freely distribute the Program, whether in its
+ #  original form or modified, to any third party or parties, PROVIDED
+ #  that the provisions of Section 3 ("NO WARRANTY") will ALWAYS appear
+ #  on, or be attached to, the Program, which is distributed substantially
+ #  in the same form as set out herein and that such intended
+ #  distribution, if actually made, will neither violate or otherwise
+ #  contravene any of the laws and regulations of the countries having
+ #  jurisdiction over the User or the intended distribution itself.
+ #
+ #  NO WARRANTY
+ #
+ #  The program was produced on an experimental basis in the course of the
+ #  research and development conducted during the project and is provided
+ #  to users as so produced on an experimental basis.  Accordingly, the
+ #  program is provided without any warranty whatsoever, whether express,
+ #  implied, statutory or otherwise.  The term "warranty" used herein
+ #  includes, but is not limited to, any warranty of the quality,
+ #  performance, merchantability and fitness for a particular purpose of
+ #  the program and the nonexistence of any infringement or violation of
+ #  any right of any third party.
+ #
+ #  Each user of the program will agree and understand, and be deemed to
+ #  have agreed and understood, that there is no warranty whatsoever for
+ #  the program and, accordingly, the entire risk arising from or
+ #  otherwise connected with the program is assumed by the user.
+ #
+ #  Therefore, neither ICOT, the copyright holder, or any other
+ #  organization that participated in or was otherwise related to the
+ #  development of the program and their respective officials, directors,
+ #  officers and other employees shall be held liable for any and all
+ #  damages, including, without limitation, general, special, incidental
+ #  and consequential damages, arising out of or otherwise in connection
+ #  with the use or inability to use the program or any product, material
+ #  or result produced or otherwise obtained by using the program,
+ #  regardless of whether they have been advised of, or otherwise had
+ #  knowledge of, the possibility of such damages at any time during the
+ #  project or thereafter.  Each user will be deemed to have agreed to the
+ #  foregoing by his or her commencement of use of the program.  The term
+ #  "use" as used herein includes, but is not limited to, the use,
+ #  modification, copying and distribution of the program and the
+ #  production of secondary products from the program.
+ #
+ #  In the case where the program, whether in its original form or
+ #  modified, was distributed or delivered to or received by a user from
+ #  any person, organization or entity other than ICOT, unless it makes or
+ #  grants independently of ICOT any specific warranty to the user in
+ #  writing, such person, organization or entity, will also be exempted
+ #  from and not be held liable to the user for any such damages as noted
+ #  above as far as the program is concerned.
+ #
+ #  ---------------COPYING.ipadic-----END----------------------------------
+
+3. Lao Word Break Dictionary Data (laodict.txt)
+
+ #  Copyright (c) 2013 International Business Machines Corporation
+ #  and others. All Rights Reserved.
+ #
+ # Project: http://code.google.com/p/lao-dictionary/
+ # Dictionary: http://lao-dictionary.googlecode.com/git/Lao-Dictionary.txt
+ # License: http://lao-dictionary.googlecode.com/git/Lao-Dictionary-LICENSE.txt
+ #              (copied below)
+ #
+ #  This file is derived from the above dictionary, with slight
+ #  modifications.
+ #  ----------------------------------------------------------------------
+ #  Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell.
+ #  All rights reserved.
+ #
+ #  Redistribution and use in source and binary forms, with or without
+ #  modification,
+ #  are permitted provided that the following conditions are met:
+ #
+ #
+ # Redistributions of source code must retain the above copyright notice, this
+ #  list of conditions and the following disclaimer. Redistributions in
+ #  binary form must reproduce the above copyright notice, this list of
+ #  conditions and the following disclaimer in the documentation and/or
+ #  other materials provided with the distribution.
+ #
+ #
+ # THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ # "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ # LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ # FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ # COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+ # INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ # (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ # SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ # HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ # STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+ # OF THE POSSIBILITY OF SUCH DAMAGE.
+ #  --------------------------------------------------------------------------
+
+4. Burmese Word Break Dictionary Data (burmesedict.txt)
+
+ #  Copyright (c) 2014 International Business Machines Corporation
+ #  and others. All Rights Reserved.
+ #
+ #  This list is part of a project hosted at:
+ #    github.com/kanyawtech/myanmar-karen-word-lists
+ #
+ #  --------------------------------------------------------------------------
+ #  Copyright (c) 2013, LeRoy Benjamin Sharon
+ #  All rights reserved.
+ #
+ #  Redistribution and use in source and binary forms, with or without
+ #  modification, are permitted provided that the following conditions
+ #  are met: Redistributions of source code must retain the above
+ #  copyright notice, this list of conditions and the following
+ #  disclaimer.  Redistributions in binary form must reproduce the
+ #  above copyright notice, this list of conditions and the following
+ #  disclaimer in the documentation and/or other materials provided
+ #  with the distribution.
+ #
+ #    Neither the name Myanmar Karen Word Lists, nor the names of its
+ #    contributors may be used to endorse or promote products derived
+ #    from this software without specific prior written permission.
+ #
+ #  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
+ #  CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+ #  INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ #  MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ #  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
+ #  BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ #  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+ #  TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ #  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ #  ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+ #  TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
+ #  THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ #  SUCH DAMAGE.
+ #  --------------------------------------------------------------------------
+
+5. Time Zone Database
+
+  ICU uses the public domain data and code derived from Time Zone
+Database for its time zone support. The ownership of the TZ database
+is explained in BCP 175: Procedure for Maintaining the Time Zone
+Database section 7.
+
+ # 7.  Database Ownership
+ #
+ #    The TZ database itself is not an IETF Contribution or an IETF
+ #    document.  Rather it is a pre-existing and regularly updated work
+ #    that is in the public domain, and is intended to remain in the
+ #    public domain.  Therefore, BCPs 78 [RFC5378] and 79 [RFC3979] do
+ #    not apply to the TZ Database or contributions that individuals make
+ #    to it.  Should any claims be made and substantiated against the TZ
+ #    Database, the organization that is providing the IANA
+ #    Considerations defined in this RFC, under the memorandum of
+ #    understanding with the IETF, currently ICANN, may act in accordance
+ #    with all competent court orders.  No ownership claims will be made
+ #    by ICANN or the IETF Trust on the database or the code.  Any person
+ #    making a contribution to the database or code waives all rights to
+ #    future claims in that contribution or in the TZ Database.
+
+6. Google double-conversion
+
+Copyright 2006-2011, the V8 project authors. All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided
+      with the distribution.
+    * Neither the name of Google Inc. nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+====================================================================================================
+Text 55: src/wasm-stdlib/libc/LICENSE of tree-sitter 0.27.3
+Shared (apart from copyright lines) by: tree-sitter 0.27.3
+====================================================================================================
+
+musl as a whole is licensed under the following standard MIT license:
+
+----------------------------------------------------------------------
+Copyright © 2005-2020 Rich Felker, et al.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+----------------------------------------------------------------------
+
+Authors/contributors include:
+
+A. Wilcox
+Ada Worcester
+Alex Dowad
+Alex Suykov
+Alexander Monakov
+Andre McCurdy
+Andrew Kelley
+Anthony G. Basile
+Aric Belsito
+Arvid Picciani
+Bartosz Brachaczek
+Benjamin Peterson
+Bobby Bingham
+Boris Brezillon
+Brent Cook
+Chris Spiegel
+Clément Vasseur
+Daniel Micay
+Daniel Sabogal
+Daurnimator
+David Carlier
+David Edelsohn
+Denys Vlasenko
+Dmitry Ivanov
+Dmitry V. Levin
+Drew DeVault
+Emil Renner Berthing
+Fangrui Song
+Felix Fietkau
+Felix Janda
+Gianluca Anzolin
+Hauke Mehrtens
+He X
+Hiltjo Posthuma
+Isaac Dunham
+Jaydeep Patil
+Jens Gustedt
+Jeremy Huntwork
+Jo-Philipp Wich
+Joakim Sindholt
+John Spencer
+Julien Ramseier
+Justin Cormack
+Kaarle Ritvanen
+Khem Raj
+Kylie McClain
+Leah Neukirchen
+Luca Barbato
+Luka Perkov
+M Farkas-Dyck (Strake)
+Mahesh Bodapati
+Markus Wichmann
+Masanori Ogino
+Michael Clark
+Michael Forney
+Mikhail Kremnyov
+Natanael Copa
+Nicholas J. Kain
+orc
+Pascal Cuoq
+Patrick Oppenlander
+Petr Hosek
+Petr Skocik
+Pierre Carrier
+Reini Urban
+Rich Felker
+Richard Pennington
+Ryan Fairfax
+Samuel Holland
+Segev Finer
+Shiz
+sin
+Solar Designer
+Stefan Kristiansson
+Stefan O'Rear
+Szabolcs Nagy
+Timo Teräs
+Trutz Behn
+Valentin Ochs
+Will Dietz
+William Haddon
+William Pitcock
+
+Portions of this software are derived from third-party works licensed
+under terms compatible with the above MIT license:
+
+The TRE regular expression implementation (src/regex/reg* and
+src/regex/tre*) is Copyright © 2001-2008 Ville Laurikari and licensed
+under a 2-clause BSD license (license text in the source files). The
+included version has been heavily modified by Rich Felker in 2012, in
+the interests of size, simplicity, and namespace cleanliness.
+
+Much of the math library code (src/math/* and src/complex/*) is
+Copyright © 1993,2004 Sun Microsystems or
+Copyright © 2003-2011 David Schultz or
+Copyright © 2003-2009 Steven G. Kargl or
+Copyright © 2003-2009 Bruce D. Evans or
+Copyright © 2008 Stephen L. Moshier or
+Copyright © 2017-2018 Arm Limited
+and labelled as such in comments in the individual source files. All
+have been licensed under extremely permissive terms.
+
+The ARM memcpy code (src/string/arm/memcpy.S) is Copyright © 2008
+The Android Open Source Project and is licensed under a two-clause BSD
+license. It was taken from Bionic libc, used on Android.
+
+The AArch64 memcpy and memset code (src/string/aarch64/*) are
+Copyright © 1999-2019, Arm Limited.
+
+The implementation of DES for crypt (src/crypt/crypt_des.c) is
+Copyright © 1994 David Burren. It is licensed under a BSD license.
+
+The implementation of blowfish crypt (src/crypt/crypt_blowfish.c) was
+originally written by Solar Designer and placed into the public
+domain. The code also comes with a fallback permissive license for use
+in jurisdictions that may not recognize the public domain.
+
+The smoothsort implementation (src/stdlib/qsort.c) is Copyright © 2011
+Valentin Ochs and is licensed under an MIT-style license.
+
+The x86_64 port was written by Nicholas J. Kain and is licensed under
+the standard MIT terms.
+
+The mips and microblaze ports were originally written by Richard
+Pennington for use in the ellcc project. The original code was adapted
+by Rich Felker for build system and code conventions during upstream
+integration. It is licensed under the standard MIT terms.
+
+The mips64 port was contributed by Imagination Technologies and is
+licensed under the standard MIT terms.
+
+The powerpc port was also originally written by Richard Pennington,
+and later supplemented and integrated by John Spencer. It is licensed
+under the standard MIT terms.
+
+All other files which have no copyright comments are original works
+produced specifically for use as part of this library, written either
+by Rich Felker, the main author of the library, or by one or more
+contibutors listed above. Details on authorship of individual files
+can be found in the git version control history of the project. The
+omission of copyright and license comments in each file is in the
+interest of source tree size.
+
+In addition, permission is hereby granted for all public header files
+(include/* and arch/*/bits/*) and crt files intended to be linked into
+applications (crt/*, ldso/dlstart.c, and arch/*/crt_arch.h) to omit
+the copyright notice and permission notice otherwise required by the
+license, and to use these files without any requirement of
+attribution. These files include substantial contributions from:
+
+Bobby Bingham
+John Spencer
+Nicholas J. Kain
+Rich Felker
+Richard Pennington
+Stefan Kristiansson
+Szabolcs Nagy
+
+all of whom have explicitly granted such permission.
+
+This file previously contained text expressing a belief that most of
+the files covered by the above exception were sufficiently trivial not
+to be subject to copyright, resulting in confusion over whether it
+negated the permissions granted in the license. In the spirit of
+permissive licensing, and of not having licensing issues being an
+obstacle to adoption, that text has been removed.
+
+====================================================================================================
+Text 56: LICENSE of typenum 1.20.1
 Shared (apart from copyright lines) by: typenum 1.20.1
 ====================================================================================================
 
 MIT OR Apache-2.0
 
 ====================================================================================================
-Text 55: LICENSE-UNICODE of unicode-ident 1.0.27
+Text 57: LICENSE-UNICODE of unicode-ident 1.0.27
 Shared (apart from copyright lines) by: unicode-ident 1.0.27, unicode-normalization 0.1.26
 ====================================================================================================
 
@@ -5875,7 +6591,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ====================================================================================================
-Text 56: LICENSE.txt of untrusted 0.9.0
+Text 58: LICENSE.txt of untrusted 0.9.0
 Shared (apart from copyright lines) by: untrusted 0.9.0
 ====================================================================================================
 
@@ -5894,7 +6610,7 @@ Shared (apart from copyright lines) by: untrusted 0.9.0
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ====================================================================================================
-Text 57: protocols/COPYING of wayland-protocols 0.32.13
+Text 59: protocols/COPYING of wayland-protocols 0.32.13
 Shared (apart from copyright lines) by: wayland-protocols 0.32.13
 ====================================================================================================
 
@@ -5933,7 +6649,7 @@ The above is the version of the MIT "Expat" License used by X.org:
     http://cgit.freedesktop.org/xorg/xserver/tree/COPYING
 
 ====================================================================================================
-Text 58: plasma-wayland-protocols/COPYING.LIB of wayland-protocols-plasma 0.3.12
+Text 60: plasma-wayland-protocols/COPYING.LIB of wayland-protocols-plasma 0.3.12
 Shared (apart from copyright lines) by: wayland-protocols-plasma 0.3.12
 ====================================================================================================
 
@@ -6446,7 +7162,7 @@ if necessary.  Here is a sample; alter the names:
 That's all there is to it!
 
 ====================================================================================================
-Text 59: LICENSE of webpki-roots 1.0.12
+Text 61: LICENSE of webpki-roots 1.0.12
 Shared (apart from copyright lines) by: webpki-roots 1.0.12
 ====================================================================================================
 
@@ -6513,8 +7229,8 @@ of Data, including for example machine learning models and models'
 insights.
 
 ====================================================================================================
-Text 60: license-mit of windows 0.62.2
-Shared (apart from copyright lines) by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-registry 0.6.1, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.61.2, windows-threading 0.2.1
+Text 62: license-mit of windows 0.62.2
+Shared (apart from copyright lines) by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-registry 0.6.1, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_x86_64_msvc 0.52.6
 ====================================================================================================
 
     MIT License
@@ -6540,7 +7256,7 @@ Shared (apart from copyright lines) by: windows 0.62.2, windows-collections 0.3.
     SOFTWARE
 
 ====================================================================================================
-Text 61: LICENSE of xxhash-rust 0.8.21
+Text 63: LICENSE of xxhash-rust 0.8.21
 Shared (apart from copyright lines) by: xxhash-rust 0.8.21
 ====================================================================================================
 
@@ -6569,7 +7285,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 62: LICENSE of zruntime 0.2.5
+Text 64: LICENSE of zruntime 0.2.5
 Shared (apart from copyright lines) by: zruntime 0.2.5
 ====================================================================================================
 
@@ -6606,7 +7322,7 @@ benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
 ====================================================================================================
-Text 63: LICENSE of zstd 0.13.6
+Text 65: LICENSE of zstd 0.13.6
 Shared (apart from copyright lines) by: zstd 0.13.6, zstd-safe 7.4.2, zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6640,7 +7356,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 64: LICENSE.BSD-2-Clause of zstd-sys 2.2.0+zstd.1.6.0
+Text 66: LICENSE.BSD-2-Clause of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6675,7 +7391,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 65: LICENSE.BSD-3-Clause of zstd-sys 2.2.0+zstd.1.6.0
+Text 67: LICENSE.BSD-3-Clause of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6713,7 +7429,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 66: zstd/LICENSE of zstd-sys 2.2.0+zstd.1.6.0
+Text 68: zstd/LICENSE of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6749,7 +7465,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 67: src/bindings_zdict.rs:1 of zstd-sys 2.2.0+zstd.1.6.0
+Text 69: src/bindings_zdict.rs:1 of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6788,7 +7504,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 68: zstd/lib/legacy/zstd_v01.c:1151 of zstd-sys 2.2.0+zstd.1.6.0
+Text 70: zstd/lib/legacy/zstd_v01.c:1151 of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 

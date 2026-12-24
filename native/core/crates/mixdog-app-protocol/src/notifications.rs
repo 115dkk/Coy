@@ -142,6 +142,13 @@ pub struct VoiceTranscriptionProgressParams {
     pub phase: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CancelRequestParams {
+    pub id: crate::rpc::RequestId,
+}
+
 /// `voice/transcription/cancel`: caller cancelled its in-flight `voice/transcribeAudio` request.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
@@ -471,6 +478,10 @@ pub enum ClientNotification {
     #[serde(rename = "setup/declined")]
     #[cfg_attr(feature = "codegen", ts(rename = "setup/declined"))]
     SetupDeclined(crate::v2::thread::SetupDeclinedParams),
+    /// Cancels a local text search by its JSON-RPC id.
+    #[serde(rename = "$/cancelRequest")]
+    #[cfg_attr(feature = "codegen", ts(rename = "$/cancelRequest"))]
+    CancelRequest(CancelRequestParams),
     /// Caller cancelled its in-flight `voice/transcribeAudio` request.
     #[serde(rename = "voice/transcription/cancel")]
     #[cfg_attr(feature = "codegen", ts(rename = "voice/transcription/cancel"))]
@@ -507,6 +518,7 @@ pub static CLIENT_NOTIFICATIONS: &[crate::common::NotificationSpec] = &[
     crate::common::NotificationSpec { method: "ui/screenSessions/changed", params: "UiScreenSessionsChangedParams", delivery: None },
     crate::common::NotificationSpec { method: "remote/connectionTimeline", params: "RemoteConnectionTimelineParams", delivery: None },
     crate::common::NotificationSpec { method: "setup/declined", params: "SetupDeclinedParams", delivery: None },
+    crate::common::NotificationSpec { method: "$/cancelRequest", params: "CancelRequestParams", delivery: None },
     crate::common::NotificationSpec { method: "voice/transcription/cancel", params: "VoiceTranscriptionCancelParams", delivery: None },
 ];
 

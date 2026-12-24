@@ -429,6 +429,22 @@ fn exit_words(capture: &SpawnCapture) -> String {
     }
 }
 
+/// Runs `future` on a runtime until it is done or its answer is dropped.
+fn while_wanted<F, T>(handle: &Handle, future: F) -> impl Future<Output = Option<T>> + Send + 'static + use<F, T>
+where
+    F: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    struct Work<T>(tokio::task::JoinHandle<T>);
+    impl<T> Drop for Work<T> {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let mut work = Work(handle.spawn(future));
+    async move { (&mut work.0).await.ok() }
+}
+
 /// The connected client and its model, with the runtime they run on.
 #[derive(Clone)]
 pub struct Core {
@@ -464,7 +480,7 @@ impl Core {
 
     /// Runs `future` on the client's runtime. The answer is a future any executor can await; `None` when the runtime
     /// stopped first.
-    pub fn spawn<F, T>(&self, future: F) -> impl Future<Output = Option<T>> + Send + 'static
+    pub fn spawn<F, T>(&self, future: F) -> impl Future<Output = Option<T>> + Send + 'static + use<F, T>
     where
         F: Future<Output = T> + Send + 'static,
         T: Send + 'static,
@@ -474,6 +490,16 @@ impl Core {
             let _ = answer.send(future.await);
         });
         async move { receiver.await.ok() }
+    }
+
+    /// The same for work that ends when nobody waits for its answer any more. A call that it has made of the core is taken back then, where
+    /// the core can end one.
+    pub fn spawn_while_wanted<F, T>(&self, future: F) -> impl Future<Output = Option<T>> + Send + 'static + use<F, T>
+    where
+        F: Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+    {
+        while_wanted(&self.handle, future)
     }
 
     /// The newest sessions first, at most [`LIST_LIMIT`] (`thread/list` pages).
@@ -699,6 +725,27 @@ pub(crate) mod tests {
         let (_, hello) = answered(&conn, welcome).await;
         assert_eq!(sent(&conn).await["method"], "initialized");
         (Arc::new(connecting.await.unwrap().unwrap()), conn, hello)
+    }
+
+    /// "Ask A, ask B": the core is told that nobody waits for A, whose answer comes to nobody, and B is answered.
+    #[tokio::test]
+    async fn a_call_that_nobody_waits_for_is_taken_back() {
+        let (client, conn, _) = connected().await;
+        let search = |query: &str| {
+            let (client, params) = (client.clone(), json!({ "root": "/w", "options": { "query": query } }));
+            while_wanted(&Handle::current(), async move { client.call_raw("projectFs/searchText", params, CallOptions::default()).await })
+        };
+        let first = search("a");
+        let asked = sent(&conn).await;
+        drop(first);
+        assert_eq!(sent(&conn).await, json!({ "method": "$/cancelRequest", "params": { "id": asked["id"] } }));
+        let second = tokio::spawn(search("b"));
+        let then = sent(&conn).await;
+        assert_eq!(then["params"]["options"]["query"], "b");
+        for (id, found) in [(&asked["id"], "of a"), (&then["id"], "of b")] {
+            conn.server_send(&json!({ "id": id, "result": found }));
+        }
+        assert_eq!(second.await.unwrap().unwrap().unwrap(), "of b");
     }
 
     #[tokio::test]

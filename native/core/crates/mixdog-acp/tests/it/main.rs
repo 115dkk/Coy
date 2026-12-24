@@ -241,7 +241,12 @@ impl Conversation for Turns {
     }
 
     fn hand_over_summarizes(&self) -> bool {
-        self.handoff.is_some() || self.summary.is_some() || self.stops_summary.is_some()
+        !self.keeps_history() && (self.handoff.is_some() || self.summary.is_some() || self.stops_summary.is_some())
+    }
+
+    /// A whole conversation is what a session with Auto-compact off hands over.
+    fn keeps_history(&self) -> bool {
+        self.handoff.as_ref().is_some_and(mixdog_agent::compact::fresh::Handoff::is_whole)
     }
 
     fn compaction_due(&self) -> Option<mixdog_acp::runs::Due> {

@@ -144,6 +144,8 @@ async fn launch_once(exec: &Exec, lane: MaintenanceIo, spec: ExecSpec, cancel: &
     }
 }
 async fn launch_spec(lane: MaintenanceIo, mut spec: ExecSpec, cancel: &CancellationToken) -> Result<ExecSpec, ScmFailure> {
+    // Refusals are recognised by git's English words. `LC_ALL=C` would do it too, and change how the person's hooks sort and write.
+    spec.env_set.push(("LANGUAGE".into(), "en".into()));
     if cfg!(windows) {
         let base = child_base(&spec, git_launch::process_env());
         // Git children started side by side are started in the order they were asked for (git-status.ts starts its reads in code order):
@@ -212,7 +214,7 @@ impl Git {
         Ok(output)
     }
 
-    /// stdout of a command that must exit 0; a failure carries the scrubbed stderr.
+    /// stdout of a command that must exit 0; a failure carries both scrubbed streams.
     pub async fn text(&self, cancel: &CancellationToken, cwd: &Path, args: &[&str], options: &RunOptions) -> Result<String, ScmFailure> {
         let output = self.outcome(cancel, cwd, args, options).await?;
         if output.success() {
@@ -253,11 +255,19 @@ pub fn readable_remote_error(failure: ScmFailure) -> ScmFailure {
         .any(|phrase| message.contains(phrase));
     if asks_for_credentials { ScmFailure::refused(CODE_AUTH_REQUIRED, AUTH_REQUIRED_TEXT) } else { failure }
 }
-fn failure_text(output: &ExecOutput, args: &[&str]) -> String {
-    let stderr = output.stderr_text();
-    // runGit (git-runner.ts:149) tells the failure by the whole stderr, not a tail.
-    let text = stderr.trim();
-    if text.is_empty() { format!("Command failed: git {}", args.join(" ")) } else { text.to_owned() }
+/// What git said when it failed: stderr, then stdout, where a merge names its conflicts and a commit says that there is nothing to do.
+/// Both are cut and cleaned alike.
+pub(crate) fn failure_text(output: &ExecOutput, args: &[&str]) -> String {
+    let said = [output.stderr_text(), output.stdout_text()].map(|text| last_part(&scrub_credentials(text.trim())));
+    let said: Vec<&str> = said.iter().map(String::as_str).filter(|text| !text.is_empty()).collect();
+    if said.is_empty() { format!("Command failed: git {}", args.join(" ")) } else { said.join("\n") }
+}
+
+/// The end of a long text, where a failure is told. A hook can print megabytes, and no client takes an answer of that length.
+fn last_part(text: &str) -> String {
+    const MOST: usize = 64 * 1024;
+    let from = text.ceil_char_boundary(text.len().saturating_sub(MOST));
+    if from == 0 { text.to_owned() } else { format!("[...]\n{}", &text[from..]) }
 }
 /// Names of the inherited variables that hold provider or cloud credentials.
 fn provider_secret_names() -> Vec<String> {

@@ -24,6 +24,7 @@ use crate::error::WsResult;
 use crate::pathguard::canonical;
 use crate::pathguard::comparable;
 use crate::pathguard::lexical;
+use crate::pathguard::project_entry_path;
 
 const MAX_WORKSPACE_FOLDERS: usize = 64;
 
@@ -391,6 +392,8 @@ fn editor_settings(scopes: Vec<Value>, language: &str) -> Value {
             Some(Value::String(s)) if s == "onUnlessPressed" => "onUnlessPressed",
             _ => "on",
         },
+        "eol": text(get("files.eol")).as_deref().filter(|end| matches!(*end, "\n" | "\r\n" | "\r")).unwrap_or("auto"),
+        "insertFinalNewline": boolean(get("files.insertFinalNewline"), false),
         "formatOnSave": boolean(get("editor.formatOnSave"), false),
         "formatOnPaste": boolean(get("editor.formatOnPaste"), false),
         "formatOnType": boolean(get("editor.formatOnType"), false),
@@ -401,7 +404,7 @@ fn editor_settings(scopes: Vec<Value>, language: &str) -> Value {
     })
 }
 
-/// `readScopedEditorSettings`: user settings, then the workspace file's, then the folder's.
+/// `readScopedEditorSettings`: user settings, then the workspace file's, then the folder's, then `.editorconfig`.
 /// `user_markdown_view` is the user's Markdown default view as this core stores it (the config key
 /// `desktop.editor.markdownDefaultView`, where Node keeps `mixdog.markdown.defaultView` in the user settings file):
 /// the user scope carries it, so a workspace or folder setting still wins over it, as in Node.
@@ -416,7 +419,10 @@ pub fn read_editor_settings(user_data: &Path, folder: &Path, rel: &str, workspac
         None => json!({}),
     };
     let folder_scope = scope(lexical(folder).join(".vscode").join("settings.json"))?;
-    Ok(editor_settings(vec![Value::Object(user), workspace, folder_scope], &language_id_for_path(rel)))
+    // Last, as VS Code's extension for it does: the file is there for every editor of the project.
+    let editor_config = project_entry_path(folder, rel).map(|path| crate::editorconfig::settings(&path)).unwrap_or_default();
+    let scopes = vec![Value::Object(user), workspace, folder_scope, Value::Object(editor_config)];
+    Ok(editor_settings(scopes, &language_id_for_path(rel)))
 }
 
 // ---- editor backups ---------------------------------------------------------------------------
@@ -453,6 +459,22 @@ mod tests {
         assert_eq!(language_id_for_path("src/a.ts"), "typescript");
         assert_eq!(language_id_for_path("Dockerfile"), "dockerfile");
         assert_eq!(language_id_for_path("x.unknownext"), "plaintext");
+    }
+
+    #[test]
+    fn newline_settings_follow_the_file_and_matching_sections() {
+        let d = tempfile::tempdir().unwrap();
+        let root = canonical(d.path()).unwrap();
+        std::fs::create_dir_all(root.join(".vscode")).unwrap();
+        std::fs::create_dir(root.join("sub")).unwrap();
+        std::fs::write(root.join(".vscode/settings.json"), r#"{"files.eol":"\r\n","files.insertFinalNewline":false}"#).unwrap();
+        std::fs::write(root.join(".editorconfig"), "[*.{rs,ts}]\nend_of_line=lf\ninsert_final_newline=true").unwrap();
+        std::fs::write(root.join("sub/.editorconfig"), "[*.rs]\nend_of_line=cr").unwrap();
+        for (file, eol, insert) in [("a.txt", "\r\n", false), ("sub/a.ts", "\n", true), ("sub/a.rs", "\r", true)] {
+            let settings = read_editor_settings(&root, &root, file, None, None).unwrap();
+            assert_eq!(settings["eol"], eol);
+            assert_eq!(settings["insertFinalNewline"], insert);
+        }
     }
 
     #[test]

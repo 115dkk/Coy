@@ -183,3 +183,44 @@ async fn a_tool_an_agents_compaction_folds_in_runs_in_the_same_turn() {
     let (text, failed) = lock(&agent.results)[1].clone();
     assert!(!failed, "the call of the tool the fold added ran: {text}");
 }
+
+/// Auto-compact off: a session moved onto an agent hands it the conversation itself. Nobody asked for a summary, none is
+/// written, and the session's own context stays as it was. One the agent's window cannot take is refused in words that say
+/// what to do, and the header goes on naming the agent's earlier session: nothing took its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_auto_compact_an_agent_is_handed_the_whole_conversation() {
+    const HELD: &str = mixdog_core_session::session::turn_ops::AGENT_SESSION;
+    let agent = Arc::new(Agent { hands_over: true, ..Agent::default() });
+    let header = json!({ "provider": "scripted", "model": "m", "contextWindow": 200_000, "compaction": { "auto": false } });
+    let answer = format!("the parser is half written {}", "x".repeat(8_000));
+    let (world, id, handle) = on_agents_route(&agent, &[&answer], header).await;
+    let ends = || world.rig.feeds.frames(id.as_str()).iter().filter(|(_, method, _)| method == "turn/completed").count();
+    let patch = |set: Value| {
+        let params = json!({ "threadId": id, "set": set });
+        handle.request(CoreRequest { method: Method("thread/header/patch"), params, op: None, ctx: CallContext::internal("test") })
+    };
+    let ask = |prompt: &'static str, op: &'static str| {
+        handle.request(request("turn/start", json!({ "threadId": id, "opId": op, "input": { "prompt": prompt } }), op))
+    };
+    start_turn(&id, &handle, "write the parser").await;
+    until(&world, &handle, "the loop's turn", || ends() == 1).await;
+    let before = world.directory.model_context(&id).read().await.expect("context");
+
+    patch(json!({ "provider": "outside", "model": "default", HELD: { "agent": "outside", "sessionId": "sess-A" } })).await.expect("the agent's route");
+    ask("go on", "op-2").await.expect("turn/start");
+    until(&world, &handle, "the agent's turn", || !lock(&agent.hands_over_results).is_empty() && ends() == 2).await;
+    let handed = lock(&agent.hands_over_results).clone();
+    let [Ok(Some(told))] = handed.as_slice() else { panic!("{handed:?}") };
+    assert!(told.contains("write the parser") && told.contains("the parser is half written"), "{told}");
+    assert!(!told.contains("go on"), "the turn's own message is asked beside it: {told}");
+    assert!(world.rig.store.records(&id).iter().all(|(_, record)| !matches!(record, Record::Compacted(_))), "no summary took the history's place");
+    let after = world.directory.model_context(&id).read().await.expect("context");
+    assert_eq!(after[..before.len()], before[..], "the session keeps its context");
+    assert!(handle.live_header().header().contains_key(HELD), "nothing took the agent's session's place");
+
+    patch(json!({ "contextWindow": 1_000 })).await.expect("a small window");
+    ask("and now", "op-3").await.expect("turn/start");
+    until(&world, &handle, "the refused hand-over", || lock(&agent.hands_over_results).len() == 2).await;
+    let refused = lock(&agent.hands_over_results)[1].clone().expect_err("too large for the agent");
+    assert!(refused.contains("the model takes 1000") && refused.contains("Auto-compact is off. Compact the conversation first"), "{refused}");
+}

@@ -27,6 +27,7 @@ mod two_windows;
 mod upload_chunks;
 mod visualize_order;
 mod wire;
+mod workbench;
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;

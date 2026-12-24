@@ -242,6 +242,15 @@ pub trait CodeText: Styled {
 
 impl<E: Styled> CodeText for E {}
 
+/// Text in the interface font within something that is written in the code font.
+pub fn prose_style(style: &mut StyleRefinement, cx: &App) {
+    let fonts = Fonts::global(cx);
+    style.text.font_family = Some(fonts.interface.clone());
+    style.text.font_weight = Some(BODY);
+    style.text.font_features = Some(as_written());
+    style.text.font_fallbacks = fonts.interface_rest.clone();
+}
+
 /// Lays the code font on `style`.
 pub fn code_style(style: &mut StyleRefinement, cx: &App) {
     let fonts = Fonts::global(cx);

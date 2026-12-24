@@ -480,7 +480,13 @@ async fn rig_with(name: &str, set: impl FnOnce(&mut TerminalConfig)) -> Rig {
 
 impl Rig {
     fn request(&self) -> EnsureRequest {
-        EnsureRequest { cwd: Some(self.dir.display().to_string()), profile: Some(self.profile.clone()), cols: Some(100), rows: Some(30) }
+        EnsureRequest {
+            cwd: Some(self.dir.display().to_string()),
+            profile: Some(self.profile.clone()),
+            cols: Some(100),
+            rows: Some(30),
+            ..EnsureRequest::default()
+        }
     }
 
     fn pty(&self, id: &str) -> Option<PtySize> {

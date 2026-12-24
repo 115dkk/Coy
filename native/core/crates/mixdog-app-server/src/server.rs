@@ -518,7 +518,8 @@ impl Shared {
             return Inbound::Continue;
         };
         let _poll_label = mixdog_rt::poll_label(spec.method);
-        if !spec.allows(origin) || (conn.gateway && spec.method == "remoteAccess/deliverScreenControllerKey") {
+        let beyond_relay = || request.params.as_ref().is_some_and(|params| crate::workbench::has_local_option(spec.method, params));
+        if !spec.allows(origin) || (conn.gateway && spec.method == "remoteAccess/deliverScreenControllerKey") || (origin == Origin::Relay && beyond_relay()) {
             let denied = CoreError::PermissionDenied { method: spec.method.into(), origin };
             self.reject_core(conn, &id, &denied);
             return Inbound::Continue;
@@ -548,8 +549,9 @@ impl Shared {
             Some("browserDialogApprovalSessions") => Some(conn.browser_dialog_order.reserve()),
             _ => None,
         };
-        let accepted =
-            self.core.domain_for(spec.method).and_then(|domain| domain.accept_request(Method(spec.method), request.params.as_ref(), conn.id, &conn.cancel));
+        let accepted = conn.searches.accept(spec.method, &id, origin, &conn.cancel).or_else(|| {
+            self.core.domain_for(spec.method).and_then(|domain| domain.accept_request(Method(spec.method), request.params.as_ref(), conn.id, &conn.cancel))
+        });
         let dispatched = lock(&self.lanes).dispatch(&owner, lane, Job { conn: Arc::clone(conn), request, spec, origin, ticket, accepted });
         if let Some((evicted, refusal)) = dispatched.displaced {
             self.refuse(&evicted.conn, &evicted.request.id, &refusal);
@@ -1263,6 +1265,10 @@ impl Shared {
         let _poll_label = mixdog_rt::poll_label(spec.method);
         // A notification holding a lone surrogate outside its free-text fields is dropped: it has no effect.
         if free_text::refused(free_text::Kind::Notification, spec.method, &notification.lone_surrogates).is_some() {
+            return Inbound::Continue;
+        }
+        if spec.method == "$/cancelRequest" {
+            conn.searches.cancel(notification.params);
             return Inbound::Continue;
         }
         let Some(domain) = self.core.domain_for(spec.method) else {

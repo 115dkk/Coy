@@ -35,6 +35,7 @@ use crate::inplace::rewrite;
 use crate::inplace::rewrite_or_restore;
 use crate::nodeerr::AtPath;
 use crate::nodeerr::io_error2;
+use crate::nodeerr::write_error;
 use crate::pathguard::canonical;
 use crate::pathguard::lexical;
 use crate::pathguard::project_entry_path;
@@ -57,6 +58,8 @@ const LOCAL_FILE_MAX: u64 = 20 * 1024 * 1024;
 pub struct DirItem {
     pub name: String,
     pub dir: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub link: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -123,7 +126,9 @@ pub fn list_dir(root: &Path, rel: &str) -> WsResult<Vec<DirItem>> {
         .filter_map(Result::ok)
         .filter_map(|e| {
             let kind = e.file_type().ok()?;
-            Some(DirItem { name: e.file_name().to_string_lossy().into_owned(), dir: kind.is_dir() })
+            let link = kind.is_symlink();
+            let dir = kind.is_dir() || (link && e.path().is_dir());
+            Some(DirItem { name: e.file_name().to_string_lossy().into_owned(), dir, link })
         })
         .collect();
     items.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| locale_cmp(&a.name, &b.name)));
@@ -259,7 +264,7 @@ fn checked_batch(writes: &[BatchFile]) -> WsResult<Vec<(String, &BatchFile)>> {
 fn rewrite_all_or_restore<F: Rewritable>(files: &mut [&mut F], staged: &[Staged]) -> (Option<WsError>, HashSet<String>) {
     let bytes = staged.iter().map(|file| file.before.len() + file.after.len()).sum();
     if let Err(error) = files.iter().try_for_each(|file| require_undo_room(&**file, bytes, staged.len())) {
-        return (Some(error.into()), staged.iter().map(|file| file.rel.clone()).collect());
+        return (Some(write_error(&error)), staged.iter().map(|file| file.rel.clone()).collect());
     }
     let mut attempted: Vec<usize> = Vec::new();
     let mut restored: HashSet<String> = HashSet::new();
@@ -267,7 +272,7 @@ fn rewrite_all_or_restore<F: Rewritable>(files: &mut [&mut F], staged: &[Staged]
     for (index, file) in staged.iter().enumerate() {
         attempted.push(index);
         if let Err(error) = rewrite(&mut *files[index], &file.after, &file.before) {
-            failure = Some(error.into());
+            failure = Some(write_error(&error));
             break;
         }
         crate::killpoint::hit(&format!("write:{index}"));
@@ -285,7 +290,7 @@ fn rewrite_all_or_restore<F: Rewritable>(files: &mut [&mut F], staged: &[Staged]
     let error = if unrestored.is_empty() {
         error
     } else {
-        WsError::new(Reason::Io, format!("Workspace edit failed: {}. Not restored: {unrestored:?}.", error.message))
+        WsError::new(error.reason, format!("Workspace edit failed: {}. Not restored: {unrestored:?}.", error.message))
     };
     (Some(error), restored)
 }
@@ -414,7 +419,7 @@ fn invalid_segment(s: &str) -> bool {
 pub fn entry_segments(name: &str) -> WsResult<Vec<String>> {
     let segments: Vec<String> = name.replace('\\', "/").split('/').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
     if segments.is_empty() || segments.iter().any(|s| invalid_segment(s)) {
-        return Err(WsError::invalid("Entry name is invalid."));
+        return Err(invalid_name());
     }
     Ok(segments)
 }
@@ -424,12 +429,11 @@ pub fn create_entry(root: &Path, rel_dir: &str, name: &str, dir: bool) -> WsResu
     let mut rel = PathBuf::from(rel_dir);
     rel.extend(&segments);
     let target = project_entry_path(root, &rel.to_string_lossy())?;
-    if dir {
-        fs::create_dir_all(&target).at("mkdir", &target)?;
-        return Ok(());
-    }
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).at("mkdir", parent)?;
+    }
+    if dir {
+        return fs::create_dir(&target).at("mkdir", &target);
     }
     fs::OpenOptions::new().write(true).create_new(true).open(&target).at("open", &target)?;
     Ok(())
@@ -445,12 +449,19 @@ fn entry_exists(path: &Path) -> WsResult<bool> {
 
 const EXISTS: &str = "An entry with that name already exists in the target folder.";
 
+fn invalid_name() -> WsError {
+    WsError::new(Reason::InvalidName, "Entry name is invalid.")
+}
+
+/// The name of one entry as the person gave it, without the spaces around it.
+pub fn entry_name(name: &str) -> WsResult<&str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.contains(['/', '\\']) || invalid_segment(trimmed) { Err(invalid_name()) } else { Ok(trimmed) }
+}
+
 /// The relative path an operation claims besides its source.
 pub fn rename_destination_rel(rel: &str, new_name: &str) -> WsResult<String> {
-    let trimmed = new_name.trim();
-    if trimmed.is_empty() || trimmed.chars().any(|c| "\\/:*?\"<>|".contains(c) || (c as u32) < 0x20) || trimmed == "." || trimmed == ".." {
-        return Err(WsError::invalid("Entry name is invalid."));
-    }
+    let trimmed = entry_name(new_name)?;
     let rel = rel.replace('\\', "/");
     let dir = rel.rsplit_once('/').map_or("", |(d, _)| d);
     Ok(if dir.is_empty() { trimmed.to_owned() } else { format!("{dir}/{trimmed}") })
@@ -510,7 +521,7 @@ pub fn move_entry(root: &Path, rel: &str, target_dir_rel: &str) -> WsResult<()> 
     Ok(())
 }
 
-fn copy_tree(from: &Path, to: &Path) -> WsResult<()> {
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     let meta = fs::symlink_metadata(from)?;
     if meta.file_type().is_symlink() {
         let target = fs::read_link(from)?;
@@ -537,8 +548,21 @@ fn copy_tree(from: &Path, to: &Path) -> WsResult<()> {
 }
 
 pub fn copy_entry(root: &Path, rel: &str, target_dir_rel: &str) -> WsResult<String> {
+    copy_named(root, rel, target_dir_rel, None)
+}
+
+pub fn copy_named(root: &Path, rel: &str, target_dir_rel: &str, requested: Option<&str>) -> WsResult<String> {
     let source = project_entry_path(root, rel)?;
     let dir = target_dir(root, &source, target_dir_rel, "copy", "Copy")?;
+    if let Some(name) = requested {
+        let name = entry_name(name)?;
+        let to = dir.join(name);
+        if entry_exists(&to)? {
+            return Err(WsError::new(Reason::AlreadyExists, EXISTS));
+        }
+        copy_tree(&source, &to).map_err(|error| write_error(&error))?;
+        return Ok(name.to_owned());
+    }
     let source_is_dir = fs::metadata(&source).at("stat", &source)?.is_dir();
     let mut name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
     if entry_exists(&dir.join(&name))? {
@@ -553,7 +577,7 @@ pub fn copy_entry(root: &Path, rel: &str, target_dir_rel: &str) -> WsResult<Stri
             name = if counter == 1 { format!("{stem} copy{extension}") } else { format!("{stem} copy {counter}{extension}") };
         }
     }
-    copy_tree(&source, &dir.join(&name))?;
+    copy_tree(&source, &dir.join(&name)).map_err(|error| write_error(&error))?;
     Ok(name)
 }
 
@@ -689,7 +713,7 @@ mod tests {
     fn list_read_stat_match_the_recorded_cases() {
         let (_d, root, _fs) = fixture();
         let top = list_dir(&root, ".").unwrap();
-        assert_eq!(top[0], DirItem { name: "dir".into(), dir: true });
+        assert_eq!(top[0], DirItem { name: "dir".into(), dir: true, link: false });
         assert_eq!(top[1].name, "bin.dat");
         let bom = read_text(&root, "bom8.txt").unwrap();
         assert_eq!((bom.encoding, bom.content.as_str()), ("utf8bom", "bom\n"));
@@ -806,7 +830,8 @@ mod tests {
             assert_eq!(restored.len(), 2, "step {fails_at}");
         }
         let (failure, restored, first, second) = run(0, true, 10);
-        assert!(failure.is_some() && !first.overwrote && !second.overwrote);
+        assert_eq!(failure.unwrap().reason.code(), "ENOSPC");
+        assert!(!first.overwrote && !second.overwrote);
         assert_eq!(restored.len(), 2);
     }
 

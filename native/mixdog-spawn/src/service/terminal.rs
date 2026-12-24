@@ -179,14 +179,18 @@ fn tab_rows(tabs: &TerminalTabs, owners: &HashMap<String, Option<SizeOwner>>) ->
     let mut list: Vec<Value> = listed
         .iter()
         .map(|tab| {
-            json!({
+            let mut row = json!({
                 "id": tab.id,
                 "shell": tab.shell,
                 "running": tab.running,
                 "cwd": tab.cwd,
                 "terminal": terminal_json(&tab.terminal),
                 "sizeOwner": owners.get(&tab.id).and_then(Option::as_ref).map(owner_json),
-            })
+            });
+            if let Some(code) = tab.last_exit_code {
+                row["lastExitCode"] = json!(code);
+            }
+            row
         })
         .collect();
     let mut bare: Vec<&String> = owners.keys().filter(|id| !listed.iter().any(|tab| &tab.id == *id)).collect();
@@ -198,10 +202,22 @@ fn tab_rows(tabs: &TerminalTabs, owners: &HashMap<String, Option<SizeOwner>>) ->
 async fn publish_sections(mut changes: mpsc::UnboundedReceiver<Change>, tabs: Arc<TerminalTabs>, publisher: Arc<dyn StatePublisher>) {
     let mut activity = ActivityRows::new();
     let mut owners: HashMap<String, Option<SizeOwner>> = HashMap::new();
+    let mut exit_codes: HashMap<String, i64> = HashMap::new();
     while let Some(change) = changes.recv().await {
         let (mut activity_changed, mut tabs_changed) = (false, false);
         match change {
-            Change::Activity(id, state) => activity_changed = note_activity(&mut activity, &tabs, id, state),
+            Change::Activity(id, state) => {
+                // The row has the code before the tab is called finished.
+                let code = tabs.last_exit_code(&id);
+                if exit_codes.get(&id).copied() != code {
+                    publisher.publish(SectionName::TerminalTabs, None, section_bytes(&tab_rows(&tabs, &owners)));
+                    match code {
+                        Some(code) => exit_codes.insert(id.clone(), code),
+                        None => exit_codes.remove(&id),
+                    };
+                }
+                activity_changed = note_activity(&mut activity, &tabs, id, state);
+            }
             Change::Owner(change) => {
                 let owner = (!change.owner.is_empty()).then(|| SizeOwner { cols: change.cols, rows: change.rows, owner: change.owner });
                 owners.insert(change.id, owner);
@@ -263,9 +279,13 @@ impl TerminalService {
 }
 
 fn terminal_failure(error: TerminalError) -> CoreError {
+    let refused =
+        |code: &str, message: &str| CoreError::DomainError { domain: "terminal".into(), code: Some(code.into()), message: Some(message.into()), detail: None };
     match error {
         TerminalError::Disposed => domain_error("terminal", "DISPOSED"),
         TerminalError::InvalidCwd => invalid_params("options.cwd", "an absolute path"),
+        TerminalError::CwdNotFound => refused("CWD_NOT_FOUND", "The folder does not exist."),
+        TerminalError::UnknownProfile => refused("UNKNOWN_PROFILE", "This shell is not installed here."),
         TerminalError::Process(error) => process_failure(error),
     }
 }
@@ -298,9 +318,11 @@ impl TerminalService {
     async fn ensure(&self, req: &CoreRequest, client: &str) -> Result<Reply, CoreError> {
         let params: TerminalEnsureParams = decode(&req.params)?;
         let options = &params.options;
-        let profile = self.tabs.resolve_profile(options.get("profile").and_then(Value::as_str).unwrap_or("")).await;
+        let wanted = mixdog_js::js_trim(options.get("profile").and_then(Value::as_str).unwrap_or(""));
+        let profile = self.tabs.resolve_profile(wanted).await;
         let request = EnsureRequest {
             cwd: options.get("cwd").and_then(Value::as_str).map(str::to_owned),
+            unknown_profile: !wanted.is_empty() && profile.as_ref().is_none_or(|found| found.id.as_deref() != Some(wanted)),
             profile,
             cols: options.get("cols").and_then(Value::as_u64).map(|n| n as u32),
             rows: options.get("rows").and_then(Value::as_u64).map(|n| n as u32),
@@ -454,3 +476,5 @@ impl DomainService for TerminalService {
 
 #[cfg(all(test, feature = "core-test"))]
 mod tests;
+#[cfg(all(test, unix, feature = "core-test"))]
+mod workbench_tests;

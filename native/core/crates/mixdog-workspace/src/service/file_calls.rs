@@ -320,7 +320,9 @@ impl WorkspaceService {
         let root = self.root(req.ctx.origin, params).await?;
         let (rel, target) = (s(params, "rel")?.to_owned(), s(params, "targetDirRel")?.to_owned());
         let leaf = |rel: &str| rel.rsplit('/').next().unwrap_or_default().to_owned();
-        self.hide_from_device(req, vec![root.join(&rel), root.join(&target).join(leaf(&rel))]).await?;
+        let requested = params.get("name").and_then(Value::as_str).filter(|_| req.method.as_str() == "projectFs/copy").map(str::to_owned);
+        let destination = root.join(&target).join(requested.clone().unwrap_or_else(|| leaf(&rel)));
+        self.hide_from_device(req, vec![root.join(&rel), destination]).await?;
         let _claim = self.paths.acquire(Self::claim_keys(&root, &[&rel, &target])?).await;
         let note_root = root.clone();
         if req.method.as_str() == "projectFs/move" {
@@ -330,7 +332,7 @@ impl WorkspaceService {
             value(json!({}))
         } else {
             let dir = target.clone();
-            let name = run_fallible(self.lanes.durability, &cancel, move || fsops::copy_entry(&root, &rel, &target)).await?;
+            let name = run_fallible(self.lanes.durability, &cancel, move || fsops::copy_named(&root, &rel, &target, requested.as_deref())).await?;
             self.note_written(&note_root, &[&format!("{dir}/{name}")]);
             value(json!({ "name": name }))
         }

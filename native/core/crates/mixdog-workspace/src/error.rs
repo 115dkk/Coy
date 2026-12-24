@@ -6,6 +6,8 @@ use std::fmt;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reason {
     InvalidParams,
+    /// A name that no file can have here. A paired device reads it as [`Self::InvalidParams`].
+    InvalidName,
     /// Path outside the project or the connection's reach.
     PermissionDenied,
     NotFound,
@@ -61,6 +63,7 @@ impl Reason {
     pub fn code(&self) -> &'static str {
         match self {
             Self::InvalidParams => "invalidParams",
+            Self::InvalidName => "EINVAL",
             Self::PermissionDenied => "permissionDenied",
             Self::NotFound => "notFound",
             Self::AlreadyExists => "alreadyExists",

@@ -14,6 +14,7 @@ mod claims;
 #[cfg(feature = "lease-clock")]
 mod clock_control;
 mod integration;
+mod locale;
 mod markers;
 mod profiles;
 mod replay;
@@ -213,6 +214,10 @@ pub enum TerminalError {
     Disposed,
     /// The working directory is not an absolute path.
     InvalidCwd,
+    /// The working directory is not there, or is no folder.
+    CwdNotFound,
+    /// The client named a profile that this machine does not have.
+    UnknownProfile,
     Process(ProcessError),
 }
 
@@ -222,6 +227,8 @@ pub struct EnsureRequest {
     pub cwd: Option<String>,
     /// The resolved profile (see [`TerminalTabs::resolve_profile`]); `None` = the platform default.
     pub profile: Option<SpawnProfile>,
+    /// The client named a profile that is not there: no shell is started in place of it. A tab that runs is found all the same.
+    pub unknown_profile: bool,
     pub cols: Option<u32>,
     pub rows: Option<u32>,
 }
@@ -283,6 +290,8 @@ pub struct TabEntry {
     pub cwd: Option<String>,
     pub terminal: TerminalId,
     pub size_owner: Option<SizeOwner>,
+    /// How the last command in this shell ended, if its integration told.
+    pub last_exit_code: Option<i64>,
 }
 
 const SESSION_TERMINAL_PREFIX: &str = "session-terminal:";
@@ -688,6 +697,9 @@ impl TerminalTabs {
         if self.is_disposed() {
             return Err(TerminalError::Disposed);
         }
+        if request.unknown_profile {
+            return Err(TerminalError::UnknownProfile);
+        }
         let shell = request.profile.clone().unwrap_or_else(default_profile);
         let plan = plan_shell_integration(&shell, self.config.shell_integration_dir.as_deref(), &|name| std::env::var(name).ok(), cfg!(windows));
         let cwd = AbsPath::new(start_dir(request)?).ok_or(TerminalError::InvalidCwd)?;
@@ -730,12 +742,18 @@ impl TerminalTabs {
         let mut set = plan.env.clone();
         set.retain(|(k, _)| k != "TERM");
         set.push(("TERM".to_owned(), "xterm-256color".to_owned()));
+        let mut remove = self.config.env_remove.clone();
+        if let Some(((name, value), masks)) = locale::character_set(std::env::consts::OS, &|name| std::env::var(name).ok()) {
+            set.push((name.to_owned(), value.to_owned()));
+            remove.extend(masks.map(str::to_owned));
+        }
+        let start_dir = cwd.clone();
         #[allow(unused_mut)]
         let mut spawn = SpawnRequest {
             handle: handle.clone(),
             command: CommandSpec::Argv { program: plan.path.clone(), args: plan.args.clone() },
             cwd,
-            env: EnvSpec { inherit: true, set, remove: self.config.env_remove.clone() },
+            env: EnvSpec { inherit: true, set, remove },
             pty: self.config.pty_size(cols, rows),
             stdin_piped: true,
             output: OutputMode::Merged,
@@ -761,7 +779,9 @@ impl TerminalTabs {
         {
             options.scripted_frames = crate::scripted::in_place_of(&mut spawn);
         }
-        let (_, output) = self.manager.spawn_with_output(spawn, options).await.map_err(TerminalError::Process)?;
+        // The system says no more than that the start failed.
+        let failed = |error| if start_dir.as_path().is_dir() { TerminalError::Process(error) } else { TerminalError::CwdNotFound };
+        let (_, output) = self.manager.spawn_with_output(spawn, options).await.map_err(failed)?;
         if tab.output.set(Arc::clone(&output)).is_err() {
             unreachable!("a new tab's output is set by its own spawn only");
         }
@@ -823,7 +843,10 @@ impl TerminalTabs {
             .all_tabs()
             .into_iter()
             .map(|tab| {
-                let running = !tab.lock().exited;
+                let (running, last_exit_code) = {
+                    let state = tab.lock();
+                    (!state.exited, state.activity.exit_code())
+                };
                 TabEntry {
                     id: tab.id.clone(),
                     shell: tab.shell.clone(),
@@ -831,11 +854,17 @@ impl TerminalTabs {
                     cwd: tab.cwd.clone(),
                     terminal: self.terminal_of(&tab),
                     size_owner: self.claims.owner_of(&tab.id),
+                    last_exit_code,
                 }
             })
             .collect();
         entries.sort_by(|a, b| a.id.cmp(&b.id));
         entries
+    }
+
+    /// How the last command in the tab `id` ended ([`TabEntry::last_exit_code`]).
+    pub fn last_exit_code(&self, id: &str) -> Option<i64> {
+        self.live(id).and_then(|tab| tab.lock().activity.exit_code())
     }
 
     /// Every live tab whose activity is known, in creation order (Node's `activitySnapshot`).

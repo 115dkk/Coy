@@ -21,6 +21,7 @@ pub mod repo;
 pub(crate) mod seam;
 pub mod service;
 pub mod tracked;
+pub mod workbench;
 pub mod worktree;
 
 #[cfg(test)]
@@ -31,3 +32,5 @@ mod input_tests;
 mod review_dispatch_tests;
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+mod workbench_tests;

@@ -70,6 +70,12 @@ pub trait Conversation: Send + Sync {
         false
     }
 
+    /// Nobody may summarise the conversation unasked (Auto-compact is off): [`Self::hand_over`] hands it over whole, and an
+    /// agent whose context is full is told so instead of starting again on a summary.
+    fn keeps_history(&self) -> bool {
+        false
+    }
+
     /// The agent's context, as its last turn left the session's reading, has reached the session's compaction
     /// trigger: the reading and the trigger. `None` for a session below it, with automatic compaction off, or with
     /// no reading.
@@ -951,7 +957,8 @@ async fn serve_with_refusal(
                     break TurnEnd::Interrupted;
                 }
                 // A session that holds only the handoff and still overflows is not helped by another summary.
-                if (after_rollover && calls_since_open == 0) || compaction_failed || context.compaction_guard.is_stopped() {
+                // Nor is one made where nobody asked for a summary: the turn says that the context is full.
+                if (after_rollover && calls_since_open == 0) || compaction_failed || context.compaction_guard.is_stopped() || conversation.keeps_history() {
                     emit_compaction_limit_notice(&context.compaction_guard, &surface).await;
                     break TurnEnd::ContextOverflow { message, used, effective_window, tool_calls: accumulated_tool_calls };
                 }
@@ -1692,7 +1699,8 @@ async fn begin(
                 // An automatic compaction shows as a provider's does, by the divider of what it stored;
                 // a first-time hand-over or standing-summary delivery emits no notice, while replacing an
                 // earlier ACP session with a freshly summarized one tells the user why.
-                if !automatic && (session.restarted || (stored.is_some() && summarized)) {
+                // The whole conversation lost nothing, so there is nothing to tell.
+                if !automatic && !summary.is_whole() && (session.restarted || (stored.is_some() && summarized)) {
                     let notice = format!("{} could not reopen its earlier session: the conversation above was summarized for the new one.", preset.label);
                     let payload = mixdog_agent::env::NoticePayload::new("acp-session-reopened-summarized").param("agent", preset.label.as_str());
                     let _ = surface.coded_notice(notice, false, payload).await;
@@ -1767,17 +1775,14 @@ async fn begin(
                 drop(session_use);
                 agents.end_process(&thread);
                 let reason = mixdog_core_session::session::failure_record::classify_notice_reason(&why);
-                let payload =
-                    mixdog_agent::env::NoticePayload::new("acp-summary-failed").param("agent", preset.label.as_str()).param("reason", reason).detail(&why);
-                return Err((
-                    TurnEnd::Failed {
-                        message: format!("The conversation could not be summarized for {}: {why}", preset.label),
-                        code: None,
-                        reported: false,
-                        notice: Some(payload),
-                    },
-                    false,
-                ));
+                let (message, notice) = match conversation.keeps_history() {
+                    true => (format!("The conversation could not be handed to {}: {why}", preset.label), None),
+                    false => {
+                        let payload = mixdog_agent::env::NoticePayload::new("acp-summary-failed").param("agent", preset.label.as_str()).param("reason", reason);
+                        (format!("The conversation could not be summarized for {}: {why}", preset.label), Some(payload.detail(&why)))
+                    }
+                };
+                return Err((TurnEnd::Failed { message, code: None, reported: false, notice }, false));
             }
         }
     }

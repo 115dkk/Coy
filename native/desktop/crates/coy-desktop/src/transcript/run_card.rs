@@ -64,6 +64,7 @@ impl TranscriptView {
             return;
         };
         self.wanted_run = None;
+        self.finding.let_go();
         self.rail.update(cx, |rail, _| rail.leave_end());
         self.scroller.update(cx, |scroller, cx| scroller.scroll_to_item(at, cx));
         self.rows[at].update(cx, |row, cx| row.tint(cx));

@@ -136,14 +136,22 @@ pub async fn skip_onboarding(client: Arc<Client>) -> Answer {
     call(&client, "config/skipOnboarding", json!({})).await
 }
 
-/// A failed call's text for the screen: a domain error's own message (`data.message`), else the error itself.
+/// Why the core refused a call, in its own words: what a domain says (`data.message`), or what was wrong with the call (`data.expected`).
+pub fn reason(error: &ClientError) -> Option<String> {
+    let ClientError::Rpc(body) = error else { return None };
+    let data = body.data.as_ref()?;
+    let said = |key: &str| data[key].as_str().filter(|text| !text.trim().is_empty()).map(str::to_owned);
+    // Of a write that came too late, `expected` is the whole text of a file.
+    said("message").or_else(|| said("expected").filter(|_| data["reason"] == "invalidParams"))
+}
+
+/// A failed call's text for the screen. The protocol's own words for a refusal (`rpc error -32602: invalidParams`) say nothing to a
+/// person, so where the core gives no reason only that is said.
 pub fn error_text(error: &ClientError) -> String {
-    if let ClientError::Rpc(body) = error
-        && let Some(message) = body.data.as_ref().and_then(|data| data.get("message")).and_then(Value::as_str).filter(|text| !text.trim().is_empty())
-    {
-        return message.to_owned();
+    match error {
+        ClientError::Rpc(_) => reason(error).unwrap_or_else(|| "The core refused this and gave no reason.".to_owned()),
+        _ => error.to_string(),
     }
-    error.to_string()
 }
 
 /// A failed sign-in call's text: a catalog key when the core gives a code for it, else [`error_text`].

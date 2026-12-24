@@ -362,6 +362,10 @@ impl Conversation for Held {
         self.0.hand_over_summarizes()
     }
 
+    fn keeps_history(&self) -> bool {
+        self.0.keeps_history()
+    }
+
     fn compaction_due(&self) -> Option<mixdog_acp::runs::Due> {
         self.0.compaction_due().map(|(used, trigger)| mixdog_acp::runs::Due { used, trigger })
     }

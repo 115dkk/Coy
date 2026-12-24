@@ -40,6 +40,7 @@ pub use history::History;
 use history::due;
 use history::header_compacted_at;
 use history::header_context_tokens;
+use history::header_context_window;
 use history::header_window_policy;
 
 fn final_reply_save_failed(err: &RunError) -> RunOutcome {
@@ -1191,6 +1192,8 @@ async fn prepare_outside(outside: Outside) -> Result<Box<PreparedOutside>, Outsi
         compacted_at: header_compacted_at(&header),
         budget_tokens: handoff_budget_tokens,
         compact_settings: compact_settings.clone(),
+        keeps_whole: !mixdog_core_session::session::auto_compact::allowed(&header, None),
+        window: header_context_window(&header),
         is_continuation: false,
         clock: clock.clone(),
         due: due(compact.as_ref(), context_tokens),
@@ -1384,6 +1387,8 @@ impl PreparedOutside {
             compacted_at: header_compacted_at(&self.round_header),
             budget_tokens: round_budget,
             compact_settings: self.compact_settings.clone(),
+            keeps_whole: !mixdog_core_session::session::auto_compact::allowed(&self.round_header, None),
+            window: header_context_window(&self.round_header),
             is_continuation: true,
             clock: self.clock.clone(),
             due: due(round_policy.as_ref(), round_context_tokens),

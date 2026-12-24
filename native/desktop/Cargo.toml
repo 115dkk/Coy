@@ -15,8 +15,30 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-# Pre-1.0: pinned exactly, upgraded in batches (ADR 0015).
-gpui-kit = { version = "=1.0.0" }
+# Pre-1.0: pinned exactly, upgraded in batches (ADR 0015). Code is highlighted by tree-sitter, with the languages that are read most (JSON comes
+# with it).
+gpui-kit = { version = "=1.0.0", features = [
+    "tree-sitter-bash",
+    "tree-sitter-c",
+    "tree-sitter-cpp",
+    "tree-sitter-csharp",
+    "tree-sitter-css",
+    "tree-sitter-diff",
+    "tree-sitter-go",
+    "tree-sitter-html",
+    "tree-sitter-java",
+    "tree-sitter-javascript",
+    "tree-sitter-kotlin",
+    "tree-sitter-markdown",
+    "tree-sitter-markdown-inline",
+    "tree-sitter-python",
+    "tree-sitter-rust",
+    "tree-sitter-sql",
+    "tree-sitter-toml",
+    "tree-sitter-tsx",
+    "tree-sitter-typescript",
+    "tree-sitter-yaml",
+] }
 unicode-segmentation = "1"
 log = { version = "0.4", features = ["std"] }
 

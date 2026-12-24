@@ -20,6 +20,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::access::MemoryAccess;
+use super::query_terms;
 use super::session_search::db::SessionSearchDb;
 
 const METHOD: &str = "thread/search";
@@ -46,7 +47,7 @@ impl ThreadSearchService {
         Arc::new(Self { search, hidden: Some(hidden) })
     }
 
-    /// `requiredSessionContentQuery` then the search: `[{ sessionId, snippet, rank, position? }]`.
+    /// `requiredSessionContentQuery` then the search: `[{ sessionId, snippet, rank, role, position?, itemId? }]`.
     pub async fn run(&self, query: &str) -> Result<Value, CoreError> {
         let text = mixdog_js::js_trim(query);
         if text.is_empty() || mixdog_js::utf16_len(text) > MAX_QUERY_UNITS {
@@ -66,14 +67,33 @@ impl ThreadSearchService {
             // parses as f64, so a failure is a defect surfaced as an error.
             let shortest: f64 = (hit.rank as f32).to_string().parse().map_err(|e| failed(DOMAIN, format!("session search rank is not a number: {e}")))?;
             let rank = if shortest.fract() == 0.0 { json!(shortest as i64) } else { json!(shortest) };
-            let mut found = json!({ "sessionId": hit.session_id, "snippet": hit.snippet, "rank": rank });
+            let mut found = json!({ "sessionId": hit.session_id, "snippet": hit.snippet, "rank": rank, "role": hit.role });
             if let Some(position) = hit.position {
+                if let Some(item) = first_item_of(&position) {
+                    found["itemId"] = json!(item);
+                }
                 found["position"] = Value::String(position);
             }
             out.push(found);
         }
         Ok(Value::Array(out))
     }
+
+    /// The answer with `includeReason`: `{ hits, reason? }`, the reason why a query without hits could not have any.
+    async fn explained(&self, query: &str) -> Result<Value, CoreError> {
+        let hits = self.run(query).await?;
+        let reason = query_terms::unsearchable(query).filter(|_| hits.as_array().is_some_and(Vec::is_empty));
+        let mut answer = json!({ "hits": hits });
+        if let Some(reason) = reason {
+            answer["reason"] = json!(reason);
+        }
+        Ok(answer)
+    }
+}
+
+/// A message's position is `h1:<row>:<record>`, and its first row in the transcript has the id of the record.
+fn first_item_of(position: &str) -> Option<&str> {
+    position.strip_prefix("h1:0:").filter(|id| !id.is_empty())
 }
 
 #[async_trait]
@@ -83,7 +103,8 @@ impl DomainService for ThreadSearchService {
             return Err(wrong_method(DOMAIN, req.method.as_str()));
         }
         let params: ThreadSearchParams = decode(&req)?;
-        self.run(&params.query).await.map(Reply::Value)
+        let answer = if params.include_reason == Some(true) { self.explained(&params.query).await? } else { self.run(&params.query).await? };
+        Ok(Reply::Value(answer))
     }
 
     fn methods(&self) -> &'static [&'static str] {
@@ -119,6 +140,39 @@ mod tests {
 
     fn say(role: &str, text: &str) -> Value {
         json!({ "role": role, "content": text })
+    }
+
+    #[test]
+    fn a_position_names_the_item_that_its_record_shows_first() {
+        assert_eq!(super::first_item_of("h1:0:itm_01"), Some("itm_01"));
+        assert_eq!(super::first_item_of("h1:0:hist:7"), Some("hist:7"), "an imported record has a colon in its id");
+        for unknown in ["h1:0:", "h1:1:itm_01", "itm_01", ""] {
+            assert_eq!(super::first_item_of(unknown), None, "{unknown}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+    async fn a_hit_says_who_said_it_and_where_and_nothing_found_says_why() {
+        let pg = TestPg::start().await;
+        let mut answer = say("assistant", "The staging cluster is up");
+        answer[crate::memory::session_search::db::MESSAGE_POSITION] = json!("h1:0:itm_02");
+        let service = service_over(&pg, &[("s1", vec![say("user", "Good morning"), answer]), ("s2", vec![say("user", "a staging area")])]).await;
+        let ask = async |query: &str| {
+            let params = json!({ "query": query, "includeReason": true });
+            let request = CoreRequest { method: Method("thread/search"), params, op: None, ctx: CallContext::internal("thread-search-test") };
+            let Ok(Reply::Value(answer)) = service.call(request).await else { panic!("the route answers a value") };
+            answer
+        };
+        let found = ask("staging cluster").await;
+        let hit = &found["hits"][0];
+        assert_eq!((&hit["role"], &hit["itemId"], &hit["position"]), (&json!("assistant"), &json!("itm_02"), &json!("h1:0:itm_02")));
+        assert!(found.get("reason").is_none());
+        let older = &ask("staging area").await["hits"][0];
+        assert_eq!((&older["role"], older.get("itemId")), (&json!("user"), None), "stored before positions were");
+        assert_eq!(ask("the").await, json!({ "hits": [], "reason": "tooCommon" }));
+        assert_eq!(ask("up").await, json!({ "hits": [], "reason": "tooShort" }));
+        assert_eq!(ask("nothing like it").await, json!({ "hits": [] }));
     }
 
     #[tokio::test]
