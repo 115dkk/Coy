@@ -140,6 +140,41 @@ fn a_core_whose_desktop_is_gone_keeps_its_folder() {
     assert!(trial.0.has(&v("0.2.0")));
 }
 
+#[test]
+fn what_is_taken_away_is_coys_and_nothing_else() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    let root = trial.0.root();
+    std::fs::create_dir_all(trial.0.downloads()).unwrap();
+    std::fs::write(trial.0.downloads().join(releases::part(&HERE.archive(&v("0.3.0")))), b"").unwrap();
+    for left in [".new-0.3.0", ".gone-0.0.9-0"] {
+        std::fs::create_dir_all(trial.0.versions().join(left).join("core")).unwrap();
+    }
+    assert!(!Work::was_in(&trial.0), "nobody has worked here yet");
+    let mut core = runs_in(&trial.0.version(&v("0.1.0")));
+    let take_away = || Work::begin(&trial.0).unwrap().take_away();
+    assert!(matches!(take_away(), Err(Error::NotWritable { why: std::io::ErrorKind::ResourceBusy, .. })));
+    assert!(trial.0.has(&v("0.1.0")) && trial.0.has(&v("0.2.0")) && Work::was_in(&trial.0), "nothing goes while its core works");
+    core.kill().unwrap();
+    core.wait().unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while take_away().is_err() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(names(root), [""; 0]);
+
+    // What the person has put there stays, wherever that is.
+    let trial = Trial::with(&["0.1.0"]);
+    let theirs = [trial.0.versions().join("notes.txt"), trial.0.downloads().join("a film.mkv"), trial.0.root().join("a picture.png")];
+    std::fs::create_dir_all(trial.0.downloads()).unwrap();
+    theirs.iter().for_each(|file| std::fs::write(file, b"theirs").unwrap());
+    Work::begin(&trial.0).unwrap().take_away().unwrap();
+    assert_eq!(
+        (names(trial.0.root()), trial.versions(), trial.downloads()),
+        (vec!["a picture.png".into(), "downloads".into(), "versions".into()], vec!["notes.txt".into()], vec!["a film.mkv".into()])
+    );
+    assert!(!Work::was_in(&trial.0));
+}
+
 /// A folder that the system does not let go of. On Linux that takes a person who is not the administrator.
 #[test]
 fn what_cannot_be_deleted_is_tried_again() {

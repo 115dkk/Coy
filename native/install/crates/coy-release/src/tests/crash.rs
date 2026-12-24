@@ -111,6 +111,19 @@ fn after_a_crash_while_tidying_the_next_one_goes_on() {
     }
 }
 
+#[test]
+fn after_a_crash_while_taking_away_it_is_still_a_home_and_the_next_one_goes_on() {
+    let outside = Outside::new();
+    for step in ["one version is out of the way", "no version is there", "the state is gone"] {
+        let trial = Trial::with(&["0.1.0", "0.2.0"]);
+        outside.crashes(&trial.0, "takes_away", step);
+        assert!(Work::was_in(&trial.0), "{step}");
+        assert!(trial.versions().iter().all(|name| name.starts_with(".gone-") || trial.0.has(&v(name))), "{step}: {:?}", trial.versions());
+        assert!(outside.ends_well(&trial.0, "takes_away"), "{step}");
+        assert_eq!(names(trial.0.root()), [""; 0], "{step}");
+    }
+}
+
 /// A window and the installer, or four windows. One of them does it, and the others say so or find it done.
 #[test]
 fn several_at_once_do_it_once() {
@@ -181,6 +194,12 @@ fn takes() {
 #[ignore = "another test runs it as a program of its own"]
 fn tidies() {
     there().0.tidy().unwrap();
+}
+
+#[test]
+#[ignore = "another test runs it as a program of its own"]
+fn takes_away() {
+    there().0.take_away().unwrap();
 }
 
 #[cfg(target_os = "linux")]

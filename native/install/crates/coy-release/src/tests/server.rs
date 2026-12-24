@@ -64,7 +64,7 @@ impl Question {
 
     /// Where a download goes on.
     pub fn from(&self) -> usize {
-        self.header("range").map_or(0, |range| range.strip_prefix("bytes=").unwrap().strip_suffix('-').unwrap().parse().unwrap())
+        self.header("range").map_or(0, |range| range.strip_prefix("bytes=").unwrap().split_once('-').unwrap().0.parse().unwrap())
     }
 }
 
