@@ -518,6 +518,7 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   const lanes = [
     'computer',
     'desktop',
+    'engine',
     'graph',
     'packages',
     'patch',
@@ -535,10 +536,13 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   );
   assert.deepEqual(
     selected(['rust-toolchain.toml']),
-    lanes.filter((name) => !['packages', 'runtime'].includes(name))
+    lanes.filter((name) => !['engine', 'packages', 'runtime'].includes(name))
   );
   // The desktop workspace pins its own toolchain; its sources select its lane and nothing of the core's.
   assert.deepEqual(selected(['native/desktop/crates/coy-spike-ime/src/main.rs']), ['desktop', 'rustfmt']);
+  // The engine host builds two of its crates by path.
+  assert.deepEqual(selected(['native/desktop/crates/coy-page-link/src/link.rs']), ['desktop', 'engine', 'rustfmt']);
+  assert.deepEqual(selected(['native/coy-engine/crates/coy-engine-host/src/host.rs']), ['engine', 'rustfmt']);
   // The desktop job checks the desktop crates notice, so the notice and its generator select it.
   assert.ok(selected(['LICENSES/rust-crates-desktop-NOTICE.txt']).includes('desktop'));
   assert.ok(selected(['scripts/rust-crates-notice.mjs']).includes('desktop'));
