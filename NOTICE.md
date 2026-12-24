@@ -34,10 +34,11 @@ Full license texts live in `LICENSES/`:
 - `LICENSES/rust-crates-engine-NOTICE.txt` — the same for the browser engine
   (`coy-engine`), with Servo, SpiderMonkey and ANGLE. The text of the Mozilla
   Public License is in it.
-- Beside the browser engine on Windows lie `msvcp140.dll`, `vcruntime140.dll` and
-  `vcruntime140_1.dll`, Microsoft's Visual C++ runtime, unchanged and under
-  Microsoft's terms for the files that Visual Studio lets be given out with a
-  program. They are not under Coy's licence.
+- On Windows `vcruntime140.dll` lies beside the core's programs and its helpers,
+  and beside the browser engine that file with `msvcp140.dll` and `vcruntime140_1.dll`:
+  Microsoft's Visual C++ runtime, unchanged and under Microsoft's terms for the
+  files that Visual Studio lets be given out with a program. They are not under
+  Coy's licence.
 - `LICENSES/rust-crates-install-NOTICE.txt` — the same for the setup and the
   starter (`native/install`). The setup carries it, and puts it into the folder
   that it installs Coy to.

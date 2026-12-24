@@ -246,10 +246,15 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/set-core-version.mjs "$VERSION"
-      # Windows does not have Microsoft's C library (VCRUNTIME140.dll) by itself, and without it no program of Coy's starts. It goes into them.
-      - name: Link the C library into the programs (Windows)
+      # Windows does not have Microsoft's C library (VCRUNTIME140.dll) by itself, and without it no program of Coy's starts. It cannot go into
+      # the core's programs, since libvpx comes built for the file, so the file goes beside them. Looked for now: the build takes long.
+      - name: Find Microsoft's C library (Windows)
         if: runner.os == 'Windows'
-        run: echo "RUSTFLAGS=-Ctarget-feature=+crt-static" >> "$GITHUB_ENV"
+        run: |
+          set -euo pipefail
+          runtime="$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Redist/MSVC/14.*/x64/Microsoft.VC143.CRT | sort -V | tail -1)"
+          mkdir -p beside/native-tools
+          for folder in beside beside/native-tools; do cp "$runtime/vcruntime140.dll" "$folder/"; done
       - name: Build the programs (release profile)
         working-directory: native/core
         run: >-
@@ -295,6 +300,9 @@ jobs:
             LICENSES/MIT.txt LICENSES/Apache-2.0.txt notices/licenses/
           gzip -d "dist/mixdog-runtime-${KEY}.tar.gz"
           tar -rf "dist/mixdog-runtime-${KEY}.tar" -C notices LICENSE NOTICE.md licenses
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            tar -rf "dist/mixdog-runtime-${KEY}.tar" -C beside vcruntime140.dll native-tools/vcruntime140.dll
+          fi
           gzip -9 "dist/mixdog-runtime-${KEY}.tar"
           mv "dist/mixdog-runtime-${KEY}.tar.gz" "dist/coy-core-${VERSION}-${KEY}.tar.gz"
           # One listing, searched per entry: `grep -q` on a pipe would end tar early with SIGPIPE, which pipefail reports.
@@ -315,6 +323,7 @@ jobs:
           set -euo pipefail
           mkdir unpacked
           tar -xzf "dist/coy-core-${VERSION}-${KEY}.tar.gz" -C unpacked
+          if [[ "$RUNNER_OS" == Windows ]]; then node scripts/check-windows-imports.mjs --folder unpacked; fi
           node scripts/check-archive-serve.mjs --programs unpacked
       # The first pre-release's definition of done, on the same unpacked programs and with no network: a provider registered
       # as the desktop's Settings does it, one turn whose tool call waits for the person's approval, answered once, and the
