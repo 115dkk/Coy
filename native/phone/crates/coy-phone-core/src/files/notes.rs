@@ -1,26 +1,37 @@
-//! What this phone alone knows of its files: where one it sends comes from, and where one it received landed. The core has the rest.
-//! Kept for each core in a small file, so that an app that was thrown out of the memory goes on.
+//! What this phone alone knows of its files: where one it sends comes from, where one it received landed, and what the person wants that
+//! the core has not heard yet. The core has the rest. Kept for each core in a small file, so that an app that was thrown out of the memory
+//! goes on.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::sync::mpsc;
 
-use mixdog_parcel::{Landed, Offer, OfferId};
+use mixdog_parcel::{Facts, Landed, Offer, OfferId};
 use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
 
+use super::{FileFailure, Wish};
 use crate::reach::hosts;
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
-/// A file that is sent. It is noted before the core hears of it.
+/// A file that is sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Sending {
     pub source: String,
-    pub offer: Offer,
+    pub name: String,
+    pub note: Option<String>,
     pub session: Option<String>,
-    /// Seconds since 1970.
+    /// The version that is offered. `None` until somebody has looked.
+    pub facts: Option<Facts>,
+    /// Milliseconds since 1970, and no two alike.
     pub at: u64,
+    /// The core has it in its book.
+    pub is_heard: bool,
+    /// It is not offered any more, for this reason.
+    pub failed: Option<FileFailure>,
 }
 
 /// A file that is received: from the first byte, for there may be a partial file to throw away.
@@ -37,6 +48,8 @@ pub(super) struct Content {
     pub sends: BTreeMap<OfferId, Sending>,
     #[serde(default)]
     pub receives: BTreeMap<OfferId, Receiving>,
+    #[serde(default)]
+    pub wishes: BTreeMap<OfferId, Vec<Wish>>,
 }
 
 #[derive(Clone, Debug)]
@@ -73,5 +86,44 @@ impl Notes {
             hosts::replace(&self.folder, &self.path, &content)?;
         }
         Ok(content)
+    }
+}
+
+pub(super) type Edit = Box<dyn FnOnce(&mut Content) + Send>;
+
+enum Order {
+    Write(Edit),
+    Tell(oneshot::Sender<()>),
+}
+
+/// Writes one note after the other on a thread of its own, so that whoever has something to note goes on at once. A note that cannot be
+/// written is given up: it is for an app that is ended, and this one knows it.
+#[derive(Clone)]
+pub(super) struct Scribe(mpsc::Sender<Order>);
+
+impl Scribe {
+    pub fn new(notes: Notes) -> io::Result<Self> {
+        let (orders, ordered) = mpsc::channel();
+        std::thread::Builder::new().name("file notes".to_owned()).spawn(move || {
+            for order in ordered {
+                match order {
+                    Order::Write(edit) => drop(notes.change(edit)),
+                    Order::Tell(written) => drop(written.send(())),
+                }
+            }
+        })?;
+        Ok(Self(orders))
+    }
+
+    pub fn write(&self, edit: Edit) {
+        let _ = self.0.send(Order::Write(edit));
+    }
+
+    /// Until everything that was given to it is on the disk.
+    pub async fn is_done(&self) {
+        let (tell, told) = oneshot::channel();
+        if self.0.send(Order::Tell(tell)).is_ok() {
+            let _ = told.await;
+        }
     }
 }

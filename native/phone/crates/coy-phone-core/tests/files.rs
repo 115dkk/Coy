@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use coy_phone_core::files::{FileFailure, FileList, FileState, FileTransfer, FileWay, Files, FilesOptions, Folder, NewFile, Shelf, new_file_id};
+use coy_phone_core::files::{FileFailure, FileState, FileTransfer, FileWay, Files, FilesOptions, Folder, NewFile, Shelf, new_file_id};
 use coy_phone_core::reach::{Address, Association, AssociationId, Hosts};
-use coy_phone_core::{Connection, LinkState, PhoneError, Updates};
+use coy_phone_core::{Connection, LinkState, Updates};
 use futures::{SinkExt, StreamExt};
 use mixdog_parcel::testing::{Disk, MemoryFile, Threads};
 use mixdog_parcel::{
@@ -111,8 +111,13 @@ struct Core {
     is_away: AtomicBool,
     /// It takes no offer now, as a core that is stopping.
     is_stopping: AtomicBool,
-    /// Its answer to `files/answer` comes once the file has passed: a slow disk writes the book meanwhile.
+    /// Its answer to `files/answer` comes once the file has passed: a slow disk writes the book meanwhile. One to an offer comes later than
+    /// it is in the book.
     is_late: AtomicBool,
+    /// The open files it takes.
+    limit: AtomicUsize,
+    /// The next lines that end before anybody has read what came over them.
+    deaf: AtomicUsize,
     /// Lines that end once so many bytes have passed, the next one first.
     breaks: Mutex<Vec<u64>>,
     dialled: AtomicUsize,
@@ -135,6 +140,8 @@ impl Core {
             is_away: AtomicBool::new(false),
             is_stopping: AtomicBool::new(false),
             is_late: AtomicBool::new(false),
+            limit: AtomicUsize::new(100),
+            deaf: AtomicUsize::new(0),
             breaks: Mutex::default(),
             dialled: AtomicUsize::new(0),
             folder: tempfile::tempdir().unwrap(),
@@ -194,6 +201,9 @@ impl Core {
                         }
                         sleep(Duration::from_millis(100)).await;
                     }
+                    if asked["method"] == "files/offer" && self.is_late.load(Ordering::SeqCst) {
+                        sleep(Duration::from_millis(200)).await;
+                    }
                     // What it told of comes before the answer, as the core has it.
                     while let Ok(news) = news.try_recv() {
                         socket.send(Message::text(news.to_string())).await.unwrap();
@@ -239,6 +249,11 @@ impl Core {
                 return Err(json!({ "code": -32000, "message": "there is no room for the file", "data": data }));
             }
             let is_new = !self.book.lock().unwrap().rows.contains_key(&id);
+            let is_open = |row: &&Row| matches!(row.transfer["state"].as_str().unwrap(), "offered" | "waiting" | "moving" | "paused");
+            if is_new && self.book.lock().unwrap().rows.values().filter(is_open).count() >= self.limit.load(Ordering::SeqCst) {
+                let data = json!({ "reason": "domainError", "domain": "files", "code": "tooMany", "message": "that is the most" });
+                return Err(json!({ "code": -32000, "message": "that is the most", "data": data }));
+            }
             if is_new {
                 let transfer = json!({
                     "id": id, "phone": "p", "way": "toComputer", "name": params["name"], "size": params["size"], "stamp": params["stamp"],
@@ -321,6 +336,10 @@ impl Core {
 
     async fn serve(&self, mut stream: TlsStream<TcpStream>) {
         let Ok(open) = read_open(&mut stream).await else { return };
+        if self.deaf.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+            // The phone has said what it had to say by then.
+            return sleep(Duration::from_millis(300)).await;
+        }
         let id = open.offer;
         let turn = self.book.lock().unwrap().rows.get(&id).map(|row| row.turn.clone());
         let Some(turn) = turn else { return refuse(stream, Why::UnknownOffer, None).await };
@@ -466,6 +485,22 @@ impl App {
         timeout(Duration::from_secs(20), online).await.expect("the conversation");
     }
 
+    fn send(&self, file: NewFile) -> OfferId {
+        let id = file.id.parse().unwrap();
+        self.files.send(file).unwrap();
+        id
+    }
+
+    fn now(&self, id: OfferId) -> FileTransfer {
+        self.files.list().items.into_iter().find(|transfer| transfer.id == id.to_string()).unwrap()
+    }
+
+    /// Android ends it.
+    async fn end(self) {
+        self.files.close().await;
+        self.phone.close().await;
+    }
+
     async fn is(&self, id: OfferId, state: FileState) -> FileTransfer {
         self.until(id, &format!("{state:?}"), |transfer| transfer.state == state).await
     }
@@ -521,7 +556,7 @@ async fn a_file_is_received_once_the_person_wants_it() {
     assert_eq!((offered.way, offered.size, offered.note.as_deref()), (FileWay::ToPhone, 3_000_000, Some("for you")));
     sleep(Duration::from_millis(300)).await;
     assert!(core.dialled() == 0 && names(&core).is_empty(), "nothing comes before that");
-    app.files.accept(&offered.id).await.unwrap();
+    app.files.accept(&offered.id);
     let done = app.until(id, "its place", |transfer| transfer.state == FileState::Done && transfer.place.is_some()).await;
     assert_eq!(done.held, 3_000_000);
     assert_eq!(done.place.as_deref(), landed(&core).join("홍보 영상.mp4").to_str());
@@ -530,7 +565,9 @@ async fn a_file_is_received_once_the_person_wants_it() {
 
     let unwanted = core.offer("b", vec![1]);
     app.is(unwanted, FileState::Offered).await;
-    assert_eq!(app.files.refuse(&unwanted.to_string()).await.unwrap().state, FileState::Refused);
+    app.files.refuse(&unwanted.to_string());
+    app.until(unwanted, "the core's word", |transfer| transfer.state == FileState::Refused && transfer.is_told).await;
+    assert_eq!(core.state(unwanted), "refused");
     assert_eq!(core.dialled(), 1);
 }
 
@@ -540,23 +577,39 @@ async fn a_file_is_sent_and_a_refusal_is_the_computers_own() {
     let app = App::open(&core).await;
     let content = noise(2_000_000);
     let file = write(&core, "녹음.m4a", &content);
-    let sent = app.files.send(file.clone()).await.unwrap();
-    assert_eq!(app.files.send(file).await.unwrap().id, sent.id, "a second tap is no second file");
-    assert_eq!((sent.way, sent.session.as_deref(), sent.name.as_str()), (FileWay::ToComputer, Some("s1"), "녹음.m4a"));
-    let id = sent.id.parse().unwrap();
-    app.is(id, FileState::Done).await;
+    let id = app.send(file.clone());
+    app.send(file.clone());
+    let sent = app.is(id, FileState::Done).await;
+    assert_eq!((sent.way, sent.session.as_deref(), sent.name.as_str(), sent.size), (FileWay::ToComputer, Some("s1"), "녹음.m4a", 2_000_000));
+    app.send(file);
+    assert_eq!((core.disk.landed().len(), core.calls("files/offer")), (1, 1), "a second tap is no second file");
     assert!(core.disk.landed()[0].1 == content);
 
-    let refused = app.files.send(write(&core, "too-big.bin", b"x")).await.unwrap_err();
-    assert_eq!(refused, PhoneError::Refused { code: Some("noSpace".into()), message: "there is no room for the file".into() });
-    let missing = NewFile { id: new_file_id().unwrap(), source: "/nowhere".into(), name: "x".into(), note: None, session: None };
-    assert!(matches!(app.files.send(missing).await, Err(PhoneError::Refused { code: Some(code), .. }) if code == "file"));
-    // Nothing is tried again for them after a new start of the app.
-    drop(app);
+    // Refused for good, or not there at all: that is said, and nothing is tried again, not after a new start of the app either.
+    let refused = write(&core, "too-big.bin", b"x");
+    let missing = NewFile { id: new_file_id().unwrap(), source: "/nowhere".into(), ..refused.clone() };
+    let (refused, missing) = (app.send(refused), app.send(missing));
+    assert_eq!(app.is(refused, FileState::Failed).await.why, Some(FileFailure::NoSpace));
+    assert_eq!(app.is(missing, FileState::Failed).await.why, Some(FileFailure::Unreadable));
+    sleep(Duration::from_millis(1500)).await;
+    app.end().await;
     let app = App::open(&core).await;
     app.is(id, FileState::Done).await;
-    sleep(Duration::from_millis(300)).await;
-    assert_eq!(core.calls("files/offer"), 3);
+    assert_eq!(app.is(refused, FileState::Failed).await.why, Some(FileFailure::NoSpace));
+    sleep(Duration::from_millis(1500)).await;
+    assert_eq!(core.calls("files/offer"), 2);
+    // The person has made room, and says so.
+    app.files.resume(&refused.to_string());
+    while core.calls("files/offer") < 3 {
+        sleep(Duration::from_millis(20)).await;
+    }
+    app.is(refused, FileState::Failed).await;
+    app.files.cancel(&refused.to_string());
+    app.is(refused, FileState::Cancelled).await;
+    app.end().await;
+    let app = App::open(&core).await;
+    app.is(missing, FileState::Failed).await;
+    assert!(app.files.list().items.iter().all(|transfer| transfer.id != refused.to_string()));
 }
 
 /// Each line breaks somewhere else, once behind the last byte. The conversation stays, so the phone waits a moment each time.
@@ -568,13 +621,13 @@ async fn a_broken_line_is_made_again_and_goes_on() {
     *core.breaks.lock().unwrap() = vec![u64::MAX, 12_000_000, 5_000_000];
     let down = core.offer("down.bin", content.clone());
     app.is(down, FileState::Offered).await;
-    app.files.accept(&down.to_string()).await.unwrap();
+    app.files.accept(&down.to_string());
     app.until(down, "the core's word", |transfer| transfer.state == FileState::Done && core.state(down) == "done").await;
     assert_eq!((names(&core), core.dialled()), (vec!["down.bin".into()], 4), "the last line brings only the word");
     assert!(std::fs::read(landed(&core).join("down.bin")).unwrap() == content);
 
     *core.breaks.lock().unwrap() = vec![12_000_000, 5_000_000];
-    let up = app.files.send(write(&core, "up.bin", &content)).await.unwrap().id.parse().unwrap();
+    let up = app.send(write(&core, "up.bin", &content));
     app.is(up, FileState::Done).await;
     assert_eq!(core.disk.landed().len(), 1);
     assert!(core.disk.landed()[0].1 == content && core.disk.begun().is_sorted());
@@ -588,7 +641,7 @@ async fn the_conversation_brings_the_files_back_with_it() {
     let content = noise(20_000_000);
     let down = core.offer("down.bin", content.clone());
     app.is(down, FileState::Offered).await;
-    app.files.accept(&down.to_string()).await.unwrap();
+    app.files.accept(&down.to_string());
     app.until(down, "some of it", |transfer| transfer.held > 1_000_000).await;
     core.cut_all();
     app.is(down, FileState::Done).await;
@@ -602,8 +655,8 @@ async fn a_new_start_of_the_app_goes_on_with_both_ways() {
     let content = noise(20_000_000);
     let down = core.offer("down.bin", content.clone());
     app.is(down, FileState::Offered).await;
-    app.files.accept(&down.to_string()).await.unwrap();
-    let up = app.files.send(write(&core, "up.bin", &content)).await.unwrap().id.parse().unwrap();
+    app.files.accept(&down.to_string());
+    let up = app.send(write(&core, "up.bin", &content));
     for id in [down, up] {
         app.until(id, "some of it", |transfer| transfer.held > 1_000_000).await;
     }
@@ -632,7 +685,7 @@ async fn what_was_cancelled_meanwhile_is_thrown_away() {
     let ids = [core.offer("a.bin", noise(20_000_000)), core.offer("b.bin", noise(20_000_000))];
     for id in ids {
         app.is(id, FileState::Offered).await;
-        app.files.accept(&id.to_string()).await.unwrap();
+        app.files.accept(&id.to_string());
         app.until(id, "some of it", |transfer| transfer.held > 1_000_000).await;
     }
     app.files.close().await;
@@ -659,9 +712,10 @@ async fn a_pause_and_a_cancel_reach_a_running_transfer() {
     let app = App::open(&core).await;
     let id = core.offer("a.bin", noise(30_000_000));
     app.is(id, FileState::Offered).await;
-    app.files.accept(&id.to_string()).await.unwrap();
+    app.files.accept(&id.to_string());
     app.until(id, "some of it", |transfer| transfer.held > 1_000_000).await;
-    assert_eq!(app.files.pause(&id.to_string()).await.unwrap().state, FileState::Paused);
+    app.files.pause(&id.to_string());
+    assert_eq!(app.now(id).state, FileState::Paused, "at once");
     // What was allowed before still arrives.
     sleep(Duration::from_millis(1500)).await;
     let held = app.is(id, FileState::Paused).await.held;
@@ -672,9 +726,9 @@ async fn a_pause_and_a_cancel_reach_a_running_transfer() {
     core.cut_all();
     sleep(Duration::from_millis(1500)).await;
     assert_eq!(core.dialled(), before);
-    app.files.resume(&id.to_string()).await.unwrap();
+    app.files.resume(&id.to_string());
     app.until(id, "more of it", |transfer| transfer.held > held).await;
-    app.files.cancel(&id.to_string()).await.unwrap();
+    app.files.cancel(&id.to_string());
     app.is(id, FileState::Cancelled).await;
     leaves_nothing(&core).await;
 }
@@ -686,13 +740,13 @@ async fn a_source_that_is_gone_is_told() {
     let app = App::open(&core).await;
     *core.breaks.lock().unwrap() = vec![1_000_000];
     let file = write(&core, "up.bin", &noise(20_000_000));
-    let id = app.files.send(file.clone()).await.unwrap().id.parse().unwrap();
+    let id = app.send(file.clone());
     app.until(id, "a break", |transfer| transfer.state == FileState::Waiting && transfer.held > 0).await;
     std::fs::rename(&file.source, core.folder.path().join("away")).unwrap();
     let failed = app.is(id, FileState::Failed).await;
     assert_eq!(failed.why, Some(FileFailure::Unreadable));
     std::fs::rename(core.folder.path().join("away"), &file.source).unwrap();
-    app.files.resume(&id.to_string()).await.unwrap();
+    app.files.resume(&id.to_string());
     app.is(id, FileState::Done).await;
 }
 
@@ -702,8 +756,17 @@ async fn a_core_without_files_has_none_and_is_no_worse_for_it() {
     core.is_old.store(true, Ordering::SeqCst);
     let mut app = App::open(&core).await;
     app.is_online().await;
-    assert!(matches!(app.files.send(write(&core, "a", b"a")).await, Err(PhoneError::Refused { .. })));
-    assert!(app.files.list() == FileList { items: Vec::new(), known: true } && matches!(app.phone.link(), LinkState::Online(_)));
+    let id = app.send(write(&core, "a", b"a"));
+    assert_eq!(app.is(id, FileState::Failed).await.why, Some(FileFailure::TooOld));
+    assert!(app.files.list().known && matches!(app.phone.link(), LinkState::Online(_)));
+    // The computer has got a newer Coy, and the person tries again.
+    core.is_old.store(false, Ordering::SeqCst);
+    core.cut_all();
+    while core.calls("files/list") == 0 {
+        sleep(Duration::from_millis(20)).await;
+    }
+    app.files.resume(&id.to_string());
+    app.is(id, FileState::Done).await;
     app.phone.refresh_sessions().await.unwrap();
 }
 
@@ -716,7 +779,7 @@ async fn a_transfer_that_does_not_read_hides_no_other() {
     app.is(odd, FileState::Offered).await;
     core.turn(odd, "teleported", None);
     core.cut_all();
-    app.files.accept(&plain.to_string()).await.unwrap();
+    app.files.accept(&plain.to_string());
     app.is(plain, FileState::Done).await;
     app.is_online().await;
 }
@@ -729,7 +792,7 @@ async fn a_program_moves_only_what_it_carries() {
     let (mine, theirs) = (core.offer("mine", vec![1]), core.offer("theirs", vec![2]));
     for id in [theirs, mine] {
         app.is(id, FileState::Offered).await;
-        app.files.accept(&id.to_string()).await.unwrap();
+        app.files.accept(&id.to_string());
     }
     app.is(mine, FileState::Done).await;
     sleep(Duration::from_millis(300)).await;
@@ -744,7 +807,7 @@ async fn an_answer_that_comes_late_sets_nothing_back() {
     let app = App::open(&core).await;
     let id = core.offer("a.txt", vec![1]);
     app.is(id, FileState::Offered).await;
-    app.files.accept(&id.to_string()).await.unwrap();
+    app.files.accept(&id.to_string());
     app.is(id, FileState::Done).await;
     sleep(Duration::from_millis(1500)).await;
     assert_eq!(core.dialled(), 1, "nobody asks again for a file that is here");
@@ -759,7 +822,7 @@ async fn a_line_that_moved_something_makes_the_next_wait_no_longer() {
     let down = core.offer("down.bin", noise(45_000_000));
     app.is(down, FileState::Offered).await;
     let begun = std::time::Instant::now();
-    app.files.accept(&down.to_string()).await.unwrap();
+    app.files.accept(&down.to_string());
     app.is(down, FileState::Done).await;
     assert_eq!(core.dialled(), 5);
     assert!(begun.elapsed() < Duration::from_secs(12), "{:?}", begun.elapsed());
@@ -770,7 +833,7 @@ async fn a_line_that_moved_something_makes_the_next_wait_no_longer() {
 async fn a_file_that_arrived_is_not_offered_again() {
     let core = Core::new().await;
     let mut app = App::open(&core).await;
-    let id = app.files.send(write(&core, "photo.jpg", &noise(10_000))).await.unwrap().id.parse().unwrap();
+    let id = app.send(write(&core, "photo.jpg", &noise(10_000)));
     app.is(id, FileState::Done).await;
     sleep(Duration::from_millis(300)).await;
     core.book.lock().unwrap().rows.remove(&id);
@@ -787,15 +850,15 @@ async fn a_cancel_while_nothing_moves_leaves_nothing_on_the_phone() {
     let mut app = App::open(&core).await;
     let id = core.offer("a.bin", noise(30_000_000));
     app.is(id, FileState::Offered).await;
-    app.files.accept(&id.to_string()).await.unwrap();
+    app.files.accept(&id.to_string());
     app.until(id, "some of it", |transfer| transfer.held > 1_000_000).await;
-    app.files.pause(&id.to_string()).await.unwrap();
+    app.files.pause(&id.to_string());
     core.cut_all();
     sleep(Duration::from_millis(300)).await;
     app.is_online().await;
     sleep(Duration::from_millis(500)).await;
     assert_eq!(names(&core).len(), 2);
-    app.files.cancel(&id.to_string()).await.unwrap();
+    app.files.cancel(&id.to_string());
     leaves_nothing(&core).await;
 }
 
@@ -804,7 +867,8 @@ async fn sent_to_a_sleeping_computer(core: &Core) -> NewFile {
     core.is_away.store(true, Ordering::SeqCst);
     let app = App::open(core).await;
     let file = write(core, "a.bin", &noise(10_000));
-    assert!(timeout(Duration::from_millis(500), app.files.send(file.clone())).await.is_err());
+    app.send(file.clone());
+    app.end().await;
     file
 }
 
@@ -819,6 +883,7 @@ async fn a_core_that_takes_no_offer_now_is_asked_another_time() {
         sleep(Duration::from_millis(20)).await;
     }
     sleep(Duration::from_millis(300)).await;
+    assert_eq!(app.now(file.id.parse().unwrap()).state, FileState::Unheard);
     core.is_stopping.store(false, Ordering::SeqCst);
     core.cut_all();
     app.is(file.id.parse().unwrap(), FileState::Done).await;
@@ -831,36 +896,215 @@ async fn a_file_that_was_cancelled_before_the_core_heard_of_it_is_not_sent() {
     let core = Core::new().await;
     let file = sent_to_a_sleeping_computer(&core).await;
     let app = App::open(&core).await;
-    let _ = timeout(Duration::from_millis(500), app.files.cancel(&file.id)).await;
-    drop(app);
+    let id = file.id.parse().unwrap();
+    assert_eq!(app.now(id).state, FileState::Unheard);
+    app.files.cancel(&file.id);
+    assert_eq!((app.now(id).state, app.now(id).is_told), (FileState::Cancelled, true));
+    app.end().await;
     core.is_away.store(false, Ordering::SeqCst);
     let mut app = App::open(&core).await;
     app.is_online().await;
     sleep(Duration::from_millis(500)).await;
-    assert_eq!((core.calls("files/offer"), core.disk.landed().len()), (0, 0));
+    assert_eq!((core.calls("files/offer"), core.disk.landed().len(), app.files.list().items.len()), (0, 0, 0));
 }
 
-/// Both calls wait for the computer, and nobody knows which one it hears first.
+/// The core has it in its book already, and the phone does not know.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_that_is_cancelled_while_it_is_offered_is_not_sent() {
-    for _ in 0..5 {
+    for wait in [0, 50, 200, 350] {
         let core = Core::new().await;
-        core.is_away.store(true, Ordering::SeqCst);
-        let app = App::open(&core).await;
-        let file = write(&core, "a.bin", &noise(20_000_000));
-        let cancelled = async {
-            sleep(Duration::from_millis(100)).await;
-            let wakes = async {
-                sleep(Duration::from_millis(100)).await;
-                core.is_away.store(false, Ordering::SeqCst);
-            };
-            tokio::join!(app.files.cancel(&file.id), wakes).0
-        };
-        let _ = tokio::join!(app.files.send(file.clone()), cancelled);
-        sleep(Duration::from_millis(800)).await;
+        core.is_late.store(true, Ordering::SeqCst);
+        let mut app = App::open(&core).await;
+        app.is_online().await;
+        let id = app.send(write(&core, "a.bin", &noise(20_000_000)));
+        sleep(Duration::from_millis(wait)).await;
+        app.files.cancel(&id.to_string());
+        assert_eq!(app.now(id).state, FileState::Cancelled);
+        app.until(id, "the core's word", |transfer| transfer.state == FileState::Cancelled && transfer.is_told).await;
+        sleep(Duration::from_millis(500)).await;
         assert!(core.disk.landed().is_empty());
         assert!(!core.book.lock().unwrap().rows.values().any(|row| row.transfer["state"] != "cancelled"));
     }
+}
+
+/// All that a person does is seen at once, and the core hears of it when it can, also from an app that was ended meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_done_while_the_computer_is_away_is_seen_at_once_and_told_later() {
+    let core = Core::new().await;
+    let mut app = App::open(&core).await;
+    app.is_online().await;
+    let ids = ["wanted", "unwanted", "held"].map(|name| core.offer(name, vec![1; 1000]));
+    for id in ids {
+        app.is(id, FileState::Offered).await;
+    }
+    core.is_away.store(true, Ordering::SeqCst);
+    core.cut_all();
+    let begun = std::time::Instant::now();
+    let [wanted, unwanted, held] = ids;
+    app.files.accept(&wanted.to_string());
+    app.files.refuse(&unwanted.to_string());
+    app.files.accept(&held.to_string());
+    app.files.pause(&held.to_string());
+    let file = write(&core, "sent", &[2; 3000]);
+    let sent = app.send(file);
+    let first = app.files.list().items[0].clone();
+    assert!(begun.elapsed() < Duration::from_millis(100), "{:?}", begun.elapsed());
+    assert_eq!((first.id, first.state, first.is_told), (sent.to_string(), FileState::Unheard, false));
+    let stands = |app: &App| ids.map(|id| (app.now(id).state, app.now(id).is_told));
+    assert_eq!(stands(&app), [(FileState::Waiting, false), (FileState::Refused, false), (FileState::Paused, false)]);
+    app.until(sent, "its size", |transfer| transfer.size == 3000).await;
+    app.end().await;
+
+    core.is_away.store(false, Ordering::SeqCst);
+    let app = App::open(&core).await;
+    app.is(wanted, FileState::Done).await;
+    app.is(sent, FileState::Done).await;
+    app.until(held, "the core's word", |transfer| transfer.is_told).await;
+    app.until(unwanted, "the core's word", |transfer| transfer.is_told).await;
+    assert_eq!([unwanted, held].map(|id| core.state(id)), ["refused", "paused"]);
+    assert_eq!((names(&core), core.disk.landed()[0].0.as_str()), (vec!["wanted".into()], "up.bin"));
+}
+
+/// Wi-Fi, mobile data, and Wi-Fi again. The app calls the method that it calls for the conversation, and nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_the_network_stops_what_is_not_allowed_and_brings_it_back() {
+    let core = Core::new().await;
+    let is_metered = Arc::new(AtomicBool::new(false));
+    let asked = is_metered.clone();
+    let app = App::carrying(&core, Box::new(move |transfer| transfer.size < 1_000_000 || !asked.load(Ordering::SeqCst))).await;
+    let content = noise(30_000_000);
+    let large = core.offer("large.bin", content.clone());
+    app.is(large, FileState::Offered).await;
+    app.files.accept(&large.to_string());
+    app.until(large, "some of it", |transfer| transfer.held > 1_000_000).await;
+    is_metered.store(true, Ordering::SeqCst);
+    app.phone.network_changed();
+    app.until(large, "a stop", |transfer| transfer.state == FileState::Waiting).await;
+    let (held, dialled) = (app.now(large).held, core.dialled());
+    // A second one that has never moved, and a small one that may.
+    let (second, small) = (core.offer("second.bin", noise(2_000_000)), core.offer("small", vec![1]));
+    for id in [second, small] {
+        app.is(id, FileState::Offered).await;
+        app.files.accept(&id.to_string());
+    }
+    app.is(small, FileState::Done).await;
+    sleep(Duration::from_millis(1500)).await;
+    assert_eq!((core.dialled(), core.state(large).as_str(), core.state(second).as_str()), (dialled + 1, "waiting", "waiting"));
+    assert!(held > 1_000_000 && app.now(large).held == held);
+    is_metered.store(false, Ordering::SeqCst);
+    app.phone.network_changed();
+    app.is(large, FileState::Done).await;
+    app.is(second, FileState::Done).await;
+    assert!(std::fs::read(landed(&core).join("large.bin")).unwrap() == content);
+}
+
+/// Somebody shares a hundred photos. The core takes three at a time.
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_meets_the_limit_of_the_core() {
+    let core = Core::new().await;
+    core.limit.store(3, Ordering::SeqCst);
+    let app = App::open(&core).await;
+    let ids: Vec<_> = (0..40).map(|nth| app.send(write(&core, &format!("{nth}.jpg"), &noise(1000 + nth)))).collect();
+    assert_eq!(
+        app.files.list().items.iter().rev().map(|transfer| transfer.id.clone()).collect::<Vec<_>>(),
+        ids.iter().map(ToString::to_string).collect::<Vec<_>>()
+    );
+    for id in ids {
+        app.until(id, "its end", |transfer| {
+            assert_ne!(transfer.state, FileState::Failed);
+            transfer.state == FileState::Done
+        })
+        .await;
+    }
+    assert_eq!(core.disk.landed().len(), 40);
+}
+
+/// Four films were accepted before a photo.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_file_does_not_wait_for_large_ones() {
+    let core = Core::new().await;
+    let app = App::open(&core).await;
+    let large: Vec<_> = (0..4).map(|nth| core.offer(&format!("{nth}.mp4"), noise(60_000_000))).collect();
+    for id in &large {
+        app.is(*id, FileState::Offered).await;
+        app.files.accept(&id.to_string());
+    }
+    for id in &large[..3] {
+        app.until(*id, "some of it", |transfer| transfer.held > 1_000_000).await;
+    }
+    let small = core.offer("photo.jpg", noise(8 * 1024 * 1024));
+    app.is(small, FileState::Offered).await;
+    app.files.accept(&small.to_string());
+    app.is(small, FileState::Done).await;
+    let stands: Vec<_> = large.iter().map(|id| app.now(*id).state).collect();
+    assert_eq!(stands, [FileState::Moving, FileState::Moving, FileState::Moving, FileState::Waiting]);
+}
+
+/// The phone has no place for it, and the line breaks before the core has heard so.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_this_phone_cannot_do_is_said_and_not_tried_again() {
+    let core = Core::new().await;
+    core.deaf.store(1, Ordering::SeqCst);
+    let app = App::with(&core, Arc::new(Away), Box::new(|_| true)).await;
+    let id = core.offer("a.bin", vec![1]);
+    app.is(id, FileState::Offered).await;
+    app.files.accept(&id.to_string());
+    assert_eq!(app.is(id, FileState::Failed).await.why, Some(FileFailure::Unwritable));
+    while core.state(id) != "failed" {
+        sleep(Duration::from_millis(20)).await;
+    }
+    sleep(Duration::from_millis(2500)).await;
+    assert_eq!((app.now(id).why, core.dialled()), (Some(FileFailure::Unwritable), 2));
+
+    app.end().await;
+
+    // A file of which this phone has no note any more: the core would wait for it for ever.
+    let app = App::open(&core).await;
+    let lost = write(&core, "lost.bin", &noise(20_000_000));
+    *core.breaks.lock().unwrap() = vec![1_000_000];
+    let lost = app.send(lost);
+    app.until(lost, "a break", |transfer| transfer.held > 0).await;
+    app.end().await;
+    core.cut_all();
+    std::fs::remove_dir_all(core.folder.path().join("notes")).unwrap();
+    let app = App::open(&core).await;
+    assert_eq!(app.is(lost, FileState::Failed).await.why, Some(FileFailure::UnknownOffer));
+    app.until(lost, "the core's word", |_| core.state(lost) == "failed").await;
+}
+
+/// A card that has died takes every call and answers none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shelf_that_never_answers_holds_nobody_up() {
+    struct Dead;
+    fn never<T>() -> T {
+        loop {
+            std::thread::park();
+        }
+    }
+    impl Shelf for Dead {
+        fn store(&self, _: &Offer) -> io::Result<Box<dyn Store>> {
+            never()
+        }
+        fn source(&self, _: &str) -> io::Result<Box<dyn Source>> {
+            never()
+        }
+    }
+    let core = Core::new().await;
+    let app = App::with(&core, Arc::new(Dead), Box::new(|_| true)).await;
+    let id = core.offer("a.bin", vec![1]);
+    app.is(id, FileState::Offered).await;
+    let sent = app.send(write(&core, "b.bin", b"b"));
+    app.files.accept(&id.to_string());
+    app.is(id, FileState::Moving).await;
+    // The others are heard and answered all the same.
+    let other = core.offer("c.bin", vec![1]);
+    app.is(other, FileState::Offered).await;
+    app.files.refuse(&other.to_string());
+    app.until(other, "the core's word", |transfer| transfer.is_told).await;
+    assert_eq!(app.now(sent).state, FileState::Unheard);
+    let begun = std::time::Instant::now();
+    app.files.close().await;
+    assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
 }
 
 /// An app that writes into Android's shared folder has only the name to go by.
@@ -881,7 +1125,7 @@ async fn a_shelf_is_given_a_name_that_leads_nowhere() {
     let app = App::with(&core, shelf.clone(), Box::new(|_| true)).await;
     let id = core.offer("../../a\u{202e}gpj.exe", vec![1]);
     assert_eq!(app.is(id, FileState::Offered).await.name, "agpj.exe");
-    app.files.accept(&id.to_string()).await.unwrap();
+    app.files.accept(&id.to_string());
     app.is(id, FileState::Done).await;
     assert_eq!(*shelf.1.lock().unwrap(), ["agpj.exe"]);
 }

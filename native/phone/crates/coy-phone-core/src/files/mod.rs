@@ -5,45 +5,143 @@
 //! the phone knows, where a file came from or landed, it notes beside its other things, so a transfer goes on after the app was
 //! ended.
 //!
-//! An app gives a [`Shelf`], shows [`Files::watch`], and calls [`Files::accept`] for what the person wants. Whether to ask, on mobile
-//! data for one, is the app's to decide; nothing is received that was not accepted.
+//! An app gives a [`Shelf`] and shows [`Files::watch`]. Everything a person does ([`Files::send`], [`Files::accept`] and the others)
+//! returns at once and is seen in the list at once, whether the computer is there or not. The core hears of it when it can. Which files
+//! may move, on mobile data for one, the app says with [`FilesOptions::carries`], and calls [`Connection::network_changed`] when that is
+//! another answer than before. Nothing is received that was not accepted.
 
+mod carry;
 mod cut;
 mod folder;
 mod keeper;
 mod notes;
+mod table;
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mixdog_app_protocol::v2::files::FileTransfer as Seen;
-pub use mixdog_app_protocol::v2::files::{FileFailure, FileFrom, FileState, FileWay};
-use mixdog_app_server_client::{CallOptions, ClientError, Json, ProtocolClient};
+use mixdog_app_protocol::v2::files as protocol;
+pub use mixdog_app_protocol::v2::files::{FileFrom, FileWay};
+use mixdog_parcel::OfferId;
 /// What a [`Shelf`] is written with.
 pub use mixdog_parcel::{Facts, Held, Landed, Offer, Source, Stamp, Store, Volume};
-use mixdog_parcel::{From, OfferId, clean_file_name};
-use serde::Deserialize;
-use serde_json::json;
-use tokio::sync::{Notify, watch};
+use protocol::FileTransfer as Seen;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::JoinHandle;
 
 pub use folder::{FileSource, Folder, FolderStore};
 
 use crate::connection::Inner;
-use crate::reach::{AssociationId, PinnedConnector, hosts};
+use crate::reach::{AssociationId, PinnedConnector};
 use crate::{Connection, PhoneError};
-use keeper::Table;
-use notes::{Notes, Sending};
+use notes::{Notes, Scribe};
+use table::Table;
+
+/// How long [`Files::close`] takes at most, whatever a [`Shelf`] does.
+const CLOSE_WITHIN: Duration = Duration::from_millis(4500);
 
 /// Where an app keeps files. Both calls may block, and come on threads that may.
 pub trait Shelf: Send + Sync + 'static {
     /// The place of an offer, for a file that is received. The same offer gets the same place again, with what an earlier try left. Its name
-    /// is one part of a path that any system can hold.
+    /// is one part of a path that any system can hold. How much of a disk may be used is not the shelf's to decide: the store says what
+    /// its [`Volume`] is.
     fn store(&self, offer: &Offer) -> io::Result<Box<dyn Store>>;
 
     /// What `reference` names: a path, or an address of Android's. It has to name the same file after the app was ended.
     fn source(&self, reference: &str) -> io::Result<Box<dyn Source>>;
+}
+
+/// How a file stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FileState {
+    /// To be sent, and the computer has not heard of it: it is not there, or has as many files open as it takes at a time. Nothing has to
+    /// be done for it, and nothing is lost when the app ends.
+    Unheard,
+    /// The computer offers it, and the person has not answered.
+    Offered,
+    /// Agreed, and its turn or a connection is to come.
+    Waiting,
+    Moving,
+    /// By either side, until it is resumed.
+    Paused,
+    /// It is there, whole.
+    Done,
+    /// The person did not want it.
+    Refused,
+    Cancelled,
+    /// [`FileTransfer::why`] says for what reason. Nothing more is tried unless it is resumed.
+    Failed,
+}
+
+/// Why a file does not go on by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileFailure {
+    /// It is not what was offered any more. It has to be sent anew.
+    Changed,
+    /// The receiving side has no room for it, beside a reserve and what other files still need.
+    NoSpace,
+    /// The sending side cannot read it.
+    Unreadable,
+    /// The receiving side cannot write it.
+    Unwritable,
+    /// The sending side does not know it any more.
+    UnknownOffer,
+    /// The computer let go of this phone.
+    PhoneRemoved,
+    /// The two sides did not understand each other.
+    Protocol,
+    /// The session it was for is not there any more, or is archived.
+    NoSession,
+    /// The computer has no folder for downloads.
+    NoDownloads,
+    /// The Coy on the computer is from before there were files.
+    TooOld,
+    /// The computer does not take it, for a reason this phone has no word for.
+    Refused,
+}
+
+impl From<protocol::FileState> for FileState {
+    fn from(state: protocol::FileState) -> Self {
+        match state {
+            protocol::FileState::Offered => Self::Offered,
+            protocol::FileState::Waiting => Self::Waiting,
+            protocol::FileState::Moving => Self::Moving,
+            protocol::FileState::Paused => Self::Paused,
+            protocol::FileState::Done => Self::Done,
+            protocol::FileState::Refused => Self::Refused,
+            protocol::FileState::Cancelled => Self::Cancelled,
+            protocol::FileState::Failed => Self::Failed,
+        }
+    }
+}
+
+impl From<protocol::FileFailure> for FileFailure {
+    fn from(why: protocol::FileFailure) -> Self {
+        match why {
+            protocol::FileFailure::Changed => Self::Changed,
+            protocol::FileFailure::NoSpace => Self::NoSpace,
+            protocol::FileFailure::Unreadable => Self::Unreadable,
+            protocol::FileFailure::Unwritable => Self::Unwritable,
+            protocol::FileFailure::UnknownOffer => Self::UnknownOffer,
+            protocol::FileFailure::PhoneRemoved => Self::PhoneRemoved,
+            protocol::FileFailure::Protocol => Self::Protocol,
+        }
+    }
+}
+
+/// What a person does to a transfer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Wish {
+    Accept,
+    Refuse,
+    Pause,
+    Resume,
+    Cancel,
 }
 
 /// One file as an app shows it.
@@ -52,6 +150,7 @@ pub struct FileTransfer {
     pub id: String,
     pub way: FileWay,
     pub name: String,
+    /// 0 for a file that is sent and that nobody has looked at yet.
     pub size: u64,
     pub from: FileFrom,
     pub note: Option<String>,
@@ -60,6 +159,8 @@ pub struct FileTransfer {
     pub state: FileState,
     /// Why it failed.
     pub why: Option<FileFailure>,
+    /// The computer knows of the file, and of everything the person did to it. The state is as it will be then.
+    pub is_told: bool,
     /// The bytes that have passed.
     pub held: u64,
     /// Where a file landed on this phone, in the words of the shelf.
@@ -73,7 +174,7 @@ pub struct FileTransfer {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileList {
     pub items: Vec<FileTransfer>,
-    /// The core has said what there is. Before that an empty list says nothing.
+    /// The core has said what there is. Before that the list has only what this phone sends.
     pub known: bool,
 }
 
@@ -99,8 +200,9 @@ pub struct FilesOptions {
     pub shelf: Arc<dyn Shelf>,
     /// The folder for the notes, the same one every time.
     pub notes: PathBuf,
-    /// Which transfers this program moves. An app moves all of them; a program that was called for one file leaves the others to
-    /// whoever has them.
+    /// Whether a file may move now. It is asked again and again, also for one that is moving, so it has to answer at once. After
+    /// [`Connection::network_changed`] what is not allowed any more stops, and what is goes on. An app says no to a large file on mobile
+    /// data; a program that was called for one file leaves the others to whoever has them.
     pub carries: Box<dyn Fn(&FileTransfer) -> bool + Send + Sync>,
 }
 
@@ -115,6 +217,7 @@ struct Shared {
     pinned: Arc<PinnedConnector>,
     shelf: Arc<dyn Shelf>,
     notes: Notes,
+    scribe: Scribe,
     carries: Box<dyn Fn(&FileTransfer) -> bool + Send + Sync>,
     table: Mutex<Table>,
     list: watch::Sender<FileList>,
@@ -123,39 +226,33 @@ struct Shared {
 }
 
 impl Shared {
-    fn table(&self) -> MutexGuard<'_, Table> {
-        self.table.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Works with the table, and gives what has to be noted to the one who writes, in the order in which it happened.
+    fn with<T>(&self, work: impl FnOnce(&mut Table) -> T) -> T {
+        let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
+        let done = work(&mut table);
+        table.edits.drain(..).for_each(|edit| self.scribe.write(edit));
+        done
     }
 
-    /// Asks something of the core that is safe to ask again, as every `files/` call is.
-    async fn ask(&self, method: &str, params: Json) -> Result<Seen, PhoneError> {
-        #[derive(Deserialize)]
-        struct News {
-            transfer: Seen,
-        }
-        let client = self.inner.client().await?;
-        let (answer, since) = loop {
-            let since = self.table().heard;
-            match client.call_raw(method, params.clone(), CallOptions::default()).await {
-                Err(ClientError::ConnectionLost | ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => {}
-                answer => break (answer?, since),
-            }
-        };
-        let News { transfer } = News::deserialize(answer).map_err(|error| PhoneError::Protocol(format!("{method}: {error}")))?;
-        self.table().answered(transfer.clone(), since);
-        self.wake.notify_one();
-        Ok(transfer)
-    }
-
-    /// What `transfer` looks like here.
-    fn show(&self, transfer: &Seen) -> FileTransfer {
-        self.table().show(transfer)
+    /// The file as it is now, or `None` when it cannot be read.
+    async fn look_at(&self, source: String) -> Option<Facts> {
+        let shelf = self.shelf.clone();
+        on_a_thread(move || shelf.source(&source)?.facts()).await.ok()
     }
 }
 
-/// Work with files, on a thread that may block.
+/// A thread of its own for whoever works with files. A shelf that never answers then holds up nobody else, not even the end of the app.
+struct OwnThread;
+
 async fn on_a_thread<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + Send + 'static) -> io::Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(io::Error::other)?
+    let (done, answer) = oneshot::channel();
+    std::thread::Builder::new().name("files".to_owned()).spawn(move || drop(done.send(work())))?;
+    answer.await.map_err(io::Error::other)?
+}
+
+/// Milliseconds since 1970.
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
 }
 
 fn refused(error: &io::Error) -> PhoneError {
@@ -169,14 +266,16 @@ impl Connection {
         let pinned = self.pinned.clone().ok_or_else(not_direct)?;
         let FilesOptions { shelf, notes, carries } = options;
         let notes = Notes::open(notes, &self.core().id).map_err(|error| refused(&error))?;
+        let table = Table::new(notes.read().map_err(|error| refused(&error))?);
         let shared = Arc::new(Shared {
             inner: self.inner.clone(),
             pinned,
             shelf,
-            table: Mutex::new(Table::new(notes.read().map_err(|error| refused(&error))?)),
+            scribe: Scribe::new(notes.clone()).map_err(|error| refused(&error))?,
             notes,
             carries,
-            list: watch::Sender::default(),
+            list: watch::Sender::new(table.show()),
+            table: Mutex::new(table),
             wake: Notify::new(),
         });
         let keeper = self.inner.runtime.spawn(keeper::keep(shared.clone()));
@@ -185,123 +284,74 @@ impl Connection {
 }
 
 impl Files {
+    /// The files as they stand now, with everything that was asked for before this.
     pub fn list(&self) -> FileList {
-        self.shared.list.borrow().clone()
+        self.shared.with(|table| table.show())
     }
 
-    /// The list and its changes: a file that is offered comes into it as [`FileState::Offered`], and how far one is changes a few
-    /// times a second.
+    /// The list and its changes, a moment behind [`list`](Self::list): a file that is offered comes into it as [`FileState::Offered`], and
+    /// how far one is changes a few times a second.
     pub fn watch(&self) -> watch::Receiver<FileList> {
         self.shared.list.subscribe()
     }
 
-    /// The person wants a file that was offered. It is received from here on, over as many connections as it takes.
-    pub async fn accept(&self, id: &str) -> Result<FileTransfer, PhoneError> {
-        self.ask("files/answer", json!({ "id": id, "accept": true })).await
+    /// Sends a file to the computer. It is in the list when this returns, and nothing has to be repeated for it: not when the computer is
+    /// away, nor when it has too much to do, nor when the app ends. The same id again is the same file. The only error is an id that
+    /// [`new_file_id`] did not make.
+    pub fn send(&self, file: NewFile) -> Result<(), PhoneError> {
+        let id: OfferId = file.id.parse().map_err(|error: &str| PhoneError::Refused { code: Some("invalidId".into()), message: error.into() })?;
+        self.shared.with(|table| table.send(id, file, now_ms()));
+        self.shared.wake.notify_one();
+        Ok(())
     }
 
-    pub async fn refuse(&self, id: &str) -> Result<FileTransfer, PhoneError> {
-        self.ask("files/answer", json!({ "id": id, "accept": false })).await
+    /// The person wants a file that was offered. It is received from here on, over as many connections as it takes.
+    pub fn accept(&self, id: &str) {
+        self.wish(id, Wish::Accept);
+    }
+
+    pub fn refuse(&self, id: &str) {
+        self.wish(id, Wish::Refuse);
     }
 
     /// Holds a transfer until it is resumed, here or at the computer.
-    pub async fn pause(&self, id: &str) -> Result<FileTransfer, PhoneError> {
-        self.shared.table().control(id, |control| control.pause());
-        self.ask("files/pause", json!({ "id": id })).await
+    pub fn pause(&self, id: &str) {
+        self.wish(id, Wish::Pause);
     }
 
     /// Goes on with one that was paused, or that failed for a reason the person has seen to.
-    pub async fn resume(&self, id: &str) -> Result<FileTransfer, PhoneError> {
-        self.ask("files/resume", json!({ "id": id })).await
+    pub fn resume(&self, id: &str) {
+        self.wish(id, Wish::Resume);
     }
 
-    /// Ends a transfer, and what came of it is thrown away on both sides. The core answers `noSuchTransfer` for one that it has not
-    /// heard of; it is not offered any more then.
-    pub async fn cancel(&self, id: &str) -> Result<FileTransfer, PhoneError> {
-        self.shared.table().control(id, |control| control.cancel());
-        // One that the core has not heard of is not offered any more, whenever it wakes up.
-        if let Some(id) = id.parse().ok().filter(|id| !self.shared.table().knows(id)) {
-            self.shared.forget(id).await;
+    /// Ends a transfer, and what came of it is thrown away on both sides. One that the computer has not heard of it never hears of.
+    pub fn cancel(&self, id: &str) {
+        self.wish(id, Wish::Cancel);
+    }
+
+    /// Notes what the person wants. For a transfer that nobody knows, or that has ended, it changes nothing.
+    fn wish(&self, id: &str, wish: Wish) {
+        if let Ok(id) = id.parse() {
+            self.shared.with(|table| table.wish(id, wish));
+            self.shared.wake.notify_one();
         }
-        self.ask("files/cancel", json!({ "id": id })).await
     }
 
-    /// Offers a file to the computer, which agrees at once or refuses in its own words ([`PhoneError::Refused`]). It is sent from here
-    /// on. Nothing has to be repeated when the app ends meanwhile: the file is noted before the core hears of it.
-    pub async fn send(&self, file: NewFile) -> Result<FileTransfer, PhoneError> {
-        let NewFile { id, source, name, note, session } = file;
-        let id: OfferId = id.parse().map_err(|error: &str| PhoneError::Refused { code: Some("invalidId".into()), message: error.into() })?;
-        let (shelf, reference) = (self.shared.shelf.clone(), source.clone());
-        let facts = on_a_thread(move || shelf.source(&reference)?.facts()).await.map_err(|error| refused(&error))?;
-        let offer = Offer { id, name: clean_file_name(&name), size: facts.size, stamp: facts.stamp, from: From::Person, note };
-        let sending = Sending { source, offer, session, at: hosts::now() };
-        self.shared.offer(sending, true).await
-    }
-
-    async fn ask(&self, method: &str, params: Json) -> Result<FileTransfer, PhoneError> {
-        let transfer = self.shared.ask(method, params).await?;
-        Ok(self.shared.show(&transfer))
-    }
-
-    /// Stops moving files and writes down what has come. Offers and transfers stay as they are.
+    /// Stops moving files and writes down what has come. Offers and transfers stay as they are. It takes five seconds at most: what a
+    /// [`Shelf`] has not written down by then the next connection brings again.
     pub async fn close(mut self) {
-        self.shared.table().close();
+        self.shared.with(|table| table.close());
         self.shared.wake.notify_one();
-        let _ = (&mut self.keeper).await;
+        if tokio::time::timeout(CLOSE_WITHIN, &mut self.keeper).await.is_err() {
+            self.keeper.abort();
+        }
     }
 }
 
 impl Drop for Files {
     fn drop(&mut self) {
         // The keeper lets go of the lines, and each transfer writes down what it has.
-        self.shared.table().close();
+        self.shared.with(|table| table.close());
         self.shared.wake.notify_one();
-    }
-}
-
-/// An offer under way. It is made again after its caller let go of it, but not beside it.
-struct Offering<'a>(&'a Shared, OfferId);
-
-impl Drop for Offering<'_> {
-    fn drop(&mut self) {
-        self.0.table().offering.retain(|id| *id != self.1);
-    }
-}
-
-impl Shared {
-    /// Offers a file for the first time, or again (`is_new` is false): one that was promised before is kept when the core does not take it
-    /// now, since nobody is there to hear of that, and is offered another time.
-    async fn offer(&self, sending: Sending, is_new: bool) -> Result<FileTransfer, PhoneError> {
-        let (notes, noted, id) = (self.notes.clone(), sending.clone(), sending.offer.id);
-        on_a_thread(move || notes.change(|content| drop(content.sends.insert(noted.offer.id, noted)))).await.map_err(|error| refused(&error))?;
-        {
-            let mut table = self.table();
-            table.sends.insert(id, sending.clone());
-            table.offering.push(id);
-        }
-        let Sending { offer, session, .. } = sending;
-        let mut params = json!({ "id": id, "name": offer.name, "size": offer.size, "stamp": offer.stamp });
-        if let Some(note) = offer.note {
-            params["note"] = json!(note);
-        }
-        if let Some(session) = session {
-            params["threadId"] = json!(session);
-        }
-        let _offering = Offering(self, id);
-        let mut offered = self.ask("files/offer", params).await;
-        // The person cancelled it while the core was asked, and may have been heard first.
-        if offered.as_ref().is_ok_and(|transfer| !keeper::is_ended(transfer) && !self.table().sends.contains_key(&id)) {
-            offered = self.ask("files/cancel", json!({ "id": id })).await;
-        }
-        if is_new && matches!(offered, Err(PhoneError::Refused { .. })) {
-            self.forget(id).await;
-        }
-        offered.map(|transfer| self.show(&transfer))
-    }
-
-    async fn forget(&self, id: OfferId) {
-        self.table().sends.remove(&id);
-        let notes = self.notes.clone();
-        let _ = on_a_thread(move || notes.change(|content| drop(content.sends.remove(&id)))).await;
     }
 }

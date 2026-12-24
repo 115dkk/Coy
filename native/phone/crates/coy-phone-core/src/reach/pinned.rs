@@ -70,6 +70,11 @@ impl PinnedConnector {
         self.network.send_replace(());
     }
 
+    /// Changes each time the network does.
+    pub(crate) fn network(&self) -> watch::Receiver<()> {
+        self.network.subscribe()
+    }
+
     /// A connection for a file, with the same key and to the same addresses as the conversation's.
     pub(crate) async fn open_for_file(&self) -> Result<TlsStream<TcpStream>, DialFailure> {
         let mut network = self.network.subscribe();

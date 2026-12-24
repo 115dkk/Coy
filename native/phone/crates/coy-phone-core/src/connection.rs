@@ -285,6 +285,8 @@ impl Connection {
         Ok((connection, updates))
     }
 
+    /// The network is another one, or what may be done over it is ([`crate::files::FilesOptions::carries`]). The conversation and the files
+    /// see to themselves from there.
     pub fn network_changed(&self) {
         if let Some(pinned) = &self.pinned {
             pinned.network_changed();

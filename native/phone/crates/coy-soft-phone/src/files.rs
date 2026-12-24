@@ -56,7 +56,7 @@ pub async fn run(command: Command, phone: Connection, updates: Updates, store: P
                 let files = open(Arc::new(OnlySends), Box::new(move |transfer| transfer.id == carried))?;
                 let path = std::path::absolute(path)?;
                 let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                files.send(NewFile { id: id.clone(), source: path.to_string_lossy().into_owned(), name, note, session }).await?;
+                files.send(NewFile { id: id.clone(), source: path.to_string_lossy().into_owned(), name, note, session })?;
                 let sent = watch(&files, |list| list.items.iter().find(|transfer| transfer.id == id && is_over(transfer)).cloned()).await?;
                 print(&sent);
                 files.close().await;
@@ -79,8 +79,9 @@ pub async fn run(command: Command, phone: Connection, updates: Updates, store: P
                     };
                     let next = watch(&files, next).await?;
                     if next.state == FileState::Offered {
-                        asked.insert(next.id.clone());
-                        print(&files.accept(&next.id).await?);
+                        files.accept(&next.id);
+                        files.list().items.iter().filter(|transfer| transfer.id == next.id).for_each(print);
+                        asked.insert(next.id);
                     } else {
                         landed.insert(next.id.clone());
                         print(&next);
@@ -88,10 +89,10 @@ pub async fn run(command: Command, phone: Connection, updates: Updates, store: P
                 }
                 files.close().await;
             }
-            Command::Refuse(id) => print(&nothing()?.refuse(&id).await?),
-            Command::Pause(id) => print(&nothing()?.pause(&id).await?),
-            Command::Resume(id) => print(&nothing()?.resume(&id).await?),
-            Command::Cancel(id) => print(&nothing()?.cancel(&id).await?),
+            Command::Refuse(id) => print(&ask(&nothing()?, &id, Files::refuse).await?),
+            Command::Pause(id) => print(&ask(&nothing()?, &id, Files::pause).await?),
+            Command::Resume(id) => print(&ask(&nothing()?, &id, Files::resume).await?),
+            Command::Cancel(id) => print(&ask(&nothing()?, &id, Files::cancel).await?),
         }
         Ok(())
     };
@@ -119,6 +120,15 @@ async fn follow(mut updates: Updates) -> String {
     "the connection is closed".into()
 }
 
+/// What becomes of a transfer once the host has heard of it.
+async fn ask(files: &Files, id: &str, asks: fn(&Files, &str)) -> Result<FileTransfer> {
+    let its = |list: &FileList| list.items.iter().find(|transfer| transfer.id == id).cloned();
+    watch(files, |list| list.known.then(|| its(list))).await?.ok_or("there is no such transfer")?;
+    asks(files, id);
+    let told = watch(files, |list| its(list).filter(|transfer| transfer.is_told)).await?;
+    Ok(told)
+}
+
 fn is_over(transfer: &FileTransfer) -> bool {
     matches!(transfer.state, FileState::Done | FileState::Refused | FileState::Cancelled | FileState::Failed)
 }
@@ -130,22 +140,23 @@ fn print(transfer: &FileTransfer) {
 
 /// What `wanted` finds in the list once it does. Says meanwhile how far the files are.
 async fn watch<T>(files: &Files, wanted: impl Fn(&FileList) -> Option<T>) -> std::result::Result<T, PhoneError> {
-    let mut list = files.watch();
+    let mut changes = files.watch();
     let mut said = Vec::new();
     loop {
-        {
-            let list = list.borrow_and_update();
-            for transfer in list.items.iter().filter(|transfer| matches!(transfer.state, FileState::Moving | FileState::Waiting | FileState::Paused)) {
-                let line = format!("{:?} {} {}/{}", transfer.state, transfer.id, transfer.held, transfer.size).to_lowercase();
-                if !said.contains(&line) {
-                    eprintln!("{line}");
-                    said.push(line);
-                }
-            }
-            if let Some(found) = wanted(&list) {
-                return Ok(found);
+        changes.mark_unchanged();
+        // As it is now: the watched one may be a moment behind what was just asked for.
+        let list = files.list();
+        let goes_on = |state| matches!(state, FileState::Unheard | FileState::Waiting | FileState::Moving | FileState::Paused);
+        for transfer in list.items.iter().filter(|transfer| goes_on(transfer.state)) {
+            let line = format!("{:?} {} {}/{}", transfer.state, transfer.id, transfer.held, transfer.size).to_lowercase();
+            if !said.contains(&line) {
+                eprintln!("{line}");
+                said.push(line);
             }
         }
-        list.changed().await.map_err(|_| PhoneError::Closed)?;
+        if let Some(found) = wanted(&list) {
+            return Ok(found);
+        }
+        changes.changed().await.map_err(|_| PhoneError::Closed)?;
     }
 }
