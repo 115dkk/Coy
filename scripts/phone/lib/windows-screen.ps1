@@ -24,6 +24,8 @@ public static class InputDesktop
     [DllImport("user32.dll", SetLastError = true)] static extern bool CloseDesktop(IntPtr desktop);
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern bool GetUserObjectInformationW(IntPtr obj, int index, StringBuilder text, int bytes, out int needed);
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr OpenDesktopW(string name, uint flags, bool inherit, uint access);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SwitchDesktop(IntPtr desktop);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
@@ -82,6 +84,13 @@ public static class InputDesktop
         });
     }
 
+    public static void Home()
+    {
+        IntPtr desktop = OpenDesktopW("Default", 0, false, ReadWriteAndSwitch);
+        if (desktop == IntPtr.Zero || !SwitchDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SwitchDesktop");
+        CloseDesktop(desktop);
+    }
+
     public static bool Press(byte key)
     {
         return There(desktop =>
@@ -103,6 +112,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     $answer = switch ($what) {
       'desktop' { [InputDesktop]::Name() }
       'picture' { [void][InputDesktop]::Picture($with); 'done' }
+      'home' { [InputDesktop]::Home(); 'done' }
       'press' { [void][InputDesktop]::Press($keys[$with]); 'done' }
       default { throw "nobody knows how to $what" }
     }

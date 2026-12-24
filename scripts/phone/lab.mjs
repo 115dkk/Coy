@@ -284,6 +284,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     );
     process.exit(2);
   }
+  const { killTrial } = await import('./kill-trial.mjs');
+  await killTrial(values);
+  process.exit(0);
   await lab(values);
   say('the phone was paired over the real screen, worked, found the core again, and was thrown out');
 }
