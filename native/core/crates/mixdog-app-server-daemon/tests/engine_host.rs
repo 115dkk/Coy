@@ -1,0 +1,414 @@
+//! A desktop gets a page of the engine host through the real server: real sockets, the real claim table and method table, and the
+//! real supervisor. The engine is a client that connects as `coy-engine` does, from nothing but the line it was started with.
+//!
+//! The core behind the server is the mock with this one service (a composed core needs a database). The clock is the real one, so
+//! what takes time is tested in `src/engine_process/tests.rs`.
+
+use std::net::SocketAddr;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use futures::SinkExt;
+use futures::StreamExt;
+use mixdog_app_protocol::limits::Limits;
+use mixdog_app_protocol::v1::CapabilityState;
+use mixdog_app_protocol::v1::ServerCapabilities;
+use mixdog_app_server::AppServer;
+use mixdog_app_server::Outgoing;
+use mixdog_app_server::ServerConfig;
+use mixdog_app_server::VersionOrder;
+use mixdog_app_server_daemon::browser_engine_service::ClaimantProbe;
+use mixdog_app_server_daemon::compose_browser_engine::OutgoingClaimants;
+use mixdog_app_server_daemon::compose_mcp::BridgeFeatures;
+use mixdog_app_server_daemon::connection_close::ConnectionOwner;
+use mixdog_app_server_daemon::engine_process::CoreDoor;
+use mixdog_app_server_daemon::engine_process::EngineSupervisor;
+use mixdog_app_server_daemon::engine_process::Launcher;
+use mixdog_app_server_daemon::engine_process::StartLine;
+use mixdog_app_server_daemon::engine_process::Started;
+use mixdog_app_server_daemon::late_lifecycle::LateLifecycle;
+use mixdog_app_server_daemon::lifecycle::ClientGrace;
+use mixdog_app_server_daemon::lifecycle::testing::Fixture;
+use mixdog_app_server_daemon::lifecycle::testing::ManualTimer;
+use mixdog_app_server_daemon::lifecycle::testing::fixture_with_grace;
+use mixdog_app_server_daemon::mcp_surface::ToolBridges;
+use mixdog_app_server_daemon::server::Running;
+use mixdog_app_server_transport::ConnectionHub;
+use mixdog_app_server_transport::websocket::BearerAuth;
+use mixdog_app_server_transport::websocket::ListenerOrigin;
+use mixdog_app_server_transport::websocket::WINDOW_HEADER;
+use mixdog_app_server_transport::websocket::WebSocketListener;
+use mixdog_core_api::CoreHandle;
+use mixdog_core_api::CoreState;
+use mixdog_core_api::DomainService;
+use mixdog_core_api::FeedSource;
+use mixdog_core_api::HostCapability;
+use mixdog_core_api::HostChannel;
+use mixdog_core_api::HostMediaSink;
+use mixdog_core_api::OpIndex;
+use mixdog_core_api::ThreadDirectory;
+use mixdog_core_api::call::WindowRole;
+use mixdog_core_api::call::WindowScope;
+use mixdog_core_api::handle::RequestGuard;
+use mixdog_core_api::ids::ConnectionId;
+use mixdog_core_api::ids::FeedId;
+use mixdog_core_api::ids::Method;
+use mixdog_core_api::mock::MockCore;
+use mixdog_core_api::mock::MockLimits;
+use mixdog_core_config::config::desktop_settings;
+use mixdog_protocol::ConnectionKind;
+use mixdog_protocol::Origin;
+use serde_json::Value;
+use serde_json::json;
+use tokio::net::TcpStream;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+const TOKEN: &str = "engine-host-token";
+const WAIT: Duration = Duration::from_secs(10);
+const ATTACH: &str = "browser/surface/attach";
+const HOST_ATTACH: &str = "host/browser/surface/attach";
+
+/// The mock with the engine's supervisor and the count of the clients that keep a core running.
+struct Core {
+    mock: MockCore,
+    engine: Arc<EngineSupervisor>,
+    clients: Arc<LateLifecycle>,
+}
+
+impl CoreHandle for Core {
+    fn threads(&self) -> &dyn ThreadDirectory {
+        self.mock.threads()
+    }
+
+    fn app_feed(&self) -> Arc<dyn FeedSource> {
+        self.mock.app_feed()
+    }
+
+    fn scoped_feed(&self, id: &FeedId) -> Option<Arc<dyn FeedSource>> {
+        self.mock.scoped_feed(id)
+    }
+
+    fn ops(&self) -> &dyn OpIndex {
+        self.mock.ops()
+    }
+
+    fn domain_for(&self, method: &str) -> Option<&dyn DomainService> {
+        if self.engine.methods().contains(&method) { Some(self.engine.as_ref()) } else { self.mock.domain_for(method) }
+    }
+
+    fn host_media(&self) -> &dyn HostMediaSink {
+        self.mock.host_media()
+    }
+
+    fn lifecycle(&self) -> watch::Receiver<CoreState> {
+        self.mock.lifecycle()
+    }
+
+    fn connection_closed(&self, connection: ConnectionId) {
+        self.engine.connection_closed(connection);
+        self.clients.client_closed(connection);
+        self.mock.connection_closed(connection);
+    }
+
+    fn connection_opened(&self, connection: ConnectionId, origin: Origin, device: &str, kind: ConnectionKind) -> String {
+        self.clients.client_opened(connection, origin, kind).unwrap();
+        self.mock.connection_opened(connection, origin, device, kind)
+    }
+
+    fn request_started(&self, method: &str, params: &Value) -> RequestGuard {
+        self.mock.request_started(method, params)
+    }
+}
+
+/// Starts engines that are tasks of this process.
+#[derive(Default)]
+struct Engines(Mutex<Vec<StartLine>>);
+
+struct Engine {
+    task: JoinHandle<()>,
+    gone: watch::Receiver<bool>,
+}
+
+#[async_trait::async_trait]
+impl Started for Engine {
+    async fn ended(&mut self) -> String {
+        // An aborted task drops its sender.
+        let _ = self.gone.wait_for(|gone| *gone).await;
+        "the engine's last words".to_owned()
+    }
+
+    fn kill(&self) {
+        self.task.abort();
+    }
+}
+
+#[async_trait::async_trait]
+impl Launcher for Engines {
+    async fn find(&self) -> Option<PathBuf> {
+        Some(PathBuf::from("coy-engine"))
+    }
+
+    async fn start(&self, _: &Path, line: StartLine) -> Result<Box<dyn Started>, String> {
+        self.0.lock().unwrap().push(line.clone());
+        let (tell, gone) = watch::channel(false);
+        let task = tokio::spawn(async move {
+            // What the program gets is JSON.
+            engine(&serde_json::to_value(line).unwrap()).await;
+            tell.send_replace(true);
+        });
+        Ok(Box::new(Engine { task, gone }))
+    }
+}
+
+/// An engine host: it claims, opens a page for each request, and ends with its connection. `http://localhost/crash` ends it at once.
+async fn engine(line: &Value) {
+    let text = |key: &str| line[key].as_str().unwrap().to_owned();
+    let address: SocketAddr = text("endpoint").strip_prefix("ws://").unwrap().strip_suffix("/rpc").unwrap().parse().unwrap();
+    let mut core = Client::dial(address, &text("token"), &[]).await;
+    let client = json!({ "name": "coy-engine", "version": text("version"), "kind": "cli" });
+    let declared = json!({ "host": { "browserEngine": { "version": 1 } } });
+    core.call("initialize", json!({ "clientInfo": client, "capabilities": declared })).await;
+    let claimed = core.call("host/claim", json!({ "hostId": text("hostId"), "serves": [HOST_ATTACH] })).await;
+    assert_eq!(claimed["result"], json!({}));
+    let mut pages = 0;
+    while let Some(frame) = core.next().await {
+        if frame["method"] != json!(HOST_ATTACH) {
+            continue;
+        }
+        if frame["params"]["url"] == json!("http://localhost/crash") {
+            return;
+        }
+        pages += 1;
+        core.send(json!({ "method": "host/browser/pages", "params": { "count": pages } })).await;
+        let page = json!({ "pageId": format!("page-{pages}"), "address": "127.0.0.1:4000", "token": format!("one-time-{pages}") });
+        core.send(json!({ "id": frame["id"], "result": page })).await;
+    }
+}
+
+struct Harness {
+    local: SocketAddr,
+    ssh: SocketAddr,
+    outgoing: Arc<Outgoing>,
+    engine: Arc<EngineSupervisor>,
+    engines: Arc<Engines>,
+    lifecycle: Fixture,
+    grace: Arc<ManualTimer>,
+}
+
+impl Harness {
+    async fn start() -> Self {
+        mixdog_rt::testing::tokens();
+        let grace = ManualTimer::new();
+        let lifecycle = fixture_with_grace(ClientGrace { local: ClientGrace::NODE_LOCAL, remote: None }, grace.clone());
+        lifecycle.lifecycle.set_serving().unwrap();
+        let clients = Arc::new(LateLifecycle::default());
+        clients.bind(lifecycle.lifecycle.clone()).unwrap();
+
+        let outgoing = Outgoing::new();
+        let engines = Arc::new(Engines::default());
+        let door = Arc::new(CoreDoor::new(outgoing.clone(), clients.clone()));
+        let engine = EngineSupervisor::new(engines.clone(), door.clone(), PathBuf::from("/data/engine/profile"), &mixdog_rt::CancellationToken::new());
+        engine.look().await;
+
+        let core = Arc::new(Core { mock: MockCore::new(&[], MockLimits::default()), engine: engine.clone(), clients });
+        let hub = ConnectionHub::new(Limits::default()).unwrap();
+        let (origins, windows) = (hub.clone(), hub.clone());
+        let server = AppServer::new(core, outgoing.clone(), Arc::new(move |id| origins.origin_of(id)), server_config(engine.capability())).unwrap();
+        let window_of = move |id| {
+            let origin = windows.connection_origin(id)?;
+            Some(WindowScope { id: Arc::from(origin.window_id()?), role: WindowRole::Main })
+        };
+        assert!(server.set_window_of(Arc::new(window_of)).is_ok());
+        let listen = async |origin| WebSocketListener::bind("127.0.0.1:0".parse().unwrap(), hub.clone(), BearerAuth::new(TOKEN), origin).await.unwrap();
+        let (first, second) = (listen(ListenerOrigin::Loopback).await, listen(ListenerOrigin::SshTunnel).await);
+        let (local, ssh) = (first.local_addr(), second.local_addr());
+        door.open(local.port(), TOKEN, hub.clone());
+        let running = Running { server, hub, outgoing: outgoing.clone() };
+        tokio::spawn(async move { running.serve_transports(first, second).await });
+        Self { local, ssh, outgoing, engine, engines, lifecycle, grace }
+    }
+
+    fn starts(&self) -> usize {
+        self.engines.0.lock().unwrap().len()
+    }
+
+    /// Whether an agent finds a browser: the feature its tools are listed by, the pane its commands go to and the lane.
+    fn a_browser_is_there(&self) -> bool {
+        let settings = json!({ "desktop": { "browserControl": true } });
+        let desktop = desktop_settings(settings.as_object().unwrap());
+        let bridges = ToolBridges { host: self.outgoing.clone(), desktop: Arc::new(move || desktop.clone()), computer: Arc::default() };
+        let said = [
+            bridges.present("browser"),
+            self.outgoing.serves(HostCapability::Browser),
+            self.outgoing.serves(HostCapability::BrowserEngine),
+            self.outgoing.serves_method(HostCapability::BrowserEngine, Method("host/browser/pages/resolve")),
+        ];
+        assert!(said.iter().all(|yes| *yes == said[0]), "{said:?}");
+        said[0]
+    }
+}
+
+fn server_config(browser_engine: CapabilityState) -> ServerConfig {
+    let available = || CapabilityState::Available;
+    ServerConfig {
+        user_agent: "engine-host-test".to_owned(),
+        platform_family: std::env::consts::FAMILY.to_owned(),
+        platform_os: std::env::consts::OS.to_owned(),
+        server_version: mixdog_rt::app_version().to_owned(),
+        server_build: "test".to_owned(),
+        server_instance_id: "instance-1".to_owned(),
+        defaults_separation: Default::default(),
+        capabilities: ServerCapabilities {
+            office: available(),
+            js_skills: available(),
+            browser: available(),
+            computer: available(),
+            voice: available(),
+            remote: Default::default(),
+            window_scope: 1,
+            browser_engine,
+        },
+        native_push: Arc::new(|| false),
+        limits: Limits::default(),
+        version_gate: Arc::new(|client| if client.version == mixdog_rt::app_version() { VersionOrder::Equal } else { VersionOrder::ClientOlder }),
+    }
+}
+
+struct Client {
+    socket: WebSocketStream<TcpStream>,
+    calls: u64,
+}
+
+impl Client {
+    async fn dial(address: SocketAddr, token: &str, headers: &[(&'static str, &str)]) -> Self {
+        let mut request = format!("ws://{address}/rpc").into_client_request().unwrap();
+        request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
+        for (name, value) in headers {
+            request.headers_mut().insert(tokio_tungstenite::tungstenite::http::HeaderName::from_bytes(name.as_bytes()).unwrap(), value.parse().unwrap());
+        }
+        let tcp = TcpStream::connect(address).await.unwrap();
+        let (socket, _) = tokio_tungstenite::client_async(request, tcp).await.unwrap();
+        Self { socket, calls: 0 }
+    }
+
+    /// A desktop's connection, and what the core said of the engine.
+    async fn desktop(address: SocketAddr, headers: &[(&'static str, &str)], capabilities: Value) -> (Self, Value) {
+        let mut client = Self::dial(address, TOKEN, headers).await;
+        let info = json!({ "name": "coy", "version": mixdog_rt::app_version(), "kind": "desktop" });
+        let answer = client.call("initialize", json!({ "clientInfo": info, "capabilities": capabilities })).await;
+        (client, answer["result"]["capabilities"]["browserEngine"].clone())
+    }
+
+    async fn send(&mut self, frame: Value) {
+        self.socket.send(Message::Text(frame.to_string().into())).await.unwrap();
+    }
+
+    /// The next frame, or `None` once the core closed the connection.
+    async fn next(&mut self) -> Option<Value> {
+        loop {
+            match self.socket.next().await?.ok()? {
+                Message::Text(text) => return Some(serde_json::from_str(text.as_str()).unwrap()),
+                Message::Close(_) => return None,
+                _ => {}
+            }
+        }
+    }
+
+    async fn call(&mut self, method: &str, params: Value) -> Value {
+        self.calls += 1;
+        let id = self.calls;
+        self.send(json!({ "id": id, "method": method, "params": params })).await;
+        let answered = async {
+            loop {
+                let frame = self.next().await.expect("the core closed the connection");
+                if frame["id"] == json!(id) && frame.get("method").is_none() {
+                    return frame;
+                }
+            }
+        };
+        mixdog_rt::time::timeout(WAIT, answered).await.expect("no answer")
+    }
+}
+
+async fn eventually(what: &str, holds: impl Fn() -> bool) {
+    let held = mixdog_rt::time::timeout(WAIT, async {
+        while !holds() {
+            mixdog_rt::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    held.await.unwrap_or_else(|_| panic!("never came: {what}"));
+}
+
+fn denied(answer: &Value) -> bool {
+    answer["error"]["data"]["reason"] == json!("permissionDenied") && answer["error"]["data"]["method"] == json!(ATTACH)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_desktop_gets_pages_of_one_engine_and_nobody_else_does() {
+    let harness = Harness::start().await;
+    let (mut desktop, said) = Client::desktop(harness.local, &[], json!({})).await;
+    assert_eq!(said, json!({ "state": "available" }));
+    let not_local = json!({ "state": "unavailable", "detail": "notLocal" });
+    let (mut window, said) = Client::desktop(harness.local, &[(WINDOW_HEADER, "w-1")], json!({})).await;
+    assert_eq!(said, not_local);
+    let (mut remote, said) = Client::desktop(harness.ssh, &[], json!({})).await;
+    assert_eq!(said, not_local);
+    let wanted = json!({ "url": "http://localhost:3000/" });
+    assert!(denied(&window.call(ATTACH, wanted.clone()).await));
+    assert!(denied(&remote.call(ATTACH, wanted.clone()).await));
+    assert_eq!(harness.starts(), 0, "nobody started it for them");
+
+    let first = desktop.call(ATTACH, wanted.clone()).await;
+    assert_eq!(first["result"], json!({ "pageId": "page-1", "address": "127.0.0.1:4000", "token": "one-time-1" }), "{first}");
+    let second = desktop.call(ATTACH, wanted).await;
+    assert_eq!(second["result"]["pageId"], json!("page-2"));
+    assert_eq!(harness.starts(), 1);
+
+    // It goes over a page. That page is not tried again, and the next one starts the engine anew.
+    let crashed = desktop.call(ATTACH, json!({ "url": "http://localhost/crash" })).await;
+    let data = &crashed["error"]["data"];
+    assert_eq!((&data["domain"], &data["code"], &data["message"]), (&json!("browserEngine"), &json!("ended"), &json!("the engine's last words")), "{crashed}");
+    assert_eq!(desktop.call(ATTACH, json!({ "url": "http://localhost/" })).await["result"]["pageId"], json!("page-1"));
+    assert_eq!(harness.starts(), 2);
+}
+
+/// The engine is there, and to an agent, to the desktop's claim and to the core's own life it is as if it were not.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_changes_nothing_for_agents_and_keeps_no_core_running() {
+    let harness = Harness::start().await;
+    let (mut desktop, _) = Client::desktop(harness.local, &[], json!({})).await;
+    assert!(!harness.a_browser_is_there());
+    assert!(desktop.call(ATTACH, json!({ "url": "http://localhost/" })).await.get("result").is_some());
+    assert!(!harness.a_browser_is_there(), "the engine shows pages to a person and drives none");
+
+    // A desktop that brings a browser for agents, before and after the engine's claim, is the one that is asked.
+    let declared = json!({ "host": { "browser": true, "browserEngine": { "version": 1 } } });
+    let (mut host, _) = Client::desktop(harness.local, &[], declared).await;
+    assert_eq!(host.call("host/claim", json!({ "hostId": "pc" })).await["result"], json!({}));
+    assert!(harness.a_browser_is_there());
+    let probe = OutgoingClaimants(harness.outgoing.clone());
+    let lane: Vec<u64> = (1..=10).filter(|id| probe.is_claimant(ConnectionId(*id))).collect();
+    assert_eq!(lane.len(), 1);
+    assert!(desktop.call(ATTACH, json!({ "url": "http://localhost/" })).await.get("result").is_some(), "and the page is the engine's");
+    drop(host);
+    eventually("the end of the desktop's claim", || !harness.a_browser_is_there()).await;
+
+    assert!(harness.grace.armed().is_empty(), "a desktop is here");
+    drop(desktop);
+    eventually("the core's leave after its last client", || !harness.grace.armed().is_empty()).await;
+    harness.grace.advance(ClientGrace::NODE_LOCAL + Duration::from_secs(1));
+    harness.lifecycle.recorder.wait_exit();
+
+    harness.engine.stop().await;
+    let (mut late, _) = Client::desktop(harness.local, &[], json!({})).await;
+    let refused = late.call(ATTACH, json!({ "url": "http://localhost/" })).await;
+    assert_eq!(refused["error"]["data"], json!({ "reason": "capabilityUnavailable", "capability": "browserEngine", "detail": "notServing" }), "{refused}");
+    assert_eq!(harness.starts(), 1);
+}

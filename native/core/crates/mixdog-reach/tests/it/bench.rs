@@ -231,6 +231,7 @@ fn server_config() -> ServerConfig {
             voice: available(),
             remote: Default::default(),
             window_scope: 1,
+            browser_engine: available(),
         },
         native_push: Arc::new(|| false),
         limits: Limits::default(),

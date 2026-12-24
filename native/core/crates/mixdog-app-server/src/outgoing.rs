@@ -58,6 +58,8 @@ use crate::frame::request_frame;
 use crate::sharded::Sharded;
 use crate::sharded::lock;
 
+mod engine_host;
+
 struct Pending {
     req: PendingServerRequest,
     /// Position in publication order, for re-delivery in request order.
@@ -88,6 +90,8 @@ pub struct Outgoing {
     window_hook: OnceLock<Arc<dyn WindowHook>>,
     /// Changes whenever the set of model-proxy claimants does ([mixdog_core_api::ClientEpoch]).
     epoch: tokio::sync::watch::Sender<u64>,
+    /// Changes whenever an engine host claims (`engine_host.rs`).
+    engine_claims: tokio::sync::watch::Sender<u64>,
 }
 
 /// What the composition root runs when a desktop window's socket (as [`Outgoing::app_feed_audience`] counts one) goes live on
@@ -175,7 +179,8 @@ impl Claim {
         self.serves.contains(&capability)
             && match (&self.methods, method) {
                 (Some(listed), Some(method)) => listed.contains(method.as_str()),
-                _ => true,
+                // Asked for no method: whether there is a browser, a desktop. An engine host that only shows pages is none.
+                (listed, _) => !engine_host::only_shows_pages(listed.as_ref()),
             }
     }
 }
@@ -195,6 +200,7 @@ impl Outgoing {
             client_hook: OnceLock::new(),
             window_hook: OnceLock::new(),
             epoch: tokio::sync::watch::channel(0).0,
+            engine_claims: tokio::sync::watch::channel(0).0,
         })
     }
 
@@ -379,14 +385,19 @@ impl Outgoing {
         let serves = conn.session().and_then(|session| session.host.as_ref()).map(serves).unwrap_or_default();
         // The new claim attaches before the one it replaces is dropped, so the process is never left
         // between two claims of the same host with nothing attached.
-        let attached = self.claim_hook.get().and_then(|hook| hook.claimed(&serves, resources.as_ref()));
+        // An engine host brings none of the desktop's things, and its claim must not clear them.
+        let engine = engine_host::only_shows_pages(methods.as_ref());
+        let attached = self.claim_hook.get().filter(|_| !engine).and_then(|hook| hook.claimed(&serves, resources.as_ref()));
         hosts.retain(|claim| claim.host != host && claim.conn.id != conn.id);
         hosts.push(Claim { host, generation: self.next_claim.fetch_add(1, Ordering::Relaxed), conn: Arc::clone(conn), serves, methods, _attached: attached });
+        if engine {
+            self.engine_claims.send_modify(|claims| *claims += 1);
+        }
     }
 
-    /// Whether `id` is a connection that holds a host claim now (a claim ends with its connection).
+    /// Whether `id` is a connection that holds a host claim now (a claim ends with its connection); an engine host is no desktop.
     pub(crate) fn is_host_claimant(&self, id: ConnectionId) -> bool {
-        lock(&self.hosts).iter().any(|claim| claim.conn.id == id)
+        lock(&self.hosts).iter().any(|claim| claim.conn.id == id && !engine_host::only_shows_pages(claim.methods.as_ref()))
     }
 
     /// Whether `id` is the connection the visualize role is served by now (the latest claim that declared it, as `claimant`

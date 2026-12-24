@@ -8,6 +8,7 @@ use mixdog_protocol::ToolApprovalDecision;
 
 use crate::v2::approval::*;
 use crate::v2::browser_engine::*;
+use crate::v2::browser_surface::*;
 use crate::v2::computer_host::*;
 use crate::v2::connections::*;
 use crate::v2::host::*;
@@ -53,6 +54,12 @@ crate::server_request_definitions! {
         params: HostBrowserLiveControlParams,
         result: JsonValue,
         requires: Some("host.browser"),
+    },
+    /// A page for a desktop's own pane (`browser/surface/attach`): sent to the engine host the core started, and to no other claimant.
+    HostBrowserSurfaceAttach => "host/browser/surface/attach" {
+        params: BrowserSurfaceAttachParams,
+        result: BrowserSurfaceAttachResult,
+        requires: Some("host.browserEngine"),
     },
     /// The page a session's command works on, opened or adopted when needed.
     HostBrowserPagesResolve => "host/browser/pages/resolve" {

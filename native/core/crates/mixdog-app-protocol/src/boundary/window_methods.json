@@ -4,6 +4,7 @@
     "browser/bridge/abort",
     "browser/bridge/run",
     "browser/bridge/turn",
+    "browser/surface/attach",
     "computer/bridge/abort",
     "computer/bridge/run",
     "computer/userControl",

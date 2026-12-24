@@ -326,6 +326,20 @@
       ],
       "type": "object"
     },
+    "HostBrowserPagesParams": {
+      "description": "`host/browser/pages` (engine to core): how many pages the engine has open. It is sent whenever the number changes; the core ends an engine that has had none for a while.",
+      "properties": {
+        "count": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count"
+      ],
+      "type": "object"
+    },
     "HostBrowserSurfaceParams": {
       "description": "`host/browser/surface` (host → core notification): the window process's browser host asked its window to reveal or hide a session's browser surface (`browserRemoteOpen`). The core publishes it as `ui/openRequested { kind: \"browser\" }` so every attached client, paired phones included, opens the same surface. Fields are `UiOpenBrowser`'s.",
       "properties": {
@@ -2396,6 +2410,25 @@
         },
         "params": {
           "$ref": "#/definitions/HostBrowserUserInputParams"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "How many pages the engine host the core started has open.",
+      "properties": {
+        "method": {
+          "enum": [
+            "host/browser/pages"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserPagesParams"
         }
       },
       "required": [

@@ -5517,6 +5517,15 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
+    /// A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).
+    BrowserSurfaceAttach => "browser/surface/attach" {
+        params: v2::browser_surface::BrowserSurfaceAttachParams,
+        result: v2::browser_surface::BrowserSurfaceAttachResult,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
     /// UI-originated visualize command and pane reads; forwarded as `host/visualize/command`.
     VisualizeCommand => "visualize/command" {
         params: VisualizeCommandParams,
