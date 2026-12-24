@@ -1044,12 +1044,18 @@ mod tests {
 
         manager.hang_inference.store(true, Ordering::SeqCst);
         let (live, mut pulses) = Liveness::new();
-        let req = tokio::spawn({
+        let mut req = tokio::spawn({
             let server = server.clone();
             let wav = wav.clone();
             async move { server.transcribe_with_liveness(&wav, None, None, &live).await }
         });
-        on_the_wire("inference reaching server", manager.inference_seen.notified()).await;
+        on_the_wire("inference reaching server", async {
+            tokio::select! {
+                () = manager.inference_seen.notified() => {}
+                ended = &mut req => panic!("the take ended before its request was read: {ended:?}"),
+            }
+        })
+        .await;
         tokio::time::advance(Duration::from_secs(90)).await;
         pulses.changed().await.unwrap();
         assert!(!req.is_finished(), "a live server's silence does not end the take");
