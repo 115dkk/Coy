@@ -632,7 +632,8 @@ impl Render for AutoModePanel {
             }));
         let about = t(
             cx,
-            "A model of your choice reads each tool call and applies your rules. Each check is one more request to its provider, with the call's arguments and your latest messages.",
+            "A model of your choice reads each tool call and applies your rules. Each check is one more request to its provider, with the call's arguments \
+            and your latest messages.",
         );
         let switch = widgets::setting(t(cx, "Auto mode"), Some(about), switch, true, &app);
         let page = v_flex()

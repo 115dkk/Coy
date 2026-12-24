@@ -56,7 +56,8 @@ const PHRASES: [Phrase; 70] = [
     (
         "tool-schema-excluded",
         &[],
-        "Tool \"{{name}}\" was excluded from this session's requests because its input schema is invalid at {{pointer}}. Fix the tool's schema or disable the tool.",
+        "Tool \"{{name}}\" was excluded from this session's requests because its input schema is invalid at {{pointer}}. Fix the tool's schema or disable the \
+        tool.",
     ),
     ("provider-model-substituted", &[], "{{from}} is no longer offered — continuing on {{to}}."),
     ("provider-model-redirected", &[], "{{from}} is now served by Google as {{to}} (redirect effective {{date}}; billed at {{to}} rates)."),

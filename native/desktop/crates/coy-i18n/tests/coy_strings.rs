@@ -62,14 +62,19 @@ fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// The string literal at the start of `text`, unescaped. The app's strings escape quotes and backslashes only.
+/// The string literal at the start of `text`, unescaped. The app's strings escape quotes and backslashes only, and a long one goes on in the
+/// next line.
 fn literal(text: &str) -> Option<String> {
     let mut value = String::new();
     let mut chars = text.strip_prefix('"')?.chars();
     loop {
         match chars.next()? {
             '"' => return Some(value),
-            '\\' => value.push(chars.next().filter(|escaped| matches!(escaped, '"' | '\\' | '\''))?),
+            '\\' => match chars.next()? {
+                '\n' => chars = chars.as_str().trim_start().chars(),
+                escaped @ ('"' | '\\' | '\'') => value.push(escaped),
+                _ => return None,
+            },
             other => value.push(other),
         }
     }

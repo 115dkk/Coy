@@ -150,7 +150,8 @@ fn storage(s: &mut Session) -> Probe<Value> {
     let cookies = value("cookie ").ok_or("no cookie report")?;
     let has = |name: &str| cookies.split(';').any(|c| c.trim() == name);
     Ok(json!({"persistent":has("persistent=yes"),"session":has("session=yes"),"crash":has("crash=yes"),
-        "cookies_available":cookies!="unavailable", "localStorage":match value("localStorage "){Some("saved")=>"saved", Some("null")=>"absent",_=>"unavailable"}}))
+        "cookies_available":cookies!="unavailable", 
+            "localStorage":match value("localStorage "){Some("saved")=>"saved", Some("null")=>"absent",_=>"unavailable"}}))
 }
 
 fn profile(s: &mut Session) -> (bool, Value) {

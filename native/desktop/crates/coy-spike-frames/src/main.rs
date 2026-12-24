@@ -193,7 +193,8 @@ impl FrameSpike {
     fn summary_line(&self) -> String {
         let m = &self.metrics;
         format!(
-            "{}x{} (scale {}, target {} fps): shown fps p50 {} p5 {}, frame age p50 {} ms p95 {} ms, copy p50 {} ms p95 {} ms, frame interval p95 {} ms, skipped {} of {}, input round trip p50 {} ms p95 {} ms",
+            "{}x{} (scale {}, target {} fps): shown fps p50 {} p5 {}, frame age p50 {} ms p95 {} ms, copy p50 {} ms p95 {} ms, frame interval p95 {} ms, \
+            skipped {} of {}, input round trip p50 {} ms p95 {} ms",
             self.image_size.0,
             self.image_size.1,
             self.run_scale,

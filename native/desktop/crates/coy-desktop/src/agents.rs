@@ -889,7 +889,8 @@ impl AgentsPanel {
             // Only the titles make do with the main model.
             MAINTAINER => t(
                 cx,
-                "The Maintainer runs background jobs such as memory sorting, session titles, and conversation summaries, and those jobs do not run while it is off. Turn it on and pick a model.",
+                "The Maintainer runs background jobs such as memory sorting, session titles, and conversation summaries, and those jobs do not run while it \
+                is off. Turn it on and pick a model.",
             ),
             _ => agent.works_with(&strings, &self.models, &self.names).into(),
         });

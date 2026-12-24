@@ -183,7 +183,7 @@ jobs:
           flag secure_desktop "^(native/mixdog-secure-desktop/|${STANDALONE_NEXTEST_INPUTS})"
           flag spawn "$SPAWN_RE"
           # Every Rust source and manifest under native/, the tree helper's workspace, and the rustfmt the toolchain pins.
-          flag rustfmt "^(native/.*\.rs$|native/(.*/)?\.?rustfmt\.toml$|native/.*/Cargo\.toml$|native/[^/]+/Cargo\.lock$|scripts/rust-core/tree-helper/|${TOOLCHAIN}|${WORKFLOW})"
+          flag rustfmt "^(scripts/ci/rust-line-width\.mjs$|native/.*\.rs$|native/(.*/)?\.?rustfmt\.toml$|native/.*/Cargo\.toml$|native/[^/]+/Cargo\.lock$|scripts/rust-core/tree-helper/|${TOOLCHAIN}|${WORKFLOW})"
 
       - name: Read the repository Rust toolchain
         id: rust-pin
@@ -282,6 +282,10 @@ jobs:
             wait "$pid" || status=1
           done
           exit "$status"
+      # rustfmt passes over a statement with a line that it cannot break.
+      - name: Width of the lines in Coy's own Rust
+        if: steps.paths.outputs.full == 'true' || steps.paths.outputs.rustfmt == 'true'
+        run: node scripts/ci/rust-line-width.mjs
 
       # Which crates of the Rust core a change can affect, and the build and test legs that follow (scripts/ci/core-select.mjs,
       # with its own test): a pull request gets the changed crates and everything that depends on them; the full gate gets
