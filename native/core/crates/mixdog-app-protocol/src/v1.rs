@@ -158,6 +158,19 @@ pub struct ServerCapabilities {
     /// The version of the window method table the server holds a window-scoped connection to (`boundary::window_scope`); 0 from a core that has none.
     #[serde(default)]
     pub window_scope: u32,
+    /// Whether this connection gets a page of the engine host (`browser/surface/attach`): the engine is installed beside the core,
+    /// and the connection is a desktop of this computer. `browser` above says nothing of it. Absent from a core that predates it.
+    #[serde(default = "no_browser_engine")]
+    pub browser_engine: CapabilityState,
+}
+
+/// The detail of `capabilities.browserEngine` and of a refused `browser/surface/attach` where no engine is installed.
+pub const ENGINE_NOT_INSTALLED: &str = "notInstalled";
+/// The detail of `capabilities.browserEngine` for a connection that is no desktop of this computer.
+pub const ENGINE_NOT_LOCAL: &str = "notLocal";
+
+fn no_browser_engine() -> CapabilityState {
+    CapabilityState::Unavailable { detail: ENGINE_NOT_INSTALLED.to_owned() }
 }
 
 /// The features Node's relay announced to a phone in its challenge, each true when this core serves it. Node offered every flag

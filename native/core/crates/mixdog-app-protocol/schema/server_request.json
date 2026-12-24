@@ -427,6 +427,26 @@
       ],
       "type": "string"
     },
+    "BrowserSurfaceAttachParams": {
+      "description": "The page a desktop wants, the same from the desktop to the core and from the core to the engine.",
+      "properties": {
+        "pageId": {
+          "description": "The page an earlier attach gave, for a desktop that lost its link to it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "The address to open. The engine shows only pages this computer serves.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
     "BrowserSurfaceOp": {
       "enum": [
         "reveal",
@@ -4083,6 +4103,29 @@
         },
         "params": {
           "$ref": "#/definitions/HostBrowserLiveControlParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "A page for a desktop's own pane (`browser/surface/attach`): sent to the engine host the core started, and to no other claimant.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "host/browser/surface/attach"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserSurfaceAttachParams"
         }
       },
       "required": [

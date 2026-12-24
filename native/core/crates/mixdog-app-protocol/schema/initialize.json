@@ -397,6 +397,18 @@
         "browser": {
           "$ref": "#/definitions/CapabilityState"
         },
+        "browserEngine": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CapabilityState"
+            }
+          ],
+          "default": {
+            "detail": "notInstalled",
+            "state": "unavailable"
+          },
+          "description": "Whether this connection gets a page of the engine host (`browser/surface/attach`): the engine is installed beside the core, and the connection is a desktop of this computer. `browser` above says nothing of it. Absent from a core that predates it."
+        },
         "computer": {
           "$ref": "#/definitions/CapabilityState"
         },
