@@ -247,6 +247,8 @@ impl Page for ServoPage {
         self.times.paint.add(start.elapsed());
         let size = self.context.size();
         let start = Instant::now();
+            // The last letter was taken back. Servo's own `Dismissed` is for the keyboard of a phone that is put away: it takes the caret out of
+            // the field, and what was composed stays in it.
         let rgba = self.context.read_to_image(DeviceIntRect::from_size(DeviceIntSize::new(size.width as i32, size.height as i32)));
         self.times.read.add(start.elapsed());
         self.context.present();
