@@ -399,10 +399,55 @@ impl Shell {
         .detach();
     }
 
-    fn tell_turn(&self, thread: &str, end: &str, told: Option<Told>, cx: &mut Context<Self>) -> bool {
-        let transcript = self.tabs.iter().find(|tab| tab.thread_id.as_deref() == Some(thread)).and_then(|tab| tab.transcript.clone());
-        transcript.is_some_and(|transcript| transcript.update(cx, |transcript, cx| transcript.tell(end, told, cx)))
+    /// Puts back into the head's context what it took out of it. The core tells of it as a change of the edit's row.
+    pub(super) fn put_back(&mut self, thread: String, edit: String, window: &mut Window, cx: &mut Context<Self>) {
+        const FAILED: &str = "Couldn’t put it back";
+        let Some(core) = self.free(&thread, FAILED, cx) else { return };
+        let putting = core.spawn(Core::undo_context_edit(core.client.clone(), thread.clone(), edit.clone()));
+        // Asked before the core's answer, after which the row stands for an undone edit and lists nothing.
+        let total = self.transcript_of(&thread).map_or(0, |transcript| transcript.read(cx).parts_taken_out(&edit));
+        self.doing(&thread, Doing::Change, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(answer) = putting.await else { return };
+            let _ = this.update_in(cx, |shell, _, cx| {
+                shell.done(&thread, cx);
+                match answer {
+                    Ok(answer) if answer.undone => {
+                        if let Some(line) = partly_back(&Self::strings(cx), answer.restored, total) {
+                            shell.say(&Told { line, about: Vec::new() }, cx);
+                        }
+                    }
+                    Ok(_) => {
+                        if let Some(transcript) = shell.transcript_of(&thread) {
+                            transcript.update(cx, |transcript, cx| transcript.edit_is_replaced(&edit, cx));
+                        }
+                    }
+                    Err(error) => {
+                        log::warn!("thread/contextEdit/undo: {error}");
+                        let line = format!("{} \u{b7} {}", t(cx, FAILED), crate::account::error_text(&error));
+                        shell.say(&Told { line, about: Vec::new() }, cx);
+                    }
+                }
+            });
+        })
+        .detach();
     }
+
+    fn transcript_of(&self, thread: &str) -> Option<Entity<TranscriptView>> {
+        self.tabs.iter().find(|tab| tab.thread_id.as_deref() == Some(thread)).and_then(|tab| tab.transcript.clone())
+    }
+
+    fn tell_turn(&self, thread: &str, end: &str, told: Option<Told>, cx: &mut Context<Self>) -> bool {
+        self.transcript_of(thread).is_some_and(|transcript| transcript.update(cx, |transcript, cx| transcript.tell(end, told, cx)))
+    }
+}
+
+/// What to say of an undo that brought back only what a compaction had left of the edit. An answer of none is one of an edit that had
+/// been undone before.
+fn partly_back(strings: &coy_i18n::Strings, back: u64, total: usize) -> Option<String> {
+    let (back, total) = (i64::try_from(back).ok()?, i64::try_from(total).ok()?);
+    let args = [("back", Arg::Int(back)), ("total", Arg::Int(total))];
+    (0 < back && back < total).then(|| strings.t_with("Back in the context: {{back}} of {{total}} parts. The rest was compacted.", &args))
 }
 
 /// What stands below the question's sentence: the files that were changed since, what ends with the turns, and what to know.
@@ -444,4 +489,17 @@ fn more(asked: Asked) -> Option<More> {
             .children((notes.len() > 0).then(|| v_flex().w_full().gap(px(4.)).children(notes)))
             .into_any_element()
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::partly_back;
+
+    #[test]
+    fn an_undo_says_when_a_compaction_had_taken_a_part_of_the_edit() {
+        let en = coy_i18n::Strings::new(coy_i18n::Locale::En);
+        assert_eq!(partly_back(&en, 2, 5).as_deref(), Some("Back in the context: 2 of 5 parts. The rest was compacted."));
+        assert_eq!(partly_back(&en, 5, 5), None, "the row says it");
+        assert_eq!(partly_back(&en, 0, 5), None, "it was undone before");
+    }
 }

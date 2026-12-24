@@ -125,6 +125,10 @@ pub trait SendWarmth: Send + Sync {
     /// `forgetCacheWarm`: the session's chain ends with its durable touch (a rewrite, a route change, a tombstone), loaded
     /// or not.
     fn forget(&self, thread: &ThreadId);
+    /// [`Self::forget`] where the history itself was rewritten: nothing the session sent is read again.
+    fn rewritten(&self, thread: &ThreadId) {
+        self.forget(thread);
+    }
     /// `cancelCacheWarm`: the chain ends and the touch stays for the restart re-arm (a detach).
     fn cancel(&self, thread: &ThreadId);
     /// What the sessions store, which a saved request let go is read back from; `None`: nothing is let go.
@@ -541,7 +545,8 @@ impl SideQuestionStore {
         match end {
             SideEnd::Unload => {}
             SideEnd::Detach => warm.cancel(thread),
-            SideEnd::Transcript | SideEnd::Route | SideEnd::Tombstone => warm.forget(thread),
+            SideEnd::Transcript => warm.rewritten(thread),
+            SideEnd::Route | SideEnd::Tombstone => warm.forget(thread),
         }
     }
 

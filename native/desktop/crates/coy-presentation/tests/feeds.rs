@@ -631,6 +631,55 @@ async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted()
 }
 
 #[tokio::test]
+async fn an_open_session_says_until_when_its_cache_holds() {
+    let mut peer = Peer::open().await;
+    let live =
+        json!({"state":"live","expiresAt":9_000,"ttlMs":5_000,"touchedAt":4_000,"proof":"usage","keep":{"actsAt":8_000,"action":"refresh","done":1,"most":19}});
+    // Also before the first figures of how full the context is.
+    let snapshot = json!({"thread":summary("Title"),"items":[],"state":{"context":{"cache":live}}});
+    peer.send("t", 1, "thread/snapshot", snapshot);
+    assert!(peer.change().await.lanes_changed);
+    let cache = peer.model.cache("t").unwrap();
+    assert_eq!((cache.expires_at, cache.keep.and_then(|keep| keep.acts_at)), (Some(9_000), Some(8_000)));
+    assert_eq!(peer.model.context("t"), None);
+    let mut seq = 1;
+    for (cache, known) in [
+        (json!({"state":"gone","ttlMs":5_000,"touchedAt":4_000,"proof":"usage","goneWhy":"model"}), true),
+        (json!({"state":"none","proof":"declared"}), false),
+        (json!({"state":"unknown","touchedAt":4_000,"proof":"declared"}), true),
+        (json!({"state":"what a newer core says","proof":"usage"}), false),
+        (json!({"state":"unknown","touchedAt":4_000,"proof":"declared"}), true),
+        (Json::Null, false),
+    ] {
+        seq += 1;
+        peer.send("t", seq, "thread/context/updated", json!({"threadId":"t","value":{"cache":cache}}));
+        assert!(peer.change().await.lanes_changed);
+        assert_eq!(peer.model.cache("t").is_some(), known, "{cache}");
+    }
+}
+
+#[tokio::test]
+async fn the_heads_edit_of_its_context_is_one_row_from_its_start_to_its_undo() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([agent("a", "hello")])).await;
+    let edit = |state: &str, entries: Json| json!({"threadId":"t","item":{"type":"contextEdit","id":"e","tokensBefore":38_413,"tokensAfter":246,"state":state,"entries":entries,"meta":{}}});
+    peer.send("t", 2, "item/started", edit("running", json!([])));
+    assert_eq!(peer.change().await.inserted, ["e"]);
+    let parts = json!([
+        {"id":"x","kind":"result","title":"read \"small.txt\"","tokens":20},
+        {"id":"y","kind":"result","title":"read \"large.txt\"","tokens":9_000,"note":"nothing in it"},
+    ]);
+    for (seq, state) in [(3, "done"), (4, "undone")] {
+        peer.send("t", seq, "item/completed", edit(state, parts.clone()));
+        assert_eq!(peer.change().await.updated, ["e"]);
+        let rows = peer.model.rows("t");
+        let Row::ContextEdit { edit, .. } = rows[1].as_ref() else { panic!("{:?}", rows[1]) };
+        assert_eq!(json!(edit.state), json!(state));
+        assert_eq!(edit.parts.iter().map(|part| part.about.as_str()).collect::<Vec<_>>(), ["large.txt", "small.txt"]);
+    }
+}
+
+#[tokio::test]
 async fn an_open_session_says_whether_ultracode_is_on_and_one_without_the_switch_says_nothing() {
     let mut peer = Peer::open().await;
     peer.snapshot(json!([])).await;

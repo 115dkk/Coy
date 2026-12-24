@@ -191,6 +191,15 @@ async fn a_warm_posts_the_request_attempt_builds_once_and_plain() {
     assert_eq!(sent[0].body, built.body, "the body attempt builds");
     assert!(!sent[0].headers.iter().any(|h| h.0.eq_ignore_ascii_case("content-encoding")), "plain body");
     assert_eq!(serde_json::from_slice::<Value>(&sent[0].body).unwrap()["max_tokens"], 1);
+
+    // The request of the conversation it repeats, byte for byte apart from the output limit: every marker and field is where
+    // the entry has it.
+    let mut main = warm_request();
+    main.options.max_output_tokens_override = None;
+    let main = String::from_utf8(adapter.codec().encode(&main).unwrap().body.to_vec()).unwrap();
+    let limit = |body: &str| serde_json::from_str::<Value>(body).unwrap()["max_tokens"].to_string();
+    assert_ne!(limit(&main), "1");
+    assert_eq!(main.replacen(&format!("\"max_tokens\":{}", limit(&main)), "\"max_tokens\":1", 1).as_bytes(), &sent[0].body[..]);
 }
 
 /// A model whose thinking is a token budget cannot keep it under the warm's one-token cap, and the cache keys every

@@ -118,11 +118,13 @@ impl NextRequestSource {
     }
 
     /// The cache book a rebuild of a thread that is not loaded opened: what it learned (a warm's evidence) is kept where the
-    /// thread's next load reads it, and it leaves memory. A loaded thread keeps its book.
+    /// thread's next load reads it, and it leaves memory. A loaded thread keeps its book, and a copy of it is kept for a restart.
     pub fn keep_unloaded_book(&self, thread: &ThreadId) {
         let Some(directory) = self.bound.get().and_then(|(directory, _)| directory.upgrade()) else { return };
         if directory.handle(thread).is_none() {
             directory.deps().cache_tail.keep_unloaded(thread.as_str());
+        } else {
+            directory.deps().cache_tail.keep_open(thread.as_str());
         }
     }
 

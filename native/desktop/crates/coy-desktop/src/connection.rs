@@ -455,6 +455,16 @@ pub struct Core {
     screen: Arc<watch::Sender<Vec<String>>>,
 }
 
+/// What a stop came to.
+#[derive(Debug)]
+pub struct Stopped {
+    /// The prompt that comes back, and the names it went under.
+    pub prompt: Prompt,
+    pub names: Vec<String>,
+    /// The stop ended only the head's edit of its context: the turn goes on, and the next stop is for the turn.
+    pub goes_on: bool,
+}
+
 impl Core {
     /// The value of a section of the app feed (`providerSetup`, `providerAccounts/<id>`, `config/onboarding`); `None`
     /// until the app snapshot or a notification brought it, or when it was removed.
@@ -560,10 +570,10 @@ impl Core {
     /// `turn/interrupt`: stops the thread's running turn. What it has done stays. A prompt that nothing has come of yet leaves
     /// the transcript and is handed back, with the names it went under. Else the answer is empty, also when another device sent the
     /// prompt: that one gets it back.
-    pub async fn stop_turn(client: Arc<Client>, thread_id: String) -> Result<(Prompt, Vec<String>), ClientError> {
+    pub async fn stop_turn(client: Arc<Client>, thread_id: String) -> Result<Stopped, ClientError> {
         let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": true }), CallOptions::default()).await?;
         let names = answer["restoredSubmissionIds"].as_array().into_iter().flatten().filter_map(|name| Some(name.as_str()?.to_owned())).collect();
-        Ok((attachments::returned(&answer, "restoreText"), names))
+        Ok(Stopped { prompt: attachments::returned(&answer, "restoreText"), names, goes_on: answer["reason"] == "context-edit" })
     }
 
     /// `thread/queue/delete`: takes a queued prompt back. The answer is empty when it has left the queue already.
@@ -754,8 +764,19 @@ pub(crate) mod tests {
         let stopping = tokio::spawn(Core::stop_turn(client, "sess_a".to_owned()));
         let (stop, params) = answered(&conn, json!({ "restoreText": "first", "restoredSubmissionIds": ["one"] })).await;
         assert_eq!((stop.as_str(), params), ("turn/interrupt", json!({ "threadId": "sess_a", "restorePrompt": true })));
-        let (prompt, names) = stopping.await.unwrap().unwrap();
-        assert_eq!((prompt.text.as_str(), names), ("first", vec!["one".to_owned()]));
+        let stopped = stopping.await.unwrap().unwrap();
+        assert_eq!((stopped.prompt.text.as_str(), stopped.names, stopped.goes_on), ("first", vec!["one".to_owned()], false));
+    }
+
+    #[tokio::test]
+    async fn a_stop_that_ends_only_the_edit_of_the_context_gives_nothing_back() {
+        let (client, conn, _) = connected().await;
+        let stopping = tokio::spawn(Core::stop_turn(client, "sess_a".to_owned()));
+        let answer =
+            json!({ "cancelRequested": false, "aborted": false, "restoreText": "", "restoredSubmissionIds": [], "turnId": "t", "reason": "context-edit" });
+        answered(&conn, answer).await;
+        let stopped = stopping.await.unwrap().unwrap();
+        assert!(stopped.goes_on && stopped.prompt.is_empty() && stopped.names.is_empty());
     }
 
     #[tokio::test]

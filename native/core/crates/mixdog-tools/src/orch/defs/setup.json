@@ -76,6 +76,7 @@
           "schedule_quota_resume",
           "cancel_quota_resume",
           "set_cache_warming_enabled",
+          "set_prompt_cache",
           "read_agent_settings",
           "read_project_connectors",
           "set_agent_permission",
@@ -710,6 +711,36 @@
           }
         },
         "description": "Partial worktree settings patch."
+      },
+      "promptCache": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "type": "boolean"
+          },
+          "share": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 20
+          },
+          "before": {
+            "type": "string",
+            "enum": [
+              "refresh",
+              "summary"
+            ]
+          },
+          "whenGone": {
+            "type": "string",
+            "enum": [
+              "headEdits",
+              "summarise",
+              "leave"
+            ]
+          }
+        },
+        "description": "Partial patch: keep a resting conversation's prompt cache, the percent of its lifetime left when something is done, what is done, and what happens to a conversation whose cache is gone. Summaries need Auto-compact."
       },
       "networkProxy": {
         "type": "object",

@@ -837,6 +837,8 @@ pub struct Owed {
     pub liveness: Arc<mixdog_services::task_reports::runtime_state::RuntimeLiveness>,
     /// The hosted web search's usage registry (`TurnPathParts.search_usage`), made before the web tools are built.
     pub search_usage: Arc<mixdog_tools::web::NativeSearchUsageSinks>,
+    /// The head's edit of its own context (`TurnPathParts.context_editor`).
+    pub context_editor: Option<Arc<super::context_edit::ContextEditor>>,
     /// The sessions' result caches (`TurnPathParts.reuses`), made before the manual compaction that resets them.
     pub reuses: Arc<super::result_reuse::LiveReuses>,
     /// The agents that run turns outside the loop (`TurnPathParts.outside`).
@@ -887,6 +889,7 @@ pub fn turn_path_parts(process: &ProcessServices, facts: Arc<dyn RouteFacts>, ea
         reuses: owed.reuses,
         outside: owed.outside,
         background: Some(early.background),
+        context_editor: owed.context_editor,
     }
 }
 

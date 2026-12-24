@@ -60,6 +60,9 @@ impl SessionPort for Stub {
         }
         Ok(json!({"ok": true, "action": call.action, "sessionId": call.args.get("session_id").cloned().unwrap_or(Value::Null), "items": []}))
     }
+    async fn read_context(&self, _: &ThreadId, name: &str) -> Result<Option<String>, PortError> {
+        Ok((name != "gone").then(|| format!("what {name} held")))
+    }
     async fn status(&self, _: &ThreadId, cwd: &AbsPath) -> SessionStatus {
         let cwd = cwd.as_path().to_string_lossy().into_owned();
         SessionStatus {
@@ -72,6 +75,7 @@ impl SessionPort for Stub {
             model: Some("claude-x".into()),
             effort: Some("high".into()),
             fast: false,
+            cache: None,
         }
     }
     async fn list_projects(&self) -> Vec<ProjectRow> {
@@ -210,9 +214,12 @@ async fn session_actions_answer_with_their_json_or_their_refusal() {
         (
             json!({"action":"zap"}),
             false,
-            "session: unknown action \"zap\"; action must be one of: status, list, bots, read, send, cancel, delete, create, rename, compact, fork, set-project, list-projects, favorite, archive, suggest, report".to_owned(),
+            "session: unknown action \"zap\"; action must be one of: status, list, bots, read, send, cancel, delete, create, rename, compact, read-context, fork, set-project, list-projects, favorite, archive, suggest, report".to_owned(),
         ),
         (json!({"action":"set-project"}), false, "session: path is required for action=set-project".to_owned()),
+        (json!({"action":"read-context"}), false, "session: item_id is required for action=read-context".to_owned()),
+        (json!({"action":"read-context","item_id":"row-1"}), true, "what row-1 held".to_owned()),
+        (json!({"action":"read-context","item_id":"gone"}), false, "session: this session's history has no part gone".to_owned()),
     ];
     for (args, want_ok, want_text) in cases {
         let (ok, got) = match tool.call(&ctx(), args.clone()).await {

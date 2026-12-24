@@ -5,7 +5,7 @@ use std::io::Write;
 use std::sync::Arc;
 
 use coy_phone_core::{Request, RequestKind, Row, Session};
-use mixdog_protocol::TurnEndStatus;
+use mixdog_protocol::{ContextEditState, TurnEndStatus};
 
 pub fn session(session: &Session) -> String {
     let mark = match session {
@@ -88,6 +88,9 @@ fn text(row: &Row) -> Option<(String, bool)> {
         }),
         Row::Notice { notice, .. } => whole(format!("! {}", notice.text)),
         Row::ContextCompaction { .. } => whole("= what was said before is summed up from here on".into()),
+        // What is printed cannot be taken back: neither that it goes on nor that it was undone is.
+        Row::ContextEdit { edit, .. } if matches!(edit.state, ContextEditState::Running | ContextEditState::Undone) => None,
+        Row::ContextEdit { edit, .. } => whole(format!("= {}", edit.line())),
         Row::RoomRow { text, .. } => whole(format!("# {text}")),
         Row::StatusRow { .. } => None,
     }

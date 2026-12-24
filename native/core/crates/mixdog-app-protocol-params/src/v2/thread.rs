@@ -1133,6 +1133,28 @@ pub struct PendingUndoState {
     pub receipt: Option<ThreadUndoResponse>,
 }
 
+/// Params of `thread/contextEdit/undo`: the `contextEdit` item whose parts go back into the model's context.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThreadContextEditUndoParams {
+    pub thread_id: ThreadId,
+    pub item_id: ItemId,
+    pub op_id: OpId,
+}
+
+/// Answer of `thread/contextEdit/undo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadContextEditUndoResponse {
+    /// The edit is undone. `false`: a compaction took its place meanwhile, and none of its parts is in the context any more.
+    pub undone: bool,
+    /// How many parts went back.
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub restored: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -1447,6 +1469,7 @@ has_op_id!(
     ThreadUndoParams,
     ThreadUndoAbandonParams,
     ThreadCompactStartParams,
+    ThreadContextEditUndoParams,
     ThreadQueueDeleteParams,
     ThreadGoalSetParams,
     ThreadGoalControlParams,
@@ -2019,6 +2042,9 @@ pub struct ThreadContext {
     #[serde(default)]
     #[cfg_attr(feature = "codegen", ts(type = "number", optional))]
     pub compact_boundary_tokens: Option<i64>,
+    /// Until when the provider holds the conversation's prompt cache; absent from a core that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<super::cache::CacheStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

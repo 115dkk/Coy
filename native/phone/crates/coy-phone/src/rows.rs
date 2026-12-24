@@ -161,6 +161,7 @@ impl RowContent {
             Row::ContextCompaction { status, .. } => {
                 Self::Compacted { running, failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed) }
             }
+            Row::ContextEdit { edit, .. } => Self::Line { text: edit.line() },
             Row::StatusRow { change: Some(SessionChange::Model(model)), .. } => Self::ModelChanged { model: model.clone() },
             Row::StatusRow { change: Some(SessionChange::Inherited), .. } => Self::Forked,
             Row::Notice { notice, .. } => Self::notice(notice),

@@ -27,7 +27,7 @@ pub const OF_ONE_TOOL: [(&str, &str, &str); 22] = [
     ("worktree", "return", "Return to project folder"),
 ];
 
-pub const ACTIONS: [(&str, &str); 205] = [
+pub const ACTIONS: [(&str, &str); 207] = [
     ("click", "Click"),
     ("navigate", "Navigate"),
     ("type", "Type text"),
@@ -131,6 +131,9 @@ pub const ACTIONS: [(&str, &str); 205] = [
     ("set_profile", "Set profile"),
     ("set_autoclear", "Set auto clear"),
     ("set_compaction", "Set compaction"),
+    ("set_prompt_cache", "Set prompt cache"),
+    // A part that the head took out of its context.
+    ("read_context", "Read what was taken out"),
     ("set_memory_enabled", "Turn memory on or off"),
     ("set_recap_enabled", "Turn recap on or off"),
     ("set_web_search_enabled", "Turn web search on or off"),

@@ -256,6 +256,8 @@ pub(crate) struct RunSignals {
     prioritized: Mutex<VecDeque<QueuedId>>,
     prioritized_notify: tokio::sync::Notify,
     queue_durable: tokio::sync::Notify,
+    /// What a Stop ends instead of the turn while it is under way ([`super::run::OwnStop`]).
+    own_stop: Mutex<Option<tokio_util::sync::CancellationToken>>,
 }
 
 impl RunSignals {
@@ -278,6 +280,15 @@ impl RunSignals {
             }
             notified.await;
         }
+    }
+
+    pub fn set_own_stop(&self, token: Option<tokio_util::sync::CancellationToken>) {
+        *lock(&self.own_stop) = token;
+    }
+
+    /// The work before the turn's first request takes the Stop, once.
+    pub fn take_own_stop(&self) -> bool {
+        lock(&self.own_stop).take().map(|token| token.cancel()).is_some()
     }
 
     pub fn notify_queue_durable(&self) {
@@ -1050,6 +1061,13 @@ impl ControlCell {
     /// (`abortRuntime`, `user-cancel`). The cancel is fired before this returns and a full control lane cannot
     /// refuse it; the run stops at its next poll and its `run{interrupted}` record follows through the control
     /// reserve.
+    /// The running turn whose work before its first request takes this Stop ([`super::run::RunPort::own_stop`]), when it is the
+    /// one `named`, or none is. The turn goes on.
+    pub fn stop_own(&self, named: Option<&TurnId>) -> Option<TurnId> {
+        let run = self.run.load_full().filter(|run| named.is_none_or(|named| &run.turn == named))?;
+        run.signals.take_own_stop().then(|| run.turn.clone())
+    }
+
     pub fn interrupt(&self, turn: &TurnId, restore_prompt: Option<bool>) -> Result<Value, CoreError> {
         let steering = self.queue.load().iter().any(|queued| is_steering_entry(&queued.entry));
         let name = if steering {

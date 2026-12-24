@@ -46,6 +46,8 @@ pub trait SettingsEffects: Send + Sync {
     }
     /// `noteCacheWarmingEnabled(enabled)`: off cancels every armed chain.
     fn note_cache_warming_enabled(&self, enabled: bool);
+    /// The prompt cache's settings were saved: what is kept follows them.
+    fn note_prompt_cache_changed(&self) {}
     /// `syncDeveloperOption(id)`: flushes and applies live effects (the provider registry).
     async fn sync_developer_option(&self, id: &str);
 }
@@ -244,6 +246,21 @@ impl Settings {
         self.save(&before, &after).await?;
         self.effects.note_cache_warming_enabled(*enabled);
         Ok(self.cache_warming())
+    }
+
+    /// `agent.promptCache` as it applies (`mixdog_ai::cache_keep::settings`).
+    pub fn prompt_cache(&self) -> Value {
+        mixdog_ai::cache_keep::PromptCache::view(&self.config.agent())
+    }
+
+    pub async fn set_prompt_cache(&self, input: &Value) -> Result<Value, ToolModulesError> {
+        let before = self.config.agent();
+        let section = mixdog_ai::cache_keep::PromptCache::section(&before, input).map_err(failed)?;
+        let mut after = before.clone();
+        after.insert(mixdog_ai::cache_keep::settings::KEY.into(), section);
+        self.save(&before, &after).await?;
+        self.effects.note_prompt_cache_changed();
+        Ok(self.prompt_cache())
     }
 
     // recap

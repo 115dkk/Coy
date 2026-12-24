@@ -485,6 +485,12 @@ impl AccountRotation {
         clamp_ms(policy.unknown_ms, INFERRED_COOLDOWN_MS)
     }
 
+    /// Reads the plan usage of `account_id` anew: a refresh of a resting conversation is judged on a reading of now
+    /// (`crate::warmer::reading`).
+    pub async fn measure(&self, provider: &str, account_id: &str) {
+        self.probe.measure(provider, account_id, false).await;
+    }
+
     /// A block covers the quota bucket of the model that failed, which only a
     /// usage reading names: an account with no reading is measured once per
     /// process before it is blocked.

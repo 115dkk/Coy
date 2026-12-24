@@ -18,7 +18,7 @@ async fn stored_messages(deps: &SessionDeps, thread: &ThreadId) -> Result<Option
     if mixdog_store::summary::is_deleted(&header) {
         return Ok(None);
     }
-    match super::super::run::read_context(&deps.store, &deps.lanes, thread).await {
+    match super::super::context_edit::read_whole(&deps.store, &deps.lanes, thread).await {
         Ok(rows) => Ok(Some(node_messages(&header, rows))),
         Err(error) => Err(format!("the session {} cannot be read: {error:?}", thread.as_str())),
     }
@@ -103,7 +103,7 @@ async fn prune(
     let rows = tokio::select! {
         biased;
         () = cancel.cancelled() => return,
-        rows = super::super::run::read_context(&deps.store, &deps.lanes, &thread) => rows,
+        rows = super::super::context_edit::read_whole(&deps.store, &deps.lanes, &thread) => rows,
     };
     let Ok(rows) = rows else { return };
     let (unknown_tx, unknown) = oneshot::channel();
@@ -136,7 +136,7 @@ async fn judged(
     let rows = tokio::select! {
         biased;
         () = cancel.cancelled() => None,
-        rows = super::super::run::read_context(&deps.store, &deps.lanes, &thread) => rows.ok(),
+        rows = super::super::context_edit::read_whole(&deps.store, &deps.lanes, &thread) => rows.ok(),
     }?;
     Some(format!("{}{copies}", held.lists(rows)))
 }

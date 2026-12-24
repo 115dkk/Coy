@@ -12,6 +12,16 @@ pub fn reasoning_summary(row: &Row) -> Option<String> {
     (!plain.is_empty()).then_some(plain)
 }
 
+/// 842, 12.3k, 1.2M: one decimal, none where it would be zero.
+pub fn short_tokens(tokens: i64) -> String {
+    let (value, unit) = match tokens {
+        ..1_000 => return tokens.to_string(),
+        1_000..999_950 => (tokens as f64 / 1e3, "k"),
+        _ => (tokens as f64 / 1e6, "M"),
+    };
+    format!("{value:.1}").trim_end_matches(".0").to_owned() + unit
+}
+
 /// The full reasoning text an opened row shows.
 pub fn reasoning_text(row: &Row) -> String {
     let Row::Reasoning { summary, content, .. } = row else { return String::new() };
@@ -75,4 +85,17 @@ pub fn tool_outcome(card: &ToolCard) -> Option<&str> {
 /// Whether a tool card has a result body to open.
 pub fn tool_has_body(card: &ToolCard) -> bool {
     !card.displayed_result_body_text.trim().is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_tokens;
+
+    #[test]
+    fn tokens_are_short() {
+        let short = [(842, "842"), (1_000, "1k"), (12_345, "12.3k"), (999_949, "999.9k"), (999_950, "1M"), (1_250_000, "1.2M")];
+        for (tokens, text) in short {
+            assert_eq!(short_tokens(tokens), text);
+        }
+    }
 }

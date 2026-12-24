@@ -1293,6 +1293,11 @@ pub fn transcript_row(item: &ThreadItem) -> Value {
             row.insert("kind".into(), json!("statusdone"));
             row.insert("status".into(), json!("compacted"));
         }
+        ThreadItem::ContextEdit { state, tokens_before, tokens_after, .. } => {
+            row.insert("status".into(), json!(state));
+            row.insert("tokensBefore".into(), json!(tokens_before));
+            row.insert("tokensAfter".into(), json!(tokens_after));
+        }
         ThreadItem::RoomRow { text, attachments, images, .. } => {
             if let Some(text) = inline(text) {
                 row.insert("text".into(), json!(text));

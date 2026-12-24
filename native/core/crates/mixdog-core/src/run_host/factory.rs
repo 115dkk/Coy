@@ -394,6 +394,11 @@ pub trait RunParts: Send + Sync + 'static {
     /// background shells it started at or after `since_ms` are stopped with it.
     fn reap_turn_shells(&self, _thread: &ThreadId, _since_ms: i64) {}
 
+    /// Whoever lets the head edit its own context before a turn (ADR 0026); `None`: the context goes as it is.
+    fn context_editor(&self) -> Option<Arc<super::context_edit::ContextEditor>> {
+        None
+    }
+
     /// `resetTurnShellReap`: a new turn owns the thread; nothing earlier is reported for it.
     fn reset_turn_shells(&self, _thread: &ThreadId) {}
 

@@ -108,6 +108,10 @@ impl StatusReader for ConfigStatus {
                 if let Some(enabled) = warming.get("enabled") {
                     out.insert("promptCacheWarming".into(), enabled.clone());
                 }
+                let cache = self.get("config/getPromptCacheSettings", json!({})).await?;
+                if cache.as_object().is_some_and(|cache| !cache.is_empty()) {
+                    out.insert("promptCache".into(), cache);
+                }
                 Ok(Value::Object(out))
             }
             "profile" => Ok(Self::profile(&self.get("config/getProfile", json!({})).await?)),

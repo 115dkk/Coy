@@ -1752,6 +1752,317 @@
       ],
       "type": "object"
     },
+    "CacheBefore": {
+      "description": "What is done when the chosen share of the lifetime is left.",
+      "enum": [
+        "refresh",
+        "summary"
+      ],
+      "type": "string"
+    },
+    "CacheGoneWhy": {
+      "description": "Why the next request reads nothing of the entry.",
+      "oneOf": [
+        {
+          "enum": [
+            "model",
+            "account"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Its lifetime ran out.",
+          "enum": [
+            "expired"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The history was rewritten and not sent since.",
+          "enum": [
+            "rewritten"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The next request goes to another provider, model or account.",
+          "enum": [
+            "provider"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CacheKeep": {
+      "description": "What the core does before the entry ends.",
+      "properties": {
+        "action": {
+          "$ref": "#/definitions/CacheKeepAction"
+        },
+        "actsAt": {
+          "description": "When it is done, in milliseconds since the Unix epoch; absent once nothing is.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "done": {
+          "description": "The refreshes since the conversation's last own request.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "most": {
+          "description": "How many of them pay.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "stopped": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheKeepStopped"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "done",
+        "most"
+      ],
+      "type": "object"
+    },
+    "CacheKeepAction": {
+      "oneOf": [
+        {
+          "description": "The last request again with one token of output.",
+          "enum": [
+            "refresh"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A summary, held until somebody comes back after the end.",
+          "enum": [
+            "summary"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CacheKeepStopped": {
+      "description": "Why nothing more is done to keep the entry.",
+      "oneOf": [
+        {
+          "enum": [
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Switched off.",
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The provider has nothing that prolongs an entry.",
+          "enum": [
+            "provider"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "As many refreshes went out as losing the entry costs.",
+          "enum": [
+            "most"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The account's quota refused, or how much of it is left is not known.",
+          "enum": [
+            "quota"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The entry ended before a refresh could reach the provider.",
+          "enum": [
+            "late"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The refresh found no entry.",
+          "enum": [
+            "missed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CacheProof": {
+      "description": "How the lifetime is known.",
+      "oneOf": [
+        {
+          "description": "The provider's usage showed the entry written or read.",
+          "enum": [
+            "usage"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The route declares a lifetime, counted from the last request.",
+          "enum": [
+            "declared"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CacheRule": {
+      "description": "Who decides when an entry is refreshed.",
+      "oneOf": [
+        {
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The chosen share of the lifetime.",
+          "enum": [
+            "share"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The older switch `promptCacheWarming`, which learns from past returns and has no share.",
+          "enum": [
+            "learned"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CacheState": {
+      "description": "Whether the conversation's next request can still be read from the cache.",
+      "oneOf": [
+        {
+          "description": "Until `expiresAt`. A client shows it as gone once that time has passed.",
+          "enum": [
+            "live"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "`goneWhy` says why; `expiresAt` since when, where that is known.",
+          "enum": [
+            "gone"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Something was sent and the provider names no lifetime.",
+          "enum": [
+            "unknown"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Nothing was sent.",
+          "enum": [
+            "none"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CacheStatus": {
+      "description": "Until when the provider holds a conversation's prompt cache. Times are milliseconds since the Unix epoch.",
+      "properties": {
+        "expiresAt": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "goneWhy": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheGoneWhy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keep": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheKeep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proof": {
+          "$ref": "#/definitions/CacheProof"
+        },
+        "state": {
+          "$ref": "#/definitions/CacheState"
+        },
+        "touchedAt": {
+          "description": "The last use of the entry, which the lifetime counts from.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ttlMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "proof",
+        "state"
+      ],
+      "type": "object"
+    },
+    "CacheWhenGone": {
+      "description": "What happens to a conversation whose cache is gone when its next turn begins.",
+      "oneOf": [
+        {
+          "enum": [
+            "summarise",
+            "leave"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The head takes out of its own context what it no longer needs.",
+          "enum": [
+            "headEdits"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "CapabilityState": {
       "oneOf": [
         {
@@ -2642,6 +2953,18 @@
       },
       "type": "object"
     },
+    "ConfigGetPromptCacheSettingsParams": {
+      "description": "Params of `config/getPromptCacheSettings`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ConfigGetReactionSettingsParams": {
       "description": "Params of `config/getReactionSettings`.",
       "properties": {
@@ -3267,6 +3590,29 @@
       ],
       "type": "object"
     },
+    "ConfigSetPromptCacheSettingsParams": {
+      "additionalProperties": false,
+      "description": "Params of `config/setPromptCacheSettings`: the fields to change, the others stay.",
+      "properties": {
+        "input": {
+          "$ref": "#/definitions/PromptCacheChange"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
+        "opId"
+      ],
+      "type": "object"
+    },
     "ConfigSetReactionsEnabledParams": {
       "additionalProperties": false,
       "description": "Params of `config/setReactionsEnabled`.",
@@ -3853,6 +4199,119 @@
         "connectorId"
       ],
       "type": "object"
+    },
+    "ContextEditEntry": {
+      "description": "One part the head took out of its context. The transcript still shows it where it was.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/ContextEditKind"
+        },
+        "note": {
+          "description": "What the head left in its place.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tokens": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "tokens"
+      ],
+      "type": "object"
+    },
+    "ContextEditKind": {
+      "description": "What a part the head took out of its context is.",
+      "oneOf": [
+        {
+          "description": "The result of a tool.",
+          "enum": [
+            "result"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "What the head gave a tool as its input.",
+          "enum": [
+            "input"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "What the head said in an earlier answer.",
+          "enum": [
+            "answer"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ContextEditState": {
+      "description": "How the head's edit of its own context stands.",
+      "oneOf": [
+        {
+          "description": "The head is deciding; the turn begins after it.",
+          "enum": [
+            "running"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The entries were taken out.",
+          "enum": [
+            "done"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The head needs all of it: nothing was taken out.",
+          "enum": [
+            "kept"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The person stopped it: nothing was taken out, and the turn went on.",
+          "enum": [
+            "stopped"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The head came to no end in its time or its answers: nothing was taken out.",
+          "enum": [
+            "limit"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A request failed (`meta.detail` says why): nothing was taken out.",
+          "enum": [
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Everything was put back.",
+          "enum": [
+            "undone"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "CoreState": {
       "oneOf": [
@@ -13654,6 +14113,89 @@
       ],
       "type": "object"
     },
+    "PromptCacheChange": {
+      "additionalProperties": false,
+      "description": "The fields to change; the others stay as they are.",
+      "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheBefore"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keep": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "share": {
+          "description": "A whole number from 2 to 20.",
+          "format": "uint8",
+          "maximum": 20.0,
+          "minimum": 2.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "whenGone": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheWhenGone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PromptCacheSettings": {
+      "description": "The answer of `config/getPromptCacheSettings` and `config/setPromptCacheSettings`.",
+      "properties": {
+        "before": {
+          "$ref": "#/definitions/CacheBefore"
+        },
+        "beforeApplies": {
+          "description": "`false`: a summary was chosen and Auto-compact is off, so the choice does nothing.",
+          "type": "boolean"
+        },
+        "keep": {
+          "type": "boolean"
+        },
+        "rule": {
+          "$ref": "#/definitions/CacheRule"
+        },
+        "share": {
+          "description": "2 to 20 percent.",
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "whenGone": {
+          "$ref": "#/definitions/CacheWhenGone"
+        },
+        "whenGoneApplies": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "before",
+        "beforeApplies",
+        "keep",
+        "rule",
+        "share",
+        "whenGone",
+        "whenGoneApplies"
+      ],
+      "type": "object"
+    },
     "PromptContent": {
       "anyOf": [
         {
@@ -20826,6 +21368,17 @@
             "null"
           ]
         },
+        "cache": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Until when the provider holds the conversation's prompt cache; absent from a core that does not say."
+        },
         "compactBoundaryTokens": {
           "default": null,
           "format": "int64",
@@ -20890,6 +21443,47 @@
         },
         "stats": true
       },
+      "type": "object"
+    },
+    "ThreadContextEditUndoParams": {
+      "additionalProperties": false,
+      "description": "Params of `thread/contextEdit/undo`: the `contextEdit` item whose parts go back into the model's context.",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "itemId",
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "ThreadContextEditUndoResponse": {
+      "description": "Answer of `thread/contextEdit/undo`.",
+      "properties": {
+        "restored": {
+          "description": "How many parts went back.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "undone": {
+          "description": "The edit is undone. `false`: a compaction took its place meanwhile, and none of its parts is in the context any more.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "restored",
+        "undone"
+      ],
       "type": "object"
     },
     "ThreadContextStatusParams": {
@@ -21308,6 +21902,53 @@
           },
           "required": [
             "id",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The head's edit of its own context before a turn whose prompt cache was gone. Only what the model is sent changed.",
+          "properties": {
+            "entries": {
+              "default": [],
+              "items": {
+                "$ref": "#/definitions/ContextEditEntry"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "meta": {
+              "$ref": "#/definitions/ItemMeta",
+              "default": {}
+            },
+            "state": {
+              "$ref": "#/definitions/ContextEditState"
+            },
+            "tokensAfter": {
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "tokensBefore": {
+              "description": "The size of the conversation before and after, estimated.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "contextEdit"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "state",
+            "tokensAfter",
+            "tokensBefore",
             "type"
           ],
           "type": "object"
@@ -28432,6 +29073,14 @@
       },
       "result": true
     },
+    "config/getPromptCacheSettings": {
+      "params": {
+        "$ref": "#/definitions/ConfigGetPromptCacheSettingsParams"
+      },
+      "result": {
+        "$ref": "#/definitions/PromptCacheSettings"
+      }
+    },
     "config/getReactionSettings": {
       "params": {
         "$ref": "#/definitions/ConfigGetReactionSettingsParams"
@@ -28623,6 +29272,14 @@
         "$ref": "#/definitions/ConfigSetProfileParams"
       },
       "result": true
+    },
+    "config/setPromptCacheSettings": {
+      "params": {
+        "$ref": "#/definitions/ConfigSetPromptCacheSettingsParams"
+      },
+      "result": {
+        "$ref": "#/definitions/PromptCacheSettings"
+      }
     },
     "config/setReactionsEnabled": {
       "params": {
@@ -31211,6 +31868,14 @@
         "$ref": "#/definitions/ThreadCompactStartParams"
       },
       "result": true
+    },
+    "thread/contextEdit/undo": {
+      "params": {
+        "$ref": "#/definitions/ThreadContextEditUndoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/ThreadContextEditUndoResponse"
+      }
     },
     "thread/contextStatus": {
       "params": {

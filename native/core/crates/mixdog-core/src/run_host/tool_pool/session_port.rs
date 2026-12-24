@@ -391,6 +391,8 @@ pub struct DirectorySessionPort {
     parts: SessionPortParts,
     /// What resolves a call's `attachments`; unbound until [`Self::with_attachments`] names a bound cell.
     attachments: Arc<super::session_attachments::LateAttachments>,
+    /// Until when the caller's own prompt cache lives.
+    cache: Option<Arc<super::super::cache_keeper::CacheKeeper>>,
 }
 
 fn failed(message: impl Into<String>) -> PortError {
@@ -428,12 +430,18 @@ fn nested(header: &Header, outer: &str, key: &str) -> Option<String> {
 
 impl DirectorySessionPort {
     pub fn new(parts: SessionPortParts) -> Self {
-        Self { parts, attachments: Arc::default() }
+        Self { parts, attachments: Arc::default(), cache: None }
     }
 
     /// The port with the resolver of a call's `attachments`, bound once the session directory exists.
     pub fn with_attachments(mut self, attachments: Arc<super::session_attachments::LateAttachments>) -> Self {
         self.attachments = attachments;
+        self
+    }
+
+    /// The port with the keeper of the prompt cache, for the answer of `status`.
+    pub fn with_cache(mut self, cache: Arc<super::super::cache_keeper::CacheKeeper>) -> Self {
+        self.cache = Some(cache);
         self
     }
 
@@ -643,6 +651,7 @@ impl SessionPort for DirectorySessionPort {
             model: field(&header, "model"),
             effort: field(&header, "effort"),
             fast: header.get("fast") == Some(&Value::Bool(true)),
+            cache: self.cache.as_ref().filter(|_| super::super::cache_keeper::is_kept(&header)).map(|keeper| keeper.told_head(thread, &header)),
         }
     }
 
@@ -683,6 +692,11 @@ impl SessionPort for DirectorySessionPort {
             return Err(RenameError::UserTitle);
         }
         Ok(set)
+    }
+
+    async fn read_context(&self, thread: &ThreadId, name: &str) -> Result<Option<String>, PortError> {
+        let Some(directory) = self.cache.as_ref().and_then(|keeper| keeper.directory()) else { return Ok(None) };
+        directory.original_part(thread, name).await.map_err(core)
     }
 
     async fn schedule_compact(&self, thread: &ThreadId) -> Result<(), PortError> {

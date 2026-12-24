@@ -224,6 +224,20 @@ fn reasoning_item(mut row: Row, ctx: &Ctx<'_>) -> ThreadItem {
     ThreadItem::Reasoning { id: item_id(&id), summary: Vec::new(), content, meta: finish(meta, row) }
 }
 
+/// The row of the head's edit of its context (`context_edit`): the item's own fields, with `kind` and `detail` beside them.
+fn context_edit_item(mut row: Row, ctx: &Ctx<'_>) -> ThreadItem {
+    let id = id_of(&mut row);
+    row.shift_remove("kind");
+    let detail = take_str(&mut row, "detail");
+    let tokens_before = take_int(&mut row, "tokensBefore").unwrap_or(0).max(0) as u64;
+    let tokens_after = take_int(&mut row, "tokensAfter").unwrap_or(0).max(0) as u64;
+    let entries = take_as(&mut row, "entries").unwrap_or_default();
+    let state = take_as(&mut row, "state").unwrap_or(mixdog_protocol::ContextEditState::Kept);
+    let mut meta = meta_of(&mut row, ctx);
+    meta.detail = detail;
+    ThreadItem::ContextEdit { id: item_id(&id), tokens_before, tokens_after, entries, state, meta: finish(meta, row) }
+}
+
 fn blob_text(row: &mut Row, key: &str) -> Option<MaybeBlob<String>> {
     take_str(row, key).map(MaybeBlob::Inline)
 }
@@ -385,6 +399,7 @@ pub(in crate::session) fn item_of(row: Row, ctx: &Ctx<'_>) -> ThreadItem {
         "assistant" => assistant_item(row, ctx),
         "tool" => tool_item(row, ctx),
         "reasoning" => reasoning_item(row, ctx),
+        crate::session::context_edit::ROW if row.contains_key("state") => context_edit_item(row, ctx),
         "turndone" => {
             let end = turn_end_item(&row, ctx);
             end.unwrap_or_else(|| status_item(row, ctx))

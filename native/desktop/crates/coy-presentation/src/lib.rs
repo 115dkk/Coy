@@ -4,6 +4,7 @@
 //! then `open` the threads of interest. A foreground reader can await `ChangeReceiver::recv` on any executor.
 
 mod changes;
+mod context_edit;
 mod diff;
 mod jobs;
 pub mod listing;
@@ -22,6 +23,7 @@ use std::{
 };
 
 use indexmap::IndexMap;
+use mixdog_app_protocol::v2::cache::CacheStatus;
 use mixdog_app_protocol::v2::thread::{PendingUndoState, ThreadListResponse};
 use mixdog_app_protocol::v2::ultracode::UltracodeListResponse;
 use mixdog_app_server_client::{
@@ -34,6 +36,7 @@ use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 
 pub use changes::{ChangeReceiver, ChangeSet};
+pub use context_edit::{ContextEdit, TakenOut};
 pub use diff::{DiffFile, DiffScope};
 pub use jobs::{Agent, Job, JobState};
 use rows::Transcript;
@@ -66,6 +69,7 @@ struct State {
     activities: HashMap<String, Activity>,
     queues: HashMap<String, Vec<Queued>>,
     contexts: HashMap<String, ContextUse>,
+    caches: HashMap<String, CacheStatus>,
     handed_back: HashMap<String, Vec<HandedBack>>,
     undos: HashMap<String, Arc<PendingUndoState>>,
     /// By the session that conducts them. A session need not be open for that: one of its agents may be.
@@ -96,6 +100,18 @@ impl State {
         match context {
             Some(context) => self.contexts.insert(thread_id.into(), context),
             None => self.contexts.remove(thread_id),
+        };
+        true
+    }
+
+    /// Whether what is known of the thread's prompt cache has changed.
+    fn set_cache(&mut self, thread_id: &str, cache: Option<CacheStatus>) -> bool {
+        if self.caches.get(thread_id) == cache.as_ref() {
+            return false;
+        }
+        match cache {
+            Some(cache) => self.caches.insert(thread_id.into(), cache),
+            None => self.caches.remove(thread_id),
         };
         true
     }
@@ -215,6 +231,12 @@ impl PresentationModel {
     /// How full the context of an open thread is; a change of it comes as `lanes_changed`.
     pub fn context(&self, thread_id: &str) -> Option<ContextUse> {
         self.state().contexts.get(thread_id).copied()
+    }
+
+    /// Until when the provider holds the prompt cache of an open thread, as the core last said it: time passes without a word of it.
+    /// `None` for an older core, and while nothing was sent. A change of it comes as `lanes_changed`.
+    pub fn cache(&self, thread_id: &str) -> Option<CacheStatus> {
+        self.state().caches.get(thread_id).cloned()
     }
 
     /// Whether ultracode is on in an open thread, `None` for one that cannot have it; a change of it comes as `lanes_changed`.
@@ -482,6 +504,7 @@ impl ThreadObserver for PresentationModel {
         change.lanes_changed |= state.set_activity(thread_id, Activity::read(&params["state"]["runtime"]));
         change.lanes_changed |= state.set_queue(thread_id, Queued::read(&params["state"]["queued"]));
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
+        change.lanes_changed |= state.set_cache(thread_id, sessions::read_cache(&params["state"]["context"]));
         change.lanes_changed |= state.hand_back(thread_id, &params["state"]["promptRestore"]);
         change.lanes_changed |= state.set_undo(thread_id, &params["state"]["pendingUndo"]);
         change.lanes_changed |= state.set_ultracode(thread_id, params["state"]["ultracode"].as_bool());
@@ -522,6 +545,7 @@ impl ThreadObserver for PresentationModel {
         }
         if method == "thread/context/updated" {
             change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&p["value"]));
+            change.lanes_changed |= state.set_cache(thread_id, sessions::read_cache(&p["value"]));
         }
         if method == "thread/queue/changed" {
             change.lanes_changed |= state.set_queue(thread_id, Queued::read(&p["queued"]));
@@ -568,6 +592,7 @@ impl ThreadObserver for PresentationModel {
         state.activities.remove(thread_id);
         state.queues.remove(thread_id);
         state.contexts.remove(thread_id);
+        state.caches.remove(thread_id);
         state.handed_back.remove(thread_id);
         state.undos.remove(thread_id);
         state.runs.remove(thread_id);

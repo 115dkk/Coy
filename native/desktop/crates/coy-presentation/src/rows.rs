@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::ChangeSet;
+use crate::context_edit::ContextEdit;
 use crate::jobs::{Agent, Board, Job, JobState, Lives};
 use crate::ultracode::{RunCard, Runs, name_in_call};
 
@@ -224,6 +225,11 @@ pub enum Row {
         summary: Option<String>,
         status: Option<CompactionStatus>,
     },
+    /// The head took out of its own context what it no longer needs, or looked whether it could.
+    ContextEdit {
+        meta: RowMeta,
+        edit: Box<ContextEdit>,
+    },
     ToolCall {
         meta: RowMeta,
         name: String,
@@ -291,6 +297,7 @@ impl Row {
             | Self::AgentMessage { meta, .. }
             | Self::Reasoning { meta, .. }
             | Self::ContextCompaction { meta, .. }
+            | Self::ContextEdit { meta, .. }
             | Self::ToolCall { meta, .. }
             | Self::TurnEnd { meta, .. }
             | Self::StatusRow { meta, .. }
@@ -321,6 +328,10 @@ impl Row {
             ThreadItem::Reasoning { meta, summary, content, .. } => Self::Reasoning { meta: common(meta), summary, content },
             ThreadItem::ContextCompaction { meta, summary, status, .. } => {
                 Self::ContextCompaction { meta: common(meta), summary: summary.and_then(inline), status }
+            }
+            ThreadItem::ContextEdit { meta, state, tokens_before, tokens_after, entries, .. } => {
+                let edit = ContextEdit::read(state, (tokens_before, tokens_after), entries, meta.detail.as_deref(), meta.at);
+                Self::ContextEdit { meta: common(meta), edit: Box::new(edit) }
             }
             ThreadItem::SubAgentActivity { meta, agent, thread_id, .. } => {
                 let agent = Agent { name: display_agent_name(&agent), session: thread_id.map(|id| id.0), ..Agent::default() };

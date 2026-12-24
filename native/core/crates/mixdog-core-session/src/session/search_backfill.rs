@@ -154,9 +154,14 @@ impl StoredSessions for StoredSearchSessions {
 
 /// The model context as the search copy takes it: each message names its record's history position, so a hit opens
 /// the transcript at it (`thread/search`).
+/// An answer the head took out of its context (`context_edit`) says nothing here: the search copy holds it since its own turn.
 pub(crate) fn search_messages(rows: Vec<(mixdog_core_api::ids::ItemId, serde_json::Value)>) -> Vec<serde_json::Value> {
     rows.into_iter()
         .map(|(iid, mut body)| {
+            let left = super::context_edit::parts::taken_out(&body);
+            if left.iter().any(|(name, _)| super::context_edit::parts::named(name).1 == super::context_edit::parts::Part::Answer) {
+                body["content"] = serde_json::Value::from("");
+            }
             if let Some(fields) = body.as_object_mut().filter(|_| !iid.as_str().is_empty()) {
                 fields.insert(
                     mixdog_services::memory::session_search::db::MESSAGE_POSITION.into(),

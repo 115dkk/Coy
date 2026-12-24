@@ -479,6 +479,15 @@ crate::client_request_definitions! {
         mutation: op(Thread),
         origins: [Local, Ssh, Relay],
     },
+    /// Everything one edit of the head took out of its context goes back into it (ADR 0026).
+    ThreadContextEditUndo => "thread/contextEdit/undo" {
+        params: v2::thread::ThreadContextEditUndoParams,
+        result: v2::thread::ThreadContextEditUndoResponse,
+        scope: thread(thread_id),
+        class: C2,
+        mutation: op(Thread),
+        origins: [Local],
+    },
     /// Today's `restoreQueued`.
     ThreadQueueDelete => "thread/queue/delete" {
         params: v2::thread::ThreadQueueDeleteParams,
@@ -1700,6 +1709,15 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
+    /// How long a resting conversation's prompt cache is kept, and what happens once it is gone.
+    ConfigGetPromptCacheSettings => "config/getPromptCacheSettings" {
+        params: ConfigGetPromptCacheSettingsParams,
+        result: v2::cache::PromptCacheSettings,
+        scope: thread_or_shared_read(thread_id, "config"),
+        class: C1,
+        mutation: none,
+        origins: [Local],
+    },
     /// Today's session read action `getCompactionSettings`.
     ConfigGetCompactionSettings => "config/getCompactionSettings" {
         params: ConfigGetCompactionSettingsParams,
@@ -1897,6 +1915,15 @@ crate::client_request_definitions! {
         class: C2,
         mutation: op(Config),
         origins: [Local, Ssh, Relay],
+    },
+    /// Changes some of the prompt cache's settings; answers all of them as they are then.
+    ConfigSetPromptCacheSettings => "config/setPromptCacheSettings" {
+        params: ConfigSetPromptCacheSettingsParams,
+        result: v2::cache::PromptCacheSettings,
+        scope: thread_or_global(thread_id, "config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local],
     },
     /// Today's session configure action `setRecapEnabled`.
     ConfigSetRecapEnabled => "config/setRecapEnabled" {

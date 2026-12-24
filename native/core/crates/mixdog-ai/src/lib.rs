@@ -22,6 +22,7 @@ compile_error!(
 pub mod accounts;
 pub mod admission;
 pub mod broker;
+pub mod cache_keep;
 pub mod cache_tail;
 pub mod catalog;
 pub mod claude_floors;

@@ -1538,6 +1538,12 @@ impl ThreadHandle for SessionHandle {
 
     /// Node's `abortSession` over the run's prompt (`abort.mjs`): see [`super::stop`].
     async fn stop(&self, request: Stop) -> Result<Value, CoreError> {
+        // The head tidies its context: the person stops that, and their message goes on.
+        if let Some(turn) = self.cell.stop_own(request.turn.as_ref()) {
+            let mut reply = stop_reply(Some(&turn), false);
+            reply["reason"] = json!("context-edit");
+            return Ok(reply);
+        }
         let stopped = self.stop_turn(request).await;
         // An Agent stopping its own turn is the live parent signal for the agent jobs it started; a Lead's stop leaves delegated
         // work alone (`abortSession`, `session-turns.mjs`: `cancelBackgroundTasks({ surface: 'agent', callerSessionId })`).
@@ -1612,7 +1618,11 @@ impl SessionHandle {
 
     #[inline(never)]
     fn dispatch_rewind<'a>(&'a self, req: CoreRequest) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Reply, CoreError>> + Send + 'a>> {
-        Box::pin(self.rewind(req))
+        Box::pin(async move {
+            let reply = self.rewind(req).await?;
+            self.keep_put_back().await;
+            Ok(reply)
+        })
     }
 
     #[inline(never)]
@@ -1622,7 +1632,11 @@ impl SessionHandle {
 
     #[inline(never)]
     fn dispatch_undo_execute<'a>(&'a self, req: CoreRequest) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Reply, CoreError>> + Send + 'a>> {
-        Box::pin(self.undo_execute(req))
+        Box::pin(async move {
+            let reply = self.undo_execute(req).await?;
+            self.keep_put_back().await;
+            Ok(reply)
+        })
     }
 
     #[inline(never)]

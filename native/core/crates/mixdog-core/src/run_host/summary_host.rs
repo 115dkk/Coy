@@ -141,6 +141,15 @@ impl SummaryServices {
         crate::run_host::title_completion::TitleCompletion::new(self.deps.clone())
     }
 
+    /// The head's edit of its own context, asked over the same providers.
+    pub fn context_editor(
+        &self,
+        keeper: Arc<crate::run_host::cache_keeper::CacheKeeper>,
+        reuses: Arc<crate::run_host::result_reuse::LiveReuses>,
+    ) -> crate::run_host::context_edit::ContextEditor {
+        crate::run_host::context_edit::ContextEditor::new(keeper, self.deps.clone(), reuses)
+    }
+
     /// The host of one session. `header` names its own route (`provider`, `model`,
     /// `contextWindow`); a Maintainer-only user passes an empty header.
     pub fn host(&self, thread: &ThreadId, header: &Header) -> Arc<dyn SummaryHost> {

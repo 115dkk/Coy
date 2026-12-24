@@ -169,12 +169,12 @@ impl RowView {
         self.transcript.read_with(cx, |transcript, _| transcript.laid_out.get().is_some_and(|(width, _)| width < NARROW)).unwrap_or_default()
     }
 
-    fn emit(&self, event: TranscriptEvent, cx: &mut Context<Self>) {
+    pub(super) fn emit(&self, event: TranscriptEvent, cx: &mut Context<Self>) {
         let _ = self.transcript.update(cx, |_, cx| cx.emit(event));
     }
 
     /// Opens or closes a part of the card, or all of it.
-    fn unfold(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Self)) {
+    pub(super) fn unfold(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Self)) {
         let _ = self.transcript.update(cx, |transcript, cx| transcript.stay(cx));
         change(self);
         cx.notify();
@@ -300,7 +300,7 @@ impl RowView {
     }
 
     /// A quiet button of words, whose place is where the text around it begins.
-    fn quiet_button(&self, id: impl Into<ElementId>, words: SharedString, open: Option<bool>, app: &AppTheme) -> Button {
+    pub(super) fn quiet_button(&self, id: impl Into<ElementId>, words: SharedString, open: Option<bool>, app: &AppTheme) -> Button {
         let words = h_flex().gap(px(4.)).text_size(app.font_meta).text_color(app.text_muted).child(words);
         Button::new(id).ghost().h(px(24.)).px(px(6.)).ml(px(-6.)).child(words.children(open.map(|open| fold_mark(open, app))))
     }

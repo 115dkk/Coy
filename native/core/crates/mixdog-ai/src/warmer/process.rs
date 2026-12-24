@@ -111,6 +111,23 @@ impl ProcessWarmDeps {
         });
         priced.cost_usd.map(|_| priced.rates)
     }
+
+    /// The prices of a warm of `request` and of the write it saves.
+    pub fn prices_now(&self, request: &dyn WarmRequest, ttl_ms: f64, prompt_tokens: f64) -> Prices {
+        let fast = self.providers.fast_priced(request);
+        let one_hour = ttl_ms >= TTL_1H_MS;
+        let read = self.rates_of(request, fast, UsageArgs { cache_read_tokens: prompt_tokens, output_tokens: 1.0, ..UsageArgs::default() });
+        let write = self.rates_of(
+            request,
+            fast,
+            UsageArgs { cache_write_tokens: prompt_tokens, cache_write_1h_tokens: if one_hour { prompt_tokens } else { 0.0 }, ..UsageArgs::default() },
+        );
+        Prices {
+            read: per_token(read.as_ref(), "cacheReadCostPerM"),
+            write: per_token(write.as_ref(), if one_hour { "cacheWrite1hCostPerM" } else { "cacheWriteCostPerM" }),
+            output: per_token(read.as_ref(), "outputCostPerM"),
+        }
+    }
 }
 
 fn per_token(rates: Option<&serde_json::Map<String, Value>>, key: &str) -> Option<f64> {
@@ -155,19 +172,7 @@ impl WarmDeps for ProcessWarmDeps {
     /// charges cache reads, writes and the warm's one output token at the tier that length falls
     /// in), at the request's own service tier.
     async fn prices(&self, request: &dyn WarmRequest, ttl_ms: f64, prompt_tokens: f64) -> Result<Prices, String> {
-        let fast = self.providers.fast_priced(request);
-        let one_hour = ttl_ms >= TTL_1H_MS;
-        let read = self.rates_of(request, fast, UsageArgs { cache_read_tokens: prompt_tokens, output_tokens: 1.0, ..UsageArgs::default() });
-        let write = self.rates_of(
-            request,
-            fast,
-            UsageArgs { cache_write_tokens: prompt_tokens, cache_write_1h_tokens: if one_hour { prompt_tokens } else { 0.0 }, ..UsageArgs::default() },
-        );
-        Ok(Prices {
-            read: per_token(read.as_ref(), "cacheReadCostPerM"),
-            write: per_token(write.as_ref(), if one_hour { "cacheWrite1hCostPerM" } else { "cacheWriteCostPerM" }),
-            output: per_token(read.as_ref(), "outputCostPerM"),
-        })
+        Ok(self.prices_now(request, ttl_ms, prompt_tokens))
     }
 
     async fn send(

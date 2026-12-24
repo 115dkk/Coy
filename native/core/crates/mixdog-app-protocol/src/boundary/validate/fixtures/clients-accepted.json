@@ -4,7 +4,7 @@
     "method": "thread/start",
     "params": {
       "kind": "project",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000196"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000202"
     },
     "source": "native/core/crates/mixdog-cli/src/exec/launcher.rs:thread/start",
     "case": "required fields"
@@ -16,7 +16,7 @@
       "input": {
         "prompt": "prompt-1"
       },
-      "opId": "0190f3c2-7a31-7c00-8000-000000000197",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000203",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-cli/src/exec/run.rs:turn/start",
@@ -117,7 +117,7 @@
     "client": "tui",
     "method": "turn/retryFailed",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000198",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000204",
       "threadId": "threadId-1",
       "turnKey": "turnKey-1"
     },
@@ -151,18 +151,6 @@
   },
   {
     "client": "tui",
-    "method": "projectFs/searchText",
-    "params": {
-      "options": {
-        "query": "query-1"
-      },
-      "root": "root-1"
-    },
-    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:projectFs/searchText",
-    "case": "required fields"
-  },
-  {
-    "client": "tui",
     "method": "feed/unsubscribe",
     "params": {
       "feedId": "feedId-1"
@@ -179,6 +167,27 @@
   },
   {
     "client": "tui",
+    "method": "projectFs/searchText",
+    "params": {
+      "options": {},
+      "root": "root-1"
+    },
+    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:projectFs/searchText",
+    "case": "required fields"
+  },
+  {
+    "client": "tui",
+    "method": "thread/name/set",
+    "params": {
+      "opId": "0190f3c2-7a31-7c00-8000-000000000205",
+      "threadId": "threadId-1",
+      "title": "title-1"
+    },
+    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:thread/name/set",
+    "case": "required fields"
+  },
+  {
+    "client": "tui",
     "method": "initialize",
     "params": {
       "clientInfo": {
@@ -188,17 +197,6 @@
       }
     },
     "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:initialize",
-    "case": "required fields"
-  },
-  {
-    "client": "tui",
-    "method": "thread/name/set",
-    "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000231",
-      "threadId": "threadId-1",
-      "title": "title-1"
-    },
-    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:thread/name/set",
     "case": "required fields"
   },
   {
@@ -284,7 +282,7 @@
     "method": "thread/start",
     "params": {
       "kind": "project",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000199"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000206"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/start",
     "case": "required fields"
@@ -322,7 +320,7 @@
     "client": "phone",
     "method": "approval/provideSecret",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000200",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000207",
       "requestId": "requestId-1",
       "secret": "secret-1"
     },
@@ -387,7 +385,7 @@
     "method": "projectFs/recovery",
     "params": {
       "action": "action-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000201",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000208",
       "root": "root-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/recovery",
@@ -468,7 +466,7 @@
     "client": "phone",
     "method": "thread/undo",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000202",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000209",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/undo",
@@ -478,7 +476,7 @@
     "client": "phone",
     "method": "thread/undo/abandon",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000203",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000210",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/undo/abandon",
@@ -489,7 +487,7 @@
     "method": "room/remove",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000204"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000211"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/remove",
     "case": "required fields"
@@ -571,7 +569,7 @@
     "client": "phone",
     "method": "project/create",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000205",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000212",
       "path": "path-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:project/create",
@@ -582,7 +580,7 @@
     "method": "project/update",
     "params": {
       "alias": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000206",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000213",
       "path": "path-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:project/update",
@@ -592,7 +590,7 @@
     "client": "phone",
     "method": "project/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000207",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000214",
       "path": "path-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:project/delete",
@@ -643,7 +641,7 @@
     "params": {
       "content": "content-1",
       "expectedContent": "expectedContent-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000208",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000215",
       "rel": "rel-1",
       "root": "root-1"
     },
@@ -656,7 +654,7 @@
     "params": {
       "directory": true,
       "name": "name-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000209",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000216",
       "relDir": "relDir-1",
       "root": "root-1"
     },
@@ -668,7 +666,7 @@
     "method": "projectFs/rename",
     "params": {
       "newName": "newName-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000210",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000217",
       "rel": "rel-1",
       "root": "root-1"
     },
@@ -679,7 +677,7 @@
     "client": "phone",
     "method": "projectFs/move",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000211",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000218",
       "rel": "rel-1",
       "root": "root-1",
       "targetDirRel": "targetDirRel-1"
@@ -691,7 +689,7 @@
     "client": "phone",
     "method": "projectFs/copy",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000212",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000219",
       "rel": "rel-1",
       "root": "root-1",
       "targetDirRel": "targetDirRel-1"
@@ -703,7 +701,7 @@
     "client": "phone",
     "method": "projectFs/trash",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000213",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000220",
       "rel": "rel-1",
       "root": "root-1"
     },
@@ -753,7 +751,7 @@
     "params": {
       "content": "content-1",
       "expectedContent": "expectedContent-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000214",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000221",
       "sourcePath": "sourcePath-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/backup/write",
@@ -763,7 +761,7 @@
     "client": "phone",
     "method": "projectFs/backup/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000215",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000222",
       "sourcePath": "sourcePath-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/backup/delete",
@@ -783,7 +781,7 @@
     "client": "phone",
     "method": "projectFs/replaceText",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000216",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000223",
       "options": {},
       "replacement": "replacement-1",
       "root": "root-1"
@@ -806,7 +804,7 @@
     "client": "phone",
     "method": "lsp/request",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000217",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000224",
       "projectPath": "projectPath-1",
       "request": {},
       "root": "root-1"
@@ -819,7 +817,7 @@
     "method": "projectFs/writeTextBatch",
     "params": {
       "files": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000218",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000225",
       "root": "root-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/writeTextBatch",
@@ -889,7 +887,7 @@
     "method": "remoteAccess/registerPushSubscription",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000219"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000226"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/registerPushSubscription",
     "case": "required fields"
@@ -899,7 +897,7 @@
     "method": "remoteAccess/removePushSubscription",
     "params": {
       "endpoint": "endpoint-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000220"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000227"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/removePushSubscription",
     "case": "required fields"
@@ -909,7 +907,7 @@
     "method": "remoteAccess/registerNativePush",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000221"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000228"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/registerNativePush",
     "case": "required fields"
@@ -919,7 +917,7 @@
     "method": "remoteAccess/deliverScreenControllerKey",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000222"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000229"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/deliverScreenControllerKey",
     "case": "required fields"
@@ -939,7 +937,7 @@
     "client": "phone",
     "method": "remoteAccess/removeNativePush",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000223"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000230"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/removeNativePush",
     "case": "required fields"
@@ -964,7 +962,7 @@
     "client": "phone",
     "method": "config/value/write",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000224",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000231",
       "path": "path-1",
       "value": {}
     },
@@ -990,7 +988,7 @@
     "method": "update/desktop/command",
     "params": {
       "action": "check",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000225"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000232"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:update/desktop/command",
     "case": "required fields"
@@ -1000,7 +998,7 @@
     "method": "feedback/upload",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000226"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000233"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:feedback/upload",
     "case": "required fields"
@@ -1018,7 +1016,7 @@
     "client": "phone",
     "method": "notify/test",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000227"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000234"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:notify/test",
     "case": "required fields"
@@ -1038,7 +1036,7 @@
     "client": "phone",
     "method": "terminal/ensure",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000228",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000235",
       "options": {}
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:terminal/ensure",
@@ -1064,7 +1062,7 @@
     "client": "phone",
     "method": "terminal/dispose",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000229",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000236",
       "tabId": "tabId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:terminal/dispose",
@@ -1147,7 +1145,7 @@
     "method": "thread/readState/update",
     "params": {
       "messageCount": 1,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000230",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000237",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/readState/update",
@@ -1173,7 +1171,7 @@
     "client": "phone",
     "method": "thread/name/set",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000231",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000238",
       "threadId": "threadId-1",
       "title": "title-1"
     },
@@ -1184,7 +1182,7 @@
     "client": "phone",
     "method": "thread/continueInModel",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000232",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000239",
       "route": {
         "model": "model-1",
         "provider": "provider-1"
@@ -1198,7 +1196,7 @@
     "client": "phone",
     "method": "thread/quotaResume/schedule",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000233",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000240",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/quotaResume/schedule",
@@ -1208,7 +1206,7 @@
     "client": "phone",
     "method": "thread/quotaResume/cancel",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000234",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000241",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/quotaResume/cancel",
@@ -1218,7 +1216,7 @@
     "client": "phone",
     "method": "thread/backgroundTerminals/terminate",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000235",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000242",
       "taskId": "taskId-1",
       "threadId": "threadId-1"
     },
@@ -1229,7 +1227,7 @@
     "client": "phone",
     "method": "thread/backgroundTerminals/release",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000236",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000243",
       "taskId": "taskId-1",
       "threadId": "threadId-1"
     },
@@ -1269,7 +1267,7 @@
     "client": "phone",
     "method": "thread/metadata/update",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000237",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000244",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/metadata/update",
@@ -1279,7 +1277,7 @@
     "client": "phone",
     "method": "thread/archive",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000238",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000245",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/archive",
@@ -1289,7 +1287,7 @@
     "client": "phone",
     "method": "thread/unarchive",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000239",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000246",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/unarchive",
@@ -1299,7 +1297,7 @@
     "client": "phone",
     "method": "thread/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000240",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000247",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/delete",
@@ -1310,7 +1308,7 @@
     "method": "agent/home/open",
     "params": {
       "agentId": "agentId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000241"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000248"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:agent/home/open",
     "case": "required fields"
@@ -1320,7 +1318,7 @@
     "method": "agent/home/reset",
     "params": {
       "agentId": "agentId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000242"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000249"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:agent/home/reset",
     "case": "required fields"
@@ -1341,7 +1339,7 @@
       "agentId": "agentId-1",
       "entryId": "entryId-1",
       "indexRevision": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000243"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000250"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:agent/memory/delete",
     "case": "required fields"
@@ -1350,7 +1348,7 @@
     "client": "phone",
     "method": "thread/fork",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000244",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000251",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/fork",
@@ -1361,7 +1359,7 @@
     "method": "room/send",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000245"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000252"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/send",
     "case": "required fields"
@@ -1373,7 +1371,7 @@
       "input": {
         "prompt": "prompt-1"
       },
-      "opId": "0190f3c2-7a31-7c00-8000-000000000246",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000253",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:turn/start",
@@ -1392,7 +1390,7 @@
     "client": "phone",
     "method": "turn/takeover",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000247",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000254",
       "queuedId": "queuedId-1",
       "threadId": "threadId-1",
       "turnId": "turnId-1"
@@ -1412,7 +1410,7 @@
     "method": "room/create",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000248"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000255"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/create",
     "case": "required fields"
@@ -1422,7 +1420,7 @@
     "method": "room/update",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000249"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000256"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/update",
     "case": "required fields"
@@ -1432,7 +1430,7 @@
     "method": "room/continue",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000250"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000257"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/continue",
     "case": "required fields"
@@ -1442,7 +1440,7 @@
     "method": "room/leave",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000251"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000258"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/leave",
     "case": "required fields"
@@ -1452,7 +1450,7 @@
     "method": "room/reset",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000252"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000259"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/reset",
     "case": "required fields"
@@ -1477,7 +1475,7 @@
     "client": "phone",
     "method": "config/setBotOrder",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000253",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000260",
       "order": [
         "order-1"
       ]
@@ -1489,7 +1487,7 @@
     "client": "phone",
     "method": "route/set",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000254",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000261",
       "route": {}
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:route/set",
@@ -1499,7 +1497,7 @@
     "client": "phone",
     "method": "thread/queue/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000255",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000262",
       "restore": true,
       "threadId": "threadId-1"
     },
@@ -1529,7 +1527,7 @@
     "client": "phone",
     "method": "thread/clear",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000256",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000263",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/clear",
@@ -1539,7 +1537,7 @@
     "client": "phone",
     "method": "diagnostics/runDoctor",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000257"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000264"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:diagnostics/runDoctor",
     "case": "required fields"
@@ -1573,7 +1571,7 @@
     "method": "thread/start",
     "params": {
       "kind": "project",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000258"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000265"
     },
     "source": "packages/protocol-client/src/client.ts:thread/start",
     "case": "required fields"
@@ -1839,7 +1837,7 @@
     "client": "desktop",
     "method": "config/value/write",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000259",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000266",
       "path": "path-1",
       "value": {}
     },
@@ -2310,7 +2308,7 @@
     "client": "desktop",
     "method": "account/refreshProviderSetup",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000260"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000267"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:account/refreshProviderSetup",
     "case": "required fields"
@@ -2410,7 +2408,7 @@
     "client": "desktop",
     "method": "transfer/beginWrite",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000261",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000268",
       "size": 1
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:transfer/beginWrite",
@@ -2420,7 +2418,7 @@
     "client": "desktop",
     "method": "transfer/commit",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000262",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000269",
       "transferId": "transferId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:transfer/commit",
@@ -2800,7 +2798,7 @@
     "method": "feedback/upload",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000263"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000270"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:feedback/upload",
     "case": "required fields"
@@ -2831,7 +2829,7 @@
     "params": {
       "content": "content-1",
       "expectedContent": "expectedContent-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000264",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000271",
       "rel": "rel-1",
       "root": "root-1"
     },
@@ -2866,7 +2864,7 @@
     "client": "desktop",
     "method": "notify/test",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000265"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000272"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:notify/test",
     "case": "required fields"
@@ -2882,7 +2880,7 @@
     "client": "desktop",
     "method": "approval/provideSecret",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000266",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000273",
       "requestId": "requestId-1",
       "secret": "secret-1"
     },
@@ -2923,7 +2921,7 @@
       "action": {
         "type": "state"
       },
-      "opId": "0190f3c2-7a31-7c00-8000-000000000267"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000274"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/imageRecovery",
     "case": "required fields"
@@ -2932,7 +2930,7 @@
     "client": "desktop",
     "method": "thread/undo/abandon",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000268",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000275",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/undo/abandon",
@@ -2942,7 +2940,7 @@
     "client": "desktop",
     "method": "thread/undo",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000269",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000276",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/undo",
@@ -2953,7 +2951,7 @@
     "method": "thread/start",
     "params": {
       "kind": "project",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000270"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000277"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/start",
     "case": "required fields"
@@ -3019,7 +3017,7 @@
     "method": "projectFs/recovery",
     "params": {
       "action": "action-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000271",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000278",
       "root": "root-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/recovery",
@@ -3078,7 +3076,7 @@
     "method": "room/remove",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000272"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000279"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/remove",
     "case": "required fields"
@@ -3138,7 +3136,7 @@
     "client": "desktop",
     "method": "project/create",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000273",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000280",
       "path": "path-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:project/create",
@@ -3149,7 +3147,7 @@
     "method": "project/update",
     "params": {
       "alias": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000274",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000281",
       "path": "path-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:project/update",
@@ -3159,7 +3157,7 @@
     "client": "desktop",
     "method": "project/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000275",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000282",
       "path": "path-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:project/delete",
@@ -3190,7 +3188,7 @@
     "params": {
       "directory": true,
       "name": "name-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000276",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000283",
       "relDir": "relDir-1",
       "root": "root-1"
     },
@@ -3202,7 +3200,7 @@
     "method": "projectFs/rename",
     "params": {
       "newName": "newName-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000277",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000284",
       "rel": "rel-1",
       "root": "root-1"
     },
@@ -3213,7 +3211,7 @@
     "client": "desktop",
     "method": "projectFs/move",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000278",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000285",
       "rel": "rel-1",
       "root": "root-1",
       "targetDirRel": "targetDirRel-1"
@@ -3225,7 +3223,7 @@
     "client": "desktop",
     "method": "projectFs/copy",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000279",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000286",
       "rel": "rel-1",
       "root": "root-1",
       "targetDirRel": "targetDirRel-1"
@@ -3237,7 +3235,7 @@
     "client": "desktop",
     "method": "projectFs/trash",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000280",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000287",
       "rel": "rel-1",
       "root": "root-1"
     },
@@ -3287,7 +3285,7 @@
     "params": {
       "content": "content-1",
       "expectedContent": "expectedContent-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000281",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000288",
       "sourcePath": "sourcePath-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/backup/write",
@@ -3297,7 +3295,7 @@
     "client": "desktop",
     "method": "projectFs/backup/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000282",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000289",
       "sourcePath": "sourcePath-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/backup/delete",
@@ -3317,7 +3315,7 @@
     "client": "desktop",
     "method": "projectFs/replaceText",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000283",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000290",
       "options": {},
       "replacement": "replacement-1",
       "root": "root-1"
@@ -3340,7 +3338,7 @@
     "client": "desktop",
     "method": "lsp/request",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000284",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000291",
       "projectPath": "projectPath-1",
       "request": {},
       "root": "root-1"
@@ -3353,7 +3351,7 @@
     "method": "projectFs/writeTextBatch",
     "params": {
       "files": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000285",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000292",
       "root": "root-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/writeTextBatch",
@@ -3413,7 +3411,7 @@
     "method": "remoteAccess/registerPushSubscription",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000286"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000293"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/registerPushSubscription",
     "case": "required fields"
@@ -3423,7 +3421,7 @@
     "method": "remoteAccess/removePushSubscription",
     "params": {
       "endpoint": "endpoint-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000287"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000294"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/removePushSubscription",
     "case": "required fields"
@@ -3433,7 +3431,7 @@
     "method": "remoteAccess/registerNativePush",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000288"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000295"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/registerNativePush",
     "case": "required fields"
@@ -3443,7 +3441,7 @@
     "method": "remoteAccess/deliverScreenControllerKey",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000289"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000296"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/deliverScreenControllerKey",
     "case": "required fields"
@@ -3463,7 +3461,7 @@
     "client": "desktop",
     "method": "remoteAccess/removeNativePush",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000290"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000297"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/removeNativePush",
     "case": "required fields"
@@ -3482,7 +3480,7 @@
     "method": "update/desktop/command",
     "params": {
       "action": "check",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000291"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000298"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:update/desktop/command",
     "case": "required fields"
@@ -3511,7 +3509,7 @@
     "client": "desktop",
     "method": "terminal/ensure",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000292",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000299",
       "options": {}
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:terminal/ensure",
@@ -3528,7 +3526,7 @@
     "client": "desktop",
     "method": "terminal/dispose",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000293",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000300",
       "tabId": "tabId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:terminal/dispose",
@@ -3586,7 +3584,7 @@
       "input": {
         "prompt": "prompt-1"
       },
-      "opId": "0190f3c2-7a31-7c00-8000-000000000294",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000301",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:turn/start",
@@ -3597,7 +3595,7 @@
     "method": "room/send",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000295"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000302"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/send",
     "case": "required fields"
@@ -3607,7 +3605,7 @@
     "method": "thread/stageAttachmentOriginal",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000296"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000303"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/stageAttachmentOriginal",
     "case": "required fields"
@@ -3617,7 +3615,7 @@
     "method": "thread/resizeImage",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000297"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000304"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/resizeImage",
     "case": "required fields"
@@ -3627,7 +3625,7 @@
     "method": "media/startMediaJob",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000298"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000305"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:media/startMediaJob",
     "case": "required fields"
@@ -3647,7 +3645,7 @@
     "params": {
       "id": "id-1",
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000299"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000306"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:media/cacheMediaThumbnail",
     "case": "required fields"
@@ -3657,7 +3655,7 @@
     "method": "voice/transcribeAudio",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000300"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000307"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:voice/transcribeAudio",
     "case": "required fields"
@@ -3667,7 +3665,7 @@
     "method": "git/applyPatch",
     "params": {
       "cwd": "cwd-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000301",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000308",
       "patch": "patch-1",
       "path": "path-1"
     },
@@ -3699,7 +3697,7 @@
     "client": "desktop",
     "method": "config/setBotOrder",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000302",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000309",
       "order": [
         "order-1"
       ]
@@ -3711,7 +3709,7 @@
     "client": "desktop",
     "method": "route/set",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000303",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000310",
       "route": {}
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:route/set",
@@ -3721,7 +3719,7 @@
     "client": "desktop",
     "method": "thread/queue/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000304",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000311",
       "restore": true,
       "threadId": "threadId-1"
     },
@@ -3751,7 +3749,7 @@
     "client": "desktop",
     "method": "thread/clear",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000305",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000312",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/clear",
@@ -3761,7 +3759,7 @@
     "client": "desktop",
     "method": "diagnostics/runDoctor",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000306"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000313"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:diagnostics/runDoctor",
     "case": "required fields"
@@ -3770,7 +3768,7 @@
     "client": "desktop",
     "method": "thread/name/set",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000307",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000314",
       "threadId": "threadId-1",
       "title": "title-1"
     },
@@ -3781,7 +3779,7 @@
     "client": "desktop",
     "method": "thread/metadata/update",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000308",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000315",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/metadata/update",
@@ -3791,7 +3789,7 @@
     "client": "desktop",
     "method": "thread/archive",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000309",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000316",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/archive",
@@ -3801,7 +3799,7 @@
     "client": "desktop",
     "method": "thread/unarchive",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000310",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000317",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/unarchive",
@@ -3811,7 +3809,7 @@
     "client": "desktop",
     "method": "thread/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000311",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000318",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/delete",
@@ -3821,7 +3819,7 @@
     "client": "desktop",
     "method": "thread/backgroundTerminals/terminate",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000312",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000319",
       "taskId": "taskId-1",
       "threadId": "threadId-1"
     },
@@ -3895,7 +3893,7 @@
     "method": "projectFs/workspaceFile/write",
     "params": {
       "folders": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000313",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000320",
       "workspaceFile": "workspaceFile-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/workspaceFile/write",
@@ -3981,7 +3979,7 @@
     "method": "remoteAccess/setEnabled",
     "params": {
       "enabled": true,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000314"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000321"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/setEnabled",
     "case": "required fields"
@@ -3991,7 +3989,7 @@
     "method": "remoteAccess/setName",
     "params": {
       "name": "name-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000315"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000322"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/setName",
     "case": "required fields"
@@ -4002,7 +4000,7 @@
     "params": {
       "alias": "alias-1",
       "clientId": "clientId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000316"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000323"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/setClientAlias",
     "case": "required fields"
@@ -4011,7 +4009,7 @@
     "client": "desktop",
     "method": "remoteAccess/rotate",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000317"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000324"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/rotate",
     "case": "required fields"
@@ -4036,7 +4034,7 @@
     "params": {
       "approve": true,
       "claimId": "claimId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000318"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000325"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/resolveClaim",
     "case": "required fields"
@@ -4046,7 +4044,7 @@
     "method": "remoteAccess/pairCode",
     "params": {
       "action": "action-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000319"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000326"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/pairCode",
     "case": "required fields"
@@ -4056,7 +4054,7 @@
     "method": "remoteAccess/revokeClient",
     "params": {
       "clientId": "clientId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000320"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000327"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/revokeClient",
     "case": "required fields"
@@ -4066,7 +4064,7 @@
     "method": "remoteAccess/settleOwedControllerKeys",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000321"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000328"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/settleOwedControllerKeys",
     "case": "required fields"
@@ -4075,7 +4073,7 @@
     "client": "desktop",
     "method": "transfer/trash/entry",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000322",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000329",
       "path": "path-1",
       "rel": "rel-1"
     },
@@ -4144,7 +4142,7 @@
     "method": "mcp/beginMcpOAuthLogin",
     "params": {
       "name": "name-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000323"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000330"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:mcp/beginMcpOAuthLogin",
     "case": "required fields"
@@ -4153,7 +4151,7 @@
     "client": "desktop",
     "method": "account/beginOAuthProviderLogin",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000324",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000331",
       "providerId": "providerId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:account/beginOAuthProviderLogin",
@@ -4163,7 +4161,7 @@
     "client": "desktop",
     "method": "github/login/start",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000325"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000332"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:github/login/start",
     "case": "required fields"
@@ -4173,7 +4171,7 @@
     "method": "mcp/cancelMcpOAuthLogin",
     "params": {
       "flowId": "flowId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000326"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000333"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:mcp/cancelMcpOAuthLogin",
     "case": "required fields"
@@ -4183,7 +4181,7 @@
     "method": "account/cancelOAuthProviderLogin",
     "params": {
       "flowId": "flowId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000327"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000334"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:account/cancelOAuthProviderLogin",
     "case": "required fields"
@@ -4193,7 +4191,7 @@
     "method": "github/login/cancel",
     "params": {
       "flowId": "flowId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000328"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000335"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:github/login/cancel",
     "case": "required fields"
@@ -4202,7 +4200,7 @@
     "client": "desktop",
     "method": "remoteAccess/activate",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000329"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000336"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/activate",
     "case": "required fields"
@@ -4228,7 +4226,7 @@
     "method": "thread/readState/update",
     "params": {
       "messageCount": 1,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000330",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000337",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/readState/update",
@@ -4254,7 +4252,7 @@
     "client": "desktop",
     "method": "thread/continueInModel",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000331",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000338",
       "route": {
         "model": "model-1",
         "provider": "provider-1"
@@ -4268,7 +4266,7 @@
     "client": "desktop",
     "method": "thread/quotaResume/schedule",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000332",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000339",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/quotaResume/schedule",
@@ -4278,7 +4276,7 @@
     "client": "desktop",
     "method": "thread/quotaResume/cancel",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000333",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000340",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/quotaResume/cancel",
@@ -4288,7 +4286,7 @@
     "client": "desktop",
     "method": "thread/backgroundTerminals/release",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000334",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000341",
       "taskId": "taskId-1",
       "threadId": "threadId-1"
     },
@@ -4300,7 +4298,7 @@
     "method": "agent/home/open",
     "params": {
       "agentId": "agentId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000335"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000342"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:agent/home/open",
     "case": "required fields"
@@ -4310,7 +4308,7 @@
     "method": "agent/home/reset",
     "params": {
       "agentId": "agentId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000336"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000343"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:agent/home/reset",
     "case": "required fields"
@@ -4331,7 +4329,7 @@
       "agentId": "agentId-1",
       "entryId": "entryId-1",
       "indexRevision": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000337"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000344"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:agent/memory/delete",
     "case": "required fields"
@@ -4340,7 +4338,7 @@
     "client": "desktop",
     "method": "thread/fork",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000338",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000345",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/fork",
@@ -4359,7 +4357,7 @@
     "client": "desktop",
     "method": "turn/takeover",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000339",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000346",
       "queuedId": "queuedId-1",
       "threadId": "threadId-1",
       "turnId": "turnId-1"
@@ -4379,7 +4377,7 @@
     "method": "room/create",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000340"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000347"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/create",
     "case": "required fields"
@@ -4389,7 +4387,7 @@
     "method": "room/update",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000341"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000348"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/update",
     "case": "required fields"
@@ -4399,7 +4397,7 @@
     "method": "room/continue",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000342"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000349"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/continue",
     "case": "required fields"
@@ -4409,7 +4407,7 @@
     "method": "room/leave",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000343"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000350"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/leave",
     "case": "required fields"
@@ -4419,7 +4417,7 @@
     "method": "room/reset",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000344"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000351"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/reset",
     "case": "required fields"
@@ -4455,6 +4453,7 @@
           "provider": "provider-1"
         },
         "title": "title-1",
+        "ultracode": true,
         "workflowId": "workflowId-1",
         "worktree": {}
       },
@@ -4500,7 +4499,7 @@
         "prompt": "prompt-1"
       },
       "kind": "project",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000345",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000352",
       "projectPath": "projectPath-1",
       "session": {
         "approvalMode": "implicit",
@@ -4560,7 +4559,7 @@
         },
         "prompt": "prompt-1"
       },
-      "opId": "0190f3c2-7a31-7c00-8000-000000000346",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000353",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-cli/src/exec/run.rs:turn/start",
@@ -4679,7 +4678,7 @@
     "client": "tui",
     "method": "turn/retryFailed",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000347",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000354",
       "threadId": "threadId-1",
       "turnKey": "turnKey-1"
     },
@@ -4708,6 +4707,16 @@
   },
   {
     "client": "tui",
+    "method": "terminal/attach",
+    "params": {
+      "resumeFrom": {},
+      "tabId": "tabId-1"
+    },
+    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:terminal/attach",
+    "case": "every optional field"
+  },
+  {
+    "client": "tui",
     "method": "feed/unsubscribe",
     "params": {
       "feedId": "feedId-1"
@@ -4720,6 +4729,27 @@
     "method": "system/ports/unsubscribe",
     "params": {},
     "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:system/ports/unsubscribe",
+    "case": "every optional field"
+  },
+  {
+    "client": "tui",
+    "method": "projectFs/searchText",
+    "params": {
+      "options": {},
+      "root": "root-1"
+    },
+    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:projectFs/searchText",
+    "case": "every optional field"
+  },
+  {
+    "client": "tui",
+    "method": "thread/name/set",
+    "params": {
+      "opId": "0190f3c2-7a31-7c00-8000-000000000355",
+      "threadId": "threadId-1",
+      "title": "title-1"
+    },
+    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:thread/name/set",
     "case": "every optional field"
   },
   {
@@ -4856,7 +4886,7 @@
     "client": "phone",
     "method": "approval/provideSecret",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000348",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000356",
       "requestId": "requestId-1",
       "secret": "secret-1"
     },
@@ -4922,7 +4952,7 @@
     "params": {
       "action": "action-1",
       "id": "id-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000349",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000357",
       "revision": "revision-1",
       "root": "root-1"
     },
@@ -5015,7 +5045,7 @@
         "forcePaths-1"
       ],
       "mode": "conversationAndFiles",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000350",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000358",
       "position": "position-1",
       "previewToken": "previewToken-1",
       "threadId": "threadId-1"
@@ -5027,7 +5057,7 @@
     "client": "phone",
     "method": "thread/undo/abandon",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000351",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000359",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/undo/abandon",
@@ -5038,7 +5068,7 @@
     "method": "room/remove",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000352"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000360"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/remove",
     "case": "every optional field"
@@ -5125,7 +5155,7 @@
     "client": "phone",
     "method": "project/create",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000353",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000361",
       "path": "path-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:project/create",
@@ -5136,7 +5166,7 @@
     "method": "project/update",
     "params": {
       "alias": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000354",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000362",
       "path": "path-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:project/update",
@@ -5146,7 +5176,7 @@
     "client": "phone",
     "method": "project/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000355",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000363",
       "path": "path-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:project/delete",
@@ -5206,7 +5236,7 @@
       "content": "content-1",
       "encoding": "encoding-1",
       "expectedContent": "expectedContent-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000356",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000364",
       "rel": "rel-1",
       "root": "root-1"
     },
@@ -5219,7 +5249,7 @@
     "params": {
       "directory": true,
       "name": "name-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000357",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000365",
       "relDir": "relDir-1",
       "root": "root-1"
     },
@@ -5231,7 +5261,7 @@
     "method": "projectFs/rename",
     "params": {
       "newName": "newName-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000358",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000366",
       "rel": "rel-1",
       "root": "root-1"
     },
@@ -5242,7 +5272,7 @@
     "client": "phone",
     "method": "projectFs/move",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000359",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000367",
       "rel": "rel-1",
       "root": "root-1",
       "targetDirRel": "targetDirRel-1"
@@ -5254,7 +5284,8 @@
     "client": "phone",
     "method": "projectFs/copy",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000360",
+      "name": "name-1",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000368",
       "rel": "rel-1",
       "root": "root-1",
       "targetDirRel": "targetDirRel-1"
@@ -5266,7 +5297,7 @@
     "client": "phone",
     "method": "projectFs/trash",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000361",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000369",
       "rel": "rel-1",
       "root": "root-1",
       "viaHost": true
@@ -5318,7 +5349,7 @@
     "params": {
       "content": "content-1",
       "expectedContent": "expectedContent-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000362",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000370",
       "sourcePath": "sourcePath-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/backup/write",
@@ -5328,7 +5359,7 @@
     "client": "phone",
     "method": "projectFs/backup/delete",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000363",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000371",
       "sourcePath": "sourcePath-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/backup/delete",
@@ -5336,19 +5367,9 @@
   },
   {
     "client": "phone",
-    "method": "projectFs/searchText",
-    "params": {
-      "options": {},
-      "root": "root-1"
-    },
-    "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/searchText",
-    "case": "every optional field"
-  },
-  {
-    "client": "phone",
     "method": "projectFs/replaceText",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000364",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000372",
       "options": {},
       "relPaths": [
         "relPaths-1"
@@ -5374,7 +5395,7 @@
     "client": "phone",
     "method": "lsp/request",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000365",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000373",
       "projectPath": "projectPath-1",
       "request": {},
       "root": "root-1"
@@ -5387,7 +5408,7 @@
     "method": "projectFs/writeTextBatch",
     "params": {
       "files": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000366",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000374",
       "root": "root-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/writeTextBatch",
@@ -5464,7 +5485,7 @@
     "method": "remoteAccess/registerPushSubscription",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000367"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000375"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/registerPushSubscription",
     "case": "every optional field"
@@ -5474,7 +5495,7 @@
     "method": "remoteAccess/removePushSubscription",
     "params": {
       "endpoint": "endpoint-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000368"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000376"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/removePushSubscription",
     "case": "every optional field"
@@ -5484,7 +5505,7 @@
     "method": "remoteAccess/registerNativePush",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000369"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000377"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/registerNativePush",
     "case": "every optional field"
@@ -5494,7 +5515,7 @@
     "method": "remoteAccess/deliverScreenControllerKey",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000370"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000378"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/deliverScreenControllerKey",
     "case": "every optional field"
@@ -5514,7 +5535,7 @@
     "client": "phone",
     "method": "remoteAccess/removeNativePush",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000371",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000379",
       "token": "token-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/removeNativePush",
@@ -5546,7 +5567,7 @@
     "params": {
       "announce": "desktop",
       "mode": "replace",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000372",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000380",
       "path": "path-1",
       "value": {}
     },
@@ -5573,7 +5594,7 @@
     "params": {
       "action": "check",
       "confirmed": true,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000373"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000381"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:update/desktop/command",
     "case": "every optional field"
@@ -5583,7 +5604,7 @@
     "method": "feedback/upload",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000374"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000382"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:feedback/upload",
     "case": "every optional field"
@@ -5601,7 +5622,7 @@
     "client": "phone",
     "method": "notify/test",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000375",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000383",
       "target": "target-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:notify/test",
@@ -5622,21 +5643,11 @@
     "client": "phone",
     "method": "terminal/ensure",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000376",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000384",
       "options": {},
       "tabId": "tabId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:terminal/ensure",
-    "case": "every optional field"
-  },
-  {
-    "client": "phone",
-    "method": "terminal/attach",
-    "params": {
-      "resumeFrom": {},
-      "tabId": "tabId-1"
-    },
-    "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:terminal/attach",
     "case": "every optional field"
   },
   {
@@ -5650,7 +5661,7 @@
     "client": "phone",
     "method": "terminal/dispose",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000377",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000385",
       "tabId": "tabId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:terminal/dispose",
@@ -5724,7 +5735,7 @@
     "params": {
       "consumedUnread": true,
       "messageCount": 1,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000378",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000386",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/readState/update",
@@ -5734,6 +5745,7 @@
     "client": "phone",
     "method": "thread/search",
     "params": {
+      "includeReason": true,
       "query": "query-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/search",
@@ -5748,20 +5760,9 @@
   },
   {
     "client": "phone",
-    "method": "thread/name/set",
-    "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000379",
-      "threadId": "threadId-1",
-      "title": "title-1"
-    },
-    "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/name/set",
-    "case": "every optional field"
-  },
-  {
-    "client": "phone",
     "method": "thread/continueInModel",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000380",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000387",
       "route": {
         "account": "account-1",
         "contextPercent": 1,
@@ -5785,7 +5786,7 @@
     "client": "phone",
     "method": "thread/quotaResume/schedule",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000381",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000388",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/quotaResume/schedule",
@@ -5795,7 +5796,7 @@
     "client": "phone",
     "method": "thread/quotaResume/cancel",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000382",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000389",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/quotaResume/cancel",
@@ -5805,7 +5806,7 @@
     "client": "phone",
     "method": "thread/backgroundTerminals/terminate",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000383",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000390",
       "taskId": "taskId-1",
       "threadId": "threadId-1"
     },
@@ -5816,7 +5817,7 @@
     "client": "phone",
     "method": "thread/backgroundTerminals/release",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000384",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000391",
       "taskId": "taskId-1",
       "threadId": "threadId-1"
     },
@@ -5863,7 +5864,7 @@
     "method": "thread/metadata/update",
     "params": {
       "favorite": true,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000385",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000392",
       "projectPath": "projectPath-1",
       "threadId": "threadId-1"
     },
@@ -5874,7 +5875,7 @@
     "client": "phone",
     "method": "thread/archive",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000386",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000393",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/archive",
@@ -5884,7 +5885,7 @@
     "client": "phone",
     "method": "thread/unarchive",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000387",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000394",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/unarchive",
@@ -5895,7 +5896,7 @@
     "method": "thread/delete",
     "params": {
       "ifIdle": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000388",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000395",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/delete",
@@ -5906,7 +5907,7 @@
     "method": "agent/home/open",
     "params": {
       "agentId": "agentId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000389"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000396"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:agent/home/open",
     "case": "every optional field"
@@ -5916,7 +5917,7 @@
     "method": "agent/home/reset",
     "params": {
       "agentId": "agentId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000390"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000397"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:agent/home/reset",
     "case": "every optional field"
@@ -5937,7 +5938,7 @@
       "agentId": "agentId-1",
       "entryId": "entryId-1",
       "indexRevision": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000391"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000398"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:agent/memory/delete",
     "case": "every optional field"
@@ -5948,7 +5949,7 @@
     "params": {
       "compact": true,
       "intoThreadId": "intoThreadId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000392",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000399",
       "route": {
         "account": "account-1",
         "contextPercent": 1,
@@ -5973,7 +5974,7 @@
     "method": "room/send",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000393"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000400"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/send",
     "case": "every optional field"
@@ -5994,7 +5995,7 @@
     "client": "phone",
     "method": "turn/takeover",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000394",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000401",
       "queuedId": "queuedId-1",
       "threadId": "threadId-1",
       "turnId": "turnId-1"
@@ -6019,7 +6020,7 @@
     "method": "room/create",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000395"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000402"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/create",
     "case": "every optional field"
@@ -6029,7 +6030,7 @@
     "method": "room/update",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000396"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000403"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/update",
     "case": "every optional field"
@@ -6039,7 +6040,7 @@
     "method": "room/continue",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000397"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000404"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/continue",
     "case": "every optional field"
@@ -6049,7 +6050,7 @@
     "method": "room/leave",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000398"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000405"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/leave",
     "case": "every optional field"
@@ -6059,7 +6060,7 @@
     "method": "room/reset",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000399"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000406"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:room/reset",
     "case": "every optional field"
@@ -6077,7 +6078,7 @@
     "client": "phone",
     "method": "config/setBotOrder",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000400",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000407",
       "order": [
         "order-1"
       ],
@@ -6091,7 +6092,7 @@
     "method": "route/set",
     "params": {
       "agentId": "agentId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000401",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000408",
       "route": {},
       "threadId": "threadId-1"
     },
@@ -6103,7 +6104,7 @@
     "method": "thread/queue/delete",
     "params": {
       "currentText": "currentText-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000402",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000409",
       "queuedId": "queuedId-1",
       "restore": true,
       "submissionId": "submissionId-1",
@@ -6150,7 +6151,7 @@
     "client": "phone",
     "method": "thread/clear",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000403",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000410",
       "rebuildPrompt": true,
       "threadId": "threadId-1"
     },
@@ -6161,7 +6162,7 @@
     "client": "phone",
     "method": "diagnostics/runDoctor",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000404",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000411",
       "options": {},
       "threadId": "threadId-1"
     },
@@ -6688,7 +6689,7 @@
     "params": {
       "force": true,
       "minimumValidityMs": 1,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000405",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000412",
       "recheckKeychain": true,
       "refresh": true,
       "renewCredential": "renewCredential-1",
@@ -6795,7 +6796,7 @@
     "method": "transfer/beginWrite",
     "params": {
       "name": "name-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000406",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000413",
       "rel": "rel-1",
       "root": "root-1",
       "scope": "scope-1",
@@ -6808,7 +6809,7 @@
     "client": "desktop",
     "method": "transfer/commit",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000407",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000414",
       "transferId": "transferId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:transfer/commit",
@@ -7211,7 +7212,7 @@
       "action": {
         "type": "state"
       },
-      "opId": "0190f3c2-7a31-7c00-8000-000000000408",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000415",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/imageRecovery",
@@ -7232,7 +7233,7 @@
     "method": "thread/stageAttachmentOriginal",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000409",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000416",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/stageAttachmentOriginal",
@@ -7243,7 +7244,7 @@
     "method": "thread/resizeImage",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000410",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000417",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:thread/resizeImage",
@@ -7254,7 +7255,7 @@
     "method": "media/startMediaJob",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000411",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000418",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:media/startMediaJob",
@@ -7276,7 +7277,7 @@
     "params": {
       "id": "id-1",
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000412",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000419",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:media/cacheMediaThumbnail",
@@ -7287,7 +7288,7 @@
     "method": "voice/transcribeAudio",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000413",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000420",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:voice/transcribeAudio",
@@ -7298,7 +7299,7 @@
     "method": "git/applyPatch",
     "params": {
       "cwd": "cwd-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000414",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000421",
       "patch": "patch-1",
       "path": "path-1",
       "reverse": true
@@ -7348,7 +7349,7 @@
     "method": "projectFs/workspaceFile/write",
     "params": {
       "folders": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000415",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000422",
       "workspaceFile": "workspaceFile-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:projectFs/workspaceFile/write",
@@ -7428,7 +7429,7 @@
     "method": "remoteAccess/setEnabled",
     "params": {
       "enabled": true,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000416"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000423"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/setEnabled",
     "case": "every optional field"
@@ -7438,7 +7439,7 @@
     "method": "remoteAccess/setName",
     "params": {
       "name": "name-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000417"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000424"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/setName",
     "case": "every optional field"
@@ -7449,7 +7450,7 @@
     "params": {
       "alias": "alias-1",
       "clientId": "clientId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000418"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000425"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/setClientAlias",
     "case": "every optional field"
@@ -7458,7 +7459,7 @@
     "client": "desktop",
     "method": "remoteAccess/rotate",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000419"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000426"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/rotate",
     "case": "every optional field"
@@ -7483,7 +7484,7 @@
     "params": {
       "approve": true,
       "claimId": "claimId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000420"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000427"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/resolveClaim",
     "case": "every optional field"
@@ -7493,7 +7494,7 @@
     "method": "remoteAccess/pairCode",
     "params": {
       "action": "action-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000421"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000428"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/pairCode",
     "case": "every optional field"
@@ -7503,7 +7504,7 @@
     "method": "remoteAccess/revokeClient",
     "params": {
       "clientId": "clientId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000422"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000429"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/revokeClient",
     "case": "every optional field"
@@ -7513,7 +7514,7 @@
     "method": "remoteAccess/settleOwedControllerKeys",
     "params": {
       "input": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000423"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000430"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/settleOwedControllerKeys",
     "case": "every optional field"
@@ -7522,7 +7523,7 @@
     "client": "desktop",
     "method": "transfer/trash/entry",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000424",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000431",
       "path": "path-1",
       "permanent": true,
       "rel": "rel-1"
@@ -7592,7 +7593,7 @@
     "method": "mcp/beginMcpOAuthLogin",
     "params": {
       "name": "name-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000425",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000432",
       "options": {},
       "threadId": "threadId-1"
     },
@@ -7603,7 +7604,7 @@
     "client": "desktop",
     "method": "account/beginOAuthProviderLogin",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000426",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000433",
       "options": {},
       "providerId": "providerId-1",
       "threadId": "threadId-1"
@@ -7615,7 +7616,7 @@
     "client": "desktop",
     "method": "github/login/start",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000427",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000434",
       "openBrowser": true
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:github/login/start",
@@ -7626,7 +7627,7 @@
     "method": "mcp/cancelMcpOAuthLogin",
     "params": {
       "flowId": "flowId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000428",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000435",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:mcp/cancelMcpOAuthLogin",
@@ -7637,7 +7638,7 @@
     "method": "account/cancelOAuthProviderLogin",
     "params": {
       "flowId": "flowId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000429",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000436",
       "threadId": "threadId-1"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:account/cancelOAuthProviderLogin",
@@ -7648,7 +7649,7 @@
     "method": "github/login/cancel",
     "params": {
       "flowId": "flowId-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000430"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000437"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:github/login/cancel",
     "case": "every optional field"
@@ -7657,7 +7658,7 @@
     "client": "desktop",
     "method": "remoteAccess/activate",
     "params": {
-      "opId": "0190f3c2-7a31-7c00-8000-000000000431"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000438"
     },
     "source": "native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/legacy-client-methods.json:remoteAccess/activate",
     "case": "every optional field"
@@ -7986,17 +7987,6 @@
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:setToolMode",
     "case": "session action setToolMode"
-  },
-  {
-    "client": "desktop",
-    "method": "thread/setUltracode",
-    "params": {
-      "threadId": "thread-1",
-      "on": true,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000503"
-    },
-    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:setUltracode",
-    "case": "session action setUltracode"
   },
   {
     "client": "protocol-client",
@@ -8966,151 +8956,6 @@
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:deleteProjectInstruction",
     "case": "session action deleteProjectInstruction"
-  },
-  {
-    "client": "desktop",
-    "method": "autoMode/models",
-    "params": {},
-    "source": "native/core/crates/mixdog-services/src/decisions/service.rs:autoMode/models",
-    "case": "no fields"
-  },
-  {
-    "client": "desktop",
-    "method": "reach/read",
-    "params": {},
-    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/read",
-    "case": "phone settings"
-  },
-  {
-    "client": "desktop",
-    "method": "reach/write",
-    "params": {
-      "enabled": false,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000511"
-    },
-    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/write",
-    "case": "phone settings"
-  },
-  {
-    "client": "desktop",
-    "method": "reach/pairing/start",
-    "params": {
-      "look": {
-        "theme": "dark",
-        "locale": "en",
-        "reducedMotion": false
-      },
-      "opId": "0190f3c2-7a31-7c00-8000-000000000512"
-    },
-    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/pairing/start",
-    "case": "phone settings"
-  },
-  {
-    "client": "desktop",
-    "method": "reach/pairing/cancel",
-    "params": {
-      "pairingId": "pair-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000513"
-    },
-    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/pairing/cancel",
-    "case": "phone settings"
-  },
-  {
-    "client": "desktop",
-    "method": "reach/phone/rename",
-    "params": {
-      "id": "phone-1",
-      "name": "Pixel",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000514"
-    },
-    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/phone/rename",
-    "case": "phone settings"
-  },
-  {
-    "client": "desktop",
-    "method": "reach/phone/remove",
-    "params": {
-      "id": "phone-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000515"
-    },
-    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/phone/remove",
-    "case": "phone settings"
-  },
-  {
-    "client": "desktop",
-    "method": "ultracode/list",
-    "params": {
-      "threadId": "thread-1"
-    },
-    "source": "native/core/crates/mixdog-core/src/run_host/ultracode/service.rs:ultracode/list",
-    "case": "a run of the session"
-  },
-  {
-    "client": "desktop",
-    "method": "ultracode/read",
-    "params": {
-      "runId": "ultra_m1x2y3_1"
-    },
-    "source": "native/core/crates/mixdog-core/src/run_host/ultracode/service.rs:ultracode/read",
-    "case": "a run of the session"
-  },
-  {
-    "client": "desktop",
-    "method": "ultracode/stop",
-    "params": {
-      "runId": "ultra_m1x2y3_1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000504"
-    },
-    "source": "native/core/crates/mixdog-core/src/run_host/ultracode/service.rs:ultracode/stop",
-    "case": "a run of the session"
-  },
-  {
-    "client": "desktop",
-    "method": "instructions/listPromptLayers",
-    "params": {},
-    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:listPromptLayers",
-    "case": "session action listPromptLayers"
-  },
-  {
-    "client": "desktop",
-    "method": "instructions/savePromptLayer",
-    "params": {
-      "input": {
-        "id": "짧게 답하기",
-        "enabled": true,
-        "body": "Short answers."
-      },
-      "opId": "0190f3c2-7a31-7c00-8000-000000000501"
-    },
-    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:savePromptLayer",
-    "case": "session action savePromptLayer"
-  },
-  {
-    "client": "desktop",
-    "method": "instructions/deletePromptLayer",
-    "params": {
-      "id": "짧게 답하기",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000502"
-    },
-    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:deletePromptLayer",
-    "case": "session action deletePromptLayer"
-  },
-  {
-    "client": "desktop",
-    "method": "instructions/matchPromptLayer",
-    "params": {
-      "families": [
-        "gpt"
-      ],
-      "candidates": [
-        {
-          "provider": "openai",
-          "model": "o3"
-        }
-      ]
-    },
-    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:matchPromptLayer",
-    "case": "session action matchPromptLayer"
   },
   {
     "client": "protocol-client",
@@ -11060,7 +10905,7 @@
     "params": {
       "threadId": "thread-1",
       "source": "source-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000812"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000193"
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:addMarketplace",
     "case": "session action addMarketplace"
@@ -11071,7 +10916,7 @@
     "params": {
       "threadId": "thread-1",
       "marketplace": "marketplace-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000813"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000194"
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:refreshMarketplaces",
     "case": "session action refreshMarketplaces"
@@ -11083,7 +10928,7 @@
       "threadId": "thread-1",
       "marketplace": "marketplace-1",
       "removePlugins": true,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000814"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000195"
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:removeMarketplace",
     "case": "session action removeMarketplace"
@@ -11095,7 +10940,7 @@
       "threadId": "thread-1",
       "marketplace": "marketplace-1",
       "plugin": "plugin-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000815"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000196"
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:installMarketplacePlugin",
     "case": "session action installMarketplacePlugin"
@@ -11106,22 +10951,10 @@
     "params": {
       "threadId": "thread-1",
       "plugin": "plugin-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000816"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000197"
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:acknowledgePluginUpdate",
     "case": "session action acknowledgePluginUpdate"
-  },
-  {
-    "client": "protocol-client",
-    "method": "plugins/setAutoUpdate",
-    "params": {
-      "threadId": "thread-1",
-      "marketplace": "market",
-      "enabled": true,
-      "opId": "0190f3c2-7a31-7c00-8000-000000000817"
-    },
-    "source": "packages/protocol-client/src/actions/action-overrides.mjs:setPluginAutoUpdate",
-    "case": "session action setPluginAutoUpdate"
   },
   {
     "client": "protocol-client",
@@ -11141,7 +10974,7 @@
     "params": {
       "threadId": "thread-1",
       "args": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000193"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000198"
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:memoryControl",
     "case": "session action memoryControl"
@@ -11153,7 +10986,7 @@
       "threadId": "thread-1",
       "query": "query-1",
       "args": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000194"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000199"
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:recall",
     "case": "session action recall"
@@ -11164,10 +10997,22 @@
     "params": {
       "threadId": "thread-1",
       "options": {},
-      "opId": "0190f3c2-7a31-7c00-8000-000000000195"
+      "opId": "0190f3c2-7a31-7c00-8000-000000000200"
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:runDoctor",
     "case": "session action runDoctor"
+  },
+  {
+    "client": "protocol-client",
+    "method": "plugins/setAutoUpdate",
+    "params": {
+      "threadId": "thread-1",
+      "marketplace": "market",
+      "enabled": true,
+      "opId": "0190f3c2-7a31-7c00-8000-000000000201"
+    },
+    "source": "packages/protocol-client/src/actions/action-overrides.mjs:setPluginAutoUpdate",
+    "case": "session action setPluginAutoUpdate"
   },
   {
     "client": "phone",

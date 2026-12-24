@@ -13,6 +13,9 @@ impl SettingsEffects for Recorded {
     fn set_configured_shell(&self, command: &str) {
         self.0.lock().unwrap().push(json!(["setShell", command]));
     }
+    fn note_prompt_cache_changed(&self) {
+        self.0.lock().unwrap().push(json!(["promptCache"]));
+    }
     fn note_cache_warming_enabled(&self, enabled: bool) {
         self.0.lock().unwrap().push(json!(["cacheWarming", enabled]));
     }
@@ -109,4 +112,19 @@ async fn cache_warming_tells_the_warmer() {
     s.set_cache_warming_enabled(&json!(false)).await.unwrap();
     assert!(s.set_cache_warming_enabled(&json!("on")).await.is_err());
     assert_eq!(*effects.0.lock().unwrap(), vec![json!(["cacheWarming", true]), json!(["cacheWarming", false])]);
+}
+
+/// What is chosen about the prompt cache is stored whole, tells the warmer, and is there after a restart; a refused write
+/// changes nothing.
+#[tokio::test]
+async fn the_prompt_caches_settings_are_stored_whole_and_a_refused_write_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, effects) = settings(&dir, &json!({ "compaction": { "auto": false } }), None).await;
+    let first = json!({ "keep": true, "share": 10, "before": "refresh", "whenGone": "leave", "rule": "share", "beforeApplies": true, "whenGoneApplies": true });
+    assert_eq!(s.prompt_cache(), first);
+    let changed = s.set_prompt_cache(&json!({ "share": 5, "whenGone": "summarise" })).await.unwrap();
+    assert_eq!((&changed["share"], &changed["whenGone"], &changed["whenGoneApplies"]), (&json!(5), &json!("summarise"), &json!(false)));
+    assert_eq!(*effects.0.lock().unwrap(), vec![json!(["promptCache"])]);
+    assert!(s.set_prompt_cache(&json!({ "keep": false, "share": 21 })).await.is_err());
+    assert_eq!(reopen(&dir).await.prompt_cache(), changed);
 }

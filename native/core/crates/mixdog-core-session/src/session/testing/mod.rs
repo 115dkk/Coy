@@ -157,8 +157,29 @@ pub struct TestCompaction {
     pub idle_called: tokio::sync::Notify,
     /// What the thread's background summaries spent, handed to the ledger recorder at its close.
     pub closing_spends: Mutex<Vec<mixdog_agent::env::SummarySpend>>,
+    /// The host's answer to a conversation whose prompt cache may be gone; `None`: the idle rule decides.
+    pub gone: Mutex<Option<Arc<GoneAnswer>>>,
+    /// What the host says of the thread's prompt cache for the header it is asked about.
+    pub cache: Mutex<Option<CacheOf>>,
     /// An idle summary waits on it before asking whether the thread is still idle, when set.
     pub idle_hold: Mutex<Option<Arc<tokio::sync::Notify>>>,
+}
+
+/// What [`TestCompaction::cache`] says for a header.
+pub type CacheOf = fn(&mixdog_store::schema::record::Header) -> mixdog_app_protocol::v2::cache::CacheStatus;
+
+/// A host's [`super::cache_gone::WhenGone`] with one answer, and how often it was asked.
+pub struct GoneAnswer {
+    pub answer: super::cache_gone::Gone,
+    pub asked: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl super::cache_gone::WhenGone for GoneAnswer {
+    async fn before_turn(&self, _: &ThreadId) -> super::cache_gone::Gone {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        self.answer
+    }
 }
 
 /// What [`TestCompaction::commits`] runs for a thread.
@@ -216,6 +237,12 @@ impl super::turn_ops::ManualCompaction for TestCompaction {
     }
     fn idle_prep_at(&self, _: &ThreadId, _: &mixdog_store::schema::record::Header) -> Option<f64> {
         *lock(&self.idle_at)
+    }
+    fn cache_shown(&self, _: &ThreadId, header: &mixdog_store::schema::record::Header) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {
+        (*lock(&self.cache)).map(|of| of(header))
+    }
+    fn when_gone(&self, _: &mixdog_store::schema::record::Header) -> Option<Arc<dyn super::cache_gone::WhenGone>> {
+        lock(&self.gone).clone().map(|gone| gone as Arc<dyn super::cache_gone::WhenGone>)
     }
     async fn prepare_idle(&self, thread: &ThreadId, still_idle: &(dyn Fn() -> bool + Send + Sync)) {
         let hold = lock(&self.idle_hold).clone();

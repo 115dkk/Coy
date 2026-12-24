@@ -366,6 +366,9 @@ impl SettingsView {
         if let (Category::Layers, Some(panel)) = (category, &self.layers) {
             panel.update(cx, |panel, cx| panel.read(cx));
         }
+        if let (Category::General, Some(panel)) = (category, &self.general) {
+            panel.update(cx, |panel, cx| panel.shown(cx));
+        }
         if let (Category::Agents, Some(panel)) = (category, &self.agents) {
             panel.update(cx, |panel, cx| panel.shown(cx));
         }

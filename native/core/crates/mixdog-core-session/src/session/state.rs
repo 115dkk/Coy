@@ -313,6 +313,7 @@ fn merge_context(held: ThreadContext, new: ThreadContext) -> ThreadContext {
         raw_context_window: new.raw_context_window.or(held.raw_context_window),
         effective_context_window_percent: new.effective_context_window_percent.or(held.effective_context_window_percent),
         compact_boundary_tokens: new.compact_boundary_tokens.or(held.compact_boundary_tokens),
+        cache: new.cache.or(held.cache),
     }
 }
 

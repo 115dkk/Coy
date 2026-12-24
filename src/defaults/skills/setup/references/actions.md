@@ -101,6 +101,7 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `continue_in_model` — Switch a session whose last turn stopped on a usage limit onto another model (`sessionId`, `route`)
 - `schedule_quota_resume`, `cancel_quota_resume` — Resend a usage-limit-stopped turn of a session at its reset time, or drop that pending resume
 - `set_cache_warming_enabled` — Prompt-cache warming on/off (`status compaction` `promptCacheWarming`)
+- `set_prompt_cache` — Keep the prompt cache of a resting conversation, from which share of its lifetime on, and what happens once it is gone (`status compaction` `promptCache`)
 - `read_agent_settings` — Read an agent's action permissions, connector switches and always-allowed tools
 - `read_project_connectors` — Read a Project's connector switches
 - `set_agent_permission` — An agent's action permission (block/ask per action kind)
@@ -258,6 +259,12 @@ key's source.
   sub-agent sessions are always released on a finite timer (the provider's
   window, e.g. DeepSeek 24h; 1h for Codex/ChatGPT logins); unlimited does not
   disable it.
+- `set_prompt_cache` takes `promptCache` with any of `keep`, `share` (2 to 20
+  percent), `before` (`refresh` | `summary`) and `whenGone` (`headEdits` |
+  `summarise` | `leave`, the default). It decides for Lead sessions and chats, where idle
+  clearing no longer does; bots, headless runs and heartbeats keep the idle
+  rule. `summary` and `summarise` need Auto-compact: the answer's
+  `beforeApplies` and `whenGoneApplies` say whether a choice does anything.
 - Compaction supports `enabled` and a `compaction` object with either
   `mainBufferTokens` or `mainBufferPercent` (changing representation replaces
   the previous budget), `onModelChange` (compact before switching models) and

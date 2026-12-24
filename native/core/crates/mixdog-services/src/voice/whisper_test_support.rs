@@ -209,10 +209,14 @@ async fn serve(
             )
             .await;
         let _ = stream.shutdown().await;
-        // Wait for the caller to read the reply and close so paused-clock tests see no loopback I/O left in flight.
-        let mut eof = [0u8; 1];
-        let _ = stream.read(&mut eof).await;
-        served.notify_one();
+        // Wait for the caller to read the reply and close so paused-clock tests see no loopback I/O left in flight. In a task of its own:
+        // a caller that closes late does not hold up the next connection.
+        let served = served.clone();
+        tokio::spawn(async move {
+            let mut eof = [0u8; 1];
+            let _ = stream.read(&mut eof).await;
+            served.notify_one();
+        });
     }
 }
 

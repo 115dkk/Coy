@@ -1095,6 +1095,27 @@
     },
     {
       "class": "C2",
+      "method": "thread/contextEdit/undo",
+      "mutation": {
+        "domain": "thread",
+        "kind": "op"
+      },
+      "opScope": {
+        "field": "threadId",
+        "kind": "thread"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::thread::ThreadContextEditUndoParams",
+      "result": "v2::thread::ThreadContextEditUndoResponse",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C2",
       "method": "thread/queue/delete",
       "mutation": {
         "domain": "thread",
@@ -4114,6 +4135,26 @@
     },
     {
       "class": "C1",
+      "method": "config/getPromptCacheSettings",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConfigGetPromptCacheSettingsParams",
+      "result": "v2::cache::PromptCacheSettings",
+      "scope": {
+        "field": "threadId",
+        "key": "config",
+        "kind": "threadOrSharedRead"
+      }
+    },
+    {
+      "class": "C1",
       "method": "config/getCompactionSettings",
       "mutation": {
         "kind": "none"
@@ -4596,6 +4637,29 @@
       ],
       "params": "ConfigSetCacheWarmingEnabledParams",
       "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "key": "config",
+        "kind": "threadOrGlobal"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "config/setPromptCacheSettings",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConfigSetPromptCacheSettingsParams",
+      "result": "v2::cache::PromptCacheSettings",
       "scope": {
         "field": "threadId",
         "key": "config",

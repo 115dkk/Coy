@@ -80,6 +80,12 @@ pub struct ModelContext {
 }
 
 impl ModelContext {
+    /// The same context with the run's input row in its place, for a reader that takes the whole conversation of the turn and
+    /// adds nothing to it.
+    pub fn with_input(&self) -> Self {
+        Self { input: ItemId::from(String::new()), ..self.clone() }
+    }
+
     /// The lineage's model rows since its last compaction, oldest first, before the run's input
     /// row (today's `session.messages` at ask start). Read once the input row is durable. A row
     /// the log stores redacted reads as it was committed while this process holds it, as Node's
@@ -1184,6 +1190,22 @@ pub(crate) enum ProducerMsg {
         header: Option<DeferredHeader>,
         ack: oneshot::Sender<Result<(), RunError>>,
     },
+    /// [`RunPort::context_moves`].
+    ContextMoves {
+        reply: oneshot::Sender<u64>,
+    },
+    /// The head edited its own context ([`super::context_edit`]).
+    ContextChanged {
+        turn: TurnId,
+        change: super::context_edit::ContextChange,
+        moves: u64,
+        ack: oneshot::Sender<Result<(), RunError>>,
+    },
+    /// The row of an edit that changed nothing.
+    ContextEditRow {
+        turn: TurnId,
+        row: Value,
+    },
     ContextRewound {
         turn: TurnId,
         replacement: Vec<(ItemId, Value)>,
@@ -1284,6 +1306,24 @@ impl UsageReport {
             input_excludes_cache: delta.input_excludes_cache,
             tail_book: delta.tail_book,
         }
+    }
+}
+
+/// The time in which a Stop is for the work under [`Self::token`] and not for the turn; it ends with this value.
+pub struct OwnStop {
+    token: CancellationToken,
+    signals: Arc<super::control::RunSignals>,
+}
+
+impl OwnStop {
+    pub fn token(&self) -> &CancellationToken {
+        &self.token
+    }
+}
+
+impl Drop for OwnStop {
+    fn drop(&mut self) {
+        self.signals.set_own_stop(None);
     }
 }
 
@@ -1489,6 +1529,34 @@ impl RunPort {
 
     pub async fn section(&self, section: Section) -> Result<(), RunError> {
         self.send(ProducerMsg::Section(section)).await
+    }
+
+    /// While the answer is held, a Stop of the person ends what runs under its token and not the turn.
+    pub fn own_stop(&self) -> OwnStop {
+        let token = CancellationToken::new();
+        self.signals.set_own_stop(Some(token.clone()));
+        OwnStop { token, signals: self.signals.clone() }
+    }
+
+    /// How often the context changed so far, once all of that is stored: what is read of it from here on is at least that new.
+    pub async fn context_moves(&self) -> Result<u64, RunError> {
+        let (reply, rx) = oneshot::channel();
+        self.call(ProducerMsg::ContextMoves { reply }, rx).await
+    }
+
+    /// The model context restarts at `change`'s rows, with the row that says so ([`super::context_edit`]). `moves` is what
+    /// [`Self::context_moves`] said before the rows were read: refused when something changed the context since (a call in the
+    /// background ended). Resolves once it is durable; refused or failed, the context is the one before.
+    pub async fn context_changed(&self, change: super::context_edit::ContextChange, moves: u64) -> Result<(), RunError> {
+        let (ack, rx) = oneshot::channel();
+        // As a commit's, its answer is waited for whatever becomes of the turn: what is written is never told as refused.
+        self.tx.send(ProducerMsg::ContextChanged { turn: self.turn.clone(), change, moves, ack }).await.map_err(|_| RunError::Closed)?;
+        rx.await.map_err(|_| RunError::Closed)?
+    }
+
+    /// The row of an edit that changed nothing, a cancelled turn's too.
+    pub async fn context_edit_row(&self, row: Value) -> Result<(), RunError> {
+        self.tx.send(ProducerMsg::ContextEditRow { turn: self.turn.clone(), row }).await.map_err(|_| RunError::Closed)
     }
 
     /// `item/started` (not persisted).

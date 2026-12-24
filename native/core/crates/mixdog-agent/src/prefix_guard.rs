@@ -34,7 +34,7 @@ const COMPACTION_INTENTS: [&str; 4] = ["automatic_compaction", "deferred_body_co
 
 /// The intent of a rewrite that is no compaction: a repaired transcript, a history reloaded from the store, an attachment
 /// moved to a reference, rejected thinking dropped.
-pub(crate) const TRANSCRIPT_REBUILD: &str = "transcript_rebuild";
+pub const TRANSCRIPT_REBUILD: &str = "transcript_rebuild";
 
 /// Whether a send tagged `intent` carries a history the run rewrote on purpose.
 pub(crate) fn is_rewrite_intent(intent: &str) -> bool {

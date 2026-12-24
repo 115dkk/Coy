@@ -1537,6 +1537,8 @@ pub struct HostServices {
     pub exclusions: Arc<mixdog_core_session::session::SessionToolExclusions>,
     /// The settings reconcile every turn starts with; bound once the surface host exists.
     pub turn_settings: Arc<super::turn_settings::LateTurnSettings>,
+    /// The head's edit of its own context before a turn whose prompt cache is gone.
+    pub context_editor: Option<Arc<super::context_edit::ContextEditor>>,
 }
 pub struct HostRunParts {
     services: HostServices,
@@ -1707,6 +1709,10 @@ impl RunParts for HostRunParts {
         if let Some(shells) = &self.services.shells {
             shells.reap_since(&mixdog_protocol::ThreadId::from(thread.as_str()), since_ms.max(0) as u64);
         }
+    }
+
+    fn context_editor(&self) -> Option<Arc<super::context_edit::ContextEditor>> {
+        self.services.context_editor.clone()
     }
 
     fn reset_turn_shells(&self, thread: &ThreadId) {

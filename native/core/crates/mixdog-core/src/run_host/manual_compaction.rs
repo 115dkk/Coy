@@ -91,17 +91,30 @@ pub struct HostManualCompaction {
     warm_uses: Option<Arc<mixdog_ai::warmer::stores::TouchStore>>,
     /// The threads' saved requests and background summaries: an idle thread's summary forks its last request.
     saved: Option<Arc<super::side_question_store::SideQuestionStore>>,
+    /// The prompt cache's keeper: when a summary somebody chose for the end of the cache is written.
+    cache: Option<Arc<super::cache_keeper::CacheKeeper>>,
 }
 
 impl HostManualCompaction {
     pub fn new(parts: ManualParts) -> Self {
-        Self { parts, prepared: Mutex::new(HashMap::new()), warm_uses: None, saved: None }
+        Self { parts, prepared: Mutex::new(HashMap::new()), warm_uses: None, saved: None, cache: None }
     }
 
     /// The side-question store, for the idle thread's background summary.
     pub fn with_saved_requests(mut self, saved: Arc<super::side_question_store::SideQuestionStore>) -> Self {
         self.saved = Some(saved);
         self
+    }
+
+    /// The prompt cache's keeper (ADR 0026).
+    pub fn with_cache(mut self, cache: Arc<super::cache_keeper::CacheKeeper>) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
+    /// When the summary somebody chose for the end of `thread`'s cache is written.
+    fn chosen_summary_at(&self, thread: &ThreadId, header: &Header) -> Option<f64> {
+        self.cache.as_ref()?.summary_at(thread, header).filter(|_| auto_compact::allowed(header, None))
     }
 
     /// Lets go of the meters prepared for `thread`, whichever provider they were for.
@@ -709,8 +722,10 @@ impl HostManualCompaction {
         }
         let Ok(Some(plan)) = forced_plan(&snapshot, &session_messages) else { return };
         // Switched off since the timer was armed (itself, or Auto-compact): no idle summary.
+        let chosen = self.chosen_summary_at(thread, &snapshot.header).is_some();
         let settings = parts.config.run_settings(thread, &snapshot.header).compact;
-        let Some(mut settings) = settings.filter(|settings| settings.idle_precompute && auto_compact::allowed(&snapshot.header, None)) else { return };
+        let wanted = |ahead: bool| (ahead || chosen) && auto_compact::allowed(&snapshot.header, None);
+        let Some(mut settings) = settings.filter(|settings| wanted(settings.idle_precompute)) else { return };
         settings.handoff_timeout_ms = handoff_summary_timeout_ms(&snapshot.header);
         let input = CompactorInput {
             settings,
@@ -747,8 +762,24 @@ impl ManualCompaction for HostManualCompaction {
 
     fn idle_prep_at(&self, thread: &ThreadId, header: &Header) -> Option<f64> {
         let saved = self.saved.as_ref()?;
+        if let Some(at) = self.chosen_summary_at(thread, header) {
+            return Some(at);
+        }
         self.parts.config.run_settings(thread, header).compact.filter(|settings| settings.idle_precompute && auto_compact::allowed(header, None))?;
         saved.idle_prep_at(thread).map(|at| at as f64)
+    }
+
+    fn cache_shown(&self, thread: &ThreadId, header: &Header) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {
+        self.cache.as_ref()?.shown_now(thread, header)
+    }
+
+    fn when_gone(&self, header: &Header) -> Option<Arc<dyn mixdog_core_session::session::cache_gone::WhenGone>> {
+        let keeper = self.cache.clone().filter(|_| super::cache_keeper::is_kept(header))?;
+        Some(keeper as Arc<dyn mixdog_core_session::session::cache_gone::WhenGone>)
+    }
+
+    fn summary_chosen(&self, thread: &ThreadId, header: &Header) -> bool {
+        self.chosen_summary_at(thread, header).is_some()
     }
 
     async fn prepare_idle(&self, thread: &ThreadId, still_idle: &(dyn Fn() -> bool + Send + Sync)) {

@@ -331,6 +331,21 @@ pub trait ManualCompaction: Send + Sync {
     /// nothing of the transcript changes. `still_idle` is asked right before the fork starts: a turn that began meanwhile
     /// gets none sent into it.
     async fn prepare_idle(&self, _thread: &ThreadId, _still_idle: &(dyn Fn() -> bool + Send + Sync)) {}
+    /// Whether the person chose a summary for the end of this thread's prompt cache, and one is due for it
+    /// ([`super::cache_gone`]).
+    fn summary_chosen(&self, _thread: &ThreadId, _header: &mixdog_store::schema::record::Header) -> bool {
+        false
+    }
+    /// Until when the provider holds the prompt cache of the conversation whose header is `header`, for clients; `None` where nobody
+    /// says so.
+    fn cache_shown(&self, _thread: &ThreadId, _header: &mixdog_store::schema::record::Header) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {
+        None
+    }
+    /// What happens to the conversation whose header is `header` when its prompt cache is gone and its next turn begins; `None`
+    /// for one the setting does not concern, where upstream's idle rule decides ([`super::cache_gone`]).
+    fn when_gone(&self, _header: &mixdog_store::schema::record::Header) -> Option<std::sync::Arc<dyn super::cache_gone::WhenGone>> {
+        None
+    }
     /// The user came back before the thread's cache expired: a summary written for its auto-clear is let go.
     fn drop_idle_prep(&self, _thread: &ThreadId) {}
     /// The thread's session ended: its background summary is let go, and what it spent goes to `record` (the usage

@@ -160,6 +160,7 @@ const REFUSAL_NOTICE: &str = "The model refused to respond (safety refusal) — 
 
 mod approvals;
 mod compaction_reminder;
+mod context_change;
 #[cfg(test)]
 mod cut_call_tests;
 mod display_rows;
@@ -1323,6 +1324,13 @@ pub(crate) enum Inbox {
         cancel: Option<mixdog_agent::cancel::Cancel>,
         tx: oneshot::Sender<Result<super::turn_ops::CompactionCommit, CoreError>>,
     },
+    /// A model context rewritten between turns ([`super::context_edit`]), made of `snapshot`. `false`: a turn runs, or the context
+    /// is another one by now.
+    CommitContextChange {
+        snapshot: Vec<(mixdog_core_api::ids::ItemId, Value)>,
+        change: super::context_edit::ContextChange,
+        tx: oneshot::Sender<Result<bool, CoreError>>,
+    },
     /// `pushNotice(text, tone)` of the hosted runtime with no `transcript` option: the polished
     /// text as a toast of the session. Answered once the toast is in the session's state.
     PushToast {
@@ -1664,6 +1672,8 @@ pub(in crate::session) enum JobDone {
     CompactionEnded(u64),
     /// The compaction the session tool scheduled answered.
     ScheduledCompactionEnded,
+    /// The context a change made between turns is committed to.
+    ContextChangeRows(Box<context_change::ChangeRows>),
     /// The idle auto-clear's check of the thread's context meter answered: whether the turn waiting to start is to be
     /// preceded by a compaction.
     IdleClearChecked(bool),
@@ -2413,6 +2423,8 @@ pub(crate) struct SessionActor {
     /// The user conversation rows this actor has taken (a prompt, a carried or posted user row): an inheritance decided on
     /// an empty heir writes only while the count still stands ([`Inbox::ConversationRows`]).
     conversation_rows: u64,
+    /// The records so far that changed what the model context is read from (`context_change`).
+    context_moves: u64,
     /// `None`: not read yet; `Some(None)`: the failed turn has none.
     retry_provenance: Option<Option<Value>>,
     /// The failed message a retained retry resends (`retainedUserTurn`): the retry row keeps its id and carries its
@@ -2753,6 +2765,7 @@ impl SessionActor {
             prune_deferred: false,
             prunes: Default::default(),
             conversation_rows: 0,
+            context_moves: 0,
             retry_provenance: None,
             retry_prior: None,
             runs_begun: 0,
@@ -3006,6 +3019,7 @@ impl SessionActor {
         let record = Arc::new(record);
         // Rows leave the model context with a compaction or a rewind; a call enters it with the assistant row that makes it.
         let rows_leave = matches!(&*record, Record::Compacted(_) | Record::Rewind(_));
+        self.context_moves += u64::from(rows_leave || matches!(&*record, Record::Amend(_)) || matches!(&*record, Record::Item(item) if item.model));
         if let Record::Item(item) = &*record
             && item.role.as_ref().is_some_and(|role| role.as_str() == "assistant")
             && let Slot::Inline(body) = &item.body
@@ -3155,6 +3169,13 @@ impl SessionActor {
         };
         if moves.window || moves.held || moves.choice {
             let context = figures.clone().unwrap_or_default();
+            self.accept_view_after(Some(entry), Change::Section(Section::Context(context)), Vec::new(), Vec::new());
+        }
+        // Another route has another prompt cache, or none.
+        if moves.route
+            && let Some(cache) = self.deps.compaction.cache_shown(&self.id, &self.projected.header)
+        {
+            let context = mixdog_app_protocol::v2::thread::ThreadContext { cache: Some(cache), ..Default::default() };
             self.accept_view_after(Some(entry), Change::Section(Section::Context(context)), Vec::new(), Vec::new());
         }
         if moves.route {
@@ -3728,6 +3749,7 @@ impl SessionActor {
                     self.replied(op, tx, result);
                 }
             }
+            JobDone::ContextChangeRows(done) => self.context_change_rows(*done),
             JobDone::IdleClearChecked(due) => self.idle_clear_checked(due),
             JobDone::IdleClearEnded(skipped) => self.idle_clear_ended(skipped),
             JobDone::IdlePrepDue(generation) => self.idle_prep_due(generation),
@@ -5092,6 +5114,7 @@ impl SessionActor {
                     .collect();
                 let _ = tx.send(rows);
             }
+            Inbox::CommitContextChange { snapshot, change, tx } => self.commit_context_change(snapshot, change, tx),
             Inbox::CommitCompaction { snapshot, compaction, header, cancel, tx } => self.commit_compaction(snapshot, compaction, header, cancel, tx),
             Inbox::PushToast { text, tone, notice, tx } => {
                 // The caller is told when the toast is published, not when it is queued: an earlier unacknowledged record holds it back.

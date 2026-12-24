@@ -819,6 +819,7 @@ impl Shell {
         for tab in &self.tabs {
             let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
             let context = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.context(thread));
+            let cache = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.cache(thread));
             let running = tab.thread_id.as_ref().and_then(|thread| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
                 Some(Running { activity: model.as_ref()?.activity(thread)?, waits_for: lane.and_then(Wait::of), stopping: self.stopping.contains(thread) })
@@ -858,7 +859,7 @@ impl Shell {
                 composer.set_running(running, cx);
                 composer.set_starting(starting, cx);
                 composer.set_queued(queued, cx);
-                composer.set_context(context, cx);
+                composer.set_context(context, cache, cx);
                 composer.set_ultracode(ultracode, cx);
             });
             if let Some(transcript) = &tab.transcript {
@@ -959,6 +960,7 @@ impl Shell {
                 let thread = transcript.read(cx).thread_id().to_owned();
                 this.change_turn(thread, end.clone(), checkpoint.clone(), *again, window, cx);
             }
+            TranscriptEvent::PutBack(edit) => this.put_back(transcript.read(cx).thread_id().to_owned(), edit.clone(), window, cx),
             TranscriptEvent::ShowRun(run) => this.show_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
             TranscriptEvent::StopRun(run) => this.stop_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
             TranscriptEvent::ReadRun(run) => this.read_run(transcript.clone(), run.clone(), cx),
@@ -1312,8 +1314,13 @@ impl Shell {
             let result = stopping.await;
             let _ = this.update_in(cx, |shell, window, cx| {
                 match &result {
-                    Some(Ok((prompt, names))) => {
-                        if let Some(prompt) = shell.outbox.answered(names, prompt.clone()) {
+                    // It ended the edit of the context alone. The turn can be stopped as well.
+                    Some(Ok(stopped)) if stopped.goes_on => {
+                        shell.stopping.remove(&thread);
+                        shell.sync_composers(cx);
+                    }
+                    Some(Ok(stopped)) => {
+                        if let Some(prompt) = shell.outbox.answered(&stopped.names, stopped.prompt.clone()) {
                             shell.give_back(&composer, prompt, window, cx);
                         }
                     }
