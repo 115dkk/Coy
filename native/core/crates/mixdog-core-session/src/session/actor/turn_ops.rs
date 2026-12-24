@@ -440,7 +440,7 @@ impl SessionActor {
                 return None;
             }
         }
-        let decides = self.deps.compaction.when_gone().is_some();
+        let decides = self.deps.compaction.when_gone(&self.acked.header).is_some();
         let config = self.deps.compaction.route_config(&self.acked.header).auto_clear.as_ref().and_then(idle_config_of);
         // The person's own choice does not look at the clock: any conversation may have lost its entry.
         let config = if decides { config.unwrap_or(EVERY_CONVERSATION) } else { config? };
@@ -561,7 +561,7 @@ impl SessionActor {
         self.idle_clearing = true;
         let (config, activity, now) = gate;
         let (jobs, gauge, thread) = (self.jobs_tx.clone(), self.deps.context_status.clone(), self.id.clone());
-        let decides = self.deps.compaction.when_gone();
+        let decides = self.deps.compaction.when_gone(&self.acked.header);
         tokio::spawn(async move {
             if let Some(decides) = decides {
                 let _ = jobs.send(JobDone::IdleClearChecked(decides.before_turn(&thread).await == super::super::cache_gone::Gone::Summarise));
@@ -577,7 +577,8 @@ impl SessionActor {
     pub(super) fn idle_clear_checked(&mut self, due: bool) {
         // A compaction already running (a manual one admitted while the meter was read) is the clear: `commandBusy` kept 1.4.5's
         // drain from reaching `autoClearBeforeSubmit` meanwhile, so two commands never own the status at once.
-        if !due || self.compaction_blocked() || self.compacting() {
+        // Whoever judged it due, Auto-compact is asked here, right before the history would be replaced.
+        if !due || !self.summarises_alone() || self.compaction_blocked() || self.compacting() {
             self.idle_clearing = false;
             self.idle_cleared = true;
             return;

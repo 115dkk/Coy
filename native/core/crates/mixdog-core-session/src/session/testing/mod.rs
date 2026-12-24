@@ -238,7 +238,7 @@ impl super::turn_ops::ManualCompaction for TestCompaction {
     fn cache_shown(&self, _: &ThreadId, header: &mixdog_store::schema::record::Header) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {
         (*lock(&self.cache)).map(|of| of(header))
     }
-    fn when_gone(&self) -> Option<Arc<dyn super::cache_gone::WhenGone>> {
+    fn when_gone(&self, _: &mixdog_store::schema::record::Header) -> Option<Arc<dyn super::cache_gone::WhenGone>> {
         lock(&self.gone).clone().map(|gone| gone as Arc<dyn super::cache_gone::WhenGone>)
     }
     async fn prepare_idle(&self, thread: &ThreadId, still_idle: &(dyn Fn() -> bool + Send + Sync)) {

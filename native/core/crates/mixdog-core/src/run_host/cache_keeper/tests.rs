@@ -71,3 +71,41 @@ fn the_status_on_the_wire_says_only_what_is_known() {
     let unknown = Status { state: State::Unknown, expires_at: None, ttl_ms: None, ..moved };
     assert_eq!(json!(wire(&unknown)), json!({ "state": "unknown", "touchedAt": 1, "proof": "declared" }));
 }
+
+/// Before the next turn a history is replaced only for whoever chose that, with Auto-compact on, an entry that is gone and a
+/// context worth it. Everything else leaves the conversation whole, the defaults among it.
+#[test]
+fn a_returning_conversation_is_summarised_only_for_whoever_chose_it() {
+    use mixdog_ai::cache_keep::WhenGone;
+    let expired = State::Gone(GoneWhy::Expired);
+    let chosen = Return {
+        settings: PromptCache { when_gone: WhenGone::Summarise, ..PromptCache::default() },
+        auto_compact: true,
+        state: expired,
+        rested: true,
+        held: false,
+        context_tokens: Some(200_000),
+    };
+    let ahead = Return { settings: PromptCache { before: Before::Summary, when_gone: WhenGone::Leave, ..PromptCache::default() }, held: true, ..chosen };
+    let with = |when_gone| PromptCache { when_gone, ..PromptCache::default() };
+    let table = [
+        ("chosen, and the entry expired", chosen, Gone::Summarise),
+        ("chosen, and the model is another", Return { state: State::Gone(GoneWhy::Model), ..chosen }, Gone::Summarise),
+        ("nothing stored: the defaults", Return { settings: PromptCache::default(), ..chosen }, Gone::Leave),
+        ("the head edits, which it cannot yet", Return { settings: with(WhenGone::HeadEdits), ..chosen }, Gone::Leave),
+        ("left as it is", Return { settings: with(WhenGone::Leave), ..chosen }, Gone::Leave),
+        ("Auto-compact off", Return { auto_compact: false, ..chosen }, Gone::Leave),
+        ("the entry lives", Return { state: State::Live, ..chosen }, Gone::Leave),
+        ("nothing was sent", Return { state: State::None, ..chosen }, Gone::Leave),
+        ("a small context", Return { context_tokens: Some(19_999), ..chosen }, Gone::Leave),
+        ("no lifetime named, back at once", Return { state: State::Unknown, rested: false, ..chosen }, Gone::Leave),
+        ("no lifetime named, back after the idle window", Return { state: State::Unknown, ..chosen }, Gone::Summarise),
+        ("a summary written before the end", ahead, Gone::Summarise),
+        ("back before the end", Return { state: State::Live, ..ahead }, Gone::Leave),
+        ("its summary, with Auto-compact switched off since", Return { auto_compact: false, ..ahead }, Gone::Leave),
+        ("no summary was written in time", Return { held: false, ..ahead }, Gone::Leave),
+    ];
+    for (what, back, expected) in table {
+        assert_eq!(before(&back), expected, "{what}");
+    }
+}

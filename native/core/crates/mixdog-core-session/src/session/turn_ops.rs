@@ -341,9 +341,9 @@ pub trait ManualCompaction: Send + Sync {
     fn cache_shown(&self, _thread: &ThreadId, _header: &mixdog_store::schema::record::Header) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {
         None
     }
-    /// What happens to a conversation whose prompt cache is gone when its next turn begins; `None` for a host that has no such
-    /// setting, where upstream's idle rule decides ([`super::cache_gone`]).
-    fn when_gone(&self) -> Option<std::sync::Arc<dyn super::cache_gone::WhenGone>> {
+    /// What happens to the conversation whose header is `header` when its prompt cache is gone and its next turn begins; `None`
+    /// for one the setting does not concern, where upstream's idle rule decides ([`super::cache_gone`]).
+    fn when_gone(&self, _header: &mixdog_store::schema::record::Header) -> Option<std::sync::Arc<dyn super::cache_gone::WhenGone>> {
         None
     }
     /// The user came back before the thread's cache expired: a summary written for its auto-clear is let go.

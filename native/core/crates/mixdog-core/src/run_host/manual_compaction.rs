@@ -773,8 +773,9 @@ impl ManualCompaction for HostManualCompaction {
         self.cache.as_ref()?.shown_now(thread, header)
     }
 
-    fn when_gone(&self) -> Option<Arc<dyn mixdog_core_session::session::cache_gone::WhenGone>> {
-        Some(self.cache.clone()? as Arc<dyn mixdog_core_session::session::cache_gone::WhenGone>)
+    fn when_gone(&self, header: &Header) -> Option<Arc<dyn mixdog_core_session::session::cache_gone::WhenGone>> {
+        let keeper = self.cache.clone().filter(|_| super::cache_keeper::is_kept(header))?;
+        Some(keeper as Arc<dyn mixdog_core_session::session::cache_gone::WhenGone>)
     }
 
     fn summary_chosen(&self, thread: &ThreadId, header: &Header) -> bool {

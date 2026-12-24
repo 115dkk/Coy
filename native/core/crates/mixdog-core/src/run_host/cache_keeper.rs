@@ -358,23 +358,43 @@ impl CacheKeeper {
 /// A context below this many tokens is sent as it is: there is little to save (`mixdog_ai::cache_keep::choose`).
 const WORTH_TOKENS: u64 = 20_000;
 
+/// What a conversation is before its next turn, as [`before`] judges it.
+#[derive(Clone, Copy, Debug)]
+struct Return {
+    settings: PromptCache,
+    auto_compact: bool,
+    state: State,
+    /// The idle rule's window has passed since the last use, for an entry whose lifetime nobody names.
+    rested: bool,
+    /// A summary written for the end of the entry is held.
+    held: bool,
+    /// The size of the context at the last send, when it is on record.
+    context_tokens: Option<u64>,
+}
+
+/// What happens before the turn. In doubt the conversation stays whole.
+fn before(back: &Return) -> Gone {
+    // A summary somebody chose for the end takes the history's place once the end came, whatever else is chosen.
+    let summarises = back.settings.when_gone == mixdog_ai::cache_keep::WhenGone::Summarise || (back.held && back.settings.before == Before::Summary);
+    let gone = matches!(back.state, State::Gone(_)) || (back.state == State::Unknown && back.rested);
+    let worth = back.context_tokens.is_none_or(|tokens| tokens >= WORTH_TOKENS);
+    if summarises && back.auto_compact && gone && worth { Gone::Summarise } else { Gone::Leave }
+}
+
 #[async_trait]
 impl WhenGone for CacheKeeper {
     async fn before_turn(&self, thread: &ThreadId) -> Gone {
         let Some(directory) = self.parts.directory.directory() else { return Gone::Leave };
         let Some(header) = directory.handle(thread).map(|handle| handle.live_header().header()) else { return Gone::Leave };
-        let agent = self.parts.config.agent();
-        // A summary somebody chose for the end takes the history's place once the end came, whatever else is chosen.
-        let held = self.settings().before == Before::Summary && self.parts.store.summary_prep(thread).holds();
-        let summarises = held || self.settings().when_gone == mixdog_ai::cache_keep::WhenGone::Summarise;
-        let worth = self.sent(thread.as_str()).is_none_or(|sent| sent.context_tokens >= WORTH_TOKENS);
-        if !summarises || !worth || !auto_compact(&agent) || !is_kept(&header) {
-            return Gone::Leave;
-        }
         let status = self.status(thread, &header);
-        // Nobody says how long this provider holds an entry: the idle rule's window stands in for it.
-        let rested = status.state == State::Unknown && self.rested(&header, status.touched_at);
-        if status.is_gone() || rested { Gone::Summarise } else { Gone::Leave }
+        before(&Return {
+            settings: self.settings(),
+            auto_compact: auto_compact(&self.parts.config.agent()),
+            state: status.state,
+            rested: self.rested(&header, status.touched_at),
+            held: self.parts.store.summary_prep(thread).holds(),
+            context_tokens: self.sent(thread.as_str()).map(|sent| sent.context_tokens),
+        })
     }
 }
 

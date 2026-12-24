@@ -20,10 +20,16 @@ fn completed(rig: &Rig, handle: &SessionHandle) -> usize {
 /// The idle rule is on and its window long gone; what happens is what the host says, at once or after hours.
 #[tokio::test(start_paused = true)]
 async fn the_hosts_answer_takes_the_idle_rules_place() {
-    for (answer, hours, expected) in [(Gone::Leave, 5, vec![]), (Gone::Summarise, 0, vec!["compact auto_clear true".to_owned()])] {
+    let summary = || vec!["compact auto_clear true".to_owned()];
+    for (answer, auto, hours, expected) in [
+        (Gone::Leave, true, 5, vec![]),
+        (Gone::Summarise, true, 0, summary()),
+        // Whatever the host says, nothing replaces the history while Auto-compact is off.
+        (Gone::Summarise, false, 5, vec![]),
+    ] {
         let rig = Rig::new();
         let directory = SessionDirectory::new(rig.deps());
-        *lock(&rig.compaction.synced) = Some(json!({ "auto": true }));
+        *lock(&rig.compaction.synced) = Some(json!({ "auto": auto }));
         *lock(&rig.compaction.route) =
             ThreadRoute { auto_clear: Some(json!({ "enabled": true, "idleMs": 3_600_000, "minContextPercent": 0 })), ..Default::default() };
         *lock(&rig.compaction.result) = Some(json!({ "changed": true }));
@@ -36,7 +42,7 @@ async fn the_hosts_answer_takes_the_idle_rules_place() {
         eventually_on!(&[&handle.cell.stepped], || (completed(&rig, &handle) == 2).then_some(())).await;
         assert_eq!(gone.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
         let summaries: Vec<String> = lock(&rig.compaction.calls).iter().filter(|call| call.starts_with("compact ")).cloned().collect();
-        assert_eq!(summaries, expected, "{answer:?}");
+        assert_eq!(summaries, expected, "{answer:?}, Auto-compact {auto}");
         directory.shutdown().await;
     }
 }
