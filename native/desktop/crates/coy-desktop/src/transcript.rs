@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use coy_i18n::Arg;
 use coy_presentation::mirror::{Mirror, RowOp, ThreadDelta};
-use coy_presentation::{PresentationModel, Remedy, Row, Tone};
+use coy_presentation::{PresentationModel, Remedy, Row, Tone, ToolFile};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
@@ -20,6 +20,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use mixdog_protocol::ItemStatus;
 use mixdog_protocol::item::{AttachmentKind, MessageAttachment};
 
 use crate::attachments::{self, Thumbnails};
@@ -34,13 +35,17 @@ use crate::strings::{self, I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::tool_words;
 use crate::widgets::{Look, action};
+use crate::workbench::{self, DiffOf, DocumentKey, FilePath, Open, Spot, links};
 use crate::working_mark::WorkingMark;
 
 mod agent_card;
 mod changes_card;
+mod find;
 mod message_buttons;
 mod run_card;
 
+pub use find::Goal;
+use find::Part;
 pub use run_card::stop_button;
 
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
@@ -73,6 +78,7 @@ pub struct TranscriptView {
     reached: bool,
     /// The run whose card is to be shown once it is loaded.
     wanted_run: Option<String>,
+    finding: find::Finding,
 }
 
 impl TranscriptView {
@@ -86,15 +92,30 @@ impl TranscriptView {
         let prompts = prompt_rail::of(mirror.rows(), cx);
         let rail = cx.new(|cx| PromptRail::new(scroller.clone(), prompts, cx));
         cx.subscribe(&rail, |view, _, RailEvent::Landed(row), cx| {
+            view.finding.let_go();
             if let Some(row) = view.rows.get(*row) {
                 row.update(cx, |row, cx| row.tint(cx));
             }
         })
         .detach();
-        let (laid_out, stopping) = (Rc::default(), HashSet::new());
-        let view =
-            TranscriptView { thread_id, mirror, rows, scroller, rail, laid_out, daybreak: None, locked: None, stopping, reached: true, wanted_run: None };
+        let (laid_out, stopping, finding) = (Rc::default(), HashSet::new(), find::Finding::default());
+        let view = TranscriptView {
+            thread_id,
+            mirror,
+            rows,
+            scroller,
+            rail,
+            laid_out,
+            daybreak: None,
+            locked: None,
+            stopping,
+            reached: true,
+            wanted_run: None,
+            finding,
+        };
         view.settle_ends(0..count, cx);
+        // What was loaded before is here at once.
+        cx.spawn(async move |this, cx| this.update(cx, |view: &mut TranscriptView, cx| view.go_to_goal(cx))).detach();
         view
     }
 
@@ -186,7 +207,9 @@ impl TranscriptView {
                 cx,
             );
         }
+        self.hold_place(cx);
         self.show_wanted_run(cx);
+        self.rows_changed(cx);
         cx.notify();
     }
 
@@ -256,8 +279,13 @@ impl Render for TranscriptView {
         let rows = self.rows.clone();
         let shapes: Vec<Shape> = self.mirror.rows().iter().map(|row| rows::shape(row)).collect();
         let drawn = self.rail.read(cx).drawn();
+        let laid_out = self.finding.laid_out.clone();
+        laid_out.borrow_mut().clear();
+        let lead = self.lead();
         let list = MessageScroller::new(SharedString::from(format!("transcript-{}", self.thread_id)), self.scroller.clone(), move |index, _, _| {
+            laid_out.borrow_mut().insert(index);
             let gap = rows::gap_before(index.checked_sub(1).and_then(|previous| shapes.get(previous).copied()), shapes[index]);
+            let gap = if index == 0 { gap + lead } else { gap };
             let row = div().w_full().max_w(px(COLUMN)).px(px(TEXT_INSET)).child(rows[index].clone());
             let row = div().w_full().flex().justify_center().pt(px(gap)).child(row);
             if shapes[index] != Shape::User {
@@ -279,11 +307,13 @@ impl Render for TranscriptView {
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 if event.delta.pixel_delta(px(1.)).y != px(0.) {
                     this.rail.update(cx, |rail, _| rail.scrolled());
+                    this.finding.let_go();
                 }
             }))
             .child(self.keep_place(cx))
             .child(list)
             .child(self.rail.clone())
+            .children(self.find_bar().map(|bar| div().absolute().top(px(6.)).right(px(14.)).max_w(relative(0.95)).child(bar)))
     }
 }
 
@@ -305,12 +335,14 @@ pub struct RowView {
     told: Option<Told>,
     /// What is opened in the card of a run.
     opened: Box<run_card::Opened>,
+    marks: find::Marks,
 }
 
 /// The Markdown a row shows, now or once it is opened.
 fn markdown_of(row: &Row) -> Option<String> {
     match row {
-        Row::AgentMessage { text, .. } => Some(text.clone()),
+        // An answer that still comes stays as it is, so that what is added to it need not be read from the start.
+        Row::AgentMessage { meta, text } => Some(if meta.status == Some(ItemStatus::InProgress) { text.clone() } else { links::linked(text).into_owned() }),
         Row::Reasoning { .. } => Some(rows::reasoning_text(row)),
         // What a sub-agent answered.
         Row::ToolCall { card, .. } if card.job.as_ref().is_some_and(|job| job.report && job.agent.is_some()) => Some(card.displayed_result_body_text.clone()),
@@ -339,6 +371,7 @@ impl RowView {
             buttons: cx.focus_handle(),
             told: None,
             opened: Box::default(),
+            marks: find::Marks::default(),
         }
     }
 
@@ -427,7 +460,7 @@ impl RowView {
                     .text_color(app.text)
                     .text_size(app.font_reply)
                     .line_height(app.line_prose)
-                    .child(text);
+                    .child(self.marks.text(Part::Words, text, app));
                 message.child(self.landed(bubble, app, cx))
             });
         v_flex().group(message_buttons::GROUP).w_full().items_end().child(message).child(buttons).into_any_element()
@@ -448,7 +481,7 @@ impl RowView {
 
     fn agent(&self, app: &AppTheme, cx: &App) -> AnyElement {
         let Some(markdown) = &self.markdown else { return div().into_any_element() };
-        div().w_full().text_color(app.text).text_size(app.font_reply).line_height(app.line_prose).child(markdown_text(markdown, cx)).into_any_element()
+        div().w_full().text_color(app.text).text_size(app.font_reply).line_height(app.line_prose).child(said(markdown, cx)).into_any_element()
     }
 
     fn reasoning(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -483,7 +516,7 @@ impl RowView {
                         .text_size(app.font_ui)
                         .line_height(app.line_body)
                         .text_color(app.text_muted)
-                        .children(self.markdown.as_ref().map(|markdown| markdown_text(markdown, cx))),
+                        .children(self.markdown.as_ref().map(|markdown| said(markdown, cx))),
                 )
             })
             .into_any_element()
@@ -519,6 +552,7 @@ impl RowView {
             .id("tool-header")
             .w_full()
             .min_h(px(34.))
+            .when(self.marks.shows(Part::Summary), |line| line.py(px(6.)))
             .gap(px(6.))
             .pl(px(10.))
             .pr(px(6.))
@@ -531,13 +565,18 @@ impl RowView {
                 div()
                     .min_w_0()
                     .flex_1()
-                    .truncate()
                     .text_color(app.text_soft)
                     .map(|line| if card.summary_is_prose || tool_words::does_several(name) { line } else { line.code_font(cx) })
-                    .child(tool_words::summary(&strings, name, &card.summary_text)),
+                    // What was found in it may stand where the line is cut off.
+                    .child(opens(
+                        card.file.as_ref(),
+                        self.marks.text(Part::Summary, tool_words::summary(&strings, name, &card.summary_text), app),
+                        self.marks.shows(Part::Summary),
+                    )),
             )
             .children(outcome.map(|outcome| outcome_line(outcome, state, app)))
             .children(state_mark(state, app).map(|mark| div().flex_none().child(mark)))
+            .children(card.job.as_ref().and_then(|job| workbench::terminal::output_button(job, &card.summary_text, app, cx)))
             .when(has_body, |line| line.cursor_pointer().child(fold_mark(open, app)).on_click(cx.listener(|this, _, _, cx| this.toggle(cx))));
         v_flex()
             .w_full()
@@ -559,7 +598,7 @@ impl RowView {
                         .text_size(app.font_code)
                         .line_height(app.line_ui)
                         .code_font(cx)
-                        .child(card.displayed_result_body_text.clone()),
+                        .child(self.marks.text(Part::Body, card.displayed_result_body_text.clone(), app)),
                 )
             })
             .children(verdict.as_ref().map(|verdict| crate::verdict::band(verdict, app, cx)))
@@ -676,7 +715,11 @@ impl RowView {
                 v_flex()
                     .min_w_0()
                     .flex_1()
-                    .child(div().text_color(if notice.tone == Tone::Info { app.text_muted } else { app.text_soft }).child(text))
+                    .child(div().text_color(if notice.tone == Tone::Info { app.text_muted } else { app.text_soft }).child(self.marks.text(
+                        Part::Words,
+                        text,
+                        app,
+                    )))
                     .when_some(detail, |copy, detail| copy.child(div().text_size(app.font_meta).text_color(app.text_muted).child(detail))),
             )
             .into_any_element()
@@ -697,6 +740,21 @@ impl RowView {
 /// The picture of a tool's card. A call of ultracode that has started no run has that of the runs.
 fn tool_icon(tool: &str) -> Icon {
     if tool_words::is_ultracode(tool) { Icon::new(gpui_kit::assets::IconName::Network) } else { Icon::new(IconName::SquareTerminal) }
+}
+
+/// What a call was about, and with a click the file that it names, at the line that was read. The rest of the header opens the card.
+/// It is one line, unless the `whole` of it is to be seen.
+fn opens(file: Option<&ToolFile>, words: AnyElement, whole: bool) -> AnyElement {
+    let words = div().when(!whole, |words| words.truncate()).child(words);
+    let Some(file) = file.cloned() else { return words.into_any_element() };
+    let words = words.id("open-file").max_w_full().cursor_pointer().hover(|style| style.underline()).on_click(move |event, window, cx| {
+        cx.stop_propagation();
+        let Some(folder) = workbench::here(cx) else { return };
+        let key = DocumentKey::file(FilePath::new(&folder, &file.path));
+        let how = if event.click_count() > 1 { Open::keep(key) } else { Open::glance(key) };
+        workbench::open(&folder, how.at(file.line.map(Spot::line)), window, cx);
+    });
+    h_flex().w_full().child(words).into_any_element()
 }
 
 /// What a card says at the end of its header. A failure's first line is the part that gives way (up to 60% of the row), so the
@@ -722,6 +780,11 @@ fn fold_mark(open: bool, app: &AppTheme) -> Icon {
     Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(app.icon_muted).flex_none()
 }
 
+/// What an agent wrote. The files that it names open beside the conversation.
+fn said(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
+    markdown_text(markdown, cx).on_link_click(|url, event, window, cx| links::follow(url, event, window, cx))
+}
+
 /// The Markdown of a reply, or of another text that is read, its code in the code font. A code block has a line above the code for its language and its copy button.
 pub fn markdown_text(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
     let mut code = StyleRefinement::default();
@@ -744,7 +807,7 @@ impl Render for RowView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let row = self.row.clone();
-        match rows::shape(&row) {
+        let shown = match rows::shape(&row) {
             Shape::User => match row.as_ref() {
                 Row::UserMessage { text, details, .. } => {
                     let focused = self.buttons.contains_focused(window, cx);
@@ -759,6 +822,10 @@ impl Render for RowView {
             Shape::Divider => self.divider(&app, cx),
             Shape::Notice => self.notice(&app, cx),
             Shape::Line => self.line(&app),
+        };
+        match self.reach() {
+            Some(reach) => div().relative().w_full().child(shown).child(reach).into_any_element(),
+            None => shown,
         }
     }
 }

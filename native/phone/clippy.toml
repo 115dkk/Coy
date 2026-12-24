@@ -1,0 +1,4 @@
+# Settings of the rules in Cargo.toml. A test may stop with a panic and may print.
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+allow-unwrap-in-tests = true

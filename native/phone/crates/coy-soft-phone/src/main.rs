@@ -3,6 +3,8 @@
 //! The conversation goes to stdout, and it is the same text whether it was watched as it came (`say`, `new`) or read afterwards
 //! (`show`). Everything else goes to stderr: how the connection stands, what is asked, and what goes wrong.
 
+#![allow(clippy::print_stdout, reason = "a phone without a screen: it speaks to the lab over its standard output")]
+
 mod direct;
 mod local;
 mod print;

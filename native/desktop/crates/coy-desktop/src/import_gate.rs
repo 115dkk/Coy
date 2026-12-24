@@ -1,5 +1,7 @@
 //! The Mixdog import gate (ADR 0016) and the desktop's own preferences file, without a window.
 
+#![allow(clippy::disallowed_methods, reason = "the import runs beside the window; the preferences are a few kilobytes beside the core's own data")]
+
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fs;
@@ -11,6 +13,7 @@ use std::thread;
 use serde::{Deserialize, Serialize};
 
 use crate::fonts::FontPrefs;
+use crate::workbench::BenchPrefs;
 
 /// Mixdog's home folder under the user's home, the import's default source.
 pub const MIXDOG_HOME_FOLDER: &str = ".mixdog"; // brand-keep: Mixdog's home, read only by the import
@@ -191,6 +194,9 @@ pub struct DesktopPrefs {
     /// snapshot repeats a session's last one, also to the next run of the app. Written only when there are some.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub prompts_back: Vec<String>,
+    /// The workbench beside the conversation. Written only when something was set there.
+    #[serde(skip_serializing_if = "BenchPrefs::is_plain")]
+    pub workbench: BenchPrefs,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -200,15 +206,18 @@ impl DesktopPrefs {
     /// Returns defaults for missing, unreadable, malformed or wrongly typed preferences. An unfamiliar theme name
     /// resets only the appearance, not the remaining settings.
     pub fn load(path: &Path) -> DesktopPrefs {
-        let Ok(bytes) = fs::read(path) else { return Self::default() };
-        let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_slice(&bytes) else { return Self::default() };
-        if let Some(value) = fields.get("appearance") {
-            let Some(name) = value.as_str() else { return Self::default() };
-            if !["system", "dark", "light"].contains(&name) {
-                fields.remove("appearance");
-            }
+        Self::read(path).unwrap_or_default()
+    }
+
+    /// The same, but `None` where [`DesktopPrefs::load`] gives defaults for all of it.
+    pub fn read(path: &Path) -> Option<DesktopPrefs> {
+        let serde_json::Value::Object(mut fields) = serde_json::from_slice(&fs::read(path).ok()?).ok()? else { return None };
+        if let Some(value) = fields.get("appearance")
+            && !["system", "dark", "light"].contains(&value.as_str()?)
+        {
+            fields.remove("appearance");
         }
-        serde_json::from_value(serde_json::Value::Object(fields)).unwrap_or_default()
+        serde_json::from_value(serde_json::Value::Object(fields)).ok()
     }
 
     /// Notes a prompt that is back in its field. The oldest is forgotten when there are many.
@@ -227,7 +236,12 @@ impl DesktopPrefs {
         temp.push(".tmp-");
         temp.push(std::process::id().to_string());
         let bytes = serde_json::to_vec_pretty(self)?;
-        let mut file = fs::File::create_new(&temp)?;
+        // The messages of commits that were not made yet are in it, which are nobody else's business.
+        let mut making = fs::OpenOptions::new();
+        making.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut making, 0o600);
+        let mut file = making.open(&temp)?;
         let written = file.write_all(&bytes);
         drop(file);
         let result = written.and_then(|()| fs::rename(&temp, path));

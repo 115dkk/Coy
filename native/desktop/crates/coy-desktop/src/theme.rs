@@ -427,7 +427,7 @@ impl AppTheme {
 }
 
 /// Applies `mode` and the fonts in use to the Kit and the app: the Kit's own theme for the mode first (its highlight
-/// theme), then the token mapping over it in a second update, since loading a mode replaces the colours.
+/// theme), then the token mapping and the inks of code over it, since loading a mode replaces the colours.
 pub fn apply(mode: Mode, cx: &mut App) {
     let fonts = Fonts::global(cx).clone();
     let tokens = TokenSet::build_with(mode, None, fonts.scales());
@@ -438,6 +438,7 @@ pub fn apply(mode: Mode, cx: &mut App) {
         theme.mono_font_family = fonts.code;
     });
     cx.set_global(AppTheme::from_tokens(&tokens));
+    crate::workbench::file::colors::lay_on(cx);
     cx.refresh_windows();
 }
 

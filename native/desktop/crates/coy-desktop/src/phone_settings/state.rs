@@ -705,12 +705,14 @@ impl Page {
         let problem = self.problem();
         if self.is_grave(now) {
             let detail = problem.filter(|problem| problem.reason == ReachProblemReason::PhonesUnwritten).map_or("", |problem| &problem.detail);
-            let text = "A phone that was removed could get in again after Coy is restarted, because the change could not be saved. Check that the disk has space, then save again.";
+            let text = "A phone that was removed could get in again after Coy is restarted, because the change could not be saved. Check that the disk has \
+                space, then save again.";
             notices.push(Notice::new("unwritten", Grave, text).detail(detail).remedy(Remedy::StoreAgain));
         }
         if self.is_unsaved(now) {
             let detail = problem.filter(|problem| problem.reason == ReachProblemReason::SettingsUnwritten).map_or("", |problem| &problem.detail);
-            let text = "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has space, then save again.";
+            let text = "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has \
+                space, then save again.";
             notices.push(Notice::new("off-unsaved", Grave, text).detail(detail).remedy(Remedy::SaveSettings));
         }
         if let Some(problem) = problem {
@@ -726,7 +728,8 @@ impl Page {
                 ReachProblemReason::PhonesUnreadable => Some(Notice::new(
                     "unreadable",
                     Warning,
-                    "The list of paired phones cannot be read, so no phone can connect or be added. If a newer version of Coy was used on this computer, update Coy. Otherwise restart Coy.",
+                    "The list of paired phones cannot be read, so no phone can connect or be added. If a newer version of Coy was used on this computer, \
+                    update Coy. Otherwise restart Coy.",
                 )),
                 ReachProblemReason::SettingsUnreadable => Some(
                     Notice::new(
@@ -743,7 +746,8 @@ impl Page {
                     Notice::new(
                         "settings-unwritten",
                         Warning,
-                        "Phones can connect now, but this setting could not be saved, so access will be off after Coy is restarted. Check that the disk has space, then save again.",
+                        "Phones can connect now, but this setting could not be saved, so access will be off after Coy is restarted. Check that the disk has \
+                        space, then save again.",
                     )
                     .remedy(Remedy::SaveSettings),
                 ),
@@ -752,7 +756,8 @@ impl Page {
         }
         notices.extend(self.trouble().as_ref().map(told));
         if self.is_shut() {
-            let text = "Windows Firewall keeps phones out of Coy on this network. In Windows Security, choose “Firewall & network protection”, then “Allow an app through firewall”, and tick Coy for private networks. If this is your home network and Windows treats it as public, set it to private.";
+            let text = "Windows Firewall keeps phones out of Coy on this network. In Windows Security, choose “Firewall & network protection”, then “Allow an \
+                app through firewall”, and tick Coy for private networks. If this is your home network and Windows treats it as public, set it to private.";
             notices.push(Notice::new("firewall", Warning, text).remedy(Remedy::Firewall));
         }
         notices.extend(match &self.said {
@@ -801,7 +806,8 @@ fn told(trouble: &Trouble) -> Notice {
             Notice::new("port-closed", Warning, text).with("port", port).detail(detail).remedy(Remedy::OtherPort)
         }
         Trouble::Listener { why: ReachListenerFailure::KeyUnavailable, detail, .. } => {
-            let text = "This computer's key could not be read from the system's password storage, so phones cannot connect. If the storage is locked, unlock it, then try again.";
+            let text = "This computer's key could not be read from the system's password storage, so phones cannot connect. If the storage is locked, unlock \
+                it, then try again.";
             Notice::new("key-unavailable", Warning, text).detail(detail)
         }
         Trouble::Listener { why: ReachListenerFailure::KeyLost, detail, .. } => {
@@ -817,7 +823,8 @@ fn told(trouble: &Trouble) -> Notice {
             Notice::new("too-many", Warning, text).with("count", count)
         }
         Trouble::Screen(detail) => {
-            let text = "The pairing screen could not be shown, so no phone was connected. Close programs that fill the whole screen, then try again. If that does not help, restart Coy.";
+            let text = "The pairing screen could not be shown, so no phone was connected. Close programs that fill the whole screen, then try again. If that \
+                does not help, restart Coy.";
             Notice::new("screen", Warning, text).detail(detail)
         }
         Trouble::Stopping => Notice::new("stopping", Warning, "Coy is shutting down, so no phone can be connected now. Start Coy again, then try again."),

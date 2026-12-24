@@ -1,0 +1,11 @@
+[?1049h[22;0;0t[?1h=# Records what programs write to a terminal of a given size:  record.py <out> <cols> <rows> <seconds> <keys json> -- argv
+import os, pty, sys, time, select, struct, fcntl, termios, j son, signal
+out, cols, rows, secs, keys = sys.argv[1], int(sys.argv[2]),  int(sys.argv[3]), float(sys.argv[4]), json.loads(sys.argv[5 ])
+argv = sys.argv[7:]
+pid, fd = pty.fork()
+[7m../record.py[27m[K[Kif pid == 0:
+    os.environ.clear() if False else None
+    env = {'PATH': os.environ['PATH'], 'TERM': 'xterm-256col or', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', 'HOME': os.getc wd(), 'LS_COLORS': 'di=01;34:ex=01;32:*.zip=01;31:*.md=00;33 '}
+    time.sleep(0.2)
+    os.execvpe(argv[0], argv, env)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', rows :[K

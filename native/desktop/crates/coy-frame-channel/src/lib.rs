@@ -141,7 +141,7 @@ impl FrameWriter {
         let header = self.region.control();
         let latest = u64::from_le(header.latest.load(SeqCst));
         let held = u32::from_le(header.holding.load(SeqCst));
-        let slot = (0..SLOTS).find(|&s| (latest == 0 || s != latest as u8 as u32) && s != held).unwrap();
+        let slot = (0..SLOTS).find(|&s| (latest == 0 || s != latest as u8 as u32) && s != held).expect("of the slots two at most are taken");
         self.pending = Some(Pending { slot, width, height });
         // SAFETY: only this writer can publish. A new pin on this non-latest
         // slot must fail its recheck; a previously validated pin would be seen

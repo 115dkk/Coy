@@ -15,6 +15,7 @@ pub const LIMIT: Duration = Duration::from_secs(120);
 static ACTIVE: OnceLock<()> = OnceLock::new();
 
 /// Turns the smoke run on for this process and starts its time limit.
+#[allow(clippy::disallowed_methods, reason = "a thread of its own waits")]
 pub fn start() {
     if ACTIVE.set(()).is_err() {
         return;
@@ -26,6 +27,7 @@ pub fn start() {
 }
 
 /// Says the verdict and ends the process with `code`.
+#[allow(clippy::disallowed_methods, reason = "the program ends here")]
 fn finish(code: i32, why: &str) -> ! {
     let line = format!("coy-desktop --smoke: {why}");
     eprintln!("{line}");

@@ -30,6 +30,15 @@ export function tappable(nodes, node) {
   return around.sort((a, b) => size(a) - size(b))[0] ?? node;
 }
 
+/**
+ * The button that goes on waiting, where the phone says of a part of its own that it does not respond: such a card lies over the app.
+ * Of Coy it is never put away.
+ */
+export function patience(nodes) {
+  const card = nodes.find(({ text }) => /^(?!Coy\b).+ isn['’]t responding$/.test(text ?? ''));
+  return card && nodes.find(({ text, app }) => text === 'Wait' && app === card.app);
+}
+
 export class Emulator {
   /**
    * @param {object} options
@@ -76,13 +85,17 @@ export class Emulator {
     const booted = async () => {
       for (const end = Date.now() + minutes * 60_000; Date.now() < end; await delay(2000)) {
         const done = await this.shell('getprop', 'sys.boot_completed').catch(() => '');
-        if (done === '1') return;
+        // A phone that starts on a slow machine is busy, and says of its own parts that they do not respond. From here on it does not
+        // say so; a card that came before stays until somebody answers it (`patience`).
+        const still = await this.shell('settings', 'put', 'global', 'hide_error_dialogs', '1').then(
+          () => true,
+          () => false
+        );
+        if (done === '1' && still) return;
       }
       throw new Error(`the emulator had not started after ${minutes} minutes`);
     };
     await Promise.race([booted(), gone]);
-    // A phone that has just started on a slow machine is busy for a while, and says of its own parts that they do not respond.
-    await this.shell('settings', 'put', 'global', 'hide_error_dialogs', '1');
     await this.shell('am', 'wait-for-broadcast-idle').catch(() => {});
     // Nothing moves for its own sake, so that what is read stands still.
     for (const scale of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'])
@@ -164,6 +177,12 @@ export class Emulator {
     for (const end = Date.now() + seconds * 1000; Date.now() < end; await delay(250)) {
       nodes = await this.look().catch(() => []);
       if (this.lost) throw this.lost;
+      const wait = patience(nodes);
+      if (wait) {
+        console.log('a part of the phone did not respond, and was given time');
+        await this.ask({ do: 'tap', ...middle(tappable(nodes, wait).box) });
+        continue;
+      }
       const found = nodes.find((node) => says(words(node)) && where(node));
       if (found) return { ...found, words: words(found), nodes };
     }
@@ -208,7 +227,7 @@ export class Emulator {
   async close() {
     // Without a phone, logcat waits for one.
     if (this.child?.exitCode === null) {
-      const log = await this.adb('logcat', '-d', '-t', '4000').catch(() => Buffer.alloc(0));
+      const log = await this.adb('logcat', '-d').catch(() => Buffer.alloc(0));
       writeFileSync(join(this.evidence, 'logcat.txt'), log);
     }
     this.line?.destroy();

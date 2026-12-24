@@ -274,7 +274,8 @@ impl PluginsPanel {
         let heading = title(t(cx, "Marketplaces"), app).text_size(app.font_body).font_weight(crate::fonts::TITLE);
         let heading = h_flex().w_full().min_h(px(28.)).gap(px(12.)).child(heading.flex_none()).child(div().flex_1());
         let heading = heading.when(any, |heading| heading.children(checked).child(check));
-        let about = "A marketplace is a list of plugins that somebody publishes. With automatic updates on, Coy updates the plugins that you installed from it once a day, while no task runs.";
+        let about = "A marketplace is a list of plugins that somebody publishes. With automatic updates on, Coy updates the plugins that you installed from \
+            it once a day, while no task runs.";
         let head = v_flex().w_full().gap(px(4.)).child(heading).child(widgets::muted(t(cx, about), app));
         Some(v_flex().w_full().gap(px(10.)).child(head).child(widgets::card(rows, app)))
     }
@@ -341,11 +342,14 @@ pub(super) mod tests {
             row
         };
         json!({ "lastCheck": 1_798_000_320_000_i64, "marketplaces": [
-            { "id": "team-tools", "name": "team-tools", "description": "우리 팀", "source": "acme/team-tools", "commit": "c", "autoUpdate": true, "updateError": null, "plugins": [
+            { "id": "team-tools", "name": "team-tools", "description": "우리 팀", "source": "acme/team-tools", "commit": "c", "autoUpdate": true,
+                "updateError": null, "plugins": [
                 row("npm-only", json!({ "installable": false, "reason": "unsupported plugin source: npm" })),
-                row("writing", json!({ "description": "릴리스 노트를\n  씁니다.", "category": "Writing", "version": "1.5.0", "installed": true, "pluginId": "writing-1a", "updateAvailable": true })),
+                row("writing", json!({ "description": "릴리스 노트를\n  씁니다.", "category": "Writing", "version": "1.5.0", "installed": true,
+                    "pluginId": "writing-1a", "updateAvailable": true })),
                 row("review", json!({ "description": "Finds mistakes" })) ] },
-            { "id": "own", "name": "own", "description": null, "source": "/srv/Own", "commit": null, "autoUpdate": false, "updateError": "Git timed out", "plugins": [] }] })
+            { "id": "own", "name": "own", "description": null, "source": "/srv/Own", "commit": null, "autoUpdate": false,
+                "updateError": "Git timed out", "plugins": [] }] })
     }
 
     #[test]

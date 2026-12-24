@@ -270,8 +270,7 @@ impl PluginsPanel {
             .child(back_button(cx.listener(|this, _, _, cx| this.back(cx)), app, cx))
             .child(head(t(cx, "From Claude Code"), app).flex_1())
             .child(action);
-        let about =
-            "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.";
+        let about = "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.";
         let rows: Vec<_> = (0..bring.groups.len()).map(|at| self.claude_group(bring, at, app, cx)).collect();
         v_flex().w_full().gap(px(16.)).child(top).child(widgets::muted(t(cx, about), app)).child(widgets::card(rows, app)).into_any_element()
     }

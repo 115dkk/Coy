@@ -800,6 +800,7 @@ mod tests {
             response: None,
             computer_coordinate_space: Default::default(),
             ignore_user_input_wake: false,
+            mirrored_plan: false,
             background: None,
             artifacts: None,
             live_cwd: None,
@@ -1087,6 +1088,8 @@ pub(crate) struct CallEnv {
     pub(crate) computer_coordinate_space: mixdog_core_api::domain::computer::CoordinateSpace,
     /// Passive tool waits ignore queued `UserInput` wakes ([`CallOptions::ignore_user_input_wake`]).
     pub(crate) ignore_user_input_wake: bool,
+    /// The call mirrors an outside agent's plan ([`CallOptions::mirrored_plan`]).
+    pub(crate) mirrored_plan: bool,
     /// The one call's way to the background, when its caller holds it too ([`crate::handed`]).
     pub(crate) background: Option<CallBackground>,
     /// Where the run offloads a large result; a call moved to the background offloads its result here too.
@@ -1455,6 +1458,7 @@ fn tool_context(
             parent_task_id: None,
             defer_edit_syntax_check: spec.name == "edit",
             user_invoked: false,
+            mirrored_plan: env.mirrored_plan,
             response: env.response,
             ignore_user_input_wake: env.ignore_user_input_wake,
             background: None,

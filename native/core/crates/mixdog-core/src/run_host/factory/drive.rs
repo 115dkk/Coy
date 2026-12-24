@@ -1215,7 +1215,6 @@ async fn drive_loop(ctx: &DriveContext, state: LoopState) -> PhaseOutcome {
             config: Some(&config),
             clock: &clock,
             blobs: &blobs,
-            guards: &guards,
             rebound,
             rebind_owed,
         })
@@ -1312,6 +1311,7 @@ async fn drive_loop(ctx: &DriveContext, state: LoopState) -> PhaseOutcome {
         cancel: cancel.clone(),
         requests: std::sync::atomic::AtomicU32::new(0),
         streamed_calls: Mutex::new(Vec::new()),
+        attempt: Mutex::new(uuid::Uuid::new_v4()),
         task_waits: Mutex::default(),
         context: context.clone(),
         sink: sink.clone(),

@@ -18,7 +18,7 @@ mod ultracode;
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex, OnceLock, Weak},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak},
 };
 
 use indexmap::IndexMap;
@@ -37,7 +37,7 @@ pub use changes::{ChangeReceiver, ChangeSet};
 pub use diff::{DiffFile, DiffScope};
 pub use jobs::{Agent, Job, JobState};
 use rows::Transcript;
-pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard};
+pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard, ToolFile};
 use sessions::Pending;
 pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, HandedBack, Lane, Question, Queued, Route};
 use ultracode::Runs;
@@ -164,16 +164,21 @@ impl PresentationModel {
         (Arc::new(Self { state: Mutex::default(), changes, client: OnceLock::new() }), receiver)
     }
 
+    /// A fold that panicked leaves what it had folded, and the window goes on with that: the next snapshot puts it right.
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn rows(&self, thread_id: &str) -> Vec<Arc<Row>> {
-        self.state.lock().unwrap().threads.get(thread_id).map(|t| t.rows().values().cloned().collect()).unwrap_or_default()
+        self.state().threads.get(thread_id).map(|t| t.rows().values().cloned().collect()).unwrap_or_default()
     }
 
     pub fn row(&self, thread_id: &str, item_id: &str) -> Option<Arc<Row>> {
-        self.state.lock().unwrap().threads.get(thread_id)?.rows().get(item_id).cloned()
+        self.state().threads.get(thread_id)?.rows().get(item_id).cloned()
     }
 
     pub fn lanes(&self) -> Vec<Lane> {
-        let state = self.state.lock().unwrap();
+        let state = self.state();
         let lanes = state.lanes.values().cloned().map(|mut lane| {
             // A run goes on after the turn that started it, and the session's status knows only turns.
             lane.working |= state.runs.get(&lane.thread_id).is_some_and(Runs::go_on);
@@ -183,54 +188,54 @@ impl PresentationModel {
     }
 
     pub fn approvals(&self) -> Vec<Approval> {
-        self.state.lock().unwrap().pending.list()
+        self.state().pending.list()
     }
 
     /// The route of an open thread; a change of it comes as `lanes_changed`.
     pub fn route(&self, thread_id: &str) -> Option<Route> {
-        self.state.lock().unwrap().routes.get(thread_id).cloned()
+        self.state().routes.get(thread_id).cloned()
     }
 
     /// What the running turn of an open thread is doing, `None` while none runs; a change of it comes as `lanes_changed`.
     pub fn activity(&self, thread_id: &str) -> Option<Activity> {
-        self.state.lock().unwrap().activities.get(thread_id).cloned()
+        self.state().activities.get(thread_id).cloned()
     }
 
     /// The prompts that wait for the running turn of an open thread; a change of them comes as `lanes_changed`.
     pub fn queued(&self, thread_id: &str) -> Vec<Queued> {
-        self.state.lock().unwrap().queues.get(thread_id).cloned().unwrap_or_default()
+        self.state().queues.get(thread_id).cloned().unwrap_or_default()
     }
 
     /// The undo of a part of an open thread's conversation: one that goes on or needs the person, then what came of it, until the
     /// next turn starts. A change of it comes as `lanes_changed`.
     pub fn undo(&self, thread_id: &str) -> Option<Arc<PendingUndoState>> {
-        self.state.lock().unwrap().undos.get(thread_id).cloned()
+        self.state().undos.get(thread_id).cloned()
     }
 
     /// How full the context of an open thread is; a change of it comes as `lanes_changed`.
     pub fn context(&self, thread_id: &str) -> Option<ContextUse> {
-        self.state.lock().unwrap().contexts.get(thread_id).copied()
+        self.state().contexts.get(thread_id).copied()
     }
 
     /// Whether ultracode is on in an open thread, `None` for one that cannot have it; a change of it comes as `lanes_changed`.
     pub fn ultracode(&self, thread_id: &str) -> Option<bool> {
-        self.state.lock().unwrap().ultracode_on.get(thread_id).copied()
+        self.state().ultracode_on.get(thread_id).copied()
     }
 
     /// The prompts that the core has given back in an open thread since this was last asked, whoever sent them; that there are
     /// some comes as `lanes_changed`.
     pub fn take_handed_back(&self, thread_id: &str) -> Vec<HandedBack> {
-        self.state.lock().unwrap().handed_back.remove(thread_id).unwrap_or_default()
+        self.state().handed_back.remove(thread_id).unwrap_or_default()
     }
 
     /// The runs of ultracode that a thread conducts, oldest first; a change of them comes as `runs_changed`.
     pub fn runs(&self, thread_id: &str) -> Vec<Arc<Run>> {
-        self.state.lock().unwrap().runs.get(thread_id).map(Runs::list).unwrap_or_default()
+        self.state().runs.get(thread_id).map(Runs::list).unwrap_or_default()
     }
 
     /// The run that an agent's session works for, and the thread that conducts it, when that thread's runs are known.
     pub fn run_of(&self, agent_session: &str) -> Option<(String, Arc<Run>)> {
-        let state = self.state.lock().unwrap();
+        let state = self.state();
         state.runs.iter().find_map(|(thread, runs)| {
             let works = |run: &Arc<Run>| {
                 run.phases.iter().flat_map(|phase| &phase.agents).any(|agent| agent.session_id.as_ref().is_some_and(|id| id.0 == agent_session))
@@ -243,9 +248,9 @@ impl PresentationModel {
     /// thread is opened and whenever the link has come back.
     pub async fn list_runs(&self, thread_id: &str) -> Result<(), ClientError> {
         let client = self.client()?;
-        let asked = self.state.lock().unwrap().runs.entry(thread_id.into()).or_default().ask();
+        let asked = self.state().runs.entry(thread_id.into()).or_default().ask();
         let answer: UltracodeListResponse = client.call_typed("ultracode/list", &json!({ "threadId": thread_id }), Default::default()).await?;
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state();
         // The thread may have been closed meanwhile.
         let Some(runs) = state.runs.get_mut(thread_id) else { return Ok(()) };
         let went_on = runs.go_on();
@@ -342,30 +347,30 @@ impl PresentationModel {
     }
 
     fn request(&self, request: &ServerRequest, address: Option<ReplyAddress>) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state();
         if let Some(mut change) = state.pending.insert(request, address) {
-            change.lanes_changed = state.lanes.contains_key(change.thread_id.as_deref().unwrap());
+            change.lanes_changed = change.thread_id.as_deref().is_some_and(|id| state.lanes.contains_key(id));
             self.changes.send(change);
         }
     }
 
     fn resolve(&self, id: &RequestId) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state();
         if let Some(mut change) = state.pending.remove(id) {
-            change.lanes_changed = state.lanes.contains_key(change.thread_id.as_deref().unwrap());
+            change.lanes_changed = change.thread_id.as_deref().is_some_and(|id| state.lanes.contains_key(id));
             self.changes.send(change);
         }
     }
 
     /// A sent answer stays pending until the core resolves the request for every client.
     pub async fn answer(&self, approval_id: &RequestId, decision: ToolApprovalDecision) -> Result<(), ClientError> {
-        let address = self.state.lock().unwrap().pending.address(approval_id).ok_or(ClientError::StaleAttachment)?;
+        let address = self.state().pending.address(approval_id).ok_or(ClientError::StaleAttachment)?;
         self.client()?.respond(address, ServerRequestAnswer::Result(json!(decision))).await
     }
 
     pub async fn open(&self, thread_id: &str) -> Result<(), ClientError> {
         let response = self.client()?.resume_thread(&ThreadId::from(thread_id), ResumeWindow::LastItems { last_items: 512 }).await?;
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state();
         // The fold task can have already received the snapshot before this caller wakes up.
         if !state.lanes.contains_key(thread_id) {
             state.lanes.insert(thread_id.into(), response.thread.into());
@@ -386,7 +391,7 @@ impl PresentationModel {
     /// feed messages win over a slow list.
     pub async fn refresh_lanes(&self) -> Result<(), ClientError> {
         let client = self.client()?;
-        let before = self.state.lock().unwrap().lanes.clone();
+        let before = self.state().lanes.clone();
         let mut missing: HashSet<&str> = before.keys().map(String::as_str).collect();
         let mut params = json!({});
         loop {
@@ -410,7 +415,7 @@ impl PresentationModel {
     }
 
     fn update_summary(&self, summary: ThreadSummary, previous: Option<&Lane>) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state();
         let id = summary.id.as_str();
         let Some(lane) = state.lanes.get_mut(id) else { return };
         if previous.is_some_and(|old| old != lane) {
@@ -430,7 +435,7 @@ impl PresentationModel {
 
     // A removed lane must not reappear from a reconnect's restored snapshot.
     fn retire(&self, id: &str) {
-        if !self.state.lock().unwrap().lanes.contains_key(id) {
+        if !self.state().lanes.contains_key(id) {
             return;
         }
         self.dropped(id);
@@ -462,7 +467,7 @@ impl PresentationModel {
 
 impl ThreadObserver for PresentationModel {
     fn snapshot(&self, thread_id: &str, _: &FeedStamp, params: &Json) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state();
         let state = &mut *state;
         let mut change = ChangeSet::thread(thread_id);
         state.threads.entry(thread_id.into()).or_default().snapshot(params, state.runs.get(thread_id), &mut change);
@@ -490,7 +495,7 @@ impl ThreadObserver for PresentationModel {
 
     fn notification(&self, thread_id: &str, _: &FeedStamp, notification: &RpcNotification) {
         let Some(p) = &notification.params else { return };
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state();
         let state = &mut *state;
         let Some(thread) = state.threads.get_mut(thread_id) else { return };
         let mut change = ChangeSet::thread(thread_id);
@@ -556,7 +561,7 @@ impl ThreadObserver for PresentationModel {
     }
 
     fn dropped(&self, thread_id: &str) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state();
         let mut change = ChangeSet::thread(thread_id);
         change.lanes_changed = state.lanes.shift_remove(thread_id).is_some();
         state.routes.remove(thread_id);

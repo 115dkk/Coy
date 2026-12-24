@@ -1,6 +1,8 @@
 //! The phone against a scripted core (`mixdog_app_server_client::mock`): what it asks, what it tells the app, and what becomes of both
 //! when the connection ends.
 
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
 mod contract;
 
 use std::future::Future;

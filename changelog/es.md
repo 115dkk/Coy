@@ -18,20 +18,26 @@ Esta versión te permite iniciar sesión en sitios web dentro de la aplicación 
 ### Cambios
 
 - Las sesiones de tareas iniciadas por un bot informan una sola vez, cuando terminan todos los comandos en segundo plano de esa solicitud (#640, #681).
+- La lista de tareas ahora incluye solo los pasos necesarios para la solicitud actual, con un máximo de 12.
 - La creación de imágenes, vídeos, voz y música sigue en marcha cuando envías otro mensaje; el resultado aparece en el chat al terminar.
 - Las páginas grandes y visualizaciones en teléfonos muestran primero el inicio mientras cargan el resto (5 MB en 4 Mbps: ~0.5 s en lugar de 9 s).
-- La aplicación móvil abre de inmediato su página guardada y carga menos archivos para la primera pantalla.
+- La aplicación móvil abre de inmediato su página guardada, muestra la conversación antes que la lista de chats y carga menos archivos para la primera pantalla.
 - La aplicación móvil cambia a una versión nueva solo cuando tocas Actualizar, en lugar de recargarse sola.
 - Ver la pantalla de tu PC o el navegador integrado desde un teléfono se mantiene al día en conexiones lentas y se detiene al salir.
 - Las aprobaciones, la escritura y Detener siguen respondiendo en teléfonos mientras se transfieren archivos grandes.
 - Las respuestas largas, la escritura, el cambio de chat y el arrastre de divisores redibujan menos para ofrecer una pantalla más fluida.
-- Las ejecuciones con varios agentes consumen menos tiempo de procesador cuando muchos trabajan a la vez.
+- Las ejecuciones con varios agentes consumen menos tiempo de procesador y evitan redibujar cada segundo conversaciones largas enteras o las listas de agentes y comandos.
 - Tras 30 segundos sin actividad, el estado del chat muestra «Sigue pensando» en lugar de «Sin respuesta nueva».
 - Las respuestas sin herramientas muestran solo la hora y Copiar. También se quitaron los marcos de fondo de los botones de icono en tarjetas de objetivos, emparejamiento móvil, puertos del servidor y Studio.
 - Cuando «Inicio de sesión automático» está desactivado, los agentes preguntan primero en lugar de usar cuentas guardadas por su cuenta.
 - La importación automática de Chrome ya no sobrescribe los inicios de sesión que hiciste en la aplicación.
 - «Acceso al PC», que permite gestionar las confirmaciones de administrador desde un teléfono, ya no puede activarse por primera vez. Los PC que ya lo tienen activado siguen funcionando.
 - El panel Uso muestra primero la cuenta en uso (#686).
+- Las conexiones desde el teléfono que empiezan a través de un servidor de retransmisión cambian automáticamente a una conexión directa en cuanto está disponible.
+- Studio cuenta los trabajos simultáneos por separado para cada proveedor: hasta 10 en Dreamina, 8 en OpenAI, Gemini, xAI y NanoGPT, y 4 en el resto.
+- En los chats de bots, las opciones de copiar, cancelar, «Enviar ahora» y la hora aparecen ahora en una sola línea debajo del mensaje que enviaste, y se dejó de mostrar el nombre del dispositivo emisor en todas las conversaciones.
+- Las conversaciones solo redibujan las líneas que cambian mientras llega una respuesta o se ejecuta una herramienta, de modo que las conversaciones largas pesan menos en la aplicación.
+- Las visualizaciones en movimiento se dibujan aparte de la ventana de la aplicación para que escribir junto a una ya no dé tirones.
 
 ### Correcciones de errores
 
@@ -45,6 +51,7 @@ Esta versión te permite iniciar sesión en sitios web dentro de la aplicación 
 - Los teléfonos plegables desplegados mantenían el diseño de teléfono y perdían la barra lateral guardada (#670).
 - Se mostraban notificaciones duplicadas cuando una tarea terminaba una solicitud procedente de otra sesión (#675).
 - Los mensajes de progreso escritos entre llamadas a herramientas en Claude Opus 5.5 y 5.6, así como las respuestas a mensajes enviados mientras Mixdog trabajaba, quedaban ocultos en lugar de aparecer en la conversación. Ahora se muestran durante el turno, al terminar, al volver a abrir el chat y al copiar una respuesta.
+- Los modelos mencionaban repetidamente en sus respuestas el recordatorio automático de la lista de tareas mientras trabajaban.
 - Los agentes externos (ACP) se quedaban bloqueados ante un mensaje enviado al final de un turno y cerraban las tarjetas de herramientas sin guardarlas (#670).
 - Los comandos `gh` que comentan, revisan, fusionan o eliminan en GitHub omitían las comprobaciones de aprobación, incluso entre comillas o caracteres de escape (#670).
 - Guardar y buscar recuerdos agotaba el tiempo de espera mientras el modelo de memoria local estaba ocupado.
@@ -56,7 +63,7 @@ Esta versión te permite iniciar sesión en sitios web dentro de la aplicación 
 - Los objetivos se detenían en lugar de avanzar cuando terminaba un comando en segundo plano tras deshacer.
 - Los gráficos y diagramas aparecían en blanco en las pestañas Visualizar en teléfonos, y las páginas incrustadas dentro de otra mostraban «Unauthorized.».
 - Una versión antigua de la aplicación móvil se quedaba bloqueada en la pantalla de carga.
-- La aplicación móvil tardaba mucho en cargar al volver a ella si su conexión se había cortado en silencio.
+- Al volver a la aplicación móvil, la carga tardaba demasiado o la conexión se reiniciaba al ponerse al día; ahora obtiene solo el estado más reciente y lo muestra mucho antes.
 - La aplicación de escritorio se congelaba brevemente cuando el disco iba lento.
 - «Esperando a agentes» contaba las solicitudes de seguimiento como agentes adicionales o permanecía tras un reinicio. También se corrigieron las etiquetas de estado de agentes que saltaban de línea y el parpadeo de la barra de desplazamiento del selector de modelos.
 - Antigravity llenaba el disco con un nuevo archivo de sesión cada vez que se leía su lista de modelos; los archivos sobrantes se limpian en segundo plano (#682).
@@ -73,7 +80,7 @@ Esta versión te permite iniciar sesión en sitios web dentro de la aplicación 
 - En Android se ignoraba el primer toque justo después de abrir un panel lateral.
 - «Cancelación no confirmada» permanecía visible tras cancelar un agente (#684).
 - Los botones laterales del ratón pulsados fuera de la ventana cambiaban de chat.
-- Las páginas de visualización que no estabas mirando consumían recursos del PC.
+- Las páginas de visualización que no estabas mirando consumían memoria y recursos del PC; ahora se descargan tras unos 10 segundos y vuelven al mismo punto conservando el texto escrito.
 - Al iniciar un nuevo chat, un agente podía desconocer los archivos modificados en el repositorio.
 - En la aplicación para iPhone, tocar una notificación no abría su chat y sus botones Permitir y Denegar no hacían nada.
 - La compactación automática se desactivaba durante tareas largas que solo leen y buscan sin editar archivos.
@@ -85,6 +92,23 @@ Esta versión te permite iniciar sesión en sitios web dentro de la aplicación 
 - Los avisos de advertencia y error carecían de fondo sobre una imagen de aspecto. Además, con un tema claro la imagen de aspecto aparece también en Windows 10, versiones anteriores de Windows 11, macOS y Linux.
 - El dictado por voz en la aplicación para Android ya no corta el final de la grabación. Ahora empieza a grabar en el momento en que el dedo toca el botón para que la primera palabra se corte menos, la música se pausa al grabar y, si entra una llamada o sales de la aplicación, lo dicho hasta ese momento sigue transcribiéndose.
 - En una ventana estrecha o en el teléfono, la lista de comandos en ejecución sobre el cuadro de mensaje dividía los comandos largos en dos líneas y juntaba los elementos contiguos; ahora cada comando ocupa una sola línea.
+- Al compactar una conversación, especialmente en agentes que habían leído muchos archivos, el contenido anterior podía desaparecer sin que se escribiera un resumen.
+- Justo después de enviar un mensaje, o cuando llegaba el informe de un subagente mientras se escribía una respuesta, la conversación subía y volvía a bajar.
+- Tener una pestaña de Studio abierta en segundo plano hacía que escribir y hacer clic fuera lento, y la creación de miniaturas mantenía las imágenes originales en memoria.
+- La terminal se quedaba en blanco tras un restablecimiento gráfico; ahora conserva su texto y sigue funcionando.
+- `Ctrl+W` y `Ctrl+Q` cerraban la conversación visible cuando las pestañas de sesión estaban configuradas en «Una sola pestaña».
+- Las respuestas a tarjetas de preguntas situadas muy arriba en una conversación larga aparecían con retraso en lugar de al instante.
+- Las líneas de traspaso entre agentes aparecían en la fila equivocada después de enviar un mensaje mientras trabajaba un agente.
+- Los trabajos de Dreamina fallaban si fallaba la descarga de una imagen terminada; ahora vuelven a descargarla sin cobrar de nuevo, indican por qué se rechazó un trabajo y permiten la cancelación en lote.
+- La conversación caía de golpe cuando terminaba o se detenía una respuesta, o cuando un bot continuaba con otro mensaje.
+- Las líneas de herramientas desaparecían y volvían a aparecer, haciendo que la conversación saltara.
+- El contador de las líneas de herramientas temblaba de arriba abajo cada vez que se ejecutaba una herramienta.
+- Los enlaces, las tablas y el código volvían a mostrarse por un instante como texto sin formato mientras llegaba una respuesta.
+- La aplicación se detenía un momento al abrir una conversación con una respuesta larga.
+- Una página de inicio de sesión se quedaba igual tras importar inicios de sesión desde Chrome; ahora vuelve a abrir la página a la que ibas.
+- Las terminales y los comandos no se iniciaban en Windows mientras ya estaba en ejecución PowerShell 7 de Microsoft Store (#689).
+- El objetivo se pausaba al enviar con «Enviar ahora» un mensaje en espera mientras había una tarea en curso (#691).
+- Una sesión que esperaba a un agente se quedaba detenida en lugar de continuar su trabajo cuando este terminaba (#688).
 
 ## v1.5.8 - 2026-12-20
 

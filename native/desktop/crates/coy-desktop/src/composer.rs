@@ -140,6 +140,8 @@ impl RouteLabel {
 
 pub enum ComposerEvent {
     Send(Prompt),
+    /// The text or what is attached is another now.
+    Edited,
     /// Stop the running turn.
     Stop,
     /// Take a queued prompt back into the field, by its id.
@@ -293,6 +295,12 @@ impl Composer {
     }
 
     fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        self.give(command, true, window, cx);
+    }
+
+    /// Gives a command. One that was `typed` stands in the field, which is empty afterwards; one from elsewhere leaves what is written there,
+    /// with its cursor and what can be undone.
+    pub(crate) fn give(&mut self, command: Command, typed: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.refusal = None;
         if command == Command::Compact && self.draft {
             self.not_run = Some(t(cx, "Start the task with a message before running this command."));
@@ -314,7 +322,9 @@ impl Composer {
             self.not_run = Some(t(cx, "The project is set when a task starts. Start a new task to work in another one."));
             return cx.notify();
         }
-        self.set_text(String::new(), window, cx);
+        if typed {
+            self.set_text(String::new(), window, cx);
+        }
         match command {
             Command::Compact => cx.emit(ComposerEvent::Compact),
             Command::NewTask => cx.emit(ComposerEvent::NewTask),
@@ -520,6 +530,7 @@ impl Composer {
             }
             state.insert(back.text, window, cx);
         });
+        cx.emit(ComposerEvent::Edited);
         cx.notify();
     }
 
@@ -554,13 +565,13 @@ impl Composer {
         let (mut paths, mut refused) = (Vec::new(), None);
         for taken in taken {
             match taken {
-                Ok(Taken::Attached(attachment)) => refused = self.attach(attachment).err().or(refused),
+                Ok(Taken::Attached(attachment)) => refused = self.attach(attachment, cx).err().or(refused),
                 Ok(Taken::Path(path)) => paths.push(path),
                 Err(refusal) => refused = Some(refusal),
             }
         }
         if let Some(long) = attachments::long_text(&attachments::lines_of(&paths)) {
-            refused = self.attach(long).err().or(refused);
+            refused = self.attach(long, cx).err().or(refused);
             paths.clear();
         }
         self.refusal = refused.map(|refusal| refusal.text(&cx.global::<I18n>().0).into());
@@ -576,14 +587,16 @@ impl Composer {
         cx.notify();
     }
 
-    fn attach(&mut self, attachment: Attachment) -> Result<(), Refusal> {
+    fn attach(&mut self, attachment: Attachment, cx: &mut Context<Self>) -> Result<(), Refusal> {
         attachments::admit(&self.attachments, &attachment)?;
         self.attachments.push(attachment);
+        cx.emit(ComposerEvent::Edited);
         Ok(())
     }
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
         self.not_run = None;
+        cx.emit(ComposerEvent::Edited);
         cx.notify();
     }
 
@@ -647,6 +660,7 @@ impl Composer {
     fn detach(&mut self, index: usize, cx: &mut Context<Self>) {
         self.attachments.remove(index);
         self.refusal = None;
+        cx.emit(ComposerEvent::Edited);
         cx.notify();
     }
 
@@ -654,8 +668,48 @@ impl Composer {
         self.input.read(cx).value().to_string()
     }
 
+    /// Names files at the cursor, as the list after "@" writes them.
+    pub fn write_files<'a>(&mut self, paths: impl Iterator<Item = &'a str>, window: &mut Window, cx: &mut Context<Self>) {
+        let words = paths.map(|path| mentions::file_mention(path) + " ").collect::<String>();
+        self.write(&words, |before| if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " }, window, cx);
+    }
+
+    /// Writes lines at the cursor that stand by themselves, and goes on below them.
+    pub fn write_lines(&mut self, lines: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let ahead = |before: &str| match before {
+            "" => "",
+            before if before.ends_with("\n\n") => "",
+            before if before.ends_with('\n') => "\n",
+            _ => "\n\n",
+        };
+        self.write(&format!("{}\n\n", lines.trim_end()), ahead, window, cx);
+    }
+
+    /// Writes `words` at the cursor, or where text is selected behind it, after what `ahead` puts between them and the text before.
+    fn write(&mut self, words: &str, ahead: impl Fn(&str) -> &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |state, cx| {
+            if state.is_composing() {
+                state.unmark_text(window, cx);
+            }
+            let at = state.selected_range().end;
+            let words = format!("{}{words}", ahead(state.value().get(..at).unwrap_or_default()));
+            let end = at + words.len();
+            state.set_selected_range(at..at, cx);
+            state.replace(words, window, cx);
+            state.set_selected_range(end..end, cx);
+        });
+        self.text_changed(cx);
+    }
+
     pub fn set_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |state, cx| state.set_value(text, window, cx));
+        cx.emit(ComposerEvent::Edited);
+    }
+
+    /// All that is in the field and has not been sent.
+    pub fn unsent(&self, cx: &App) -> Prompt {
+        let here = Prompt { text: self.text(cx), attachments: self.attachments.clone(), lost: false };
+        self.coming_back.iter().rev().cloned().fold(here, |later, prompt| prompt.before(later))
     }
 
     /// Nothing typed, nothing attached and nothing on its way back.

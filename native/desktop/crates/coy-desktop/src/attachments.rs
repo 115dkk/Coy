@@ -15,6 +15,7 @@ use coy_i18n::{Arg, Strings};
 pub use coy_presentation::prompt::shown;
 use coy_presentation::prompt::{self, BITMAP_BYTES, DOCUMENTS_BYTES, Excess, FileRefusal, MOST, PICTURE_BYTES, Part, chars, document_mime, lines};
 use gpui_kit::{App, Global, Image, ImageFormat, SharedString};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::connection::Core;
@@ -45,7 +46,40 @@ pub enum Content {
     },
 }
 
+/// What an attachment is, for whoever writes it down (`drafts.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kept {
+    Picture,
+    Document,
+    Text,
+    TextFile,
+}
+
 impl Attachment {
+    /// All that there is to it but its name: what it is, its type where that is not seen from the rest, and its bytes.
+    pub fn kept(&self) -> (Kept, &str, &[u8]) {
+        match &self.content {
+            Content::Picture(picture) => (Kept::Picture, "", &picture.bytes),
+            Content::Document { bytes, .. } => (Kept::Document, "", bytes),
+            Content::Text(text) => (Kept::Text, "", text.as_bytes()),
+            Content::TextFile { mime, text } => (Kept::TextFile, mime, text.as_bytes()),
+        }
+    }
+
+    /// The attachment again.
+    pub fn kept_as(name: &str, kind: Kept, mime: &str, bytes: Vec<u8>) -> Option<Attachment> {
+        let name = SharedString::from(name.to_owned());
+        let text = |bytes: Vec<u8>| Some(Arc::from(String::from_utf8(bytes).ok()?));
+        let content = match kind {
+            Kept::Picture => return picture(name, bytes).ok(),
+            Kept::Document => Content::Document { mime: document_mime(&name)?, bytes: bytes.into() },
+            Kept::Text => Content::Text(text(bytes)?),
+            Kept::TextFile => Content::TextFile { mime: mime.to_owned(), text: text(bytes)? },
+        };
+        Some(Attachment { name, content })
+    }
+
     fn part(&self) -> Part<'_> {
         let content = match &self.content {
             Content::Picture(picture) => prompt::Content::Picture { mime: picture.format.mime_type(), bytes: &picture.bytes },
@@ -159,6 +193,7 @@ pub fn label(name: &str, strings: &Strings) -> SharedString {
 }
 
 /// Reads a dropped or picked file. Slow: not for the thread that draws.
+#[allow(clippy::disallowed_methods, reason = "the composer calls it beside the window")]
 pub fn read(path: &Path) -> Result<Taken, Refusal> {
     let name: SharedString = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into();
     let is_picture = prompt::picture_path(path);
@@ -360,6 +395,7 @@ pub fn written(path: &Path) -> String {
     if path.contains(char::is_whitespace) { format!("\"{path}\"") } else { path }
 }
 
+#[allow(clippy::disallowed_methods, reason = "a test may wait")]
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};

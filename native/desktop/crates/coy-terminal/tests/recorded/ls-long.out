@@ -1,0 +1,9 @@
+total 20
+-rw-r--r-- 1 root root  101 2026  main.rs
+-rw-r--r-- 1 root root    0 2026  plain.txt
+-rw-r--r-- 1 root root    0 2026  값없이닭볶음탕.txt
+-rw-r--r-- 1 root root    0 2026  [0m[01;31m부산-3일.zip[0m
+drwxr-xr-x 2 root root 4096 2026 [01;34m'사진 모음'[0m
+drwxr-xr-x 2 root root 4096 2026  [01;34m여행[0m
+-rwxr-xr-x 1 root root   22 2026  [01;32m인사.sh[0m
+-rw-r--r-- 1 root root   31 2026  [00;33m준비물.md[0m

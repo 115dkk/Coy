@@ -559,6 +559,7 @@ pub fn outcome(strings: &Strings, tool: &str, text: &str) -> String {
     shown.collect::<Vec<_>>().join(DOT)
 }
 
+#[allow(clippy::disallowed_methods, reason = "a test may wait")]
 #[cfg(test)]
 mod tests {
     use std::path::Path;

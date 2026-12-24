@@ -1212,7 +1212,7 @@ test('a test registered after a still-pending top-level await fails the file ins
       import assert from 'node:assert/strict';
       import test from 'node:test';
       test('early', () => {});
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
       test('late', () => assert.fail('late test failure'));
     `,
     'src/settled.test.mjs': `
@@ -1286,7 +1286,7 @@ test('the force-exit guard observes a .js entry whose package scope is type modu
       import assert from 'node:assert/strict';
       import test from 'node:test';
       test('early', () => {});
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
       test('late', () => assert.fail('late'));
     `,
   });

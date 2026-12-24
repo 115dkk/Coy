@@ -40,6 +40,27 @@ pub struct ToolCard {
     /// The run of ultracode that the card is about.
     #[serde(skip)]
     pub run: Option<Box<RunCard>>,
+    /// The one file that the call reads or changes.
+    #[serde(skip)]
+    pub file: Option<ToolFile>,
+}
+
+/// A file as a call names it: absolute, or from the folder on that the session works in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolFile {
+    pub path: String,
+    /// The first line that was read, counted from 1.
+    pub line: Option<usize>,
+}
+
+impl ToolFile {
+    fn read(tool: &str, input: &Json) -> Option<ToolFile> {
+        if !matches!(normalize_tool_name(tool).as_str(), "read" | "edit" | "write" | "view_image") {
+            return None;
+        }
+        let path = ["file_path", "path", "file"].iter().find_map(|key| input[*key].as_str()).map(str::trim).filter(|path| !path.is_empty())?;
+        Some(ToolFile { path: path.to_owned(), line: input["offset"].as_u64().map(|line| line.max(1) as usize) })
+    }
 }
 
 impl ToolCard {
@@ -313,6 +334,7 @@ impl Row {
                 let mut fields = json!(run);
                 fields["name"] = json!(name);
                 let edited = edited_file(&name, &input);
+                let about_file = ToolFile::read(&name, &input).filter(|_| run.aggregate.is_none());
                 let prose = summary_is_prose(&name, &input);
                 let about_run = RunCard::read(&name, &input, &run);
                 let named = name_in_call(&name, &input).filter(|_| about_run.is_none());
@@ -340,7 +362,7 @@ impl Row {
                 }
                 let model = derive_tool_card_model(&fields, &CardOptions::default());
                 let mut card = Box::new(ToolCard::deserialize(&model).ok()?);
-                card.summary_is_prose = prose;
+                (card.summary_is_prose, card.file) = (prose, about_file);
                 if let Some(file) = edited {
                     card.summary_text = file;
                 }
@@ -605,5 +627,20 @@ fn card_of(row: &Row) -> Option<&ToolCard> {
     match row {
         Row::ToolCall { card, .. } => Some(card),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_names_the_file_that_it_reads_or_changes() {
+        let file = |tool: &str, input: Json| ToolFile::read(tool, &input).map(|file| (file.path, file.line));
+        assert_eq!(file("read", json!({ "path": "src/a.rs", "offset": 10, "limit": 20 })), Some(("src/a.rs".into(), Some(10))));
+        assert_eq!(file("edit", json!({ "file_path": "/w/설계 문서.md", "old_string": "" })), Some(("/w/설계 문서.md".into(), None)));
+        assert_eq!(file("read", json!({ "path": ["a", "b"] })), None, "several");
+        assert_eq!(file("grep", json!({ "pattern": "x", "path": "src" })), None, "a folder to look in");
+        assert_eq!(file("shell", json!({ "command": "ls" })), None);
     }
 }

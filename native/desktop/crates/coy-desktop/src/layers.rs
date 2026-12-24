@@ -331,7 +331,8 @@ impl Render for LayersPanel {
         }
         let about = t(
             cx,
-            "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.",
+            "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its \
+            model.",
         );
         let connected = self.core.is_some();
         let add = widgets::action("add-layer", t(cx, "Add model instruction"), Look::Primary, connected, &app)

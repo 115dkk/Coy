@@ -5,6 +5,8 @@
 //! ticks what looked right and saves a report (also copied to the clipboard, without the platform log) to send back. The report names the fields by
 //! their implementation (kit-textarea, kit-input, raw-field); the screen does not.
 
+#![allow(clippy::print_stdout, reason = "the smoke run says so on its standard output")]
+
 mod event_log;
 mod platform_log;
 mod raw_input;

@@ -1,5 +1,6 @@
 //! The window (App.tsx, ActivityRail.tsx and the shell's CSS layers): the title bar, the 48px activity rail, the
 //! Sessions panel (`shell/session_panel.rs`), and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
+//! What stands beside them, the views of the side panel and the work pane, is the workbench's (`workbench/mod.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -25,6 +26,7 @@ use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::drafts::{Drafts, Owner};
 use crate::fonts::{self, CodeText};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
@@ -43,19 +45,18 @@ use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptEvent, TranscriptView};
 use crate::ultracode_settings;
 use crate::wizard::{WizardEvent, WizardView};
+use crate::workbench::side::{BAND, band_button};
+use crate::workbench::{self, DraggedFile, ForPrompt, Side, Workbench};
 use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
 mod going_back;
+mod kept;
+mod rail;
 mod runs;
 mod session_panel;
 mod ultracode_switch;
-
-/// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
-const SIDE_PANEL_WIDTH: f32 = 280.0;
-/// The panel title band, the same height as the tab strip and its edge (`--mx-rail-panel-band`).
-const PANEL_BAND: f32 = 44.0;
 
 struct Tab {
     /// The session, once the tab has one; a new task's tab has none until its first prompt starts it.
@@ -74,13 +75,17 @@ struct Tab {
     opened: bool,
     /// The run of ultracode that the session's agent works for.
     works_for: Option<WorksFor>,
+    /// What is kept of the prompt that was not sent yet.
+    kept: kept::KeptPrompt,
 }
 
 /// A first prompt on its way.
 enum First {
     /// It waits until it is known where the task works.
     Waits(Prompt),
-    /// The thread is being started, and the prompt sent to it.
+    /// The thread is being started, and nobody but this window has the prompt yet.
+    Starts(Prompt),
+    /// The core is told it.
     Goes,
 }
 
@@ -100,6 +105,8 @@ pub enum Page {
 }
 
 pub struct Shell {
+    /// The side panel and the work pane around the conversation.
+    bench: Entity<Workbench>,
     /// The runtime of the current link; Retry drops it with its tasks and starts another.
     link: Option<Link>,
     /// The tasks that follow the current link: its events, the model's change sets, the section store.
@@ -172,14 +179,32 @@ impl Shell {
         });
         let front = cx.observe_window_activation(window, |this, window, cx| {
             this.in_front = window.is_window_active();
+            this.bench.update(cx, |bench, cx| bench.set_window_front(this.in_front, cx));
             cx.notify();
         });
         let (this, handle) = (cx.weak_entity(), window.window_handle());
         cx.on_system_notification_response(move |response, cx| {
             let _ = handle.update(cx, |_, window, cx| this.update(cx, |shell, cx| shell.answer_notification(&response.tag, window, cx)));
         });
-        let place = project::started_in();
+        // What was begun last goes on where it was to work.
+        let place = project::started_in().or_else(|| cx.default_global::<Drafts>().last_place());
+        let bench = cx.new(|cx| Workbench::new(window, cx));
+        let mut subscriptions = Self::follow_bench(&bench, window, cx);
+        subscriptions.extend([
+            appearance,
+            front,
+            cx.observe_self(Self::tell_screen),
+            cx.observe_self(Self::keep_awake),
+            cx.observe_global::<crate::prefs::Prefs>(Self::keep_awake),
+            // The program ends with its window, or with the person's session on this computer.
+            cx.on_release(Self::keep_prompts),
+            cx.on_app_quit(|shell, cx| {
+                shell.keep_prompts(cx);
+                std::future::ready(())
+            }),
+        ]);
         let mut shell = Shell {
+            bench,
             link: None,
             link_tasks: Vec::new(),
             core: None,
@@ -216,13 +241,7 @@ impl Shell {
             in_front: window.is_window_active(),
             awake: Awake::default(),
             _tasks: Vec::new(),
-            _subscriptions: vec![
-                appearance,
-                front,
-                cx.observe_self(Self::tell_screen),
-                cx.observe_self(Self::keep_awake),
-                cx.observe_global::<crate::prefs::Prefs>(Self::keep_awake),
-            ],
+            _subscriptions: subscriptions,
         };
         shell.new_task(window, cx);
         match import_gate_of(cx) {
@@ -268,12 +287,16 @@ impl Shell {
         self.link_tasks.clear();
         self.link = None;
         self.core = None;
+        self.bench.update(cx, |bench, cx| bench.set_core(None, window, cx));
         Thumbnails::set_core(None, cx);
         for tab in &mut self.tabs {
             tab.transcript = None;
             tab.opened = false;
-            if let Some(First::Waits(prompt)) = tab.first.take() {
-                tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+            match tab.first.take() {
+                Some(First::Waits(prompt)) => tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx)),
+                // Its start ends with the link, and gives it back.
+                starts @ Some(First::Starts(_)) => tab.first = starts,
+                _ => {}
             }
         }
         self.answering.clear();
@@ -447,6 +470,7 @@ impl Shell {
             }
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.core = Some(core.clone());
+                self.bench.update(cx, |bench, cx| bench.set_core(Some(core.clone()), window, cx));
                 Thumbnails::set_core(Some(core.clone()), cx);
                 self.link_tasks.push(Self::follow_changes(changes, window, cx));
                 self.link_tasks.push(Self::follow_sections(&core, window, cx));
@@ -481,6 +505,11 @@ impl Shell {
                 }
             }
             LinkEvent::App(notification) => {
+                if notification.method == "thread/deleted"
+                    && let Some(thread) = notification.params.as_ref().and_then(|params| params["threadId"].as_str())
+                {
+                    self.forget_prompt(thread, cx);
+                }
                 if self.sessions.apply(&notification) {
                     cx.notify();
                 }
@@ -518,14 +547,14 @@ impl Shell {
     }
 
     /// The session the person is looking at: the open one, while the window is in front and shows it.
-    fn on_screen(&self) -> Option<&String> {
-        let shown = self.in_front && self.page == Page::Sessions && self.gate.is_none() && self.wizard.is_none();
+    fn on_screen(&self, cx: &App) -> Option<&String> {
+        let shown = self.in_front && self.page == Page::Sessions && self.gate.is_none() && self.wizard.is_none() && self.bench.read(cx).shows_conversation();
         self.tabs.get(self.active).filter(|_| shown)?.thread_id.as_ref()
     }
 
     /// Tells the core which session that is. A notification of it has been seen.
     fn tell_screen(&mut self, cx: &mut Context<Self>) {
-        let on_screen: Vec<String> = self.on_screen().cloned().into_iter().collect();
+        let on_screen: Vec<String> = self.on_screen(cx).cloned().into_iter().collect();
         if self.core.as_ref().is_some_and(|core| core.look_at(&on_screen)) {
             for thread in &on_screen {
                 cx.dismiss_system_notification(thread).detach();
@@ -641,7 +670,7 @@ impl Shell {
     fn stop_waiting(&mut self, error: ClientError, window: &mut Window, cx: &mut Context<Self>) {
         let mut waited = false;
         for tab in self.tabs.iter_mut().filter(|tab| tab.place.place.is_none()) {
-            if let Some(First::Waits(prompt)) = tab.first.take() {
+            if let Some(First::Waits(prompt)) = tab.first.take_if(|first| matches!(first, First::Waits(_))) {
                 waited = true;
                 tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
             }
@@ -723,11 +752,13 @@ impl Shell {
         for index in ready {
             self.start_task(index, window, cx);
         }
+        self.bring_new_prompts(window, cx);
         self.sync_composers(cx);
         cx.notify();
     }
 
-    fn blocked_reason(&self, cx: &App) -> Option<SharedString> {
+    /// Why nothing can be asked of the core now.
+    pub fn blocked_reason(&self, cx: &App) -> Option<SharedString> {
         match &self.state.status {
             LinkStatus::Ready => None,
             LinkStatus::Connecting => Some(t(cx, "Connecting…")),
@@ -846,8 +877,10 @@ impl Shell {
             ComposerEvent::Send(prompt) => {
                 if let Some(index) = this.tabs.iter().position(|tab| &tab.composer == composer) {
                     this.send(index, prompt.clone(), window, cx);
+                    this.keep_prompt(composer, cx);
                 }
             }
+            ComposerEvent::Edited => this.keep_prompt_soon(composer, cx),
             ComposerEvent::Stop => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.stop(thread, composer.clone(), window, cx);
@@ -889,6 +922,10 @@ impl Shell {
         }));
         let strip = composer.read(cx).runs().clone();
         self._subscriptions.push(Self::follow_strip(&strip, window, cx));
+        let kept = match &thread_id {
+            Some(thread) => self.bring_prompt(&Owner::Session(thread.clone()), &composer, window, cx),
+            None => Default::default(),
+        };
         let transcript = match (&thread_id, &self.core) {
             (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, window, cx)),
             _ => None,
@@ -903,6 +940,7 @@ impl Shell {
             first: None,
             opened: false,
             works_for: None,
+            kept,
         }
     }
 
@@ -963,6 +1001,7 @@ impl Shell {
 
     /// Opens a new task tab (the tab strip's `+` and the panel's New task).
     pub fn new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.bench.update(cx, |bench, _| bench.come_back());
         let tab = self.make_tab(None, window, cx);
         tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
         self.tabs.push(tab);
@@ -971,6 +1010,7 @@ impl Shell {
         if self.listing == Listing::Read {
             self.check_folders(window, cx);
         }
+        self.bring_new_prompts(window, cx);
         self.sync_composers(cx);
         cx.notify();
     }
@@ -980,6 +1020,7 @@ impl Shell {
         if self.sessions.is_archived(&thread) {
             return self.reopen_session(thread, window, cx);
         }
+        self.bench.update(cx, |bench, _| bench.come_back());
         if let Some(index) = self.tabs.iter().position(|tab| tab.thread_id.as_deref() == Some(thread.as_str())) {
             self.active = index;
         } else {
@@ -987,6 +1028,8 @@ impl Shell {
             let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && tab.first.is_none() && tab.composer.read(cx).is_empty(cx));
             let tab = self.make_tab(Some(thread.clone()), window, cx);
             if reuse {
+                // What was emptied in it a moment ago is still on the disk.
+                self.let_prompt_go(self.active, cx);
                 self.tabs[self.active] = tab;
             } else {
                 self.tabs.push(tab);
@@ -1058,6 +1101,7 @@ impl Shell {
         if index >= self.tabs.len() {
             return;
         }
+        self.let_prompt_go(index, cx);
         let tab = self.tabs.remove(index);
         self.clicked = None;
         if let (true, Some(thread), Some(core)) = (unsubscribe, tab.thread_id, self.core.clone()) {
@@ -1136,7 +1180,7 @@ impl Shell {
         let Some(core) = self.core.clone() else {
             return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         };
-        tab.first = Some(First::Goes);
+        tab.first = Some(First::Starts(prompt.clone()));
         let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
         // On the model that the composer shows. Without a route the core would take its main model, which need not be the one that
         // new tasks were set to start on.
@@ -1338,6 +1382,9 @@ impl Shell {
         let tab = &mut self.tabs[index];
         tab.thread_id = Some(thread.clone());
         tab.transcript = Some(transcript);
+        tab.first = Some(First::Goes);
+        // It is sent now, and what was typed since is the session's.
+        self.keep_prompt(&composer, cx);
         let model = core.model.clone();
         let client = core.client.clone();
         let first = prompt.clone();
@@ -1454,50 +1501,8 @@ impl Shell {
     // ── the frame ──
 
     fn title_bar(&self, app: &AppTheme) -> impl IntoElement {
-        TitleBar::new().h(app.titlebar_height).bg(app.window_band).border_color(app.border_structure)
-    }
-
-    fn rail(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
-        let cell = |id: &'static str, active: bool| {
-            div()
-                .id(id)
-                .relative()
-                .w(px(47.))
-                .h(px(44.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .flex_none()
-                .cursor_pointer()
-                .when(active, |cell| {
-                    cell.text_color(app.text)
-                        .child(div().absolute().top(px(4.)).bottom(px(4.)).left(px(6.)).right(px(6.)).rounded(app.radius_md).bg(app.rail_tile_active))
-                })
-                .when(!active, |cell| cell.hover(|style| style.text_color(app.text)))
-        };
-        let sessions_label = t(cx, "Sessions");
-        let settings_label = t(cx, "Settings");
-        v_flex()
-            .w(px(48.))
-            .h_full()
-            .flex_none()
-            .border_r_1()
-            .border_color(app.border_structure)
-            .bg(app.window_band)
-            .text_color(app.rail_ink)
-            .child(
-                cell("rail-sessions", self.page == Page::Sessions)
-                    .child(Icon::new(gpui_kit::assets::IconName::MessageSquare).size(px(20.)))
-                    .tooltip(move |window, cx| Tooltip::new(sessions_label.clone()).build(window, cx))
-                    .on_click(cx.listener(|this, _, window, cx| this.show_conversation(window, cx))),
-            )
-            .child(div().flex_1())
-            .child(
-                cell("rail-settings", self.page == Page::Settings)
-                    .child(Icon::new(IconName::Settings).size(px(22.)))
-                    .tooltip(move |window, cx| Tooltip::new(settings_label.clone()).build(window, cx))
-                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Settings, cx))),
-            )
+        let bar = TitleBar::new().h(app.titlebar_height).bg(app.window_band).border_color(app.border_structure);
+        bar.on_close_window(|_, window, cx| workbench::close_window(window, cx))
     }
 
     /// Shows the tab; two quick clicks on a session's ask for its name.
@@ -1590,11 +1595,13 @@ impl Shell {
         });
         let new_task = t(cx, "New task");
         // The strip has no closing hairline: the selected tab's plate carries the selection (04-workspace-tabs.css).
-        h_flex().h(px(PANEL_BAND)).flex_none().pl(px(4.)).bg(app.sheet).children(tabs).child(
+        let tabs = h_flex().id("tabs").h_full().min_w_0().overflow_x_scroll().children(tabs);
+        let strip = h_flex().h(px(BAND)).flex_none().pl(px(4.)).pr(px(8.)).bg(app.sheet).child(tabs).child(
             div()
                 .id("tab-new")
                 .w(px(30.))
                 .h_full()
+                .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1612,7 +1619,8 @@ impl Shell {
                 )
                 .tooltip(move |window, cx| Tooltip::new(new_task.clone()).build(window, cx))
                 .on_click(cx.listener(|this, _, window, cx| this.new_task(window, cx))),
-        )
+        );
+        strip.child(div().flex_1()).children(workbench::pane_toggle(app, cx))
     }
 
     /// The core link's state (ConnectionStatusBanner.tsx `CoreLinkStatus`): hidden while ready; Connection lost says
@@ -1640,7 +1648,8 @@ impl Shell {
                     t(cx, "Another version of Coy is running"),
                     Some(t_with(
                         cx,
-                        "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.",
+                        "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start \
+                        its own.",
                         &versions,
                     )),
                 )
@@ -1788,6 +1797,13 @@ impl Shell {
             .on_drop(move |files: &ExternalPaths, window, cx| {
                 composer.update(cx, |composer, cx| composer.take_files(files.paths().to_vec(), window, cx));
             })
+            .drag_over::<DraggedFile>(|style, _, _, cx| style.bg(AppTheme::global(cx).hover))
+            .on_drop(|file: &DraggedFile, window, cx| workbench::to_prompt(ForPrompt::Files(vec![file.path.clone()]), window, cx))
+            .on_action(cx.listener(|this, _: &workbench::keys::Find, window, cx| {
+                if let Some(transcript) = this.tabs.get(this.active).and_then(|tab| tab.transcript.clone()) {
+                    transcript.update(cx, |transcript, cx| transcript.find(window, cx));
+                }
+            }))
             .child(match transcript {
                 Some(view) => div().flex_1().min_h_0().w_full().child(view).into_any_element(),
                 None => v_flex()
@@ -1871,7 +1887,7 @@ fn import_gate_of(cx: &App) -> Gate {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let root = v_flex().relative().size_full().bg(app.window_band).text_color(app.text).text_size(app.font_ui).child(self.title_bar(&app));
         if let Some(gate) = &self.gate {
@@ -1879,16 +1895,14 @@ impl Render for Shell {
         }
         let main = match (self.page, self.settings.clone()) {
             (Page::Settings, Some(settings)) => div().flex_1().min_w_0().h_full().child(settings).into_any_element(),
-            _ => h_flex()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .items_start()
-                .child(self.side_panel(&app, cx))
-                .child(v_flex().flex_1().min_w_0().h_full().bg(app.sheet).child(self.tab_strip(&app, cx)).child(self.conversation(&app, cx)))
-                .into_any_element(),
+            _ => {
+                let sessions = self.side_panel(&app, cx).into_any_element();
+                let conversation = v_flex().size_full().bg(app.sheet).child(self.tab_strip(&app, cx)).child(self.conversation(&app, cx)).into_any_element();
+                self.bench.clone().update(cx, |bench, cx| bench.frame(sessions, conversation, window, cx))
+            }
         };
-        let banner = if self.page == Page::Settings { self.banner(&app, cx).map(IntoElement::into_any_element) } else { None };
+        let hidden = self.page == Page::Settings || !self.bench.read(cx).shows_conversation();
+        let banner = if hidden { self.banner(&app, cx).map(IntoElement::into_any_element) } else { None };
         let rail = self.rail(&app, cx);
         root.child(h_flex().flex_1().min_h_0().w_full().items_start().child(rail).child(main))
             .children(banner.map(|banner| div().absolute().top(px(56.)).left_0().right_0().flex().justify_center().child(banner)))

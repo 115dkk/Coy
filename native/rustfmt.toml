@@ -6,3 +6,6 @@ edition = "2024"
 style_edition = "2024"
 max_width = 160
 use_small_heuristics = "Max"
+# What the short forms say is the same, and one of two ways to write it is enough.
+use_field_init_shorthand = true
+use_try_shorthand = true

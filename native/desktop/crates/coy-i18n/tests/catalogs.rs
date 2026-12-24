@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
+
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;

@@ -92,6 +92,7 @@ pub fn handle(window: &Window) -> Option<Handle> {
 }
 
 /// Ends the program after `limit` whatever its windows are doing, and gives the person their desktop back before that.
+#[allow(clippy::disallowed_methods, reason = "a thread of its own waits, whatever the windows do")]
 pub fn end_within(limit: Duration, way_back: Option<Arc<WayBack>>) {
     let wait = move || {
         std::thread::sleep(limit);
