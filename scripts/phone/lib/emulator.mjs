@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { copyFileSync, createWriteStream, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -219,9 +219,31 @@ export class Emulator {
     return file;
   }
 
-  /** Takes the network away from the phone, or gives it back. */
-  async network(on) {
-    for (const way of ['wifi', 'data']) await this.shell('svc', way, on ? 'enable' : 'disable');
+  /** Has another app of the phone share a file of this computer: its sheet with the apps that take it opens. */
+  async share(file, type) {
+    const there = `/data/local/tmp/${basename(file)}`;
+    await this.adb('push', file, there);
+    await this.ask({ do: 'share', file: there, name: basename(file), type });
+    await this.shell('rm', there);
+  }
+
+  /** Whether everything goes over mobile data now. */
+  async onMobileData() {
+    const said = await this.shell('dumpsys', 'connectivity');
+    const [, network] = /Active default network: (\d+)/.exec(said) ?? [];
+    const agent = said.split('\n').find((line) => network && line.includes(`NetworkAgentInfo{network{${network}}`));
+    return /Transports: CELLULAR/.test(agent ?? '');
+  }
+
+  /** The bytes that apps may still write. */
+  async room() {
+    const [, line] = (await this.shell('df', '-k', '/data')).split('\n');
+    return Number(line.trim().split(/\s+/)[3]) * 1024;
+  }
+
+  /** Takes the network away from the phone, or gives it back. `ways`: mobile data alone, for one. */
+  async network(on, ways = ['wifi', 'data']) {
+    for (const way of ways) await this.shell('svc', way, on ? 'enable' : 'disable');
   }
 
   async close() {

@@ -41,3 +41,20 @@ test('what lies under such a card is seen once the card has been answered', asyn
   assert.equal(seen.words, '컴퓨터 연결');
   assert.deepEqual(taps, [{ do: 'tap', x: 321, y: 1338 }]);
 });
+
+test('the network that everything goes over is told from the others that are there', async () => {
+  const phone = new Emulator({});
+  const agent = (id, way) =>
+    `    NetworkAgentInfo{network{${id}}  handle{1}  ni{X CONNECTED}  nc{[ Transports: ${way} Capabilities: INTERNET ]}}`;
+  let active = 101;
+  phone.shell = async () =>
+    `Active default network: ${active}\n\nCurrent Networks:\n${agent(100, 'WIFI')}\n${agent(101, 'CELLULAR')}`;
+  assert.equal(await phone.onMobileData(), true);
+  active = 100;
+  assert.equal(await phone.onMobileData(), false);
+  active = 'none';
+  assert.equal(await phone.onMobileData(), false);
+  phone.shell = async () =>
+    'Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-5 6000000 1000000 5000000 17% /data';
+  assert.equal(await phone.room(), 5_000_000 * 1024);
+});

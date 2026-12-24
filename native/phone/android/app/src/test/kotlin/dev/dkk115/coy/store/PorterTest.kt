@@ -1,0 +1,240 @@
+package dev.dkk115.coy.store
+
+import android.content.Context
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import dev.dkk115.coy.core.Closing
+import dev.dkk115.coy.core.Cores
+import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.FakeCore.Companion.file
+import dev.dkk115.coy.core.FakeDesk
+import dev.dkk115.coy.core.FileAct
+import dev.dkk115.coy.core.FileDesk
+import dev.dkk115.coy.core.FileProblem
+import dev.dkk115.coy.core.FileState
+import dev.dkk115.coy.core.Handed
+import dev.dkk115.coy.core.LinkState
+import dev.dkk115.coy.core.PhoneUpdate
+import dev.dkk115.coy.core.Sources
+import dev.dkk115.coy.model.Asking
+import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.Net
+import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Stage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37])
+class PorterTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val desk = FakeDesk()
+    private val core = FakeCore()
+    private val net = MutableStateFlow(Net.Free)
+    private var ids = 0
+
+    private fun porter(cores: Cores = connected()) = Porter(
+        cores,
+        Sources(context, File(folder.root, "outgoing")),
+        context.getSharedPreferences("files", Context.MODE_PRIVATE),
+        net,
+        scope,
+        newId = { "id${ids++}" },
+        disk = Dispatchers.Unconfined,
+    ).also { it.start() }
+
+    private fun connected() = Cores(scope, desk = CompletableDeferred<FileDesk?>(desk)).also {
+        it.add("pc", "Office", way = core.way)
+        core.online()
+    }
+
+    private val did get() = core.files.last().did
+
+    private fun ref(id: String) = FileRef("pc", id)
+
+    @Test
+    fun `on Wi-Fi a file is taken without a word`() {
+        val porter = porter()
+        core.files(file("a", FileState.OFFERED))
+        assertEquals(listOf("accept a"), did)
+        assertEquals(true to emptyList<String>(), desk.rules.last())
+        assertTrue(porter.passing.value.questions.isEmpty())
+    }
+
+    @Test
+    fun `on mobile data it waits for an answer, which holds for this file alone`() {
+        net.value = Net.Metered
+        val porter = porter()
+        core.files(file("b", FileState.OFFERED), file("a", FileState.OFFERED))
+        assertTrue(did.isEmpty())
+        assertEquals(false to emptyList<String>(), desk.rules.last())
+        porter.answer(listOf(ref("a")), Reply.Now)
+        assertEquals(listOf("accept a"), did)
+        assertEquals("it may move before it is taken", false to listOf("a"), desk.rules.last())
+        assertEquals(listOf("b"), porter.passing.value.questions.single().files.map { it.ref.id })
+    }
+
+    @Test
+    fun `one that is to wait for Wi-Fi is taken and does not move`() {
+        net.value = Net.Metered
+        val porter = porter()
+        core.files(file("a", FileState.OFFERED))
+        porter.answer(listOf(ref("a")), Reply.OnWifi)
+        core.files(file("a", FileState.WAITING))
+        assertEquals(listOf("accept a"), did.distinct())
+        assertEquals(false to emptyList<String>(), desk.rules.last())
+        assertTrue(porter.passing.value.questions.isEmpty() && porter.passing.value.moving.isEmpty() && porter.passing.value.wantsWifi)
+        porter.goNow(ref("a"))
+        assertEquals(false to listOf("a"), desk.rules.last())
+        assertFalse(porter.passing.value.wantsWifi)
+    }
+
+    @Test
+    fun `the phone still wakes the app for it when the app was started for just that`() {
+        net.value = Net.Metered
+        val cores = connected()
+        core.files(file("a", FileState.OFFERED))
+        porter(cores).answer(listOf(ref("a")), Reply.OnWifi)
+        // Nobody has told of any file yet.
+        val again = porter(Cores(scope, desk = CompletableDeferred<FileDesk?>(desk)))
+        assertTrue(again.passing.value.wantsWifi)
+        core.files(file("a", FileState.PAUSED))
+        assertFalse("the person holds it", porter(cores).passing.value.wantsWifi)
+    }
+
+    @Test
+    fun `nothing moves at a computer that is away`() {
+        val porter = porter()
+        core.files(file("a", FileState.MOVING, held = 10))
+        assertEquals(Stage.Moving, porter.passing.value.moving.single().stage)
+        core.away()
+        assertEquals(Stage.Waiting, porter.passing.value.moving.single().stage)
+        core.online()
+        assertEquals(Stage.Moving, porter.passing.value.moving.single().stage)
+        core.tell(PhoneUpdate.Link(LinkState.Closed(Closing.Removed)))
+        assertTrue("it threw the phone out", porter.passing.value.run { moving.isEmpty() && traffic.isEmpty() && questions.isEmpty() })
+    }
+
+    @Test
+    fun `when the phone falls back to mobile data everything stops and one question comes`() {
+        val porter = porter()
+        core.files(file("a", FileState.MOVING, held = 400), file("b", FileState.WAITING, comes = false))
+        assertTrue(porter.passing.value.questions.isEmpty())
+        net.value = Net.Metered
+        assertEquals(false to emptyList<String>(), desk.rules.last())
+        assertEquals(listOf(true, false), porter.passing.value.questions.map { it.comes })
+        porter.answer(listOf(ref("a")), Reply.No)
+        assertEquals("what was on its way is ended, not refused", listOf("cancel a"), did)
+        net.value = Net.Free
+        assertEquals(true to emptyList<String>(), desk.rules.last())
+        assertTrue(porter.passing.value.questions.isEmpty())
+    }
+
+    @Test
+    fun `the setting holds at once and after the next start`() {
+        net.value = Net.Metered
+        val cores = connected()
+        porter(cores).ask(Asking.Never)
+        assertEquals(true, desk.rules.last().first)
+        core.files(file("a", FileState.OFFERED))
+        assertEquals(listOf("accept a"), did)
+        assertEquals(Asking.Never, porter(cores).asking.value)
+    }
+
+    @Test
+    fun `an answer outlives the app and goes with its file`() {
+        net.value = Net.Metered
+        val cores = connected()
+        core.files(file("a", FileState.WAITING))
+        porter(cores).answer(listOf(ref("a")), Reply.Now)
+        desk.rules.clear()
+        porter(cores)
+        assertEquals(false to listOf("a"), desk.rules.last())
+        core.files(file("a", FileState.FAILED, why = FileProblem.NO_SPACE))
+        assertEquals("it may go on once there is room", listOf("a"), desk.rules.last().second)
+        core.files(file("a", FileState.DONE))
+        porter(cores)
+        assertEquals(false to emptyList<String>(), desk.rules.last())
+    }
+
+    @Test
+    fun `whoever goes on with one by hand has seen the network`() {
+        net.value = Net.Metered
+        val porter = porter()
+        core.files(file("a", FileState.PAUSED))
+        porter.act(listOf(ref("a")), FileAct.Resume)
+        assertEquals(listOf("resume a"), did)
+        assertEquals(listOf("a"), desk.rules.last().second)
+    }
+
+    @Test
+    fun `one that is taken off the list stays off it`() {
+        val cores = connected()
+        core.files(file("a", FileState.DONE), file("b", FileState.DONE))
+        porter(cores).hide(listOf(ref("a")))
+        assertEquals(setOf("a"), porter(cores).passing.value.hidden)
+        core.files(file("b", FileState.DONE))
+        assertEquals("the computer has forgotten it too", emptySet<String>(), porter(cores).passing.value.hidden)
+    }
+
+    private fun shared(name: String, content: String): Uri = Uri.parse("content://other.app/$name").also {
+        // A file of its own for each time it is read.
+        shadowOf(context.contentResolver).registerInputStreamSupplier(it) { ByteArrayInputStream(content.toByteArray()) }
+    }
+
+    @Test
+    fun `what is shared is sent in its order, each under an id that a message can speak of`() {
+        val porter = porter()
+        val files = listOf(shared("one", "1"), shared("two", "2"))
+        val names = files.associateWith { Handed(it, "${it.lastPathSegment}.txt", 1) }
+        val pieces = porter.send(Destination("pc", SessionRef("pc", "s")), files, names)
+        assertEquals(listOf(Piece("id0", "one.txt"), Piece("id1", "two.txt")), pieces)
+        val sent = core.files.last().sent
+        assertEquals(listOf("id0", "id1"), sent.map { it.id })
+        assertEquals(listOf("one.txt", "two.txt"), sent.map { it.name })
+        assertEquals(setOf("s"), sent.mapTo(HashSet()) { it.session })
+        assertTrue(porter.passing.value.ready.isEmpty())
+        assertEquals("on Wi-Fi nothing was said about mobile data", emptyList<String>(), desk.rules.last().second)
+    }
+
+    @Test
+    fun `what is sent without Wi-Fi may go over mobile data`() {
+        net.value = Net.Metered
+        val porter = porter()
+        porter.send(Destination("pc", null), listOf(shared("one", "1")))
+        assertEquals(listOf("id0"), desk.rules.last().second)
+        core.files(file("id0", FileState.MOVING, comes = false))
+        assertTrue(porter.passing.value.questions.isEmpty())
+    }
+
+    @Test
+    fun `a share is copied when it is small beside the room there is`() {
+        val mega = 1_000_000L
+        assertTrue(Sources.copies(listOf(5 * mega, 20 * mega), room = 1_000 * mega))
+        assertFalse("a film is read where it lies", Sources.copies(listOf(3_000 * mega), room = 100_000 * mega))
+        assertFalse("the phone is nearly full", Sources.copies(listOf(25 * mega), room = 200 * mega))
+        assertFalse("nobody knows how large it is", Sources.copies(listOf(5 * mega, null), room = 100_000 * mega))
+        assertTrue(Sources.isFromElsewhere(Uri.parse("content://media/external/file/1"), "dev.dkk115.coy"))
+        for (own in listOf("file:///data/data/dev.dkk115.coy/files/computers/hosts.json", "content://dev.dkk115.coy.androidx-startup/x")) {
+            assertFalse(own, Sources.isFromElsewhere(Uri.parse(own), "dev.dkk115.coy"))
+        }
+    }
+}

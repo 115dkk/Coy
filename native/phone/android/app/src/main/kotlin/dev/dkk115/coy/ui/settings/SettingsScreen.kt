@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.ui.parts.Choices
 import dev.dkk115.coy.ui.parts.Edge
 import dev.dkk115.coy.ui.parts.Group
@@ -66,6 +67,7 @@ data class SettingsActions(
     /** Has the phone ask for notifications, or opens the page of its settings where they are turned on and chosen. */
     val notes: () -> Unit = {},
     val stay: (Boolean) -> Unit = {},
+    val receiving: () -> Unit = {},
     val about: () -> Unit = {},
 )
 
@@ -81,6 +83,7 @@ fun SettingsScreen(
     stays: Boolean,
     actions: SettingsActions,
     modifier: Modifier = Modifier,
+    asking: Asking = Asking.OnMobile,
 ) {
     val colors = Coy.colors
     SettingsPage(text(R.string.settings), actions.back, modifier) {
@@ -101,6 +104,7 @@ fun SettingsScreen(
                 { SwitchLine(text(R.string.keep_connected), text(R.string.keep_connected_why), stays, actions.stay) },
             )
         }
+        Group(text(R.string.files_title)) { Lines({ Line(text(R.string.receive_files), under = text(asking.title), onClick = actions.receiving) }) }
         Group(text(R.string.appearance)) { Themes(look, actions.look) }
         Group(text(R.string.text_size)) { TextSize(look, actions.look) }
         Lines(

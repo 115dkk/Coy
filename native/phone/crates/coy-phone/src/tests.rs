@@ -223,3 +223,39 @@ fn the_preview_keeps_the_side_and_number_of_each_line() {
     assert!(change.cut);
     assert_eq!(change.hunks[0].lines[0], ChangeLine { kind: LineKind::Removed, old: Some(9), new: None, text: "old".into() });
 }
+
+/// `adb reverse` lays one port, and the bytes of a file need a door that knows the phone.
+#[test]
+fn a_connection_for_development_has_no_files() {
+    struct Nothing;
+    impl FilesObserver for Nothing {
+        fn updated(&self, _: Vec<FileEdit>, _: bool) -> Result<(), ObserverFailure> {
+            Ok(())
+        }
+    }
+    impl FileDrawer for Nothing {
+        fn create(&self, _: String) -> Result<String, DrawerFailure> {
+            Err(DrawerFailure::Gone)
+        }
+        fn open(&self, _: String) -> Result<i32, DrawerFailure> {
+            Err(DrawerFailure::Gone)
+        }
+        fn land(&self, _: String, _: String) -> Result<Option<LandedFile>, DrawerFailure> {
+            Err(DrawerFailure::Gone)
+        }
+        fn discard(&self, _: String) -> Result<(), DrawerFailure> {
+            Ok(())
+        }
+        fn keep(&self, _: Vec<String>) -> Result<(), DrawerFailure> {
+            Ok(())
+        }
+        fn source(&self, _: String) -> Result<i32, DrawerFailure> {
+            Err(DrawerFailure::Gone)
+        }
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let desk = FileDesk::open(folder.path().to_string_lossy().into_owned(), Arc::new(Nothing)).unwrap();
+    let (phone, _told) = phone(&Arc::new(MockNetwork::default()), usize::MAX);
+    let refused = phone.files(desk, Arc::new(Nothing));
+    assert!(matches!(refused, Err(PhoneFailure::Refused { code: Some(code), .. }) if code == "notDirect"));
+}

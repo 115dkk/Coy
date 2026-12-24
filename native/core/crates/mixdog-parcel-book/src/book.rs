@@ -616,6 +616,9 @@ impl Book {
                 transfer.state = FileState::Done;
                 transfer.why = None;
                 transfer.held = transfer.size;
+                // What it is called in its folder, which is not always what was offered. A phone hears no path, and could name another
+                // file to an agent otherwise.
+                transfer.name.clone_from(&landed.name);
                 transfer.place = Some(landed.place.clone());
             });
         }

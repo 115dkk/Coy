@@ -67,5 +67,5 @@ fun Resources.clock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String = I
 private fun Resources.pattern(skeleton: String) = DateFormat.getBestDateTimePattern(written, skeleton)
 
 /** Times are written in the language of the words around them. */
-private val Resources.written: Locale
+internal val Resources.written: Locale
     get() = configuration.locales[0].takeIf { language.startsWith(it.language) } ?: Locale.forLanguageTag(language)

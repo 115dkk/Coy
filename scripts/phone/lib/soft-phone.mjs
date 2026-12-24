@@ -84,7 +84,7 @@ export class SoftPhone {
     assert.equal(reading.said.stdout, this.conversation);
   }
 
-  /** The app has no files yet, and then the lab goes without them. */
+  /** The app has files of its own way (lib/app-phone.mjs): it is touched, and no program that ends. */
   files = {
     /** Into the session's folder. With an `id` it goes on with the file that was sent under it. */
     send: (path, id) =>

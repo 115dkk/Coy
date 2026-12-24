@@ -1,0 +1,86 @@
+package dev.dkk115.coy.ui.parts
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.dkk115.coy.R
+import dev.dkk115.coy.ui.theme.Coy
+import dev.dkk115.coy.ui.theme.Type
+import dev.dkk115.coy.words.text
+
+/** Something that is chosen already and can be chosen otherwise. */
+@Composable
+internal fun Chip(icon: ImageVector, name: String, says: String, onClick: () -> Unit) {
+    val colors = Coy.colors
+    val shape = RoundedCornerShape(12.dp)
+    // Heard alone, the name does not say what is chosen here.
+    Pressable(onClick, Modifier.border(1.dp, colors.border, shape).semantics { contentDescription = "$says, $name" }, shape) {
+        Row(Modifier.heightIn(min = TouchSize).padding(start = 12.dp, end = 8.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+            Glyph(icon, size = 18.dp, tint = colors.muted)
+            Text(name, Modifier.widthIn(max = 200.dp).weight(1f, fill = false), style = Type.button, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Glyph(Icons.Unfold, size = 16.dp, tint = colors.muted)
+        }
+    }
+}
+
+/** A page of a sheet on which one of several is chosen. */
+@Composable
+internal fun Choosing(title: String, onBack: () -> Unit, entries: LazyListScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = Edge, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconAct(Icons.Back, text(R.string.back), onBack)
+            Text(title, Modifier.weight(1f).semantics { heading() }, style = Type.title)
+        }
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 12.dp), content = entries)
+    }
+}
+
+/** One of them. [path]: tells two of one name apart. */
+@Composable
+internal fun Choice(icon: ImageVector, name: String, path: String?, chosen: Boolean, under: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val colors = Coy.colors
+    Pressable(
+        onClick,
+        Modifier.fillMaxWidth().semantics {
+            role = Role.RadioButton
+            selected = chosen
+        },
+        RoundedCornerShape(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            Arrangement.spacedBy(12.dp),
+            Alignment.CenterVertically,
+        ) {
+            Glyph(icon, tint = colors.muted)
+            Column(Modifier.weight(1f)) {
+                Text(name, style = Type.entry, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
+                // The end of a path tells two folders of one name apart.
+                if (path != null) Text(path, color = colors.muted, style = Type.code, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                under?.invoke()
+            }
+            if (chosen) Glyph(Icons.Check, tint = colors.accent)
+        }
+    }
+}

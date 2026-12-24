@@ -1,0 +1,271 @@
+package dev.dkk115.coy.ui
+
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.job.JobScheduler
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Looper
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
+import dev.dkk115.coy.MainActivity
+import dev.dkk115.coy.TestApp
+import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.FakeCore.Companion.add
+import dev.dkk115.coy.core.FakeCore.Companion.file
+import dev.dkk115.coy.core.FakeCore.Companion.reply
+import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
+import dev.dkk115.coy.core.FakeCore.Companion.session
+import dev.dkk115.coy.core.FakeCore.Companion.state
+import dev.dkk115.coy.core.FileItem
+import dev.dkk115.coy.core.FileState
+import dev.dkk115.coy.core.Paired
+import dev.dkk115.coy.store.Destination
+import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.telling.StayService
+import dev.dkk115.coy.ui.files.SendActivity
+import dev.dkk115.coy.ui.files.Shared
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import org.robolectric.shadows.ShadowSystemClock
+import java.io.ByteArrayInputStream
+import java.time.Duration
+
+/** Files in the app as it is, over a computer that a test plays. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37], qualifiers = "en-rUS-w360dp-h640dp-xhdpi")
+class FilesTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private val app get() = ApplicationProvider.getApplicationContext<TestApp>()
+    private lateinit var core: FakeCore
+
+    private fun settle() = repeat(4) {
+        shadowOf(Looper.getMainLooper()).idle()
+        rule.waitForIdle()
+    }
+
+    private fun pause(ms: Long) {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+        settle()
+    }
+
+    @Before
+    fun connect() {
+        shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        rule.runOnUiThread {
+            app.book.paired["pc"] = Paired("pc", "a", "Office", 0)
+            app.computers.paired(app.book.paired.getValue("pc"))
+        }
+        settle()
+        core = app.book.cores.getValue("pc")
+        core.online()
+        core.sessions(add(0, session("a", "Release"), session("b", "Fonts")))
+        settle()
+        over(mobile = false)
+    }
+
+    /** The phone has another network now. */
+    private fun over(mobile: Boolean) {
+        val manager = app.getSystemService(ConnectivityManager::class.java)
+        val what = ShadowNetworkCapabilities.newInstance()
+        shadowOf(what).addTransportType(if (mobile) NetworkCapabilities.TRANSPORT_CELLULAR else NetworkCapabilities.TRANSPORT_WIFI)
+        // Whoever has paid for as much as they like is asked all the same.
+        shadowOf(what).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        val network = manager.activeNetwork ?: Network::class.java.getDeclaredConstructor(Int::class.java).newInstance(1)
+        shadowOf(manager).networkCallbacks.forEach { it.onCapabilitiesChanged(network, what) }
+        settle()
+    }
+
+    private fun files(vararg items: FileItem) {
+        core.files(*items)
+        settle()
+    }
+
+    private val did get() = core.files.last().did
+    private val notes get() = app.getSystemService(NotificationManager::class.java)
+
+    private fun note(begins: String) = notes.activeNotifications.find { it.tag?.startsWith(begins) == true }?.notification
+
+    private fun Notification.press(name: String) {
+        actions.first { it.title == name }.actionIntent.send()
+        settle()
+    }
+
+    private fun shared(name: String = "voice.m4a"): Uri = Uri.parse("content://other.app/$name").also {
+        shadowOf(app.contentResolver).registerInputStreamSupplier(it) { ByteArrayInputStream("1234".toByteArray()) }
+    }
+
+    @Test
+    fun `a file on mobile data is asked about at the top of the first screen, and is a quiet line after that`() {
+        over(mobile = true)
+        files(file("1", FileState.OFFERED, name = "film.mp4", size = 1_240_000_000))
+        rule.onNodeWithText("Receive over mobile data?").assertIsDisplayed()
+        pause(1_000)
+        rule.onNodeWithText("Receive").performClick()
+        settle()
+        assertEquals(listOf("accept 1"), did)
+        assertEquals(false to listOf("1"), app.fakeDesk.rules.last())
+        files(file("1", FileState.MOVING, name = "film.mp4", size = 1_240_000_000, held = 340_000_000))
+        rule.onNodeWithText("340\u00a0MB of 1.2\u00a0GB").assertIsDisplayed()
+        rule.onNodeWithText("film.mp4").performClick()
+        settle()
+        rule.onNodeWithText("In progress").assertIsDisplayed()
+        // The line has to have lain still under the finger.
+        pause(1_000)
+        rule.onNodeWithContentDescription("Pause, film.mp4").performClick()
+        assertEquals("pause 1", did.last())
+    }
+
+    @Test
+    fun `the notification asks the same, and its answer is kept for Wi-Fi`() {
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        over(mobile = true)
+        files(file("1", FileState.OFFERED, name = "film.mp4"))
+        val asks = note("files/ask/")!!
+        assertEquals("Receive over mobile data?", asks.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(listOf("Decline", "On Wi-Fi", "Receive"), asks.actions.map { it.title })
+        asks.press("On Wi-Fi")
+        assertEquals(listOf("accept 1"), did)
+        assertEquals("it does not move yet", false to emptyList<String>(), app.fakeDesk.rules.last())
+        files(file("1", FileState.WAITING, name = "film.mp4"))
+        assertNull(note("files/ask/"))
+        assertNotNull("the phone wakes the app for it", app.getSystemService(JobScheduler::class.java).getPendingJob(1))
+        files(file("1", FileState.DONE, name = "film.mp4"))
+        assertNull(app.getSystemService(JobScheduler::class.java).getPendingJob(1))
+    }
+
+    @Test
+    fun `with a lock on the app a notification asks nothing past it and names nothing on a locked phone`() {
+        rule.runOnUiThread { app.lock.set(true) }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        over(mobile = true)
+        files(file("1", FileState.OFFERED, name = "salaries.xlsx"))
+        assertNull(note("files/ask/")!!.actions)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        settle()
+        assertFalse("salaries" in note("files/ask/")!!.extras.toString())
+    }
+
+    @Test
+    fun `a file that has come is opened from its notification, and an app is installed`() {
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        files(file("1", FileState.MOVING, name = "coy.apk"))
+        files(file("1", FileState.DONE, name = "coy.apk", place = "content://media/external_primary/downloads/7"))
+        note("files/came/")!!.press("Install")
+        val opened = generateSequence { shadowOf(app as Application).nextStartedActivity }.first { it.action == Intent.ACTION_VIEW }
+        assertEquals("application/vnd.android.package-archive", opened.type)
+        assertTrue(opened.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test
+    fun `one notification stands for all that is on its way, and pauses it`() {
+        files(file("1", FileState.MOVING, name = "film.mp4", size = 1_000, held = 250), file("2", FileState.WAITING, size = 1_000))
+        val all = app.stayingNotification()
+        assertEquals("2 files", all.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(125, all.extras.getInt(Notification.EXTRA_PROGRESS))
+        all.press("Pause")
+        assertEquals(listOf("pause 1", "pause 2"), did.sorted())
+        files(file("1", FileState.PAUSED, name = "film.mp4", size = 1_000, held = 250))
+        assertFalse(
+            "what is paused is not on its way",
+            all.extras.getString(Notification.EXTRA_TITLE) == app.stayingNotification().extras.getString(Notification.EXTRA_TITLE),
+        )
+    }
+
+    @Test
+    fun `a file of a conversation stands at its field, can be taken out, and is named in the message`() {
+        rule.onNodeWithText("Release").performClick()
+        settle()
+        core.rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state())
+        rule.runOnUiThread { app.pieces.add(dev.dkk115.coy.model.SessionRef("pc", "a"), listOf(Piece("1", "voice.m4a"), Piece("2", "wrong.jpg"))) }
+        files(file("1", FileState.DONE, comes = false, name = "voice (2).m4a"), file("2", FileState.MOVING, comes = false, name = "wrong.jpg", held = 500))
+        rule.onNodeWithText("50%").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Take out of the message, wrong.jpg").performClick()
+        settle()
+        assertEquals("it was wanted for this message alone", listOf("cancel 2"), did)
+        rule.onNode(hasSetTextAction()).performTextInput("Write this down")
+        settle()
+        rule.onNodeWithContentDescription("Send").performClick()
+        rule.waitUntil(5_000) {
+            settle()
+            core.asked.any { it.startsWith("send") }
+        }
+        assertEquals("send a Write this down\n\n`./voice (2).m4a`", core.asked.last { it.startsWith("send") })
+    }
+
+    @Test
+    fun `what is shared goes to the conversation of a moment ago, held by the service, and the person is back at once`() {
+        app.lastTalks.seen(dev.dkk115.coy.model.SessionRef("pc", "b"))
+        val at = shared()
+        val intent = Intent(Intent.ACTION_SEND, null, app, SendActivity::class.java).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, at)
+        val sheet = Robolectric.buildActivity(SendActivity::class.java, intent).setup()
+        settle()
+        rule.onNodeWithContentDescription("Where to send, Fonts").assertIsDisplayed()
+        rule.onNodeWithText("Send").performClick()
+        settle()
+        assertTrue(sheet.get().isFinishing)
+        rule.waitUntil(5_000) {
+            settle()
+            core.files.last().sent.isNotEmpty()
+        }
+        val sent = core.files.last().sent.single()
+        assertEquals("b", sent.session)
+        assertEquals("without a word it lies in the field of the conversation", listOf(sent.id), app.pieces.all.value.values.single().map { it.id })
+        val service =
+            generateSequence { shadowOf(app as Application).nextStartedService }.first {
+                it.component?.className == StayService::class.java.name &&
+                    it.clipData != null
+            }
+        assertEquals(at, service.clipData?.getItemAt(0)?.uri)
+        assertTrue(service.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test
+    fun `what another app hands over is taken for no more than it is`() {
+        fun of(intent: Intent) = Shared.of(intent, "dev.dkk115.coy")
+        val (one, two) = shared("1") to shared("2")
+        assertEquals(listOf(one), of(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, one).putExtra(Intent.EXTRA_TEXT, "a title"))?.files)
+        assertEquals("", of(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, one).putExtra(Intent.EXTRA_TEXT, "a title"))?.words)
+        val several = Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(one, two, one))
+        assertEquals(listOf(one, two), of(several)?.files)
+        assertEquals("https://coy.dev", of(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "https://coy.dev"))?.words)
+        assertNull(of(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, Uri.parse("file:///data/data/dev.dkk115.coy/files/outbox.json"))))
+        assertNull(of(Intent(Intent.ACTION_VIEW).putExtra(Intent.EXTRA_STREAM, one)))
+    }
+
+    @Test
+    fun `a share for the downloads belongs to no message`() {
+        rule.runOnUiThread { app.send(Destination("pc", null), listOf(shared()), emptyMap(), "a word that nobody would read", share = true) }
+        rule.waitUntil(5_000) {
+            settle()
+            core.files.last().sent.isNotEmpty()
+        }
+        assertNull(core.files.last().sent.single().session)
+        assertTrue(app.pieces.all.value.isEmpty() && app.outbox.all.value.isEmpty())
+    }
+}

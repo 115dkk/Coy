@@ -1,15 +1,21 @@
 package dev.dkk115.coy
 
 import android.app.Activity
+import com.sun.jna.Library
+import com.sun.jna.Native
 import dev.dkk115.coy.core.Book
 import dev.dkk115.coy.core.BookTrouble
+import dev.dkk115.coy.core.CallbackThreads
 import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.FakeDesk
+import dev.dkk115.coy.core.FileDesk
 import dev.dkk115.coy.core.Paired
 import dev.dkk115.coy.core.PairingTry
 import dev.dkk115.coy.core.PhoneKey
 import dev.dkk115.coy.core.PlainShelf
 import dev.dkk115.coy.core.ReachFailure
 import dev.dkk115.coy.core.RustBook
+import dev.dkk115.coy.core.SharedFolder
 import dev.dkk115.coy.core.Way
 import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.store.Gate
@@ -25,6 +31,20 @@ class TestApp : CoyApp() {
     private var yes: () -> Unit = {}
 
     fun opens() = yes()
+
+    val fakeDesk = FakeDesk()
+
+    /** With a core that really runs the library's own. Its descriptors are copies: Android's way to give one away is a device's. */
+    override fun desk(): FileDesk? {
+        if (System.getProperty("coy.pairing") == null) return fakeDesk
+        CallbackThreads.keep()
+        val folder = SharedFolder(this, { null }, sources, handOver = { opened -> opened.use { Native.load("c", Machine::class.java).dup(it.fd) } })
+        return FileDesk.open(filesDir.resolve("files").path, folder)
+    }
+
+    interface Machine : Library {
+        fun dup(descriptor: Int): Int
+    }
 
     override fun gate() = object : Gate {
         override fun there() = secure

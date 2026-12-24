@@ -36,6 +36,7 @@ async fn a_phones_file_lands_with_the_session_or_in_the_downloads() {
         // The place is for this computer alone, and the stamp for the phone alone.
         let (computer, seen) = (last.for_computer(), last.for_phone());
         assert!(computer.place.is_some() && computer.stamp.is_none() && seen.place.is_none() && seen.stamp.is_some());
+        assert_eq!((computer.name.as_str(), seen.name.as_str()), (name, name), "both hear what it is called there");
         let said = serde_json::to_string(&seen).unwrap();
         assert!(!said.contains(core.folder.path().to_str().unwrap()), "{said}");
     }
