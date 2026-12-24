@@ -175,8 +175,7 @@ impl Updates {
 
     fn look_at_lists(&mut self) {
         let (sessions, requests) = self.inner.lists();
-        let edits = edits(&self.sessions, &sessions.items, |a, b| a.id == b.id, PartialEq::eq);
-        let edits = with_items(edits, &sessions.items);
+        let edits = edits_of(&self.sessions, &sessions.items, |a, b| a.id == b.id);
         self.sessions = sessions.items;
         let around = (sessions.more, sessions.known);
         if !edits.is_empty() || self.sessions_told != Some(around) {
@@ -233,6 +232,11 @@ impl Updates {
             }
         }
     }
+}
+
+/// The edits that turn `before` into `next`. `same`: two entries are the same one, whatever they say.
+pub(crate) fn edits_of<T: Clone + PartialEq>(before: &[T], next: &[T], same: impl Fn(&T, &T) -> bool) -> Vec<Edit<T>> {
+    with_items(edits(before, next, same, PartialEq::eq), next)
 }
 
 /// The edits with what they bring in, which stands in `list` as they leave it.

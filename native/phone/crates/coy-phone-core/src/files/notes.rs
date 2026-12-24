@@ -79,6 +79,13 @@ impl Notes {
         }
     }
 
+    pub fn remove(&self) -> io::Result<()> {
+        match fs::remove_file(&self.path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     /// Two programs may share the folder, so each change begins with what is there now.
     pub fn change(&self, edit: impl FnOnce(&mut Content)) -> io::Result<Content> {
         let _lock = hosts::lock_folder(&self.folder)?;

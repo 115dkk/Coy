@@ -465,7 +465,7 @@ impl From<core::PhoneError> for PhoneFailure {
 }
 
 /// A place in a list. No list of the phone comes near the end of these.
-fn place(at: usize) -> u32 {
+pub(crate) fn place(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 
