@@ -194,8 +194,12 @@ async fn two_hundred_megabytes_pass_in_both_ways_over_breaks_a_pause_and_a_resta
         let (cut, cuts) = watch::channel(false);
         let running = host.both(&phone, &sent, &Control::new(), cuts).await;
         if round == 5 {
-            for running in running {
-                running.await.unwrap().unwrap();
+            let [up, down] = running;
+            up.await.unwrap().unwrap();
+            // The computer's file may have been whole before this round. Then the core has nothing to send, and a phone hears that it is done
+            // from the core's news.
+            if let Err(ended) = down.await.unwrap() {
+                assert_eq!((ended.why(), host.core.state(sent.id)), (Some(Why::UnknownOffer), Done), "{ended}");
             }
             break;
         }
