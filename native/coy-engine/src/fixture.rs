@@ -42,6 +42,8 @@ impl Drop for Server {
 }
 
 fn serve(mut stream: TcpStream, reports: &SyncSender<String>) -> io::Result<()> {
+    // On Windows a connection inherits that its listener does not wait: a request that arrives a moment after it would be lost.
+    stream.set_nonblocking(false)?;
     let timeout = Some(Duration::from_secs(1));
     stream.set_read_timeout(timeout)?;
     stream.set_write_timeout(timeout)?;
@@ -93,6 +95,8 @@ mod tests {
         let request = |line: &str, body: &str| {
             let mut stream = TcpStream::connect(server.origin.trim_start_matches("http://")).unwrap();
             stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            // Later than the server takes the connection.
+            thread::sleep(Duration::from_millis(20));
             write!(stream, "{line} HTTP/1.1\r\ncontent-length: {}\r\n\r\n{body}", body.len()).unwrap();
             let mut reply = String::new();
             stream.read_to_string(&mut reply).unwrap();
