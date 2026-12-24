@@ -59,6 +59,7 @@ impl SessionActor {
                 turn_id: turn.cloned().unwrap_or_else(|| TurnId::from("")),
                 item: item.clone(),
                 room_view: None,
+                texts: Vec::new(),
             };
             Note::new("item/completed", &params)
         };
