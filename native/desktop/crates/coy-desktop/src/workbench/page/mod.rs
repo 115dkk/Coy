@@ -408,6 +408,7 @@ impl PageDocument {
     /// answers, for the engine would show a page of its own about that, and it need not be started for it.
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(url) = self.url.clone() else { return };
+        self.leaves(window, cx);
         self.begun = true;
         if !self.is_there() {
             self.comes(cx);
@@ -581,7 +582,10 @@ impl PageDocument {
                 cx.emit(DocumentEvent::Changed);
             }
             ToDesktop::DialogGone { id } => self.done_asking(id, window, cx),
-            ToDesktop::Failed { why, .. } => self.dies(why, cx),
+            ToDesktop::Failed { why, .. } => {
+                self.leaves(window, cx);
+                self.dies(why, cx);
+            }
             ToDesktop::Unknown => {}
         }
     }
@@ -718,6 +722,7 @@ impl PageDocument {
         }
         let can = if back { self.facts.back } else { self.facts.forward };
         if can {
+            self.leaves(window, cx);
             self.say(if back { ToEngine::Back } else { ToEngine::Forward });
         }
     }
@@ -922,7 +927,7 @@ impl EventEmitter<DocumentEvent> for PageDocument {}
 
 impl Focusable for PageDocument {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        match self.asked.first() {
+        match self.asking() {
             Some(asked) => asked.keys(cx),
             None if self.state == State::Blank => self.field.focus_handle(cx),
             None => self.focus.clone(),
@@ -959,7 +964,7 @@ impl Document for PageDocument {
 
     fn mark(&self, _: &App) -> Option<Mark> {
         // A script waits for the person.
-        (!self.shown && !self.asked.is_empty()).then_some(Mark::News)
+        (!self.shown && self.asking().is_some()).then_some(Mark::News)
     }
 
     fn closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
