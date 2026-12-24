@@ -1,0 +1,4 @@
+# The C library goes into the programs. Windows does not have Microsoft's (VCRUNTIME140.dll) by itself, and these are the first programs of Coy that a
+# computer sees.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

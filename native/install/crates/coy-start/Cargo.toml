@@ -19,3 +19,6 @@ windows-sys = { version = "0.101", features = [
     "Win32_Globalization", # The language of the person's Windows.
     "Win32_UI_WindowsAndMessaging", # The dialog, and who may come to the front.
 ] }
+
+[build-dependencies]
+winresource.workspace = true
