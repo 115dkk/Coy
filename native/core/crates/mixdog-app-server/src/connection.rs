@@ -81,6 +81,8 @@ pub(crate) struct Connection {
     pub(crate) id: ConnectionId,
     /// A phone's, through the gateway (`AppServer::open_gateway`).
     pub(crate) gateway: bool,
+    /// The browser engine's (`AppServer::open_engine`), which has a list of its own.
+    pub(crate) engine: Option<crate::server::Engine>,
     pub(crate) replay_principal: Option<Arc<str>>,
     pub(crate) replay_socket: u64,
     pub(crate) sink: Arc<dyn ConnectionSink>,
@@ -140,6 +142,7 @@ impl Connection {
         Self {
             id,
             gateway: false,
+            engine: None,
             replay_principal,
             replay_socket: NEXT_REPLAY_SOCKET.fetch_add(1, Ordering::Relaxed),
             sink,

@@ -110,6 +110,10 @@ use crate::serialization::KeyedQueues;
 use crate::serialization::QueueKey;
 use crate::sharded::lock;
 
+mod engine;
+
+pub(crate) use engine::Engine;
+
 struct Admitted {
     request: JsonRpcRequest,
     spec: &'static MethodSpec,
@@ -361,6 +365,9 @@ impl ConnectionHandle {
 
     pub fn on_message(&self, message: JsonRpcMessage) -> Inbound {
         let (shared, conn) = (&self.shared, &self.conn);
+        if let Some(engine) = &conn.engine {
+            return shared.on_engine_message(conn, engine, message);
+        }
         match message {
             JsonRpcMessage::Request(request) => shared.on_request(conn, request),
             JsonRpcMessage::Notification(notification) => shared.on_notification(conn, notification),
@@ -875,6 +882,9 @@ impl Shared {
         if conn.initialize(session).is_err() {
             self.reject(conn, id, &ErrorData::AlreadyInitialized);
             return Inbound::Continue;
+        }
+        if conn.engine.is_some() {
+            return self.engine_is_in(conn, id);
         }
         if feed_ranges {
             conn.sink.coalesce_appends();

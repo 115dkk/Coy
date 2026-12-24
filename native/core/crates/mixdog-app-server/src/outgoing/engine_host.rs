@@ -21,7 +21,7 @@ use crate::connection::Connection;
 use crate::sharded::lock;
 
 /// The one request an engine host serves.
-const ENGINE_ATTACH: Method = Method("host/browser/surface/attach");
+pub(crate) const ENGINE_ATTACH: Method = Method("host/browser/surface/attach");
 
 /// Whether a claim that listed `methods` (`serves` of `host/claim`) is an engine host's.
 pub(super) fn only_shows_pages(methods: Option<&HashSet<String>>) -> bool {
