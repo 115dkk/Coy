@@ -17,13 +17,15 @@ Before all of that it goes behind its fence, and says in one line of the core's 
 
 ## The folders of an engine
 
-They lie in Coy's data folder, below `engine`. The engine and the desktop each find them by themselves (`Folders` in `coy-page-link`), and neither tells the other a path.
+They lie in Coy's data folder, below `engine`. The engine and the desktop each find them by themselves (`Folders` in `coy-page-link`). The desktop opens no path that the engine tells it.
 
-| Folder    | The engine                                          | The desktop                                                                     |
-| --------- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `profile` | does there what it likes; its caches are in it      | does not look into it                                                           |
-| `frames`  | makes the frame channels, and can make none shorter | opens a plain file by the name that the engine gives a page                     |
-| `picked`  | reads                                               | puts there what a person has picked for a page, and takes it away with the page |
+| Folder    | The engine                                           | The desktop                                                                     |
+| --------- | ---------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `profile` | does there what it likes; its caches are in it       | does not look into it                                                           |
+| `frames`  | makes the frame channels, and makes none shorter[^1] | opens a plain file by the name that the engine gives a page                     |
+| `picked`  | reads                                                | puts there what a person has picked for a page, and takes it away with the page |
+
+[^1]: That would end the desktop, which has them in its memory. Linux keeps the engine from it from 6.2 on, and Windows always.
 
 What an engine that was killed leaves in `frames`, the next one deletes. What a desktop leaves in `picked`, the next desktop deletes. The folder `not-for-the-engine` beside them holds a file that the engine tries to read at each start and must not be able to.
 
