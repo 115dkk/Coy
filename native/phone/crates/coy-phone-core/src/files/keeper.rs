@@ -49,6 +49,8 @@ pub(super) struct Table {
     /// Counts what the core said, to tell news from a list that was read before it.
     pub(super) heard: u64,
     is_known: bool,
+    /// A transfer ended, and there may be something to throw away or to forget.
+    is_untidy: bool,
     is_closing: bool,
 }
 
@@ -75,6 +77,10 @@ struct Live {
     suspect: Option<(Instant, u64)>,
 }
 
+pub(super) fn is_ended(seen: &Seen) -> bool {
+    matches!(seen.state, FileState::Done | FileState::Cancelled | FileState::Refused)
+}
+
 /// What the core says of a transfer that nobody can go on with.
 fn is_over(seen: &Seen) -> bool {
     let lost = matches!(seen.why, Some(FileFailure::Changed | FileFailure::UnknownOffer | FileFailure::PhoneRemoved));
@@ -84,7 +90,7 @@ fn is_over(seen: &Seen) -> bool {
 impl Table {
     pub(super) fn new(content: Content) -> Self {
         let Content { sends, receives, .. } = content;
-        Self { rows: Vec::new(), sends, receives, offering: Vec::new(), heard: 0, is_known: false, is_closing: false }
+        Self { rows: Vec::new(), sends, receives, offering: Vec::new(), heard: 0, is_known: false, is_untidy: false, is_closing: false }
     }
 
     /// Takes in what the core says of one transfer now.
@@ -92,6 +98,7 @@ impl Table {
         let Ok(id) = seen.id.parse() else { return };
         self.heard += 1;
         let heard = self.heard;
+        self.is_untidy |= is_ended(&seen) || is_over(&seen);
         match self.rows.iter_mut().find(|row| row.id == id) {
             Some(row) => {
                 if let Some(live) = &row.live {
@@ -262,7 +269,7 @@ pub(super) async fn keep(shared: Arc<Shared>) {
                 Message::List(None, _) => shared.table().is_known = true,
                 Message::List(Some(list), since) => {
                     shared.table().hear_all(list, since);
-                    tidy(&shared).await;
+                    tidy(&shared, true).await;
                 }
                 Message::Ended(id, outcome) => ended(&shared, id, outcome),
             },
@@ -271,6 +278,9 @@ pub(super) async fn keep(shared: Arc<Shared>) {
         }
         if shared.table().is_closing {
             break;
+        }
+        if std::mem::take(&mut shared.table().is_untidy) {
+            tidy(&shared, false).await;
         }
         shared.table().cut_the_stale();
         begin(&shared, &tell);
@@ -319,21 +329,26 @@ fn show(shared: &Shared) {
     });
 }
 
-/// After the whole list: what the core never heard of is offered again, and what nobody goes on with is thrown away.
-async fn tidy(shared: &Arc<Shared>) {
+/// Throws away what nobody goes on with, and forgets where files that arrived came from: the core forgets them too some day, and one it
+/// does not know would be sent a second time. After the whole list (`is_whole`) that holds for what the core does not know either, and what
+/// it never heard of is offered again.
+async fn tidy(shared: &Arc<Shared>, is_whole: bool) {
     let (offers, over, forgotten) = {
         let table = shared.table();
-        let seen = |id: &OfferId| table.rows.iter().find(|row| row.id == *id).map(|row| &row.seen);
+        let row = |id: &OfferId| table.rows.iter().find(|row| row.id == *id);
         let now = hosts::now();
-        let unheard = table.sends.values().filter(|sending| seen(&sending.offer.id).is_none() && !table.offering.contains(&sending.offer.id));
+        let is_unheard = |sending: &&Sending| is_whole && row(&sending.offer.id).is_none() && !table.offering.contains(&sending.offer.id);
+        let unheard = table.sends.values().filter(is_unheard);
         let (again, late): (Vec<_>, Vec<_>) = unheard.cloned().partition(|sending| now.saturating_sub(sending.at) < OFFER_AGAIN_FOR);
-        let ended = |state| matches!(state, FileState::Done | FileState::Cancelled | FileState::Refused);
         let mut forgotten: Vec<OfferId> = late.iter().map(|sending| sending.offer.id).collect();
-        forgotten.extend(table.sends.keys().filter(|id| seen(id).is_some_and(|seen| ended(seen.state))));
-        let gone = |id: &OfferId, receiving: &Receiving| receiving.landed.is_none() && seen(id).is_none_or(is_over);
-        let over: Vec<Offer> = table.receives.iter().filter(|(id, receiving)| gone(id, receiving)).map(|(_, receiving)| receiving.offer.clone()).collect();
+        forgotten.extend(table.sends.keys().filter(|id| row(id).is_some_and(|row| is_ended(&row.seen) || is_over(&row.seen))));
+        // A line that still stands throws its own away.
+        let is_gone = |id: &OfferId| row(id).map_or(is_whole, |row| row.live.is_none() && is_over(&row.seen));
+        let gone = table.receives.iter().filter(|(id, receiving)| receiving.landed.is_none() && is_gone(id));
+        let over: Vec<Offer> = gone.map(|(_, receiving)| receiving.offer.clone()).collect();
         // Where a file landed is of interest for as long as the core shows it.
-        forgotten.extend(table.receives.iter().filter(|(id, receiving)| receiving.landed.is_some() && seen(id).is_none()).map(|(id, _)| *id));
+        let is_history = |id: &OfferId, receiving: &Receiving| is_whole && receiving.landed.is_some() && row(id).is_none();
+        forgotten.extend(table.receives.iter().filter(|(id, receiving)| is_history(id, receiving)).map(|(id, _)| *id));
         (again, over, forgotten)
     };
     for sending in offers {
@@ -345,15 +360,19 @@ async fn tidy(shared: &Arc<Shared>) {
     }
     let (notes, shelf) = (shared.notes.clone(), shared.shelf.clone());
     let done = on_a_thread(move || {
-        let thrown: Vec<OfferId> = over.iter().filter(|offer| shelf.store(offer).and_then(|mut store| store.discard()).is_ok()).map(|offer| offer.id).collect();
+        let thrown = over.iter().filter(|offer| shelf.store(offer).and_then(|mut store| store.discard()).is_ok()).map(|offer| offer.id);
+        let gone: Vec<OfferId> = forgotten.into_iter().chain(thrown).collect();
         notes.change(|content| {
-            content.sends.retain(|id, _| !forgotten.contains(id));
-            content.receives.retain(|id, _| !forgotten.contains(id) && !thrown.contains(id));
-        })
+            content.sends.retain(|id, _| !gone.contains(id));
+            content.receives.retain(|id, _| !gone.contains(id));
+        })?;
+        Ok(gone)
     });
-    if let Ok(content) = done.await {
+    if let Ok(gone) = done.await {
+        // These alone: others may have come meanwhile.
         let mut table = shared.table();
-        (table.sends, table.receives) = (content.sends, content.receives);
+        table.sends.retain(|id, _| !gone.contains(id));
+        table.receives.retain(|id, _| !gone.contains(id));
     }
 }
 
@@ -367,6 +386,8 @@ fn ended(shared: &Arc<Shared>, id: OfferId, outcome: Result<Option<Landed>, Ende
     if held > 0 {
         row.reached = held;
     }
+    // While the line stood, nobody else threw its partial file away.
+    table.is_untidy |= is_over(&row.seen);
     // The core says what comes next. Until it has, or while it still waits for a connection, the wait keeps this from being a loop.
     row.wait = if moved { FIRST_WAIT } else { (row.wait * 2).min(LONGEST_WAIT) };
     row.not_before = Some(Instant::now() + if moved { FIRST_WAIT } else { row.wait / 2 });

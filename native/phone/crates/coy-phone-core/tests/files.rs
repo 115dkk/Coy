@@ -764,3 +764,37 @@ async fn a_line_that_moved_something_makes_the_next_wait_no_longer() {
     assert_eq!(core.dialled(), 5);
     assert!(begun.elapsed() < Duration::from_secs(12), "{:?}", begun.elapsed());
 }
+
+/// The core remembers only so many files. One that arrived is not sent again because the core has forgotten it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_arrived_is_not_offered_again() {
+    let core = Core::new().await;
+    let mut app = App::open(&core).await;
+    let id = app.files.send(write(&core, "photo.jpg", &noise(10_000))).await.unwrap().id.parse().unwrap();
+    app.is(id, FileState::Done).await;
+    sleep(Duration::from_millis(300)).await;
+    core.book.lock().unwrap().rows.remove(&id);
+    core.cut_all();
+    app.is_online().await;
+    sleep(Duration::from_millis(1500)).await;
+    assert_eq!((core.calls("files/offer"), core.disk.landed().len()), (1, 1));
+}
+
+/// No line stands that could carry the word to the store, and the conversation goes on as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_while_nothing_moves_leaves_nothing_on_the_phone() {
+    let core = Core::new().await;
+    let mut app = App::open(&core).await;
+    let id = core.offer("a.bin", noise(30_000_000));
+    app.is(id, FileState::Offered).await;
+    app.files.accept(&id.to_string()).await.unwrap();
+    app.until(id, "some of it", |transfer| transfer.held > 1_000_000).await;
+    app.files.pause(&id.to_string()).await.unwrap();
+    core.cut_all();
+    sleep(Duration::from_millis(300)).await;
+    app.is_online().await;
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(names(&core).len(), 2);
+    app.files.cancel(&id.to_string()).await.unwrap();
+    leaves_nothing(&core).await;
+}
