@@ -254,7 +254,8 @@ impl Book {
         S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
     {
         let Seated { key, nth, end, facts, control, progress: (out, mut progress), paused, turn } = seated;
-        let gives_way = matches!(end, End::Folder(_)).then(|| give_way(control.clone(), progress.clone(), line.talked));
+        let sharing = || self.pages().received_from(&key.phone);
+        let gives_way = matches!(end, End::Folder(_)).then(|| give_way(control.clone(), progress.clone(), line.talked, sharing));
         let mut work: Pin<Box<dyn Future<Output = Result<(), Ended>> + Send>> = match end {
             End::Folder(store) => {
                 let landing = Box::new(Landing { store, book: Arc::clone(self), key: key.clone() });

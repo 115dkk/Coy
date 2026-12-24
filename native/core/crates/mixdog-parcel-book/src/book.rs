@@ -244,6 +244,11 @@ impl Pages {
         others.map(|row| row.transfer.size.saturating_sub(row.held())).fold(0, u64::saturating_add)
     }
 
+    /// The files that come from a phone just now.
+    pub(crate) fn received_from(&self, phone: &str) -> usize {
+        self.rows.iter().filter(|row| row.live.is_some() && row.transfer.way == FileWay::ToComputer && row.transfer.phone == phone).count()
+    }
+
     fn open_of(&self, phone: &str) -> usize {
         self.rows.iter().filter(|row| row.transfer.phone == phone && row.transfer.is_open()).count()
     }

@@ -114,7 +114,8 @@ pub(super) async fn carry(shared: &Arc<Shared>, seat: Seat) -> Result<Option<Lan
                 return Err(turned_down(stream, Why::NoSpace, "there is no room beside the other files").await);
             }
             let landing = Box::new(Landing { store, id, notes: shared.notes.clone() });
-            let gives_way = give_way(control.clone(), progress.subscribe(), shared.pinned.talked());
+            let sharing = || shared.with(|table| table.received_now());
+            let gives_way = give_way(control.clone(), progress.subscribe(), shared.pinned.talked(), sharing);
             beside(receive(stream, landing, offer.facts(), &OwnThread, control, progress), gives_way).await.map(Some)
         }
         Work::Send(sending) => {

@@ -638,6 +638,11 @@ impl Table {
         self.rows.iter().filter(|row| row.live.is_some()).map(|row| (row.id, self.show_row(row))).collect()
     }
 
+    /// The files that come to this phone just now.
+    pub fn received_now(&self) -> usize {
+        self.rows.iter().filter(|row| row.live.is_some() && row.seen.way == FileWay::ToPhone).count()
+    }
+
     /// Lets go of a line. What it held stays, and the core waits for another one.
     pub fn cut(&self, id: &OfferId) {
         if let Some(live) = self.row(id).and_then(|row| row.live.as_ref()) {
@@ -659,7 +664,7 @@ impl Table {
     /// Whether a file has room on `volume`, of which it needs `missing` bytes, beside what the others that were accepted still need. One
     /// that has none is given up, and nothing is kept free for it.
     pub fn has_room(&mut self, id: &OfferId, volume: Volume, missing: u64) -> bool {
-        let is_other = |row: &&Row| row.id != *id && row.seen.way == mixdog_app_protocol::v2::files::FileWay::ToPhone;
+        let is_other = |row: &&Row| row.id != *id && row.seen.way == FileWay::ToPhone;
         let is_there = |row: &&Row| row.volume.is_none_or(|number| number == volume.number);
         let others = self.rows.iter().filter(is_other).filter(is_there).map(|row| self.show_row(row));
         let open = others.filter(|other| matches!(other.state, FileState::Waiting | FileState::Moving | FileState::Paused));
