@@ -8,6 +8,7 @@
 //! - [`send()`] and [`receive()`]: one connection from `Open` to the end, with a [`Source`] or a [`Store`]. Neither dials again:
 //!   [`Ended::worth_another_try`] says whether the caller should.
 //! - [`Control`] and [`Progress`]: what a caller can do to a transfer, and what it sees of it.
+//! - [`give_way`]: the receiving side's rule for a transfer that shares its line with a conversation.
 //!
 //! Bytes come in order, so what is missing is always the end of the file, and one number says where to go on. Before a transfer
 //! goes on, both sides compare the source's facts and the last piece the receiver holds, so bytes of two versions are never
@@ -24,6 +25,7 @@ mod line;
 mod name;
 mod offer;
 mod open;
+mod pace;
 mod receive;
 mod receiver;
 mod send;
@@ -62,6 +64,8 @@ pub use open::already_landed;
 pub use open::open;
 pub use open::read_open;
 pub use open::refuse;
+pub use pace::LEAST_WINDOW;
+pub use pace::give_way;
 pub use receive::receive;
 pub use send::Sent;
 pub use send::send;
