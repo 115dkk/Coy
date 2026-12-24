@@ -17,6 +17,7 @@ use mixdog_core_api::error::CoreError;
 use mixdog_core_api::ids::{ConnectionId, ItemId, Method, ThreadId};
 use mixdog_core_api::service::{Admit, DomainService};
 use mixdog_core_base::support::{decode, failed, on_lane_wait, wrong_method};
+use mixdog_protocol::item::{ContextEditState, ThreadItem};
 use mixdog_store::schema::blob::Slot;
 use mixdog_store::schema::record::{Form, Header, HeaderChange, ItemRecord};
 use serde_json::{Value, json};
@@ -182,6 +183,24 @@ impl super::SessionDirectory {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.actor_of(thread).await?.send(Inbox::CommitContextChange { snapshot, change, tx }).await.map_err(|_| closed())?;
         rx.await.map_err(|_| closed())?
+    }
+}
+
+impl super::SessionHandle {
+    /// The conversation went back to an earlier message. An edit that somebody put back after that message is in the stored context
+    /// again, since its undoing left with the turns behind it: what the person put back stays put back.
+    pub(super) async fn keep_put_back(&self) {
+        let view = self.cell.view.load_full();
+        let undone = view.items.iter().filter_map(|item| match item.as_ref() {
+            ThreadItem::ContextEdit { id, state: ContextEditState::Undone, .. } => Some(id.clone()),
+            _ => None,
+        });
+        for edit in undone {
+            let Some(directory) = self.directory.upgrade() else { return };
+            if let Err(error) = super::SessionDirectory::over(directory).undo_context_edit(&self.id, &edit).await {
+                tracing::warn!(thread = self.id.as_str(), "the edit {} that was put back is in the context again: {error:?}", edit.as_str());
+            }
+        }
     }
 }
 

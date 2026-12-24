@@ -1618,7 +1618,11 @@ impl SessionHandle {
 
     #[inline(never)]
     fn dispatch_rewind<'a>(&'a self, req: CoreRequest) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Reply, CoreError>> + Send + 'a>> {
-        Box::pin(self.rewind(req))
+        Box::pin(async move {
+            let reply = self.rewind(req).await?;
+            self.keep_put_back().await;
+            Ok(reply)
+        })
     }
 
     #[inline(never)]
@@ -1628,7 +1632,11 @@ impl SessionHandle {
 
     #[inline(never)]
     fn dispatch_undo_execute<'a>(&'a self, req: CoreRequest) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Reply, CoreError>> + Send + 'a>> {
-        Box::pin(self.undo_execute(req))
+        Box::pin(async move {
+            let reply = self.undo_execute(req).await?;
+            self.keep_put_back().await;
+            Ok(reply)
+        })
     }
 
     #[inline(never)]

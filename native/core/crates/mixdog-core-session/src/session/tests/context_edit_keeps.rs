@@ -148,3 +148,26 @@ async fn an_undone_context_is_the_one_before() {
     let after = world.context().await;
     assert_eq!(after[..before.len()], before[..]);
 }
+
+/// Somebody puts an edit back and then goes back to a message written before that: what the person put back stays, and what
+/// the row says is what the context is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn going_back_behind_an_undoing_leaves_it_undone() {
+    let world = World::new().await;
+    world.says("run").await;
+    world.says("a last exchange").await;
+    world.says("take edit-1 t1").await;
+    world.says("one more").await;
+    world.undo("edit-1").await;
+    let id = world.handle.id.clone();
+    let view = world.handle.cell.view.load_full();
+    let last = view.items.iter().rev().find(|item| matches!(item.as_ref(), ThreadItem::UserMessage { .. })).expect("a message").id().clone();
+    let rewind = request("thread/rewind", json!({ "threadId": id, "opId": "back", "itemId": last }), "back");
+    world.handle.request(rewind).await.expect("rewind");
+    let shown = || world.shown().into_iter().map(|(_, state)| state).collect::<Vec<_>>();
+    assert_eq!((left_out(&world.context().await), shown()), (0, vec![ContextEditState::Undone]));
+    let reopened = SessionDirectory::new(world.rig.deps_on(world.store.clone()));
+    let handle = reopened.open_handle(&id, &CallContext::internal("test")).await.expect("open");
+    let stored = handle.cell.view.load_full();
+    assert!(stored.items.iter().any(|item| matches!(item.as_ref(), ThreadItem::ContextEdit { state: ContextEditState::Undone, .. })));
+}
