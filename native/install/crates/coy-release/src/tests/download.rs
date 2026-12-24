@@ -247,7 +247,11 @@ fn a_server_that_keeps_it_waiting_is_left() {
 fn it_stops_when_it_is_asked_to() {
     let way = Way::with(|time, right| Reply { slow: (time == 0).then_some((100_000, Duration::from_secs(3600))), ..right });
     let stop = Stop::new();
-    let work = way.work();
+    let mut work = way.work();
+    if cfg!(windows) {
+        // This server stays silent, and Windows does not wake who waits for it.
+        work.wire.silence = Duration::from_secs(2);
+    }
     let begun = Instant::now();
     let taken = std::thread::scope(|threads| {
         threads.spawn(|| {

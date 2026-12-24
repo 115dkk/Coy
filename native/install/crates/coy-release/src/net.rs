@@ -237,7 +237,9 @@ fn said(address: &Url, error: ureq::Error) -> Error {
 }
 
 /// Ends what another thread is doing here, at once also when that waits for GitHub. Only the lookup of a name and the first contact with a host
-/// run on until their time is over. It works once: the next time takes a new one.
+/// run on until their time is over, and on Windows a connection that has gone silent: there nothing wakes who waits for it but the end of the 30
+/// seconds after which it counts as dead. Whoever has a window says that it stopped when it was asked to, and not when this comes back. It works
+/// once: the next time takes a new one.
 #[derive(Clone, Debug, Default)]
 pub struct Stop(Arc<Stopping>);
 
