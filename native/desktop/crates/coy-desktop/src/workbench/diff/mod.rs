@@ -522,7 +522,7 @@ impl DiffDocument {
 
     /// Copies what is selected, with all that its lines say.
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        let chosen = self.chosen.as_ref().map(|chosen| (chosen.file, chosen.from, chosen.to));
+        let chosen = self.chosen.as_ref().map(|chosen| (chosen.file, (chosen.from, chosen.to)));
         if let Some(whole) = self.sheet.whole(&self.state.read(cx).selected_text(cx), chosen) {
             cx.stop_propagation();
             cx.write_to_clipboard(ClipboardItem::new_string(whole));

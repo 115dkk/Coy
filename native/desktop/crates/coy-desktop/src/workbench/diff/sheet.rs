@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gpui_kit::component::diff::{DiffAnnotation, DiffFile, DiffLinePosition, DiffSide};
 use gpui_kit::{ElementId, SharedString};
 
-use super::patch::{self, Band, Hunk, Kind, Line, Section, Side, Tail};
+use super::patch::{self, Band, Hunk, Kind, Line, Section, Selection, Side, Tail};
 use super::source::{Reading, What};
 use super::words::Words;
 use crate::workbench::long::shown;
@@ -227,14 +227,14 @@ impl Sheet {
     /// What a text that was copied out of the viewer says in full; `None` when no line in it is cut. Two lines can look the same and differ in
     /// what is left out, as before and after a change in a file of one line. So it goes by the place that was selected (`chosen`: the file, and
     /// from where to where), and where nobody knows that and it matters, the text keeps its marks.
-    pub fn whole(&self, copied: &str, chosen: Option<(usize, (Side, usize), (Side, usize))>) -> Option<String> {
+    pub fn whole(&self, copied: &str, chosen: Option<(usize, Selection)>) -> Option<String> {
         let body = copied.strip_suffix('\n').unwrap_or(copied);
         let lines: Vec<&str> = body.split('\n').map(patch::without_cr).collect();
         if self.long.is_empty() || !lines.iter().any(|line| line.ends_with(')')) {
             return None;
         }
         let whole = match chosen {
-            Some((file, from, to)) => {
+            Some((file, (from, to))) => {
                 let other = if from.0 == Side::Old { Side::New } else { Side::Old };
                 let rows = patch::lines_of(self.sections.get(file)?, Some((from, to)));
                 [Some(from.0), Some(other), None].into_iter().find_map(|side| in_full(&on(side, &rows), &lines).into_iter().next())
@@ -586,7 +586,7 @@ mod tests {
         let sheet = Sheet::of(&reading(vec![change("a.js", What::Lines(Arc::new(patch::sections(&patch).remove(0))))]), &Opened::default(), true);
         let view = shown(&old, LONGEST).unwrap().0;
         assert_eq!(view, shown(&new, LONGEST).unwrap().0, "nobody can tell them apart");
-        let whole = |copied: &str, from, to| sheet.whole(copied, Some((0, from, to)));
+        let whole = |copied: &str, from, to| sheet.whole(copied, Some((0, (from, to))));
         let ([was, is], both) = ([Side::Old, Side::New].map(|side| (side, 2)), format!("{view}\n{view}\n"));
         assert_eq!((whole(&view, is, is), whole(&view, was, was)), (Some(new.clone()), Some(old.clone())));
         assert_eq!(whole(&both, was, is), Some(format!("{old}\n{new}\n")));
