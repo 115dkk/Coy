@@ -42,6 +42,10 @@ pub(crate) struct Limits {
 
 pub(crate) const LIMITS: Limits = Limits { alone: Duration::from_secs(10), beat: Duration::from_millis(400), pages: 32, frame: (3840, 2400) };
 
+/// How often a page is heard and painted at the most. A script can change its title a hundred thousand times a second, and each time it was
+/// told would be work for the window that shows it.
+const HEARD: Duration = Duration::from_millis(16);
+
 /// `about:blank`, where a page goes that has nowhere to go back to.
 const NOWHERE: &str = "about:blank";
 
@@ -80,6 +84,8 @@ struct Held<P> {
     visible: bool,
     /// When a still page says again that it lives.
     beat: Instant,
+    /// When what it says is heard next.
+    heard: Instant,
     /// The desktop has said how large it is. Before that there is nothing to paint it for.
     sized: bool,
     /// It cannot be painted until it is loaded anew.
@@ -155,7 +161,7 @@ impl<E: Engine> Host<E> {
             .values()
             .flat_map(|held| {
                 let moves = held.shown().then(|| held.page.pace()).flatten().map(|pace| self.turned + pace);
-                [held.until, held.shown().then_some(held.beat), moves]
+                [held.until, held.shown().then_some(held.beat), moves, held.tell.waits().then_some(held.heard)]
             })
             .flatten()
             .min()
@@ -240,6 +246,7 @@ impl<E: Engine> Host<E> {
             until,
             visible: false,
             beat: Instant::now(),
+            heard: Instant::now(),
             sized: false,
             broken: false,
             astray: None,
@@ -357,11 +364,18 @@ impl<P: Page> Held<P> {
 
     /// Passes on what the page said, paints it if a person sees it, and shows that it lives.
     fn tend(&mut self, limits: &Limits) {
+        let now = Instant::now();
+        if self.tell.waits() {
+            // Nor is it painted before it was heard, for it may be where nobody is to see it.
+            if self.heard > now {
+                return;
+            }
+            self.heard = now + HEARD;
+        }
         self.pass_on();
         if !self.shown() {
             return;
         }
-        let now = Instant::now();
         let painted = if self.broken || !self.sized || self.astray.is_some() { Ok(Painted::Nothing) } else { self.page.paint(&mut self.frames) };
         match painted {
             // A frame says as much.

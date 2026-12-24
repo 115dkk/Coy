@@ -202,6 +202,11 @@ impl Tell {
         said.push(message);
     }
 
+    /// Whether there is something to take.
+    pub(crate) fn waits(&self) -> bool {
+        self.0.changed.get() || !self.0.said.borrow().is_empty()
+    }
+
     /// The facts if they have changed, and everything else since the last time.
     pub(crate) fn take(&self) -> (Option<Facts>, Vec<ToDesktop>) {
         let facts = self.0.changed.replace(false).then(|| self.0.facts.borrow().clone());

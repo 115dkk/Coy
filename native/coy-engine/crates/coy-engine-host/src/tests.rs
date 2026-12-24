@@ -401,6 +401,42 @@ fn an_engine_at_rest_sleeps_and_one_that_is_woken_gets_its_turn() {
     assert!((1..1000).contains(&turns.try_iter().count()));
 }
 
+/// Every page has a new title at each turn, and asks for the next turn at once.
+struct Restless(StandIn, Waker, Vec<Tell>, u32);
+
+impl Engine for Restless {
+    type Page = stand_in::Sheet;
+    fn open(&mut self, url: &url::Url, tell: Tell) -> Result<Self::Page, EngineError> {
+        self.2.push(tell.clone());
+        self.0.open(url, tell)
+    }
+    fn turn(&mut self) {
+        self.3 += 1;
+        for tell in &self.2 {
+            tell.facts(|facts| facts.title = self.3.to_string());
+            self.1.wake();
+        }
+        self.0.turn();
+    }
+}
+
+#[test]
+fn a_page_with_a_new_title_every_moment_is_heard_as_often_as_a_window_is_drawn() {
+    let (_host, mut core) = host(LIMITS, |waker| Restless(StandIn::default(), waker, Vec::new(), 0));
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.settles();
+    while desktop.said.try_recv().is_ok() {}
+    thread::sleep(Duration::from_millis(500));
+    let titles: Vec<u32> =
+        desktop.said.try_iter().filter_map(|message| if let ToDesktop::Facts(facts) = message { facts.title.parse().ok() } else { None }).collect();
+    assert!((5..=40).contains(&titles.len()), "{}", titles.len());
+    // It had many more, and is still painted.
+    assert!(titles.last().unwrap() - titles[0] > 10 * titles.len() as u32, "{titles:?}");
+    desktop.press(Button::Next);
+    desktop.arrives("http://localhost:3000/page-1");
+    desktop.settles().unwrap();
+}
+
 #[test]
 fn what_the_engine_cannot_do_is_an_answer() {
     let (count, _turns) = mpsc::channel();
