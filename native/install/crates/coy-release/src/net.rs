@@ -83,7 +83,8 @@ impl GitHub {
             }
             status => {
                 log::info!("GitHub's list of the releases: {status}");
-                return Err((Error::Unreachable, SOON));
+                // A server in trouble is soon well again. One that says no says it to every Coy that there is, each time that it asks.
+                return Err((Error::Unreachable, if status.is_client_error() { EVERY } else { SOON }));
             }
         }
         Ok(self.said.as_ref().map_or(&[], |said| &said.releases))

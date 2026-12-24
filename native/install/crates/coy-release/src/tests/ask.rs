@@ -156,7 +156,9 @@ fn a_bad_answer_is_no_error_and_says_when_to_ask_again() {
         (limited(429, Some("99999999999")), Error::TooManyQuestions, minutes(24 * 60)),
         (limited(429, Some("Fri, 25 Dec 2026 00:00:00 GMT")), Error::TooManyQuestions, minutes(60)),
         (status(500), Error::Unreachable, minutes(10)),
-        (status(404), Error::Unreachable, minutes(10)),
+        // It has moved, or is gone for good: in ten minutes the answer is the same.
+        (status(404), Error::Unreachable, minutes(4 * 60)),
+        (status(451), Error::Unreachable, minutes(4 * 60)),
         (status(304), Error::Unreachable, minutes(10)),
         (ok("<html>Sign in to this Wi-Fi</html>"), Error::Unreachable, minutes(4 * 60)),
         (ok("{}"), Error::Unreachable, minutes(4 * 60)),
