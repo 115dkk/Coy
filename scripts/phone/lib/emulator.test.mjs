@@ -58,3 +58,17 @@ test('the network that everything goes over is told from the others that are the
     'Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-5 6000000 1000000 5000000 17% /data';
   assert.equal(await phone.room(), 5_000_000 * 1024);
 });
+
+test('a button that slides in with its page is pressed where it comes to rest', async () => {
+  const phone = new Emulator({});
+  // Where it is each time it is looked at. The finger came down on what stands beside it at the first of these.
+  const left = [400, 160, 160, 60, 10, 0];
+  const taps = [];
+  phone.look = async () => {
+    const x = left.length > 1 ? left.shift() : left[0];
+    return [node([800 + x, 440, 940 + x, 550], { text: '재개', takesTaps: true })];
+  };
+  phone.ask = async (what) => taps.push(what);
+  assert.equal(await phone.tap('재개'), '재개');
+  assert.deepEqual(taps, [{ do: 'tap', x: 870, y: 495 }]);
+});
