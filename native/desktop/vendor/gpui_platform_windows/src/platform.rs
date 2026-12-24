@@ -814,12 +814,21 @@ impl Platform for WindowsPlatform {
         &self,
         options: PathPromptOptions,
     ) -> Receiver<Result<Option<Vec<PathBuf>>>> {
+        self.prompt_for_paths_of(options, Vec::new())
+    }
+
+    // Coy: the body is upstream's `prompt_for_paths`, with the kinds of files handed to the dialog.
+    fn prompt_for_paths_of(
+        &self,
+        options: PathPromptOptions,
+        kinds: Vec<PathPromptKind>,
+    ) -> Receiver<Result<Option<Vec<PathBuf>>>> {
         let owner = self
             .find_current_active_window()
             .and_then(|hwnd| self.window_from_hwnd(hwnd))
             .map(|window| window.dialog_owner.clone());
         crate::dialog::show_dialog(owner, &self.foreground_executor, move |window| {
-            file_open_dialog(options, Some(window))
+            file_open_dialog(options, kinds, Some(window))
         })
     }
 
@@ -1636,8 +1645,18 @@ fn open_target_in_explorer(target: &Path) -> Result<()> {
     })
 }
 
+/// Coy: a kind of files as the system's dialog takes it.
+fn file_patterns(kind: &PathPromptKind) -> String {
+    if kind.extensions.is_empty() {
+        return "*.*".to_owned();
+    }
+    let patterns: Vec<_> = kind.extensions.iter().map(|extension| format!("*.{extension}")).collect();
+    patterns.join(";")
+}
+
 fn file_open_dialog(
     options: PathPromptOptions,
+    kinds: Vec<PathPromptKind>,
     window: Option<HWND>,
 ) -> Result<Option<Vec<PathBuf>>> {
     let folder_dialog: IFileOpenDialog =
@@ -1657,6 +1676,20 @@ fn file_open_dialog(
         if let Some(prompt) = options.prompt {
             let prompt: &str = &prompt;
             folder_dialog.SetOkButtonLabel(&HSTRING::from(prompt))?;
+        }
+
+        // Coy: `kinds`. The dialog copies the texts, and refuses them when it picks folders.
+        if !kinds.is_empty() && !options.directories {
+            let texts: Vec<(HSTRING, HSTRING)> =
+                kinds.iter().map(|kind| (HSTRING::from(&*kind.name), HSTRING::from(file_patterns(kind)))).collect();
+            let types: Vec<_> = texts
+                .iter()
+                .map(|(name, patterns)| Common::COMDLG_FILTERSPEC {
+                    pszName: PCWSTR(name.as_ptr()),
+                    pszSpec: PCWSTR(patterns.as_ptr()),
+                })
+                .collect();
+            folder_dialog.SetFileTypes(&types)?;
         }
 
         if let Err(error) = folder_dialog.Show(window) {

@@ -1,21 +1,22 @@
 //! Servo 0.9 behind the host's seam. Only CI compiles this, so it holds nothing that could be tested without Servo.
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META, SHIFT};
 use coy_engine_host::self_test::metrics::Timings;
-use coy_engine_host::{DialogKind, Engine, EngineError, Facts, Page, Painted, Size, Tell, pixels};
+use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Facts, Files, Menu, Page, Painted, Row, Size, Tell, pixels};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent as Wire};
 use servo::{
-    ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, CreateNewWebViewRequest, Cursor, DeviceIntRect, DeviceIntSize, DevicePoint,
-    EmbedderControl, EmbedderControlId, EventLoopWaker, Image, ImeEvent, InputEvent, Key, KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton,
-    MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts, PixelFormat, Preferences, RenderingContext, Servo, ServoBuilder,
-    SimpleDialog, SoftwareRenderingContext, StringRequest, TraversalId, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate,
-    WebViewPoint, WheelDelta, WheelEvent, WheelMode,
+    ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
+    DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, FilePicker, FilterPattern, Image, ImeEvent, InputEvent, Key,
+    KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts, PixelFormat,
+    Preferences, RenderingContext, SelectElement, SelectElementOption, SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog,
+    SoftwareRenderingContext, StringRequest, TraversalId, UserContentManager, UserScript, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
+    WebViewDelegate, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
 };
 use url::Url;
 
@@ -35,6 +36,16 @@ const HELD_UP: Duration = Duration::from_secs(2);
 const PATIENCE: Duration = Duration::from_secs(3);
 /// How many questions of a page that was left are answered for the person.
 const ANSWERS: usize = 8;
+/// How many pages and frames that have asked something are known at a time.
+const ASKERS: usize = 8;
+/// How many choices, files and menus may be open at a time. Each comes of something the person has pressed, and the desktop closes the one before.
+const CONTROLS: usize = 8;
+/// Runs in every page and every frame of one. Servo 0.9 takes the list of a `<select>` back as soon as the field gets the keys, and a press gives
+/// it the keys after it has opened the list: the first press on each field would do nothing. With this the field has them before.
+const KEYS_FIRST: &str = r#"addEventListener("pointerdown", (event) => {
+    const field = event.target.closest?.("select");
+    if (field && event.isTrusted && event.button === 0) field.focus({ preventScroll: true });
+}, true);"#;
 
 fn failed(what: &'static str) -> impl Fn(&dyn std::fmt::Debug) -> EngineError {
     move |error| {
@@ -57,6 +68,7 @@ impl EventLoopWaker for Wake {
 
 pub struct ServoEngine {
     servo: Servo,
+    scripts: Rc<UserContentManager>,
     pages: Vec<Weak<Seen>>,
 }
 
@@ -70,7 +82,9 @@ impl ServoEngine {
         let others = std::mem::take(&mut prefs.network_http_no_proxy);
         prefs.network_http_no_proxy = if others.is_empty() { NO_PROXY.into() } else { format!("{others},{NO_PROXY}") };
         let servo = ServoBuilder::default().opts(opts).preferences(prefs).event_loop_waker(Box::new(Wake(Arc::new(wake)))).build();
-        Self { servo, pages: Vec::new() }
+        let scripts = Rc::new(UserContentManager::new(&servo));
+        scripts.add_script(Rc::new(UserScript::from(KEYS_FIRST)));
+        Self { servo, scripts, pages: Vec::new() }
     }
 }
 
@@ -118,13 +132,13 @@ impl Engine for ServoEngine {
 
     fn open(&mut self, url: &Url, tell: Tell) -> Result<ServoPage, EngineError> {
         let seen = Rc::new(Seen { tell, ..Seen::default() });
-        let (view, context) = view(&self.servo, &seen, FIRST, url)?;
+        let (view, context) = view(&self.servo, &self.scripts, &seen, FIRST, url)?;
         view.hide();
         view.set_focused(false);
         self.pages.retain(|page| page.strong_count() > 0);
         self.pages.push(Rc::downgrade(&seen));
-        let (servo, to) = (self.servo.clone(), url.clone());
-        Ok(ServoPage { servo, view, context, seen, to, shown: false, focused: false, marked: None, times: Timings::default() })
+        let (servo, scripts, to) = (self.servo.clone(), self.scripts.clone(), url.clone());
+        Ok(ServoPage { servo, scripts, view, context, seen, to, shown: false, focused: false, marked: None, times: Timings::default() })
     }
 
     fn turn(&mut self) {
@@ -136,15 +150,22 @@ impl Engine for ServoEngine {
 }
 
 /// A view at an address, and what it paints into. Each has that for itself, for Servo gives all views of a context the same size.
-fn view(servo: &Servo, seen: &Rc<Seen>, size: (u32, u32), url: &Url) -> Result<(WebView, Rc<SoftwareRenderingContext>), EngineError> {
+fn view(
+    servo: &Servo,
+    scripts: &Rc<UserContentManager>,
+    seen: &Rc<Seen>,
+    size: (u32, u32),
+    url: &Url,
+) -> Result<(WebView, Rc<SoftwareRenderingContext>), EngineError> {
     let context = Rc::new(SoftwareRenderingContext::new(size.into()).map_err(|error| failed("software context")(&error))?);
     context.make_current().map_err(|error| failed("make current")(&error))?;
-    let view = WebViewBuilder::new(servo, context.clone()).delegate(seen.clone()).clipboard_delegate(seen.clone()).url(url.clone()).build();
-    Ok((view, context))
+    let builder = WebViewBuilder::new(servo, context.clone()).delegate(seen.clone()).clipboard_delegate(seen.clone());
+    Ok((builder.user_content_manager(scripts.clone()).url(url.clone()).build(), context))
 }
 
 pub struct ServoPage {
     servo: Servo,
+    scripts: Rc<UserContentManager>,
     view: WebView,
     context: Rc<SoftwareRenderingContext>,
     seen: Rc<Seen>,
@@ -189,7 +210,7 @@ impl ServoPage {
     /// Goes to an address with a new view, which nothing holds up. It has nothing to go back to.
     fn renew(&mut self, url: &Url) {
         let size = self.context.size();
-        let (view, context) = match view(&self.servo, &self.seen, (size.width, size.height), url) {
+        let (view, context) = match view(&self.servo, &self.scripts, &self.seen, (size.width, size.height), url) {
             Ok(new) => new,
             Err(error) => return self.seen.tell.failed(&error.0),
         };
@@ -270,6 +291,9 @@ impl Page for ServoPage {
     }
 
     fn input(&mut self, event: Wire) {
+        if matches!(event, Wire::PointerDown { .. } | Wire::KeyDown { .. }) {
+            self.seen.touched.set(true);
+        }
         let scale = self.view.hidpi_scale_factor().get();
         let point = |x: f32, y: f32| WebViewPoint::Device(DevicePoint::new(x * scale, y * scale));
         let event = match event {
@@ -344,6 +368,37 @@ impl Page for ServoPage {
         answer(dialogs.remove(at).2, accept, text);
     }
 
+    fn choose(&mut self, id: u64, mut options: Vec<usize>) {
+        if let Some(Control::Choice(mut field, shown)) = self.seen.closes(id) {
+            options.extend(field.selected_options().into_iter().filter(|option| *option >= shown));
+            field.select(options);
+            field.submit();
+        }
+    }
+
+    fn pick(&mut self, id: u64, paths: Vec<PathBuf>) {
+        if let Some(Control::Files(mut picker)) = self.seen.closes(id) {
+            picker.select(&paths);
+            picker.submit();
+        }
+    }
+
+    fn edit(&mut self, id: u64, edit: Edit) {
+        let action = match edit {
+            Edit::Cut => ContextMenuAction::Cut,
+            Edit::Copy => ContextMenuAction::Copy,
+            Edit::SelectAll => ContextMenuAction::SelectAll,
+            Edit::Unknown => return self.leave(id),
+        };
+        if let Some(Control::Menu(menu)) = self.seen.closes(id) {
+            menu.select(action);
+        }
+    }
+
+    fn leave(&mut self, id: u64) {
+        drop(self.seen.closes(id));
+    }
+
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
         let held_up = self.seen.asked.borrow().as_ref().is_some_and(|(_, since)| since.elapsed() >= HELD_UP);
         if held_up && let Some((to, _)) = self.seen.asked.take() {
@@ -394,6 +449,58 @@ fn answer(dialog: SimpleDialog, accept: bool, text: Option<String>) {
     }
 }
 
+/// What a person answers without a script that waits. Dropped, each says that nothing has changed.
+enum Control {
+    /// With how many of its options are shown.
+    Choice(SelectElement, usize),
+    Files(FilePicker),
+    Menu(ContextMenu),
+}
+
+/// The lines of a list, with the options in the order of their numbers.
+fn rows(field: &SelectElement) -> Vec<Row> {
+    let chosen = field.selected_options();
+    let line = |option: &SelectElementOption, within: bool| Row {
+        label: option.label.clone(),
+        within,
+        disabled: option.is_disabled,
+        chosen: chosen.contains(&option.id),
+        ..Row::default()
+    };
+    let mut rows = Vec::new();
+    for one in field.options() {
+        match one {
+            SelectElementOptionOrOptgroup::Option(option) => rows.push(line(option, false)),
+            SelectElementOptionOrOptgroup::Optgroup { label, options } => {
+                rows.push(Row { label: label.clone(), heading: true, ..Row::default() });
+                rows.extend(options.iter().map(|option| line(option, true)));
+            }
+        }
+    }
+    rows
+}
+
+fn menu_of(menu: &ContextMenu, scale: f32) -> Menu {
+    let (at, about) = (place(menu.position(), scale), menu.element_info());
+    let can =
+        |wanted: ContextMenuAction| menu.items().iter().any(|item| matches!(item, ContextMenuItem::Item { action, enabled: true, .. } if *action == wanted));
+    let edits = [(ContextMenuAction::Cut, Edit::Cut), (ContextMenuAction::Copy, Edit::Copy), (ContextMenuAction::SelectAll, Edit::SelectAll)];
+    Menu {
+        x: at[0],
+        y: at[1],
+        link: about.link_url.as_ref().map(Url::to_string),
+        picture: about.image_url.as_ref().map(Url::to_string),
+        writes: can(ContextMenuAction::Paste),
+        edits: edits.into_iter().filter(|(action, _)| can(*action)).map(|(_, edit)| edit).collect(),
+        ..Menu::default()
+    }
+}
+
+/// Left, top, width and height in logical pixels.
+fn place(place: DeviceIntRect, scale: f32) -> [f32; 4] {
+    [place.min.x, place.min.y, place.width(), place.height()].map(|pixels| pixels as f32 / scale)
+}
+
 /// A page that has asked something and was gone back or forward from. Servo keeps it for the way to it, and its script may go on.
 struct Left {
     /// One of its questions, which names it.
@@ -413,10 +520,14 @@ struct Seen {
     moves: Cell<bool>,
     /// The scripts that wait, by the number the desktop has for them.
     dialogs: RefCell<Vec<(u64, EmbedderControlId, SimpleDialog)>>,
+    /// The choices, files and menus that are open, in the same way.
+    controls: RefCell<Vec<(u64, EmbedderControlId, Control)>>,
     /// Which entry of the history is there.
     place: Cell<usize>,
-    /// The last question that was shown, and which entry was there.
-    asker: Cell<Option<(EmbedderControlId, usize)>>,
+    /// The page and the frames that have asked something, each by its last question, and which entry was there.
+    askers: RefCell<Vec<(EmbedderControlId, usize)>>,
+    /// The person has pressed something since the page came. No list, files or menu can come of anything else.
+    touched: Cell<bool>,
     left: RefCell<Vec<Left>>,
     /// The field that takes text.
     field: Cell<Option<EmbedderControlId>>,
@@ -444,10 +555,11 @@ impl Seen {
         self.pasted.take();
         self.windows.take();
         for (number, ..) in self.dialogs.take() {
-            self.tell.dialog_gone(number);
+            self.tell.gone(number);
         }
+        self.closes_all();
         self.place.set(0);
-        self.asker.take();
+        self.askers.take();
         self.left.take();
         if self.field.take().is_some() {
             self.tell.caret(None);
@@ -457,13 +569,11 @@ impl Seen {
 
     /// A person goes to another entry of the history. What the page there had still to ask is shown now.
     fn leaves_for(&self, place: usize) {
+        self.closes_all();
         let from = self.place.replace(place);
         let mut left = self.left.borrow_mut();
-        if let Some((page, at)) = self.asker.take()
-            && at == from
-        {
-            left.push(Left { page, place: from, answered: 0, held: Vec::new() });
-        }
+        let askers = self.askers.take().into_iter().filter(|(_, at)| *at == from);
+        left.extend(askers.map(|(page, _)| Left { page, place: from, answered: 0, held: Vec::new() }));
         let back: Vec<_> = left.extract_if(.., |page| page.place == place).collect();
         drop(left);
         for (id, dialog) in back.into_iter().flat_map(|page| page.held) {
@@ -487,13 +597,54 @@ impl Seen {
         None
     }
 
+    fn asks(&self, id: EmbedderControlId) {
+        let (mut askers, place) = (self.askers.borrow_mut(), self.place.get());
+        askers.retain(|(known, at)| *at == place && known.pipeline_id != id.pipeline_id);
+        if askers.len() >= ASKERS {
+            askers.remove(0);
+        }
+        askers.push((id, place));
+    }
+
+    /// Asks the person without a script that waits. A page that was left asks nobody, and one that is known by nothing yet may be that one until
+    /// the person has pressed something in the page that is there.
+    fn opens(&self, id: EmbedderControlId, ask: impl FnOnce(&Tell) -> (u64, Control)) {
+        if !self.touched.get() || self.left.borrow().iter().any(|left| left.page.pipeline_id == id.pipeline_id) {
+            return;
+        }
+        self.asks(id);
+        let (number, control) = ask(&self.tell);
+        let mut controls = self.controls.borrow_mut();
+        controls.push((number, id, control));
+        let over = (controls.len() > CONTROLS).then(|| controls.remove(0));
+        drop(controls);
+        if let Some((number, ..)) = over {
+            self.tell.gone(number);
+        }
+    }
+
+    /// What was open under the number, which it is no more.
+    fn closes(&self, number: u64) -> Option<Control> {
+        let mut controls = self.controls.borrow_mut();
+        let at = controls.iter().position(|(known, ..)| *known == number)?;
+        Some(controls.remove(at).2)
+    }
+
+    /// Another page is there. What was open belongs to the one before.
+    fn closes_all(&self) {
+        self.touched.set(false);
+        for (number, ..) in self.controls.take() {
+            self.tell.gone(number);
+        }
+    }
+
     fn show(&self, id: EmbedderControlId, dialog: SimpleDialog) {
         let (kind, value) = match &dialog {
             SimpleDialog::Alert(_) => (DialogKind::Alert, None),
             SimpleDialog::Confirm(_) => (DialogKind::Confirm, None),
             SimpleDialog::Prompt(prompt) => (DialogKind::Prompt, Some(prompt.current_value().to_owned())),
         };
-        self.asker.set(Some((id, self.place.get())));
+        self.asks(id);
         let number = self.tell.dialog(kind, dialog.message().to_owned(), value);
         self.dialogs.borrow_mut().push((number, id, dialog));
     }
@@ -534,6 +685,7 @@ impl WebViewDelegate for Seen {
 
     /// The page that was gone back to is there as it was left, and Servo says nothing of its load. What it said last was of the other page.
     fn notify_traversal_complete(&self, _: WebView, _: TraversalId) {
+        self.closes_all();
         self.tell.facts(|facts| facts.loading = false);
     }
 
@@ -594,9 +746,9 @@ impl WebViewDelegate for Seen {
         }
     }
 
-    /// What is not taken here is answered as if the person had closed it: a list keeps its choice, and no file is picked.
+    /// What is not taken here is answered as if the person had closed it: a field for a colour keeps the one that it has.
     fn show_embedder_control(&self, view: WebView, control: EmbedderControl) {
-        let id = control.id();
+        let (id, scale) = (control.id(), view.hidpi_scale_factor().get());
         match control {
             EmbedderControl::SimpleDialog(dialog) => {
                 if let Some(dialog) = self.of_the_page_there(id, dialog) {
@@ -604,9 +756,25 @@ impl WebViewDelegate for Seen {
                 }
             }
             EmbedderControl::InputMethod(field) => {
-                let (place, scale) = (field.position(), view.hidpi_scale_factor().get());
                 self.field.set(Some(id));
-                self.tell.caret(Some([place.min.x, place.min.y, place.width(), place.height()].map(|pixels| pixels as f32 / scale)));
+                self.tell.caret(Some(place(field.position(), scale)));
+            }
+            EmbedderControl::SelectElement(field) => {
+                let [x, y, width, height] = place(field.position(), scale);
+                let choice = Choice { x, y, width, height, multiple: field.allow_select_multiple(), rows: rows(&field), ..Choice::default() };
+                self.opens(id, |tell| {
+                    let (number, shown) = tell.choice(choice);
+                    (number, Control::Choice(field, shown))
+                });
+            }
+            EmbedderControl::FilePicker(picker) => {
+                let kinds = picker.filter_patterns().iter().map(|FilterPattern(kind)| kind.clone()).collect();
+                let files = Files { multiple: picker.allow_select_multiple(), folder: picker.select_directory(), kinds, ..Files::default() };
+                self.opens(id, |tell| (tell.files(files), Control::Files(picker)));
+            }
+            EmbedderControl::ContextMenu(menu) => {
+                let about = menu_of(&menu, scale);
+                self.opens(id, |tell| (tell.menu(about), Control::Menu(menu)));
             }
             _ => {}
         }
@@ -619,10 +787,15 @@ impl WebViewDelegate for Seen {
         }
         self.dialogs.borrow_mut().retain(|(number, known, _)| {
             if *known == id {
-                self.tell.dialog_gone(*number);
+                self.tell.gone(*number);
             }
             *known != id
         });
+        let number = self.controls.borrow().iter().find(|(_, known, _)| *known == id).map(|(number, ..)| *number);
+        if let Some(number) = number {
+            drop(self.closes(number));
+            self.tell.gone(number);
+        }
         for page in self.left.borrow_mut().iter_mut() {
             page.held.retain(|(known, _)| *known != id);
         }

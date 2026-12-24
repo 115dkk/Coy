@@ -28,6 +28,12 @@ impl Room {
         Room { width: self.width.min(width.max(1)), height: self.height.min(height.max(1)), ..self }
     }
 
+    /// In the window's own pixels.
+    pub fn logical(self) -> gpui_kit::Size<f32> {
+        let pixels = |length: u32| length as f32 * 1000. / self.scale_milli.max(1) as f32;
+        size(pixels(self.width), pixels(self.height))
+    }
+
     pub fn event(self) -> InputEvent {
         InputEvent::Resize { width: self.width, height: self.height, scale_milli: self.scale_milli }
     }
@@ -76,7 +82,11 @@ impl Element for Sheet {
         let scale = window.scale_factor();
         self.0.update(cx, |page, cx| {
             page.origin = on_a_pixel(bounds.origin, scale);
-            page.room = Some(Room::new(bounds.size, scale));
+            let before = page.room.replace(Room::new(bounds.size, scale));
+            // The page lays itself out anew, and the field is not where the list stands.
+            if before != page.room {
+                page.leave_list(cx);
+            }
             page.tell_room(cx);
         });
         window.insert_hitbox(bounds, HitboxBehavior::Normal)
@@ -133,6 +143,7 @@ mod tests {
         assert_eq!(room(700.4, 500., 1.25), Room { width: 876, height: 625, scale_milli: 1250 });
         assert_eq!(room(0., 0., 2.), Room { width: 1, height: 1, scale_milli: 2000 });
         assert_eq!(room(3000., 500., 2.).within((3840, 2400)), Room { width: 3840, height: 1000, scale_milli: 2000 });
+        assert_eq!(room(700., 500., 1.25).logical(), size(700., 500.));
     }
 
     #[test]
