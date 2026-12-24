@@ -130,6 +130,12 @@ impl PageDocument {
             }
             return;
         }
+        // The page hears of no key while a list is open over it.
+        if self.list.is_some() && !event.prefer_character_input {
+            cx.stop_propagation();
+            self.eaten = Some(event.keystroke.key.clone());
+            return self.list_key(event, cx);
+        }
         // The system makes a letter of it, which comes as text.
         if event.prefer_character_input {
             return;
@@ -142,6 +148,9 @@ impl PageDocument {
     }
 
     pub(super) fn key_up(&mut self, event: &KeyUpEvent, window: &mut Window, _: &mut Context<Self>) {
+        if self.eaten.take_if(|eaten| *eaten == event.keystroke.key).is_some() || self.list.is_some() {
+            return;
+        }
         if self.focus.is_focused(window) && self.is_there() && !pastes(&event.keystroke) {
             self.put(Wire::KeyUp { key: event.keystroke.key.clone(), modifiers: held(event.keystroke.modifiers) });
         }
@@ -154,7 +163,7 @@ impl PageDocument {
         }
     }
 
-    fn paste_in(&self, item: Option<ClipboardItem>) {
+    pub(super) fn paste_in(&self, item: Option<ClipboardItem>) {
         let text = item.and_then(|item| item.text()).filter(|text| !text.is_empty());
         if let (Some(text), Some(link)) = (text, &self.link) {
             link.pipe.say(ToEngine::Paste { text });
@@ -187,14 +196,15 @@ impl PageDocument {
         let (this, over) = (cx.weak_entity(), hitbox.clone());
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
             if phase.bubble() && over.should_handle_scroll(window) {
-                cx.stop_propagation();
-                let delta = event.delta.pixel_delta(window.line_height());
-                let _ = this.update(cx, |this, _| {
-                    let (x, y) = this.on_page(event.position);
-                    this.put(Wire::Scroll { x, y, dx: delta.x.into(), dy: delta.y.into() });
-                });
+                let _ = this.update(cx, |this, cx| this.scrolled(event, window, cx));
             }
         });
+    }
+
+    pub(super) fn scrolled(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        let ((x, y), delta) = (self.on_page(event.position), event.delta.pixel_delta(window.line_height()));
+        self.put(Wire::Scroll { x, y, dx: delta.x.into(), dy: delta.y.into() });
     }
 
     /// A place in the window as the page counts: from its corner on, in the window's own pixels, whatever the scale of the screen.
@@ -203,7 +213,7 @@ impl PageDocument {
         (from.x.into(), from.y.into())
     }
 
-    fn pressed(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pressed(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
         if let MouseButton::Navigate(way) = event.button {
             return self.travel(way == NavigationDirection::Back, window, cx);
@@ -273,18 +283,23 @@ impl EntityInputHandler for PageDocument {
     }
 
     /// The composing ends as it stands, as by a click elsewhere: that is what the person wrote.
-    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = self.composing.take() {
-            self.commit(&text);
+            if self.list.is_some() { self.type_in_list(&text, false, cx) } else { self.commit(&text) }
         }
     }
 
     fn paste(&mut self, item: ClipboardItem, _: &mut Window, _: &mut Context<Self>) {
-        self.paste_in(Some(item));
+        if self.list.is_none() {
+            self.paste_in(Some(item));
+        }
     }
 
-    fn replace_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, _: &mut Window, _: &mut Context<Self>) {
+    fn replace_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
         let composed = self.composing.take().is_some();
+        if self.list.is_some() {
+            return self.type_in_list(text, false, cx);
+        }
         if text.is_empty() && composed {
             return self.put(Wire::ImeDismissed);
         }
@@ -296,8 +311,12 @@ impl EntityInputHandler for PageDocument {
         self.commit(text);
     }
 
-    fn replace_and_mark_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, at: Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) {
+    fn replace_and_mark_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, at: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
         let composing = (!text.is_empty()).then(|| text.to_owned());
+        if self.list.is_some() {
+            self.composing = composing;
+            return self.type_in_list(text, true, cx);
+        }
         match (self.composing.is_some(), &composing) {
             // What was composed is written, and the input method clears what it showed of it.
             (false, None) => return,
@@ -311,16 +330,18 @@ impl EntityInputHandler for PageDocument {
     }
 
     fn bounds_for_range(&mut self, _: Range<usize>, bounds: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
-        Some(self.caret.map_or(Bounds::new(bounds.origin, size(px(0.), px(18.))), |caret| Bounds::new(self.origin + caret.origin, caret.size)))
+        let caret = self.list_field().or(self.caret);
+        Some(caret.map_or(Bounds::new(bounds.origin, size(px(0.), px(18.))), |caret| Bounds::new(self.origin + caret.origin, caret.size)))
     }
 
     fn character_index_for_point(&mut self, _: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
         None
     }
 
-    /// Where the page takes no text, a key is a key also while the input method writes Korean, as in a game.
+    /// Where the page takes no text, a key is a key also while the input method writes Korean, as in a game. In a list an option is found by what
+    /// is typed.
     fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
-        self.caret.is_some() || self.composing.is_some()
+        self.caret.is_some() || self.composing.is_some() || self.list.is_some()
     }
 }
 

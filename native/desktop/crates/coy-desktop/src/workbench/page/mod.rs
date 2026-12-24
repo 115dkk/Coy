@@ -6,12 +6,14 @@
 //!
 //! - `link.rs` asks the core for the page and has the thread that carries frames, input and words.
 //! - `sheet.rs` is the page as an element, `input.rs` what a person does in it, `dialog.rs` what a script of it asks.
+//! - `choice.rs` is the list of a `<select>`.
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one.
 //!
 //! **A page is loaded when its tab is first shown**, and goes on while it is hidden: what was filled in is still there. Nothing is painted or
 //! asked for meanwhile.
 
 mod address;
+mod choice;
 mod dialog;
 mod input;
 mod link;
@@ -26,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use coy_i18n::Arg;
-use coy_page_link::{Choice, Facts, Files, Menu, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
+use coy_page_link::{Facts, Files, Menu, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
 use futures_core::Stream;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -46,6 +48,7 @@ use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
 pub use address::{in_code, in_output};
+use choice::List;
 use dialog::Asked;
 use link::{NoPage, Order, Picture, Pipe, Way};
 use sheet::{Room, Sheet};
@@ -71,8 +74,9 @@ const SLOW: Duration = Duration::from_millis(300);
 const KEEPS: Duration = Duration::from_millis(50);
 /// How long after a click or a key what the page opens is taken for what the person wanted.
 const FOLLOWS: Duration = Duration::from_secs(1);
-/// The same of what it copies. A page that is busy copies late, and nothing would say that the clipboard has not got it.
-const COPIES: Duration = Duration::from_secs(5);
+/// The same of what it copies, and of a list that it asks the person with. A page that is busy copies late, and nothing would
+/// say that the clipboard has not got it.
+const LATELY: Duration = Duration::from_secs(5);
 /// The connection to the core may have been lost together with the page, and says so a moment later.
 const SETTLES: Duration = Duration::from_millis(300);
 
@@ -163,7 +167,7 @@ enum Line {
     TooLong,
 }
 
-/// The last click or key of the person in the page, which is good for one thing that the page opens, and for what it copies.
+/// The last click or key of the person in the page, which is good for one thing that the page opens, and for what it copies and asks.
 #[derive(Default)]
 struct Hand {
     at: Option<Instant>,
@@ -189,8 +193,8 @@ impl Hand {
         !std::mem::replace(&mut self.used, true) && self.within(FOLLOWS, now)
     }
 
-    fn copies(&self, now: Instant) -> bool {
-        self.within(COPIES, now)
+    fn was_there(&self, now: Instant) -> bool {
+        self.within(LATELY, now)
     }
 }
 
@@ -242,6 +246,10 @@ pub struct PageDocument {
     /// The person was told once that the web opens in their browser.
     told_of_browser: bool,
     asked: Vec<Asked>,
+    /// The list that the person chooses from.
+    list: Option<List>,
+    /// A key that went down in the list. The page does not hear that it comes up.
+    eaten: Option<String>,
     hand: Hand,
     cursor: CursorStyle,
     /// Where the page takes text, from its own corner on.
@@ -309,6 +317,8 @@ impl PageDocument {
             line: None,
             told_of_browser: false,
             asked: Vec::new(),
+            list: None,
+            eaten: None,
             hand: Hand::default(),
             cursor: CursorStyle::Arrow,
             caret: None,
@@ -338,6 +348,9 @@ impl PageDocument {
     fn stands(&mut self, state: State, cx: &mut Context<Self>) {
         if self.state != state {
             self.state = state;
+            if !self.is_there() {
+                self.leave_list(cx);
+            }
             cx.emit(DocumentEvent::Changed);
             cx.notify();
         }
@@ -577,7 +590,7 @@ impl PageDocument {
             }
             // A page gets at the clipboard while somebody does something in it, and not at any time: what is pasted next may be a command.
             ToDesktop::Copied { text } => {
-                if self.has_keys && self.hand.copies(Instant::now()) {
+                if self.has_keys && self.hand.was_there(Instant::now()) {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
             }
@@ -585,9 +598,13 @@ impl PageDocument {
                 self.ask(dialog, window, cx);
                 cx.emit(DocumentEvent::Changed);
             }
-            ToDesktop::DialogGone { id } => self.done_asking(id, window, cx),
+            ToDesktop::DialogGone { id } => {
+                self.done_asking(id, window, cx);
+                self.close_list(Some(id), cx);
+            }
+            ToDesktop::Choice(choice) => self.open_list(choice, window, cx),
             // Nothing is shown for these yet.
-            ToDesktop::Choice(Choice { id, .. }) | ToDesktop::Files(Files { id, .. }) | ToDesktop::Menu(Menu { id, .. }) => self.say(ToEngine::Leave { id }),
+            ToDesktop::Files(Files { id, .. }) | ToDesktop::Menu(Menu { id, .. }) => self.say(ToEngine::Leave { id }),
             ToDesktop::Failed { why, .. } => {
                 self.leaves(window, cx);
                 self.dies(why, cx);
@@ -681,6 +698,7 @@ impl PageDocument {
         while let Some(id) = self.asked.first().map(Asked::id) {
             self.done_asking(id, window, cx);
         }
+        self.close_list(None, cx);
     }
 
     // What the engine is told.
@@ -712,17 +730,32 @@ impl PageDocument {
         }));
     }
 
+    fn keys_are_here(&self, window: &Window) -> bool {
+        window.is_window_active() && self.focus.is_focused(window)
+    }
+
+    /// Whether the person looks at the page and has just done something in it. What it asks them with comes of that and of nothing else.
+    fn is_theirs(&self, window: &Window) -> bool {
+        self.shown && self.is_there() && self.asked.is_empty() && self.keys_are_here(window) && self.hand.was_there(Instant::now())
+    }
+
     fn tell_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let on = self.focus.is_focused(window) && window.is_window_active();
+        let on = self.keys_are_here(window);
         if self.link.is_some() && std::mem::replace(&mut self.has_keys, on) != on {
             if on {
                 self.left = None;
             } else {
+                // Before the engine hears of it, for then it takes the list back itself.
+                self.leave_list(cx);
                 self.let_go();
             }
             self.say(ToEngine::Focus { on });
             cx.notify();
         }
+    }
+
+    fn can_go_back(&self) -> bool {
+        self.facts.back || self.behind().is_some()
     }
 
     fn travel(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -819,14 +852,7 @@ impl PageDocument {
             .flex_none()
             .px(px(8.))
             .gap(px(2.))
-            .child(button(
-                "back",
-                Icon::new(IconName::ArrowLeft),
-                "Back",
-                self.facts.back || self.behind().is_some(),
-                |this, window, cx| this.travel(true, window, cx),
-                cx,
-            ))
+            .child(button("back", Icon::new(IconName::ArrowLeft), "Back", self.can_go_back(), |this, window, cx| this.travel(true, window, cx), cx))
             .child(button("forward", Icon::new(IconName::ArrowRight), "Forward", self.facts.forward, |this, window, cx| this.travel(false, window, cx), cx))
             .child(load)
             .child(field)
@@ -883,6 +909,30 @@ impl PageDocument {
             .children(button)
             .child(cross.on_click(cx.listener(|this, _, window, cx| this.put_away(window, cx))))
             .into_any_element()
+    }
+
+    /// The list, with all of the page behind it. A press beside it is for that alone, and goes no further but with another button than the left.
+    fn open(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let list = self.list(app, cx)?;
+        let around = div()
+            .id("around")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                this.leave_list(cx);
+                if event.button != MouseButton::Left {
+                    this.pressed(event, window, cx);
+                }
+            }))
+            // A press elsewhere in the window goes on to where it was meant for.
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.leave_list(cx)))
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
+                this.leave_list(cx);
+                this.scrolled(event, window, cx);
+            }));
+        Some(around.child(list).into_any_element())
     }
 
     fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -997,6 +1047,9 @@ impl Document for PageDocument {
 
     fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.shown = shown;
+        if !shown {
+            self.leave_list(cx);
+        }
         self.tell_shown();
         if shown && !self.begun {
             self.load(window, cx);
@@ -1027,8 +1080,10 @@ impl Render for PageDocument {
             h_flex().absolute().inset_0().justify_center().pb(px(BAR)).child(words)
         });
         let instead = self.instead(&app, cx);
+        let open = self.open(&app, cx);
         let face = div()
             .id("face")
+            .relative()
             .size_full()
             .track_focus(&self.focus)
             // Only a page that is there has a use for every key.
@@ -1038,7 +1093,7 @@ impl Render for PageDocument {
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, window, _| this.modifiers_changed(event.modifiers, window)))
             .map(|face| match instead {
                 Some(instead) => face.child(instead),
-                None => face.child(Sheet(cx.entity())),
+                None => face.child(Sheet(cx.entity())).children(open),
             });
         v_flex()
             .id("page")
@@ -1094,11 +1149,11 @@ mod tests {
     #[test]
     fn a_page_copies_only_for_somebody() {
         let mut hand = Hand::default();
-        assert!(!hand.copies(Instant::now()), "nobody has pressed anything");
+        assert!(!hand.was_there(Instant::now()), "nobody has pressed anything");
         hand.acts();
-        assert!(hand.takes(Instant::now()) && hand.copies(Instant::now()), "what it has opened does not count");
-        assert!(hand.copies(Instant::now() + FOLLOWS * 2), "it was busy");
-        assert!(!hand.copies(Instant::now() + COPIES * 2), "that was for something else");
+        assert!(hand.takes(Instant::now()) && hand.was_there(Instant::now()), "what it has opened does not count");
+        assert!(hand.was_there(Instant::now() + FOLLOWS * 2), "it was busy");
+        assert!(!hand.was_there(Instant::now() + LATELY * 2), "that was for something else");
     }
 
     #[test]
