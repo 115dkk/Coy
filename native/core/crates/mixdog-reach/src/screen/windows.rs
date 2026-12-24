@@ -157,7 +157,10 @@ async fn launch(command: OwnedCommand) -> io::Result<(OwnedPipes, Screen)> {
     })?;
     receive.await.map_err(io::Error::other)?;
     let trip = creator.join().map_err(|_| io::Error::other("the desktop thread ended"))??;
-    let (child, pipes) = OwnedChild::spawn(&command.desktop(&trip.name)).await?;
+    // A core that is killed cannot bring the person back. Windows does so when nobody holds the desktop any more, but in about one of eight
+    // times it then shows nothing, until something else switches desktops. The program can go back in order: it ends when its input does, and
+    // switches first (`WayBack` in coy-desktop).
+    let (child, pipes) = OwnedChild::spawn(&command.desktop(&trip.name).ends_itself()).await?;
     Ok((pipes, Screen { trip, _child: child }))
 }
 

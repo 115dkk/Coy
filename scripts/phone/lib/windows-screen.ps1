@@ -24,8 +24,6 @@ public static class InputDesktop
     [DllImport("user32.dll", SetLastError = true)] static extern bool CloseDesktop(IntPtr desktop);
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern bool GetUserObjectInformationW(IntPtr obj, int index, StringBuilder text, int bytes, out int needed);
-    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr OpenDesktopW(string name, uint flags, bool inherit, uint access);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SwitchDesktop(IntPtr desktop);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
@@ -53,7 +51,7 @@ public static class InputDesktop
         thread.Start();
         thread.Join();
         // Windows keeps a desktop for as long as anybody holds it, and what becomes of one that nobody holds is what the lab asks.
-        // The thread may still be on its way out for a moment after it was joined, and a desktop is not closed under a thread.
+        // The thread can still be on its way out for a moment after it was joined, and no desktop is closed under a thread.
         for (int tries = 0; desktop != IntPtr.Zero && !CloseDesktop(desktop); tries += 1)
         {
             if (tries == 100) throw new Win32Exception(Marshal.GetLastWin32Error(), "CloseDesktop");
@@ -89,29 +87,6 @@ public static class InputDesktop
         });
     }
 
-    static IntPtr held;
-    public static void Hold() { held = OpenInputDesktop(0, false, ReadWriteAndSwitch); }
-    public static void Release() { CloseDesktop(held); }
-
-    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr security);
-    // Away and back again.
-    public static void Bounce()
-    {
-        IntPtr other = CreateDesktopW("CoyBounce", IntPtr.Zero, IntPtr.Zero, 0, 0x01FF, IntPtr.Zero);
-        SwitchDesktop(other);
-        Thread.Sleep(200);
-        Home();
-        CloseDesktop(other);
-    }
-
-    public static void Home()
-    {
-        IntPtr desktop = OpenDesktopW("Default", 0, false, ReadWriteAndSwitch);
-        if (desktop == IntPtr.Zero || !SwitchDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SwitchDesktop");
-        CloseDesktop(desktop);
-    }
-
     public static bool Press(byte key)
     {
         return There(desktop =>
@@ -133,10 +108,6 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     $answer = switch ($what) {
       'desktop' { [InputDesktop]::Name() }
       'picture' { [void][InputDesktop]::Picture($with); 'done' }
-      'hold' { [InputDesktop]::Hold(); 'done' }
-      'release' { [InputDesktop]::Release(); 'done' }
-      'bounce' { [InputDesktop]::Bounce(); 'done' }
-      'home' { [InputDesktop]::Home(); 'done' }
       'press' { [void][InputDesktop]::Press($keys[$with]); 'done' }
       default { throw "nobody knows how to $what" }
     }

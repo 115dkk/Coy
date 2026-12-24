@@ -7,10 +7,10 @@
 //   3. A command waits for leave. The phone gives it, and the command runs once.
 //   4. The core stops and starts again: the phone finds it and has the conversation.
 //   5. The PC throws the phone out: it is out at once and does not get in again.
-//   6. The core is killed while the pairing screen is up: the person has their own desktop back.
+//   6. The core is killed while the pairing screen is up: the person has their own desktop back. `--kills` does it that many times.
 // The phone is the software phone, or the app in an Android emulator, which loses the network and is thrown out of the memory on
 // the way too.
-// Usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder>
+// Usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> [--kills <times>]
 //          (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device>)
 //   The emulator is the one of the SDK in ANDROID_HOME. The PC's screen is read by lib/read-screen.py with the Python of
 //   COY_LAB_PYTHON. Linux needs Xvfb, openbox, xdotool and ImageMagick besides, Windows PowerShell 7.
@@ -144,6 +144,31 @@ const phoneOf = ({ phone, app, operator, device }, evidence, folder) =>
         folder,
       });
 
+/** Kills the core under its pairing screen, `times` times, each time but the first another core. */
+export async function killCores({ first, start, screen, before, times }) {
+  let core = first;
+  try {
+    for (let left = times; left > 0; left -= 1) {
+      if (!core) {
+        core = await start();
+        await core.call('config/completeOnboarding', { payload: {} });
+      }
+      await core.call('reach/pairing/start', { look: { theme: 'light', locale: 'ko', reducedMotion: true } });
+      await until('the pairing screen', () => screen.covered());
+      await delay(1000);
+      await screen.picture('before-the-kill');
+      const { client, discovery } = core;
+      process.kill(discovery.pid, 'SIGKILL');
+      core = undefined;
+      await client.close();
+      // Left to Windows alone, this showed a black screen in 4 of 33 kills (December 2026).
+      await screen.back(`the own desktop after the core was killed, with ${left - 1} to go`, before, 15_000);
+    }
+  } finally {
+    if (core) process.kill(core.discovery.pid, 'SIGKILL');
+  }
+}
+
 async function lab(options) {
   const evidence = resolve(options.evidence);
   mkdirSync(evidence, { recursive: true });
@@ -155,10 +180,10 @@ async function lab(options) {
   let core;
   let failure;
   // The core starts the pairing screen itself, so it has to know the display.
-  const start = () =>
+  const start = (home = root) =>
     startCore({
       staged,
-      root,
+      root: home,
       prepare: askBeforeCommands,
       readyTimeoutMs: HANG_MS,
       extraEnv: screen.programs,
@@ -242,15 +267,11 @@ async function lab(options) {
     assert.equal(model.asked.length, 3, 'the model was asked once for each step');
 
     say('6. the core is killed under the pairing screen');
-    await core.call('reach/pairing/start', { look: { theme: 'light', locale: 'ko', reducedMotion: true } });
-    await until('the pairing screen', () => screen.covered());
-    await delay(1000);
-    await screen.picture('before-the-kill');
-    process.kill(core.discovery.pid, 'SIGKILL');
-    const { client } = core;
+    const first = core;
     core = undefined;
-    await client.close();
-    await screen.back('the own desktop after the core was killed', before, 15_000);
+    // A folder of its own for each: the one that was killed leaves word of itself in its own.
+    const another = () => start(mkdtempSync(join(root, 'killed-')));
+    await killCores({ first, start: another, screen, before, times: Number(options.kills ?? 1) });
     if (unheard) throw unheard;
   } catch (error) {
     failure = error;
@@ -271,7 +292,7 @@ async function lab(options) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const names = ['bundle', 'coyd', 'desktop', 'phone', 'app', 'operator', 'device', 'evidence'];
+  const names = ['bundle', 'coyd', 'desktop', 'phone', 'app', 'operator', 'device', 'evidence', 'kills'];
   const { values } = parseArgs({ options: Object.fromEntries(names.map((name) => [name, { type: 'string' }])) });
   const all = (...wanted) => wanted.every((name) => values[name]);
   if (
@@ -280,13 +301,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     !(all('phone') || all('app', 'operator', 'device'))
   ) {
     console.error(
-      'usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device>)'
+      'usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> [--kills <times>] (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device>)'
     );
     process.exit(2);
   }
-  const { killTrial } = await import('./kill-trial.mjs');
-  await killTrial(values);
-  process.exit(0);
   await lab(values);
   say('the phone was paired over the real screen, worked, found the core again, and was thrown out');
 }

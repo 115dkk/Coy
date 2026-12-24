@@ -623,7 +623,8 @@ jobs:
           # The one bundle that was downloaded. Its name has the version of the run that packed it.
           packed=$(basename packed/coy-*-win32-x64.zip .zip)
           pwsh -NoLogo -NoProfile -Command "Expand-Archive -Path 'packed/$packed.zip' -DestinationPath bundle"
-          node scripts/phone/lab.mjs --bundle "bundle/$packed" --phone lab/coy-soft-phone.exe --evidence "$RUNNER_TEMP/evidence"
+          # What Windows does by itself after a kill goes wrong once in eight times. The lab alone looks long enough to be sure.
+          node scripts/phone/lab.mjs --bundle "bundle/$packed" --phone lab/coy-soft-phone.exe --evidence "$RUNNER_TEMP/evidence" --kills ${{ inputs.lab_run && 40 || 5 }}
       - name: Keep what was seen
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
