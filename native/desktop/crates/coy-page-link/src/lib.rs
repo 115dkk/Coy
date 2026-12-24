@@ -18,5 +18,5 @@ mod server;
 pub use address::{Place, Typed, address_typed, at_home, place};
 pub use client::{Incoming, PageClient};
 pub use link::{End, LONGEST_LINE, SendError};
-pub use message::{Dialog, DialogKind, Facts, ToDesktop, ToEngine};
+pub use message::{Choice, Dialog, DialogKind, Edit, Facts, Files, Menu, Row, ToDesktop, ToEngine};
 pub use server::{Heard, PageServer};

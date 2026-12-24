@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use coy_i18n::Arg;
-use coy_page_link::{Facts, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
+use coy_page_link::{Choice, Facts, Files, Menu, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
 use futures_core::Stream;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -586,6 +586,8 @@ impl PageDocument {
                 cx.emit(DocumentEvent::Changed);
             }
             ToDesktop::DialogGone { id } => self.done_asking(id, window, cx),
+            // Nothing is shown for these yet.
+            ToDesktop::Choice(Choice { id, .. }) | ToDesktop::Files(Files { id, .. }) | ToDesktop::Menu(Menu { id, .. }) => self.say(ToEngine::Leave { id }),
             ToDesktop::Failed { why, .. } => {
                 self.leaves(window, cx);
                 self.dies(why, cx);
