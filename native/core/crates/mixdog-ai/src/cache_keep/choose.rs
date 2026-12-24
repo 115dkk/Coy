@@ -127,7 +127,7 @@ pub fn choose(settings: &PromptCache, moment: &Moment) -> Choice {
     // A summary only for who asked for one, and only when its moment was met: with less than the share left already there is
     // no time for it, and the entry is refreshed.
     let met = left + LATE_MS >= share_ms(settings, moment.ttl_ms);
-    if settings.before == Before::Summary && moment.context_tokens >= WORTH_TOKENS && met && left >= SUMMARY_MS {
+    if settings.before == Before::Summary && moment.context_tokens >= WORTH_TOKENS && met && left + LATE_MS >= SUMMARY_MS {
         return Choice::Summary;
     }
     if !moment.refreshes {
@@ -202,6 +202,12 @@ mod tests {
             ("five minutes, before the share", refresh, at(4.0, five), Choice::Wait(4.5 * MINUTE)),
             ("five minutes, met", refresh, at(4.5, five), Choice::Refresh),
             ("five minutes leave no time for a summary", summary, at(4.5, five), Choice::Refresh),
+            (
+                "five minutes at the largest share, its timer a little late",
+                PromptCache { share: 20, ..summary },
+                Moment { now: 4.0 * MINUTE + 40.0, ..five },
+                Choice::Summary,
+            ),
             ("a summary begins earlier than the share", summary, at(50.0, hour()), Choice::Wait(51.0 * MINUTE)),
             ("a summary, met", summary, at(51.0, hour()), Choice::Summary),
             ("a summary, its timer a little late", summary, Moment { now: 51.0 * MINUTE + 4_000.0, ..hour() }, Choice::Summary),
