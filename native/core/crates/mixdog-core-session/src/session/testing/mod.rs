@@ -160,10 +160,13 @@ pub struct TestCompaction {
     /// The host's answer to a conversation whose prompt cache may be gone; `None`: the idle rule decides.
     pub gone: Mutex<Option<Arc<GoneAnswer>>>,
     /// What the host says of the thread's prompt cache for the header it is asked about.
-    pub cache: Mutex<Option<fn(&mixdog_store::schema::record::Header) -> mixdog_app_protocol::v2::cache::CacheStatus>>,
+    pub cache: Mutex<Option<CacheOf>>,
     /// An idle summary waits on it before asking whether the thread is still idle, when set.
     pub idle_hold: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
+
+/// What [`TestCompaction::cache`] says for a header.
+pub type CacheOf = fn(&mixdog_store::schema::record::Header) -> mixdog_app_protocol::v2::cache::CacheStatus;
 
 /// A host's [`super::cache_gone::WhenGone`] with one answer, and how often it was asked.
 pub struct GoneAnswer {
