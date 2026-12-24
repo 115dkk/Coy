@@ -81,6 +81,7 @@ impl Shell {
             self.keep_last(index, cx);
         }
         cx.default_global::<Drafts>().flush();
+        self.keep_window(cx);
     }
 
     /// The tab goes, and the prompt stays for whoever opens the session again.

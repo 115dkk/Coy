@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use coy_desktop::assets::CoyAssets;
+use coy_desktop::last_window::{LEAST, LastWindow, USUAL};
 use coy_desktop::shell::Shell;
 use coy_desktop::{fonts, strings, theme, working_mark};
 use gpui_kit::component::TitleBar;
@@ -66,13 +67,15 @@ fn main() {
         cx.set_global(coy_desktop::drafts::Drafts::load());
         fonts::install(cx);
         theme::apply(coy_theme::Mode::Dark, cx);
-        let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+        let last = LastWindow::take(cx);
+        let monitors: Vec<_> = cx.displays().iter().map(|monitor| monitor.bounds()).collect();
+        let usual = || WindowBounds::Windowed(Bounds::centered(None, size(px(USUAL.0), px(USUAL.1)), cx));
         let base = TitleBar::window_options();
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(last.bounds(&monitors).unwrap_or_else(usual)),
             titlebar: Some(TitlebarOptions { title: Some("Coy".into()), ..TitleBar::title_bar_options() }),
             window_decorations: Some(WindowDecorations::Client),
-            window_min_size: Some(size(px(720.), px(480.))),
+            window_min_size: Some(size(px(LEAST.0), px(LEAST.1))),
             ..base
         };
         cx.on_window_closed(|cx, _| {
@@ -81,7 +84,7 @@ fn main() {
             }
         })
         .detach();
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(window, cx))).detach();
+        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(last, window, cx))).detach();
         cx.activate(true);
     });
 }

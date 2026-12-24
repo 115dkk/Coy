@@ -13,6 +13,7 @@ use std::thread;
 use serde::{Deserialize, Serialize};
 
 use crate::fonts::FontPrefs;
+use crate::last_window::LastWindow;
 use crate::workbench::BenchPrefs;
 
 /// Mixdog's home folder under the user's home, the import's default source.
@@ -197,6 +198,9 @@ pub struct DesktopPrefs {
     /// The workbench beside the conversation. Written only when something was set there.
     #[serde(skip_serializing_if = "BenchPrefs::is_plain")]
     pub workbench: BenchPrefs,
+    /// The window that was closed last, for the next one that opens.
+    #[serde(deserialize_with = "LastWindow::leniently", skip_serializing_if = "Option::is_none")]
+    pub last_window: Option<LastWindow>,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,

@@ -26,6 +26,7 @@ pub mod general;
 pub mod idle;
 pub mod import_gate;
 pub mod import_view;
+pub mod last_window;
 pub mod layers;
 pub mod mcp;
 pub mod mentions;

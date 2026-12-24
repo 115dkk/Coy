@@ -220,7 +220,7 @@ impl Shell {
     fn open_behind(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.make_tab(Some(thread.clone()), window, cx);
         self.tabs.push(tab);
-        self.open_thread(thread, cx);
+        self.open_thread(thread, window, cx);
         self.sync_composers(cx);
         cx.notify();
     }
