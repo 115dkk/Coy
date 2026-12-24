@@ -574,6 +574,7 @@
   "The pairing screen could not be shown, so no phone was connected. Close programs that fill the whole screen, then try again. If that does not help, restart Coy.": "ペアリング画面を表示できなかったため、スマートフォンは接続されませんでした。全画面表示のプログラムを閉じて、もう一度お試しください。それでも表示されない場合は、Coy を再起動してください。",
   "The pairing screen is open": "ペアリング画面が開いています",
   "The pairing was ended, so no phone was connected.": "ペアリングが中止されたため、スマートフォンは接続されませんでした。",
+  "The part of Coy that shows pages did not answer.": "ページを表示するコンポーネントが応答しませんでした。",
   "The part of Coy that shows pages did not start.": "ページを表示するコンポーネントを起動できませんでした。",
   "The phone could not be connected": "スマートフォンを接続できませんでした",
   "The phone settings cannot be read, so the defaults are used: access is off, and the port is {{port}}.": "スマートフォンの設定を読み取れないため、初期設定を使います。接続はオフで、ポートは {{port}} です。",

@@ -574,6 +574,7 @@
   "The pairing screen could not be shown, so no phone was connected. Close programs that fill the whole screen, then try again. If that does not help, restart Coy.": "Der Kopplungsbildschirm ließ sich nicht anzeigen. Daher wurde kein Smartphone verbunden. Schließen Sie Programme im Vollbildmodus und versuchen Sie es erneut. Falls das nicht hilft, starten Sie Coy neu.",
   "The pairing screen is open": "Der Kopplungsbildschirm ist geöffnet",
   "The pairing was ended, so no phone was connected.": "Die Kopplung wurde beendet. Daher wurde kein Smartphone verbunden.",
+  "The part of Coy that shows pages did not answer.": "Der Teil von Coy, der Seiten anzeigt, hat nicht geantwortet.",
   "The part of Coy that shows pages did not start.": "Die Komponente, die Seiten anzeigt, konnte nicht gestartet werden.",
   "The phone could not be connected": "Smartphone konnte nicht verbunden werden",
   "The phone settings cannot be read, so the defaults are used: access is off, and the port is {{port}}.": "Die Smartphone-Einstellungen sind nicht lesbar. Daher gelten die Standardwerte: kein Zugriff, Port {{port}}.",

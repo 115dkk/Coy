@@ -574,6 +574,7 @@
   "The pairing screen could not be shown, so no phone was connected. Close programs that fill the whole screen, then try again. If that does not help, restart Coy.": "Không hiện được màn hình ghép đôi nên chưa kết nối điện thoại nào. Hãy đóng các chương trình đang chạy toàn màn hình rồi thử lại. Nếu vẫn không được, hãy khởi động lại Coy.",
   "The pairing screen is open": "Màn hình ghép đôi đang mở",
   "The pairing was ended, so no phone was connected.": "Quá trình ghép đôi đã dừng nên không có điện thoại nào được kết nối.",
+  "The part of Coy that shows pages did not answer.": "Thành phần hiển thị trang của Coy không phản hồi.",
   "The part of Coy that shows pages did not start.": "Không thể khởi động thành phần hiển thị trang.",
   "The phone could not be connected": "Không thể kết nối điện thoại",
   "The phone settings cannot be read, so the defaults are used: access is off, and the port is {{port}}.": "Không đọc được cài đặt điện thoại nên hệ thống dùng mặc định: không cho phép điện thoại kết nối và dùng cổng {{port}}.",

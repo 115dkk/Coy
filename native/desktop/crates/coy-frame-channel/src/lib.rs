@@ -116,7 +116,9 @@ impl FrameWriter {
             // FILE_FLAG_DELETE_ON_CLOSE: memmap2 retains a duplicate handle.
             // std opens both ends with FILE_SHARE_DELETE; Windows finishes
             // cleanup when the last mapped view/handle closes.
-            options.custom_flags(0x0400_0000);
+            // FILE_ATTRIBUTE_TEMPORARY: the system keeps the pages in memory and
+            // does not write every frame to the disk.
+            options.custom_flags(0x0400_0000).attributes(0x100);
         }
         let file = options.open(&path)?;
         #[cfg(unix)]

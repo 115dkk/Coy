@@ -574,6 +574,7 @@
   "The pairing screen could not be shown, so no phone was connected. Close programs that fill the whole screen, then try again. If that does not help, restart Coy.": "L’écran de jumelage n’a pas pu s’afficher. Aucun téléphone n’a été connecté. Fermez les programmes en plein écran et réessayez. Si le problème persiste, redémarrez Coy.",
   "The pairing screen is open": "L’écran de jumelage est ouvert",
   "The pairing was ended, so no phone was connected.": "Le jumelage a été interrompu. Aucun téléphone n’a donc été connecté.",
+  "The part of Coy that shows pages did not answer.": "Le composant de Coy qui affiche les pages n’a pas répondu.",
   "The part of Coy that shows pages did not start.": "Le composant qui affiche les pages n’a pas pu démarrer.",
   "The phone could not be connected": "Impossible de connecter le téléphone",
   "The phone settings cannot be read, so the defaults are used: access is off, and the port is {{port}}.": "Impossible de lire les réglages des téléphones. Les valeurs par défaut s’appliquent : accès désactivé et port {{port}}.",

@@ -39,6 +39,8 @@ pub enum NoPage {
     NotConnected,
     /// This Coy came without an engine.
     NotInstalled,
+    /// The engine runs and said nothing for a while. The core has given it up, and starts another for the next who asks.
+    NoAnswer,
     /// In the words of the core or of the engine, which are English and for the log and a tooltip.
     Failed(SharedString),
 }
@@ -63,6 +65,7 @@ fn refused(error: &ClientError) -> NoPage {
         (ClientError::ConnectionLost | ClientError::ClientClosed | ClientError::Connector(_), _) => return NoPage::NotConnected,
         (_, Some(ErrorData::CapabilityUnavailable { detail, .. })) if detail == ENGINE_NOT_INSTALLED => return NoPage::NotInstalled,
         (_, Some(ErrorData::CapabilityUnavailable { detail, .. })) => Some(detail),
+        (_, Some(ErrorData::DomainError { code: Some(code), .. })) if code == "timedOut" => return NoPage::NoAnswer,
         // The engine's last words, or else the name of the trouble.
         (_, Some(ErrorData::DomainError { code, message, .. })) => message.filter(|message| !message.trim().is_empty()).or(code),
         _ => None,
@@ -321,6 +324,7 @@ mod tests {
         let unavailable = |detail: &str| json!({ "reason": "capabilityUnavailable", "capability": "browserEngine", "detail": detail });
         assert_eq!((rpc(unavailable("notInstalled")), rpc(unavailable("notServing"))), (NoPage::NotInstalled, failed("notServing")));
         let trouble = |code: &str, message: &str| json!({ "reason": "domainError", "domain": "browserEngine", "code": code, "message": message });
-        assert_eq!((rpc(trouble("failedToStart", "no display")), rpc(trouble("timedOut", " "))), (failed("no display"), failed("timedOut")));
+        assert_eq!((rpc(trouble("failedToStart", "no display")), rpc(trouble("ended", " "))), (failed("no display"), failed("ended")));
+        assert_eq!(rpc(trouble("timedOut", "The browser engine did not answer in time.")), NoPage::NoAnswer);
     }
 }

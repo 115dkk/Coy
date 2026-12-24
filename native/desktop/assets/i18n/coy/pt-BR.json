@@ -574,6 +574,7 @@
   "The pairing screen could not be shown, so no phone was connected. Close programs that fill the whole screen, then try again. If that does not help, restart Coy.": "Não foi possível exibir a tela de pareamento, então nenhum celular foi conectado. Feche os programas em tela cheia e tente novamente. Se não resolver, reinicie o Coy.",
   "The pairing screen is open": "A tela de pareamento está aberta",
   "The pairing was ended, so no phone was connected.": "O pareamento foi interrompido, então nenhum celular foi conectado.",
+  "The part of Coy that shows pages did not answer.": "O componente do Coy que mostra páginas não respondeu.",
   "The part of Coy that shows pages did not start.": "Não foi possível iniciar o componente que mostra páginas.",
   "The phone could not be connected": "Não foi possível conectar o celular",
   "The phone settings cannot be read, so the defaults are used: access is off, and the port is {{port}}.": "Não foi possível ler as configurações dos celulares. Os valores padrão estão em uso: acesso desativado e porta {{port}}.",

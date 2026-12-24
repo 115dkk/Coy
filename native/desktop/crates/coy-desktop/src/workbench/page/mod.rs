@@ -326,7 +326,7 @@ impl PageDocument {
     }
 
     fn can_try_again(&self) -> bool {
-        matches!(self.state, State::Silent | State::Died(_) | State::NoPage(NoPage::Failed(_)))
+        matches!(self.state, State::Silent | State::Died(_) | State::NoPage(NoPage::Failed(_) | NoPage::NoAnswer))
     }
 
     fn say(&self, message: ToEngine) {
@@ -913,6 +913,7 @@ impl PageDocument {
             State::NoPage(NoPage::NotConnected) => (t(cx, "Not connected"), None, None),
             State::NoPage(NoPage::NotInstalled) => (t(cx, "Coy was installed without the part that shows pages."), None, None),
             State::NoPage(NoPage::Failed(why)) => (t(cx, "The part of Coy that shows pages did not start."), Some(why.clone()), Some(again("Try again", cx))),
+            State::NoPage(NoPage::NoAnswer) => (t(cx, "The part of Coy that shows pages did not answer."), None, Some(again("Try again", cx))),
         };
         let words = div().id("words").max_w_full().text_center().child(words);
         let words = words.when_some(why.filter(|why| !why.is_empty()), |words, why| words.tooltip(says(why)));

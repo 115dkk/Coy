@@ -574,6 +574,7 @@
   "The pairing screen could not be shown, so no phone was connected. Close programs that fill the whole screen, then try again. If that does not help, restart Coy.": "无法显示配对界面，所以没有连接任何手机。请关闭全屏运行的程序，然后再试一次。如果仍然无法显示，请重启 Coy。",
   "The pairing screen is open": "配对界面已打开",
   "The pairing was ended, so no phone was connected.": "配对已中止，所以没有连接任何手机。",
+  "The part of Coy that shows pages did not answer.": "Coy 中显示页面的组件没有响应。",
   "The part of Coy that shows pages did not start.": "无法启动用于显示页面的组件。",
   "The phone could not be connected": "无法连接手机",
   "The phone settings cannot be read, so the defaults are used: access is off, and the port is {{port}}.": "无法读取手机设置，已使用默认设置：不允许手机连接，端口为 {{port}}。",
