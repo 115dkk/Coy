@@ -144,6 +144,28 @@ fn a_home_asks_from_the_version_that_waits_for_the_next_start() {
     assert_eq!(newer(github.ask(&trial.0, &v("0.1.0-pre.1"))), Some(v("0.1.0-pre.3")));
 }
 
+/// A virus scanner takes the program out of a version. Once that can be put right, and then it would go on for ever, with 200 MB each time.
+#[test]
+fn a_version_that_is_taken_away_again_and_again_is_fetched_twice() {
+    let server = Server::with(|_| ok(json!([listed("v0.1.0-pre.2", true)]).to_string()));
+    let mut github = github(&server);
+    let trial = Trial::with(&["0.1.0-pre.1"]);
+    let (running, new) = (v("0.1.0-pre.1"), v("0.1.0-pre.2"));
+    let mut fetched = 0;
+    while let Answer::Newer(release) = github.ask(&trial.0, &running).answer {
+        assert_eq!(release.version, new);
+        fetched += 1;
+        assert!(fetched < 10, "there is no end to it");
+        std::fs::create_dir_all(trial.0.version(&new)).unwrap();
+        let mut held = trial.0.hold(Duration::from_secs(5)).unwrap();
+        held.state.switch_to(&new, None);
+        held.keep().unwrap();
+        // The starter finds no program and starts the version before.
+        assert_eq!(held.state.next_start(&trial.0).unwrap().version, running);
+    }
+    assert_eq!(fetched, 2);
+}
+
 #[test]
 fn a_bad_answer_is_no_error_and_says_when_to_ask_again() {
     let minutes = |minutes: u64| Duration::from_secs(minutes * 60);
