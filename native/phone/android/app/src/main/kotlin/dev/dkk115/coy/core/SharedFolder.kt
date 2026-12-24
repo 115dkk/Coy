@@ -75,8 +75,27 @@ class SharedFolder(
     private fun isOpen(at: Uri): Boolean = if (at.isMedia()) {
         ask(at, MediaStore.MediaColumns.IS_PENDING) { it.getInt(0) == 1 } == true
     } else {
+        val name = nameOf(at)
+        if (name == null && isAway(at)) throw IOException("the folder cannot be reached")
         // Where a document keeps its address with a new name, the name tells.
-        ask(at, Document.COLUMN_DISPLAY_NAME) { it.getString(0) }.let { it != null && it.endsWith(PART) && MARK in it }
+        name != null && name.endsWith(PART) && MARK in name
+    }
+
+    /** What a document is called. Null when it is not there, or when the app may not look any more. */
+    private fun nameOf(at: Uri): String? = try {
+        ask(at, Document.COLUMN_DISPLAY_NAME) { it.getString(0) }
+    } catch (_: SecurityException) {
+        null
+    }
+
+    /**
+     * The folder of a document cannot be reached, and files still go there: the memory card may be put in again, or the person may allow it
+     * again. In one that they gave up for another nobody goes on, and the file begins anew where the next ones go.
+     */
+    private fun isAway(at: Uri): Boolean {
+        val id = DocumentsContract.getTreeDocumentId(at)
+        if (nameOf(DocumentsContract.buildDocumentUriUsingTree(at, id)) != null) return false
+        return folder().let { it != null && it.authority == at.authority && DocumentsContract.getTreeDocumentId(it) == id }
     }
 
     override fun land(place: String, name: String): LandedFile? = asking {
@@ -101,7 +120,7 @@ class SharedFolder(
         val tree = DocumentsContract.getTreeDocumentId(at)
         val beside = DocumentsContract.buildChildDocumentsUriUsingTree(at, tree)
         val names =
-            resolver.query(beside, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { all ->
+            resolver.query(beside, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null)?.use { all ->
                 List(all.count) { all.moveToNext().let { all.getString(0) } }
             }
         // Memory cards take two names for one that differ only in their capitals.
