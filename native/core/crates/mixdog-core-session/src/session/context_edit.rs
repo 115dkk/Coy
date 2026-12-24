@@ -37,6 +37,12 @@ pub const ROW: &str = "contextEdit";
 /// The header field that says when somebody put an edit back: the message after it goes out whole, however long ago the cache ended.
 pub const PUT_BACK_AT: &str = "contextPutBackAt";
 
+/// Whether `body` is the row of an edit: its titles and notes quote commands and results, so every text of it is stored without the
+/// conversation's secrets.
+pub(super) fn is_row(body: &Slot<Value>) -> bool {
+    matches!(body, Slot::Inline(row) if row.get("kind").and_then(Value::as_str) == Some(ROW))
+}
+
 /// The rows the model context restarts at, and the row the person reads of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContextChange {

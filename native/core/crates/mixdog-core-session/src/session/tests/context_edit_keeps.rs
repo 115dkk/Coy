@@ -187,3 +187,44 @@ async fn the_search_is_not_given_the_line_that_stands_in() {
     assert_eq!(said(&given[1]), ["", "answer to run", "answer to a last exchange"]);
     assert_eq!((said(&given[2])[1].clone(), given[2].len()), (json!(""), given[1].len() + 2), "nothing for it, and every other row where it was");
 }
+
+/// A value somebody marked as secret stands in the command of a call, and the title and the note of an edit quote it: the stored
+/// row holds it no more than the call does, also once the edit is put back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_secret_in_a_title_is_not_stored() {
+    let data = tempfile::tempdir().expect("data dir");
+    let threads = thread_store_over(data.path()).await;
+    let rig = Rig::new();
+    let deps = rig.deps_parts(threads.clone());
+    assert!(threads.redact_with(deps.sensitive.clone()).is_ok());
+    rig.set_script(Arc::new(|run| {
+        Box::pin(async move {
+            run.port.input_durable().await.expect("input durable");
+            let fill = json!({ "name": "browser", "arguments": { "action": "fill", "input": { "sensitive": true, "text": MARKED_CODE } } });
+            run.context.remember_sensitive(&[fill]);
+            let command = format!("login --code {MARKED_CODE}");
+            let call = json!({ "role": "assistant", "content": "", "toolCalls": [{ "id": "c1", "name": "shell", "arguments": { "command": command } }] });
+            run.port.commit_item(visible_row("call", "assistant", call)).await.expect("call");
+            run.port.commit_item(visible_row("t1", "tool", json!({ "role": "tool", "toolCallId": "c1", "content": "welcome" }))).await.expect("result");
+            let moves = run.port.context_moves().await.expect("its count");
+            let mut replacement = run.context.with_input().read().await.expect("the context");
+            let result = replacement.iter_mut().find(|(iid, _)| iid.as_str() == "t1").expect("the result");
+            parts::take_out(&mut result.1, "t1", &parts::Part::Result, &format!("[taken out by you: shell \"{command}\"]"), "edit-1");
+            let mut row = edit_row("edit-1");
+            row["entries"] =
+                json!([{ "id": "t1", "kind": "result", "title": format!("shell \"{command}\""), "tokens": 900, "note": format!("the code is {MARKED_CODE}") }]);
+            run.port.context_changed(ContextChange { replacement, row, first: true }, moves).await.expect("edited");
+            RunOutcome::Completed(Default::default())
+        })
+    }));
+    let directory = SessionDirectory::new(Arc::new(deps));
+    let handle = start_thread(&directory).await;
+    turn(&handle, "log in", "op-1").await;
+    eventually_on!(&[&handle.cell.stepped], || settled_idle(&handle).then_some(())).await;
+    for when in ["edited", "put back"] {
+        threads.projected().await;
+        let held = files_holding_marked_code(data.path());
+        assert!(held.is_empty(), "{when}: files holding the value: {held:?}");
+        directory.undo_context_edit(&handle.id, &ItemId::from("edit-1")).await.expect("undone");
+    }
+}

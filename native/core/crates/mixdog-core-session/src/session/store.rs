@@ -4661,6 +4661,7 @@ impl SensitiveMarksOf {
                 if let Slot::Inline(body) = &mut row.body {
                     project(row.iid.as_str(), body);
                 }
+                prompt_changed = super::context_edit::is_row(&row.body) && self.text_redacted(session, Some(&mut row.body));
                 // The prompt-history text is the row's own text as it displays (`content`'s text): stored as its content is.
                 if let Some(Slot::Inline(prompt)) = &mut row.prompt
                     && let Value::String(next) = self.store.redact_content(session, &Value::String(prompt.clone()))
@@ -4674,6 +4675,7 @@ impl SensitiveMarksOf {
                 if let Slot::Inline(body) = &mut amend.body {
                     project(amend.iid.as_str(), body);
                 }
+                prompt_changed = super::context_edit::is_row(&amend.body) && self.text_redacted(session, Some(&mut amend.body));
             }
             Record::Compacted(compacted) => {
                 if let Slot::Inline(entries) = &mut compacted.replacement {
