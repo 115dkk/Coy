@@ -34,6 +34,7 @@ fn tidies() -> Script {
     Arc::new(|run| {
         Box::pin(async move {
             run.port.input_durable().await.expect("input durable");
+            let moves = run.port.context_moves().await.expect("its count");
             let mut replacement = run.context.read().await.expect("the context");
             // Who reads the turn's whole conversation back has the message it answers too.
             let whole = run.context.with_input().read().await.expect("the context");
@@ -56,7 +57,7 @@ fn tidies() -> Script {
                 meta: Default::default(),
             };
             run.port.item_started(deciding).await.expect("shown");
-            run.port.context_changed(ContextChange { replacement, row: row("done"), first: true }).await.expect("edited");
+            run.port.context_changed(ContextChange { replacement, row: row("done"), first: true }, moves).await.expect("edited");
             run.port.commit_item(visible_row("a3", "assistant", json!({ "role": "assistant", "content": "Go on." }))).await.expect("answer");
             RunOutcome::Completed(Default::default())
         })

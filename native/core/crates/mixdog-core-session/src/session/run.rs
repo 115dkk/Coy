@@ -1190,10 +1190,15 @@ pub(crate) enum ProducerMsg {
         header: Option<DeferredHeader>,
         ack: oneshot::Sender<Result<(), RunError>>,
     },
+    /// [`RunPort::context_moves`].
+    ContextMoves {
+        reply: oneshot::Sender<u64>,
+    },
     /// The head edited its own context ([`super::context_edit`]).
     ContextChanged {
         turn: TurnId,
         change: super::context_edit::ContextChange,
+        moves: u64,
         ack: oneshot::Sender<Result<(), RunError>>,
     },
     /// The row of an edit that changed nothing.
@@ -1533,12 +1538,19 @@ impl RunPort {
         OwnStop { token, signals: self.signals.clone() }
     }
 
-    /// The model context restarts at `change`'s rows, with the row that says so ([`super::context_edit`]). Resolves once it is
-    /// durable; refused or failed, the context is the one before.
-    pub async fn context_changed(&self, change: super::context_edit::ContextChange) -> Result<(), RunError> {
+    /// How often the context changed so far, once all of that is stored: what is read of it from here on is at least that new.
+    pub async fn context_moves(&self) -> Result<u64, RunError> {
+        let (reply, rx) = oneshot::channel();
+        self.call(ProducerMsg::ContextMoves { reply }, rx).await
+    }
+
+    /// The model context restarts at `change`'s rows, with the row that says so ([`super::context_edit`]). `moves` is what
+    /// [`Self::context_moves`] said before the rows were read: refused when something changed the context since (a call in the
+    /// background ended). Resolves once it is durable; refused or failed, the context is the one before.
+    pub async fn context_changed(&self, change: super::context_edit::ContextChange, moves: u64) -> Result<(), RunError> {
         let (ack, rx) = oneshot::channel();
         // As a commit's, its answer is waited for whatever becomes of the turn: what is written is never told as refused.
-        self.tx.send(ProducerMsg::ContextChanged { turn: self.turn.clone(), change, ack }).await.map_err(|_| RunError::Closed)?;
+        self.tx.send(ProducerMsg::ContextChanged { turn: self.turn.clone(), change, moves, ack }).await.map_err(|_| RunError::Closed)?;
         rx.await.map_err(|_| RunError::Closed)?
     }
 

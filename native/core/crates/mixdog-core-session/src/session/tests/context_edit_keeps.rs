@@ -31,13 +31,14 @@ fn does_as_told(output: Output) -> Script {
             }
             if let Some(asked) = prompt.strip_prefix("take ") {
                 let (edit, taken) = asked.split_once(' ').expect("an edit and its rows");
+                let moves = run.port.context_moves().await.expect("its count");
                 let mut replacement = run.context.read().await.expect("the context");
                 for (iid, row) in replacement.iter_mut().filter(|(iid, _)| taken.split(' ').any(|taken| taken == iid.as_str())) {
                     let part = if parts::role(row) == "tool" { parts::Part::Result } else { parts::Part::Answer };
                     parts::take_out(row, iid.as_str(), &part, "[taken out by you]", edit);
                 }
                 replacement.push((run.input_item.clone(), run.input_body.clone()));
-                run.port.context_changed(ContextChange { replacement, row: edit_row(edit), first: true }).await.expect("edited");
+                run.port.context_changed(ContextChange { replacement, row: edit_row(edit), first: true }, moves).await.expect("edited");
             }
             let answer = json!({ "role": "assistant", "content": format!("answer to {prompt}"), "providerReplay": { "version": 1, "provider": "x", "items": [{ "type": "text", "text": prompt }] } });
             run.port.commit_item(visible_row(&format!("answer-{turn}"), "assistant", answer)).await.expect("answer");

@@ -815,31 +815,27 @@ fn says(text: &str) -> Vec<StreamEvent> {
     events
 }
 
-/// The whole way through a turn of the real run host: hours after the last request the head is asked beside the conversation,
-/// without tools and cache markers, and the turn's own request goes out edited, once. While the entry lives nobody is asked.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
+/// A world whose head edits its own context once the cache is gone, and the clock the cache is judged by.
+async fn editing(
+    provider: Arc<dyn ProviderAdapter>,
+    store: Arc<dyn mixdog_core_session::session::ThreadStore>,
+    data: &std::path::Path,
+) -> (World, Arc<Mocked>) {
     use super::super::super::cache_keeper::{CacheKeeper, KeeperParts};
     use super::super::super::compaction_world::tests::services_over;
-
-    let data = tempfile::tempdir().expect("data dir");
-    let store = real_store(data.path()).await;
-    let long = "a sentence of a long answer. ".repeat(6_000);
-    let pass = "{\"do\":\"note\",\"id\":\"1\",\"text\":\"it is about parsers\"}\n{\"do\":\"finish\"}";
-    let (provider, mut heard) = claude("anthropic", vec![says(&long), says("short"), says("still warm"), says(pass), says("on we go"), says("and on")]);
 
     let tokens = mixdog_rt::testing::tokens();
     let mocked = Arc::new(Mocked::default());
     *lock(&mocked.now) = SENT + 1000.0;
     let (log, clock): (Log, _) = (Arc::new(|_| {}), mocked.clone());
     let now: Now = Arc::new(move || *lock(&clock.now));
-    let touches = Arc::new(TouchStore::open(data.path().join("touches.json"), tokens.durability_io, log.clone(), now.clone()).await.unwrap());
+    let touches = Arc::new(TouchStore::open(data.join("touches.json"), tokens.durability_io, log.clone(), now.clone()).await.unwrap());
     let rules = GapRules { lookback_ms: IDLE_RETURN_LOOKBACK_MS, window_ms: IDLE_RETURN_WINDOW_MS, min_ms: MINUTE };
-    let gaps = Arc::new(GapStore::open(data.path().join("gaps.json"), tokens.durability_io, rules, log, now).await.unwrap());
+    let gaps = Arc::new(GapStore::open(data.join("gaps.json"), tokens.durability_io, rules, log, now).await.unwrap());
     let registry = Arc::new(mixdog_ai::registry::providers::ProviderRegistry::new(Arc::new(OneProvider(provider.clone()))));
     registry.init_providers(json!({ "anthropic": { "enabled": true } }).as_object().unwrap()).await.unwrap();
     let agent = json!({ "compaction": { "auto": false } });
-    let services = services_over(data.path(), agent, Arc::default(), Arc::default(), registry, serde_json::Map::new()).await;
+    let services = services_over(data, agent, Arc::default(), Arc::default(), registry, serde_json::Map::new()).await;
     let directory = Arc::new(super::super::super::compose_parts::LateDirectory::default());
     let keeper = CacheKeeper::new(KeeperParts {
         warmer: Warmer::new(Arc::new(Inert(mocked.clone(), Timers(mocked.clone()))), touches.clone(), gaps),
@@ -853,6 +849,20 @@ async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
     EDITOR.with(|slot| *slot.borrow_mut() = Some(Arc::new(services.summaries.context_editor(keeper.clone(), Arc::default()))));
     let world = turn_world_full(provider.clone(), Arc::new(NoMcp), Vec::new(), false, Some(store), None, Arc::new(MockFileService::default()), false).await;
     directory.bind(&world.directory);
+    (world, mocked)
+}
+
+/// The whole way through a turn of the real run host: hours after the last request the head is asked beside the conversation,
+/// without tools and cache markers, and the turn's own request goes out edited, once. While the entry lives nobody is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let long = "a sentence of a long answer. ".repeat(6_000);
+    let pass = "{\"do\":\"note\",\"id\":\"1\",\"text\":\"it is about parsers\"}\n{\"do\":\"finish\"}";
+    let (provider, mut heard) = claude("anthropic", vec![says(&long), says("short"), says("still warm"), says(pass), says("on we go"), says("and on")]);
+
+    let (world, mocked) = editing(provider.clone(), store, data.path()).await;
 
     let mut header = anthropic();
     header["providerCacheOpts"] = json!({ "cacheStrategy": strategy() });
@@ -886,6 +896,78 @@ async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
         assert!(!body.contains(&long) && body.contains("Your note: it is about parsers") && body.contains("prompt op-1"), "{body}");
     }
     assert!(bodies[4].contains("prompt op-4") && bodies[4].contains("still warm"));
+}
+
+/// [`ClaudeEcho`], while whose third answer a call in the background ends: its provisional row takes the final result.
+struct MeanwhileEnds {
+    inner: Arc<ClaudeEcho>,
+    session: std::sync::OnceLock<Arc<mixdog_core_session::session::SessionHandle>>,
+    attempts: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl ProviderAdapter for MeanwhileEnds {
+    fn release_send(&self, _group: &str) {}
+    fn id(&self) -> &ProviderId {
+        self.inner.id()
+    }
+    fn codec(&self) -> &dyn WireCodec {
+        self.inner.codec()
+    }
+    fn retry_policy(&self) -> &RetryPolicy {
+        self.inner.retry_policy()
+    }
+    fn keepalive(&self) -> &KeepaliveSchedule {
+        self.inner.keepalive()
+    }
+    async fn attempt(&self, request: Arc<ModelRequest>) -> Result<Box<dyn ModelStream>, ProviderError> {
+        if self.attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 2 {
+            let handle = self.session.get().expect("the session");
+            let items = handle.view_items();
+            let mut answers = items.iter().filter(|item| matches!(item.as_ref(), mixdog_protocol::ThreadItem::AgentMessage { .. }));
+            let second = answers.nth(1).expect("the second answer").id().clone();
+            let body = json!({ "role": "assistant", "content": "the final result" });
+            let amend = json!({ "threadId": handle.id(), "iid": second, "refs": [], "body": body, "turn": "", "items": [] });
+            let ctx = mixdog_core_api::call::CallContext::internal("test");
+            handle.request(mixdog_core_api::CoreRequest { method: Method("thread/reactions/apply"), params: amend, op: None, ctx }).await.expect("amended");
+        }
+        self.inner.attempt(request).await
+    }
+}
+
+/// While the head decides, a call in the background ends and its row takes the final result. The edit is made of the conversation
+/// as it is then: what came meanwhile is in the next requests, and what the head took out is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_ends_while_the_head_decides_is_not_overwritten() {
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let long = "a sentence of a long answer. ".repeat(6_000);
+    let pass = "{\"do\":\"remove\",\"ids\":[\"1\"]}\n{\"do\":\"finish\"}";
+    let (inner, mut heard) = claude("anthropic", vec![says(&long), says("still running"), says(pass), says("on we go"), says("and on")]);
+    let provider = Arc::new(MeanwhileEnds { inner: inner.clone(), session: Default::default(), attempts: Default::default() });
+    let (world, mocked) = editing(provider.clone(), store, data.path()).await;
+    let mut header = anthropic();
+    header["providerCacheOpts"] = json!({ "cacheStrategy": strategy() });
+    let (id, handle) = started_thread(&world, header).await;
+    let _ = provider.session.set(handle.clone());
+    let mut last = String::new();
+    for (op, hours, requests) in [("op-1", 0.0, 1), ("op-2", 0.0, 1), ("op-3", 3.0, 2), ("op-4", 0.0, 1)] {
+        *lock(&mocked.now) = SENT + hours * HOUR + 1000.0;
+        let covered = handle.header_snapshot().get("turnCoverage").cloned();
+        handle
+            .request(request("turn/start", json!({ "threadId": id, "opId": op, "input": { "prompt": format!("prompt {op}") } }), op))
+            .await
+            .expect("turn/start");
+        for _ in 0..requests {
+            let sent = mixdog_rt::time::timeout(Duration::from_secs(30), heard.recv()).await.unwrap_or_else(|_| panic!("{op}: a request within 30 s"));
+            last = String::from_utf8(inner.codec.encode(&sent.expect("alive")).expect("encodes").body.to_vec()).unwrap();
+        }
+        let settled = || (handle.header_snapshot().get("turnCoverage").cloned() != covered && !handle.turn_busy()).then_some(());
+        eventually_on_awaiting(|| format!("turn {op} settled"), &[handle.stepped()], settled).await;
+        if hours > 0.0 || op == "op-4" {
+            assert!(!last.contains(&long) && last.contains("the final result") && !last.contains("still running"), "{op}: {last}");
+        }
+    }
 }
 
 /// [`ClaudeEcho`], whose third attempt finds that somebody rewrote the history since the turn read it.

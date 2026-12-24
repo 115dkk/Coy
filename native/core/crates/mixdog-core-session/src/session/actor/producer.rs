@@ -511,8 +511,16 @@ impl SessionActor {
             ProducerMsg::Compacted { turn, compaction, header, ack } => {
                 self.accept_compacted(turn, compaction, header, ack);
             }
-            ProducerMsg::ContextChanged { turn, change, ack } => {
-                if !self.active(&turn) {
+            ProducerMsg::ContextMoves { reply } => {
+                let ((tx, landed), moves) = (oneshot::channel(), self.context_moves);
+                self.when_writes_landed(tx);
+                tokio::spawn(async move {
+                    let _ = landed.await;
+                    let _ = reply.send(moves);
+                });
+            }
+            ProducerMsg::ContextChanged { turn, change, moves, ack } => {
+                if !self.active(&turn) || moves != self.context_moves {
                     let _ = ack.send(Err(RunError::NotApplied));
                     return;
                 }

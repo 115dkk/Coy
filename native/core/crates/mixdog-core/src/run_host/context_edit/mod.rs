@@ -19,7 +19,7 @@ use mixdog_core_api::ids::{ItemId, ThreadId, TurnId};
 use mixdog_core_ports::ports::route_facts::RouteSender;
 use mixdog_core_session::session::context_edit::parts::{role, take_out, text_of};
 use mixdog_core_session::session::context_edit::{ContextChange, ROW, originals};
-use mixdog_core_session::session::run::{RunPort, new_item_id};
+use mixdog_core_session::session::run::{ModelContext, RunPort, new_item_id};
 use mixdog_protocol::item::{ContextEditEntry, ContextEditKind, ContextEditState, ThreadItem};
 use mixdog_store::schema::record::Header;
 use serde_json::{Value, json};
@@ -37,6 +37,8 @@ const TIME: Duration = Duration::from_secs(60);
 const WORTH_TOKENS: u64 = 20_000;
 /// How much of each message of the last exchange, and of the one that waits, the head reads (in letters).
 const QUOTED: usize = 6_000;
+/// How often the edit is made anew because the context changed under it.
+const COMMITS: usize = 4;
 /// The usage row of these requests, and the turn they go out under.
 const KIND: &str = "context-edit";
 
@@ -53,6 +55,7 @@ pub struct Waiting<'a> {
     pub turn: &'a TurnId,
     pub header: &'a Header,
     pub port: &'a RunPort,
+    pub context: &'a ModelContext,
     pub input_item: &'a ItemId,
     /// The person's message as it is stored.
     pub input: &'a Value,
@@ -144,6 +147,16 @@ pub fn edited(rows: &[(ItemId, Value)], entries: &[Entry], decided: &Decided, ed
         take_out(row, iid.as_str(), &entry.part, &line, edit);
     }
     rows
+}
+
+/// The conversation `rows` as it is stored now, and the count its commit is held against. `None` where it can no longer be edited as
+/// `decided`: a row came or went, or a part that goes is another one than the head judged.
+async fn as_it_stands(waiting: &Waiting<'_>, rows: &[(ItemId, Value)], entries: &[Entry], decided: &Decided) -> Option<(u64, Vec<(ItemId, Value)>)> {
+    let moves = waiting.port.context_moves().await.ok()?;
+    let now = waiting.context.read().await.ok()?;
+    let same = |entry: &Entry| text_of(&rows[entry.at].1, &entry.part) == text_of(&now[entry.at].1, &entry.part);
+    let fits = now.iter().map(|(iid, _)| iid).eq(rows.iter().map(|(iid, _)| iid));
+    (fits && entries.iter().filter(|entry| decided.contains_key(&entry.id)).all(same)).then_some((moves, now))
 }
 
 fn shown(id: &str, state: ContextEditState, before: u64, after: u64, entries: Vec<ContextEditEntry>, why: Option<&str>) -> ThreadItem {
@@ -246,8 +259,6 @@ impl ContextEditor {
                 return false;
             }
         };
-        let next = edited(rows, &list.entries, &decided, &id);
-        let after = conversation_tokens(&next);
         let entries = list.entries.iter().filter_map(|entry| {
             let note = decided.get(&entry.id)?;
             let kind = match entry.kind() {
@@ -257,14 +268,30 @@ impl ContextEditor {
             };
             Some(ContextEditEntry { id: entry.name.clone(), kind, title: cut(&entry.title(), 160), tokens: entry.tokens, note: note.clone() })
         });
-        let row = row_of(&shown(&id, ContextEditState::Done, before, after, entries.collect(), None));
-        let mut replacement = next.clone();
-        replacement.push((waiting.input_item.clone(), waiting.input.clone()));
-        if let Err(error) = port.context_changed(ContextChange { replacement, row, first: true }).await {
-            tracing::warn!("[context-edit] the edit of {} could not be saved, the conversation goes on whole: {error:?}", thread.as_str());
-            let _ = port.context_edit_row(unchanged(ContextEditState::Failed, "the edit could not be saved")).await;
-            return false;
+        let entries: Vec<ContextEditEntry> = entries.collect();
+        let mut committed = None;
+        for _ in 0..COMMITS {
+            // The head took its time: what changed the context meanwhile (a call in the background ended) stays as it is now.
+            let Some((moves, now)) = as_it_stands(&waiting, rows, &list.entries, &decided).await else { break };
+            let next = edited(&now, &list.entries, &decided, &id);
+            let row = row_of(&shown(&id, ContextEditState::Done, before, conversation_tokens(&next), entries.clone(), None));
+            let mut replacement = next.clone();
+            replacement.push((waiting.input_item.clone(), waiting.input.clone()));
+            if port.context_changed(ContextChange { replacement, row, first: true }, moves).await.is_ok() {
+                committed = Some(next);
+                break;
+            }
         }
+        let Some(next) = committed else {
+            let row = if port.is_cancelled() {
+                unchanged(ContextEditState::Stopped, "")
+            } else {
+                tracing::warn!("[context-edit] the edit of {} could not be saved, the conversation goes on whole", thread.as_str());
+                unchanged(ContextEditState::Failed, "the edit could not be saved")
+            };
+            let _ = port.context_edit_row(row).await;
+            return false;
+        };
         // A repeated call is no longer answered with a word about a result that left.
         self.reuses.compacted(thread.as_str());
         *rows = next;

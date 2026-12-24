@@ -731,8 +731,15 @@ async fn prepare_drive(
         && !again
         && let Some(editor) = parts.context_editor()
     {
-        let waiting =
-            super::super::context_edit::Waiting { thread: &thread, turn: &turn, header: &header, port: &port, input_item: &input_item, input: &input_body };
+        let waiting = super::super::context_edit::Waiting {
+            thread: &thread,
+            turn: &turn,
+            header: &header,
+            port: &port,
+            context: &context,
+            input_item: &input_item,
+            input: &input_body,
+        };
         if editor.before_turn(waiting, &mut stored).await {
             // A session just loaded has no open book yet: the header the edit committed names the generation, not the turn's copy.
             let live = parts.live_header(&thread);
