@@ -1,6 +1,7 @@
 //! The setup with a GitHub and a system of the tests' own (`examples/stand_in`). What Windows and Linux make of it is in `tests/`.
 mod crash;
 mod installing;
+mod pages;
 mod removing;
 #[path = "../../examples/stand_in/mod.rs"]
 mod stand_in;
