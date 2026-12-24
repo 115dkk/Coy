@@ -66,9 +66,9 @@ pub(super) fn manual_update_message(newer: Option<&str>) -> String {
     match newer.filter(|version| !version.is_empty()) {
         Some(version) => {
             let page = mixdog_brand::release_page(&format!("v{version}"));
-            format!("{name} does not update itself yet. Download {version} from {page}")
+            format!("An installed {name} gets {version} by itself, through its desktop app. Otherwise download it from {page}")
         }
-        None => format!("{name} does not update itself yet. New versions are published at {}", mixdog_brand::RELEASES_PAGE),
+        None => format!("An installed {name} updates itself, through its desktop app. New versions are published at {}", mixdog_brand::RELEASES_PAGE),
     }
 }
 

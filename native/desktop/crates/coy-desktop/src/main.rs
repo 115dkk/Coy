@@ -6,7 +6,7 @@ use coy_desktop::assets::CoyAssets;
 use coy_desktop::last_window::{LEAST, LastWindow, USUAL};
 use coy_desktop::shell::Shell;
 use coy_desktop::updates::start;
-use coy_desktop::{fonts, smoke, strings, theme, working_mark};
+use coy_desktop::{APP_ID, fonts, smoke, strings, theme, working_mark};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
@@ -74,7 +74,7 @@ fn main() {
         strings::install(locale, cx);
         working_mark::init(cx);
         // Windows shows the notifications of a program that it knows by an id and a name (ADR 0007, desktop identifiers).
-        cx.set_app_identity("io.github._115dkk.coy.desktop", "Coy");
+        cx.set_app_identity(APP_ID, "Coy");
         cx.set_global(coy_desktop::prefs::Prefs::load());
         cx.set_global(coy_desktop::drafts::Drafts::load());
         fonts::install(cx);
@@ -88,6 +88,8 @@ fn main() {
             titlebar: Some(TitlebarOptions { title: Some("Coy".into()), ..TitleBar::title_bar_options() }),
             window_decorations: Some(WindowDecorations::Client),
             window_min_size: Some(size(px(LEAST.0), px(LEAST.1))),
+            // By this Linux knows the entry in the menu that the window belongs to, with its icon (`coy-setup` makes it).
+            app_id: Some(APP_ID.into()),
             ..base
         };
         cx.on_window_closed(|cx, _| {

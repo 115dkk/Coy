@@ -366,6 +366,9 @@ jobs:
       run:
         shell: bash
         working-directory: native/desktop
+    env:
+      # aws-lc-sys, with which an update's proof is checked, brings what NASM would make of its sources. The Windows runner has no NASM.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

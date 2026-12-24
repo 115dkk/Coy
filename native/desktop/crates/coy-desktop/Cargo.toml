@@ -19,6 +19,9 @@ the-web = ["coy-page-link/the-web"]
 # Another GitHub for newer versions, and what the page About shows from a file, for a trial by hand (src/updates/trial.rs). No release has it.
 updates-trial = ["coy-release/stand-in"]
 
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
 [dependencies]
 gpui-kit.workspace = true
 log.workspace = true

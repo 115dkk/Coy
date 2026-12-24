@@ -20,11 +20,11 @@ const NEWER: &str = r#"[{"tag_name":"v9.9.9"}]"#;
 const OLDER: &str = r#"[{"tag_name":"v0.0.1"}]"#;
 
 fn releases_message() -> String {
-    format!("Coy does not update itself yet. New versions are published at {}", mixdog_brand::RELEASES_PAGE)
+    format!("An installed Coy updates itself, through its desktop app. New versions are published at {}", mixdog_brand::RELEASES_PAGE)
 }
 
 fn download_message() -> String {
-    format!("Coy does not update itself yet. Download 9.9.9 from {}", mixdog_brand::release_page("v9.9.9"))
+    format!("An installed Coy gets 9.9.9 by itself, through its desktop app. Otherwise download it from {}", mixdog_brand::release_page("v9.9.9"))
 }
 
 /// What a scripted registry answers: each request takes the next entry, the last one repeats.

@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use coy_home::WINDOW;
 use coy_release::{FELL_BACK, Home, STARTER, Version, version};
 use mixdog_app_server_client::ctl::{CoreStatus, CtlClient};
 use mixdog_launch::ensure_core::{CoreHost, CoreView, EnsureOptions, SystemHost};
@@ -32,8 +33,6 @@ const STUCK: Duration = Duration::from_secs(180);
 const HASTY: Duration = Duration::from_secs(20);
 /// The core that runs answers in a few milliseconds.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// Beside the locks of the home. Each window has it, so that whoever wants to know whether one is open can find out.
-const WINDOW: &str = "window.lock";
 
 /// This Coy.
 #[derive(Debug)]

@@ -3,6 +3,9 @@
 //! GPUI Kit, over the presentation model (`coy-presentation`), the theme builder (`coy-theme`) and the interface
 //! catalogs (`coy-i18n`).
 
+/// The name by which the systems know the desktop (ADR 0007, desktop identifiers).
+pub const APP_ID: &str = "io.github._115dkk.coy.desktop";
+
 pub mod account;
 pub mod agents;
 pub mod approval;

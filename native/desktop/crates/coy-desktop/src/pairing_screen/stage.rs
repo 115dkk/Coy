@@ -388,7 +388,7 @@ async fn open(stage: &Entity<Stage>, monitor: Monitor, cx: &mut AsyncApp) {
                 is_minimizable: false,
                 display_id: cx.displays().iter().map(|display| display.id()).find(|id| u64::from(*id) == monitor.id),
                 window_decorations: Some(WindowDecorations::Server),
-                app_id: Some("io.github._115dkk.coy.desktop".into()),
+                app_id: Some(crate::APP_ID.into()),
                 // The monitors without the card fade along with the one that has it.
                 inactive_frame_interval: None,
                 ..Default::default()

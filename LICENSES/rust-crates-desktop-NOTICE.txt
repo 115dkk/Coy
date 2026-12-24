@@ -2045,6 +2045,8 @@ winreg 0.56.0 [MIT]
     Copyright 2023, Igor Shaula
     Copyright 2026, Igor Shaula
     Copyright 2017, Igor Shaula
+winresource 0.1.34 [MIT]
+    Copyright 2016 Max Resch
 write16 1.0.0 [Apache-2.0 OR MIT]
     Copyright Mozilla Foundation
 writeable 0.6.4 [Unicode-3.0]

@@ -8,31 +8,44 @@ The decisions behind the rebuild are in [docs/adr/](docs/adr/), and the words th
 
 ## Project Status
 
-Coy publishes pre-releases only. They are unsigned, and any pre-release can change what the one before it did. A Coy that you unpacked yourself does not update itself, but it shows when there is a new version.
+Coy publishes pre-releases only. They are unsigned, and any pre-release can change what the one before it did.
 
 What a pre-release holds:
 
 - **A native desktop app** on GPUI and GPUI Kit ([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): the session list, the transcript, the composer, approval cards, settings for providers and appearance, and a first-run setup. It replaces Mixdog's Electron app.
 - **The core and the terminal program**: `coyd`, the core the desktop and the terminal both connect to, and `coy`, the terminal program. `coyd` carries the files it reads and needs no JavaScript runtime ([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
-- **[Phone access](docs/phone.md)**: the core can accept a paired Android phone on your local network. Pairing requires a desktop build with **Settings → Phone** and the Android app.
+- **A page tab** that shows pages of your own computer, such as the site you are working on, beside the conversation.
+- **Installing and updating** ([ADR 0028](docs/adr/0028-coy-installs-beside-its-older-version.md)) without an administrator, and a way back to the version before.
 - **Its own identity** ([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy keeps its data in `~/.coy` and never reads or changes an installed Mixdog's data. When Coy first starts and finds a Mixdog folder, it offers to copy that folder's settings, sessions and keys into its own ([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
 - **Prompt layers** per model family and per model ([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
 - **Auto mode with rules you write** ([ADR 0013](docs/adr/0013-auto-mode-with-user-written-rules.md), [docs/auto-mode.md](docs/auto-mode.md)). Reasoning effort is always the one you chose; there is no automatic effort ([ADR 0012](docs/adr/0012-no-auto-reasoning-effort.md)).
 
 What is not there yet:
 
-- **A browser engine** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). Coy uses no WebKit or Blink: Servo in a separate process is coming, with the user's own Firefox for the sites Servo cannot handle yet. Until then `web_fetch` cannot read pages that only a browser can render, Office documents cannot be authored from HTML, and there is no browser pane.
+- **The web in the page tab** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). The tab shows pages of your own computer, with Servo in a fenced process of its own ([ADR 0029](docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). Coy uses no WebKit or Blink. The web follows, with a Gecko engine for the sites that Servo cannot handle yet. Until then `web_fetch` cannot read pages that only a browser can render, and Office documents cannot be authored from HTML.
+- **The Android app in a release** ([docs/phone.md](docs/phone.md)). It goes on with your conversations over the same network and passes files both ways, but no release has it yet.
 - **Harness profiles per model** ([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)), chosen by measuring on Terminal-Bench.
 - macOS and iOS are not planned.
 
 ## Installation
 
-Download the archive for your system from the [Releases page](https://github.com/115dkk/Coy/releases): `coy-<version>-win32-x64.zip` for Windows or `coy-<version>-linux-x64.tar.gz` for Linux. Check it against `SHA256SUMS`, unpack it, and run `coy-desktop` (`coy-desktop.exe` on Windows). The app starts the core from the `core` folder beside it, so keep the two together. For the terminal, run `core/coy`.
+Get the setup from the newest release on the [Releases page](https://github.com/115dkk/Coy/releases):
 
-- Windows shows a SmartScreen warning because the programs are not signed: choose **More info**, then **Run anyway**.
-- Linux needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
+- **Windows**: run `coy-setup-win32-x64.exe`. It installs Coy for you alone and needs no administrator. Windows shows a SmartScreen warning because Coy is not signed: choose **More info**, then **Run anyway**.
+- **Linux**: `chmod +x coy-setup-linux-x64`, then run it in a terminal. Coy needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
+
+The setup downloads the newest version and installs it only if it is proven to come from this repository's release workflow. From then on Coy keeps itself up to date: it downloads a new version in the background, once a day at most, and changes to it at the next start. A small mark at the lower left says when one is ready, and **Settings → About** has the choice to be told only, or not to look at all. If a new version does not start twice, the one before it is used again.
+
+To remove Coy, use **Installed apps** in Windows' settings, or run the setup again. Your data in `~/.coy` stays unless you tick the box to delete it.
+
+### Without the setup
+
+`coy-<version>-win32-x64.zip` and `coy-<version>-linux-x64.tar.gz` hold the same. Check the archive against `SHA256SUMS`, unpack it, and run `coy-desktop` (`coy-desktop.exe` on Windows). The app starts the core from the `core` folder beside it, so keep the two together. For the terminal, run `core/coy`.
+
+- To update, unpack the new version into a folder of its own and run it from there. The app shows the mark at the lower left when there is one. If the core of the earlier version still runs, the app offers to let it finish its work and stop it.
 - `coy-core-<version>-<platform>` holds the core and the terminal program without the desktop app.
-- To update, unpack the new version into a folder of its own and run it from there. The app shows a small mark at the lower left when there is one. A new pre-release comes out by itself whenever a change that goes into it is merged. If the core of the earlier version still runs, the app offers to let it finish its work and stop it. Your data stays in `~/.coy`.
+
+A new pre-release comes out by itself whenever a change that goes into it is merged.
 
 ## Network use
 

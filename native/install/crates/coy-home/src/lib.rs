@@ -39,6 +39,9 @@ pub const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Co
 /// How long somebody waits who wants to change the state while somebody else does. That takes a few milliseconds.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// In the home. Every window of the desktop holds it for reading, so whoever can have it alone knows that none is open.
+pub const WINDOW: &str = "window.lock";
+
 /// The folder of an installed Coy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Home {
@@ -158,7 +161,7 @@ impl Home {
 
     /// Nobody knows any more which version is to be started. What is left of a home without its versions is gone after that.
     pub fn forget(&self) -> io::Result<()> {
-        ["state.json", "state.json.new", "state.lock"].into_iter().try_for_each(|name| match std::fs::remove_file(self.root.join(name)) {
+        ["state.json", "state.json.new", "state.lock", WINDOW].into_iter().try_for_each(|name| match std::fs::remove_file(self.root.join(name)) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         })

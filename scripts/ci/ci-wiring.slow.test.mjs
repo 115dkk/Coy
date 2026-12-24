@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import test from 'node:test';
@@ -567,8 +567,10 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   // The engine host builds two of its crates by path.
   assert.deepEqual(selected(['native/desktop/crates/coy-page-link/src/link.rs']), ['desktop', 'engine', 'rustfmt']);
   assert.deepEqual(selected(['native/coy-engine/crates/coy-engine-host/src/host.rs']), ['engine', 'rustfmt']);
-  // Installing and updating shares nothing with the core or the desktop.
-  assert.deepEqual(selected(['native/install/crates/coy-release/src/lib.rs']), ['install', 'rustfmt']);
+  // The desktop brings itself up to date with two crates of the installing folder, and has its icon. The setup and the starter are their own.
+  assert.deepEqual(selected(['native/install/crates/coy-release/src/lib.rs']), ['desktop', 'install', 'rustfmt']);
+  assert.deepEqual(selected(['native/install/icon/coy.ico']), ['desktop', 'install']);
+  assert.deepEqual(selected(['native/install/crates/coy-setup/src/lib.rs']), ['install', 'rustfmt']);
   // The desktop job checks the desktop crates notice, so the notice and its generator select it.
   assert.ok(selected(['LICENSES/rust-crates-desktop-NOTICE.txt']).includes('desktop'));
   assert.ok(selected(['scripts/rust-crates-notice.mjs']).includes('desktop'));
@@ -1087,6 +1089,16 @@ test('ci.yml: DESKTOP_CORE_CRATES matches the core crates native/desktop builds 
   const actual = [...lock.matchAll(/^name = "(mixdog-[^"]+)"$/gm)].map(([, name]) => name).sort();
   assert.deepEqual(listed, actual);
   assert.match(pathsRun, /flag desktop "\^\(native\/desktop\/\|native\/core\/crates\/\$\{DESKTOP_CORE_CRATES\}\//);
+  // The other crates by path come from the desktop's own folder, or bring it up to date.
+  const own = readdirSync(new URL('native/desktop/crates/', ROOT));
+  const others = [...lock.matchAll(/^name = "(coy-[^"]+)"$/gm)]
+    .map(([, name]) => name)
+    .filter((name) => !own.includes(name));
+  assert.ok(others.length > 0);
+  for (const name of others) {
+    const path = `native/install/crates/${name}/src/lib.rs`;
+    assert.ok(selected([path]).includes('desktop'), path);
+  }
 });
 
 test('ci.yml: PHONE_CORE_CRATES matches the core crates native/phone builds by path', () => {
