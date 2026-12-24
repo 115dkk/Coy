@@ -215,6 +215,9 @@ impl PageDocument {
 
     pub(super) fn pressed(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
+        // The page hears of it before the press. After it the engine would take back the list that the press has opened. A window that was
+        // pressed has the keys a moment later at the most.
+        self.has_the_keys(true, window, cx);
         if let MouseButton::Navigate(way) = event.button {
             return self.travel(way == NavigationDirection::Back, window, cx);
         }

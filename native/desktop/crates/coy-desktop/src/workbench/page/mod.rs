@@ -746,12 +746,12 @@ impl PageDocument {
 
     /// Whether the keys are the page's, or those of what it has opened.
     fn keys_are_here(&self, window: &Window) -> bool {
-        window.is_window_active() && (self.focus.is_focused(window) || self.menu_has_keys(window))
+        self.focus.is_focused(window) || self.menu_has_keys(window)
     }
 
     /// Whether the person looks at the page and has just done something in it. What it asks them with comes of that and of nothing else.
     fn is_theirs(&self, window: &Window) -> bool {
-        self.shown && self.is_there() && self.asked.is_empty() && self.keys_are_here(window) && self.hand.was_there(Instant::now())
+        self.shown && self.is_there() && self.asked.is_empty() && self.has_keys && self.keys_are_here(window) && self.hand.was_there(Instant::now())
     }
 
     /// The person turns to something else than the list or the menu.
@@ -763,7 +763,10 @@ impl PageDocument {
     }
 
     fn tell_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let on = self.keys_are_here(window);
+        self.has_the_keys(window.is_window_active() && self.keys_are_here(window), window, cx);
+    }
+
+    fn has_the_keys(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.link.is_some() && std::mem::replace(&mut self.has_keys, on) != on {
             if on {
                 self.left = None;
