@@ -389,9 +389,9 @@ impl FileDocument {
                 let paper = if heard == Heard::Ours { ready.paper.whole() } else { ready.paper };
                 (sheet.paper, sheet.encoding, sheet.read_only, sheet.clash) = (paper, ready.encoding, ready.read_only, None);
                 if let Some(step) = ready.step.filter(|_| heard == Heard::Follow) {
-                    let to = sheet.paper.text.clone();
+                    let (to, editable) = (sheet.paper.text.clone(), sheet.is_editable());
                     let editor = sheet.editor.clone();
-                    editor.update(cx, |editor, cx| place::go_along(editor, &step, &to, window, cx));
+                    editor.update(cx, |editor, cx| place::go_along(editor, &step, &to, editable, window, cx));
                 }
                 self.trouble = None;
             }
@@ -422,7 +422,10 @@ impl FileDocument {
                 }
             }),
         ];
-        self.sheet = Some(Sheet { editor, paper, encoding, read_only, habits, unsaved: false, wrapping, clash: None, sent: None, _hears });
+        let sheet = Sheet { editor, paper, encoding, read_only, habits, unsaved: false, wrapping, clash: None, sent: None, _hears };
+        // Before it is drawn: a text that can only be looked at is nothing that undo may bring back (`go_along`).
+        sheet.editor.update(cx, |editor, cx| editor.set_readonly(!sheet.is_editable(), cx));
+        self.sheet = Some(sheet);
         self.go(window, cx);
         if self.focus.is_focused(window) {
             self.pass_focus(window, cx);
@@ -680,8 +683,8 @@ impl FileDocument {
                     return this.take_theirs(window, cx);
                 }
                 (sheet.paper, sheet.encoding, sheet.read_only, sheet.clash) = (theirs.paper, theirs.encoding, theirs.read_only, None);
-                let (editor, to) = (sheet.editor.clone(), sheet.paper.text.clone());
-                editor.update(cx, |editor, cx| place::go_along(editor, &step, &to, window, cx));
+                let (editor, to, editable) = (sheet.editor.clone(), sheet.paper.text.clone(), sheet.is_editable());
+                editor.update(cx, |editor, cx| place::go_along(editor, &step, &to, editable, window, cx));
                 this.settle(window, cx);
             });
         }));
