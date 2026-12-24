@@ -115,8 +115,10 @@ impl Kit<'_> {
         store.write(0, &content[..2000]).expect("write");
         drop(store);
         assert_eq!(self.held(&offer), NOTHING, "what was held went away at the new beginning");
-        let landed = self.land(&offer, &content);
-        assert!((self.read)(&landed).expect("the file") == content);
+        // The next one is shorter than what was written, and has nothing of it behind its end.
+        let offer = Offer { size: 500, ..offer };
+        let landed = self.land(&offer, &content[..500]);
+        assert!((self.read)(&landed).expect("the file") == content[..500]);
     }
 
     fn a_whole_file_gets_its_name_and_leaves_nothing(&mut self) {
