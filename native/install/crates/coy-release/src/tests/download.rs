@@ -301,11 +301,28 @@ fn it_ends_when_the_room_goes() {
 #[test]
 fn only_the_newest_download_is_kept() {
     let way = Way::with(|_, _| status(500));
-    std::fs::create_dir_all(way.trial.0.downloads().join("a folder")).unwrap();
-    std::fs::write(way.trial.0.downloads().join("coy-0.1.5-linux-x64.tar.gz.part"), b"old").unwrap();
+    std::fs::create_dir_all(way.trial.0.downloads()).unwrap();
+    for older in [format!("{}.part", HERE.archive(&v("0.1.5-pre.1"))), "coy-0.1.5.sigstore.json".into(), "coy-0.1.5.sigstore.json.new".into()] {
+        std::fs::write(way.trial.0.downloads().join(older), b"old").unwrap();
+    }
     assert_eq!(way.take(), Err(Error::Unreachable));
     let of_this_one = &way.released.release;
     assert_eq!(way.trial.downloads(), [format!("{}.part", of_this_one.archive.name), of_this_one.proof.name.clone()]);
+}
+
+/// The person had Coy put into a folder that has a `downloads` already. In the one of a person on Windows that is where the browser puts things.
+#[test]
+fn what_coy_did_not_download_stays() {
+    let way = Way::with(|_, right| right);
+    let theirs = ["coy-.part", "coy-0.1.5-notes.txt", "holiday.part", "photos", "taxes.pdf", "x.sigstore.json"];
+    std::fs::create_dir_all(way.trial.0.downloads().join("photos").join("2026")).unwrap();
+    for file in theirs.iter().filter(|name| **name != "photos") {
+        std::fs::write(way.trial.0.downloads().join(file), b"mine").unwrap();
+    }
+    way.take().unwrap();
+    assert_eq!(way.trial.current(), Some(v("0.2.0")));
+    assert_eq!(way.trial.downloads(), theirs);
+    assert!(way.trial.0.downloads().join("photos").join("2026").is_dir());
 }
 
 #[test]

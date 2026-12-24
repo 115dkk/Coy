@@ -2,7 +2,7 @@
 use crate::error::writing;
 use crate::net::{Wire, text};
 use crate::room::Room;
-use crate::{Archive, Checker, Error, Home, Proven, Release, Stop, Version, step, unpack};
+use crate::{Archive, Checker, Error, Home, Proven, Release, Stop, Version, releases, step, unpack};
 use coy_home::{lock, now, rename, sync_folder, write_whole};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek as _, SeekFrom, Write as _};
@@ -75,7 +75,7 @@ impl Work {
     pub fn download(&self, release: &Release, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<Archive, Error> {
         let downloads = self.home.downloads();
         fs::create_dir_all(&downloads).map_err(writing(&downloads))?;
-        let part = format!("{}.part", release.archive.name);
+        let part = releases::part(&release.archive.name);
         self.clear_downloads(&[&release.proof.name, &part]);
         let agent = self.wire.agent();
         stop.ends(&agent)?;
@@ -218,10 +218,12 @@ impl Work {
         rename(folder, &aside.expect("there is always a next number"), PATIENCE).map_err(writing(folder))
     }
 
-    /// Nothing depends on it, so what cannot be deleted stays until the next time.
+    /// Only what Coy put there: a home can lie in a folder of the person's that has `downloads` already. Nothing depends on it, so what cannot
+    /// be deleted stays until the next time.
     fn clear_downloads(&self, but: &[&str]) {
-        for (path, _) in entries(&self.home.downloads()).into_iter().filter(|(_, name)| !but.contains(&&**name)) {
-            if let Err(error) = remove(&path) {
+        let is_old = |name: &str| releases::is_a_download(name, self.wire.system) && !but.contains(&name);
+        for (path, _) in entries(&self.home.downloads()).into_iter().filter(|(_, name)| is_old(name)) {
+            if let Err(error) = fs::remove_file(&path) {
                 log::info!("{} cannot be deleted yet: {error}", path.display());
             }
         }
