@@ -1222,7 +1222,7 @@ async fn a_life_of_the_app() {
             match transfer.state {
                 FileState::Offered => files.accept(&transfer.id),
                 FileState::Moving | FileState::Waiting if turn % 9 == 4 => files.pause(&transfer.id),
-                FileState::Paused if turn % 3 == 0 => files.resume(&transfer.id),
+                FileState::Paused if turn.is_multiple_of(3) => files.resume(&transfer.id),
                 _ => {}
             }
         }
