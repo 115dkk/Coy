@@ -749,3 +749,18 @@ async fn an_answer_that_comes_late_sets_nothing_back() {
     sleep(Duration::from_millis(1500)).await;
     assert_eq!(core.dialled(), 1, "nobody asks again for a file that is here");
 }
+
+/// Each line moves something, so none is waited for longer than the one before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_moved_something_makes_the_next_wait_no_longer() {
+    let core = Core::new().await;
+    let app = App::open(&core).await;
+    *core.breaks.lock().unwrap() = vec![40_000_000, 31_000_000, 22_000_000, 13_000_000];
+    let down = core.offer("down.bin", noise(45_000_000));
+    app.is(down, FileState::Offered).await;
+    let begun = std::time::Instant::now();
+    app.files.accept(&down.to_string()).await.unwrap();
+    app.is(down, FileState::Done).await;
+    assert_eq!(core.dialled(), 5);
+    assert!(begun.elapsed() < Duration::from_secs(12), "{:?}", begun.elapsed());
+}

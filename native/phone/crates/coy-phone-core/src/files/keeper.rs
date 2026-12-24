@@ -60,6 +60,8 @@ struct Row {
     heard: u64,
     spoken_of: u64,
     live: Option<Live>,
+    /// What was held when the last connection ended.
+    reached: u64,
     /// Not before this, after a connection that ended.
     not_before: Option<Instant>,
     wait: Duration,
@@ -106,7 +108,7 @@ impl Table {
                 }
                 (row.seen, row.heard, row.spoken_of) = (seen, heard, heard);
             }
-            None => self.rows.insert(0, Row { id, seen, heard, spoken_of: heard, live: None, not_before: None, wait: FIRST_WAIT }),
+            None => self.rows.insert(0, Row { id, seen, heard, spoken_of: heard, live: None, reached: 0, not_before: None, wait: FIRST_WAIT }),
         }
     }
 
@@ -359,7 +361,12 @@ fn ended(shared: &Arc<Shared>, id: OfferId, outcome: Result<Option<Landed>, Ende
     let mut table = shared.table();
     let table = &mut *table;
     let Some(row) = table.rows.iter_mut().find(|row| row.id == id) else { return };
-    let moved = row.live.take().is_some_and(|live| live.progress.borrow().held > row.seen.held);
+    // Against what the last line came to. The core counts what is on its way too, and says it all the time.
+    let held = row.live.take().map_or(0, |live| live.progress.borrow().held);
+    let moved = held > row.reached;
+    if held > 0 {
+        row.reached = held;
+    }
     // The core says what comes next. Until it has, or while it still waits for a connection, the wait keeps this from being a loop.
     row.wait = if moved { FIRST_WAIT } else { (row.wait * 2).min(LONGEST_WAIT) };
     row.not_before = Some(Instant::now() + if moved { FIRST_WAIT } else { row.wait / 2 });
