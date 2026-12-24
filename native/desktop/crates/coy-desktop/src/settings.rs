@@ -27,6 +27,7 @@ use crate::providers::{PanelMode, ProvidersPanel};
 use crate::strings::t;
 use crate::theme::{self, AppTheme};
 use crate::ultracode_settings::UltracodePanel;
+use crate::updates::panel::UpdatesPanel;
 use crate::usage::UsagePanel;
 use crate::widgets;
 
@@ -174,6 +175,8 @@ pub struct SettingsView {
     notifications: Entity<NotificationsPanel>,
     /// Made when the Appearance page is first shown.
     fonts: Option<Entity<FontsPanel>>,
+    /// Made when About is first shown.
+    updates: Option<Entity<UpdatesPanel>>,
     /// What the panels' model pickers list.
     models: (Models, Names),
 }
@@ -203,6 +206,7 @@ impl SettingsView {
             extensions: None,
             notifications,
             fonts: None,
+            updates: None,
             models: Default::default(),
         }
     }
@@ -425,11 +429,9 @@ impl SettingsView {
         appearance_tiles(app, cx).into_any_element()
     }
 
-    fn about(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+    fn about(&mut self, app: &AppTheme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let core_version = self.core.as_ref().map(|core| core.client.server().server_version).filter(|version| !version.is_empty());
         let mut rows = vec![
-            widgets::row(mixdog_rt_name(), vec![], Some(SharedString::from(format!("{} {}", t(cx, "Version"), mixdog_rt::app_version()))), vec![], false, app)
-                .into_any_element(),
             widgets::row(
                 t(cx, "Core"),
                 vec![],
@@ -460,14 +462,10 @@ impl SettingsView {
             )
             .into_any_element(),
         );
+        let updates = self.updates.get_or_insert_with(|| cx.new(|cx| UpdatesPanel::new(window, cx))).clone();
         // The page title already says About: the rows sit on their card alone.
-        widgets::card(rows, app).into_any_element()
+        v_flex().w_full().gap(px(24.)).child(updates).child(widgets::card(rows, app)).into_any_element()
     }
-}
-
-/// The program's name as people read it (`mixdog_brand::PRODUCT_NAME`); never translated.
-fn mixdog_rt_name() -> SharedString {
-    SharedString::new_static("Coy")
 }
 
 /// Where the licences are: an archive's `licenses` folder beside the program (release.yml packs `LICENSE` and the crate
@@ -566,7 +564,7 @@ impl Render for SettingsView {
                 .child(self.appearance(&app, cx))
                 .child(div().pt(px(16.)).child(self.fonts.get_or_insert_with(|| cx.new(|cx| FontsPanel::new(window, cx))).clone()))
                 .into_any_element(),
-            Category::About => self.about(&app, cx),
+            Category::About => self.about(&app, window, cx),
         };
         h_flex().size_full().min_h_0().child(self.rail(&app, cx)).child(
             v_flex()

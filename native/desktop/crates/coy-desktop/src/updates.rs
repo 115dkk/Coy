@@ -1,7 +1,8 @@
 //! Newer versions of Coy (docs/adr/0028): what is known of them, for the mark in the rail (`shell/update_mark.rs`) and the page About
-//! (`updates/panel.rs`). [`state`] decides what happens, [`worker`] does it on a thread of its own, and [`start`] is about this process among the versions
+//! ([`panel`]). [`state`] decides what happens, [`worker`] does it on a thread of its own, and [`start`] is about this process among the versions
 //! that lie here.
 
+pub mod panel;
 pub mod start;
 pub mod state;
 #[cfg(feature = "updates-trial")]
