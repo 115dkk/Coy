@@ -1,5 +1,6 @@
 //! What a released change tells clients: the notes it derives and the frames and cell they are published in.
 
+use super::super::transcript::transcript_rows::texts_unshown;
 use super::*;
 
 impl SessionActor {
@@ -34,7 +35,7 @@ impl SessionActor {
                             }
                             self.track_active_tool(update);
                             if let Some(merged) = self.acked.shown_for(update) {
-                                notes.push(item_completed(&self.id, row, &merged));
+                                notes.push(item_completed(&self.id, row, &merged, Vec::new()));
                             }
                         }
                     }
@@ -55,7 +56,13 @@ impl SessionActor {
                                 };
                                 notes.push(Note::new(
                                     "item/completed",
-                                    &ItemNotificationParams { thread_id: self.id.clone(), turn_id, item: (*merged).clone(), room_view: None },
+                                    &ItemNotificationParams {
+                                        thread_id: self.id.clone(),
+                                        turn_id,
+                                        item: (*merged).clone(),
+                                        room_view: None,
+                                        texts: Vec::new(),
+                                    },
                                 ));
                             }
                         }
@@ -65,7 +72,10 @@ impl SessionActor {
                                 ThreadItem::TurnEnd { meta, .. } => meta.turn_id.clone().unwrap_or_else(|| TurnId::from("")),
                                 _ => TurnId::from(""),
                             };
-                            notes.push(Note::new("item/completed", &ItemNotificationParams { thread_id: self.id.clone(), turn_id, item, room_view: None }));
+                            notes.push(Note::new(
+                                "item/completed",
+                                &ItemNotificationParams { thread_id: self.id.clone(), turn_id, item, room_view: None, texts: Vec::new() },
+                            ));
                         }
                         _ => continue,
                     }
@@ -81,10 +91,11 @@ impl SessionActor {
             && let Record::Item(row) = &**record
             && row.visible
         {
+            let mut texts = texts_unshown(row, display.iter_shown().filter_map(ShownRef::into_item));
             for shown in display.iter_shown() {
                 let ShownRef::Item(item, _) = shown else { continue };
                 let told = self.acked.window.iter().find(|held| held.item.id() == item.id()).map_or(item, |held| held.item.as_ref());
-                notes.push(item_completed(&self.id, row, told));
+                notes.push(item_completed(&self.id, row, told, std::mem::take(&mut texts)));
             }
         }
     }
@@ -392,7 +403,7 @@ impl SessionActor {
     /// own start is still in the outbox waits for it: told first, it would stand above the text released before it.
     pub(super) fn tool_args_shown(&mut self) -> Vec<Note> {
         let (live, told) = (&self.projected.live, &self.acked.live);
-        let changed = self.tool_args.take_changed(|item| provisional_card(live, item).is_some(), |item| provisional_card(told, item).is_some());
+        let changed = self.tool_args.take_changed(|item| provisional_card(live, item).is_some(), |item| previewed_card(live, told, item).is_some());
         changed
             .into_iter()
             .filter_map(|(item, preview)| {
@@ -401,7 +412,7 @@ impl SessionActor {
                 if let ThreadItem::ToolCall { input, .. } = &mut shown {
                     *input = preview;
                 }
-                let params = ItemNotificationParams { thread_id: self.id.clone(), turn_id: card.turn.clone(), item: shown, room_view: None };
+                let params = ItemNotificationParams { thread_id: self.id.clone(), turn_id: card.turn.clone(), item: shown, room_view: None, texts: Vec::new() };
                 Some(Note::new("item/started", &params))
             })
             .collect()
@@ -409,6 +420,7 @@ impl SessionActor {
 
     /// What a started call shows of its streaming arguments, for its card while it is a provisional one the session shows.
     pub(super) fn on_tool_args(&mut self, turn: &TurnId, item: mixdog_core_api::ids::ItemId, preview: Value) {
+        let item = self.projected.live.iter().find(|live| live.name.as_ref() == Some(&item)).map_or(item, |live| live.item.id().clone());
         if !self.active(turn) || provisional_card(&self.projected.live, &item).is_none() {
             return;
         }
@@ -427,7 +439,7 @@ impl SessionActor {
             items
                 .iter()
                 .map(|item| match self.tool_args.current(item.id()) {
-                    Some(preview) if provisional_card(&self.acked.live, item.id()).is_some() => {
+                    Some(preview) if previewed_card(&self.projected.live, &self.acked.live, item.id()).is_some() => {
                         let mut shown = (**item).clone();
                         if let ThreadItem::ToolCall { input, .. } = &mut shown {
                             *input = preview.clone();

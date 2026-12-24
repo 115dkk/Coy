@@ -1231,10 +1231,10 @@ the PC's 30 ms saved per 2 MiB stands either way.
      If a frame still finds no room in the bridge, the kept session is closed
      at once rather than leave the core waiting until the phone's return. The
      bridge answers the core's pings by reading.
-   - **Threads wait in the core's writer.** The in-process core connection is
+   - **Threads and the app feed wait in the core's writer.** The in-process core connection is
      told that its phone is away (`Upstream::away_core`,
      `ConnectionWriter::set_away`), and holds back the frames of the threads
-     the phone follows; everything else is written on. A thread's lane holds
+     the phone follows and of the app feed; everything else is written on. A thread's lane holds
      what the phone misses until that is more bytes than the thread's last
      snapshot (`Lane::snapshot_is`), at once when it already held more as the
      phone left, and from there nothing (it lags). What the lanes hold counts
@@ -1245,8 +1245,13 @@ the PC's 30 ms saved per 2 MiB stands either way.
      state, whichever is fewer bytes. A phone that comes back on a new
      connection is answered by the same rule (`CoreFeed::attach`: a replay
      from the ring, or a snapshot once the missed frames are more bytes than
-     the last one). A WebSocket to a server core has no such signal: its
-     kept session holds every frame.
+     the last one). The app feed never lags: of a conversation's list row and
+     of a section's value the writer keeps the last frame only
+     (`latest_wins.rs`), every other frame of the feed whole, and a frame kept
+     after others were left out covers their positions (`feed.from`, so only
+     for a phone that announced `feedRanges`). An answer queued meanwhile
+     takes the app frames before it along. A WebSocket to a server core has no
+     such signal: its kept session holds every frame.
    - **What a kept session keeps.** Its identity (credential, session id,
      resume key, open generation), its channel's keys and every sequence and
      control-lane high-water mark, the records retained unacknowledged, the
@@ -1310,7 +1315,27 @@ the PC's 30 ms saved per 2 MiB stands either way.
      ack at once, and unacknowledged records go again from it (or one PTO).
      Each message, in both directions, is delivered once and in order. The
      client never re-initializes or re-subscribes, so only what changed during
-     the gap is sent. The direct path is negotiated again in the background.
+     the gap is sent. The direct path is negotiated again in the background:
+     the PC writes its offer and its first candidates on the relay ahead of
+     the records it kept, and until its candidates are complete or the path is
+     open it keeps at most `SIGNALING_WINDOW_BYTES` unacknowledged on the
+     relay, so a late candidate does not wait behind a backlog.
+   - **What is still owed.** Back in front, the phone asks the core where its
+     feeds stand (`feed/heads`) and keeps the session once it has them all
+     (`phone-view.ts` `wake`, `client.ts` `confirmFeeds`). The answer's place
+     among what arrives decides: what came before it counts. A feed that is
+     gone, or at another epoch than the core's, is lost, and the session is
+     given up. One the core is only ahead on is still owed (the answer may
+     pass the snapshot of a thread that fell behind): the phone asks again, at
+     once and then after pauses of 250 ms doubling to 4 s, while the threads
+     that owe nothing already show. An owed feed counts as lost once it did
+     not move for 20 s of such pauses, and a scoped one (a terminal's output,
+     which alone may be dropped) after the first pause. A question fails
+     once 25 s pass (the 20 s a call has, and 5 s) in which nothing new came
+     from the core, so a backlog may take as long as its line needs. A dead
+     link is therefore given up at most 50 s after the last thing it brought,
+     plus the pause it died in; on the relay leg, whose silence is watched as
+     below, that is the leg's allowance and 2.5 s, plus the pause.
    - **Keys and sequences.** No key is derived, used again or restarted. The
      record sequences and the control lanes' high-water marks go on from where
      they were, so no nonce repeats. The resume key only makes the two proofs.
@@ -1380,6 +1405,17 @@ the PC's 30 ms saved per 2 MiB stands either way.
      way the pair reconnects exactly as before.
 
 **Fallback order:** direct → TURN (reported as `turn`/relayed) → relay carrier.
+TURN is not final: while the selected pair is a relayed one, the PC checks the
+direct pairs and moves to the first that answers, on the same DTLS transport,
+without an offer and without a new allocation (the log names it
+`path=direct reason=pair-moved`). It checks each pair once a second for ten
+seconds, then half as often each time, and after 136 s no more: a path that
+opens within the ten seconds is taken within about a second, a later one before
+as much time again has passed. After that only a new candidate or a new offer (a
+network change) starts the checks again, and each check of the phone's own on
+the pair is answered with one of the PC's, at most one a second. The
+PC takes at most 32 candidates of one connection and ignores the rest
+(`native/core/vendor/rtc-ice/MIXDOG.md`).
 
 ## 6. Rollout
 
