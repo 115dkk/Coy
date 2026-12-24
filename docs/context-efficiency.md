@@ -147,7 +147,8 @@ it would describe.
 repeated with one token of output, which changes nothing of the conversation.
 That goes on while a turn waits for a tool, an approval or an answer, and ends
 before the turn's next request leaves. It stops where it has cost what one loss
-costs: 19 refreshes of an hour or 11 of five minutes at Anthropic's prices. Only
+costs: 19 refreshes of an hour or 11 of five minutes at Anthropic's prices. A
+conversation in the archive is not refreshed. Only
 providers with such a request can be kept, which is Anthropic. Whoever sets
 `before` to `summary` gets a summary written on the warm cache and held instead.
 It takes the history's place only when somebody comes back after the end.

@@ -159,6 +159,11 @@ impl CacheKeeper {
         Sent::of(&self.parts.touches.entry(thread)?)
     }
 
+    /// Somebody put the conversation away: nothing is spent on it until they write in it again.
+    fn archived(&self, thread: &str) -> bool {
+        self.directory().is_some_and(|directory| directory.deps().archive.resolve(thread, None).archived())
+    }
+
     fn settings(&self) -> PromptCache {
         PromptCache::of(&self.parts.config.agent())
     }
@@ -491,7 +496,8 @@ impl KeepPolicy for Keeps {
         let keeper = self.0.upgrade()?;
         let agent = keeper.parts.config.agent();
         let Rule::Share(settings) = PromptCache::rule(&agent) else { return None };
-        let kept = request.owner_session_id().is_none() && keeper.sent(request.session_id()).is_some_and(|sent| sent.kept);
+        let id = request.session_id();
+        let kept = request.owner_session_id().is_none() && keeper.sent(id).is_some_and(|sent| sent.kept) && !keeper.archived(id);
         kept.then(|| Terms { settings, auto_compact: auto_compact(&agent) })
     }
 

@@ -758,6 +758,28 @@ async fn a_kept_conversation_says_until_when_and_is_refreshed_across_a_restart()
     assert_eq!(keeper.shown(&id, &stored).keep.map(|keep| keep.done), Some(2));
 }
 
+/// A conversation somebody archives is refreshed no more, in this process and in the next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_archived_conversation_is_not_refreshed() {
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let (provider, mut heard) = claude("anthropic", vec![answered(None, false), answered(None, false)]);
+    let (p, _keeper) = process_with(&provider, &store, data.path(), None, Some(json!({}))).await;
+    let header = || json!({ "provider": "anthropic", "model": "claude-opus-5-5", "providerCacheOpts": { "cacheStrategy": strategy() } });
+    let mut opened = Vec::new();
+    for op in ["op-1", "op-2"] {
+        let (id, handle) = started_thread(&p.world, header()).await;
+        let _ = p.turn(&mut heard, &id, &handle, op).await;
+        opened.push((id, handle));
+    }
+    let away = opened[0].0.as_str().to_owned();
+    let entry = (away.clone(), mixdog_store::archive_state::ArchiveEntry::Archived(SENT));
+    p.world.directory.deps().archive.commit(move |_, _| Ok(((), vec![entry]))).await.expect("archived");
+    p.advance(SENT + 55.0 * MINUTE).await;
+    assert_eq!(lock(&provider.warms).len(), 1, "only the one that is still there");
+    assert!(p.warmer.chain_state(&away).is_none() && p.warmer.chain_state(opened[1].0.as_str()).is_some());
+}
+
 thread_local! {
     /// The editor of the next world built on this thread.
     pub(super) static EDITOR: std::cell::RefCell<Option<Arc<super::super::super::context_edit::ContextEditor>>> = const { std::cell::RefCell::new(None) };
