@@ -594,7 +594,7 @@
   "This name is too long. Choose a shorter one.": "名称过长。请换一个较短的名称。",
   "This repository has several remotes. Say in the terminal which one this branch belongs to: git push -u <remote> <branch>": "此仓库有多个远程仓库。请在终端中指定此分支所属的远程仓库：git push -u <remote> <branch>",
   "This shell is not installed on this computer.": "此计算机上未安装该 Shell。",
-  "This branch has commits that are in no other branch. They are lost when it is deleted.": "此分支有其他分支都没有的提交。删除分支后，这些提交将丢失。",
+  "Some commits of this branch were not merged. Those that are in no other branch are lost when it is deleted.": "此分支有些提交尚未合并。删除分支后，其他分支中没有的提交将会丢失。",
   "This branch is not on the remote yet. Push it first.": "远程仓库中还没有此分支。请先推送此分支。",
   "This change is too large to display here.": "这项更改太大，无法在这里显示。",
   "This file is too large to change a part of it here.": "此文件太大，无法在这里只修改其中的一部分。",

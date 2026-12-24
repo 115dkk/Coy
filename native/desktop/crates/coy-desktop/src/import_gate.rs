@@ -204,15 +204,18 @@ impl DesktopPrefs {
     /// Returns defaults for missing, unreadable, malformed or wrongly typed preferences. An unfamiliar theme name
     /// resets only the appearance, not the remaining settings.
     pub fn load(path: &Path) -> DesktopPrefs {
-        let Ok(bytes) = fs::read(path) else { return Self::default() };
-        let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_slice(&bytes) else { return Self::default() };
-        if let Some(value) = fields.get("appearance") {
-            let Some(name) = value.as_str() else { return Self::default() };
-            if !["system", "dark", "light"].contains(&name) {
-                fields.remove("appearance");
-            }
+        Self::read(path).unwrap_or_default()
+    }
+
+    /// The same, but `None` where [`DesktopPrefs::load`] gives defaults for all of it.
+    pub fn read(path: &Path) -> Option<DesktopPrefs> {
+        let serde_json::Value::Object(mut fields) = serde_json::from_slice(&fs::read(path).ok()?).ok()? else { return None };
+        if let Some(value) = fields.get("appearance")
+            && !["system", "dark", "light"].contains(&value.as_str()?)
+        {
+            fields.remove("appearance");
         }
-        serde_json::from_value(serde_json::Value::Object(fields)).unwrap_or_default()
+        serde_json::from_value(serde_json::Value::Object(fields)).ok()
     }
 
     /// Notes a prompt that is back in its field. The oldest is forgotten when there are many.

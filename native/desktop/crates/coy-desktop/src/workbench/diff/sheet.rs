@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gpui_kit::component::diff::{DiffAnnotation, DiffFile, DiffLinePosition, DiffSide};
 use gpui_kit::{ElementId, SharedString};
 
-use super::patch::{self, Band, Hunk, Kind, Line, Section, Side, Tail};
+use super::patch::{self, Band, Hunk, Kind, Line, Section, Selection, Side, Tail};
 use super::source::{Reading, What};
 use super::words::Words;
 use crate::workbench::long::shown;
@@ -39,8 +39,8 @@ pub struct Sheet {
     pub hung: [Hung; 2],
     /// What changed within the lines.
     pub words: Words,
-    /// The lines that are not shown whole: the file, the hunk and the place in it.
-    long: Vec<(usize, usize, usize)>,
+    /// The files with lines that are not shown whole.
+    long: Vec<usize>,
     /// The files whose text is not the one that the patch was made of, so that their gaps stay closed.
     pub stale: Vec<String>,
 }
@@ -154,11 +154,8 @@ impl Sheet {
             sheet.files.push(file);
             sheet.sections.push(section);
         }
-        let of_file = |(file, section): (usize, &Section)| {
-            let lines = section.hunks.iter().enumerate().flat_map(|(hunk, lines)| lines.lines.iter().enumerate().map(move |(at, line)| (hunk, at, line)));
-            lines.filter(|(.., line)| is_cut(&line.text)).map(move |(hunk, at, _)| (file, hunk, at)).collect::<Vec<_>>()
-        };
-        sheet.long = sheet.sections.iter().enumerate().flat_map(of_file).collect();
+        let has_long = |section: &Section| patch::lines_of(section, None).iter().any(|line| is_cut(&line.text));
+        sheet.long = (0..sheet.sections.len()).filter(|file| has_long(&sheet.sections[*file])).collect();
         sheet.hung = [false, true].map(|two| sheet.hang(reading, acts, two));
         sheet.words = Words::of(reading.changes.iter().map(|change| change.name.as_str()).zip(&sheet.sections));
         sheet
@@ -227,24 +224,29 @@ impl Sheet {
         (quoted(before, file)? == quoted(self, now)?).then_some(now)
     }
 
-    /// What a text that was copied out of the viewer says in full; `None` when no line in it is cut.
-    pub fn whole(&self, copied: &str) -> Option<String> {
-        let whole = |line: &str| {
-            let long = self.long.iter().map(|(file, hunk, at)| &self.sections[*file].hunks[*hunk].lines[*at].text);
-            long.filter_map(|text| Some((text, shown(text, LONGEST)?))).find_map(|(text, (shown, end))| {
-                // The selection may begin within the line. With less than the whole mark it ends before what is left out.
-                let from = shown.len().checked_sub(line.len()).filter(|from| *from <= end)?;
-                shown.ends_with(line).then(|| text[from..].trim_end_matches('\r').to_owned())
-            })
-        };
-        let mut found = false;
-        let mut lines = Vec::new();
-        for line in copied.split('\n') {
-            let whole = if line.ends_with(')') && !self.long.is_empty() { whole(line) } else { None };
-            found |= whole.is_some();
-            lines.push(whole.map_or(Cow::Borrowed(line), Cow::Owned));
+    /// What a text that was copied out of the viewer says in full; `None` when no line in it is cut. Two lines can look the same and differ in
+    /// what is left out, as before and after a change in a file of one line. So it goes by the place that was selected (`chosen`: the file, and
+    /// from where to where), and where nobody knows that and it matters, the text keeps its marks.
+    pub fn whole(&self, copied: &str, chosen: Option<(usize, Selection)>) -> Option<String> {
+        let body = copied.strip_suffix('\n').unwrap_or(copied);
+        let lines: Vec<&str> = body.split('\n').map(patch::without_cr).collect();
+        if self.long.is_empty() || !lines.iter().any(|line| line.ends_with(')')) {
+            return None;
         }
-        found.then(|| lines.join("\n"))
+        let whole = match chosen {
+            Some((file, (from, to))) => {
+                let other = if from.0 == Side::Old { Side::New } else { Side::Old };
+                let rows = patch::lines_of(self.sections.get(file)?, Some((from, to)));
+                [Some(from.0), Some(other), None].into_iter().find_map(|side| in_full(&on(side, &rows), &lines).into_iter().next())
+            }
+            None => {
+                let sections = self.long.iter().filter_map(|file| self.sections.get(*file)).map(|section| patch::lines_of(section, None));
+                let all = sections.flat_map(|rows| [Some(Side::New), Some(Side::Old), None].map(|side| in_full(&on(side, &rows), &lines)));
+                let mut all = all.flatten();
+                all.next().filter(|first| all.all(|other| other == *first))
+            }
+        };
+        whole.filter(|whole| whole != &lines).map(|whole| whole.join("\n") + &copied[body.len()..])
     }
 
     /// The place of a file by the name that the viewer has for it.
@@ -316,6 +318,39 @@ fn parsed(patch: &str) -> Option<DiffFile> {
             None
         }
     }
+}
+
+/// What one side has of some lines, or both together.
+fn on<'a>(side: Option<Side>, rows: &[&'a Line]) -> Vec<&'a Line> {
+    let not = side.map(|side| if side == Side::Old { Kind::Added } else { Kind::Removed });
+    rows.iter().copied().filter(|line| Some(line.kind) != not).collect()
+}
+
+/// What lines that were copied out of these say in full, at each place where they can have stood. The first may begin and the last may end
+/// within its line.
+fn in_full(rows: &[&Line], copied: &[&str]) -> Vec<Vec<String>> {
+    let texts: Vec<&str> = rows.iter().map(|row| patch::without_cr(&row.text)).collect();
+    let views: Vec<_> =
+        texts.iter().map(|text| shown(text, LONGEST).map_or((Cow::Borrowed(*text), None), |(view, end)| (Cow::Owned(view), Some(end)))).collect();
+    let last = copied.len() - 1;
+    let fits = |start: usize| {
+        copied.iter().zip(&views[start..]).enumerate().all(|(at, (line, (view, _)))| match (at == 0, at == last) {
+            (true, true) => view.contains(line),
+            (true, false) => view.ends_with(line),
+            (false, true) => view.starts_with(line),
+            (false, false) => view == line,
+        })
+    };
+    let full = |start: usize| {
+        let lines = copied.iter().enumerate().map(|(at, line)| {
+            let (view, end) = &views[start + at];
+            // With less than the whole mark it ends before what is left out.
+            let from = end.and_then(|end| view.len().checked_sub(line.len()).filter(|from| *from <= end && view.ends_with(line)));
+            from.map_or_else(|| (*line).to_owned(), |from| texts[start + at][from..].to_owned())
+        });
+        lines.collect::<Vec<_>>()
+    };
+    (0..(rows.len() + 1).saturating_sub(copied.len())).filter(|start| fits(*start)).map(full).collect()
 }
 
 fn is_cut(line: &str) -> bool {
@@ -537,8 +572,28 @@ mod tests {
         let shown = sheet.files[0].source_lines().next().unwrap().1.clone();
         assert!(shown.len() < 12_020 && shown.ends_with("… (+21\u{202f}000)"), "{}", &shown[shown.len() - 20..]);
         assert_eq!(sheet.sections[0].hunks[0].lines[0].text, long);
-        assert_eq!(sheet.whole(&format!("{shown}\nb\n")), Some(format!("{long}\nb\n")));
-        assert_eq!(sheet.whole(&shown[9..]), Some(long[9..].to_owned()), "from the middle of the line on");
-        assert_eq!((sheet.whole(&shown[..90]), sheet.whole("b"), sheet.whole("f(x)")), (None, None, None));
+        let whole = |copied: &str| sheet.whole(copied, None);
+        assert_eq!(whole(&format!("{shown}\nb\n")), Some(format!("{long}\nb\n")));
+        assert_eq!(whole(&shown[9..]), Some(long[9..].to_owned()), "from the middle of the line on");
+        assert_eq!((whole(&shown[..90]), whole("b"), whole("f(x)")), (None, None, None));
+    }
+
+    /// A tool has put a file into one line, and one letter far behind in it is another one now.
+    #[test]
+    fn of_two_long_lines_that_look_the_same_the_one_that_was_selected_is_copied() {
+        let [old, new] = ["1", "2"].map(|value| format!("{}{value}{}", "a".repeat(20_000), "b".repeat(5_000)));
+        let patch = format!("diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1,3 +1,3 @@\n top\n-{old}\n+{new}\n end\n");
+        let sheet = Sheet::of(&reading(vec![change("a.js", What::Lines(Arc::new(patch::sections(&patch).remove(0))))]), &Opened::default(), true);
+        let view = shown(&old, LONGEST).unwrap().0;
+        assert_eq!(view, shown(&new, LONGEST).unwrap().0, "nobody can tell them apart");
+        let whole = |copied: &str, from, to| sheet.whole(copied, Some((0, (from, to))));
+        let ([was, is], both) = ([Side::Old, Side::New].map(|side| (side, 2)), format!("{view}\n{view}\n"));
+        assert_eq!((whole(&view, is, is), whole(&view, was, was)), (Some(new.clone()), Some(old.clone())));
+        assert_eq!(whole(&both, was, is), Some(format!("{old}\n{new}\n")));
+        // Text that was marked is that of the side where it began, whatever lies between.
+        let marked = format!("top\n{view}\nen");
+        assert_eq!(whole(&marked, (Side::New, 1), (Side::New, 3)), Some(format!("top\n{new}\nen")));
+        assert_eq!(whole(&marked, (Side::Old, 1), (Side::Old, 3)), Some(format!("top\n{old}\nen")));
+        assert_eq!((sheet.whole(&view, None), sheet.whole(&both, None)), (None, Some(format!("{old}\n{new}\n"))), "it is not guessed");
     }
 }

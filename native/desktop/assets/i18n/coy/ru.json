@@ -594,7 +594,7 @@
   "This name is too long. Choose a shorter one.": "Слишком длинное имя. Выберите имя покороче.",
   "This repository has several remotes. Say in the terminal which one this branch belongs to: git push -u <remote> <branch>": "У этого репозитория несколько удалённых репозиториев. Укажите в терминале, к какому относится эта ветка: git push -u <remote> <branch>",
   "This shell is not installed on this computer.": "Эта оболочка не установлена на этом компьютере.",
-  "This branch has commits that are in no other branch. They are lost when it is deleted.": "В этой ветке есть коммиты, которых нет в других ветках. При её удалении они будут потеряны.",
+  "Some commits of this branch were not merged. Those that are in no other branch are lost when it is deleted.": "Некоторые коммиты этой ветки не были слиты. Те, которых нет ни в одной другой ветке, будут потеряны при её удалении.",
   "This branch is not on the remote yet. Push it first.": "Этой ветки ещё нет в удалённом репозитории. Сначала отправьте её.",
   "This change is too large to display here.": "Изменение слишком большое, чтобы показать его здесь.",
   "This file is too large to change a part of it here.": "Этот файл слишком большой, чтобы изменить здесь отдельный фрагмент.",

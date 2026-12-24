@@ -105,8 +105,13 @@ fn moved(offset: usize, step: &Step, old: &Rope, new: &Rope) -> usize {
     to
 }
 
-/// Brings the editor to the text `to` by the one step that leads there. It can be undone as one.
-pub fn go_along(editor: &mut EditorState, step: &Step, to: &str, window: &mut Window, cx: &mut Context<EditorState>) {
+/// Brings the editor to the text `to` by the one step that leads there. It can be undone as one, but not where the text before it or after it
+/// can only be looked at: one with a line that is not shown whole would come back as something that can be saved.
+pub fn go_along(editor: &mut EditorState, step: &Step, to: &str, editable: bool, window: &mut Window, cx: &mut Context<EditorState>) {
+    // Otherwise it hears of that when it is drawn, which it is not while a page or a comparison stands in its place.
+    if !editable {
+        editor.set_readonly(true, cx);
+    }
     let old = editor.text().clone();
     let place = Place::of(editor);
     editor.set_selected_range(step.range.clone(), cx);
@@ -122,6 +127,7 @@ pub fn go_along(editor: &mut EditorState, step: &Step, to: &str, window: &mut Wi
     });
     let top = place.top.map(|top| Top { line: step.line(top.line), ..top });
     Place { selections: selections.collect(), top }.restore(editor, cx);
+    editor.set_readonly(!editable, cx);
 }
 
 /// Gives the last line an end, unless it has one or there is none. The cursor stays where it is, also at the end of that line.

@@ -154,6 +154,8 @@ impl DiffDocument {
                 shown.reading = None;
                 // Without a connection what was seen last is still there to be looked at.
                 if matches!(drawn, Err(Trouble::Unreachable)) && matches!(shown.drawn, Some(Ok(_))) {
+                    // It may be the one of before the last change, so it is read again when there is a connection.
+                    shown.fresh = false;
                     return;
                 }
                 if let Some(Ok(before)) = shown.drawn.replace(drawn) {

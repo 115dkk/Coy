@@ -594,7 +594,7 @@
   "This name is too long. Choose a shorter one.": "Questo nome è troppo lungo. Scegline uno più breve.",
   "This repository has several remotes. Say in the terminal which one this branch belongs to: git push -u <remote> <branch>": "Questo repository ha più repository remoti. Indica nel terminale a quale appartiene questo branch: git push -u <remote> <branch>",
   "This shell is not installed on this computer.": "Questa shell non è installata su questo computer.",
-  "This branch has commits that are in no other branch. They are lost when it is deleted.": "Questo branch ha commit che non sono in nessun altro branch. Vanno persi se viene eliminato.",
+  "Some commits of this branch were not merged. Those that are in no other branch are lost when it is deleted.": "Alcuni commit di questo branch non sono stati uniti. Quelli che non sono in nessun altro branch andranno persi se lo elimini.",
   "This branch is not on the remote yet. Push it first.": "Questo branch non è ancora nel repository remoto. Invialo prima di procedere.",
   "This change is too large to display here.": "Questa modifica è troppo grande per essere mostrata qui.",
   "This file is too large to change a part of it here.": "Questo file è troppo grande per modificarne solo una parte qui.",

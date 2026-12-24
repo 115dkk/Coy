@@ -86,7 +86,7 @@ pub struct Section {
     pub hunks: Vec<Hunk>,
 }
 
-fn without_cr(text: &str) -> &str {
+pub fn without_cr(text: &str) -> &str {
     text.strip_suffix('\r').unwrap_or(text)
 }
 
@@ -743,12 +743,28 @@ fn numbered(section: &Section) -> impl Iterator<Item = Row<'_>> {
     })
 }
 
-/// Quote an inclusive selection in patch order, using new line numbers when possible.
-pub fn quoted(section: &Section, path: &str, from: (Side, usize), to: (Side, usize)) -> Option<String> {
+/// Two places in a section, from the one to the other: the side, and the number of the line there.
+pub type Selection = ((Side, usize), (Side, usize));
+
+/// The lines from one place to another in patch order, both included.
+fn selected(section: &Section, (from, to): Selection) -> Option<Vec<Row<'_>>> {
     let rows: Vec<_> = numbered(section).collect();
     let a = rows.iter().position(|row| row.at(from))?;
     let b = rows.iter().position(|row| row.at(to))?;
-    let selection = &rows[a.min(b)..=a.max(b)];
+    Some(rows[a.min(b)..=a.max(b)].to_vec())
+}
+
+/// The lines of a section, or of a selection in it.
+pub fn lines_of(section: &Section, selection: Option<Selection>) -> Vec<&Line> {
+    match selection {
+        Some(selection) => selected(section, selection).unwrap_or_default().into_iter().map(|row| row.line).collect(),
+        None => section.hunks.iter().flat_map(|hunk| &hunk.lines).collect(),
+    }
+}
+
+/// Quote an inclusive selection in patch order, using new line numbers when possible.
+pub fn quoted(section: &Section, path: &str, from: (Side, usize), to: (Side, usize)) -> Option<String> {
+    let selection = &selected(section, (from, to))?[..];
     let old = selection.iter().all(|row| row.new.is_none());
     let mut numbers = selection.iter().filter_map(|row| if old { row.old } else { row.new });
     let first = numbers.next()?;

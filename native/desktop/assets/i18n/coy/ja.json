@@ -594,7 +594,7 @@
   "This name is too long. Choose a shorter one.": "名前が長すぎます。短い名前を選んでください。",
   "This repository has several remotes. Say in the terminal which one this branch belongs to: git push -u <remote> <branch>": "このリポジトリにはリモートが複数あります。このブランチのリモートをターミナルで指定してください: git push -u <remote> <branch>",
   "This shell is not installed on this computer.": "このシェルはこのコンピューターにインストールされていません。",
-  "This branch has commits that are in no other branch. They are lost when it is deleted.": "このブランチには、ほかのブランチにないコミットがあります。削除すると、それらのコミットは失われます。",
+  "Some commits of this branch were not merged. Those that are in no other branch are lost when it is deleted.": "このブランチにはまだマージされていないコミットがあります。ほかのブランチにないコミットは、ブランチを削除すると失われます。",
   "This branch is not on the remote yet. Push it first.": "このブランチはまだリモートにありません。先にプッシュしてください。",
   "This change is too large to display here.": "変更が大きすぎるため、ここには表示できません。",
   "This file is too large to change a part of it here.": "このファイルは大きすぎるため、ここでは一部分だけを変更することはできません。",

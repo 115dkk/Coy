@@ -386,7 +386,11 @@ impl ChangesView {
                 self.discard(vec![file], false, window, cx);
             }
             Row::Group(group @ (Group::Changes | Group::New), _) => self.discard_group(group, window, cx),
-            Row::Stash(at) => self.drop_stash(at, window, cx),
+            Row::Stash(at) => {
+                if let Some(stash) = self.stashes.as_ref().and_then(|stashes| ThisStash::of(stashes, at)) {
+                    self.drop_stash(stash, window, cx);
+                }
+            }
             _ => {}
         }
     }
@@ -699,16 +703,8 @@ impl ChangesView {
         self.act(act, window, cx);
     }
 
-    fn apply_stash(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(stash) = self.stashes.as_ref().and_then(|stashes| ThisStash::of(stashes, at)) {
-            self.act(Act::StashApply(stash), window, cx);
-        }
-    }
-
-    fn drop_stash(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(stashes) = &self.stashes else { return };
-        let (Some(stash), Some(words)) = (ThisStash::of(stashes, at), stashes.get(at).map(Stash::words)) else { return };
-        let about = t_with(cx, "The changes in \"{{name}}\" are lost.", &[("name", Arg::Str(words))]);
+    fn drop_stash(&mut self, stash: ThisStash, window: &mut Window, cx: &mut Context<Self>) {
+        let about = t_with(cx, "The changes in \"{{name}}\" are lost.", &[("name", Arg::Str(stash.words()))]);
         self.ask_then("Delete the stash?", about, "Delete", Act::StashDrop(stash), window, cx);
     }
 
@@ -1317,16 +1313,19 @@ impl ChangesView {
     fn stash_row(&self, line: Stateful<Div>, row: Row, at: usize, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Some(stash) = self.stashes.as_ref().and_then(|stashes| stashes.get(at)) else { return Empty.into_any_element() };
         let free = self.doing.is_none();
+        // Which one it is, and not its place: an agent can make another one while a menu is open.
+        let Some(this_one) = self.stashes.as_ref().and_then(|stashes| ThisStash::of(stashes, at)) else { return Empty.into_any_element() };
+        let to_drop = this_one.clone();
         let apply = small_button(("apply", at), Lucide::ArchiveRestore, t(cx, "Apply the stash"), free, app).when(free, |button| {
             button.on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.apply_stash(at, window, cx);
+                this.act(Act::StashApply(this_one.clone()), window, cx);
             }))
         });
         let drop = small_button(("drop", at), IconName::Delete, t(cx, "Delete the stash…"), free, app).when(free, |button| {
             button.on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.drop_stash(at, window, cx);
+                this.drop_stash(to_drop.clone(), window, cx);
             }))
         });
         let words = SharedString::from(stash.words().to_owned());
@@ -1344,6 +1343,7 @@ impl ChangesView {
 
     fn stash_menu(&self, row: Row, at: usize, cx: &mut Context<Self>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let (this, free, of) = (cx.weak_entity(), self.doing.is_none(), self.diff_of(row, cx));
+        let stash = self.stashes.as_ref().and_then(|stashes| ThisStash::of(stashes, at));
         move |menu, _, cx| {
             let item = |label: &str, enabled: bool, act: Does| {
                 let this = this.clone();
@@ -1353,10 +1353,11 @@ impl ChangesView {
             };
             let of = of.clone();
             let open: Does = Rc::new(move |this, window, cx| of.iter().for_each(|of| this.open_diff(of.clone(), true, window, cx)));
-            menu.item(item("Open changes", true, open))
-                .separator()
-                .item(item("Apply the stash", free, Rc::new(move |this, window, cx| this.apply_stash(at, window, cx))))
-                .item(item("Delete the stash…", free, Rc::new(move |this, window, cx| this.drop_stash(at, window, cx))))
+            let menu = menu.item(item("Open changes", true, open));
+            let Some((apply, drop)) = stash.clone().map(|stash| (stash.clone(), stash)) else { return menu };
+            menu.separator()
+                .item(item("Apply the stash", free, Rc::new(move |this, window, cx| this.act(Act::StashApply(apply.clone()), window, cx))))
+                .item(item("Delete the stash…", free, Rc::new(move |this, window, cx| this.drop_stash(drop.clone(), window, cx))))
         }
     }
 

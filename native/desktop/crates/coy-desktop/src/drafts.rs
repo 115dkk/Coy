@@ -10,7 +10,7 @@
 //! Two new tasks of one folder have two drafts, and a second window of Coy, which is a program of its own, sees nothing of what the first one has
 //! in its fields: each holds a lock on its drafts, which the system takes away when the program ends in whatever way.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -32,6 +32,8 @@ const PATIENCE: Duration = Duration::from_secs(3);
 /// In Coy's home.
 const FOLDER: &str = "desktop-drafts";
 const DRAFT: &str = "draft.json";
+/// What the lock on a draft has behind its name.
+const LOCKED: &str = ".lock";
 
 /// Whose draft it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,7 +103,7 @@ pub struct Drafts {
     /// `None` without a home folder: nothing is kept then.
     folder: Option<PathBuf>,
     /// Those that stand in a field of this window, each with its lock.
-    held: HashMap<String, fs::File>,
+    held: HashMap<String, Lock>,
     writer: Option<mpsc::Sender<Job>>,
 }
 
@@ -109,7 +111,8 @@ impl Global for Drafts {}
 
 enum Job {
     Keep(String, Draft, Vec<Attachment>),
-    Forget(String),
+    /// With the lock on it, so that no other window takes it before it is gone.
+    Forget(String, Option<Lock>),
     /// Says when all that was asked for before is done.
     Tell(mpsc::Sender<()>),
 }
@@ -174,8 +177,8 @@ impl Drafts {
 
     /// It was sent, or the field is empty.
     pub fn forget(&mut self, id: &str) {
-        self.held.remove(id);
-        self.tell(Job::Forget(id.to_owned()));
+        let lock = self.held.remove(id);
+        self.tell(Job::Forget(id.to_owned(), lock));
     }
 
     /// The session is gone, and its draft with it. Another window that has it in a field hears of that by itself.
@@ -184,9 +187,11 @@ impl Drafts {
         self.flush();
         let owner = Owner::Session(thread.to_owned());
         for (id, _) in read(&folder).into_iter().filter(|(_, draft)| draft.owner == owner) {
-            if self.held.contains_key(&id) || lock(&folder, &id).is_some() {
-                self.forget(&id);
+            if !self.held.contains_key(&id) {
+                let Some(lock) = lock(&folder, &id) else { continue };
+                self.held.insert(id.clone(), lock);
             }
+            self.forget(&id);
         }
     }
 
@@ -225,17 +230,27 @@ fn read(folder: &Path) -> Vec<(String, Draft)> {
 }
 
 fn lock_of(folder: &Path, id: &str) -> PathBuf {
-    folder.join(format!("{id}.lock"))
+    folder.join(format!("{id}{LOCKED}"))
 }
 
-/// Holds a draft for this window until the file is dropped. `None` while another one holds it.
-fn lock(folder: &Path, id: &str) -> Option<fs::File> {
+/// A draft is held by whoever has this.
+struct Lock(fs::File);
+
+impl Drop for Lock {
+    /// To close the file is not enough: a program that is started at this moment has it too, until it has become that program.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// Holds a draft for this window. `None` while another one holds it.
+fn lock(folder: &Path, id: &str) -> Option<Lock> {
     let locked = make_folder(folder).and_then(|()| own_file(&lock_of(folder, id)));
     let file = locked.inspect_err(|error| log::warn!("drafts: one cannot be held: {error}")).ok()?;
     match file.try_lock() {
         Err(fs::TryLockError::WouldBlock) => None,
         // On a disk that knows no locks everybody has it.
-        Ok(()) | Err(fs::TryLockError::Error(_)) => Some(file),
+        Ok(()) | Err(fs::TryLockError::Error(_)) => Some(Lock(file)),
     }
 }
 
@@ -245,8 +260,57 @@ fn read_one(folder: &Path) -> Option<Draft> {
     serde_json::from_slice(&bytes).inspect_err(|error| log::warn!("drafts: {} is not read: {error}", folder.display())).ok()
 }
 
+/// Takes away what a crash has left: the folder of a draft that was not written yet or was being taken away, with all that is attached, and
+/// locks of drafts that are gone. Nobody can read these again. What another window holds is about to be written.
+fn sweep(folder: &Path) {
+    let id = |entry: fs::DirEntry| {
+        let name = entry.file_name().into_string().ok()?;
+        name.strip_suffix(LOCKED).map(str::to_owned).or_else(|| entry.path().is_dir().then_some(name))
+    };
+    let ids: HashSet<String> = fs::read_dir(folder).into_iter().flatten().flatten().filter_map(id).collect();
+    for id in ids {
+        let own = folder.join(&id);
+        let is_there = || own.join(DRAFT).try_exists().unwrap_or(true);
+        if is_there() {
+            continue;
+        }
+        let Ok(file) = own_file(&lock_of(folder, &id)) else { continue };
+        if file.try_lock().is_ok() && !is_there() {
+            take_away(folder, &id, Some(Lock(file)));
+        }
+    }
+}
+
+/// The text goes first: what is left after a crash is no draft any more.
+fn take_away(folder: &Path, id: &str, lock: Option<Lock>) {
+    let own = folder.join(id);
+    let gone = |result: io::Result<()>| match result {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    };
+    let done = patiently(|| gone(fs::remove_file(own.join(DRAFT)))).and_then(|()| patiently(|| gone(fs::remove_dir_all(&own))));
+    if let Err(error) = done {
+        return log::warn!("drafts: one stays though it is done: {error}");
+    }
+    drop(lock);
+    let _ = fs::remove_file(lock_of(folder, id));
+}
+
+/// On Windows a file cannot be replaced or removed while another program looks through it, as one that searches for viruses does with each
+/// that is new. That is over in a moment.
+fn patiently(act: impl Fn() -> io::Result<()>) -> io::Result<()> {
+    for pause in [10, 50, 200] {
+        match act() {
+            Err(error) if cfg!(windows) && error.kind() == io::ErrorKind::PermissionDenied => std::thread::sleep(Duration::from_millis(pause)),
+            done => return done,
+        }
+    }
+    act()
+}
+
 /// Writes what it is told to until nobody can tell it anything any more.
 fn write(folder: &Path, jobs: mpsc::Receiver<Job>) {
+    sweep(folder);
     // What is attached to each draft, and in which file it is.
     let mut written: HashMap<String, Vec<(Attachment, String)>> = HashMap::new();
     for job in jobs {
@@ -257,13 +321,9 @@ fn write(folder: &Path, jobs: mpsc::Receiver<Job>) {
                     log::warn!("drafts: one was not kept: {error}");
                 }
             }
-            Job::Forget(id) => {
+            Job::Forget(id, lock) => {
                 written.remove(&id);
-                match fs::remove_dir_all(folder.join(&id)) {
-                    Err(error) if error.kind() != io::ErrorKind::NotFound => log::warn!("drafts: one stays though it is done: {error}"),
-                    _ => {}
-                }
-                let _ = fs::remove_file(lock_of(folder, &id));
+                take_away(folder, &id, lock);
             }
             Job::Tell(done) => drop(done.send(())),
         }
@@ -274,7 +334,6 @@ fn write(folder: &Path, jobs: mpsc::Receiver<Job>) {
 /// attached, the text is kept all the same and names it, so that the person hears later that it is missing.
 fn keep(folder: &Path, mut draft: Draft, attachments: Vec<Attachment>, written: &mut Vec<(Attachment, String)>) -> io::Result<()> {
     make_folder(folder)?;
-    let mut now = Vec::new();
     for attachment in attachments {
         let (kind, mime, bytes) = attachment.kept();
         let same = |(known, _): &&(Attachment, String)| std::ptr::eq(known.kept().2, bytes);
@@ -282,17 +341,19 @@ fn keep(folder: &Path, mut draft: Draft, attachments: Vec<Attachment>, written: 
             Some((_, file)) => file.clone(),
             None => {
                 let file = new_id();
-                if let Err(error) = put(&folder.join(&file), bytes) {
-                    log::warn!("drafts: an attachment was not kept: {error}");
+                match put(&folder.join(&file), bytes) {
+                    // Remembered at once: were the text not written after it, each further letter would write it once more.
+                    Ok(()) => written.push((attachment.clone(), file.clone())),
+                    // The next letter tries it again.
+                    Err(error) => log::warn!("drafts: an attachment was not kept: {error}"),
                 }
                 file
             }
         };
-        draft.attached.push(Attached { name: attachment.name.to_string(), kind, mime: mime.to_owned(), file: file.clone() });
-        now.push((attachment, file));
+        draft.attached.push(Attached { name: attachment.name.to_string(), kind, mime: mime.to_owned(), file });
     }
     put(&folder.join(DRAFT), &serde_json::to_vec(&draft)?)?;
-    *written = now;
+    written.retain(|(_, file)| draft.attached.iter().any(|attached| attached.file == *file));
     for entry in fs::read_dir(folder)?.flatten() {
         let name = entry.file_name();
         if name != DRAFT && !written.iter().any(|(_, file)| name == file.as_str()) {
@@ -324,11 +385,11 @@ fn own_file(path: &Path) -> io::Result<fs::File> {
 fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let beside = path.with_extension("new");
     let mut file = own_file(&beside)?;
-    file.write_all(bytes)?;
     // After a power cut the name could stand for an empty file otherwise.
-    file.sync_data()?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_data());
     drop(file);
-    fs::rename(&beside, path)
+    // What does not get its place goes: half a picture would take the room that the text still has.
+    written.and_then(|()| patiently(|| fs::rename(&beside, path))).inspect_err(|_| drop(fs::remove_file(&beside)))
 }
 
 #[cfg(test)]
@@ -423,6 +484,80 @@ mod tests {
         drop(one);
         let back = drafts(&folder).take(&owner).unwrap().prompt();
         assert_eq!((back.attachments.len(), back.lost), (0, true));
+    }
+
+    /// The files of a draft but its text.
+    fn attached_files(own: &Path) -> Vec<PathBuf> {
+        fs::read_dir(own).unwrap().flatten().map(|entry| entry.path()).filter(|path| !path.ends_with(DRAFT)).collect()
+    }
+
+    #[test]
+    fn a_text_that_cannot_be_written_does_not_make_the_folder_grow() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut one = drafts(&folder);
+        let owner = in_a("a");
+        let own = folder.path().join(FOLDER).join("x");
+        // Nothing can take the place of a folder that has something in it.
+        fs::create_dir_all(own.join(DRAFT).join("in the way")).unwrap();
+        let picture = long_text(&"a".repeat(2_000)).unwrap();
+        for text in ["o", "on", "one"] {
+            one.keep(Some("x".into()), owner.clone(), prompt(text, vec![picture.clone()]));
+        }
+        one.flush();
+        assert_eq!(attached_files(&own).len(), 1, "{:?}", attached_files(&own));
+        fs::remove_dir_all(own.join(DRAFT)).unwrap();
+        one.keep(Some("x".into()), owner.clone(), prompt("one", vec![picture]));
+        one.flush();
+        drop(one);
+        let back = drafts(&folder).take(&owner).unwrap().prompt();
+        assert_eq!((back.text.as_str(), back.attachments.len(), back.lost), ("one", 1, false));
+    }
+
+    #[test]
+    fn what_a_crash_left_half_made_goes_and_what_is_held_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let all = folder.path().join(FOLDER);
+        let half = |id: &str| {
+            fs::create_dir_all(all.join(id)).unwrap();
+            fs::write(all.join(id).join("picture"), "x").unwrap();
+        };
+        ["left", "held"].into_iter().for_each(half);
+        fs::write(all.join("nothing.lock"), "").unwrap();
+        let held = lock(&all, "held").unwrap();
+        // One of a later version, which nobody here can read.
+        fs::create_dir_all(all.join("later")).unwrap();
+        fs::write(all.join("later").join(DRAFT), "{}").unwrap();
+        drafts(&folder).flush();
+        let mut names: Vec<_> = fs::read_dir(&all).unwrap().flatten().map(|entry| entry.file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["held", "held.lock", "later"]);
+        drop(held);
+    }
+
+    /// As a program that is started just then has all files that are open.
+    #[test]
+    fn one_that_was_let_go_is_free_while_somebody_still_has_its_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let held = lock(folder.path(), "x").unwrap();
+        let copy = held.0.try_clone().unwrap();
+        assert!(lock(folder.path(), "x").is_none());
+        drop(held);
+        assert!(lock(folder.path(), "x").is_some());
+        drop(copy);
+    }
+
+    #[test]
+    fn one_that_was_sent_is_taken_by_no_other_window() {
+        let folder = tempfile::tempdir().unwrap();
+        let owner = Owner::Session("sess_a".into());
+        let (mut one, mut second) = (drafts(&folder), drafts(&folder));
+        for _ in 0..50 {
+            let id = one.keep(None, owner.clone(), prompt("sent", vec![long_text(&"y".repeat(2_000)).unwrap()])).unwrap();
+            one.flush();
+            one.forget(&id);
+            assert!(second.take(&owner).is_none());
+            one.flush();
+        }
     }
 
     #[cfg(unix)]
