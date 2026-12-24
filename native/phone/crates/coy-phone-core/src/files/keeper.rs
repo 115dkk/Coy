@@ -172,6 +172,11 @@ impl Table {
         }
     }
 
+    /// Whether the core has said something of it.
+    pub(super) fn knows(&self, id: &OfferId) -> bool {
+        self.rows.iter().any(|row| row.id == *id)
+    }
+
     pub(super) fn control(&self, id: &str, does: impl FnOnce(&Control)) {
         if let Some(live) = self.rows.iter().find(|row| row.seen.id == id).and_then(|row| row.live.as_ref()) {
             does(&live.control);
@@ -353,7 +358,7 @@ async fn tidy(shared: &Arc<Shared>, is_whole: bool) {
     };
     for sending in offers {
         let carried = shared.clone();
-        tokio::spawn(async move { drop(carried.offer(sending).await) });
+        tokio::spawn(async move { drop(carried.offer(sending, false).await) });
     }
     if over.is_empty() && forgotten.is_empty() {
         return;

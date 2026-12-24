@@ -214,9 +214,14 @@ impl Files {
         self.ask("files/resume", json!({ "id": id })).await
     }
 
-    /// Ends a transfer, and what came of it is thrown away on both sides.
+    /// Ends a transfer, and what came of it is thrown away on both sides. The core answers `noSuchTransfer` for one that it has not
+    /// heard of; it is not offered any more then.
     pub async fn cancel(&self, id: &str) -> Result<FileTransfer, PhoneError> {
         self.shared.table().control(id, |control| control.cancel());
+        // One that the core has not heard of is not offered any more, whenever it wakes up.
+        if let Some(id) = id.parse().ok().filter(|id| !self.shared.table().knows(id)) {
+            self.shared.forget(id).await;
+        }
         self.ask("files/cancel", json!({ "id": id })).await
     }
 
@@ -229,7 +234,7 @@ impl Files {
         let facts = on_a_thread(move || shelf.source(&reference)?.facts()).await.map_err(|error| refused(&error))?;
         let offer = Offer { id, name: clean_file_name(&name), size: facts.size, stamp: facts.stamp, from: From::Person, note };
         let sending = Sending { source, offer, session, at: hosts::now() };
-        self.shared.offer(sending).await
+        self.shared.offer(sending, true).await
     }
 
     async fn ask(&self, method: &str, params: Json) -> Result<FileTransfer, PhoneError> {
@@ -263,7 +268,9 @@ impl Drop for Offering<'_> {
 }
 
 impl Shared {
-    async fn offer(&self, sending: Sending) -> Result<FileTransfer, PhoneError> {
+    /// Offers a file for the first time, or again (`is_new` is false): one that was promised before is kept when the core does not take it
+    /// now, since nobody is there to hear of that, and is offered another time.
+    async fn offer(&self, sending: Sending, is_new: bool) -> Result<FileTransfer, PhoneError> {
         let (notes, noted, id) = (self.notes.clone(), sending.clone(), sending.offer.id);
         on_a_thread(move || notes.change(|content| drop(content.sends.insert(noted.offer.id, noted)))).await.map_err(|error| refused(&error))?;
         {
@@ -280,12 +287,20 @@ impl Shared {
             params["threadId"] = json!(session);
         }
         let _offering = Offering(self, id);
-        let offered = self.ask("files/offer", params).await;
-        if let Err(PhoneError::Refused { .. }) = offered {
-            self.table().sends.remove(&id);
-            let notes = self.notes.clone();
-            let _ = on_a_thread(move || notes.change(|content| drop(content.sends.remove(&id)))).await;
+        let mut offered = self.ask("files/offer", params).await;
+        // The person cancelled it while the core was asked, and may have been heard first.
+        if offered.as_ref().is_ok_and(|transfer| !keeper::is_ended(transfer) && !self.table().sends.contains_key(&id)) {
+            offered = self.ask("files/cancel", json!({ "id": id })).await;
+        }
+        if is_new && matches!(offered, Err(PhoneError::Refused { .. })) {
+            self.forget(id).await;
         }
         offered.map(|transfer| self.show(&transfer))
+    }
+
+    async fn forget(&self, id: OfferId) {
+        self.table().sends.remove(&id);
+        let notes = self.notes.clone();
+        let _ = on_a_thread(move || notes.change(|content| drop(content.sends.remove(&id)))).await;
     }
 }

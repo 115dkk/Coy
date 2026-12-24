@@ -798,3 +798,67 @@ async fn a_cancel_while_nothing_moves_leaves_nothing_on_the_phone() {
     app.files.cancel(&id.to_string()).await.unwrap();
     leaves_nothing(&core).await;
 }
+
+/// A file was given to the app while the computer slept, and the app was ended.
+async fn sent_to_a_sleeping_computer(core: &Core) -> NewFile {
+    core.is_away.store(true, Ordering::SeqCst);
+    let app = App::open(core).await;
+    let file = write(core, "a.bin", &noise(10_000));
+    assert!(timeout(Duration::from_millis(500), app.files.send(file.clone())).await.is_err());
+    file
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_core_that_takes_no_offer_now_is_asked_another_time() {
+    let core = Core::new().await;
+    let file = sent_to_a_sleeping_computer(&core).await;
+    core.is_stopping.store(true, Ordering::SeqCst);
+    core.is_away.store(false, Ordering::SeqCst);
+    let app = App::open(&core).await;
+    while core.calls("files/offer") == 0 {
+        sleep(Duration::from_millis(20)).await;
+    }
+    sleep(Duration::from_millis(300)).await;
+    core.is_stopping.store(false, Ordering::SeqCst);
+    core.cut_all();
+    app.is(file.id.parse().unwrap(), FileState::Done).await;
+    assert_eq!(core.disk.landed().len(), 1);
+}
+
+/// The person thinks better of a file before the computer has heard of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_was_cancelled_before_the_core_heard_of_it_is_not_sent() {
+    let core = Core::new().await;
+    let file = sent_to_a_sleeping_computer(&core).await;
+    let app = App::open(&core).await;
+    let _ = timeout(Duration::from_millis(500), app.files.cancel(&file.id)).await;
+    drop(app);
+    core.is_away.store(false, Ordering::SeqCst);
+    let mut app = App::open(&core).await;
+    app.is_online().await;
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!((core.calls("files/offer"), core.disk.landed().len()), (0, 0));
+}
+
+/// Both calls wait for the computer, and nobody knows which one it hears first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_is_cancelled_while_it_is_offered_is_not_sent() {
+    for _ in 0..5 {
+        let core = Core::new().await;
+        core.is_away.store(true, Ordering::SeqCst);
+        let app = App::open(&core).await;
+        let file = write(&core, "a.bin", &noise(20_000_000));
+        let cancelled = async {
+            sleep(Duration::from_millis(100)).await;
+            let wakes = async {
+                sleep(Duration::from_millis(100)).await;
+                core.is_away.store(false, Ordering::SeqCst);
+            };
+            tokio::join!(app.files.cancel(&file.id), wakes).0
+        };
+        let _ = tokio::join!(app.files.send(file.clone()), cancelled);
+        sleep(Duration::from_millis(800)).await;
+        assert!(core.disk.landed().is_empty());
+        assert!(!core.book.lock().unwrap().rows.values().any(|row| row.transfer["state"] != "cancelled"));
+    }
+}
