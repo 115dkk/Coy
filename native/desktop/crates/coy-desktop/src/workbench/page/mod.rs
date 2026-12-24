@@ -7,6 +7,7 @@
 //! - `link.rs` asks the core for the page and has the thread that carries frames, input and words.
 //! - `sheet.rs` is the page as an element, `input.rs` what a person does in it, `dialog.rs` what a script of it asks.
 //! - `choice.rs` is the list of a `<select>`, `files.rs` the files that a page wants, `menu.rs` the menu of the right button.
+//! - `picked.rs` brings files to where the engine can read them.
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one.
 //!
 //! **A page is loaded when its tab is first shown**, and goes on while it is hidden: what was filled in is still there. Nothing is painted or
@@ -19,13 +20,14 @@ mod files;
 mod input;
 mod link;
 mod menu;
+mod picked;
 mod sheet;
 
 use std::collections::HashMap;
 use std::future::poll_fn;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -97,7 +99,12 @@ impl Global for Known {}
 
 /// The connection to the core is another, or gone.
 pub(super) fn set_core(core: Option<&Core>, cx: &mut App) {
-    cx.default_global::<Known>().offered = core.is_some_and(link::is_offered);
+    static SWEPT: Once = Once::new();
+    let offered = core.is_some_and(link::is_offered);
+    cx.default_global::<Known>().offered = offered;
+    if let Some(folders) = folders().filter(|_| offered) {
+        SWEPT.call_once(|| picked::sweep(folders.picked()));
+    }
 }
 
 /// The folders that this program and the engine have in common. The engine tells no path, and none that it told would be opened
@@ -174,6 +181,10 @@ enum Line {
     Wants(Url),
     /// The paste did not get to the page.
     TooLong,
+    /// What was picked for the page does not fit on the disk beside what is there.
+    DiskFull,
+    /// A file of this name was picked and cannot be read.
+    Unread(SharedString),
 }
 
 /// The last click or key of the person in the page, which is good for one thing that the page opens, and for what it copies and asks.
@@ -261,6 +272,9 @@ pub struct PageDocument {
     /// The files that the page waits for, and whether the system's dialog is open, which may be for a page that has gone.
     picking: Option<u64>,
     dialog_is_open: bool,
+    /// What was picked and is on its way to the page, and what is there. It goes with the page.
+    bringing: Option<files::Coming>,
+    brought: Vec<picked::Brought>,
     /// A key that went down in the list. The page does not hear that it comes up.
     eaten: Option<String>,
     hand: Hand,
@@ -334,6 +348,8 @@ impl PageDocument {
             offer: None,
             picking: None,
             dialog_is_open: false,
+            bringing: None,
+            brought: Vec::new(),
             eaten: None,
             hand: Hand::default(),
             cursor: CursorStyle::Arrow,
@@ -619,7 +635,7 @@ impl PageDocument {
                 self.done_asking(id, window, cx);
                 self.close_list(Some(id), cx);
                 self.close_menu(Some(id), window, cx);
-                self.picking.take_if(|picking| *picking == id);
+                self.forget_picking(Some(id));
             }
             ToDesktop::Choice(choice) => self.open_list(choice, window, cx),
             ToDesktop::Files(files) => self.pick_files(files, window, cx),
@@ -719,7 +735,8 @@ impl PageDocument {
         }
         self.close_list(None, cx);
         self.close_menu(None, window, cx);
-        self.picking = None;
+        self.forget_picking(None);
+        self.brought.clear();
     }
 
     // What the engine is told.
@@ -901,6 +918,8 @@ impl PageDocument {
             Line::Went(_) => t(cx, "Only pages of this computer open here, so this one opened in your browser."),
             Line::Wants(_) => t(cx, "The page wants to open another one."),
             Line::TooLong => t(cx, "This text is too long to be pasted into a page."),
+            Line::DiskFull => t(cx, "The disk is full, or your share of it is used up. Free some space, then try again."),
+            Line::Unread(name) => t_with(cx, "{{name}}: could not read file.", &[("name", Arg::Str(name))]),
         };
         let (Line::Elsewhere(url) | Line::Went(url) | Line::Wants(url)) = line else { return Some(self.note(words, None, None, app, cx)) };
         let label = match line {
@@ -1056,7 +1075,8 @@ impl Document for PageDocument {
     }
 
     fn sign(&self, cx: &App) -> Option<AnyElement> {
-        let loads = self.shown && (self.asks || matches!(self.state, State::Comes { .. }) || self.facts.loading && self.is_there());
+        let loads = self.asks || self.bringing.is_some() || matches!(self.state, State::Comes { .. }) || self.facts.loading && self.is_there();
+        let loads = self.shown && loads;
         if loads {
             return Some(WorkingMark::new(AppTheme::global(cx).text_muted).with_size(Size::Size(px(15.))).into_any_element());
         }
@@ -1076,6 +1096,8 @@ impl Document for PageDocument {
     fn closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.say(ToEngine::Close);
         (self.coming, self.checking, self.link) = (None, None, None);
+        self.forget_picking(None);
+        self.brought.clear();
         if let Some(picture) = self.picture.take() {
             cx.drop_image(picture.image, Some(window));
         }
