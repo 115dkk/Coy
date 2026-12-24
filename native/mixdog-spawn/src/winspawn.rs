@@ -775,7 +775,7 @@ mod tests {
         let stdio = Stdio::Handles { stdin: None, stdout: None, stderr: None };
         let spec = Spawn { program: &program, command_line: &program, cwd: None, env: None, stdio };
         let mut created = Vec::new();
-        let started = spawn_observed(unassignable, Join::AtCreationOrBeforeRun, &spec, |stage| created.push(stage));
+        let started = spawn_observed(unassignable, Join::AtCreationOrBeforeRun, None, &spec, |stage| created.push(stage));
         unsafe {
             CloseHandle(unassignable);
             CloseHandle(job);
