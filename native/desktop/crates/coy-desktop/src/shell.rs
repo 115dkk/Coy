@@ -58,6 +58,7 @@ mod rail;
 mod runs;
 mod session_panel;
 mod ultracode_switch;
+mod update_mark;
 mod was_open;
 
 struct Tab {
@@ -164,6 +165,7 @@ pub struct Shell {
     /// The window is the one the person works in.
     in_front: bool,
     awake: Awake,
+    update: update_mark::UpdateMark,
     /// The sessions of the tabs that the last window had, with their titles, until each was opened.
     came_back: HashMap<String, String>,
     /// Where the window stands.
@@ -196,11 +198,14 @@ impl Shell {
         let place = project::started_in().or_else(|| cx.default_global::<Drafts>().last_place());
         let bench = cx.new(|cx| Workbench::new(window, cx));
         let mut subscriptions = Self::follow_bench(&bench, window, cx);
+        let (update, follows) = update_mark::UpdateMark::new(window, cx);
+        subscriptions.extend(follows);
         subscriptions.extend([
             appearance,
             front,
             cx.observe_self(Self::tell_screen),
             cx.observe_self(Self::keep_awake),
+            cx.observe_self(Self::note_what_is_in_the_way),
             cx.observe_window_bounds(window, |shell, window, _| shell.stood = Some(window.inner_window_bounds().into())),
             cx.observe_global::<crate::prefs::Prefs>(Self::keep_awake),
             // The program ends with its window, or with the person's session on this computer.
@@ -247,6 +252,7 @@ impl Shell {
             mode,
             in_front: window.is_window_active(),
             awake: Awake::default(),
+            update,
             came_back: HashMap::new(),
             stood: last.stood,
             _tasks: Vec::new(),
@@ -256,6 +262,7 @@ impl Shell {
         match import_gate_of(cx) {
             Gate::Start => shell.start_link(Begin::Connect, window, cx),
             gate => {
+                shell.update.asks_first(cx);
                 let view = cx.new(|_| ImportView::new(gate));
                 let answered = cx.subscribe_in(&view, window, |this, _, event: &ImportEvent, window, cx| match event {
                     ImportEvent::Start => {
@@ -281,6 +288,7 @@ impl Shell {
             }
             Err(error) => {
                 self.state.on_status(self.state.generation(), LinkStatus::Closed { reason: error.to_string(), own_core: false });
+                self.update.link(&self.state.status, cx);
                 crate::smoke::observe(&self.state.status);
             }
         }
@@ -472,7 +480,9 @@ impl Shell {
         }
         match event {
             LinkEvent::Status(status) => {
-                self.state.on_status(generation, status);
+                if self.state.on_status(generation, status) {
+                    self.update.link(&self.state.status, cx);
+                }
                 crate::smoke::observe(&self.state.status);
                 self.sync_composers(cx);
                 self.sync_runs(cx);
@@ -890,7 +900,10 @@ impl Shell {
                     this.keep_prompt(composer, cx);
                 }
             }
-            ComposerEvent::Edited => this.keep_prompt_soon(composer, cx),
+            ComposerEvent::Edited => {
+                this.update.typed = Some(Instant::now());
+                this.keep_prompt_soon(composer, cx);
+            }
             ComposerEvent::Stop => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.stop(thread, composer.clone(), window, cx);
@@ -1653,7 +1666,10 @@ impl Shell {
             return Some(banner_pill(app, true, t(cx, words), None, None));
         }
         let (spinning, title, detail) = match &self.state.status {
-            LinkStatus::Ready => return self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None)),
+            LinkStatus::Ready => {
+                let notice = self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None));
+                return notice.or_else(|| self.fell_back_line(app, cx));
+            }
             LinkStatus::Connecting => (true, t(cx, "Connecting…"), None),
             LinkStatus::Reconnecting { attempt } => {
                 let attempt = (*attempt as i64).max(1);

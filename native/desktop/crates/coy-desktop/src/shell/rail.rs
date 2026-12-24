@@ -55,6 +55,7 @@ impl Shell {
             .text_color(app.rail_ink)
             .children(sides)
             .child(div().flex_1())
+            .children(self.update_mark(app, cx))
             .child(
                 cell("rail-settings", self.page == Page::Settings, Icon::new(IconName::Settings).size(px(22.)), t(cx, "Settings"))
                     .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Settings, cx))),
