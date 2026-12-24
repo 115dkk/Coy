@@ -81,6 +81,15 @@ impl State {
         self.list("starts").filter_map(number).collect()
     }
 
+    /// The setup that the starter and the program for removing Coy came with. An older one leaves them as they are.
+    pub fn setup(&self) -> Option<Version> {
+        self.version("setup")
+    }
+
+    pub fn set_setup(&mut self, version: &Version) {
+        self.set("setup", Some(version.clone()));
+    }
+
     /// `version` is the one to be started from now on. `made` is when it was made, as its proof says: a clock that shows less is wrong.
     pub fn switch_to(&mut self, version: &Version, made: Option<u64>) {
         let before = self.current().filter(|before| before != version);

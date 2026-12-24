@@ -39,6 +39,16 @@ Today a person downloads an archive, unpacks it into a new folder and starts the
 - **What cannot be seen offline:** whoever answers for GitHub can hold a new version back, or offer a true one that was withdrawn.
 - **A desktop that hangs keeps the starter from going back**, since it takes a process that runs for one on its way. So the desktop ends by itself when it gets stuck at its start.
 
+## Found with the setup (2026-12-24)
+
+`coy-setup` installed the real pre.23 on Linux in 6 s, went on from 81 MB after it was broken off, and removed Coy with its core while both ran.
+
+- **Windows has no `VCRUNTIME140.dll` by itself.** The setup and the starter carry the C library. The programs of pre.23 do not, and the engine wants `MSVCP140.dll` as well: on a computer where nobody has installed Microsoft's redistributable, Coy is installed and does not start.
+- **The version under "Installed apps"** would grow old, since Coy updates itself without the setup. The version that arrives writes it there. Chrome, Squirrel and Velopack do so with each update.
+- **A program that removes itself.** Windows deletes no program that runs, and winget waits for the one that it started. So the program moves its own file out of the home, deletes the home, and ends with a number that is true. A copy deletes that file, and Windows the copy, as rustup does it.
+- **GitHub answers an address sixty times an hour**, and an Internet café has one. Then the setup puts in its own version, which it finds without asking for the list.
+- **The entry goes after the versions**, not before them. If removing breaks off, it can be begun again from "Installed apps".
+
 ## To be found out next
 
 - What Windows' SmartScreen and Defender say about a program that Coy itself downloaded and unpacked.

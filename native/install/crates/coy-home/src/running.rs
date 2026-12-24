@@ -8,13 +8,14 @@ pub fn runs_in(id: u32, folder: &Path) -> bool {
     id != 0 && program(id).is_some_and(|program| program.starts_with(folder))
 }
 
+/// The program that the process `id` runs, without links in its path. `None` if there is no such process, or nobody may know.
 #[cfg(target_os = "linux")]
-fn program(id: u32) -> Option<std::path::PathBuf> {
+pub fn program(id: u32) -> Option<std::path::PathBuf> {
     std::fs::read_link(format!("/proc/{id}/exe")).ok()
 }
 
 #[cfg(windows)]
-fn program(id: u32) -> Option<std::path::PathBuf> {
+pub fn program(id: u32) -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt as _;
     use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
     use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
@@ -44,6 +45,6 @@ fn program(id: u32) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-fn program(_: u32) -> Option<std::path::PathBuf> {
+pub fn program(_: u32) -> Option<std::path::PathBuf> {
     None
 }

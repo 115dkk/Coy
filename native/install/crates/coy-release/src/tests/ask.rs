@@ -106,6 +106,38 @@ fn it_asks_once_and_then_only_whether_something_changed() {
     );
 }
 
+#[test]
+fn a_setup_puts_in_the_newest_version_or_its_own() {
+    let trials = json!([listed("v0.1.0-pre.2", true), listed("v0.1.0-pre.3", true), listed("v0.1.0-pre.4", true)]).to_string();
+    let server = Server::with(move |question| if question.path.ends_with("/latest") { ok(listed("v0.2.0", false).to_string()) } else { ok(trials.clone()) });
+    let mut github = github(&server);
+    let mut puts_in = |own: &str, failed: &[&str]| {
+        let failed: Vec<_> = failed.iter().map(|failed| v(failed)).collect();
+        github.to_install(&v(own), &failed).unwrap().map(|release| release.version.to_string())
+    };
+    assert_eq!(puts_in("0.1.0-pre.2", &[]).as_deref(), Some("0.1.0-pre.4"));
+    assert_eq!(puts_in("0.1.0-pre.4", &[]).as_deref(), Some("0.1.0-pre.4"), "nothing is newer than its own");
+    assert_eq!(puts_in("0.1.0-pre.3", &["0.1.0-pre.4"]).as_deref(), Some("0.1.0-pre.3"), "the newer one did not work here");
+    assert_eq!(puts_in("0.1.0", &[]).as_deref(), Some("0.2.0"));
+    assert_eq!(puts_in("0.2.0", &[]).as_deref(), Some("0.2.0"));
+    assert_eq!(puts_in("0.1.0-pre.9", &[]), None, "its own was withdrawn");
+}
+
+/// Everybody at an Internet café has one address, and GitHub answers it sixty times an hour.
+#[test]
+fn a_setup_finds_its_own_version_when_github_takes_no_more_questions() {
+    let released = Released::new(&Sigstore::new(), "0.1.0-pre.2");
+    let expected = released.release.clone();
+    let server = Server::with(move |question| if question.host == "api.github.com" { status(403) } else { released.answer(question) });
+    let mut github = github(&server);
+    let found = github.to_install(&v("0.1.0-pre.2"), &[]).unwrap().unwrap();
+    assert_eq!((found.version, found.archive, found.proof.name), (expected.version, expected.archive, expected.proof.name));
+    assert_eq!(server.asked().last().unwrap().header("range"), Some("bytes=0-0"), "no more than that is asked for");
+    assert_eq!(github.to_install(&v("0.1.0-pre.3"), &[]), Ok(None));
+    let server = Server::with(|question| status(if question.host == "api.github.com" { 403 } else { 500 }));
+    assert_eq!(self::github(&server).to_install(&v("0.1.0-pre.2"), &[]), Err(Error::Unreachable));
+}
+
 /// The list is full of trials, so somebody who has a stable version asks for the newest of those by itself.
 #[test]
 fn from_a_stable_version_only_the_newest_stable_one_is_asked_for() {

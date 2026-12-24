@@ -1,0 +1,93 @@
+use super::Words;
+
+pub const WORDS: Words = Words {
+    tag: "es",
+    kind: "Agente de programación con IA",
+
+    install_title: "Instalar Coy",
+    remove_title: "Desinstalar Coy",
+    welcome: "Se instalará Coy, un agente de programación con IA, solo para tu cuenta. No hacen falta permisos de administrador.",
+    folder: "Carpeta: {folder}",
+    room: "Espacio necesario: unos {size}",
+    shortcut_box: "Crear un acceso directo en el escritorio",
+    unsigned: "Windows te avisó porque Coy no tiene un certificado de firma de pago. Lo descargado solo se instala si se confirma que lo creó el \
+               repositorio de Coy en GitHub.",
+
+    installing: "Instalando Coy",
+    repairing: "Reparando Coy",
+    asking: "Buscando la versión más reciente en GitHub",
+    downloading: "Descargando: {done} de {of}",
+    checking: "Comprobando la descarga",
+    unpacking: "Descomprimiendo",
+    finishing: "Terminando",
+    installed: "Coy está instalado",
+    in_menu: "Encontrarás Coy en el menú Inicio.",
+    in_list: "Encontrarás Coy en tu lista de aplicaciones.",
+
+    there: "Coy ya está instalado",
+    version: "Versión: {version}",
+    repair_means: "«Reparar» vuelve a descargar e instalar la versión más reciente y crea de nuevo los accesos directos.",
+    repair_ask: "¿Cerrar Coy y repararlo?",
+    remove_ask: "¿Desinstalar Coy?",
+    remove_means: "Se eliminarán el programa y sus accesos directos.",
+    closes: "Se cerrarán las ventanas abiertas de Coy.",
+    work_ends: "Tareas en curso que se interrumpirán: {count}",
+    data_stays: "Tus conversaciones, ajustes y archivos creados sin proyecto se quedan en {data}.",
+    data_box: "Eliminar también las conversaciones, los ajustes y los archivos creados sin proyecto de {data}. No se puede deshacer.",
+    closing: "Cerrando Coy",
+    removing: "Desinstalando Coy",
+    deleting: "Eliminando archivos",
+    removed: "Coy se ha desinstalado",
+    data_is: "Tus conversaciones, ajustes y archivos creados sin proyecto siguen en {data}.",
+    data_gone: "También se han eliminado tus conversaciones, ajustes y archivos creados sin proyecto.",
+    keys_stay: "Las claves de API que guardaste siguen en el llavero del sistema con el nombre coy.",
+    others_files: "{folder} sigue ahí porque contiene archivos que no son de Coy.",
+
+    install: "Instalar",
+    cancel: "Cancelar",
+    start: "Iniciar Coy",
+    close: "Cerrar",
+    repair: "Reparar",
+    remove: "Desinstalar",
+    retry: "Reintentar",
+    open_page: "Abrir la página de descargas",
+    details: "Detalles",
+
+    offline: ["No se puede conectar con GitHub", "Comprueba tu conexión a Internet y vuelve a intentarlo. La descarga sigue desde donde se detuvo."],
+    no_room: ["No hay suficiente espacio en el disco", "Libera al menos {size} y vuelve a intentarlo.\nCarpeta: {folder}"],
+    too_many: [
+        "Se ha alcanzado el límite de GitHub para esta red",
+        "Cuentan todos los equipos que comparten tu conexión a Internet. Vuelve a intentarlo dentro de una hora.",
+    ],
+    clock: ["El reloj de este equipo no está en hora", "Ajusta la fecha y la hora y vuelve a intentarlo."],
+    busy: ["Coy se está instalando o actualizando en otra ventana", "Espera a que termine y vuelve a intentarlo."],
+    not_writable: [
+        "No se puede escribir en la carpeta",
+        "{folder}\nComprueba los permisos de la carpeta. Si tu antivirus bloqueó Coy, permítelo y vuelve a intentarlo.",
+    ],
+    damaged: ["La descarga estaba dañada", "Se ha eliminado el archivo dañado. Vuelve a intentarlo. Si se repite, usa otra red."],
+    unproven: [
+        "No se ha podido confirmar que este archivo sea de Coy",
+        "Alguien puede haberlo modificado. Un programa así podría leer o borrar tus archivos, por eso no se ha instalado nada.\n\n\
+         También ocurre cuando este instalador es demasiado antiguo. Descarga el nuevo desde la página de descargas.",
+    ],
+    too_old: ["Este instalador es demasiado antiguo para la nueva versión", "Descarga el nuevo instalador desde la página de descargas."],
+    no_version: ["No hay ninguna versión que instalar", "Descarga el nuevo instalador desde la página de descargas."],
+    not_ours: [
+        "Hay otros archivos en la carpeta",
+        "{folder}\nNo se ha instalado nada porque esos archivos no son de Coy. Mueve la carpeta o cámbiale el nombre y vuelve a intentarlo.",
+    ],
+    still_open: ["Coy sigue en ejecución", "Cierra las ventanas de Coy y coy en el terminal, y vuelve a intentarlo."],
+    not_deleted: ["Algunos archivos no se han podido eliminar", "{folder}\nCierra los programas que los usan y vuelve a intentarlo."],
+    not_started: ["No se ha podido iniciar Coy", "Si tu antivirus bloqueó Coy, permítelo. Después vuelve a ejecutar el instalador y elige «Reparar»."],
+
+    go_on: "¿Continuar? [y/N] ",
+    needs_yes: "Esto no es un terminal. Añade --yes para continuar sin preguntas.",
+    stopped: "Interrumpido. La próxima vez la descarga sigue desde aquí.",
+    data_switch: "Añade --with-data para eliminarlos también.",
+    switches: "Reparar: --repair   Desinstalar: --uninstall",
+
+    megabytes: "MB",
+    gigabytes: "GB",
+    point: ',',
+};

@@ -53,7 +53,7 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
 }
 
 /// Tries again until `wait` is over what Windows refuses because somebody else has the file.
-fn patiently<T>(wait: Duration, action: impl Fn() -> io::Result<T>) -> io::Result<T> {
+pub fn patiently<T>(wait: Duration, action: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let until = Instant::now() + if cfg!(windows) { wait } else { Duration::ZERO };
     loop {
         match action() {

@@ -1,6 +1,6 @@
 //! The way to GitHub. Nothing else is asked, and nothing about the person or the computer is told.
 use crate::releases::{self, System};
-use crate::{Answer, Asked, Error, Home, Release, Version};
+use crate::{Answer, Asked, Asset, Error, Home, Release, Version};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -57,6 +57,31 @@ impl GitHub {
             }
             Err((error, again)) => Asked { answer: Answer::Unknown(error), again },
         }
+    }
+
+    /// What a setup of version `own` puts in: what somebody with that version would be offered, and otherwise that version itself. So a setup
+    /// that has lain in a folder for months is still right. `None` if GitHub has neither.
+    pub fn to_install(&mut self, own: &Version, failed: &[Version]) -> Result<Option<Release>, Error> {
+        match self.releases(releases::asked_at(own)) {
+            Ok(releases) => Ok(releases::next(releases, own, failed).or_else(|| releases.iter().find(|release| release.version == *own)).cloned()),
+            Err((Error::TooManyQuestions, _)) => self.without_the_list(own),
+            Err((error, _)) => Err(error),
+        }
+    }
+
+    /// The release of this very version. GitHub counts how often an address asks for the list, and many people can share one. It does not count
+    /// who downloads. The size of the archive comes with its first byte.
+    fn without_the_list(&self, version: &Version) -> Result<Option<Release>, Error> {
+        let archive = Asset { name: self.wire.system.archive(version), size: 0 };
+        let proof = Asset { name: releases::proof(version), size: crate::work::PROOF_AT_MOST };
+        let mut release = Release { trial: !version.pre.is_empty(), archive, proof, version: version.clone() };
+        let answer = self.wire.get(&self.wire.agent(), &release.address(&release.archive), &[("range", "bytes=0-0")], Some(self.wire.small))?;
+        match (answer.status(), text(answer.headers(), "content-range").and_then(crate::work::content_range)) {
+            (StatusCode::PARTIAL_CONTENT, Some((0, size))) => release.archive.size = size,
+            (StatusCode::NOT_FOUND, _) => return Ok(None),
+            (status, _) => return Err(refused(&release.archive.name, status.as_str())),
+        }
+        Ok(Some(release))
     }
 
     fn releases(&mut self, address: &'static str) -> Result<&[Release], (Error, Duration)> {

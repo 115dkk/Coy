@@ -421,6 +421,29 @@ fn adds_ten() {
 }
 
 #[test]
+fn the_setup_is_remembered_whatever_becomes_of_the_versions() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    assert_eq!(trial.state().setup(), None);
+    trial.change(|state| state.set_setup(&v("0.1.0")));
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    trial.change(|state| state.switch_to(&v("0.2.0"), None));
+    trial.change(|state| state.go_back(&trial.0)).unwrap();
+    assert_eq!((trial.state().setup(), trial.state().current()), (Some(v("0.1.0")), Some(v("0.1.0"))));
+}
+
+#[test]
+fn a_home_that_is_forgotten_has_no_state_and_nothing_else_is_gone() {
+    let trial = Trial::with(&["0.1.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    std::fs::write(trial.0.root().join("state.json.new"), b"half").unwrap();
+    std::fs::write(trial.0.root().join("a file of the person"), b"").unwrap();
+    (0..2).for_each(|_| trial.0.forget().unwrap());
+    let mut left: Vec<_> = std::fs::read_dir(trial.0.root()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    left.sort_unstable();
+    assert_eq!(left, ["a file of the person", "versions"]);
+}
+
+#[test]
 fn a_lock_waits_and_then_says_so() {
     let trial = Trial::with(&[]);
     let held = trial.0.hold(PATIENCE).unwrap();

@@ -2,7 +2,7 @@
 use crate::error::writing;
 use crate::net::{Wire, text};
 use crate::room::Room;
-use crate::{Archive, Checker, Error, Home, Proven, Release, Stop, Version, releases, step, unpack};
+use crate::{Archive, Checker, Error, Home, Proven, Release, Stop, Version, releases, step, unpack, version};
 use coy_home::{lock, now, rename, sync_folder, write_whole};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek as _, SeekFrom, Write as _};
@@ -15,12 +15,14 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// A virus scanner reads all of a new version before it lets anybody rename it, and the core alone has 266 MB.
 const SCANNED: Duration = Duration::from_secs(120);
 /// A proof has 11 KB.
-const PROOF_AT_MOST: u64 = 4 << 20;
+pub(crate) const PROOF_AT_MOST: u64 = 4 << 20;
 /// An unpacked version is three times as large as its archive, and a little room is left for more.
 const UNPACKED: u64 = 4;
 /// What the folder of a version is called while it is not whole, and when it is on its way out. No version is called like that.
 const NOT_YET: &str = ".new-";
 const GONE: &str = ".gone-";
+/// Held by the one who changes the home. It is the first file in every home and the last one to go.
+const LOCK: &str = "work.lock";
 
 /// How far it is, in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,9 +50,15 @@ impl Work {
     /// this one is just starting has whatever this one has, until it is the other program.
     pub fn begin(home: &Home) -> Result<Self, Error> {
         fs::create_dir_all(home.root()).map_err(writing(home.root()))?;
-        let path = home.root().join("work.lock");
+        let path = home.root().join(LOCK);
         let lock = lock(&path, Duration::from_millis(500)).map_err(writing(&path))?;
         Ok(Self { home: home.clone(), checker: Checker::new(), wire: Wire::default(), room: Room::default(), rename, _lock: lock })
+    }
+
+    /// Whether somebody has begun to work in this folder before. Then it is a home, however far they came. A folder with files in it that is none
+    /// belongs to somebody else, and nothing is to be put there.
+    pub fn was_in(home: &Home) -> bool {
+        home.root().join(LOCK).is_file()
     }
 
     /// Gets a release, checks it, unpacks it, and has it started from the next start on. What was done before is not done again, so this is also
@@ -226,6 +234,31 @@ impl Work {
         Ok(left)
     }
 
+    /// Takes every version away with all that Coy knew of them. What a person has put there stays, with the folders that it lies in. As long as
+    /// something is left of Coy's, the folder stays a home, so that this can be done once more. Nothing goes while a program runs from there.
+    pub fn take_away(self) -> Result<(), Error> {
+        let is_ours = |name: &str| version(name).is_some() || name.starts_with(NOT_YET) || name.starts_with(GONE);
+        let folders: Vec<_> = entries(&self.home.versions()).into_iter().filter(|(_, name)| is_ours(name)).collect();
+        if let Some((busy, _)) = folders.iter().find(|(folder, _)| in_use(folder)) {
+            return Err(writing(busy)(ErrorKind::ResourceBusy.into()));
+        }
+        for (folder, name) in folders {
+            // Nobody finds a version that is half gone.
+            let folder = if version(&name).is_some() { self.set_aside(&folder)?.unwrap_or(folder) } else { folder };
+            step("one version is out of the way");
+            coy_home::patiently(PATIENCE, || remove(&folder)).map_err(writing(&folder))?;
+        }
+        self.clear_downloads(&[]);
+        // Only if they are empty: the system deletes no others this way.
+        let _ = (fs::remove_dir(self.home.versions()), fs::remove_dir(self.home.downloads()));
+        step("no version is there");
+        self.home.forget().map_err(writing(self.home.root()))?;
+        step("the state is gone");
+        let lock = self.home.root().join(LOCK);
+        drop(self);
+        coy_home::patiently(PATIENCE, || remove(&lock)).map_err(writing(&lock))
+    }
+
     fn prove(&self, proof: &[u8], version: &Version) -> Result<Proven, Error> {
         self.checker.check_for(proof, version, self.wire.system)
     }
@@ -375,7 +408,7 @@ impl Work {
 }
 
 /// `bytes 100-199/200`: where it begins, and how large the whole file is.
-fn content_range(value: &str) -> Option<(u64, u64)> {
+pub(crate) fn content_range(value: &str) -> Option<(u64, u64)> {
     let (range, whole) = value.strip_prefix("bytes ")?.split_once('/')?;
     Some((range.split_once('-')?.0.parse().ok()?, whole.parse().ok()?))
 }
