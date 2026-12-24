@@ -101,11 +101,15 @@ async function check(paths) {
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let diagnostics = '';
-  let fence;
-  child.stderr.setEncoding('utf8').on('data', (chunk) => {
-    diagnostics = (diagnostics + chunk).slice(-8192);
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: the core colours its log
-    fence ??= /the engine is behind its fence: ([^\x1b\n]+?) *(?:\x1b|helper=|\n)/.exec(diagnostics)?.[1];
+  const word = new Promise((resolve) => {
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      diagnostics = (diagnostics + chunk).slice(-8192);
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: the core colours its log
+      const said = /the engine (is behind its fence|has no fence)[^\x1b\n]*?(?= *(?:\x1b|helper=|\n))/.exec(
+        diagnostics
+      );
+      if (said) resolve(said[0]);
+    });
   });
   const exited = once(child, 'close');
   try {
@@ -138,7 +142,9 @@ async function check(paths) {
     assert.equal(said[0].type, 'ready', JSON.stringify(said[0]));
     assert.equal(said.find(({ type }) => type === 'elsewhere').url, 'https://example.com/elsewhere');
     assert(asked.includes('/'), 'the page came from this server');
-    assert(fence, 'the engine does not say that it is behind its fence');
+    // It says so before it claims, but over two pipes, and the page comes by another way.
+    const fence = await Promise.race([word, delay(5_000, 'the engine says nothing of its fence', { ref: false })]);
+    assert.match(fence, /^the engine is behind its fence: /);
     socket.close();
 
     const stop = await fetch(`http://127.0.0.1:${doc.core.control.port}/mgmt/stop`, {
@@ -151,7 +157,7 @@ async function check(paths) {
     const [code] = await Promise.race([exited, delay(15_000, [], { ref: false })]);
     assert.equal(code, 0, 'coyd did not stop cleanly');
     const seconds = (took / 1000).toFixed(1);
-    return `page OK: coyd started the engine behind ${fence}, the page ran its script and went nowhere else, ${seconds} s`;
+    return `page OK: coyd started the engine, ${fence}, the page ran its script and went nowhere else, ${seconds} s`;
   } catch (error) {
     console.error(diagnostics);
     throw error;

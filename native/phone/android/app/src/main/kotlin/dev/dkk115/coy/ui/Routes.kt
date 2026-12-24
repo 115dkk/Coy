@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Turn
 import dev.dkk115.coy.model.homeOf
 import dev.dkk115.coy.model.state
 import dev.dkk115.coy.store.Destination
@@ -97,7 +99,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
                 connect = { places.go(Place.Pairing) },
                 allowNetwork = network.ask,
                 troubleRead = app.computers::forgetTrouble,
-                answerFiles = { question, reply -> app.porter.answer(question.files.map { it.ref }, reply) },
+                answerFiles = { question, reply -> app.porter.answer(question.files.map { it.ref }, reply, question.metered) },
                 files = { go(Place.Files(it)) },
             )
         }
@@ -123,8 +125,9 @@ private data class SpokenFiles(
 
 private fun CoyApp.spokenOf(ref: SessionRef): Flow<SpokenFiles> = combine(porter.passing, pieces.all, outbox.all) { passing, pieces, outgoing ->
     fun state(piece: Piece) = piece.state(passing.files[ref.computer], passing.ready.keys)
+    fun shown(piece: Piece) = state(piece).let { ShownPiece(piece, it, (it as? PieceState.Going)?.file?.let(passing::turn) ?: Turn.Nobody) }
     val waiting = outgoing.filter { it.ref == ref }.flatMap { it.files }
-    SpokenFiles(pieces[ref].orEmpty().map { ShownPiece(it, state(it)) }, waiting.associate { it.id to state(it) }, passing.net == Net.Metered)
+    SpokenFiles(pieces[ref].orEmpty().map(::shown), waiting.associate { it.id to state(it) }, passing.net == Net.Metered)
 }.distinctUntilChanged()
 
 @Composable
@@ -174,9 +177,12 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 ) { computer?.answerable.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) } },
         )
     val field = remember(ref) { app.drafts.message(ref) }
+    // What the menu said when the person went to pick files: they may be back on another network.
+    var pickedMetered by rememberSaveable { mutableStateOf(false) }
+    val metered by rememberUpdatedState(spoken.metered)
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
-            if (picked.isNotEmpty()) app.send(Destination(ref.computer, ref), picked, emptyMap(), "", share = false)
+            if (picked.isNotEmpty()) app.send(Destination(ref.computer, ref), picked, emptyMap(), "", share = false, pickedMetered)
         }
     val actions =
         remember(app, places, ref, back) {
@@ -191,6 +197,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 takeBack = { id -> app.outbox.takeBack(id) { files -> app.pieces.add(ref, files) }?.let(field::giveBack) },
                 openAgain = { app.cores.openAgain(ref) },
                 pickFiles = {
+                    pickedMetered = metered
                     try {
                         pick.launch(arrayOf("*/*"))
                     } catch (_: ActivityNotFoundException) {
@@ -203,7 +210,10 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                     app.porter.act(gone.map { it.ref(ref) }, FileAct.Cancel)
                 },
                 files = { places.go(Place.Files(ref.computer)) },
-                withoutFiles = app.outbox::withoutFiles,
+                withoutFiles = { id ->
+                    val all = app.porter.passing.value
+                    app.outbox.withoutFiles(id) { it.state(all.files[ref.computer], all.ready.keys) is PieceState.Lost }
+                },
             )
         }
     ConversationScreen(talk, field, actions)

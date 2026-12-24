@@ -1,10 +1,12 @@
 package dev.dkk115.coy.core
 
+import android.Manifest
 import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -12,6 +14,9 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import android.provider.DocumentsProvider
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -127,6 +132,59 @@ class FakeMediaStore : ContentProvider() {
     }
 }
 
+/** A folder that the person chose, as the phone's own provider of documents gives it. A document has another address with each name. */
+class FakeDocuments : DocumentsProvider() {
+    lateinit var disk: File
+
+    /** The card is in the phone, and the app may use the folder. */
+    var there = true
+    var allowed = true
+
+    private fun file(id: String): File {
+        if (!allowed) throw SecurityException("no leave for $id")
+        if (!there) throw FileNotFoundException("no root for $id")
+        return File(disk, id.substringAfter(':'))
+    }
+
+    private fun known(id: String) = file(id).also { if (!it.exists()) throw FileNotFoundException(id) }
+
+    private fun cursor(files: List<File>, columns: Array<String>?) = MatrixCursor(columns).apply {
+        files.forEach { file -> addRow(columns!!.map { if (it == Document.COLUMN_DISPLAY_NAME) file.name else throw IllegalArgumentException(it) }) }
+    }
+
+    override fun onCreate() = true
+
+    override fun isChildDocument(parent: String, id: String) = true
+
+    override fun queryRoots(columns: Array<String>?) = throw IllegalStateException()
+
+    override fun queryChildDocuments(id: String, columns: Array<String>?, order: String?) = cursor(known(id).listFiles().orEmpty().toList(), columns)
+
+    override fun queryDocument(id: String, columns: Array<String>?) = cursor(listOf(known(id)), columns)
+
+    override fun openDocument(id: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(known(id), ParcelFileDescriptor.parseMode(mode))
+
+    override fun createDocument(parent: String, kind: String, name: String): String {
+        known(parent)
+        return "$parent/$name".also { check(file(it).createNewFile()) }
+    }
+
+    override fun renameDocument(id: String, name: String): String {
+        val next = File(known(id).parentFile, name)
+        check(!next.exists() && known(id).renameTo(next))
+        return "${id.substringBeforeLast('/')}/$name"
+    }
+
+    override fun deleteDocument(id: String) {
+        check(known(id).delete())
+    }
+
+    companion object {
+        const val AUTHORITY = "documents.of.the.phone"
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31, 37], application = Application::class)
 class SharedFolderTest {
@@ -200,6 +258,82 @@ class SharedFolderTest {
         store.now += FakeMediaStore.WEEK - 1
         store.tidy()
         assertTrue(folder().open(wanted) >= 0)
+    }
+
+    private var chosen: Uri? = null
+
+    private fun chosen() = SharedFolder(context, { chosen }, Sources(context, File(temporary.root, "outgoing")), handOver = { it.fd })
+
+    /** Has the person choose the folder [name] of the memory card. */
+    private fun choose(name: String) {
+        File(temporary.root, "card/$name").mkdirs()
+        chosen = DocumentsContract.buildTreeDocumentUri(FakeDocuments.AUTHORITY, "card:$name")
+    }
+
+    private fun documents(): FakeDocuments {
+        val about =
+            ProviderInfo().apply {
+                authority = FakeDocuments.AUTHORITY
+                exported = true
+                grantUriPermissions = true
+                readPermission = Manifest.permission.MANAGE_DOCUMENTS
+                writePermission = Manifest.permission.MANAGE_DOCUMENTS
+            }
+        return Robolectric.buildContentProvider(FakeDocuments::class.java).create(about).get().also { it.disk = File(temporary.root, "card") }
+    }
+
+    private fun lies(name: String) = File(temporary.root, "card/$name").list().orEmpty().sorted()
+
+    @Test
+    fun `in a folder that was chosen a file is hidden until it is whole, and replaces nothing`() {
+        documents()
+        choose("Films")
+        val place = chosen().create("0a")
+        assertEquals(listOf(".coy-0a.part"), lies("Films"))
+        assertTrue(chosen().open(place) >= 0)
+        File(temporary.root, "card/Films/A.txt").writeText("somebody else's")
+        assertNull("a card takes both for one", chosen().land(place, "a.txt"))
+        val landed = chosen().land(place, "a (2).txt")!!
+        assertEquals("a (2).txt", landed.name)
+        assertEquals(listOf("A.txt", "a (2).txt"), lies("Films"))
+        assertThrows(DrawerFailure.Gone::class.java) { chosen().open(landed.place) }
+        chosen().discard(landed.place)
+        assertEquals("the person has it by now", 2, lies("Films").size)
+        val other = chosen().create("0b")
+        chosen().discard(other)
+        chosen().discard(other)
+        assertEquals(2, lies("Films").size)
+    }
+
+    @Test
+    fun `a file goes on in its folder after another was chosen, and begins anew where that one is lost`() {
+        val documents = documents()
+        choose("Films")
+        val place = chosen().create("0a")
+        choose("Music")
+        assertTrue(chosen().open(place) >= 0)
+        documents.allowed = false
+        assertThrows("nobody could ever write there again", DrawerFailure.Gone::class.java) { chosen().open(place) }
+        chosen().discard(place)
+        documents.allowed = true
+        File(temporary.root, "card/Films").deleteRecursively()
+        assertThrows(DrawerFailure.Gone::class.java) { chosen().open(place) }
+    }
+
+    @Test
+    fun `a file whose memory card is out waits for it with what it has`() {
+        val documents = documents()
+        choose("Films")
+        val place = chosen().create("0a")
+        for (away in listOf<(Boolean) -> Unit>({ documents.there = !it }, { documents.allowed = !it })) {
+            away(true)
+            assertThrows(DrawerFailure.Failed::class.java) { chosen().open(place) }
+            assertThrows(DrawerFailure.Failed::class.java) { chosen().discard(place) }
+            away(false)
+            assertTrue(chosen().open(place) >= 0)
+        }
+        File(temporary.root, "card/Films/.coy-0a.part").delete()
+        assertThrows("the person has thrown it away", DrawerFailure.Gone::class.java) { chosen().open(place) }
     }
 
     @Test

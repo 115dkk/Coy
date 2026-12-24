@@ -35,10 +35,14 @@ class WifiJob : JobService() {
         }
         work =
             app.scope.launch {
+                // The phone took one notification for this. How far the file is by now it does not know.
+                val telling = if (named) launch { app.tellWhatGoes() } else null
                 app.computers.started()
                 // The computer may be asleep, and there is no telling for how long.
                 withTimeoutOrNull(PATIENCE) { app.porter.passing.first { it.net == Net.Free && it.moving.isNotEmpty() } }
                 app.porter.passing.first { it.net != Net.Free || it.moving.isEmpty() }
+                // Written once more after the end it would stay there for good.
+                telling?.cancel()
                 jobFinished(params, app.porter.passing.value.wantsWifi)
             }
         return true

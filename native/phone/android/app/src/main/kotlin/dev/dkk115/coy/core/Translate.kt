@@ -323,4 +323,5 @@ internal fun FileItem.toModel(computer: String): Parcel = Parcel(
     place = place,
     at = at,
     changedAt = changedAt,
+    told = told,
 )

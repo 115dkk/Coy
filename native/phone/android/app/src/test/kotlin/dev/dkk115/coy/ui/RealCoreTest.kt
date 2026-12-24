@@ -171,7 +171,17 @@ class RealCoreTest {
         // One of this name lies there already.
         for ((time, name) in listOf("voice.m4a", "voice (2).m4a").withIndex()) {
             val voice = made("voice.m4a", 3 + time)
-            rule.runOnUiThread { app.send(Destination(ref.computer, ref), listOf(FakeSource.of(voice)), emptyMap(), "$time 받아 적어 주세요", share = true) }
+            rule.runOnUiThread {
+                app.send(
+                    Destination(ref.computer, ref),
+                    listOf(FakeSource.of(voice)),
+                    emptyMap(),
+                    "$time 받아 적어 주세요",
+                    share = true,
+                    // The phone is on mobile data, and the sheet says so.
+                    metered = true,
+                )
+            }
             until("the recording there") { word("landed").endsWith(name) }
             assertTrue("it is the same", File(word("landed")).readBytes().contentEquals(voice.readBytes()))
             val told = "$time 받아 적어 주세요\n\n`./$name`"

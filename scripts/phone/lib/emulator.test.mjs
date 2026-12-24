@@ -15,6 +15,17 @@ test('a finger goes to the smallest thing around the words that takes taps', () 
   assert.equal(tappable([card, itself], itself), itself);
 });
 
+test('a button is found by its name, also where another one lies over its edge', () => {
+  // As Android gives the page of the files.
+  const row = node([21, 273, 1057, 476], { node: '0.1.4', takesTaps: true });
+  const button = node([805, 294, 921, 420], { node: '0.1.4.2', takesTaps: true });
+  const name = node([805, 294, 931, 420], { node: '0.1.4.2.0', says: '재개, recording.wav' });
+  const more = node([921, 294, 1047, 420], { node: '0.1.4.3', takesTaps: true });
+  assert.equal(tappable([row, button, name, more], name), button);
+  const words = node([132, 299, 408, 360], { node: '0.1.4.0', text: 'recording.wav' });
+  assert.equal(tappable([row, words, button, name, more], words), row);
+});
+
 const card = (about) => [
   node([0, 0, 1080, 2400], { text: '컴퓨터 연결' }),
   node([130, 1040, 760, 1110], { app: 'android', text: `${about} isn't responding` }),
@@ -49,11 +60,11 @@ test('the network that everything goes over is told from the others that are the
   let active = 101;
   phone.shell = async () =>
     `Active default network: ${active}\n\nCurrent Networks:\n${agent(100, 'WIFI')}\n${agent(101, 'CELLULAR')}`;
-  assert.equal(await phone.onMobileData(), true);
+  assert.equal(await phone.way(), 'CELLULAR');
   active = 100;
-  assert.equal(await phone.onMobileData(), false);
+  assert.equal(await phone.way(), 'WIFI');
   active = 'none';
-  assert.equal(await phone.onMobileData(), false);
+  assert.equal(await phone.way(), undefined);
   phone.shell = async () =>
     'Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-5 6000000 1000000 5000000 17% /data';
   assert.equal(await phone.room(), 5_000_000 * 1024);

@@ -36,6 +36,18 @@ class CalmTest {
     }
 
     @Test
+    fun `what is about something else now takes none for as long, wherever it lies`() {
+        calm.says("one file")
+        assertTrue("it has just come, and says so where it lies", calm.takes())
+        calm.says("one file")
+        assertTrue(calm.takes())
+        calm.says("two files")
+        assertFalse(calm.takes())
+        now = 400
+        assertTrue(calm.takes())
+    }
+
+    @Test
     fun `whoever moves it themselves knows where it is`() {
         calm.lies(100f, byHand = true)
         assertTrue(calm.takes())

@@ -16,6 +16,7 @@ class FakeCore {
     var onSend: suspend (String, String) -> Unit = { _, _ -> }
     var onStart: suspend (String?, String) -> SessionItem = { folder, text -> session("new", title = text, folder = folder) }
     var onOpen: suspend (String) -> Unit = {}
+    var onNetwork: () -> Unit = {}
 
     /** The files of each connection, the last one's at the end. */
     val files = ArrayList<FakeFiles>()
@@ -64,6 +65,7 @@ class FakeCore {
 
         override fun networkChanged() {
             asked += "network"
+            onNetwork()
         }
 
         override suspend fun openConversation(session: String) {
@@ -153,7 +155,8 @@ class FakeCore {
             at: Long = 0,
             changedAt: Long = at,
             note: String? = null,
-        ) = FileItem(id, if (comes) FileWay.TO_PHONE else FileWay.TO_COMPUTER, name, size, agent, note, session, state, why, true, held, place, at, changedAt)
+            told: Boolean = true,
+        ) = FileItem(id, if (comes) FileWay.TO_PHONE else FileWay.TO_COMPUTER, name, size, agent, note, session, state, why, told, held, place, at, changedAt)
 
         fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList()) =
             ConversationState("A title", working, null, waiting, null, null, null, null, null, emptyList())

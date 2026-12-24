@@ -88,6 +88,15 @@ class StayTest {
         assertNull(stay(computer(link = Link.Ended(End.Removed)), files = FileWork(setOf("pc"), lent = true)))
     }
 
+    /** A notification was answered that had hung there for hours. The app slept as long, and has to find the computer first. */
+    @Test
+    fun `what the person has said about a file is brought to the computer`() {
+        val back = computer(link = Link.Reconnecting(2), lastThere = 0)
+        assertEquals(listOf("Office" to false), stay(back, files = FileWork(telling = setOf("pc")))?.computers)
+        assertNull(stay(back, files = FileWork(telling = setOf("laptop"))))
+        assertNull(stay(computer(link = Link.Ended(End.Removed)), files = FileWork(telling = setOf("pc"))))
+    }
+
     @Test
     fun `what may not move holds nothing`() {
         fun work(net: Net, word: Word? = null, state: FileState = FileState.WAITING): FileWork {

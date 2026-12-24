@@ -27,6 +27,8 @@ data class Parcel(
     /** When it was offered, and when it last came to another [stage] (epoch ms). */
     val at: Long = 0,
     val changedAt: Long = at,
+    /** The computer has heard of it, and of everything that the person did to it. */
+    val told: Boolean = true,
 ) {
     val isOver: Boolean get() = stage == Stage.Done || stage == Stage.Refused || stage == Stage.Cancelled || stage == Stage.Failed
 

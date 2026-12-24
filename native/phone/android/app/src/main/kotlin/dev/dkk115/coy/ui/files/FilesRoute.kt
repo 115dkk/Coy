@@ -75,7 +75,7 @@ internal fun FilesRoute(app: CoyApp, places: Places, id: String, back: Boolean) 
         FilesActions(
             back = places::back.takeIf { back },
             answer = { question, reply ->
-                app.porter.answer(question.files.map { it.ref }, reply)
+                app.porter.answer(question.files.map { it.ref }, reply, question.metered)
             },
             pause = { app.porter.act(listOf(it), FileAct.Pause) },
             resume = { app.porter.act(listOf(it), FileAct.Resume) },
