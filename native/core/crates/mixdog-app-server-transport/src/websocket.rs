@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::task::Context as TaskContext;
 use std::task::Poll;
 use std::task::ready;
+use std::time::Duration;
 
 use bytes::Bytes;
 use futures::SinkExt;
@@ -95,6 +96,9 @@ fn single_header<'a>(request: &'a Request, name: &str) -> Result<Option<&'a str>
 fn is_routing_id(value: &str) -> bool {
     (8..=64).contains(&value.len()) && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))
 }
+
+/// How long the listener waits after an error that is its own.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 
 /// Connections upgraded but not yet taken by the server's accept loop.
 const ACCEPT_QUEUE: usize = 16;
@@ -219,19 +223,29 @@ impl Transport for WebSocketListener {
 }
 
 async fn accept_loop(listener: TcpListener, context: Arc<Context>, accepted: mpsc::Sender<AcceptedConnection>, stop: CancellationToken) {
+    let mut in_trouble = false;
     loop {
         let stream = tokio::select! {
             () = stop.cancelled() => return,
             result = listener.accept() => match result {
-                Ok((stream, _)) => stream,
+                Ok((stream, _)) => {
+                    in_trouble = false;
+                    stream
+                }
                 // The peer left before accept completed; the listener is fine.
                 Err(error) if matches!(
                     error.kind(),
                     io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset
                 ) => continue,
+                // Too many open files, for one, and any program of the person's can bring that about. Who waits is let in when it is over.
                 Err(error) => {
-                    tracing::error!(%error, "websocket listener stopped");
-                    return;
+                    if !std::mem::replace(&mut in_trouble, true) {
+                        tracing::error!(%error, "websocket listener takes no connections for now");
+                    }
+                    tokio::select! {
+                        () = stop.cancelled() => return,
+                        () = mixdog_rt::time::sleep(ACCEPT_PAUSE) => continue,
+                    }
                 }
             },
         };

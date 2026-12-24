@@ -52,11 +52,12 @@ Seen on Linux with a real engine behind the fence, and on Windows with the fence
 - **The program and the person's own fonts are opened in the same way**, for reading and to that session alone: they may lie in the person's folder, which the token shuts out. The entry of the session before is taken out when the next one is put in. No other person at the computer gains anything by it, and no other entry is touched. Another browser's fenced process could read those files, since a folder of the person's is no place for Coy to deny somebody.
 - **An engine that was taken over can make its folder lead elsewhere on Windows.** So nothing is deleted or given rights there through a link, and it is deleted only from behind the fence.
 
+- **Room at the core's door.** 130 sockets that said nothing kept a person's next window out, and more than the core may have files ended its listener until the core was started again. Any program here can open them, the engine behind its fence as well. Now a socket takes nobody's place before it has shown a token, the one that has waited longest goes when too many wait, and the listener goes on after an error. With 1,100 silent sockets a client comes in at once.
+
 To be solved before the web is opened:
 
 - **Names after a change of the network.** Where `/etc/resolv.conf` is a file and no link, as on Debian, whoever keeps it puts a new file into its place. The fence knows only the old one, and the engine finds no names until it is started again.
 - **A frame file that is made shorter.** On Linux 5.13 to 6.1 nothing keeps the engine from it, and the system ends the desktop when it reads a part that is gone.
-- **Room at the core's door.** The core counts a socket before it has shown a token, and lets in 128. Whoever opens as many and says nothing keeps the person's next window out until they are given up, after half a minute at most. Whoever opens more than the core may have files (1024 on Linux) ends its listener until the core is started again, for the listener stops at the first error (`accept_loop` in `websocket.rs`). Seen on Linux. It takes no token: every program here can do it, and the engine behind its fence as well.
 - **An engine that says it has a page stays.** The core ends one that has had none for twenty seconds, by the engine's own word. One that was taken over goes on after its last tab is closed, until the core ends.
 - **A name for each kind of engine.** A second engine, for the web, would belong to the same session as the first and could open its folders. On Windows each kind needs a name of its own in its token, which the other's folders deny.
 
