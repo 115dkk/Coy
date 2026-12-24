@@ -2,10 +2,13 @@
 //! How far one is goes to stderr.
 
 use std::collections::BTreeSet;
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use coy_phone_core::files::{FileList, FileState, FileTransfer, FileWay, Files, FilesOptions, Folder, NewFile, new_file_id};
+use coy_phone_core::files::{
+    FileList, FileSource, FileState, FileTransfer, FileWay, Files, FilesOptions, Folder, NewFile, Offer, Shelf, Source, Store, new_file_id,
+};
 use coy_phone_core::{Connection, LinkState, PhoneError, Update, Updates};
 
 pub enum Command {
@@ -21,11 +24,24 @@ pub enum Command {
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Carries = Box<dyn Fn(&FileTransfer) -> bool + Send + Sync>;
 
+/// For a command that was told no folder. What an earlier one received in part stays noted, until a `receive` with its folder tidies up.
+struct OnlySends;
+
+impl Shelf for OnlySends {
+    fn store(&self, _: &Offer) -> io::Result<Box<dyn Store>> {
+        Err(io::Error::new(io::ErrorKind::ResourceBusy, "no folder was given"))
+    }
+
+    fn source(&self, reference: &str) -> io::Result<Box<dyn Source>> {
+        Ok(Box::new(FileSource::open(reference)?))
+    }
+}
+
 pub async fn run(command: Command, phone: Connection, updates: Updates, store: PathBuf) -> Result<()> {
-    let open = |folder: PathBuf, carries: Carries| phone.files(FilesOptions { shelf: Arc::new(Folder::new(folder)), notes: store.clone(), carries });
+    let open = |shelf: Arc<dyn Shelf>, carries: Carries| phone.files(FilesOptions { shelf, notes: store.clone(), carries });
     let link = follow(updates);
     // A program that only says something moves nothing.
-    let nothing = || open(store.clone(), Box::new(|_| false));
+    let nothing = || open(Arc::new(OnlySends), Box::new(|_| false));
     let done = async {
         match command {
             Command::List => {
@@ -37,7 +53,7 @@ pub async fn run(command: Command, phone: Connection, updates: Updates, store: P
                 let id = transfer.map_or_else(new_file_id, Ok)?;
                 eprintln!("transfer {id}");
                 let carried = id.clone();
-                let files = open(store.clone(), Box::new(move |transfer| transfer.id == carried))?;
+                let files = open(Arc::new(OnlySends), Box::new(move |transfer| transfer.id == carried))?;
                 let path = std::path::absolute(path)?;
                 let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 files.send(NewFile { id: id.clone(), source: path.to_string_lossy().into_owned(), name, note, session }).await?;
@@ -49,7 +65,7 @@ pub async fn run(command: Command, phone: Connection, updates: Updates, store: P
                 }
             }
             Command::Receive { folder, count } => {
-                let files = open(folder, Box::new(|transfer| transfer.way == FileWay::ToPhone))?;
+                let files = open(Arc::new(Folder::new(folder)), Box::new(|transfer| transfer.way == FileWay::ToPhone))?;
                 let (mut asked, mut landed) = (BTreeSet::new(), BTreeSet::new());
                 // What lies here from earlier was told then.
                 let known = watch(&files, |list| list.known.then(|| list.items.clone())).await?;

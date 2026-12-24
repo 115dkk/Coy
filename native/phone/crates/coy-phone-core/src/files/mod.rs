@@ -20,7 +20,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use mixdog_app_protocol::v2::files::FileTransfer as Seen;
 pub use mixdog_app_protocol::v2::files::{FileFailure, FileFrom, FileState, FileWay};
 use mixdog_app_server_client::{CallOptions, ClientError, Json, ProtocolClient};
-use mixdog_parcel::{From, Offer, OfferId, Source, Store, clean_file_name};
+/// What a [`Shelf`] is written with.
+pub use mixdog_parcel::{Facts, Held, Landed, Offer, Source, Stamp, Store};
+use mixdog_parcel::{From, OfferId, clean_file_name};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::{Notify, watch};

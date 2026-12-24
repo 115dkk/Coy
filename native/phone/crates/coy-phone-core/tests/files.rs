@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use coy_phone_core::files::{FileFailure, FileList, FileState, FileTransfer, FileWay, Files, FilesOptions, Folder, NewFile, new_file_id};
+use coy_phone_core::files::{FileFailure, FileList, FileState, FileTransfer, FileWay, Files, FilesOptions, Folder, NewFile, Shelf, new_file_id};
 use coy_phone_core::reach::{Address, Association, AssociationId, Hosts};
 use coy_phone_core::{Connection, LinkState, PhoneError, Updates};
 use futures::{SinkExt, StreamExt};
@@ -359,6 +359,19 @@ impl Core {
 }
 
 /// The app, as long as it is not ended.
+/// A shelf on a card that is not in the phone.
+struct Away;
+
+impl Shelf for Away {
+    fn store(&self, _: &Offer) -> io::Result<Box<dyn Store>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+
+    fn source(&self, _: &str) -> io::Result<Box<dyn Source>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+}
+
 struct App {
     phone: Connection,
     updates: Updates,
@@ -371,6 +384,10 @@ impl App {
     }
 
     async fn carrying(core: &Core, carries: Box<dyn Fn(&FileTransfer) -> bool + Send + Sync>) -> Self {
+        Self::with(core, Arc::new(Folder::new(landed(core))), carries).await
+    }
+
+    async fn with(core: &Core, shelf: Arc<dyn Shelf>, carries: Box<dyn Fn(&FileTransfer) -> bool + Send + Sync>) -> Self {
         let folder = core.folder.path();
         let hosts = Hosts::open(folder.join("hosts")).unwrap().0;
         if hosts.list().unwrap().is_empty() {
@@ -381,7 +398,7 @@ impl App {
         }
         let id = hosts.list().unwrap()[0].id.clone();
         let (phone, updates) = Connection::to_host(id.as_str(), hosts, core.phone.clone(), "Phone".into(), "app".into()).unwrap();
-        let options = FilesOptions { shelf: Arc::new(Folder::new(landed(core))), notes: folder.join("notes"), carries };
+        let options = FilesOptions { shelf, notes: folder.join("notes"), carries };
         let files = phone.files(options).unwrap();
         Self { phone, updates, files }
     }
@@ -581,6 +598,12 @@ async fn what_was_cancelled_meanwhile_is_thrown_away() {
     core.turn(ids[0], "cancelled", None);
     // And this one the core does not even know any more.
     core.book.lock().unwrap().rows.remove(&ids[1]);
+    // A shelf that cannot get at its places now loses none of them.
+    let away = App::with(&core, Arc::new(Away), Box::new(|_| false)).await;
+    away.is(ids[0], FileState::Cancelled).await;
+    away.files.close().await;
+    away.phone.close().await;
+    assert_eq!(names(&core).len(), 4);
     let app = App::open(&core).await;
     app.is(ids[0], FileState::Cancelled).await;
     leaves_nothing(&core).await;
