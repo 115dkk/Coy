@@ -37,3 +37,15 @@ An engine that was taken over can still reach every service on this computer and
 - Fonts that a person installed for themselves alone. On Windows they lie in the person's own folder, and Firefox opens them for its process by a rule of its own. Many people in Korea have their fonts there.
 - Whether the desktop can open the frame channel that a process of low integrity has made, and whether the engine's file can be started from a folder that belongs to the person alone.
 - That a build without the fence is noticed: the self test in CI tries each forbidden thing and fails when one succeeds.
+
+## Found in the first slice (2026-12-24)
+
+Seen on Linux with a real engine behind the fence. What Windows does is not known before a runner has said it.
+
+- **Name lookup needs no socket but those of the internet.** Refused every other kind, the C library asks the name server itself, whether the system has `systemd-resolved`, `nscd` or neither. So no socket with a name is allowed at all. Names that end in `.local` are lost with that. Where `/etc/resolv.conf` is a file and no link, as on Debian, an engine finds no names after the network has changed until it is started again. That has to be solved before the web is opened.
+- **No graphics card.** The engine draws in software and opens none, and the card's driver is the largest part of the kernel that a page could attack. Whoever lets it draw with the card adds the device.
+- **The caches are the engine's own.** Other programs run what lies in the person's cache of Mesa, and read the one of fontconfig without a second look. An engine that could write there would be out.
+- **The filter covers more than decision 3 says.** Landlock leaves open who may read a file, its times, being told of its changes, memory and messages that programs share by a number, and asking the kernel through `io_uring`, which no filter sees.
+- **On Windows the engine gets a window station of its own.** Windows does not put a job with rules for windows into another job, and the core keeps the engine in one. The clipboard and all windows belong to a station, so with its own the engine has neither, whatever the job says.
+- **The engine's folders are opened to the person's session at the computer**, the one name that counts in the engine's token and is the person's alone. The processes that other browsers fence in have it too and are denied by the mark `RESTRICTED`, which their tokens have and this one has not. A second engine of Coy's would have it as well: before there is one, each kind of engine needs a name of its own that the other's folders deny.
+- **An engine that was taken over can make its folder lead elsewhere on Windows.** So nothing is deleted or given rights there through a link, and it is deleted only from behind the fence.
