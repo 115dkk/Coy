@@ -427,7 +427,11 @@ class PorterTest {
         assertFalse("the phone is nearly full", Sources.copies(listOf(25 * mega), room = 200 * mega))
         assertFalse("nobody knows how large it is", Sources.copies(listOf(5 * mega, null), room = 100_000 * mega))
         assertTrue(Sources.isFromElsewhere(Uri.parse("content://media/external/file/1"), "dev.dkk115.coy"))
-        for (own in listOf("file:///data/data/dev.dkk115.coy/files/computers/hosts.json", "content://dev.dkk115.coy.androidx-startup/x")) {
+        for (own in listOf(
+            "file:///data/data/dev.dkk115.coy/files/computers/hosts.json",
+            "content://dev.dkk115.coy.androidx-startup/x",
+            "content://0@dev.dkk115.coy.x/y",
+        )) {
             assertFalse(own, Sources.isFromElsewhere(Uri.parse(own), "dev.dkk115.coy"))
         }
     }

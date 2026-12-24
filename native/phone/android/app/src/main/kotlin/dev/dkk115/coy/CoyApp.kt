@@ -124,7 +124,7 @@ open class CoyApp : Application() {
     /** The person wants to stay connected, whether anything goes on or not. */
     val keepsConnected: StateFlow<Boolean> get() = always
 
-    private val veiled by lazy { veil(lock.on, PhoneLock(this).closed, scope) }
+    val veiled by lazy { veil(lock.on, PhoneLock(this).closed, scope) }
     val notifications by lazy { Notifications(this, { lock.on.value }, { veiled.value }) }
     val teller by lazy { Teller(cores, notifications, looking, veiled, scope) }
     val fileTeller: FileTeller by lazy { FileTeller(cores.computers, porter.passing, notifications, looking, veiled, scope) }
@@ -195,7 +195,11 @@ open class CoyApp : Application() {
         passed.edit { putString(FOLDER, folder?.toString()) }
     }
 
+    /** How many screens of the app can be seen: the sheet for a share may stand over the app itself. */
+    private var screens = 0
+
     fun came() {
+        screens++
         inSight.value = true
         lock.back()
         network.look()
@@ -206,6 +210,7 @@ open class CoyApp : Application() {
     fun went() {
         drafts.keep()
         computers.keep()
+        if (--screens > 0) return
         lock.left()
         inSight.value = false
         stayConnected()

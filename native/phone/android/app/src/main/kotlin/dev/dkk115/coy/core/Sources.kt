@@ -160,7 +160,8 @@ class Sources(private val context: Context, private val copies: File, private va
         fun unasked(at: Uri) = Handed(at, at.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "file", null)
 
         /** Only addresses of other apps: one of a file by its path could name what is private to this one. */
-        fun isFromElsewhere(at: Uri, own: String) = at.scheme == ContentResolver.SCHEME_CONTENT && at.authority?.startsWith(own) != true
+        fun isFromElsewhere(at: Uri, own: String) = // Before an "@" the phone reads which of its users is meant.
+            at.scheme == ContentResolver.SCHEME_CONTENT && at.authority?.substringAfterLast('@')?.startsWith(own) == false
 
         /** Whether a share of these sizes is copied, with [room] bytes free: never more than a tenth of what is left. */
         fun copies(sizes: List<Long?>, room: Long): Boolean = sizes.all { it != null } && sizes.sumOf { it ?: 0 } <= minOf(SMALL, room / 10)

@@ -33,6 +33,7 @@ import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.computerFor
 import dev.dkk115.coy.store.talkFor
 import dev.dkk115.coy.ui.LockScreen
+import dev.dkk115.coy.ui.hideFromRecents
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.CoyTheme
 import dev.dkk115.coy.words.text
@@ -44,17 +45,24 @@ internal data class Shared(val files: List<Uri>, val words: String) {
     companion object {
         /** [own]: the name of this app. An address of its own would let another app send what is private here. */
         fun of(intent: Intent, own: String): Shared? {
-            val at =
-                when (intent.action) {
-                    Intent.ACTION_SEND -> listOfNotNull(intent.stream())
-                    Intent.ACTION_SEND_MULTIPLE -> intent.streams()
-                    else -> return null
-                }
+            if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return null
+            // The phone itself notes the files there as well. That can be read when another app has put something of its own beside them, a
+            // kind that nobody else knows, on which all the rest cannot.
+            val at = intent.reading { if (action == Intent.ACTION_SEND) listOfNotNull(stream()) else streams() }.orEmpty().ifEmpty { intent.noted() }
             val files = at.filter { Sources.isFromElsewhere(it, own) }.distinct()
             // Beside files a text is mostly a title that the other app has thought of.
-            val words = if (at.isEmpty()) intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty() else ""
+            val words = if (at.isEmpty()) intent.reading { getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.orEmpty() else ""
             return Shared(files, words).takeIf { it.files.isNotEmpty() || it.words.isNotBlank() }
         }
+
+        /** What an intent from anywhere has to say; null when it cannot be read. */
+        private fun <T> Intent.reading(read: Intent.() -> T): T? = try {
+            read()
+        } catch (_: RuntimeException) {
+            null
+        }
+
+        private fun Intent.noted(): List<Uri> = clipData?.run { List(itemCount) { getItemAt(it).uri }.filterNotNull() }.orEmpty()
 
         @Suppress("DEPRECATION")
         private fun Intent.stream(): Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -68,7 +76,7 @@ internal data class Shared(val files: List<Uri>, val words: String) {
             getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
         } else {
             getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-        }.orEmpty()
+        }.orEmpty().filterIsInstance<Uri>()
     }
 }
 
@@ -82,6 +90,8 @@ class SendActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val look by app.looks.state.collectAsStateWithLifecycle()
+            val locks by app.lock.on.collectAsStateWithLifecycle()
+            LaunchedEffect(locks) { hideFromRecents(locks) }
             CoyTheme(look) {
                 val locked by app.lock.closed.collectAsStateWithLifecycle()
                 // The names of the conversations are behind the lock like everything else.
@@ -139,9 +149,17 @@ class SendActivity : ComponentActivity() {
         // What the person has chosen; before that, what is likely.
         var picked by rememberSaveable { mutableStateOf<List<String>?>(null) }
         val talk = picked.let { if (it == null) talkFor(computer, talks, now) else it.firstOrNull()?.let { session -> SessionRef(computer.id, session) } }
+        val words = remember { TextFieldState(shared.words) }
+        // After a start the computers are found one by one. What stands here once one has said what there is, or once the person has begun to
+        // write, stays: they are about to press send, and look somewhere else.
+        val settled = (computer.there && computer.known) || words.text.toString() != shared.words
+        LaunchedEffect(settled) {
+            if (!settled) return@LaunchedEffect
+            if (chosen == null) chosen = computer.id
+            if (picked == null) picked = listOfNotNull(talk?.session)
+        }
         val names = remember { mutableStateMapOf<Uri, Handed>() }
         LaunchedEffect(shared) { shared.files.forEach { at -> names[at] = withContext(Dispatchers.IO) { app.sources.look(at) } } }
-        val words = remember { TextFieldState(shared.words) }
         SendSheet(
             words,
             Share(
@@ -166,7 +184,9 @@ class SendActivity : ComponentActivity() {
                     chosen = it
                 },
                 talk = { picked = listOfNotNull(it?.session) },
-                send = {
+                send = send@{
+                    // The sheet takes a moment to go, and a second tap in it is no second share.
+                    if (isFinishing) return@send
                     app.send(
                         Destination(computer.id, computer.sessions.find { it.ref == talk }?.ref),
                         shared.files,

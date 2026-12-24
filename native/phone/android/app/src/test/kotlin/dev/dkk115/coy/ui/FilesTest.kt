@@ -1,6 +1,7 @@
 package dev.dkk115.coy.ui
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
@@ -11,13 +12,19 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import dev.dkk115.coy.MainActivity
@@ -34,6 +41,7 @@ import dev.dkk115.coy.core.FileState
 import dev.dkk115.coy.core.Paired
 import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.telling.StayService
 import dev.dkk115.coy.ui.files.SendActivity
 import dev.dkk115.coy.ui.files.Shared
@@ -50,10 +58,25 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowActivity
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSystemClock
 import java.io.ByteArrayInputStream
 import java.time.Duration
+
+/** Remembers whether the list of recent apps may show an activity. */
+@Implements(Activity::class)
+class ActivityInRecents : ShadowActivity() {
+    var shows: Boolean? = null
+
+    @Implementation
+    fun setRecentsScreenshotEnabled(enabled: Boolean) {
+        shows = enabled
+    }
+}
 
 /** Files in the app as it is, over a computer that a test plays. */
 @RunWith(RobolectricTestRunner::class)
@@ -267,6 +290,65 @@ class FilesTest {
             }
         assertEquals(at, service.clipData?.getItemAt(0)?.uri)
         assertTrue(service.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    private fun sharing(at: Uri) = Intent(Intent.ACTION_SEND, null, app, SendActivity::class.java).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, at)
+
+    @Test
+    fun `a tap too many sends nothing twice`() {
+        val sheet = Robolectric.buildActivity(SendActivity::class.java, sharing(shared())).setup()
+        settle()
+        val send = rule.onNodeWithText("Send").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnUiThread { assertEquals(listOf(true, true), List(2) { send() }) }
+        rule.waitUntil(5_000) {
+            settle()
+            core.files.last().sent.isNotEmpty()
+        }
+        pause(1_000)
+        assertEquals(1, core.files.last().sent.size)
+        assertTrue(sheet.get().isFinishing)
+    }
+
+    /** The app was started by the share, and finds the computers one after the other. */
+    @Test
+    fun `the sheet does not change its mind about the computer once one is there`() {
+        rule.runOnUiThread {
+            app.book.paired["laptop"] = Paired("laptop", "b", "Laptop", 0)
+            app.computers.paired(app.book.paired.getValue("laptop"))
+        }
+        settle()
+        val laptop = app.book.cores.getValue("laptop")
+        core.away()
+        Robolectric.buildActivity(SendActivity::class.java, sharing(shared())).setup()
+        settle()
+        rule.onNodeWithContentDescription("Computer to send to, Office").assertIsDisplayed()
+        laptop.online()
+        laptop.sessions(add(0, session("z", "Notes")))
+        settle()
+        rule.onNodeWithContentDescription("Computer to send to, Laptop").assertIsDisplayed()
+        core.online()
+        settle()
+        rule.onNodeWithContentDescription("Computer to send to, Laptop").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(shadows = [ActivityInRecents::class])
+    fun `with a lock on the app the sheet is not among the recent ones either`() {
+        app.lock.set(true)
+        val sheet = Robolectric.buildActivity(SendActivity::class.java, sharing(shared())).setup()
+        settle()
+        assertEquals(false, Shadow.extract<ActivityInRecents>(sheet.get()).shows)
+    }
+
+    @Test
+    fun `the app is in sight for as long as one of its screens is`() {
+        app.lock.set(true)
+        // The sheet comes over the app and goes, and an hour later once more.
+        app.came()
+        app.went()
+        pause(60 * 60_000)
+        app.came()
+        assertFalse(app.lock.closed.value)
     }
 
     @Test
