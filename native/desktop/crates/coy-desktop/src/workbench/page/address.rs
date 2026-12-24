@@ -66,6 +66,8 @@ pub fn answers(url: &Url) -> bool {
     let hosts: Vec<IpAddr> = match url.host() {
         Some(Host::Ipv4(ip)) => vec![ip.into()],
         Some(Host::Ipv6(ip)) => vec![ip.into()],
+        // In a trial of the web the engine finds out.
+        Some(Host::Domain(name)) if cfg!(feature = "the-web") && !name.ends_with("localhost") => return true,
         // Some servers listen at one of the two alone.
         Some(Host::Domain(_)) => vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()],
         // The empty page.

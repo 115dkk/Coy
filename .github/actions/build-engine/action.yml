@@ -10,6 +10,9 @@ inputs:
   evidence:
     description: "The folder for what the build took and what the self test found"
     required: true
+  features:
+    description: "Features of coy-engine for a trial. A release has none"
+    default: ""
 runs:
   using: composite
   steps:
@@ -57,7 +60,8 @@ runs:
         CARGO_TERM_COLOR: never
         CARGO_INCREMENTAL: "0"
         EVIDENCE: ${{ inputs.evidence }}
-      run: node ../../scripts/servo/measure.mjs build "$EVIDENCE" cargo build --locked --release --timings -p coy-engine
+        FEATURES: ${{ inputs.features }}
+      run: node ../../scripts/servo/measure.mjs build "$EVIDENCE" cargo build --locked --release --timings -p coy-engine --features "$FEATURES"
     # The program with the libraries that lie beside it, away from the build tree.
     - name: Stage
       shell: bash
