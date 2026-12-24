@@ -24,7 +24,6 @@ pub use book::Around;
 pub use book::Book;
 pub use book::BookError;
 pub use book::BookIn;
-pub use book::MAX_NOTE_CHARS;
 pub use book::MOST_OPEN;
 pub use book::Offered;
 pub use book::Options;

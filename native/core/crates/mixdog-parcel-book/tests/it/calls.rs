@@ -7,7 +7,6 @@ use mixdog_app_protocol_params::v2::files::FileState::*;
 use mixdog_parcel::Why;
 use mixdog_parcel_book::Act;
 use mixdog_parcel_book::BookError;
-use mixdog_parcel_book::MAX_NOTE_CHARS;
 use mixdog_parcel_book::MOST_OPEN;
 use mixdog_parcel_book::Offered;
 
@@ -86,7 +85,6 @@ async fn an_offer_that_cannot_be_taken_is_refused_and_leaves_nothing() {
         assert!(matches!(refused(Offered { id: id.to_owned(), ..good() }).await, BookError::Invalid("id", _)), "{id}");
     }
     assert!(matches!(refused(Offered { stamp: "s".repeat(129), ..good() }).await, BookError::Invalid("stamp", _)));
-    assert!(matches!(refused(Offered { note: Some("가".repeat(MAX_NOTE_CHARS + 1)), ..good() }).await, BookError::Invalid("note", _)));
     *core.told.downloads.lock().unwrap() = None;
     assert_eq!(refused(phone.offered("a", None)).await, BookError::NoDownloads);
     core.told.phones.lock().unwrap().clear();
@@ -242,4 +240,9 @@ async fn a_note_and_the_sender_go_with_the_file() {
     let seen = sent.for_phone();
     assert_eq!((seen.note.as_deref(), seen.from, seen.state), (Some("the build"), from, FileState::Offered));
     assert_eq!(core.book.send(PHONE, &core.write("b", b"b"), Some(" \n".into()), FileFrom::Person).await.unwrap().note, None);
+    // A phone's words are cut and cleaned as its names are.
+    let phone = Phone::new(PHONE, vec![1]);
+    let note = Some(format!("a\u{202e}b\u{200b}{}", "가".repeat(600)));
+    let offered = core.book.offer(PHONE, Offered { note, ..phone.offered("c", None) }).await.unwrap();
+    assert_eq!(offered.note, Some(format!("ab{}", "가".repeat(498))));
 }

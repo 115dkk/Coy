@@ -29,6 +29,7 @@ use mixdog_parcel::OfferId;
 use mixdog_parcel::SIZE_END;
 use mixdog_parcel::Stamp;
 use mixdog_parcel::clean_file_name;
+use mixdog_parcel::clean_note;
 use mixdog_protocol::ThreadId;
 use mixdog_rt::DurabilityIo;
 use mixdog_rt::Gate;
@@ -48,9 +49,6 @@ use crate::transfer::place_id;
 
 /// The transfers one phone may have that have not ended.
 pub const MOST_OPEN: usize = 100;
-
-/// The longest note that goes with a file, in characters.
-pub const MAX_NOTE_CHARS: usize = 500;
 
 /// Those that ended stay so long, and no more of one phone's than that.
 const ENDED_STAY: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -311,7 +309,6 @@ impl Book {
 
     /// Offers the file at `path` to a phone, which answers when it likes.
     pub async fn send(&self, phone: &str, path: &str, note: Option<String>, from: FileFrom) -> Result<Transfer, BookError> {
-        let note = checked(note)?;
         if !Path::new(path).is_absolute() {
             return Err(BookError::Invalid("path", "a whole path"));
         }
@@ -330,7 +327,7 @@ impl Book {
             size: facts.size,
             stamp: facts.stamp,
             from,
-            note,
+            note: note.as_deref().and_then(clean_note),
             thread_id: None,
             state: FileState::Offered,
             why: None,
@@ -349,7 +346,6 @@ impl Book {
         let Offered { id, name, size, stamp, note, thread_id } = offered;
         let id: OfferId = id.parse().map_err(|_| BookError::Invalid("id", "32 lower-case hexadecimal digits"))?;
         let stamp = Stamp::new(stamp).ok_or(BookError::Invalid("stamp", "shorter"))?;
-        let note = checked(note)?;
         if size >= SIZE_END {
             return Err(BookError::Invalid("size", "the size of a file"));
         }
@@ -378,7 +374,7 @@ impl Book {
             size,
             stamp,
             from: FileFrom::Person,
-            note,
+            note: note.as_deref().and_then(clean_note),
             thread_id,
             state: FileState::Waiting,
             why: None,
@@ -650,13 +646,6 @@ impl Book {
         if changed {
             self.note().await;
         }
-    }
-}
-
-fn checked(note: Option<String>) -> Result<Option<String>, BookError> {
-    match note {
-        Some(note) if note.chars().count() > MAX_NOTE_CHARS => Err(BookError::Invalid("note", "at most 500 characters")),
-        note => Ok(note.filter(|note| !note.trim().is_empty())),
     }
 }
 
