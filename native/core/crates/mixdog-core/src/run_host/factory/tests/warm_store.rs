@@ -856,7 +856,7 @@ async fn editing(
     let gaps = Arc::new(GapStore::open(data.join("gaps.json"), tokens.durability_io, rules, log, now).await.unwrap());
     let registry = Arc::new(mixdog_ai::registry::providers::ProviderRegistry::new(Arc::new(OneProvider(provider.clone()))));
     registry.init_providers(json!({ "anthropic": { "enabled": true } }).as_object().unwrap()).await.unwrap();
-    let agent = json!({ "compaction": { "auto": false } });
+    let agent = json!({ "compaction": { "auto": false }, "promptCache": { "whenGone": "headEdits" } });
     let services = services_over(data, agent, Arc::default(), Arc::default(), registry, serde_json::Map::new()).await;
     let directory = Arc::new(super::super::super::compose_parts::LateDirectory::default());
     let keeper = CacheKeeper::new(KeeperParts {
@@ -954,10 +954,12 @@ async fn a_context_that_was_put_back_goes_out_whole_however_late() {
             world.rig.clock.0.store((SENT + 4.0 * HOUR) as u64, std::sync::atomic::Ordering::SeqCst);
             let edit = world.directory.history_records(&id).await.expect("history").into_iter().rev().find_map(|row| {
                 let mixdog_store::schema::blob::Slot::Inline(body) = &row.body else { return None };
-                (body["kind"] == "contextEdit").then(|| mixdog_core_api::ids::ItemId::from(row.iid.as_str().to_owned()))
+                let listed = body["entries"].as_array().map_or(0, Vec::len) as u64;
+                (body["kind"] == "contextEdit").then(|| (mixdog_core_api::ids::ItemId::from(row.iid.as_str().to_owned()), listed))
             });
-            let answer = world.directory.undo_context_edit(&id, &edit.expect("the edit")).await.expect("undone");
-            assert_eq!((answer.undone, answer.restored), (true, 1));
+            let (edit, listed) = edit.expect("the edit");
+            let answer = world.directory.undo_context_edit(&id, &edit).await.expect("undone");
+            assert_eq!((answer.undone, answer.restored, listed), (true, 1, 1), "a part that went back is one that the row lists");
         }
     }
     assert!(asked.last().unwrap().contains(&long), "the person put it back");

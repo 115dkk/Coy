@@ -115,11 +115,11 @@ async fn cache_warming_tells_the_warmer() {
 }
 
 /// What is chosen about the prompt cache is stored whole, tells the warmer, and is there after a restart; a refused write
-/// changes nothing, and what somebody had decided about the idle rule counts until the first write.
+/// changes nothing.
 #[tokio::test]
 async fn the_prompt_caches_settings_are_stored_whole_and_a_refused_write_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let (s, effects) = settings(&dir, &json!({ "autoClear": { "enabled": false }, "compaction": { "auto": false } }), None).await;
+    let (s, effects) = settings(&dir, &json!({ "compaction": { "auto": false } }), None).await;
     let first = json!({ "keep": true, "share": 10, "before": "refresh", "whenGone": "leave", "rule": "share", "beforeApplies": true, "whenGoneApplies": true });
     assert_eq!(s.prompt_cache(), first);
     let changed = s.set_prompt_cache(&json!({ "share": 5, "whenGone": "summarise" })).await.unwrap();

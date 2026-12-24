@@ -191,8 +191,8 @@ button and `/compact` do, because a person asks.
 
 The idle rule of `/autoclear` (`agent.autoClear`) decides for bots, headless runs
 and heartbeats, and for a head only how long an entry counts as held on a route
-that names no lifetime. Switched off with nothing stored in `promptCache`, it
-reads as `whenGone: "leave"`.
+that names no lifetime. It no longer puts a summary in the place of a head's
+history after an idle hour. Whoever wants that chooses `whenGone: "summarise"`.
 
 Actual lifetimes and savings depend on the provider and the workload. `/context`
 shows the active context, `/compact` compacts by hand.
