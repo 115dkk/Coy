@@ -1,5 +1,6 @@
 package dev.dkk115.coy.ui.conversation
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -62,14 +63,20 @@ data class FieldFiles(
     val show: () -> Unit,
 )
 
-/** What can be put to a message. */
+/** What can be put to a message. [opens]: with its menu open. */
 @Composable
-internal fun Plus(files: FieldFiles, modifier: Modifier) {
+internal fun Plus(files: FieldFiles, modifier: Modifier = Modifier, opens: Boolean = false) {
     val colors = Coy.colors
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(opens) }
     Box(modifier) {
         IconAct(Icons.Plus, text(R.string.add_to_message), { open = true }, tint = colors.muted)
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = if (colors.dark) colors.layer2 else colors.base) {
+        DropdownMenu(
+            open,
+            { open = false },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = if (colors.dark) colors.layer2 else colors.base,
+            border = BorderStroke(1.dp, colors.border),
+        ) {
             Line(
                 text(R.string.file),
                 Modifier.widthIn(min = 220.dp, max = 300.dp),

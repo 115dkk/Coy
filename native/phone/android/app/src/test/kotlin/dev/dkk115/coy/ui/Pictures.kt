@@ -24,6 +24,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -50,6 +51,8 @@ import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.telling.FileNote
 import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.FieldFiles
+import dev.dkk115.coy.ui.conversation.Plus
 import dev.dkk115.coy.ui.conversation.StepSheet
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
@@ -363,6 +366,14 @@ class Pictures(private val name: String, private val held: Held) {
                 "files-choices" to files(chosen = "d1") { filesBusy() },
                 "files-choices-going" to files(chosen = "f1") { filesAwaitWifi() },
                 "talk-pieces" to talk { talkPieces() },
+                "talk-plus" to
+                    { shown, wide ->
+                        Open(shown, wide) {
+                            Box(Modifier.fillMaxSize().background(Coy.colors.sheet).padding(24.dp), Alignment.BottomStart) {
+                                Plus(FieldFiles(emptyList(), metered = true, there = true, {}, {}, {}), opens = true)
+                            }
+                        }
+                    },
                 "talk-piece-lost" to talk { talkPieceLost() },
                 "send" to sending { share() },
                 "send-typed" to sending({ shareWords }) { share(metered = true) },

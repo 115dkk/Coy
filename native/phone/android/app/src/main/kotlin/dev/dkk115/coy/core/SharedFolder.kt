@@ -126,11 +126,10 @@ class SharedFolder(
     override fun keep(places: List<String>) = asking {
         val (media, _) = places.map(Uri::parse).partition { it.isMedia() }
         val wanted = media.mapTo(HashSet(), ContentUris::parseId)
+        // Without a leave to read what others have made the phone names nobody's but this app's own.
         val mine =
             Bundle().apply {
                 putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
-                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?")
-                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(context.packageName))
             }
         val there =
             resolver.query(downloads, arrayOf(MediaStore.MediaColumns._ID), mine, null)?.use { all ->

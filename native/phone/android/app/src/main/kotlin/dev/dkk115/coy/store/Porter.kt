@@ -12,6 +12,7 @@ import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.FileQuestion
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.Pace
 import dev.dkk115.coy.model.Parcel
@@ -123,16 +124,23 @@ class Porter(
 
     private val readying = MutableStateFlow<Map<String, String>>(emptyMap())
 
-    /** Nothing moves at a computer that is away, whatever was last heard of it. */
+    /** As they can be by what is known of the computers, whatever was last heard of the files. */
     private val files: StateFlow<Map<String, Parcels>> =
         combine(cores.files, cores.computers) { files, computers -> settled(files, computers) }
             .stateIn(scope, SharingStarted.Eagerly, settled(cores.files.value, cores.computers.value))
 
     private fun settled(files: Map<String, Parcels>, computers: List<Computer>): Map<String, Parcels> {
-        val away = computers.filter { !it.there }.mapTo(HashSet()) { it.id }
+        val links = computers.associate { it.id to it.link }
         return files.mapValues { (computer, parcels) ->
-            if (computer !in away || parcels.all.none { it.stage == Stage.Moving }) return@mapValues parcels
-            parcels.copy(all = parcels.all.map { if (it.stage == Stage.Moving) it.copy(stage = Stage.Waiting) else it })
+            when {
+                links[computer] is Link.Online || parcels.all.all { it.isOver } -> parcels
+
+                // Nothing goes on with one that is not tried any more.
+                links[computer] is Link.Ended -> parcels.copy(all = parcels.all.filter { it.isOver })
+
+                // Nothing moves at one that is away.
+                else -> parcels.copy(all = parcels.all.map { if (it.stage == Stage.Moving) it.copy(stage = Stage.Waiting) else it })
+            }
         }
     }
 
@@ -202,8 +210,11 @@ class Porter(
             lent.update { it - read }
             keepRead()
         }
-        if (tidies || (read.isEmpty() && copies == 0)) return
+        // How far each is changes all the time. The disk is asked when another one is over.
+        val over = files.values.flatMapTo(HashSet()) { parcels -> parcels.all.filter { it.isOver }.map { it.ref.id } }
+        if (tidies || (read.isEmpty() && (copies == 0 || over == tidiedFor))) return
         tidies = true
+        tidiedFor = over
         scope.launch {
             withContext(disk) {
                 // Looked at anew: more may have been got ready until the disk had time for this.
@@ -217,6 +228,7 @@ class Porter(
     }
 
     private var tidies = false
+    private var tidiedFor: Set<String>? = null
 
     /** How many files lie copied; less than none before somebody has counted them. */
     @Volatile private var copies = -1

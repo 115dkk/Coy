@@ -3,6 +3,7 @@ package dev.dkk115.coy.store
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import dev.dkk115.coy.core.Closing
 import dev.dkk115.coy.core.Cores
 import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.file
@@ -12,6 +13,8 @@ import dev.dkk115.coy.core.FileDesk
 import dev.dkk115.coy.core.FileProblem
 import dev.dkk115.coy.core.FileState
 import dev.dkk115.coy.core.Handed
+import dev.dkk115.coy.core.LinkState
+import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Sources
 import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.FileRef
@@ -126,6 +129,8 @@ class PorterTest {
         assertEquals(Stage.Waiting, porter.passing.value.moving.single().stage)
         core.online()
         assertEquals(Stage.Moving, porter.passing.value.moving.single().stage)
+        core.tell(PhoneUpdate.Link(LinkState.Closed(Closing.Removed)))
+        assertTrue("it threw the phone out", porter.passing.value.run { moving.isEmpty() && traffic.isEmpty() && questions.isEmpty() })
     }
 
     @Test

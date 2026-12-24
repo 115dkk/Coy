@@ -264,8 +264,9 @@ private fun Going(file: Parcel, shown: FilesShown, actions: FilesActions, onMore
     }
 }
 
-/** Whether trying once more is worth a button: a conversation that is gone does not come back by that. */
-private val Parcel.mayTryAgain get() = stage == Stage.Failed && why?.mayGoOn != false && why != Hitch.NoSession
+/** Whether trying once more is worth a button: neither a conversation that is gone comes back by that, nor a share that is over. */
+private val Parcel.mayTryAgain
+    get() = stage == Stage.Failed && why?.mayGoOn != false && why != Hitch.NoSession && (comes || why != Hitch.Unreadable)
 
 @Composable
 private fun Past(file: Parcel, actions: FilesActions, onMore: () -> Unit, modifier: Modifier) {

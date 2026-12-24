@@ -151,9 +151,10 @@ fun TrafficRow(traffic: Traffic, computer: String?, there: Boolean, onClick: () 
             BesideLine(Type.body) { Glyph(if (traffic.files.all { it.comes }) Icons.Download else Icons.Upload, size = 18.dp, tint = colors.muted) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                 val under = listOfNotNull(state, computer).joinToString(CoreText.AND)
-                if (largeText) {
+                // Numbers are short and leave room for the name beside them. Words do not.
+                if (largeText || traffic.stage != Stage.Moving || computer != null) {
                     Column {
-                        Text(name, style = Type.body, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                        Text(name, style = Type.body, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.MiddleEllipsis)
                         Text(under, color = colors.muted, style = Type.meta)
                     }
                 } else {
