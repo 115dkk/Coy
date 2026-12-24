@@ -138,6 +138,9 @@ fn it_says_what_to_do_when_there_is_nothing_to_start() {
     let said = String::from_utf8(output.stderr).unwrap();
     assert!(!output.status.success());
     assert!(said.contains("install it again") && said.contains(&installed.0.root().display().to_string()), "{said}");
+    // Somebody copied it to the desktop instead of making a shortcut. It leaves nothing behind there.
+    let there: Vec<_> = std::fs::read_dir(installed.0.root()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(there, [STARTER]);
 
     let installed = Installed::with(&["0.1.0"]);
     std::fs::write(installed.0.program(&v("0.1.0")), [0_u8; 4096]).unwrap();
