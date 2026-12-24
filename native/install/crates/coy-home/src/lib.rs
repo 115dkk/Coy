@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 pub use disk::{lock, patiently, rename, sync_folder, write_whole};
-pub use running::runs_in;
+pub use running::{program as program_of, runs_in};
 pub use semver::Version;
 pub use state::{Arrival, Held, Start, State};
 
