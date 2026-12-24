@@ -411,7 +411,8 @@ async fn the_calls_of_a_retry_take_the_cards_of_the_cut_attempt_in_their_order()
     stage.ends(RunOutcome::Completed(Default::default())).await;
     let stored = stage.directory.history_items(&stage.handle.id).await.expect("history");
     let stored: Vec<String> = stored.iter().filter_map(|item| row_of(&serde_json::to_value(item).expect("an item is JSON"))).collect();
-    assert_eq!(stored, ["call:a shell c", "call:b read d", "call:e:1 read e"], "the history names the cards the same");
+    // Coy's history gives a call its result back; upstream's leaves it to the row of the result.
+    assert_eq!(stored, ["call:a shell c done", "call:b read d done", "call:e:1 read e done"], "the history names the cards the same");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
