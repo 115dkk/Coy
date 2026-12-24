@@ -86,3 +86,16 @@ pub fn tool_outcome(card: &ToolCard) -> Option<&str> {
 pub fn tool_has_body(card: &ToolCard) -> bool {
     !card.displayed_result_body_text.trim().is_empty()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::short_tokens;
+
+    #[test]
+    fn tokens_are_short() {
+        let short = [(842, "842"), (1_000, "1k"), (12_345, "12.3k"), (999_949, "999.9k"), (999_950, "1M"), (1_250_000, "1.2M")];
+        for (tokens, text) in short {
+            assert_eq!(short_tokens(tokens), text);
+        }
+    }
+}

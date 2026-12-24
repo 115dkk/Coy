@@ -129,6 +129,8 @@ pub struct CacheGroup {
     share: u8,
     /// The changes that are not saved yet. One is saved after the other, so that the last one made is the one that holds.
     waiting: VecDeque<PromptCacheChange>,
+    /// The settings were to be read while a change was being saved, whose answer may be older than the reason to read them.
+    owed: bool,
     error: Option<(&'static str, SharedString)>,
     /// The call that is on its way. A new read or a change takes the place of a read.
     asking: Option<Task<()>>,
@@ -148,7 +150,8 @@ impl CacheGroup {
             }
             cx.notify();
         });
-        let mut group = CacheGroup { core: None, held: None, line, share, waiting: VecDeque::new(), error: None, asking: None, _subscription: subscription };
+        let mut group =
+            CacheGroup { core: None, held: None, line, share, waiting: VecDeque::new(), owed: false, error: None, asking: None, _subscription: subscription };
         group.set_core(core, cx);
         group
     }
@@ -166,9 +169,10 @@ impl CacheGroup {
         self.held.is_none() && self.error.is_none()
     }
 
-    /// Reads the settings anew. While a change is being saved, its answer will say them.
+    /// Reads the settings anew, once every change is saved.
     pub fn read(&mut self, cx: &mut Context<Self>) {
-        let Some(core) = self.core.as_ref().filter(|_| self.waiting.is_empty()) else { return };
+        self.owed = !self.waiting.is_empty();
+        let Some(core) = self.core.as_ref().filter(|_| !self.owed) else { return };
         let asked = core.spawn(Core::prompt_cache(core.client.clone()));
         self.asking = Some(cx.spawn(async move |this, cx| {
             let answer = asked.await;
@@ -227,9 +231,9 @@ impl CacheGroup {
                     return group.save_next(cx);
                 }
                 match settings {
-                    Some(settings) => group.show(settings, cx),
-                    // As it holds now, which is as before.
-                    None => group.read(cx),
+                    Some(settings) if !group.owed => group.show(settings, cx),
+                    // As it holds now, which is as before where it could not be saved.
+                    _ => group.read(cx),
                 }
             });
         }));

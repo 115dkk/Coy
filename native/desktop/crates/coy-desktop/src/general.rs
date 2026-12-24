@@ -55,10 +55,15 @@ impl GeneralPanel {
     }
 
     pub fn section_changed(&mut self, cx: &mut Context<Self>) {
-        self.cache.update(cx, |cache, cx| cache.read(cx));
         if let Some(sessions) = &self.sessions {
             sessions.update(cx, |sessions, cx| sessions.read(cx));
         }
+    }
+
+    /// The page comes on the screen. The core tells nobody when an agent changed one of these by a tool.
+    pub fn shown(&mut self, cx: &mut Context<Self>) {
+        self.compaction(None, cx);
+        self.cache.update(cx, |cache, cx| cache.read(cx));
     }
 
     /// Reads the compaction settings, or writes those that `changed` names. The answer is what holds then.
