@@ -192,6 +192,7 @@ fn origin_name(origin: &ConnectionOrigin) -> &'static str {
         ConnectionOrigin::Relay { .. } => "relay",
         ConnectionOrigin::InProcess => "inProcess",
         ConnectionOrigin::Window { .. } => "window",
+        ConnectionOrigin::Engine { .. } => "engine",
     }
 }
 
@@ -240,9 +241,14 @@ pub struct Pending {
 }
 
 impl Pending {
-    /// More than `maxConnections` sockets are registered (this one included).
+    pub(crate) fn id(&self) -> ConnectionId {
+        self.shared.id()
+    }
+
+    /// More than `maxConnections` sockets are registered (this one included). The core's own browser engine takes nobody's place.
     pub fn over_limit(&self) -> bool {
-        self.registration.hub.entries().len() > self.registration.hub.limits.max_connections as usize
+        let taken = self.registration.hub.entries().values().filter(|shared| !matches!(shared.origin(), ConnectionOrigin::Engine { .. })).count();
+        taken > self.registration.hub.limits.max_connections as usize
     }
 
     /// Scopes this socket as one paired phone's relay channel. Only the relay origin can be
@@ -259,6 +265,11 @@ impl Pending {
     pub fn narrow_to_window(&self, window_id: String, role: WindowRole) -> bool {
         let tunnel = matches!(self.shared.origin(), ConnectionOrigin::SshTunnel);
         self.shared.narrow(ConnectionOrigin::Window { window_id, tunnel, role })
+    }
+
+    /// Scopes this socket as the browser engine's that the core started as `host_id`, before the connection starts.
+    pub(crate) fn narrow_to_engine(&self, host_id: String) -> bool {
+        self.shared.narrow(ConnectionOrigin::Engine { host_id })
     }
 
     /// Why this socket will not become a connection (a fixed name: `refused status=503 reason=connectionLimit`, `abandoned`,

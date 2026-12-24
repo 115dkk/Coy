@@ -57,6 +57,11 @@ use crate::socket::SocketClosed;
 use crate::socket::SocketRead;
 use crate::socket::SocketWrite;
 
+mod engine_token;
+
+pub use engine_token::EngineToken;
+pub use engine_token::EngineTokens;
+
 /// The header a bridge sets on the SSH listener to say which paired phone the socket carries
 /// (`remote::bridge`); the connection is then a `Relay { peer_id }` connection.
 pub const RELAY_PEER_HEADER: &str = "Mixdog-Relay-Peer";
@@ -105,18 +110,24 @@ pub const TEXT_FRAGMENT_BYTES: usize = 64 * 1024;
 #[derive(Clone)]
 pub struct BearerAuth {
     token: Arc<[u8]>,
+    /// Who else is let in, each once and as what it is.
+    engines: Option<EngineTokens>,
 }
 
 impl BearerAuth {
     pub fn new(token: impl AsRef<[u8]>) -> Self {
-        Self { token: Arc::from(token.as_ref()) }
+        Self { token: Arc::from(token.as_ref()), engines: None }
     }
 
-    fn accepts(&self, authorization: &str) -> bool {
-        let Some((scheme, presented)) = authorization.split_once(' ') else {
-            return false;
-        };
-        scheme.eq_ignore_ascii_case("Bearer") && constant_time_eq(presented.as_bytes(), &self.token)
+    /// Lets in the browser engines that hold one of `engines` as well. The loopback listener's alone.
+    pub fn with_engines(self, engines: EngineTokens) -> Self {
+        Self { engines: Some(engines), ..self }
+    }
+
+    /// The token of `Bearer <token>`.
+    fn presented(authorization: &str) -> Option<&str> {
+        let (scheme, presented) = authorization.split_once(' ')?;
+        scheme.eq_ignore_ascii_case("Bearer").then_some(presented)
     }
 }
 
@@ -313,9 +324,11 @@ impl UpgradeScreen<'_> {
         if request.headers().contains_key(header::ORIGIN) {
             return Err(Box::new(refusal(StatusCode::FORBIDDEN, "originRefused")));
         }
-        let authorized = request.headers().get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).is_some_and(|value| context.auth.accepts(value));
-        if !authorized {
+        let Some(presented) = request.headers().get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(BearerAuth::presented) else {
             return Err(Box::new(refusal(StatusCode::UNAUTHORIZED, "unauthorized")));
+        };
+        if !constant_time_eq(presented.as_bytes(), &context.auth.token) {
+            return engine_token::let_in(context, pending, request, presented).map(|()| response);
         }
         if pending.over_limit() {
             return Err(Box::new(refusal(StatusCode::SERVICE_UNAVAILABLE, "connectionLimit")));

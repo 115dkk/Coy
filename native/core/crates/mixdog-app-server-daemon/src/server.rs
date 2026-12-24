@@ -78,6 +78,7 @@ fn connection_kind(origin: &ConnectionOrigin) -> String {
         ConnectionOrigin::SshTunnel => "kind=sshTunnel".to_owned(),
         ConnectionOrigin::Relay { .. } => "kind=relay".to_owned(),
         ConnectionOrigin::InProcess => "kind=inProcess".to_owned(),
+        ConnectionOrigin::Engine { .. } => "kind=engine".to_owned(),
         ConnectionOrigin::Window { window_id, tunnel, role } => {
             let role = match role {
                 mixdog_app_server_transport::WindowRole::Main => "main".to_owned(),
