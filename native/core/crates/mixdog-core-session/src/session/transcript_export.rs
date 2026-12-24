@@ -21,8 +21,8 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::SessionLanes;
+use super::context_edit::read_whole;
 use super::delete::is_session_id;
-use super::run::read_context;
 use super::seams::ThreadStore;
 
 /// `SESSION_LOG_SUFFIX`.
@@ -86,8 +86,7 @@ impl TranscriptFiles {
         };
         let (store, id) = (self.store.clone(), thread.clone());
         let log_id = on_lane(self.lanes.io, &token, move |lane| store.read_log_id(lane, &id)).await??;
-        let rows = read_context(&self.store, &self.lanes, thread).await?;
-        let rows = super::context_edit::whole(&self.store, self.lanes, thread, rows).await?;
+        let rows = read_whole(&self.store, &self.lanes, thread).await?;
         Ok(Some((
             log_id,
             header,

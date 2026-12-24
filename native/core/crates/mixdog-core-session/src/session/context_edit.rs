@@ -114,6 +114,12 @@ pub(super) async fn whole(
     Ok(undone(&rows, None, &originals(&history_of(store, lanes, thread).await?)).0)
 }
 
+/// The stored context of `thread` whole again, for whoever asks what the conversation may still need: a file that only a part taken
+/// out names is needed as soon as the part is put back.
+pub(super) async fn read_whole(store: &Arc<dyn ThreadStore>, lanes: &SessionLanes, thread: &ThreadId) -> Result<Vec<(ItemId, Value)>, CoreError> {
+    whole(store, *lanes, thread, super::run::read_context(store, lanes, thread).await?).await
+}
+
 impl super::SessionDirectory {
     /// The whole stored history of `thread`, what compactions took out of the context among it.
     pub async fn history_records(&self, thread: &ThreadId) -> Result<Vec<ItemRecord>, CoreError> {

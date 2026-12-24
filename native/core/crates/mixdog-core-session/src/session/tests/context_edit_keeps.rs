@@ -95,6 +95,30 @@ fn left_out(rows: &[(ItemId, Value)]) -> usize {
     rows.iter().map(|(_, row)| parts::taken_out(row).len()).sum()
 }
 
+#[allow(clippy::disallowed_methods, reason = "the test reads whether the prune deleted the sidecar")]
+fn exists(path: &str) -> bool {
+    std::path::Path::new(path).exists()
+}
+
+/// A long result is stored in a file, and the context holds its beginning and the file's path. With the result taken out only
+/// the history names that file: opening the conversation again must not delete it as a leftover.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_file_of_a_result_that_was_taken_out_stays() {
+    let world = World::new().await;
+    let id = world.handle.id.clone();
+    let file = offload_store(world.data.path(), &id).persist("four megabytes of output").await.expect("persisted").path;
+    *super::super::testing::lock(&world.output) = format!("the first lines, all of it is in {file}");
+    world.says("run").await;
+    world.says("a last exchange").await;
+    world.says("take edit-1 t1").await;
+    // Every such file is old at the prune's clock.
+    *super::super::testing::lock(&world.rig.compaction.offloads) = Some((world.data.path().to_path_buf(), u64::MAX));
+    let reopened = SessionDirectory::new(world.rig.deps_on(world.store.clone()));
+    let handle = reopened.open_handle(&id, &CallContext::internal("test")).await.expect("open");
+    eventually_on!(&[&handle.cell.stepped], || (!super::super::testing::lock(&world.rig.compaction.pruned).is_empty()).then_some(())).await;
+    assert!(exists(&file), "the result can be put back, and it names this file");
+}
+
 /// Two clients put two edits back at the same moment: whatever is told as put back is in the context.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_edits_undone_at_once_are_both_undone() {
