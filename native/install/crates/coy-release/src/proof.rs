@@ -10,6 +10,9 @@ use sigstore_verify::{IdentityMatcher, TransparencyLogError, VerificationPolicy,
 
 const WORKFLOW: &str = "https://github.com/115dkk/Coy/.github/workflows/release.yml@refs/heads/main";
 const BRANCH: &str = "refs/heads/main";
+/// GitHub's number of the repository. A name can be given up, or lost with its account, and then somebody else can have it, with a workflow that
+/// is called the same. The number stays with the repository, also when that gets another name, and no other one ever gets it.
+const REPOSITORY_NUMBER: &str = "1476114460";
 const GITHUB: &str = "https://token.actions.githubusercontent.com";
 /// What a proof of this kind says: where a file comes from, and not, say, what is wrong with it.
 const PROVENANCE: &str = "https://slsa.dev/provenance/v1";
@@ -94,5 +97,7 @@ impl Default for Checker {
 /// itself, if the workflow ever allows that, so the certificate also has to say that it ran for this repository.
 fn is_ours(certificate: &CertificateInfo) -> bool {
     let claims = &certificate.ci_claims;
-    claims.source_repository_uri.as_deref() == Some(REPOSITORY) && claims.source_repository_ref.as_deref() == Some(BRANCH)
+    claims.source_repository_uri.as_deref() == Some(REPOSITORY)
+        && claims.source_repository_identifier.as_deref() == Some(REPOSITORY_NUMBER)
+        && claims.source_repository_ref.as_deref() == Some(BRANCH)
 }

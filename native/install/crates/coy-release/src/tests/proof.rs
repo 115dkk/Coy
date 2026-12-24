@@ -108,6 +108,7 @@ fn a_run_of_anything_but_the_release_workflow_on_main_proves_nothing() {
         ("a tag", Run { workflow: ours.replace("heads/main", "tags/v0.2.0"), branch: "refs/tags/v0.2.0", ..run.clone() }),
         ("a pull request", Run { workflow: ours.replace("heads/main", "pull/7/merge"), branch: "refs/pull/7/merge", ..run.clone() }),
         ("Coy's workflow, called by somebody else's", Run { repository: "https://github.com/somebody/else", ..run.clone() }),
+        ("another repository that got the name of Coy's", Run { number: "1476114461", ..run.clone() }),
         ("Coy's workflow, called from another branch", Run { branch: "refs/heads/other", ..run.clone() }),
         ("somebody who is no workflow", Run { issuer: "https://accounts.google.com", ..run.clone() }),
         ("a proof of something else", Run { kind: "https://openvex.dev/ns", ..run.clone() }),

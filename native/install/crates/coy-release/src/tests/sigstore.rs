@@ -17,6 +17,8 @@ pub struct Run {
     pub workflow: String,
     pub issuer: &'static str,
     pub repository: &'static str,
+    /// GitHub's number of the repository, which no other one ever gets.
+    pub number: &'static str,
     pub branch: &'static str,
     pub kind: &'static str,
     pub files: Vec<(String, Value)>,
@@ -32,6 +34,7 @@ impl Run {
             workflow: "https://github.com/115dkk/Coy/.github/workflows/release.yml@refs/heads/main".into(),
             issuer: "https://token.actions.githubusercontent.com",
             repository: "https://github.com/115dkk/Coy",
+            number: "1476114460",
             branch: "refs/heads/main",
             kind: "https://slsa.dev/provenance/v1",
             files: vec![(name.into(), json!({ "sha256": sha256(bytes).to_hex() }))],
@@ -148,7 +151,7 @@ impl Sigstore {
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::CodeSigning];
         let says = |number, text: &str| CustomExtension::from_oid_content(&[1, 3, 6, 1, 4, 1, 57264, 1, number], der(0x0c, text.as_bytes()));
-        params.custom_extensions = vec![says(8, run.issuer), says(12, run.repository), says(14, run.branch)];
+        params.custom_extensions = vec![says(8, run.issuer), says(12, run.repository), says(14, run.branch), says(15, run.number)];
         let without = params.signed_by(key, &self.authority).unwrap();
 
         // RFC 6962: the log signs what the certificate says without the receipt itself.
