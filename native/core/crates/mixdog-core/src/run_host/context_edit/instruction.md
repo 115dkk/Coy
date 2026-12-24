@@ -7,10 +7,10 @@ Take out what you no longer need: output that was read and used, files that chan
 Where a part goes, a line stays that says what it was, and you can read it again later. If something in it matters, look at it and leave a note in its place: paths, names, numbers, decisions, what was found.
 
 Answer with one JSON object per line and nothing else:
-{"do":"show","ids":["3"]}                 reads parts, the next answer holds them
-{"do":"remove","ids":["1","2"]}           takes parts out
-{"do":"note","id":"4","text":"…"}         takes a part out and leaves your note in its place
-{"do":"finish"}                           ends it, and what you decided so far is done
+{"do":"show","ids":["3"]} reads parts, the next answer holds them
+{"do":"remove","ids":["1","2"]} takes parts out
+{"do":"note","id":"4","text":"…"} takes a part out and leaves your note in its place
+{"do":"finish"} ends it, and what you decided so far is done
 
 You have at most six answers, so decide in the first where you can, and end with finish. Without it nothing is changed.
 
