@@ -85,7 +85,7 @@ fn deadline(tick: u64, fps: u32) -> Duration {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Options::parse(env::args().skip(1)).map_err(|err| format!("{err}\n{USAGE}"))?;
     ctrlc::set_handler(|| STOP.store(true, Ordering::Relaxed))?;
-    let mut writer = FrameWriter::create(&args.name, args.max_width, args.max_height)?;
+    let mut writer = FrameWriter::create(&env::temp_dir(), &args.name, args.max_width, args.max_height)?;
     let path = env::temp_dir().join(format!("coy-frames-{}", args.name));
     let mut scene = Scene::default();
     let mut stats = Stats::default();

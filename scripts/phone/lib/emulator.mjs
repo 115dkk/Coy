@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { copyFileSync, createWriteStream, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -19,8 +19,18 @@ const ANSWER_MS = 90_000;
 const words = (node) => [node.text, node.says].filter(Boolean).join(' ');
 const middle = ([left, top, right, bottom]) => ({ x: (left + right) / 2, y: (top + bottom) / 2 });
 
-/** The node to put a finger on for something that is read: the smallest one around it that takes taps, or it itself. */
+/**
+ * The node to put a finger on for something that is read: it itself or the next one that it is a part of, if that takes taps, else the
+ * smallest one around it that does. What a button is called may be a part of it with a box of its own, and larger than what is left of the
+ * button beside another one: by the boxes alone the finger went to the row in which both stand.
+ */
 export function tappable(nodes, node) {
+  if (node.takesTaps) return node;
+  for (let way = node.node ?? ''; way.includes('.'); ) {
+    way = way.slice(0, way.lastIndexOf('.'));
+    const over = nodes.find((one) => one.node === way);
+    if (over?.takesTaps && over.app === node.app) return over;
+  }
   const [left, top, right, bottom] = node.box;
   const around = nodes.filter(
     ({ box, takesTaps, app }) =>
@@ -194,9 +204,20 @@ export class Emulator {
     const seen = await this.see(what, options);
     // A card that has just come takes no touch in its first moment, as a person's finger would not be meant for it.
     await delay(600);
-    const { nodes, ...node } = await this.see(what, options);
-    await this.ask({ do: 'tap', ...middle(tappable(nodes, node).box) });
-    return seen.words;
+    // A page that is still sliding in would have the finger land on what stands beside. On a slow machine it may stand still for a moment on
+    // its way, so once is not enough. Something that never rests is tapped in the end.
+    let before;
+    let still = 0;
+    for (const end = Date.now() + 5000; ; await delay(150)) {
+      const { nodes, ...node } = await this.see(what, options);
+      const at = middle(tappable(nodes, node).box);
+      still = before?.x === at.x && before.y === at.y ? still + 1 : 0;
+      if (still === 2 || Date.now() > end) {
+        await this.ask({ do: 'tap', ...at });
+        return seen.words;
+      }
+      before = at;
+    }
   }
 
   /** Types into the field that is on the screen. */
@@ -219,9 +240,31 @@ export class Emulator {
     return file;
   }
 
-  /** Takes the network away from the phone, or gives it back. */
-  async network(on) {
-    for (const way of ['wifi', 'data']) await this.shell('svc', way, on ? 'enable' : 'disable');
+  /** Has another app of the phone share a file of this computer: its sheet with the apps that take it opens. */
+  async share(file, type) {
+    const there = `/data/local/tmp/${basename(file)}`;
+    await this.adb('push', file, there);
+    await this.ask({ do: 'share', file: there, name: basename(file), type });
+    await this.shell('rm', there);
+  }
+
+  /** What everything goes over now: `WIFI`, `CELLULAR`, or nothing. */
+  async way() {
+    const said = await this.shell('dumpsys', 'connectivity');
+    const [, network] = /Active default network: (\d+)/.exec(said) ?? [];
+    const agent = said.split('\n').find((line) => network && line.includes(`NetworkAgentInfo{network{${network}}`));
+    return /Transports: (\w+)/.exec(agent ?? '')?.[1];
+  }
+
+  /** The bytes that apps may still write. */
+  async room() {
+    const [, line] = (await this.shell('df', '-k', '/data')).split('\n');
+    return Number(line.trim().split(/\s+/)[3]) * 1024;
+  }
+
+  /** Takes the network away from the phone, or gives it back. `ways`: mobile data alone, for one. */
+  async network(on, ways = ['wifi', 'data']) {
+    for (const way of ways) await this.shell('svc', way, on ? 'enable' : 'disable');
   }
 
   async close() {

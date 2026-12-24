@@ -6,7 +6,11 @@ import dev.dkk115.coy.model.Conversation
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Parcel
+import dev.dkk115.coy.model.Parcels
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
@@ -14,6 +18,8 @@ import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +53,9 @@ enum class Refusal {
 
 class RefusedException(val why: Refusal, message: String?) : Exception(message)
 
+/** What a person does to a file. */
+enum class FileAct { Accept, Refuse, Pause, Resume, Cancel }
+
 /** How a connection is made: it tells its news to the observer it is given. */
 typealias Way = suspend (PhoneObserver) -> CoreConnectionInterface
 
@@ -58,12 +67,14 @@ typealias Way = suspend (PhoneObserver) -> CoreConnectionInterface
  * whole values.
  *
  * [note] is given what the core said when something did not happen, in its own words: for the log, since no screen shows them.
- * [mayUseNetwork]: whether the phone lets the app speak to the computers of its own network.
+ * [mayUseNetwork]: whether the phone lets the app speak to the computers of its own network. [desk]: where files are kept, once that is ready;
+ * null when there can be none.
  */
 class Cores(
     private val scope: CoroutineScope,
     private val note: (String) -> Unit = {},
     private val mayUseNetwork: () -> Boolean = { true },
+    private val desk: Deferred<FileDesk?>? = null,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** [local]: it is reached over the phone's own network. */
@@ -78,7 +89,21 @@ class Cores(
         /** When its lists last had to be read anew, because they would have been wrong. */
         val broken = ArrayDeque<Long>()
 
+        val files = MutableStateFlow<Files>(Files.Opening)
+
+        /** The files of the connection before this one are being closed: two at a time would write the same notes. */
+        var closing: Job? = null
+
         @Volatile lateinit var mirror: Mirror
+    }
+
+    private sealed interface Files {
+        data object Opening : Files
+
+        data class Open(val files: CoreFilesInterface) : Files
+
+        /** This way to a computer has none. */
+        data object None : Files
     }
 
     private class Followed(val state: MutableStateFlow<Conversation>, var followers: Int = 0, var leaving: Job? = null) {
@@ -95,6 +120,11 @@ class Cores(
 
     /** What has become of the decisions made here, for as long as the requests are there. */
     val fates: StateFlow<Map<RequestRef, Fate>> = decided.asStateFlow()
+
+    private val passing = MutableStateFlow<Map<String, Parcels>>(emptyMap())
+
+    /** The files of each computer, by its id. They change a few times a second while one moves, and nothing else does with them. */
+    val files: StateFlow<Map<String, Parcels>> = passing.asStateFlow()
 
     /** When the decisions that are still on their way were made. */
     private val decidedAt = ConcurrentHashMap<RequestRef, Long>()
@@ -138,8 +168,27 @@ class Cores(
         gone?.let { it.generation++ }
         shown.update { all -> all.filter { it.id != id } }
         decided.update { all -> all.filterKeys { it.computer != id } }
+        passing.update { it - id }
         followed.keys.filter { it.computer == id }.forEach { followed.remove(it) }
+        gone?.let(::closeFiles)
         gone?.connection?.let { end(it) }
+    }
+
+    /** Waits until nothing writes the files of a computer that was [remove]d, and forgets what was kept of them under [association]. */
+    suspend fun forgetFiles(association: String, closing: Job?) {
+        closing?.join()
+        try {
+            desk?.await()?.forget(association)
+        } catch (failure: PhoneFailure) {
+            note("files are left: $failure")
+        }
+    }
+
+    /** What still has to end before the files of a computer can be forgotten. To be asked for before it is [remove]d. */
+    fun closingFiles(id: String): Job? {
+        val one = synchronized(held) { held[id] } ?: return null
+        closeFiles(one)
+        return one.closing
     }
 
     /** The app is in front again: whoever waits for the next try makes it now. */
@@ -184,6 +233,7 @@ class Cores(
         one.mirror = mirror
         val before = one.connection
         one.made.value = null
+        closeFiles(one)
         change(id) { copy(link = one.seen(Link.Connecting())) }
         // What is followed is told anew by the new connection.
         val open = followed.filterKeys { it.computer == id }
@@ -204,8 +254,136 @@ class Cores(
             if (one.generation != generation) return@launch end(connection)
             one.made.value = connection
             followed.keys.filter { it.computer == id }.forEach { open(it) }
+            openFiles(id, one, connection, generation)
         }
     }
+
+    // The files.
+
+    private suspend fun openFiles(id: String, one: Held, connection: CoreConnectionInterface, generation: Int) {
+        one.closing?.join()
+        val desk = desk?.await()
+        if (one.generation != generation) return
+        one.files.value =
+            try {
+                if (desk == null) Files.None else Files.Open(connection.files(desk, ToldOfFiles(id, one, connection, generation)))
+            } catch (failure: PhoneFailure) {
+                note("no files: $failure")
+                Files.None
+            }
+        // Whoever waits for one hears that there are none.
+        if (one.files.value == Files.None) passing.update { it + (id to Parcels(known = true)) }
+    }
+
+    private fun closeFiles(one: Held) {
+        val files = (one.files.value as? Files.Open)?.files
+        one.files.value = Files.Opening
+        if (files == null) return
+        one.closing =
+            scope.launch {
+                try {
+                    files.stop()
+                } catch (_: PhoneFailure) {
+                    // Whatever it held, the next one reads from the disk.
+                }
+                (files as? AutoCloseable)?.close()
+            }
+    }
+
+    /** Takes the news of the files in. They come on a thread of their own. */
+    private inner class ToldOfFiles(val id: String, val one: Held, val connection: CoreConnectionInterface, val generation: Int) : FilesObserver {
+        private var files: List<Parcel> = emptyList()
+
+        /** What there was when the core last said so, over the connection before this one at first. */
+        private var before = passing.value[id]?.all.orEmpty()
+
+        override fun updated(edits: List<FileEdit>, known: Boolean) {
+            if (one.generation != generation) return
+            try {
+                val next = ArrayList(files)
+                for (edit in edits) {
+                    when (edit) {
+                        is FileEdit.Splice -> next.splice(edit.at.place(), edit.remove.place(), edit.insert.map { it.toModel(id) })
+                        is FileEdit.Replace -> next.replace(edit.at.place(), edit.item.toModel(id)) { it.ref.id }
+                    }
+                }
+                files = next.onlyOnce { it.ref.id }
+                // Until the core has told what there is, what was seen before is seen still, beside what is sent meanwhile.
+                if (known) before = files
+                val seen = if (known) files else (files + before).distinctBy { it.ref.id }
+                passing.update { it + (id to Parcels(seen, known)) }
+            } catch (failure: WrongList) {
+                note("the files could not be taken in: $failure")
+                scope.launch {
+                    if (one.generation != generation) return@launch
+                    closeFiles(one)
+                    openFiles(id, one, connection, generation)
+                }
+                throw ObserverFailure.Failed(failure.message.orEmpty())
+            }
+        }
+    }
+
+    /** The files of a computer, once they can be spoken of; null when there are none. */
+    private suspend fun filesOf(computer: String): CoreFilesInterface? {
+        val one = synchronized(held) { held[computer] } ?: return null
+        val (files, link) =
+            combine(one.files, shown) { files, all -> files to all.find { it.id == computer }?.link }
+                .first { (files, link) -> files != Files.Opening || link == null || link is Link.Ended }
+        // Behind a connection that has ended nothing goes on, and nothing more is told.
+        return (files as? Files.Open)?.files.takeIf { link != null && link !is Link.Ended }
+    }
+
+    /** Comes back once what is done to files of this computer is taken down at once, or when there are none. */
+    suspend fun filesOpen(computer: String) {
+        filesOf(computer)
+    }
+
+    /**
+     * Sends files that the app can read by [NewFile.source]. They are in [files] when this comes back, and go when the computer is there. False
+     * when there is no way to send any.
+     */
+    suspend fun sendFiles(computer: String, files: List<NewFile>): Boolean = try {
+        filesOf(computer)?.send(files) != null
+    } catch (failure: PhoneFailure) {
+        note("not sent: $failure")
+        false
+    }
+
+    /** What a person does to files is seen at once, and the computer hears of it when it is there. */
+    fun act(files: List<FileRef>, act: FileAct) {
+        files.groupBy { it.computer }.forEach { (computer, refs) ->
+            val open = (synchronized(held) { held[computer] }?.files?.value as? Files.Open)?.files
+            if (open != null) {
+                refs.forEach { open.act(it.id, act) }
+            } else {
+                // The app was started for the button of a notification.
+                scope.launch { filesOf(computer)?.let { files -> refs.forEach { files.act(it.id, act) } } }
+            }
+        }
+    }
+
+    private fun CoreFilesInterface.act(id: String, act: FileAct) = when (act) {
+        FileAct.Accept -> accept(id)
+        FileAct.Refuse -> refuse(id)
+        FileAct.Pause -> pause(id)
+        FileAct.Resume -> resume(id)
+        FileAct.Cancel -> cancel(id)
+    }
+
+    /** What was last said to [letMove]. */
+    @Volatile private var leave: Leave? = null
+
+    /** Which files may move from now on. It has to be said before one is accepted that may not move without it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun letMove(leave: Leave) {
+        this.leave = leave
+        val desk = desk ?: return
+        // Whoever had to wait for the desk says what holds by then, and not what held before.
+        if (desk.isCompleted) heed(desk.getCompleted()) else scope.launch { heed(desk.await()) }
+    }
+
+    private fun heed(desk: FileDesk?) = leave?.let { desk?.letMove(it.all, it.these.toList()) }
 
     private fun end(connection: CoreConnectionInterface) {
         scope.launch {
@@ -317,6 +495,7 @@ class Cores(
         while (time - one.broken.first() > BROKEN_WITHIN.inWholeMilliseconds) one.broken.removeFirst()
         if (one.broken.size > BROKEN_AT_MOST) {
             one.generation++
+            closeFiles(one)
             change(id) { copy(link = Link.Ended(End.Failed), lastThere = lastThere ?: time) }
         } else {
             connect(id, one)
@@ -327,6 +506,7 @@ class Cores(
     private fun giveUp(one: Held, generation: Int) {
         if (one.generation != generation) return
         one.generation++
+        closeFiles(one)
         val connection = one.connection ?: return
         one.made.value = null
         end(connection)

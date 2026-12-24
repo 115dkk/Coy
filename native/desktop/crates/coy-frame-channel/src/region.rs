@@ -101,9 +101,9 @@ fn map_file(file: &File) -> Result<MmapRaw, ChannelError> {
     if file.metadata()?.len() < HEADER as u64 {
         return Err(ChannelError::BadLayout("short header".into()));
     }
-    // SAFETY: create_new + a single set_len before mapping; participants never
-    // resize or replace a live file. Only trusted peers using this protocol may
-    // modify it. Immediately take raw ownership so no &[u8] or &mut [u8] ever
+    // SAFETY: create_new, and the whole length before mapping; participants never
+    // resize or replace a live file, and an engine that a page has taken over is
+    // kept from it by its fence. Immediately take raw ownership so no &[u8] or &mut [u8] ever
     // spans the map while the peer is changing parts of it.
     let map = MmapRaw::from(unsafe { MmapMut::map_mut(file)? });
     if map.len() < HEADER || !map.as_ptr().cast::<Control>().is_aligned() {
@@ -122,9 +122,11 @@ fn control(map: &MmapRaw) -> &Control {
 impl Region {
     pub fn init(file: &File, layout: Layout) -> Result<Self, ChannelError> {
         let epoch = unix_micros();
+        #[cfg(not(unix))]
         file.set_len(layout.len as u64)?;
-        // Up to here nothing of the file is on the disk but its length, and a disk that is full says so to whoever first writes to a part of
-        // it, with a signal that ends the program. The reader writes to the header and to the ring, so those two get their room now.
+        // A disk that is full says so to whoever first writes to a part of the file that has no room on it yet, with a signal that ends the
+        // program. The reader writes to the header and to the ring, so those two get their room now. The ring is the end of the file, which
+        // gives it its length: an engine behind its fence may not set one (docs/adr/0029).
         #[cfg(unix)]
         for (at, len) in [(0, HEADER), (layout.ring, layout.len - layout.ring)] {
             std::os::unix::fs::FileExt::write_all_at(file, &vec![0; len], at as u64)?;
@@ -203,8 +205,9 @@ impl Region {
 
     /// Safety: caller has acquired and pinned this publication until the returned borrow ends.
     pub unsafe fn frame(&self, slot: u32, seq: u64) -> Option<Frame<'_>> {
-        // SAFETY: pin covers both the metadata and pixels of the checked slot.
-        let meta = unsafe { &*self.metadata(slot) };
+        // SAFETY: pin covers both the metadata and pixels of the checked slot. One
+        // read, so that a writer that ignores the pin cannot change what was judged.
+        let meta = unsafe { self.metadata(slot).read_volatile() };
         let width = u32::from_le(meta.width);
         let height = u32::from_le(meta.height);
         let len = self.layout.pixel_len(width, height).ok()?;

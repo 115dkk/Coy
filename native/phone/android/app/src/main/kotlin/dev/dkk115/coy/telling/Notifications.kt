@@ -16,14 +16,30 @@ import dev.dkk115.coy.markdown.plainWords
 import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.Stage
+import dev.dkk115.coy.model.Traffic
+import dev.dkk115.coy.model.Turn
+import dev.dkk115.coy.store.Passing
+import dev.dkk115.coy.store.Reply
 import dev.dkk115.coy.ui.Place
+import dev.dkk115.coy.ui.files.isApp
+import dev.dkk115.coy.ui.files.viewing
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.words
 import dev.dkk115.coy.words.Action
 import dev.dkk115.coy.words.CoreText
+import dev.dkk115.coy.words.amount
+import dev.dkk115.coy.words.bytes
 import dev.dkk115.coy.words.counted
+import dev.dkk115.coy.words.lostLine
+import dev.dkk115.coy.words.lostTitle
+import dev.dkk115.coy.words.questionWords
+import dev.dkk115.coy.words.speed
+import dev.dkk115.coy.words.stageWords
 import dev.dkk115.coy.words.text
 
 /** The kinds of notification, each of which the person can turn off or silence in the phone's settings. */
@@ -32,6 +48,15 @@ enum class Kind(val id: String, val title: Int, val importance: Int) {
     Questions("questions", R.string.channel_questions, NotificationManager.IMPORTANCE_HIGH),
     Ended("ended", R.string.channel_ended, NotificationManager.IMPORTANCE_DEFAULT),
     Failed("failed", R.string.channel_failed, NotificationManager.IMPORTANCE_DEFAULT),
+
+    /** A file wants to come over mobile data. */
+    Files("files", R.string.channel_files, NotificationManager.IMPORTANCE_HIGH),
+
+    /** Files have come, or did not get through. */
+    Came("came", R.string.channel_came, NotificationManager.IMPORTANCE_DEFAULT),
+
+    /** Files are on their way: as quiet as the next one, which it stands in for. */
+    Passing("passing", R.string.channel_passing, NotificationManager.IMPORTANCE_LOW),
 
     /** That the connection is held. It makes no sound and stands below the others. */
     Staying("staying", R.string.channel_staying, NotificationManager.IMPORTANCE_LOW),
@@ -43,7 +68,8 @@ class Notifications(
     /** The app has a lock: nothing is allowed past it, and with [veiled] nothing of it is told. */
     private val locked: () -> Boolean,
     private val veiled: () -> Boolean,
-) : Shelf {
+) : Shelf,
+    FileBoard {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val resources get() = context.resources
 
@@ -89,7 +115,7 @@ class Notifications(
                 Kind.Requests -> R.string.note_request
                 Kind.Questions -> R.string.note_question
                 Kind.Failed -> R.string.note_failed
-                Kind.Ended, Kind.Staying -> R.string.note_ended
+                Kind.Ended, Kind.Staying, Kind.Files, Kind.Came, Kind.Passing -> R.string.note_ended
             }
         return builder(kind).setContentTitle(resources.text(what)).setContentIntent(opens(note.place, note.tag)).setAutoCancel(note !is Note.Asks)
     }
@@ -216,12 +242,163 @@ class Notifications(
             .build()
     }
 
-    fun stay(stay: Stay?) = manager.notify(STAYING, staying(stay))
+    /** What the service shows ([staying], [files]), another way. */
+    fun stay(notification: Notification) = manager.notify(STAYING, notification)
+
+    // Files. Their names are words too, so nothing of them stands on a locked phone when the app has a lock.
+
+    override fun put(note: FileNote, quietly: Boolean) = manager.notify(note.tag, FILE, note.drawn(quietly))
+
+    override fun takeFile(tag: String) = manager.cancel(tag, FILE)
+
+    override fun filesThere(): Set<String> = manager.activeNotifications.filter { it.id == FILE }.mapNotNullTo(HashSet()) { it.tag }
+
+    internal fun drawn(note: FileNote): Notification = note.drawn(quietly = false)
+
+    private fun FileNote.drawn(quietly: Boolean): Notification {
+        val (kind, what) =
+            when (this) {
+                is FileNote.Asks -> Kind.Files to R.string.note_file_asks
+                is FileNote.Came -> Kind.Came to R.string.note_file_came
+                is FileNote.Lost -> Kind.Came to R.string.note_file_lost
+                is FileNote.Paused -> Kind.Passing to R.string.files_paused
+            }
+
+        fun bare() =
+            builder(kind).setContentTitle(resources.text(what)).setContentIntent(opens(Place.Files(computer), tag)).setAutoCancel(this !is FileNote.Asks)
+        if (veiled()) return bare().setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(quietly).build()
+        val seen = if (locked()) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PRIVATE
+        val whole = bare().setVisibility(seen).setPublicVersion(bare().build()).setOnlyAlertOnce(quietly)
+        // That holds for one that still hangs there. One that comes back is quiet as part of a group whose first would make the sound.
+        if (quietly) whole.setGroup(QUIET).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+        name?.let(whole::setSubText)
+        when (this) {
+            is FileNote.Asks -> {
+                whole.asks(this)
+            }
+
+            is FileNote.Came -> {
+                whole.came(this)
+            }
+
+            is FileNote.Lost -> {
+                whole.says(
+                    resources.lostTitle(files),
+                    files.asReversed().joinToString("\n") { resources.lostLine(it, alone = files.size == 1) },
+                )
+            }
+
+            is FileNote.Paused -> {
+                whole
+                    .says(
+                        resources.text(R.string.files_paused),
+                        files.named(),
+                    ).addAction(button(R.string.files_resume, tag, files, FilesReceiver.RESUME))
+            }
+        }
+        return whole.build()
+    }
+
+    private fun List<Parcel>.named() = joinToString("\n") { withoutDisguise(it.name) }
+
+    private fun Notification.Builder.asks(note: FileNote.Asks) {
+        val question = note.question
+        val words = resources.questionWords(question, note.from)
+        says(words.title, listOfNotNull(words.what, words.why).joinToString("\n"))
+        // Past the app's lock nobody decides anything.
+        if (locked()) return
+// Large text leaves room for two of them. Who wants neither opens it.
+        if (resources.configuration.fontScale < LARGE || !question.metered) {
+            addAction(answer(if (question.comes) R.string.file_no else R.string.cancel, note, Reply.No))
+        }
+        if (question.metered) {
+            addAction(answer(if (question.comes) R.string.file_take_wifi else R.string.file_send_wifi, note, Reply.OnWifi))
+        }
+        addAction(answer(if (question.comes) R.string.file_take else R.string.send, note, Reply.Now))
+    }
+
+    private fun answer(name: Int, note: FileNote.Asks, reply: Reply) = button(name, note.tag, note.question.files, reply.name, note.question.metered)
+
+    private fun Notification.Builder.came(note: FileNote.Came) {
+        val one = note.files.singleOrNull()
+        if (one == null) {
+            says(resources.counted(R.plurals.files_came, note.files.size), note.files.asReversed().take(LINES).named())
+            return
+        }
+        says(withoutDisguise(one.name), listOfNotNull(resources.text(R.string.note_file_came), one.size?.let(resources::bytes)).joinToString(CoreText.AND))
+        val view = one.place?.let { viewing(it, one.name) } ?: return
+        // An app is installed by the phone, and only when the person says so there.
+        val open =
+            PendingIntent.getActivity(
+                context,
+                0,
+                view.setIdentifier("${note.tag}/open"),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        if (!locked()) {
+            addAction(
+                Notification.Action.Builder(null as Icon?, resources.text(if (isApp(one.name)) R.string.file_install else R.string.file_open), open).build(),
+            )
+        }
+    }
+
+    private fun button(name: Int, tag: String, files: List<Parcel>, what: String, metered: Boolean = false): Notification.Action {
+        val intent =
+            Intent(context, FilesReceiver::class.java)
+                .setIdentifier("$tag/$what")
+                .putExtra(FilesReceiver.COMPUTERS, files.map { it.ref.computer }.toTypedArray())
+                .putExtra(FilesReceiver.IDS, files.map { it.ref.id }.toTypedArray())
+                .putExtra(FilesReceiver.WHAT, what)
+                .putExtra(FilesReceiver.METERED, metered)
+        val sent = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return Notification.Action.Builder(null as Icon?, resources.text(name), sent).build()
+    }
+
+    /** One for all files that are on their way, in place of [staying]; null while none is. Those that are paused are not. [there]: a computer is. */
+    fun files(passing: Passing, steady: Map<FileRef, Long>, there: Boolean): Notification? {
+        val going = passing.traffic.flatMap { it.files }.filter { it.stage != Stage.Paused && passing.turn(it) != Turn.AwaitsWifi }
+        if (going.isEmpty() && passing.ready.isEmpty()) return null
+        val whole = builder(Kind.Passing).setOngoing(true).setShowWhen(false).setCategory(Notification.CATEGORY_PROGRESS)
+        // Between the moment in which the phone locks and the one in which this is written anew it still has the name of the file.
+        if (locked()) whole.setVisibility(if (veiled()) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_SECRET)
+        val at = passing.traffic.singleOrNull()?.computer?.let(Place::Files)
+        whole.setContentIntent(opens(at ?: Place.Home, "passing"))
+        // A small file is there before anybody has read that it comes.
+        whole.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
+        if (going.isEmpty()) return whole.setContentTitle(resources.text(R.string.files_preparing)).setProgress(0, 0, true).build()
+        val traffic = Traffic("", going)
+        val name = going.singleOrNull()?.name?.let(::withoutDisguise) ?: resources.counted(R.plurals.files, going.size)
+        val title =
+            resources.text(
+                when {
+                    going.all { it.comes } -> R.string.files_coming
+                    going.none { it.comes } -> R.string.files_going
+                    else -> R.string.files_passing
+                },
+            )
+        val moves = traffic.stage == Stage.Moving
+        val speed = going.mapNotNull { steady[it.ref] }.takeIf { it.isNotEmpty() && it.size == going.count { file -> file.stage == Stage.Moving } }?.sum()
+        val state = if (moves) resources.amount(traffic.held, traffic.size) else resources.stageWords(traffic.stage, going.all { it.comes }, there)
+        whole.setContentTitle(if (veiled()) title else name)
+        whole.setContentText(listOfNotNull(title.takeIf { !veiled() }, state, speed?.let { resources.speed(it) }).joinToString(CoreText.AND))
+        val size = traffic.size
+        whole.setProgress(PARTS, if (size == null || size == 0L) 0 else (traffic.held * PARTS / size).toInt(), size == null || !moves)
+        if (!locked()) whole.addAction(button(R.string.files_pause, "passing", going.take(AT_MOST), FilesReceiver.PAUSE))
+        return whole.build()
+    }
 
     companion object {
         const val PLACE = "place"
         const val STAYING = 1
         private const val NOTE = 2
+        private const val FILE = 3
+        private const val PARTS = 1_000
+        private const val QUIET = "quiet"
+        private const val LINES = 6
+        private const val LARGE = 1.4f
+
+        /** An intent has room for the names of so many files. */
+        private const val AT_MOST = 1_000
         private const val SAID_MS = 6_000L
 
         // The text of a notification, its widest form on a tablet, and what stands beside the text: margins, icon, time, arrow.

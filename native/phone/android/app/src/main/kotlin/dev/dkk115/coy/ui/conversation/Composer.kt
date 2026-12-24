@@ -3,7 +3,9 @@ package dev.dkk115.coy.ui.conversation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -49,37 +51,49 @@ import dev.dkk115.coy.words.text
  * both, for the message waits for the turn to end.
  */
 @Composable
-fun Composer(field: TextFieldState, hint: String, onSend: () -> Unit, modifier: Modifier = Modifier, onStop: (() -> Unit)? = null) {
+fun Composer(field: TextFieldState, hint: String, onSend: () -> Unit, modifier: Modifier = Modifier, onStop: (() -> Unit)? = null, files: FieldFiles? = null) {
     val colors = Coy.colors
-    val filled by remember(field) { derivedStateOf { field.text.isNotBlank() } }
-    Row(
+    val typed by remember(field) { derivedStateOf { field.text.isNotBlank() } }
+    val filled = typed || files?.pieces.orEmpty().isNotEmpty()
+    Column(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
             .background(colors.composer)
-            .border(1.dp, colors.border, RoundedCornerShape(26.dp))
-            .padding(end = 2.dp),
-        verticalAlignment = Alignment.Bottom,
+            .border(1.dp, colors.border, RoundedCornerShape(26.dp)),
     ) {
-        Field(field, hint, Modifier.weight(1f).padding(start = 18.dp, top = 13.dp, bottom = 13.dp, end = 4.dp), onSend = { if (filled) onSend() })
-        // As high as a field of one line: the buttons stand beside the last line, in the middle of it.
-        val line = with(LocalDensity.current) { Type.title.lineHeight.toDp() } + 26.dp
-        val place = Modifier.padding(vertical = ((line - TouchSize) / 2).coerceAtLeast(0.dp))
-        if (onStop != null) {
-            IconAct(Icons.Stop, text(R.string.stop), onStop, place, plate = colors.plate, iconSize = 24.dp)
-        }
-        if (onStop == null || filled) {
-            IconAct(
-                Icons.Up,
-                text(R.string.send),
-                onSend,
-                place,
-                enabled = filled,
-                tint = if (filled) colors.onFill else colors.muted,
-                plate = if (filled) colors.fill else colors.plate,
-                iconSize = 20.dp,
-            )
-        }
+        if (files != null && files.pieces.isNotEmpty()) PieceRow(files)
+        Row(Modifier.fillMaxWidth().padding(end = 2.dp), verticalAlignment = Alignment.Bottom) { Writing(field, hint, onSend, filled, onStop, files) }
+    }
+}
+
+@Composable
+private fun RowScope.Writing(field: TextFieldState, hint: String, onSend: () -> Unit, filled: Boolean, onStop: (() -> Unit)?, files: FieldFiles?) {
+    val colors = Coy.colors
+    // As high as a field of one line: the buttons stand beside the last line, in the middle of it.
+    val line = with(LocalDensity.current) { Type.title.lineHeight.toDp() } + 26.dp
+    val place = Modifier.padding(vertical = ((line - TouchSize) / 2).coerceAtLeast(0.dp))
+    if (files != null) Plus(files, place.padding(start = 2.dp))
+    Field(
+        field,
+        hint,
+        Modifier.weight(1f).padding(start = if (files == null) 18.dp else 2.dp, top = 13.dp, bottom = 13.dp, end = 4.dp),
+        onSend = { if (filled) onSend() },
+    )
+    if (onStop != null) {
+        IconAct(Icons.Stop, text(R.string.stop), onStop, place, plate = colors.plate, iconSize = 24.dp)
+    }
+    if (onStop == null || filled) {
+        IconAct(
+            Icons.Up,
+            text(R.string.send),
+            onSend,
+            place,
+            enabled = filled,
+            tint = if (filled) colors.onFill else colors.muted,
+            plate = if (filled) colors.fill else colors.plate,
+            iconSize = 20.dp,
+        )
     }
 }
 

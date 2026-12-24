@@ -8,6 +8,7 @@
 //! two ways at once, and the paste would overtake the key before it.
 #![allow(clippy::disallowed_methods, reason = "what waits here is a thread of its own")]
 
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -112,13 +113,14 @@ pub struct Pipe {
 }
 
 impl Pipe {
-    /// Connects to the engine. It comes back at once: what goes wrong ends [`Incoming`].
-    pub fn open(way: &Way) -> std::io::Result<(Pipe, Incoming, UnboundedReceiver<News>)> {
+    /// Connects to the engine. It comes back at once: what goes wrong ends [`Incoming`]. The engine names the frames of the page, and the folder
+    /// that they are in is known here.
+    pub fn open(way: &Way, folder: PathBuf) -> std::io::Result<(Pipe, Incoming, UnboundedReceiver<News>)> {
         let (client, incoming) = PageClient::connect(&way.address, &way.token);
         let (orders, taken) = mpsc::channel();
         let (tell, news) = unbounded_channel();
         let slot = Slot::default();
-        let thread = Thread { client, frames: None, shown: true, lively: Instant::now(), slot: slot.clone(), tell };
+        let thread = Thread { client, folder, frames: None, shown: true, lively: Instant::now(), slot: slot.clone(), tell };
         thread::Builder::new().name("page".into()).spawn(move || thread.run(&taken))?;
         Ok((Pipe { orders, slot }, incoming, news))
     }
@@ -140,6 +142,8 @@ impl Pipe {
 
 struct Thread {
     client: PageClient,
+    /// Of the frames.
+    folder: PathBuf,
     frames: Option<FrameReader>,
     shown: bool,
     /// When the page was last touched or last moved.
@@ -191,7 +195,7 @@ impl Thread {
                     let _ = self.tell.send(News::TooLong);
                 }
             }
-            Order::Frames(name) => match FrameReader::open(&name) {
+            Order::Frames(name) => match FrameReader::open(&self.folder, &name) {
                 Ok(frames) => self.frames = Some(frames),
                 Err(error) => drop(self.tell.send(News::NoFrames(error.to_string()))),
             },
@@ -266,9 +270,9 @@ mod tests {
         let (tell, engine) = mpsc::channel();
         let server = PageServer::start(move |what| drop(tell.send(what))).unwrap();
         let name = format!("coy-desktop-test-{}", std::process::id());
-        let mut frames = FrameWriter::create(&name, 64, 64).unwrap();
+        let mut frames = FrameWriter::create(&std::env::temp_dir(), &name, 64, 64).unwrap();
         let way = Way { page_id: "p".into(), address: server.address().to_string(), token: server.token().into() };
-        let (pipe, _incoming, mut news) = Pipe::open(&way).unwrap();
+        let (pipe, _incoming, mut news) = Pipe::open(&way, std::env::temp_dir()).unwrap();
         pipe.order(Order::Frames(name));
         let key = |key: &str| InputEvent::KeyDown { key: key.into(), text: Some(key.into()), modifiers: 0 };
         pipe.order(Order::Put(key("a")));

@@ -1,9 +1,11 @@
 // The app as it is released, in an emulator, as the phone lab uses it: looked at and touched as a person would (lib/emulator.mjs).
 // Its camera sees the picture that was taken of the PC's screen. The words are those of the app in Korean
 // (native/phone/android/app/src/main/res/values-ko).
-import { setTimeout as delay } from 'node:timers/promises';
+import { statSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Emulator } from './emulator.mjs';
+import { until } from './until.mjs';
 
 const APP = 'dev.dkk115.coy';
 const word = (text) => new RegExp(`^${text}$`);
@@ -80,6 +82,8 @@ export class AppPhone {
     await happens();
     await delay(2000);
     await emulator.network(true);
+    // Mobile data is there first. A file that is shared then has to be asked about.
+    await until('the Wi-Fi again', async () => (await emulator.way()) === 'WIFI');
   }
 
   async answered(answer) {
@@ -99,6 +103,88 @@ export class AppPhone {
     await emulator.tap(word('허용'));
     await emulator.see(drawn(answer));
     await emulator.picture('allowed');
+    this.said.push(answer);
+  }
+
+  /** Shares a file of another app with the computer, as it stands: into the conversation of a moment ago. */
+  async share(file, type) {
+    const { emulator } = this;
+    await emulator.share(file, type);
+    // The app copies a share of up to a tenth of the room that is left. A larger one it only borrows, and loses when it is thrown out.
+    const [size, room] = [statSync(file).size, await emulator.room()];
+    if (size > room / 10) throw new Error(`the phone has ${room} bytes left, too few for a share of ${size}`);
+    const sheet = '컴퓨터로 보내기';
+    const either = /^Coy$|컴퓨터로 보내기/;
+    const { words } = await emulator.see(either, { seconds: 15 }).catch(async () => {
+      // The phone shows the first few apps that take the file. The others are further down.
+      await emulator.shell('input', 'swipe', '540', '1900', '540', '700', '400');
+      return emulator.see(either);
+    });
+    if (!words.includes(sheet)) {
+      await emulator.picture('share-sheet');
+      await emulator.tap(word('Coy'));
+    }
+    await emulator.see(sheet);
+    await emulator.see(basename(file));
+    await emulator.picture('share');
+    await emulator.tap(word('보내기'));
+  }
+
+  /** The app, thrown out of the memory first when it is to begin `anew`, with what the files say on its first screen. */
+  async sees(what, { anew = false } = {}) {
+    if (anew) {
+      // What was shared a moment ago is written down by then.
+      await delay(3000);
+      await this.emulator.shell('am', 'force-stop', APP);
+    }
+    await this.launch();
+    await this.emulator.see(what);
+    await this.emulator.picture('files-at-home');
+  }
+
+  /** Goes on with files that are paused, on their page. */
+  async goesOnWith(names) {
+    const { emulator } = this;
+    await emulator.tap(/^파일 \d+개/);
+    for (const name of names) await emulator.tap(word(`재개, ${name}`));
+    await emulator.picture('files');
+  }
+
+  /** The phone leaves the Wi-Fi, and does so only a moment after it is told to. */
+  async leavesWifi() {
+    await this.emulator.network(false, ['wifi']);
+    await until('mobile data alone', async () => (await this.emulator.way()) === 'CELLULAR');
+    await delay(2000);
+  }
+
+  /** Without Wi-Fi a file waits for a word, and comes after it. */
+  async takesOverMobileData(name) {
+    const { emulator } = this;
+    await this.launch();
+    await emulator.see('모바일 데이터로 받을까요?', { seconds: 60 });
+    await emulator.see(name);
+    await emulator.picture('mobile-data');
+    await emulator.tap(word('받기'));
+  }
+
+  /** What the app has put into the folder that every other app sees. */
+  async landed(name, folder) {
+    await this.emulator.adb('pull', `/sdcard/Download/Coy/${name}`, folder);
+    return join(folder, name);
+  }
+
+  /** Says something about the files that lie in the field of the conversation. */
+  async saysOfFiles(names, text, answer) {
+    const { emulator } = this;
+    // From the first screen, wherever the app was.
+    await emulator.shell('am', 'force-stop', APP);
+    await this.launch();
+    await emulator.tap(/숫자 세기|하나부터/);
+    for (const name of names) await emulator.see(name);
+    await emulator.type(text);
+    await emulator.picture('message-with-files');
+    await emulator.tap(word('보내기'));
+    await emulator.see(drawn(answer));
     this.said.push(answer);
   }
 

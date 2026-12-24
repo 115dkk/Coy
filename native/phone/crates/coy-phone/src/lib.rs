@@ -6,6 +6,7 @@
 //! of the constructor alone. One tokio runtime serves them all. A call runs on it and not on the coroutine that waits for it: a coroutine
 //! that is cancelled, because its screen was left, takes back no message that is on its way.
 
+mod files;
 mod reach;
 mod rows;
 mod types;
@@ -19,6 +20,9 @@ use mixdog_app_server_client::discovery::Endpoint;
 use mixdog_app_server_client::ws::{FixedEndpoint, WsConnector};
 use tokio::runtime::Runtime;
 
+pub use files::{
+    CoreFiles, DrawerFailure, FileDesk, FileDrawer, FileEdit, FileItem, FileProblem, FileState, FileWay, FilesObserver, LandedFile, NewFile, new_file_id,
+};
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
 pub use types::{
@@ -188,6 +192,13 @@ impl CoreConnection {
 
     pub fn network_changed(&self) {
         self.connection.network_changed();
+    }
+
+    /// The files between this phone and the core. There is one of these at a time for a core: the one before has to be stopped. Refused
+    /// for a connection over a port of the phone itself.
+    pub fn files(&self, desk: Arc<FileDesk>, observer: Arc<dyn FilesObserver>) -> Result<Arc<CoreFiles>, PhoneFailure> {
+        let _on_runtime = RUNTIME.enter();
+        CoreFiles::open(&self.connection, desk, observer)
     }
 
     /// A numeric socket address, with brackets around an IPv6 address.

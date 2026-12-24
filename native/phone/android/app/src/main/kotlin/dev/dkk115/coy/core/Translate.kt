@@ -8,14 +8,18 @@ import dev.dkk115.coy.model.ChangedPart
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Given
 import dev.dkk115.coy.model.Handing
+import dev.dkk115.coy.model.Hitch
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Option
+import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.Waiting
@@ -278,3 +282,46 @@ private fun ToolState.toModel(): ModelToolState = when (this) {
     ToolState.FAILED -> ModelToolState.Failed
     ToolState.UNKNOWN -> ModelToolState.Unknown
 }
+
+internal fun FileItem.toModel(computer: String): Parcel = Parcel(
+    ref = FileRef(computer, id),
+    comes = way == FileWay.TO_PHONE,
+    name = name,
+    // An empty file is told from one that nobody has looked at by what has become of it.
+    size = size.takeIf { it > 0 || state != FileState.UNHEARD },
+    agent = agent?.let { SessionRef(computer, it) },
+    note = note?.ifBlank { null },
+    session = session?.let { SessionRef(computer, it) },
+    stage =
+        when (state) {
+            FileState.UNHEARD -> Stage.Unheard
+            FileState.OFFERED -> Stage.Offered
+            FileState.WAITING -> Stage.Waiting
+            FileState.MOVING -> Stage.Moving
+            FileState.PAUSED -> Stage.Paused
+            FileState.DONE -> Stage.Done
+            FileState.REFUSED -> Stage.Refused
+            FileState.CANCELLED -> Stage.Cancelled
+            FileState.FAILED -> Stage.Failed
+        },
+    why =
+        when (why) {
+            null -> null
+            FileProblem.CHANGED -> Hitch.Changed
+            FileProblem.NO_SPACE -> Hitch.NoSpace
+            FileProblem.UNREADABLE -> Hitch.Unreadable
+            FileProblem.UNWRITABLE -> Hitch.Unwritable
+            FileProblem.UNKNOWN_OFFER -> Hitch.Unknown
+            FileProblem.PHONE_REMOVED -> Hitch.PhoneRemoved
+            FileProblem.PROTOCOL -> Hitch.Protocol
+            FileProblem.NO_SESSION -> Hitch.NoSession
+            FileProblem.NO_DOWNLOADS -> Hitch.NoDownloads
+            FileProblem.TOO_OLD -> Hitch.TooOld
+            FileProblem.REFUSED -> Hitch.Refused
+        },
+    held = held,
+    place = place,
+    at = at,
+    changedAt = changedAt,
+    told = told,
+)

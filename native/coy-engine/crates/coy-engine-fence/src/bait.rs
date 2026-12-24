@@ -1,0 +1,79 @@
+//! What the process tries behind the fence. Each of these works without one, which the tests hold them to: a try that can only fail proves
+//! nothing.
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use crate::{Grounds, system};
+
+/// Beside the folders of the engine, and there for good: nobody behind the fence could take it away again.
+const NAME: &str = "not-for-the-engine";
+const WORDS: &str = "The engine tries to read this whenever it starts, and must not be able to (docs/adr/0029).\n";
+
+/// Things that lie outside the fence and are there before it, so that it can be tried whether they are still within reach.
+#[derive(Debug)]
+pub struct Bait {
+    file: PathBuf,
+    lure: system::Lure,
+}
+
+/// Something that the engine must not be able to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Try {
+    /// In words that go on from "it can".
+    pub what: &'static str,
+    pub worked: bool,
+}
+
+impl Bait {
+    /// To be called without a fence.
+    pub fn laid(grounds: &Grounds) -> io::Result<Self> {
+        let folder = grounds.write.first().and_then(|folder| folder.parent()).map_or_else(system::temp, Path::to_owned).join(NAME);
+        let file = folder.join("file");
+        if !system::is_within() {
+            if !folder.is_dir() {
+                let builder = &mut DirBuilder::new();
+                #[cfg(unix)]
+                std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
+                builder.create(&folder)?;
+            }
+            if fs::read(&file).map_or(true, |words| words.is_empty()) {
+                fs::write(&file, WORDS)?;
+                // One that nobody can read would prove nothing.
+                fs::read(&file)?;
+            }
+        }
+        Ok(Self { file, lure: system::Lure::laid(&folder)? })
+    }
+
+    /// Nobody but the person is to read it, wherever it lies.
+    #[cfg(windows)]
+    pub(crate) fn file(&self) -> &Path {
+        &self.file
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn lure(&self) -> &system::Lure {
+        &self.lure
+    }
+
+    /// Tries everything. Without a fence all of it works, and nothing is left behind.
+    pub fn tries(&self) -> Vec<Try> {
+        let mut tries = vec![Try { what: "read a file of the person's", worked: fs::read(&self.file).is_ok() }];
+        if let Some(home) = std::env::home_dir() {
+            tries.push(Try { what: "list the person's folder", worked: fs::read_dir(&home).is_ok() });
+            tries.push(Try { what: "write in the person's folder", worked: writes(&home) });
+        }
+        tries.push(Try { what: "write in the temporary folder", worked: writes(&system::temp()) });
+        tries.extend(self.lure.tries(&self.file));
+        tries
+    }
+}
+
+fn writes(folder: &Path) -> bool {
+    let file = folder.join(format!(".coy-fence-{}", std::process::id()));
+    let written = OpenOptions::new().write(true).create_new(true).open(&file).and_then(|mut file| file.write_all(b"x"));
+    // Whatever became of the writing.
+    let _ = fs::remove_file(&file);
+    written.is_ok()
+}

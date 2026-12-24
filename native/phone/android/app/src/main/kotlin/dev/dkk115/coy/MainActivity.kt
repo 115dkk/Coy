@@ -2,9 +2,7 @@ package dev.dkk115.coy
 
 import android.content.Intent
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -15,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.ui.CoyRoot
 import dev.dkk115.coy.ui.Places
+import dev.dkk115.coy.ui.hideFromRecents
 import dev.dkk115.coy.ui.theme.CoyTheme
 import dev.dkk115.coy.ui.theme.isDark
 
@@ -48,16 +47,6 @@ class MainActivity : ComponentActivity() {
     /** Goes to where a notification leads. */
     private fun follow(intent: Intent) {
         app.going.value = intent.getStringArrayExtra(Notifications.PLACE)?.let { Places.place(it.toList()) } ?: return
-    }
-
-    /** The list of recent apps shows how an app was left. */
-    private fun hideFromRecents(hide: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            setRecentsScreenshotEnabled(!hide)
-        } else {
-            // Before that it takes the person's own pictures of the screen away as well.
-            window.setFlags(if (hide) WindowManager.LayoutParams.FLAG_SECURE else 0, WindowManager.LayoutParams.FLAG_SECURE)
-        }
     }
 
     override fun onStart() {

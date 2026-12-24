@@ -10,32 +10,35 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use coy_frame_channel::{FrameReader, InputEvent};
-use coy_page_link::{PageClient, ToDesktop};
+use coy_page_link::{Folders, PageClient, ToDesktop};
 
 use serde_json::json;
-use support::{accept, follow, listen, profile};
+use support::{accept, data, follow, listen};
 
 const SOON: Duration = Duration::from_secs(5);
 
-/// Ends with the test, however that ends.
-struct Program(Child);
+/// What it says first, for the core's log. Only where a system has no fence for it does it go on without one.
+const BEHIND: &str = "INFO the engine is behind its fence: ";
+
+/// Ends with the test, however that ends, and its data folder goes with it.
+struct Program(Child, PathBuf);
 
 impl Drop for Program {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
-        let _ = std::fs::remove_dir_all(profile());
+        let _ = std::fs::remove_dir_all(&self.1);
     }
 }
 
 impl Program {
-    fn start(line: &str) -> Self {
+    fn start(line: &str, data: PathBuf) -> Self {
         let name = format!("examples/stand-in{}", std::env::consts::EXE_SUFFIX);
         let test = std::env::current_exe().unwrap();
         let program: PathBuf = test.ancestors().map(|folder| folder.join(&name)).find(|path| path.is_file()).expect("cargo test builds the examples");
         let mut child = Command::new(program).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(line.as_bytes()).unwrap();
-        Self(child)
+        Self(child, data)
     }
 
     /// Whether it ended well, and what it said.
@@ -63,23 +66,23 @@ impl Program {
 
 #[test]
 fn it_shows_a_page_rests_and_goes_with_its_core() {
-    let (listener, line) = listen();
-    // What an engine that was killed leaves behind. No program has this number.
-    #[cfg(target_os = "linux")]
-    let left = std::env::temp_dir().join(format!("coy-frames-engine-{}-test", u32::MAX));
-    #[cfg(target_os = "linux")]
+    let data = data("a-page");
+    let folders = Folders::of_data(&data);
+    let (listener, line) = listen(&data);
+    // What an engine that was killed leaves behind.
+    let left = folders.frames().join("coy-frames-engine-1-left");
+    std::fs::create_dir_all(folders.frames()).unwrap();
     std::fs::write(&left, "").unwrap();
-    let mut program = Program::start(&line);
+    let mut program = Program::start(&line, data);
     let mut core = accept(&listener);
     core.take_on();
-    #[cfg(target_os = "linux")]
     assert!(!left.exists());
     let answer = core.attach(json!({"url": "http://localhost:3000/"}));
     assert_eq!(core.next_count(), 1);
     let (client, incoming) = PageClient::connect(answer["address"].as_str().unwrap(), answer["token"].as_str().unwrap());
     let said = follow(incoming);
     let Ok(ToDesktop::Ready { frames: name, .. }) = said.recv_timeout(SOON) else { panic!("not ready") };
-    let mut frames = FrameReader::open(&name).unwrap();
+    let mut frames = FrameReader::open(&folders.frames(), &name).unwrap();
     frames.send_input(&InputEvent::Resize { width: 1280, height: 900, scale_milli: 1000 }).unwrap();
     client.input_waits(1).unwrap();
     let deadline = Instant::now() + SOON;
@@ -95,17 +98,19 @@ fn it_shows_a_page_rests_and_goes_with_its_core() {
         assert!(program.spent() - before <= 40, "a still page took {} ms of 2 s", program.spent() - before);
     }
     drop(core);
-    assert_eq!(program.ends(), (true, String::new()));
+    let (well, said) = program.ends();
+    assert!(well && said.starts_with(BEHIND) && said.trim_end().lines().count() == 1, "{said}");
     drop(frames);
-    assert!(FrameReader::open(&name).is_err(), "the frames are still there");
+    assert!(FrameReader::open(&folders.frames(), &name).is_err(), "the frames are still there");
 }
 
 #[test]
 fn it_ends_with_a_reason_without_a_core() {
-    let (listener, line) = listen();
+    let data = data("no-core");
+    let (listener, line) = listen(&data);
     drop(listener);
     for line in [line, "nonsense\n".into(), String::new()] {
-        let (well, said) = Program::start(&line).ends();
-        assert!(!well && !said.is_empty() && !said.contains("secret"), "{said}");
+        let (well, said) = Program::start(&line, data.clone()).ends();
+        assert!(!well && !said.replace(BEHIND, "").is_empty() && !said.contains("secret"), "{said}");
     }
 }

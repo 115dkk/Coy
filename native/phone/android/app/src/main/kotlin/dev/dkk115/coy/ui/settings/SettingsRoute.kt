@@ -50,6 +50,7 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
     var noted by remember { mutableStateOf(manager.areNotificationsEnabled()) }
     val notes = rememberLeave(Manifest.permission.POST_NOTIFICATIONS) { noted = manager.areNotificationsEnabled() }
     val stays by app.keepsConnected.collectAsStateWithLifecycle()
+    val asking by app.porter.asking.collectAsStateWithLifecycle()
     // The person may have been to the phone's settings for it.
     LifecycleResumeEffect(Unit) {
         lockable = app.gate.there()
@@ -85,8 +86,10 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
                 }
             },
             stay = app::keepConnected,
+            receiving = { places.go(Place.Receiving) },
             about = { places.go(Place.About) },
         ),
+        asking = asking,
     )
 }
 
@@ -119,6 +122,7 @@ internal fun ComputerRoute(app: CoyApp, places: Places, id: String) {
             rename = { app.computers.rename(id, it) },
             again = { app.cores.again(id) },
             connect = { places.go(Place.Pairing) },
+            files = { places.go(Place.Files(id)) },
             remove = {
                 places.back()
                 app.remove(id)

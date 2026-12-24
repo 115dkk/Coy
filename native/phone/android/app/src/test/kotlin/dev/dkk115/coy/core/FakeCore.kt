@@ -16,6 +16,13 @@ class FakeCore {
     var onSend: suspend (String, String) -> Unit = { _, _ -> }
     var onStart: suspend (String?, String) -> SessionItem = { folder, text -> session("new", title = text, folder = folder) }
     var onOpen: suspend (String) -> Unit = {}
+    var onNetwork: () -> Unit = {}
+
+    /** The files of each connection, the last one's at the end. */
+    val files = ArrayList<FakeFiles>()
+
+    /** Tells how the files stand, the newest first. */
+    fun files(vararg items: FileItem, known: Boolean = true) = files.last().tell(items.toList(), known)
 
     val way: Way = { observer ->
         told += observer
@@ -40,6 +47,8 @@ class FakeCore {
             onAnswer(request)
         }
 
+        override fun files(desk: FileDesk, observer: FilesObserver): CoreFiles = FakeFiles(observer).also { files += it }
+
         override fun closeConversation(session: String) {
             asked += "close $session"
         }
@@ -56,6 +65,7 @@ class FakeCore {
 
         override fun networkChanged() {
             asked += "network"
+            onNetwork()
         }
 
         override suspend fun openConversation(session: String) {
@@ -131,7 +141,88 @@ class FakeCore {
         fun request(id: String, session: String, at: Long = 0) =
             Request(id, session, RequestKind.Tool("bash", "ls", Lasting.SESSION, null), null, "/w", at, null)
 
+        fun file(
+            id: String,
+            state: FileState,
+            comes: Boolean = true,
+            name: String = "$id.mp4",
+            size: Long = 1_000,
+            held: Long = 0,
+            why: FileProblem? = null,
+            session: String? = null,
+            agent: String? = null,
+            place: String? = null,
+            at: Long = 0,
+            changedAt: Long = at,
+            note: String? = null,
+            told: Boolean = true,
+        ) = FileItem(id, if (comes) FileWay.TO_PHONE else FileWay.TO_COMPUTER, name, size, agent, note, session, state, why, told, held, place, at, changedAt)
+
         fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList()) =
             ConversationState("A title", working, null, waiting, null, null, null, null, null, emptyList())
+    }
+}
+
+/** Where files are kept, for a test: it only remembers what it was told. */
+class FakeDesk : FileDesk(NoHandle) {
+    /** The rules that were given, the last one at the end. */
+    val rules = ArrayList<Pair<Boolean, List<String>>>()
+    val forgotten = ArrayList<String>()
+
+    override fun letMove(all: Boolean, these: List<String>) {
+        rules += all to these.sorted()
+    }
+
+    override suspend fun forget(core: String) {
+        forgotten += core
+    }
+}
+
+/** The files of one connection. What a person does is written down, and nothing comes of it by itself. */
+class FakeFiles(private val observer: FilesObserver) : CoreFiles(NoHandle) {
+    val did = ArrayList<String>()
+    val sent = ArrayList<NewFile>()
+    var stopped = false
+    private var told = 0
+
+    /** Whether what is sent is in the list at once, as with the real one. */
+    var lists = true
+    private var items = emptyList<FileItem>()
+
+    fun tell(items: List<FileItem>, known: Boolean = true) {
+        this.items = items
+        observer.updated(listOf(FileEdit.Splice(0u, told.toUInt(), items)), known)
+        told = items.size
+    }
+
+    override suspend fun send(files: List<NewFile>) {
+        sent += files
+        if (!lists) return
+        val new = files.map { FakeCore.file(it.id, FileState.UNHEARD, comes = false, name = it.name, session = it.session) }
+        tell(new.asReversed() + items)
+    }
+
+    override fun accept(id: String) {
+        did += "accept $id"
+    }
+
+    override fun refuse(id: String) {
+        did += "refuse $id"
+    }
+
+    override fun pause(id: String) {
+        did += "pause $id"
+    }
+
+    override fun resume(id: String) {
+        did += "resume $id"
+    }
+
+    override fun cancel(id: String) {
+        did += "cancel $id"
+    }
+
+    override suspend fun stop() {
+        stopped = true
     }
 }

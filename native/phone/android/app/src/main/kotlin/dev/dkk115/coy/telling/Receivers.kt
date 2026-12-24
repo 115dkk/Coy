@@ -4,8 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import dev.dkk115.coy.CoyApp
+import dev.dkk115.coy.core.FileAct
 import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.store.Reply
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
@@ -39,6 +42,53 @@ class AnswerReceiver : BroadcastReceiver() {
         const val REQUEST = "request"
         const val ALLOWS = "allows"
         private val PATIENCE = 8.seconds
+    }
+}
+
+/** The buttons of files in a notification. They hold for the files that were in it, and not for those that came since. */
+class FilesReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as CoyApp
+        val computers = intent.getStringArrayExtra(COMPUTERS) ?: return
+        val ids = intent.getStringArrayExtra(IDS) ?: return
+        val files = computers.zip(ids) { computer, id -> FileRef(computer, id) }
+        val what = intent.getStringExtra(WHAT) ?: return
+        val pending = goAsync()
+        app.scope.launch {
+            withTimeoutOrNull(8.seconds) {
+                app.computers.started()
+                // The app may have been started for this, and is only sure to live until it has passed the word on.
+                files.map { it.computer }.distinct().forEach { app.cores.filesOpen(it) }
+            }
+            when (what) {
+                PAUSE -> {
+                    app.fileTeller.paused(files)
+                    app.porter.act(files, FileAct.Pause)
+                }
+
+                RESUME -> {
+                    app.porter.act(files, FileAct.Resume)
+                }
+
+                else -> {
+                    Reply.entries.find { it.name == what }?.let { app.porter.answer(files, it, intent.getBooleanExtra(METERED, false)) }
+                }
+            }
+            // Whoever has just pressed a button of a notification may start the service.
+            app.stayConnected()
+            pending.finish()
+        }
+    }
+
+    companion object {
+        const val COMPUTERS = "computers"
+        const val IDS = "ids"
+        const val WHAT = "what"
+
+        /** The question said that it is about mobile data. */
+        const val METERED = "metered"
+        const val PAUSE = "pause"
+        const val RESUME = "resume"
     }
 }
 

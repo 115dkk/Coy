@@ -3,11 +3,15 @@ package dev.dkk115.coy.operator
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Instrumentation
 import android.app.UiAutomation
+import android.content.ContentValues
+import android.content.Intent
 import android.graphics.Rect
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -72,9 +76,33 @@ class Operator : Instrumentation() {
             JSONObject().put("done", done)
         }
 
+        "share" -> {
+            share(eyes, asked.getString("file"), asked.getString("name"), asked.getString("type"))
+            JSONObject()
+        }
+
         else -> {
             throw IllegalArgumentException("nobody knows how to $what")
         }
+    }
+
+    /**
+     * Shares a file as any other app does: one of its own, over the phone's sheet, with the leave to read it for whoever is chosen there.
+     * [file]: where the shell has it, which may read what an app may not.
+     */
+    private fun share(eyes: UiAutomation, file: String, name: String, type: String) {
+        val resolver = targetContext.contentResolver
+        val own =
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, type)
+            }
+        val at = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, own)) { "the phone makes no file" }
+        ParcelFileDescriptor.AutoCloseInputStream(eyes.executeShellCommand("cat $file")).use { from ->
+            checkNotNull(resolver.openOutputStream(at)).use { from.copyTo(it, bufferSize = 1 shl 20) }
+        }
+        val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, at).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        targetContext.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun JSONObject.point(x: String, y: String) = getDouble(x).toFloat() to getDouble(y).toFloat()

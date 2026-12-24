@@ -66,6 +66,8 @@ pub(crate) struct Host<E: Engine> {
     waker: Waker,
     post: SyncSender<Wake>,
     hear: Receiver<Wake>,
+    /// The folder of the frame channels, which a desktop finds by itself.
+    frames: PathBuf,
     limits: Limits,
     links: u64,
     turned: Instant,
@@ -119,8 +121,8 @@ struct Attach {
 }
 
 impl<E: Engine> Host<E> {
-    pub fn new(engine: E, core: Core, waker: Waker, (post, hear): (SyncSender<Wake>, Receiver<Wake>), limits: Limits) -> Self {
-        Self { pages: BTreeMap::new(), engine, core, claimed: false, waker, post, hear, limits, links: 0, turned: Instant::now() }
+    pub fn new(engine: E, core: Core, waker: Waker, (post, hear): (SyncSender<Wake>, Receiver<Wake>), frames: PathBuf, limits: Limits) -> Self {
+        Self { pages: BTreeMap::new(), engine, core, claimed: false, waker, post, hear, frames, limits, links: 0, turned: Instant::now() }
     }
 
     /// Runs until the connection to the core ends.
@@ -239,8 +241,8 @@ impl<E: Engine> Host<E> {
             return Err(refuse(INTERNAL_ERROR, "too many pages are open".into()));
         }
         // Whoever knows the name could read the frames, so it is no other name of the page.
-        let name = format!("{FRAMES}{}-{}", std::process::id(), random().map_err(|error| failed(&error))?);
-        let frames = FrameWriter::create(&name, self.limits.frame.0, self.limits.frame.1).map_err(|error| failed(&error))?;
+        let name = format!("engine-{}-{}", std::process::id(), random().map_err(|error| failed(&error))?);
+        let frames = FrameWriter::create(&self.frames, &name, self.limits.frame.0, self.limits.frame.1).map_err(|error| failed(&error))?;
         let tell = Tell::default();
         let facts = Facts { url: url.to_string(), loading: true, ..Facts::default() };
         tell.facts(|known| known.clone_from(&facts));
@@ -544,24 +546,6 @@ fn named(event: InputEvent) -> Option<InputEvent> {
         KeyUp { key, modifiers } => Some(KeyUp { key: keys::name(&key).into(), modifiers }),
         Resize { .. } | Ping { .. } => None,
         event => finite.then_some(event),
-    }
-}
-
-/// What the names of the frame channels begin with, before the number of the program.
-const FRAMES: &str = "engine-";
-
-/// Deletes the frames of engines that were killed: they may have a hundred megabytes, and nobody else takes them away. On Windows they go with
-/// their program.
-#[cfg(target_os = "linux")]
-pub(crate) fn sweep() {
-    let ended = |file: &str| {
-        let program = file.strip_prefix("coy-frames-").and_then(|name| name.strip_prefix(FRAMES)).and_then(|name| name.split('-').next());
-        program.is_some_and(|program| program.parse::<u32>().is_ok() && !std::path::Path::new("/proc").join(program).exists())
-    };
-    for file in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
-        if file.file_name().to_str().is_some_and(ended) {
-            let _ = std::fs::remove_file(file.path());
-        }
     }
 }
 

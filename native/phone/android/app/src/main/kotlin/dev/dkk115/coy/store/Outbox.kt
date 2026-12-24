@@ -45,6 +45,8 @@ data class Outgoing(
     val state: State,
     /** What the computer knows the message by. It runs one name once, so this one can be sent as often as it takes. */
     val name: String,
+    /** The files that it speaks of. It goes once all of them are there, since the agent would look for them at once. */
+    val files: List<Piece> = emptyList(),
 ) {
     enum class State {
         /** There is no connection. It goes out by itself once there is one, and can be taken back until then. */
@@ -64,6 +66,8 @@ data class Outgoing(
     }
 
     val ref: SessionRef? get() = session?.let { SessionRef(computer, it) }
+
+    val awaitsFiles: Boolean get() = state == State.Waiting && files.any { !it.landed }
 
     /** It is for the person to say what happens with it. */
     val stuck: Boolean get() = state == State.Refused || state == State.Unsure
@@ -92,17 +96,19 @@ class Outbox(
 
     init {
         scope.launch { box.collect { withContext(disk) { write(it) } } }
+        // Where a file has landed is known for good, whatever the computer forgets.
+        scope.launch { cores.files.collect { now -> box.update { all -> all.map { one -> one.copy(files = one.files.seen(now[one.computer])) } } } }
         box.value.filter { it.state == Outgoing.State.Waiting || it.state == Outgoing.State.Unsure }.forEach(::carry)
     }
 
-    /** Sends a message, now or when there is a connection. */
-    fun send(ref: SessionRef, text: String): String = put(ref.computer, ref.session, null, text)
+    /** Sends a message, now or when there is a connection and all of its [files] are there. */
+    fun send(ref: SessionRef, text: String, files: List<Piece> = emptyList()): String = put(ref.computer, ref.session, null, text, files)
 
     /** Starts a task, now or when there is a connection. */
     fun start(computer: String, folder: String?, text: String): String = put(computer, null, folder, text)
 
-    private fun put(computer: String, session: String?, folder: String?, text: String): String {
-        val one = Outgoing(newName(), computer, session, folder, session == null, text, now(), Outgoing.State.Waiting, name = newName())
+    private fun put(computer: String, session: String?, folder: String?, text: String, files: List<Piece> = emptyList()): String {
+        val one = Outgoing(newName(), computer, session, folder, session == null, text, now(), Outgoing.State.Waiting, name = newName(), files)
         box.update { it + one }
         carry(one)
         return one.id
@@ -122,17 +128,22 @@ class Outbox(
         carry(next)
     }
 
-    /** Takes a message out that has not gone, and answers its text; null when it is too late for that. */
-    fun takeBack(id: String): String? {
-        var text: String? = null
+    /** Takes a message out that has not gone, and answers its text; null when it is too late for that. [files] gets those it spoke of. */
+    fun takeBack(id: String, files: (List<Piece>) -> Unit = {}): String? {
+        var taken: Outgoing? = null
         box.update { all ->
             val one = all.find { it.id == id && (it.stuck || it.state == Outgoing.State.Waiting) }
-            text = one?.text
+            taken = one
             if (one == null) all else all - one
         }
-        if (text != null) jobs.remove(id)?.cancel()
-        return text
+        val one = taken ?: return null
+        jobs.remove(id)?.cancel()
+        if (one.files.isNotEmpty()) files(one.files)
+        return one.text
     }
+
+    /** Sends a message without the files that are [lost]. It still waits for those that are on their way. */
+    fun withoutFiles(id: String, lost: (Piece) -> Boolean) = change(id) { copy(files = files.filter { it.landed || !lost(it) }) }
 
     /** Nothing goes to a computer that is not known any more. */
     fun forget(computer: String) {
@@ -160,6 +171,8 @@ class Outbox(
     private fun carry(one: Outgoing) {
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
+                // Before its turn: what is written meanwhile need not wait for a film.
+                box.first { all -> all.none { it.id == one.id && it.awaitsFiles } }
                 val turn = one.ref?.let { turns.getOrPut(it, ::Mutex) } ?: Mutex()
                 turn.withLock {
                     var pause = FIRST_PAUSE
@@ -183,7 +196,8 @@ class Outbox(
         job.start()
     }
 
-    private suspend fun deliver(one: Outgoing): Outgoing.State {
+    private suspend fun deliver(it: Outgoing): Outgoing.State {
+        val one = box.value.find { now -> now.id == it.id } ?: it
         val state =
             try {
                 val ref = one.ref
@@ -191,7 +205,7 @@ class Outbox(
                     val started = cores.startTask(one.computer, one.folder, one.name, one.text)
                     change(one.id) { copy(session = started.session) }
                 } else {
-                    cores.send(ref, one.name, one.text)
+                    cores.send(ref, one.name, textWith(one.text, one.files))
                 }
                 Outgoing.State.Arrived
             } catch (refused: RefusedException) {
@@ -234,6 +248,7 @@ class Outbox(
         .put("name", name)
         .put("waiting", state == Outgoing.State.Waiting)
         .put("refused", state == Outgoing.State.Refused)
+        .put("files", files.json())
 
     private fun JSONObject.outgoing(): Outgoing {
         fun text(name: String) = if (isNull(name)) null else getString(name)
@@ -252,6 +267,7 @@ class Outbox(
                     else -> Outgoing.State.Unsure
                 },
             name = text("name") ?: getString("id"),
+            files = optJSONArray("files")?.pieces().orEmpty(),
         )
     }
 

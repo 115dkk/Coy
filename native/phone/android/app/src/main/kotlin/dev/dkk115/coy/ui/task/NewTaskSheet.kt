@@ -5,22 +5,14 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -37,17 +29,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.Folder
@@ -56,14 +41,14 @@ import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.ui.conversation.Field
 import dev.dkk115.coy.ui.parts.Act
+import dev.dkk115.coy.ui.parts.Chip
+import dev.dkk115.coy.ui.parts.Choice
+import dev.dkk115.coy.ui.parts.Choosing
 import dev.dkk115.coy.ui.parts.Edge
-import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.LinkLine
 import dev.dkk115.coy.ui.parts.Look
-import dev.dkk115.coy.ui.parts.Pressable
-import dev.dkk115.coy.ui.parts.TouchSize
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.theme.Coy
@@ -204,32 +189,6 @@ private fun Writing(field: TextFieldState, start: Start, several: Boolean, actio
     }
 }
 
-/** Something that is chosen already and can be chosen otherwise. */
-@Composable
-private fun Chip(icon: ImageVector, name: String, says: String, onClick: () -> Unit) {
-    val colors = Coy.colors
-    val shape = RoundedCornerShape(12.dp)
-    // Heard alone, the name does not say what is chosen here.
-    Pressable(onClick, Modifier.border(1.dp, colors.border, shape).semantics { contentDescription = "$says, $name" }, shape) {
-        Row(Modifier.heightIn(min = TouchSize).padding(start = 12.dp, end = 8.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
-            Glyph(icon, size = 18.dp, tint = colors.muted)
-            Text(name, Modifier.widthIn(max = 200.dp).weight(1f, fill = false), style = Type.button, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Glyph(Icons.Unfold, size = 16.dp, tint = colors.muted)
-        }
-    }
-}
-
-@Composable
-private fun Choosing(title: String, onBack: () -> Unit, entries: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = Edge, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconAct(Icons.Back, text(R.string.back), onBack)
-            Text(title, Modifier.weight(1f).semantics { heading() }, style = Type.title)
-        }
-        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 12.dp), content = entries)
-    }
-}
-
 @Composable
 private fun FolderList(start: Start, folders: Folders, actions: NewTaskActions, onDone: () -> Unit) {
     val choose = { folder: String? ->
@@ -263,34 +222,6 @@ private fun FolderList(start: Start, folders: Folders, actions: NewTaskActions, 
                     it.path
                 }) { folder -> Choice(Icons.Folder, folder.name, folder.path, start.folder == folder.path) { choose(folder.path) } }
             }
-        }
-    }
-}
-
-@Composable
-private fun Choice(icon: ImageVector, name: String, path: String?, chosen: Boolean, under: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
-    val colors = Coy.colors
-    Pressable(
-        onClick,
-        Modifier.fillMaxWidth().semantics {
-            role = Role.RadioButton
-            selected = chosen
-        },
-        RoundedCornerShape(12.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-            Arrangement.spacedBy(12.dp),
-            Alignment.CenterVertically,
-        ) {
-            Glyph(icon, tint = colors.muted)
-            Column(Modifier.weight(1f)) {
-                Text(name, style = Type.entry, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // The end of a path tells two folders of one name apart.
-                if (path != null) Text(path, color = colors.muted, style = Type.code, maxLines = 1, overflow = TextOverflow.StartEllipsis)
-                under?.invoke()
-            }
-            if (chosen) Glyph(Icons.Check, tint = colors.accent)
         }
     }
 }

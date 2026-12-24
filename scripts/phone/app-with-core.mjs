@@ -2,12 +2,22 @@
 // Runs the Android app's screens on this machine against a core that really runs, with a model that a script plays: starts a task, allows
 // what it asks for, reads the answer and writes again (native/phone/android, RealCoreTest). There is no device in it.
 // Usage: node scripts/phone/app-with-core.mjs --core <coyd> --library <folder of the host's libcoy_phone.so> [--pair] [--pictures <folder>] [-- <gradle options>]
-//   --pair: over the gateway in place of the loopback port. The app reads the code that the core shows, both show the digits, and at the
-//   end the core throws the phone out. The script plays the pairing screen, as the program that the core starts for it.
+//   --pair: over the gateway in place of the loopback port. The app reads the code that the core shows, both show the digits, a file goes
+//   each way, and at the end the core throws the phone out. The script plays the pairing screen, as the program that the core starts for it.
 //   The library: cargo build -p coy-phone --lib in native/phone. ANDROID_HOME as for every build of the app.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -150,11 +160,33 @@ try {
     await core.call('reach/write', { enabled: true, port: await freePort() });
     const look = { theme: 'dark', locale: 'ko', reducedMotion: true };
     await core.call('reach/pairing/start', { look });
-    leaving = setInterval(async () => {
-      if (!existsSync(join(meeting, 'remove'))) return;
-      clearInterval(leaving);
-      const { phones } = await core.call('reach/read', {});
-      await core.call('reach/phone/remove', { id: phones[0].id });
+    // The test asks for what a person or an agent does at the computer, by files too.
+    const asked = (name) => {
+      const file = join(meeting, name);
+      if (!existsSync(file)) return undefined;
+      const text = readFileSync(file, 'utf8');
+      rmSync(file);
+      return text;
+    };
+    const phone = async () => (await core.call('reach/read', {})).phones[0]?.id;
+    const told = new Set();
+    let busy = false;
+    const see = async () => {
+      const path = asked('send');
+      if (path) await core.call('files/send', { phone: await phone(), path });
+      if (asked('remove')) await core.call('reach/phone/remove', { id: await phone() });
+      for (const { id, way, place } of (await core.call('files/list', {})).transfers) {
+        if (way !== 'toComputer' || !place || told.has(id)) continue;
+        told.add(id);
+        writeFileSync(join(meeting, 'landed'), place);
+      }
+    };
+    leaving = setInterval(() => {
+      if (busy) return;
+      busy = true;
+      see()
+        .catch((error) => console.error(`the computer's side: ${error.message}`))
+        .finally(() => (busy = false));
     }, 100);
   }
   const { core: told, endpoints } = core.discovery;

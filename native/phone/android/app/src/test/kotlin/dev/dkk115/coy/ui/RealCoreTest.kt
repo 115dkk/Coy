@@ -1,7 +1,10 @@
 package dev.dkk115.coy.ui
 
 import android.Manifest
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Looper
+import android.provider.MediaStore
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -16,26 +19,35 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.MainActivity
+import dev.dkk115.coy.core.FakeMediaStore
+import dev.dkk115.coy.core.FakeSource
 import dev.dkk115.coy.core.LocalNetwork
 import dev.dkk115.coy.core.Pairing
 import dev.dkk115.coy.core.Ways
 import dev.dkk115.coy.core.phoneSettings
+import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Stage
+import dev.dkk115.coy.store.Destination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSystemClock
 import java.io.File
 import java.time.Duration
+import kotlin.random.Random
 
 /**
  * The whole app over the Rust library and a core that runs, as `scripts/phone/app-with-core.mjs` starts them. Without those it is skipped. The
@@ -48,6 +60,8 @@ class RealCoreTest {
 
     private val app get() = ApplicationProvider.getApplicationContext<CoyApp>()
     private var taken = 0
+
+    @get:Rule val folder = TemporaryFolder()
 
     private fun overLoopback() {
         assumeTrue("the core is one to be paired", System.getProperty("coy.pairing") == null)
@@ -107,17 +121,82 @@ class RealCoreTest {
 
     @Test
     fun `a computer is paired, worked with, and throws the phone out`() {
+        val shared = Robolectric.setupContentProvider(FakeMediaStore::class.java, MediaStore.AUTHORITY).also { it.disk = folder.root }
+        Robolectric.setupContentProvider(FakeSource::class.java, FakeSource.AUTHORITY)
         pair()
         converse()
+        receive(shared)
+        send()
         File(meeting, "remove").writeText("now")
         until("the end") { app.cores.computers.value.single().link == Link.Ended(End.Removed) }
-        assertTrue("the conversation says so", shows("이 휴대폰을 제거했습니다"))
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        assertTrue("wherever the person is", shows("이 휴대폰을 제거했습니다"))
+        repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
         settle()
         picture("removed")
         assertTrue("and the list has the way back", shows("컴퓨터 연결"))
         rule.runOnUiThread { app.computers.remove(app.cores.computers.value.single().id) }
         until("the first page") { shows("컴퓨터의 Coy를 휴대폰에서") }
+    }
+
+    /** A file of this many megabytes, no two of which are alike. */
+    private fun made(name: String, megabytes: Int) = File(meeting, name).also { it.writeBytes(Random(name.hashCode()).nextBytes(megabytes shl 20)) }
+
+    private fun files() = app.porter.passing.value.files.values.flatMap { it.all }
+
+    /** The computer sends a film while the phone is on mobile data. */
+    private fun receive(shared: FakeMediaStore) {
+        val manager = app.getSystemService(ConnectivityManager::class.java)
+        val mobile = ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR) }
+        shadowOf(manager).networkCallbacks.forEach { it.onCapabilitiesChanged(checkNotNull(manager.activeNetwork), mobile) }
+        val film = made("film.mp4", 24)
+        File(meeting, "send").writeText(film.path)
+        until("the offer") { files().any { it.stage == Stage.Offered } }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        until("the question") { shows("모바일 데이터로 받을까요?") }
+        picture("file-asked")
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        settle()
+        assertTrue("nothing came before the answer", shared.entries.isEmpty())
+        rule.onNodeWithText("받기").performTouchInput { click() }
+        until("the file") { files().single().stage == Stage.Done }
+        assertEquals(listOf("Download/Coy/film.mp4"), shared.shown())
+        assertTrue("it is the same", shared.entries.values.single().file.readBytes().contentEquals(film.readBytes()))
+        assertTrue("nothing is left of the way there", app.filesDir.resolve("files/places").list().orEmpty().isEmpty())
+    }
+
+    /** A recording is shared into the conversation with a word, which goes when the recording is there. */
+    private fun send() {
+        val ref = app.cores.computers.value.single().sessions.single().ref
+        rule.runOnUiThread { app.cores.follow(ref) }
+        // One of this name lies there already.
+        for ((time, name) in listOf("voice.m4a", "voice (2).m4a").withIndex()) {
+            val voice = made("voice.m4a", 3 + time)
+            rule.runOnUiThread {
+                app.send(
+                    Destination(ref.computer, ref),
+                    listOf(FakeSource.of(voice)),
+                    emptyMap(),
+                    "$time 받아 적어 주세요",
+                    share = true,
+                    // The phone is on mobile data, and the sheet says so.
+                    metered = true,
+                )
+            }
+            until("the recording there") { word("landed").endsWith(name) }
+            assertTrue("it is the same", File(word("landed")).readBytes().contentEquals(voice.readBytes()))
+            val told = "$time 받아 적어 주세요\n\n`./$name`"
+            until("the message") { app.cores.conversation(ref).value.rows.any { (it.content as? Content.Person)?.text == told } }
+        }
+        until("nothing kept of what has gone") { app.sources.copied().isEmpty() }
+        rule.onNodeWithContentDescription("설정").performClick()
+        settle()
+        rule.onNodeWithText(app.cores.computers.value.single().name).performClick()
+        settle()
+        rule.onNodeWithText("주고받은 파일 보기").performClick()
+        settle()
+        assertTrue(shows("voice (2).m4a") && shows("film.mp4"))
+        picture("files")
+        rule.runOnUiThread { app.cores.leave(ref) }
     }
 
     @Test
@@ -151,7 +230,7 @@ class RealCoreTest {
         settle()
         rule.onNodeWithContentDescription("보내기").performClick()
         val ref = app.cores.computers.value.single().sessions.single().ref
-        until("the second end") { app.cores.conversation(ref).value.rows.count { it.content is dev.dkk115.coy.model.Content.TurnEnd } == 2 }
+        until("the second end") { app.cores.conversation(ref).value.rows.count { it.content is Content.TurnEnd } == 2 }
         until("nothing left to be sent") { app.outbox.all.value.isEmpty() }
         assertEquals("the message is there once", 1, rule.onAllNodesWithText("고맙습니다. 이어서 해 주세요.").fetchSemanticsNodes().size)
         picture("gone-on")

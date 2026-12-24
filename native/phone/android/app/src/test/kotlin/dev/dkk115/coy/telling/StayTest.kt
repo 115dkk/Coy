@@ -1,11 +1,18 @@
 package dev.dkk115.coy.telling
 
+import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.FileState
+import dev.dkk115.coy.core.toModel
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Net
+import dev.dkk115.coy.model.Parcels
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Word
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.Passing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -30,7 +37,8 @@ class StayTest {
         always: Boolean = false,
         inSight: Boolean = false,
         deciding: Boolean = false,
-    ) = stayFor(computers.toList(), outgoing, deciding, pairing, always, inSight, now)
+        files: FileWork = FileWork(),
+    ) = stayFor(computers.toList(), outgoing, deciding, pairing, always, inSight, now, files)
 
     private fun message(state: Outgoing.State) = Outgoing("1", "pc", "a", null, false, "Go", 0, state, name = "n")
 
@@ -59,5 +67,47 @@ class StayTest {
         assertNull(stay(computer(working = true, lost, lastThere = now - GIVE_UP_MS)))
         assertNotNull("unless that is what the person wants", stay(computer(working = true, lost, lastThere = 0), always = true))
         assertNull("one that threw the phone out is no reason", stay(computer(working = true, Link.Ended(End.Removed)), always = true))
+    }
+
+    @Test
+    fun `files hold it while they can go on`() {
+        val some = FileWork(setOf("pc"))
+        assertEquals(true, stay(computer(), files = some)?.files)
+        assertNull("the app is in sight and needs no leave", stay(computer(), files = some, inSight = true))
+        val gone = computer(link = Link.Reconnecting(9), lastThere = 0)
+        assertNull("the computer was switched off, and they go on when the app is opened", stay(gone, files = some))
+        assertNull(stay(computer(), files = FileWork(setOf("laptop"))))
+    }
+
+    /** The right to read them ends with the service, and the person was told that they go as soon as the computer is there. */
+    @Test
+    fun `what another app has lent is held for as long as it takes`() {
+        val gone = computer(link = Link.Reconnecting(9), lastThere = 0)
+        assertNotNull(stay(gone, files = FileWork(setOf("pc"), lent = true)))
+        assertNotNull("from the first moment on", stay(gone, files = FileWork(ready = true), inSight = true))
+        assertNull(stay(computer(link = Link.Ended(End.Removed)), files = FileWork(setOf("pc"), lent = true)))
+    }
+
+    /** A notification was answered that had hung there for hours. The app slept as long, and has to find the computer first. */
+    @Test
+    fun `what the person has said about a file is brought to the computer`() {
+        val back = computer(link = Link.Reconnecting(2), lastThere = 0)
+        assertEquals(listOf("Office" to false), stay(back, files = FileWork(telling = setOf("pc")))?.computers)
+        assertNull(stay(back, files = FileWork(telling = setOf("laptop"))))
+        assertNull(stay(computer(link = Link.Ended(End.Removed)), files = FileWork(telling = setOf("pc"))))
+    }
+
+    @Test
+    fun `what may not move holds nothing`() {
+        fun work(net: Net, word: Word? = null, state: FileState = FileState.WAITING): FileWork {
+            val files = mapOf("pc" to Parcels(listOf(FakeCore.file("1", state).toModel("pc")), known = true))
+            return fileWorkOf(Passing(files, net = net, words = word?.let { mapOf("1" to it) }.orEmpty()), lent = false)
+        }
+        assertEquals(setOf("pc"), work(Net.Free).computers)
+        assertEquals("it asks", emptySet<String>(), work(Net.Metered).computers)
+        assertEquals("the phone wakes the app for it", emptySet<String>(), work(Net.Metered, Word.WifiOnly).computers)
+        assertEquals(setOf("pc"), work(Net.Metered, Word.Anywhere).computers)
+        assertEquals(emptySet<String>(), work(Net.Free, state = FileState.PAUSED).computers)
+        assertEquals("the computer has to hear of it", setOf("pc"), work(Net.Metered, state = FileState.UNHEARD).computers)
     }
 }

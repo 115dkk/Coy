@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
 
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
@@ -26,16 +26,16 @@ pub struct FakeCore {
     pages: Vec<u64>,
 }
 
-/// A folder the program makes. Whoever starts the program deletes it.
-pub fn profile() -> PathBuf {
-    std::env::temp_dir().join(format!("coy-engine-test-{}", std::process::id()))
+/// Coy's data folder for one test, by its name. The program makes it, and whoever starts the program deletes it.
+pub fn data(test: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("coy-engine-test-{}-{test}", std::process::id()))
 }
 
 /// Where the core listens, and the line that says so.
-pub fn listen() -> (TcpListener, String) {
+pub fn listen(data: &Path) -> (TcpListener, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("ws://{}/rpc", listener.local_addr().unwrap());
-    let start = json!({"endpoint": endpoint, "token": "secret", "hostId": "engine-7", "profile": profile(), "version": "1.2.3"});
+    let start = json!({"endpoint": endpoint, "token": "secret", "hostId": "engine-7", "profile": data.join("engine").join("profile"), "version": "1.2.3"});
     (listener, format!("{start}\n"))
 }
 

@@ -5,7 +5,7 @@ import { ENV_PREFIX } from '../../../src/lib/brand.mjs';
 // only process ever stopped is the one this module started.
 
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -57,12 +57,13 @@ export function isolatedEnv(paths, extra = {}, parent = process.env) {
   };
 }
 
-/** Lays out the profile and the workspace, with the profile's `mixdog-config.json`. */
-function layoutProfile(paths, config = {}) {
+/** Lays out the profile and the workspace, with the profile's `mixdog-config.json`: a next core keeps what the one before has saved. */
+function layoutProfile(paths, config) {
   for (const dir of [paths.dataDir, paths.runtimeRoot, paths.appData, paths.localAppData, paths.tmp, paths.workspace]) {
     mkdirSync(dir, { recursive: true });
   }
-  writeFileSync(join(paths.dataDir, 'mixdog-config.json'), `${JSON.stringify(config, null, 2)}\n`);
+  const file = join(paths.dataDir, 'mixdog-config.json');
+  if (config || !existsSync(file)) writeFileSync(file, `${JSON.stringify(config ?? {}, null, 2)}\n`);
 }
 
 /** Copies `bin` into `dir` with the `js-runtime.json` the core reads beside itself, and answers the copy. */

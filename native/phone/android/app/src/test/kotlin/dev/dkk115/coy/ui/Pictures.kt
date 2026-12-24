@@ -1,17 +1,38 @@
 package dev.dkk115.coy.ui
 
+import android.app.Notification
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.children
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -22,12 +43,26 @@ import dev.dkk115.coy.core.LinkProblem
 import dev.dkk115.coy.core.Pairing
 import dev.dkk115.coy.core.PairingEnd
 import dev.dkk115.coy.model.Ask
+import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Cell
+import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.store.Passing
+import dev.dkk115.coy.telling.FileNote
+import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.FieldFiles
+import dev.dkk115.coy.ui.conversation.Plus
 import dev.dkk115.coy.ui.conversation.StepSheet
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
+import dev.dkk115.coy.ui.files.FilesActions
+import dev.dkk115.coy.ui.files.FilesScreen
+import dev.dkk115.coy.ui.files.FilesTrouble
+import dev.dkk115.coy.ui.files.SendNowhere
+import dev.dkk115.coy.ui.files.SendSheet
+import dev.dkk115.coy.ui.files.Share
+import dev.dkk115.coy.ui.files.ShareActions
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.pairing.PairingActions
@@ -44,6 +79,7 @@ import dev.dkk115.coy.ui.settings.ComputerFacts
 import dev.dkk115.coy.ui.settings.ComputerScreen
 import dev.dkk115.coy.ui.settings.Licence
 import dev.dkk115.coy.ui.settings.LicenceScreen
+import dev.dkk115.coy.ui.settings.ReceivingScreen
 import dev.dkk115.coy.ui.settings.SettingsActions
 import dev.dkk115.coy.ui.settings.SettingsScreen
 import dev.dkk115.coy.ui.settings.read
@@ -51,6 +87,7 @@ import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.NewTaskActions
 import dev.dkk115.coy.ui.task.NewTaskSheet
 import dev.dkk115.coy.ui.task.Start
+import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.CoyTheme
 import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.ui.theme.Look
@@ -208,6 +245,60 @@ class Pictures(private val name: String, private val held: Held) {
             Open(shown, wide, chosen = false) { RequestScreen(ask, open, shown.computer, RequestActions(words = fields::get)) }
         }
 
+        private fun filesAtHome(at: Shown.() -> Home, state: Shown.() -> Passing): Screen = { shown, wide ->
+            val home = remember { shown.at() }
+            val passing = remember { shown.state() }
+            val list = @Composable { HomeScreen(home, HomeActions(), questions = passing.questions, files = passing.traffic) }
+            if (wide) Panes(list) { Beside() } else list()
+        }
+
+        private fun files(chosen: String? = null, there: Boolean = true, trouble: FilesTrouble? = null, state: Shown.() -> Passing): Screen = { shown, wide ->
+            val page = remember { shown.filesPage(shown.state(), there).copy(trouble = trouble) }
+            Open(shown, wide, chosen = false) { FilesScreen(page, FilesActions(back = {}.takeIf { !wide }), chosen = chosen?.let { FileRef("pc", it) }) }
+        }
+
+        /** The sheet over the app that something is shared from. */
+        private fun sending(typed: Shown.() -> String = { "" }, first: Int = 0, state: Shown.() -> Share): Screen = { shown, _ ->
+            val share = remember { shown.state() }
+            val words = remember { TextFieldState(shown.typed()) }
+            Over { SendSheet(words, share, ShareActions(), first = first) }
+        }
+
+        @OptIn(ExperimentalMaterial3Api::class)
+        @Composable
+        private fun Over(content: @Composable () -> Unit) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF6E7F8D)))
+            ModalBottomSheet(
+                {},
+                sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+                containerColor = if (Coy.colors.dark) Coy.colors.band else Coy.colors.base,
+                scrimColor = Coy.colors.scrim,
+                dragHandle = null,
+            ) { content() }
+        }
+
+        private fun receiving(asking: Asking, folder: String? = null): Screen = { _, _ -> ReceivingScreen(asking, folder, {}, {}, {}, {}) }
+
+        /** Notifications as the phone draws them when they are pulled open, on its own grey. */
+        @Suppress("DEPRECATION")
+        private fun notes(state: Shown.(Notifications) -> List<Notification>): Screen = { shown, _ ->
+            val context = LocalContext.current
+            val drawn = remember { shown.state(Notifications(context, { false }, { false })) }
+            Column(
+                Modifier.fillMaxSize().background(if (Coy.colors.dark) Color(0xFF1B1B1F) else Color(0xFFE4E2E6)).padding(12.dp),
+                Arrangement.spacedBy(10.dp),
+            ) {
+                drawn.forEach { note ->
+                    Box(Modifier.clip(RoundedCornerShape(24.dp)).background(if (Coy.colors.dark) Color(0xFF2B2B30) else Color(0xFFFBF8FD))) {
+                        AndroidView(
+                            { Notification.Builder.recoverBuilder(it, note).createBigContentView().apply(it, FrameLayout(it)) },
+                            Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
         private fun task(typed: Shown.() -> String, folder: String?, state: Shown.() -> Home): Screen = { shown, wide ->
             val home = remember { shown.state() }
             home { home }(shown, wide)
@@ -258,6 +349,57 @@ class Pictures(private val name: String, private val held: Held) {
                     Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
                     StepSheet((talk.cells[1] as Cell.Steps).rows[1]) {}
                 },
+                "home-file-asked" to filesAtHome({ calm() }) { filesAsked() },
+                "home-file-stopped" to filesAtHome({ busy() }) { filesStopped() },
+                "home-file-offered" to filesAtHome({ calm() }) { filesOffered() },
+                "home-file-moving" to filesAtHome({ busy() }) { filesMoving() },
+                "home-file-unheard" to filesAtHome({ away() }) { filesUnheard() },
+                "home-file-many" to filesAtHome({ several() }) { filesMany() },
+                "files" to files { filesBusy() },
+                "files-asked" to files { filesStopped() },
+                "files-wifi" to files { filesAwaitWifi() },
+                "files-away" to files(there = false) { filesUnheard() },
+                "files-lost-coming" to files { filesLost(comes = true) },
+                "files-lost-going" to files { filesLost(comes = false) },
+                "files-none" to files { filesNone() },
+                "files-gone" to files(trouble = FilesTrouble.Gone) { filesBusy() },
+                "files-choices" to files(chosen = "d1") { filesBusy() },
+                "files-choices-going" to files(chosen = "f1") { filesAwaitWifi() },
+                "talk-pieces" to talk { talkPieces() },
+                "talk-plus" to
+                    { shown, wide ->
+                        Open(shown, wide) {
+                            Box(Modifier.fillMaxSize().background(Coy.colors.sheet).padding(24.dp), Alignment.BottomStart) {
+                                Plus(FieldFiles(emptyList(), metered = true, there = true, {}, {}, {}), opens = true)
+                            }
+                        }
+                    },
+                "talk-piece-lost" to talk { talkPieceLost() },
+                "send" to sending { share() },
+                "send-typed" to sending({ shareWords }) { share(metered = true) },
+                "send-many" to sending { share(count = 24, downloads = true, metered = true) },
+                "send-text" to sending({ "https://developer.android.com/training/sharing/receive" }) { share(count = 0) },
+                "send-away" to sending { share(away = true) },
+                "send-where" to sending(first = 1) { share() },
+                "send-nowhere" to { _, _ -> Over { SendNowhere({}, {}) } },
+                "receiving" to receiving(Asking.OnMobile),
+                "receiving-folder" to receiving(Asking.Never, "Coy"),
+                "note-files" to
+                    notes { all ->
+                        listOf(
+                            all.files(filesMoving(), mapOf(FileRef("pc", "f1") to 23_400_000), there = true)!!,
+                            all.drawn(FileNote.Asks(filesAsked().questions[0], fonts, null)),
+                            all.drawn(FileNote.Came("pc", filesBusy().files.getValue("pc").all.filter { it.ref.id == "d1" }, null)),
+                        )
+                    },
+                "note-files-more" to
+                    notes { all ->
+                        listOf(
+                            all.files(filesMany(), emptyMap(), there = true)!!,
+                            all.drawn(FileNote.Lost("pc", filesBusy().files.getValue("pc").all.filter { it.ref.id == "d3" }, null)),
+                            all.drawn(FileNote.Paused("pc", filesMoving().moving, null)),
+                        )
+                    },
                 "settings" to settings(),
                 "settings-many" to settings(locked = true, several = true),
                 "settings-no-lock" to settings(lockable = false),

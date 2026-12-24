@@ -1,5 +1,8 @@
 package dev.dkk115.coy.ui
 
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -7,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -14,20 +18,29 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.core.FileAct
 import dev.dkk115.coy.core.LocalNetwork
 import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Net
+import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Turn
 import dev.dkk115.coy.model.homeOf
+import dev.dkk115.coy.model.state
+import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.store.giveBack
+import dev.dkk115.coy.store.ref
 import dev.dkk115.coy.store.take
 import dev.dkk115.coy.store.unseen
 import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
 import dev.dkk115.coy.ui.home.HomeActions
@@ -43,6 +56,9 @@ import dev.dkk115.coy.ui.task.Start
 import dev.dkk115.coy.words.text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -66,6 +82,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
     val outgoing by app.outbox.all.collectAsStateWithLifecycle()
     val home = remember(computers, fates, outgoing) { homeOf(computers, fates, outgoing) }
     val trouble by app.computers.trouble.collectAsStateWithLifecycle()
+    val passing by app.porter.passing.collectAsStateWithLifecycle()
     val network = rememberLeave(LocalNetwork.PERMISSION) { app.network.look() }
     val go = if (wide) places::goFromHome else places::go
     val actions =
@@ -82,6 +99,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
                 connect = { places.go(Place.Pairing) },
                 allowNetwork = network.ask,
                 troubleRead = app.computers::forgetTrouble,
+                answerFiles = { question, reply -> app.porter.answer(question.files.map { it.ref }, reply, question.metered) },
+                files = { go(Place.Files(it)) },
             )
         }
     HomeScreen(
@@ -91,14 +110,35 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
         chosen = (places.stack.lastOrNull { it is Place.Talk } as? Place.Talk)?.ref.takeIf { wide },
         trouble,
         network.refusedForGood,
+        passing.questions,
+        passing.traffic,
     )
 }
+
+/** The files that the messages of a conversation speak of. */
+private data class SpokenFiles(
+    /** Those of the message that is being written. */
+    val pieces: List<ShownPiece> = emptyList(),
+    val states: Map<String, PieceState> = emptyMap(),
+    val metered: Boolean = false,
+)
+
+private fun CoyApp.spokenOf(ref: SessionRef): Flow<SpokenFiles> = combine(porter.passing, pieces.all, outbox.all) { passing, pieces, outgoing ->
+    fun state(piece: Piece) = piece.state(passing.files[ref.computer], passing.ready.keys)
+    fun shown(piece: Piece) = state(piece).let { ShownPiece(piece, it, (it as? PieceState.Going)?.file?.let(passing::turn) ?: Turn.Nobody) }
+    val waiting = outgoing.filter { it.ref == ref }.flatMap { it.files }
+    SpokenFiles(pieces[ref].orEmpty().map(::shown), waiting.associate { it.id to state(it) }, passing.net == Net.Metered)
+}.distinctUntilChanged()
 
 @Composable
 internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boolean) {
     DisposableEffect(ref) {
         app.cores.follow(ref)
-        onDispose { app.cores.leave(ref) }
+        app.lastTalks.seen(ref)
+        onDispose {
+            app.cores.leave(ref)
+            app.lastTalks.seen(ref)
+        }
     }
     // A long conversation takes longer to read than a frame lasts. The cells of what did not change are kept.
     val read =
@@ -114,6 +154,8 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     LaunchedEffect(conversation) { conversation?.let(app.outbox::saw) }
     val computer = computers.find { it.id == ref.computer }
     val session = computer?.sessions?.find { it.ref == ref }
+    // How far each file is changes a few times a second. A conversation is drawn anew only for those that it speaks of.
+    val spoken by remember(ref) { app.spokenOf(ref) }.collectAsStateWithLifecycle(SpokenFiles())
     val resources = LocalResources.current
     val talk =
         Talk(
@@ -125,6 +167,9 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             conversation = conversation,
             cells = shown?.second.orEmpty(),
             outgoing = remember(outgoing, conversation) { conversation?.let { unseen(outgoing, it) }.orEmpty() },
+            metered = spoken.metered,
+            pieces = spoken.pieces,
+            states = spoken.states,
             asks =
                 remember(
                     computer?.answerable,
@@ -132,18 +177,43 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 ) { computer?.answerable.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) } },
         )
     val field = remember(ref) { app.drafts.message(ref) }
+    // What the menu said when the person went to pick files: they may be back on another network.
+    var pickedMetered by rememberSaveable { mutableStateOf(false) }
+    val metered by rememberUpdatedState(spoken.metered)
+    val pick =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
+            if (picked.isNotEmpty()) app.send(Destination(ref.computer, ref), picked, emptyMap(), "", share = false, pickedMetered)
+        }
     val actions =
         remember(app, places, ref, back) {
             TalkActions(
                 back = places::back.takeIf { back },
-                send = { app.outbox.send(ref, field.take().trim()) },
+                send = { app.outbox.send(ref, field.take().trim(), app.pieces.drop(ref)) },
                 stop = { app.asking { app.cores.stop(ref)?.let(field::giveBack) } },
                 decide = { request, decision -> app.cores.decide(request, decision) },
                 request = { places.go(Place.Asked(it)) },
                 open = { places.go(Place.Talk(it)) },
                 again = app.outbox::again,
-                takeBack = { id -> app.outbox.takeBack(id)?.let(field::giveBack) },
+                takeBack = { id -> app.outbox.takeBack(id) { files -> app.pieces.add(ref, files) }?.let(field::giveBack) },
                 openAgain = { app.cores.openAgain(ref) },
+                pickFiles = {
+                    pickedMetered = metered
+                    try {
+                        pick.launch(arrayOf("*/*"))
+                    } catch (_: ActivityNotFoundException) {
+                        // A phone without a file manager has nothing to pick from.
+                    }
+                },
+                dropPiece = { id ->
+                    // One that is on its way was wanted for this message alone.
+                    val gone = app.pieces.drop(ref, id).filter { !it.landed }
+                    app.porter.act(gone.map { it.ref(ref) }, FileAct.Cancel)
+                },
+                files = { places.go(Place.Files(ref.computer)) },
+                withoutFiles = { id ->
+                    val all = app.porter.passing.value
+                    app.outbox.withoutFiles(id) { it.state(all.files[ref.computer], all.ready.keys) is PieceState.Lost }
+                },
             )
         }
     ConversationScreen(talk, field, actions)

@@ -12,13 +12,14 @@
 
 mod carry;
 mod cut;
+mod drawer;
 mod folder;
 mod keeper;
 mod notes;
 mod table;
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -32,11 +33,12 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::JoinHandle;
 
+pub use drawer::{Drawer, DrawerShelf};
 pub use folder::{FileSource, Folder, FolderStore};
 
 use crate::connection::Inner;
 use crate::reach::{AssociationId, PinnedConnector};
-use crate::{Connection, PhoneError};
+use crate::{Connection, Edit, PhoneError};
 use notes::{Notes, Scribe};
 use table::Table;
 
@@ -98,7 +100,7 @@ pub enum FileFailure {
     NoSession,
     /// The computer has no folder for downloads.
     NoDownloads,
-    /// The Coy on the computer is from before there were files.
+    /// The Coy on the computer is from before there were files. What is sent goes on by itself once there is a newer one.
     TooOld,
     /// The computer does not take it, for a reason this phone has no word for.
     Refused,
@@ -178,6 +180,13 @@ pub struct FileList {
     pub known: bool,
 }
 
+impl FileList {
+    /// The edits that make this list of `before`, in their order.
+    pub fn edits_from(&self, before: &[FileTransfer]) -> Vec<Edit<FileTransfer>> {
+        crate::updates::edits_of(before, &self.items, |a, b| a.id == b.id)
+    }
+}
+
 /// A file to send.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewFile {
@@ -253,6 +262,16 @@ async fn on_a_thread<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + S
 /// Milliseconds since 1970.
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Forgets everything about the files of a core that the phone is not connected with any more: the partial ones, and the notes in `notes`. It
+/// may block. Its [`Files`] have to be closed before.
+pub fn forget(notes: &Path, core: &str, shelf: &dyn Shelf) -> io::Result<()> {
+    let notes = Notes::open(notes.to_owned(), core)?;
+    let begun = notes.read()?.receives.into_values().filter(|receiving| receiving.landed.is_none());
+    // One that cannot be thrown away now is one that the shelf knows, and nobody else.
+    begun.for_each(|receiving| drop(shelf.store(&receiving.offer).and_then(|mut store| store.discard())));
+    notes.remove()
 }
 
 fn refused(error: &io::Error) -> PhoneError {

@@ -1,5 +1,5 @@
 //! A folder that files are received into, and a file that is sent, over `std::fs`: for the software phone and for a folder of the
-//! app's own. Android's shared folder needs its own store, held to the same checks (`mixdog_parcel::testing::store_kit`).
+//! app's own. Android's shared folder has its own store (`drawer.rs`), held to the same checks (`mixdog_parcel::testing::store_kit`).
 //!
 //! Until a file is whole, `.coy-<id>.part` holds its bytes and `.coy-<id>.json` says how many of them count.
 
@@ -44,10 +44,19 @@ impl FileSource {
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         // Asked first: opening a pipe would wait for its other end.
         if !fs::metadata(&path)?.is_file() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "it is not a file"));
+            return Err(no_file());
         }
         File::open(path).map(Self)
     }
+
+    /// One that somebody else has opened, with a position of its own.
+    pub fn of(file: File) -> io::Result<Self> {
+        if file.metadata()?.is_file() { Ok(Self(file)) } else { Err(no_file()) }
+    }
+}
+
+fn no_file() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "it is not a file")
 }
 
 impl Source for FileSource {

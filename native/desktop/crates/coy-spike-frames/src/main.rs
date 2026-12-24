@@ -132,7 +132,7 @@ impl FrameSpike {
             }
         }
         if self.reader.is_none() && self.producer.is_some() {
-            self.reader = FrameReader::open(&self.name).ok();
+            self.reader = FrameReader::open(&std::env::temp_dir(), &self.name).ok();
         }
         let Some(reader) = self.reader.as_mut() else {
             return;

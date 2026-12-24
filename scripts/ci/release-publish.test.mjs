@@ -235,16 +235,20 @@ test('a run that names a tag publishes the commit of an existing one, and main t
   const tip = commit('second', 'native/core/a.rs');
   const of = ({ tag, new_tag, version, publish, sha }) => ({ tag, new_tag, version, publish, sha });
   const existing = { tag: 'v0.1.0-pre.1', new_tag: 'false', version: '0.1.0-pre.1', publish: 'true', sha: tagged };
-  assert.deepEqual(of(plan(repo, { ref: 'refs/tags/v0.1.0-pre.1' }).outputs), existing);
   assert.deepEqual(of(manual(repo, 'v0.1.0-pre.1').outputs), existing);
-  assert.deepEqual(of(manual(repo, 'v0.1.0-pre.1', { ref: 'refs/heads/work' }).outputs), existing);
   assert.equal(manual(repo, 'v0.1.0-pre.2').outputs.sha, tagged, 'an annotated tag names its commit');
 
   const made = { tag: 'v0.1.0-pre.3', new_tag: 'true', version: '0.1.0-pre.3', publish: 'true', sha: tip };
   assert.deepEqual(of(manual(repo, 'v0.1.0-pre.3').outputs), made);
-  const elsewhere = manual(repo, 'v0.1.0-pre.3', { ref: 'refs/heads/work' });
-  assert.equal(elsewhere.status, 1);
-  assert.match(elsewhere.said, /only a run on main makes a new one/);
+  // The proof of a release names the branch of its run, and an installed Coy asks for main's.
+  for (const elsewhere of [
+    manual(repo, 'v0.1.0-pre.3', { ref: 'refs/heads/work' }),
+    manual(repo, 'v0.1.0-pre.1', { ref: 'refs/heads/work' }),
+    plan(repo, { ref: 'refs/tags/v0.1.0-pre.1' }),
+  ]) {
+    assert.equal(elsewhere.status, 1);
+    assert.match(elsewhere.said, /only a run on main publishes: .* with v0\.1\.0-pre\.[13] as its tag/);
+  }
 
   for (const input of ['0.1.0-pre.1', 'v0.1.0-pre.01', 'v0.1-pre.1', 'voice-runtime-v1.10.2', 'v0.1.0-pre.1 ']) {
     const refused = manual(repo, input);
@@ -477,6 +481,7 @@ test('publishing makes a new tag at the built commit, and never publishes under 
       SHA: sha,
       PUBLISHED: published,
       GITHUB_SERVER_URL: pathToFileURL(base).href,
+      GITHUB_SHA: 'the-runs-own',
     };
     const may = run(scriptOf('publish', 'See whether it may be published'), work, env);
     assert.ok(!may.gh.includes('release'), 'looking publishes nothing');
@@ -514,7 +519,8 @@ test('publishing makes a new tag at the built commit, and never publishes under 
       proved.map((line) => line.split(' ')[1]),
       ['dist/a.tar.gz', 'dist/b.zip']
     );
-    for (const line of proved) assert.match(line, /release\.yml@refs\/heads\/main/);
+    // The run's own commit: for an existing tag that is main's tip, and not the commit that was built.
+    for (const line of proved) assert.match(line, / --source-digest the-runs-own .*release\.yml@refs\/heads\/main/);
   }
 
   for (const [{ status, said, made }, why] of [
@@ -609,6 +615,19 @@ test('no release opens the web in its page tab', () => {
     assert.match(manifest, /^the-web = \[/m, crate);
     assert.doesNotMatch(manifest, /^default = /m, crate);
   }
+});
+
+// Behind the engine's fence no program can be started (ADR 0029). The feature that lets one through is for trying the rules by hand.
+test('no release has an engine whose fence lets a program through', () => {
+  const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
+  assert.match(read('native/coy-engine/crates/coy-engine-fence/Cargo.toml'), /^around = \[\]/m);
+  assert.doesNotMatch(read('native/coy-engine/crates/coy-engine-fence/Cargo.toml'), /^default = /m);
+  for (const crate of ['coy-engine-host', 'coy-engine'])
+    assert.doesNotMatch(read(`native/coy-engine/crates/${crate}/Cargo.toml`), /\baround\b/, crate);
+  assert.match(
+    read('native/coy-engine/crates/coy-engine-host/Cargo.toml'),
+    /^coy-engine-fence = \{ path = "\.\.\/coy-engine-fence" \}$/m
+  );
 });
 
 test('only what is published is proved, by an action of a fixed version, and both steps wait for the look', () => {
