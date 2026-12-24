@@ -77,7 +77,11 @@ fn serve(mut stream: TcpStream, reports: &SyncSender<String>) -> io::Result<()> 
             }
             ("204 No Content", "text/plain", "")
         }
-        _ => ("404 Not Found", "text/plain", ""),
+        _ => {
+            // A connection that is closed over something unread is cut, and on Windows the answer is lost with it.
+            io::copy(&mut reader.by_ref().take(length.unwrap_or_default() as u64), &mut io::sink())?;
+            ("404 Not Found", "text/plain", "")
+        }
     };
     write!(
         stream,
