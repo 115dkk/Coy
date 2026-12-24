@@ -5,7 +5,8 @@
 use coy_desktop::assets::CoyAssets;
 use coy_desktop::last_window::{LEAST, LastWindow, USUAL};
 use coy_desktop::shell::Shell;
-use coy_desktop::{fonts, strings, theme, working_mark};
+use coy_desktop::updates::start;
+use coy_desktop::{fonts, smoke, strings, theme, working_mark};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
@@ -53,11 +54,22 @@ fn main() {
     }
     // `--smoke`: the release job's check of a packed desktop (smoke.rs).
     if std::env::args_os().skip(1).any(|arg| arg == "--smoke") {
-        coy_desktop::smoke::start();
+        smoke::start();
     }
     mixdog_rt::set_app_version(release_version());
+    // Which of the versions that lie here this is (docs/adr/0028). Arguments that it does not know, such as those of a later starter, are passed
+    // over.
+    let here = start::look_around(release_version());
+    if !smoke::active() {
+        start::end_when_stuck(here);
+        start::join_the_one_that_runs(here);
+    }
     let locale = strings::system_locale();
     gpui_kit::application().with_assets(CoyAssets).run(move |cx: &mut App| {
+        // Without a display it would run on, with a window that nobody can see. The check of a release wants no more than that.
+        if cx.graphical_environment().is_none() && !smoke::active() {
+            start::end_without_a_display();
+        }
         gpui_kit::init(cx);
         strings::install(locale, cx);
         working_mark::init(cx);
@@ -84,7 +96,13 @@ fn main() {
             }
         })
         .detach();
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(last, window, cx))).detach();
+        let opening = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(last, window, cx)));
+        cx.spawn(async move |_| match opening.await {
+            Ok(_) => start::window_is_there(),
+            Err(error) => log::error!("the window did not open: {error:#}"),
+        })
+        .detach();
         cx.activate(true);
     });
+    start::end();
 }

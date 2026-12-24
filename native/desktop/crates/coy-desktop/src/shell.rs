@@ -280,7 +280,7 @@ impl Shell {
                 self.link_tasks.push(Self::follow_link(events, self.state.generation(), window, cx));
             }
             Err(error) => {
-                self.state.on_status(self.state.generation(), LinkStatus::Closed { reason: error.to_string() });
+                self.state.on_status(self.state.generation(), LinkStatus::Closed { reason: error.to_string(), own_core: false });
                 crate::smoke::observe(&self.state.status);
             }
         }
@@ -1659,7 +1659,7 @@ impl Shell {
                 let attempt = (*attempt as i64).max(1);
                 (true, t_with(cx, "Reconnecting (attempt {{attempt}})", &[("attempt", coy_i18n::Arg::Int(attempt))]), Some(t(cx, "Trying now…")))
             }
-            LinkStatus::Closed { reason } => (false, t(cx, "Connection lost"), Some(SharedString::from(reason.clone()))),
+            LinkStatus::Closed { reason, .. } => (false, t(cx, "Connection lost"), Some(SharedString::from(reason.clone()))),
             LinkStatus::Exited { exit } => {
                 (false, t(cx, "Connection lost"), Some(t_with(cx, "The core stopped: {{reason}}", &[("reason", coy_i18n::Arg::Str(exit))])))
             }

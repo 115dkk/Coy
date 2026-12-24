@@ -151,8 +151,9 @@ mod tests {
         assert_eq!(serde_json::from_value::<DesktopPrefs>(json.clone()).unwrap(), prefs);
         assert_eq!([last.tabs[1].place(), last.tabs[2].place()], [Some(Place::NoProject), None]);
         json["lastWindow"]["tabs"][0] = serde_json::json!({ "canvas": {} });
+        json["updates"] = serde_json::json!({ "choice": "onlyStable", "taken": 7 });
         let read = serde_json::from_value::<DesktopPrefs>(json).unwrap();
-        assert_eq!((read.onboarding_step, read.last_window), (3, None));
-        assert!(!serde_json::to_string(&DesktopPrefs::default()).unwrap().contains("lastWindow"), "what is as at first is not written");
+        assert_eq!((read.onboarding_step, read.last_window, read.updates), (3, None, Default::default()));
+        assert!(!serde_json::to_string(&DesktopPrefs::default()).unwrap().contains("updates"), "what is as at first is not written");
     }
 }
