@@ -33,15 +33,15 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()?;
     drop(file);
     step("the state lies beside the old one");
-    rename(Path::new(&beside), path)?;
+    rename(Path::new(&beside), path, Duration::from_secs(10))?;
     step("the state has its name");
     path.parent().map_or(Ok(()), sync_folder)
 }
 
 /// A new name for a file or a folder. Windows refuses that while a virus scanner or the search index reads what is in it, which they do with
-/// everything that is new, so there this waits for them.
-pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    let until = Instant::now() + Duration::from_secs(if cfg!(windows) { 10 } else { 0 });
+/// everything that is new, so there this tries again until `wait` is over.
+pub fn rename(from: &Path, to: &Path, wait: Duration) -> io::Result<()> {
+    let until = Instant::now() + if cfg!(windows) { wait } else { Duration::ZERO };
     loop {
         match fs::rename(from, to) {
             Err(error) if error.kind() == ErrorKind::PermissionDenied && Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
