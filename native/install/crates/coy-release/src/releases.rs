@@ -6,7 +6,9 @@ use std::time::Duration;
 /// The repository, written as in the proofs, which tell capital letters from small ones.
 pub(crate) const REPOSITORY: &str = "https://github.com/115dkk/Coy";
 /// The newest thirty. The runtimes that the core downloads are releases of the same repository, and are among them.
-pub(crate) const LIST: &str = "https://api.github.com/repos/115dkk/Coy/releases?per_page=30";
+const LIST: &str = "https://api.github.com/repos/115dkk/Coy/releases?per_page=30";
+/// The newest one that is neither a draft nor a trial. With eight trials a day it is not on the list any more after four days.
+const LATEST: &str = "https://api.github.com/repos/115dkk/Coy/releases/latest";
 
 /// A version that can be had, with the files of it for this system.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,10 +102,19 @@ struct ListedAsset {
     state: String,
 }
 
-/// The versions in GitHub's answer that somebody on this system can get. An entry that cannot be read is passed over, because the others are
-/// none the worse for it.
-pub(crate) fn read(answer: &[u8], system: System) -> Result<Vec<Release>, serde_json::Error> {
-    let listed: Vec<serde_json::Value> = serde_json::from_slice(answer)?;
+/// Where GitHub says what can follow on `from`.
+pub(crate) fn asked_at(from: &Version) -> &'static str {
+    if from.pre.is_empty() { LATEST } else { LIST }
+}
+
+/// The versions in GitHub's answer from `address` that somebody on this system can get. An entry that cannot be read is passed over, because
+/// the others are none the worse for it.
+pub(crate) fn read(answer: &[u8], address: &str, system: System) -> Result<Vec<Release>, serde_json::Error> {
+    let listed: Vec<serde_json::Value> = if address == LATEST {
+        vec![serde_json::Map::deserialize(&mut serde_json::Deserializer::from_slice(answer))?.into()]
+    } else {
+        serde_json::from_slice(answer)?
+    };
     Ok(listed.into_iter().filter_map(|listed| release(serde_json::from_value(listed).ok()?, system)).collect())
 }
 

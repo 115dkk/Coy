@@ -24,8 +24,15 @@ const REDIRECTS: usize = 5;
 #[derive(Debug, Default)]
 pub struct GitHub {
     pub(crate) wire: Wire,
-    /// The list, and the mark by which GitHub knows whether it is still the same.
-    list: Option<(String, Vec<Release>)>,
+    said: Option<Said>,
+}
+
+#[derive(Debug)]
+struct Said {
+    address: &'static str,
+    /// By this GitHub knows whether its answer is still the same.
+    mark: String,
+    releases: Vec<Release>,
 }
 
 impl GitHub {
@@ -43,42 +50,43 @@ impl GitHub {
 
     /// What comes after `from`. `failed` are versions that this person does not get.
     pub fn ask_from(&mut self, from: &Version, failed: &[Version]) -> Asked {
-        match self.refresh() {
-            Ok(()) => {
-                let next = self.list.as_ref().and_then(|(_, releases)| releases::next(releases, from, failed));
+        match self.releases(releases::asked_at(from)) {
+            Ok(releases) => {
+                let next = releases::next(releases, from, failed);
                 Asked { answer: next.cloned().map_or(Answer::Newest, Answer::Newer), again: EVERY }
             }
             Err((error, again)) => Asked { answer: Answer::Unknown(error), again },
         }
     }
 
-    fn refresh(&mut self) -> Result<(), (Error, Duration)> {
-        let known = self.list.as_ref().map(|(mark, _)| mark.as_str());
+    fn releases(&mut self, address: &'static str) -> Result<&[Release], (Error, Duration)> {
+        self.said.take_if(|said| said.address != address);
+        let known = self.said.as_ref().map(|said| said.mark.as_str());
         let headers = [("accept", "application/vnd.github+json"), ("x-github-api-version", "2022-11-28")];
         let headers: Vec<_> = headers.into_iter().chain(known.map(|mark| ("if-none-match", mark))).collect();
-        let answer = self.wire.get(&self.wire.agent(), releases::LIST, &headers, Some(self.wire.small)).map_err(|error| (error, SOON))?;
+        let answer = self.wire.get(&self.wire.agent(), address, &headers, Some(self.wire.small)).map_err(|error| (error, SOON))?;
         match answer.status() {
-            StatusCode::NOT_MODIFIED if known.is_some() => Ok(()),
+            StatusCode::NOT_MODIFIED if known.is_some() => {}
             StatusCode::OK => {
                 let mark = text(answer.headers(), "etag").unwrap_or_default().to_owned();
                 let list = whole(answer, LIST_AT_MOST).map_err(|error| (error, SOON))?;
-                let list = releases::read(&list, self.wire.system).map_err(|error| {
+                let releases = releases::read(&list, address, self.wire.system).map_err(|error| {
                     log::warn!("GitHub's list of the releases cannot be read: {error}");
                     (Error::Unreachable, EVERY)
                 })?;
-                self.list = Some((mark, list));
-                Ok(())
+                self.said = Some(Said { address, mark, releases });
             }
             StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => {
                 let again = text(answer.headers(), "retry-after").and_then(|seconds| seconds.parse().ok()).map_or(LIMIT_IS_OVER, Duration::from_secs);
                 log::info!("GitHub takes no more questions from this address: {}", answer.status());
-                Err((Error::TooManyQuestions, again.clamp(Duration::from_secs(60), 24 * LIMIT_IS_OVER)))
+                return Err((Error::TooManyQuestions, again.clamp(Duration::from_secs(60), 24 * LIMIT_IS_OVER)));
             }
             status => {
                 log::info!("GitHub's list of the releases: {status}");
-                Err((Error::Unreachable, SOON))
+                return Err((Error::Unreachable, SOON));
             }
         }
+        Ok(self.said.as_ref().map_or(&[], |said| &said.releases))
     }
 }
 

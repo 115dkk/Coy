@@ -16,7 +16,7 @@ fn listed(tag: &str, trial: bool) -> Value {
 }
 
 fn read(list: Value) -> Vec<Release> {
-    releases::read(list.to_string().as_bytes(), LINUX).unwrap()
+    releases::read(list.to_string().as_bytes(), releases::asked_at(&v("0.1.0-pre.1")), LINUX).unwrap()
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn github(server: &Server) -> GitHub {
 }
 
 fn ask(github: &mut GitHub) -> Asked {
-    github.ask_from(&v("0.1.0"), &[])
+    github.ask_from(&v("0.1.0-pre.9"), &[])
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn it_asks_once_and_then_only_whether_something_changed() {
         let Answer::Newer(release) = asked.answer else { panic!("{asked:?}") };
         assert_eq!((release.version, asked.again), (v("0.2.0"), Duration::from_secs(4 * 3600)));
     }
-    assert_eq!(github.ask_from(&v("0.2.0"), &[]).answer, Answer::Newest);
+    assert_eq!(github.ask_from(&v("0.3.0-pre.1"), &[]).answer, Answer::Newest);
     let asked = server.asked();
     assert_eq!(asked.iter().map(|question| question.header("if-none-match")).collect::<Vec<_>>(), [None, Some("\"first\""), Some("\"first\"")]);
     assert_eq!((&*asked[0].host, &*asked[0].path), ("api.github.com", "/repos/115dkk/Coy/releases?per_page=30"));
@@ -106,20 +106,42 @@ fn it_asks_once_and_then_only_whether_something_changed() {
     );
 }
 
+/// The list is full of trials, so somebody who has a stable version asks for the newest of those by itself.
+#[test]
+fn from_a_stable_version_only_the_newest_stable_one_is_asked_for() {
+    let server = Server::with(|question| match (&*question.path, question.header("if-none-match")) {
+        ("/repos/115dkk/Coy/releases/latest", None) => ok(listed("v0.2.0", false).to_string()),
+        ("/repos/115dkk/Coy/releases?per_page=30", None) => ok(json!([listed("v0.3.0-pre.40", true)]).to_string()),
+        // It would be the other answer.
+        _ => status(304),
+    });
+    let mut github = github(&server);
+    let mut next = |from: &str, failed: &[Version]| match github.ask_from(&v(from), failed).answer {
+        Answer::Newer(release) => Some(release.version.to_string()),
+        answer => {
+            assert_eq!(answer, Answer::Newest, "{from}");
+            None
+        }
+    };
+    assert_eq!(next("0.1.0", &[]).as_deref(), Some("0.2.0"));
+    assert_eq!(next("0.3.0-pre.1", &[]).as_deref(), Some("0.3.0-pre.40"));
+    assert_eq!(next("0.2.0-pre.9", &[]).as_deref(), Some("0.3.0-pre.40"));
+}
+
 #[test]
 fn a_home_asks_from_the_version_that_waits_for_the_next_start() {
-    let server = Server::with(|_| ok(json!([listed("v0.2.0", false), listed("v0.3.0", false)]).to_string()));
+    let server = Server::with(|_| ok(json!([listed("v0.1.0-pre.2", true), listed("v0.1.0-pre.3", true)]).to_string()));
     let mut github = github(&server);
-    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    let trial = Trial::with(&["0.1.0-pre.1", "0.1.0-pre.2"]);
     let newer = |asked: Asked| if let Answer::Newer(release) = asked.answer { Some(release.version) } else { None };
-    assert_eq!(newer(github.ask(&trial.0, &v("0.1.0"))), Some(v("0.3.0")));
+    assert_eq!(newer(github.ask(&trial.0, &v("0.1.0-pre.1"))), Some(v("0.1.0-pre.3")));
     // Its program is gone, so the older one was started in its place, and there is nothing newer than that one but these.
-    std::fs::remove_file(trial.0.program(&v("0.2.0"))).unwrap();
+    std::fs::remove_file(trial.0.program(&v("0.1.0-pre.2"))).unwrap();
     let mut held = trial.0.hold(Duration::from_secs(5)).unwrap();
     held.state.go_back(&trial.0).unwrap();
     held.keep().unwrap();
     drop(held);
-    assert_eq!(newer(github.ask(&trial.0, &v("0.1.0"))), Some(v("0.3.0")));
+    assert_eq!(newer(github.ask(&trial.0, &v("0.1.0-pre.1"))), Some(v("0.1.0-pre.3")));
 }
 
 #[test]
