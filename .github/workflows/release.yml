@@ -15,7 +15,10 @@ name: Release
 # A new tag is made by the publish job together with the release, so a run that fails leaves none, and the next push to main
 # publishes what it would have.
 #
-# What a release carries for now, archives per platform with SHA256SUMS:
+# What a release carries for now, per platform, with SHA256SUMS:
+#   coy-setup    one program that a person downloads and runs (native/install, docs/adr/0028). It gets the archive `coy` of the
+#                newest version, installs it for that person alone, and has the starter in it that a shortcut names. A Coy that
+#                it installed brings itself up to date.
 #   coy          the desktop app (coy-desktop) with the core's archive unpacked under core/, where the app looks for coyd.
 #                Both are built from checkouts stamped with one version, and each build proves it on the packed folder:
 #                the app starts its core and the core accepts the app's initialize (scripts/check-desktop-bundle.mjs).
@@ -25,7 +28,7 @@ name: Release
 #                beside coyd (mixdog-graph, mixdog-computer), the Office templates the core reads beside coyd
 #                and, for Linux, the GNOME Shell extension that Computer Use installs on Wayland
 #                (gnome-extension/). They have their own names and data folder (ADR 0007), and they never update
-#                themselves: the core treats an install outside node_modules as a development install.
+#                themselves: the desktop does it for a Coy that the setup installed.
 #                coyd carries the files the core reads and serves with no JavaScript runtime (ADR 0018); each
 #                build proves it on its unpacked archive.
 #   coy-spikes   the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames) from native/desktop.
@@ -83,6 +86,9 @@ on:
       - native/core/crates/mixdog-app-server-daemon/src/engine_process/**
       - native/core/crates/mixdog-reach*/**
       - native/desktop/**
+      - native/install/**
+      - "!native/install/*.md"
+      - scripts/check-windows-imports.mjs
 
 permissions:
   contents: read
@@ -453,6 +459,82 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 3 }}
 
+  # The setup and the starter (native/install, docs/adr/0028). The starter goes into the setup, which puts it where Coy is installed. The C
+  # library is in both by the folder's own .cargo/config.toml, which a RUSTFLAGS here would switch off.
+  setup:
+    name: setup (${{ matrix.key }})
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: linux-x64
+            runner: ubuntu-22.04
+            exe: ""
+          - key: win32-x64
+            runner: windows-2022
+            exe: ".exe"
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/install
+    env:
+      # aws-lc-sys brings what NASM would make of its sources, and the Windows runner has no NASM.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - name: Put the Rust homes on drive D (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          printf 'CARGO_HOME=D:\\.cargo\nRUSTUP_HOME=D:\\.rustup\n' >> "$GITHUB_ENV"
+          printf 'D:\\.cargo\\bin\n' >> "$GITHUB_PATH"
+      - name: Read the folder's Rust toolchain
+        id: rust-pin
+        run: echo "version=$(sed -n 's/^channel = "\([^" ]*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: ${{ steps.rust-pin.outputs.version }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      # The setup installs no older version than its own.
+      - name: Stamp the version
+        working-directory: .
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/set-core-version.mjs "$VERSION"
+      - name: Build the starter, and the setup with it
+        env:
+          KEY: ${{ matrix.key }}
+          EXE: ${{ matrix.exe }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p coy-start
+          COY_SETUP_STARTER="$PWD/target/release/coy-start${EXE}" cargo build --locked --release -p coy-setup
+          mkdir dist
+          cp "target/release/coy-setup${EXE}" "dist/coy-setup-${KEY}${EXE}"
+          ls -l target/release/coy-start"${EXE}" dist
+          out=$("dist/coy-setup-${KEY}${EXE}" --version)
+          [[ "$out" == *"$VERSION"* ]] || { echo "::error::the setup says ${out}, not ${VERSION}"; exit 1; }
+      - name: Check that a fresh Windows has all that the setup needs
+        if: runner.os == 'Windows'
+        run: |
+          node ../../scripts/check-windows-imports.mjs --folder dist
+          cp target/release/coy-start.exe "$RUNNER_TEMP/" && node ../../scripts/check-windows-imports.mjs --folder "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pre-release-setup-${{ matrix.key }}
+          path: native/install/dist/coy-setup-*
+          if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 14 }}
+
   # The browser engine with Servo linked in (native/coy-engine, ADR 0002). It is the longest single build and shares nothing with the
   # others; the bundle job packs it.
   engine:
@@ -750,7 +832,7 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: [plan, main_gate, gate, build, desktop, engine, bundle, phone-lab]
+    needs: [plan, main_gate, gate, build, desktop, engine, setup, bundle, phone-lab]
     # One of the two gates is always skipped, and a skipped need would skip this job without a status function. A pull request's
     # plan is the pull request's own code, so what it says is not enough here.
     if: >-
@@ -761,6 +843,7 @@ jobs:
       && needs.build.result == 'success'
       && needs.desktop.result == 'success'
       && needs.engine.result == 'success'
+      && needs.setup.result == 'success'
       && needs.bundle.result == 'success'
       && needs.phone-lab.result == 'success'
     runs-on: ubuntu-22.04
@@ -793,7 +876,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum -- *.tar.gz *.zip > SHA256SUMS
+          sha256sum -- *.tar.gz *.zip coy-setup-* > SHA256SUMS
           cat SHA256SUMS
           {
             if [[ "$PRERELEASE" == true ]]; then echo "Coy ${TAG}, a pre-release built from ${SHA}."; else echo "Coy ${TAG}, built from ${SHA}."; fi
@@ -803,11 +886,12 @@ jobs:
               echo "[Every commit](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${TAG})"
             fi
             printf '\n## Files\n\n'
-            echo '- `coy-'"${TAG#v}"'-*` holds the desktop app (`coy-desktop`) and, under `core/`, the core it starts and the browser engine for pages of this computer (`coy-engine`, with Servo), one archive per platform; `README.txt` inside says how to run it. Start here.'
+            echo '- **Start here:** `coy-setup-win32-x64.exe` installs Coy on Windows for you alone, without an administrator. On Linux, run `coy-setup-linux-x64` in a terminal, after `chmod +x`. Coy then keeps itself up to date, and the same program removes it.'
+            echo '- `coy-'"${TAG#v}"'-*` is what the setup installs, one archive per platform, for those who would rather unpack it themselves: the desktop app (`coy-desktop`) and, under `core/`, the core it starts and the browser engine for pages of this computer (`coy-engine`, with Servo). `README.txt` inside says how to run it.'
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the files the core reads beside `coyd` (the Office templates and, on Linux, the GNOME Shell extension that finds windows on Wayland), one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
             echo '- The programs have their own names, data folder (`~/.coy`), daemon and keychain entries, so they run beside an installed Mixdog without reading or changing its data (docs/adr/0007).'
-            echo '- They never update themselves, and nothing is signed yet. `coy-'"${TAG#v}"'.sigstore.json` proves that this repository'"'"'s release workflow made these archives: `gh attestation verify <archive> --repo '"$GITHUB_REPOSITORY"'` checks it.'
+            echo '- What was unpacked by hand never updates itself. Nothing is signed yet, so Windows warns of an unknown publisher. `coy-'"${TAG#v}"'.sigstore.json` proves that this repository'"'"'s release workflow made these files: `gh attestation verify <file> --repo '"$GITHUB_REPOSITORY"'` checks it.'
             echo '- Each archive carries `LICENSE` and, under `licenses/`, the notice of every third-party crate linked into its programs.'
           } > ../notes.md
       # An existing tag decides the release's commit whatever --target says, so the tag must still be what the plan found: absent,
@@ -874,11 +958,11 @@ jobs:
           # installed Coy checks it for.
           proof="dist/coy-${TAG#v}.sigstore.json"
           cp -- "$PROOF" "$proof"
-          for archive in dist/*.tar.gz dist/*.zip; do
-            gh attestation verify "$archive" --bundle "$proof" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
+          for file in dist/*.tar.gz dist/*.zip dist/coy-setup-*; do
+            gh attestation verify "$file" --bundle "$proof" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
               --cert-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main"
           done
           if [[ "$NEW_TAG" == true ]]; then at=(--target "$SHA"); else at=(--verify-tag); fi
           if [[ "$PRERELEASE" == true ]]; then kind=(--prerelease --latest=false); else kind=(--latest); fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${at[@]}" "${kind[@]}" \
-            --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/SHA256SUMS "$proof"
+            --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/coy-setup-* dist/SHA256SUMS "$proof"

@@ -31,7 +31,7 @@ and CI mechanics in `docs/testing.md`.
   notes, and once Coy is stable they decide how far the version goes up. Write them for a person who uses Coy. A title with
   `[skip ci]` in it would keep both `CI` and the release from starting on `main`.
 - The work ends when the release is out: after a merge that ships something, check that the version is on the Releases page with
-  its seven files.
+  its ten files.
 - A release that fails leaves no tag, and the next merge publishes what it would have. Rerun its failed jobs once for a known
   flake, and only on the newest release run; for anything else, fix it on `main`. When `CI` failed on `main`, rerun that first,
   then the release's `main_gate`.
