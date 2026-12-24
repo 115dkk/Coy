@@ -16,9 +16,10 @@ use std::time::{Duration, Instant};
 use coy_frame_channel::{Frame, FrameReader, InputEvent};
 use coy_page_link::{Incoming, PageClient, SendError, ToEngine};
 use gpui_kit::{Hsla, RenderImage, Rgba, SharedString};
-use mixdog_app_server_client::{CallOptions, ClientError, ErrorData, ProtocolClient};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use mixdog_app_protocol::v1::{CapabilityState, ENGINE_NOT_INSTALLED};
+use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachParams;
+pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachResult as Way;
+use mixdog_app_server_client::{CallOptions, ClientError, ErrorData, ProtocolClient, ProtocolClientExt};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::connection::Core;
@@ -32,15 +33,6 @@ const REST: Duration = Duration::from_millis(33);
 /// How long after the last sign of life it still looks often. A caret that blinks is no reason to.
 const LIVELY: Duration = Duration::from_millis(120);
 
-/// The way to a page, as the core gives it. The token opens it, so there is no `Debug`.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Way {
-    pub page_id: String,
-    address: String,
-    token: String,
-}
-
 /// Why the core gives no page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoPage {
@@ -53,42 +45,29 @@ pub enum NoPage {
 
 /// Whether the core can give pages. One that knows nothing of them does not say so, and has none.
 pub fn is_offered(core: &Core) -> bool {
-    let capabilities = serde_json::to_value(core.client.server().capabilities).unwrap_or_default();
-    capabilities["browserEngine"]["state"] == "available"
+    core.client.server().capabilities.browser_engine == CapabilityState::Available
 }
 
 /// Asks for a page at an address of this computer, or for the way back to `page`. The core starts the engine for it if none runs, which can
 /// take some seconds.
 pub fn attach(core: &Core, url: String, page: Option<String>) -> impl Future<Output = Result<Way, NoPage>> + Send + use<> {
     let client = core.client.clone();
-    let mut params = json!({ "url": url });
-    if let Some(page) = page {
-        params["pageId"] = page.into();
-    }
+    let params = BrowserSurfaceAttachParams { url, page_id: page };
     // An answer that nobody waits for any more leaves a page without a desktop, which the engine closes by itself.
-    let asking = core.spawn_while_wanted(async move { client.call_raw(ATTACH, params, CallOptions::default()).await });
-    async move {
-        let answer = asking.await.unwrap_or(Err(ClientError::ClientClosed)).map_err(|error| refused(&error))?;
-        serde_json::from_value(answer).map_err(|error| NoPage::Failed(error.to_string().into()))
-    }
+    let asking = core.spawn_while_wanted(async move { client.call_typed(ATTACH, &params, CallOptions::default()).await });
+    async move { asking.await.unwrap_or(Err(ClientError::ClientClosed)).map_err(|error| refused(&error)) }
 }
 
 fn refused(error: &ClientError) -> NoPage {
-    if matches!(error, ClientError::ConnectionLost | ClientError::ClientClosed | ClientError::Connector(_)) {
-        return NoPage::NotConnected;
-    }
-    if let Some(ErrorData::CapabilityUnavailable { detail, .. }) = error.error_data()
-        && detail == "notInstalled"
-    {
-        return NoPage::NotInstalled;
-    }
-    let said = if let ClientError::Rpc(body) = error { body.data.as_ref().and_then(words) } else { None };
-    NoPage::Failed(said.unwrap_or_else(|| error.to_string()).into())
-}
-
-/// What a refusal says for a person: the engine's last words, or the name of the trouble.
-fn words(data: &Value) -> Option<String> {
-    ["message", "detail", "code"].iter().filter_map(|key| data[key].as_str()).map(str::trim).find(|words| !words.is_empty()).map(str::to_owned)
+    let words = match (error, error.error_data()) {
+        (ClientError::ConnectionLost | ClientError::ClientClosed | ClientError::Connector(_), _) => return NoPage::NotConnected,
+        (_, Some(ErrorData::CapabilityUnavailable { detail, .. })) if detail == ENGINE_NOT_INSTALLED => return NoPage::NotInstalled,
+        (_, Some(ErrorData::CapabilityUnavailable { detail, .. })) => Some(detail),
+        // The engine's last words, or else the name of the trouble.
+        (_, Some(ErrorData::DomainError { code, message, .. })) => message.filter(|message| !message.trim().is_empty()).or(code),
+        _ => None,
+    };
+    NoPage::Failed(words.map_or_else(|| error.to_string(), |words| words.trim().to_owned()).into())
 }
 
 /// A frame of the page, ready to be painted.
@@ -263,6 +242,7 @@ fn picture(frame: &Frame<'_>) -> Option<Picture> {
 mod tests {
     use coy_frame_channel::{Damage, FrameWriter};
     use coy_page_link::{Heard, PageServer};
+    use serde_json::{Value, json};
 
     use super::*;
 

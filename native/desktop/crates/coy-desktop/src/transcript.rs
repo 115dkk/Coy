@@ -345,16 +345,21 @@ pub struct RowView {
     addresses: Vec<(Range<usize>, String)>,
 }
 
-/// The addresses that a click on the output of a tool leads to.
-fn addresses_of(row: &Row) -> Vec<(Range<usize>, String)> {
-    if let Row::ToolCall { card, .. } = row { page::in_output(&card.displayed_result_body_text) } else { Vec::new() }
+/// The addresses that a click on the output of a tool leads to, where Coy can show them.
+fn addresses_of(row: &Row, cx: &App) -> Vec<(Range<usize>, String)> {
+    match row {
+        Row::ToolCall { card, .. } if page::is_offered(cx) => page::in_output(&card.displayed_result_body_text),
+        _ => Vec::new(),
+    }
 }
 
 /// The Markdown a row shows, now or once it is opened.
-fn markdown_of(row: &Row) -> Option<String> {
+fn markdown_of(row: &Row, cx: &App) -> Option<String> {
     match row {
         // An answer that still comes stays as it is, so that what is added to it need not be read from the start.
-        Row::AgentMessage { meta, text } => Some(if meta.status == Some(ItemStatus::InProgress) { text.clone() } else { links::linked(text).into_owned() }),
+        Row::AgentMessage { meta, text } => {
+            Some(if meta.status == Some(ItemStatus::InProgress) { text.clone() } else { links::linked(text, page::is_offered(cx)).into_owned() })
+        }
         Row::Reasoning { .. } => Some(rows::reasoning_text(row)),
         // What a sub-agent answered.
         Row::ToolCall { card, .. } if card.job.as_ref().is_some_and(|job| job.report && job.agent.is_some()) => Some(card.displayed_result_body_text.clone()),
@@ -364,10 +369,10 @@ fn markdown_of(row: &Row) -> Option<String> {
 
 impl RowView {
     pub fn new(row: Arc<Row>, transcript: WeakEntity<TranscriptView>, cx: &mut Context<Self>) -> Self {
-        let markdown = markdown_of(&row).map(|text| cx.new(|cx| TextViewState::markdown(&text, cx)));
+        let markdown = markdown_of(&row, cx).map(|text| cx.new(|cx| TextViewState::markdown(&text, cx)));
         let open = rows::starts_open(&row);
         RowView {
-            addresses: addresses_of(&row),
+            addresses: addresses_of(&row, cx),
             row,
             transcript,
             open,
@@ -407,11 +412,11 @@ impl RowView {
 
     /// A newer value of the same row: Markdown that extends the last text is appended, not parsed again.
     pub fn set_row(&mut self, row: Arc<Row>, cx: &mut Context<Self>) {
-        if let (Some(markdown), Some(text)) = (&self.markdown, markdown_of(&row)) {
+        if let (Some(markdown), Some(text)) = (&self.markdown, markdown_of(&row, cx)) {
             markdown.update(cx, |state, cx| state.set_text(&text, cx));
         }
         self.tool_tick = None;
-        self.addresses = addresses_of(&row);
+        self.addresses = addresses_of(&row, cx);
         self.row = row;
         cx.notify();
     }
