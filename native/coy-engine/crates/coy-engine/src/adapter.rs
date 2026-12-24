@@ -40,12 +40,23 @@ const ANSWERS: usize = 8;
 const ASKERS: usize = 8;
 /// How many choices, files and menus may be open at a time. Each comes of something the person has pressed, and the desktop closes the one before.
 const CONTROLS: usize = 8;
-/// Runs in every page and every frame of one. Servo 0.9 takes the list of a `<select>` back as soon as the field gets the keys, and a press gives
-/// it the keys after it has opened the list: the first press on each field would do nothing. With this the field has them before.
-const KEYS_FIRST: &str = r#"addEventListener("pointerdown", (event) => {
-    const field = event.target.closest?.("select");
-    if (field && event.isTrusted && event.button === 0) field.focus({ preventScroll: true });
-}, true);"#;
+/// Runs in every page and every frame of one, for two things that Servo 0.9 leaves undone.
+///
+/// It takes the list of a `<select>` back as soon as the field gets the keys, and a press gives it the keys after it has opened the list: the
+/// first press on each field would do nothing. With this the field has them before.
+///
+/// A field for files goes on to say that none is chosen when the person has chosen some. It looks at what it has after any `InputEvent`, so it is
+/// sent one under a name that no page listens for.
+const MENDS: &str = r#"{
+    const Refresh = InputEvent;
+    addEventListener("pointerdown", (event) => {
+        const field = event.target.closest?.("select");
+        if (field && event.isTrusted && event.button === 0) field.focus({ preventScroll: true });
+    }, true);
+    addEventListener("change", ({ target: field, isTrusted }) => {
+        if (isTrusted && field.localName === "input" && field.type === "file") field.dispatchEvent(new Refresh("coyrefresh"));
+    }, true);
+}"#;
 
 fn failed(what: &'static str) -> impl Fn(&dyn std::fmt::Debug) -> EngineError {
     move |error| {
@@ -83,7 +94,7 @@ impl ServoEngine {
         prefs.network_http_no_proxy = if others.is_empty() { NO_PROXY.into() } else { format!("{others},{NO_PROXY}") };
         let servo = ServoBuilder::default().opts(opts).preferences(prefs).event_loop_waker(Box::new(Wake(Arc::new(wake)))).build();
         let scripts = Rc::new(UserContentManager::new(&servo));
-        scripts.add_script(Rc::new(UserScript::from(KEYS_FIRST)));
+        scripts.add_script(Rc::new(UserScript::from(MENDS)));
         Self { servo, scripts, pages: Vec::new() }
     }
 }

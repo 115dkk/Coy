@@ -17,6 +17,7 @@ The desktop's side is `native/desktop/crates/coy-page-link` (messages) and `coy-
 - It does not say where a redirect leads before it has followed it. A page that is redirected to the web is fetched, but never shown: the host sends it back and the address to the person's browser.
 - It has no call to stop a load, so `stop` runs `window.stop()` in the page.
 - It opens the list of a `<select>` for the mouse alone, and takes it back as soon as the field gets or loses the keys. A press gives a field the keys after it has opened the list, so the adapter puts a small script into every page that gives it the keys before. In a shadow root it opens no list at all.
+- A field for files goes on to say "No file chosen" after the person has picked some, although the page has them. The same script sends the field an event that makes it look again.
 - Colour pickers and tooltips have no message yet. A colour picker is answered as if the person had closed it.
 
 ## The build
