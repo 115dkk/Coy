@@ -40,6 +40,10 @@ fn main() -> ExitCode {
 /// Starts the version that is to be started, or else the one before it. The error is what the system said about the last one, or that there
 /// was none.
 fn start(home: &Home, given: Vec<OsString>) -> Result<(), Option<(Version, io::Error)>> {
+    // This is no home. Somebody may have copied the starter to the desktop, and finds no file of its there.
+    if !home.versions().is_dir() {
+        return Err(None);
+    }
     // Nothing can be written down on a disk that is full or in a folder that belongs to somebody else. Coy starts all the same.
     let mut held = home.hold(PATIENCE).ok();
     let mut read = if held.is_some() { State::default() } else { home.state().unwrap_or_default() };

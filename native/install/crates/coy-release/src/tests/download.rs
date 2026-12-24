@@ -126,6 +126,36 @@ fn a_server_that_cannot_go_on_begins_anew() {
     }
 }
 
+/// A proxy that knows no parts and lets nothing through that takes longer than a while. It would bring the same beginning for ever.
+#[test]
+fn it_does_not_begin_anew_for_ever() {
+    let whole: fn(&Question, &Released) -> Reply = |_, released| ok(released.archive.clone());
+    let no_such_part: fn(&Question, &Released) -> Reply = |question, released| match question.from() {
+        0 => released.answer(question),
+        _ => status(416),
+    };
+    for (answer, begins) in [(whole, &[0, 200_000, 200_000][..]), (no_such_part, &[0, 200_000, 0, 200_000])] {
+        // It would not end here by itself either.
+        let way = Way::of(move |time, question, released| if time < 20 { Reply { cut: Some(200_000), ..answer(question, released) } } else { status(500) });
+        assert_eq!(way.take(), Err(Error::Unreachable));
+        assert_eq!(way.begins(), begins);
+        way.assert_untouched();
+    }
+}
+
+/// Whoever answers for GitHub can say any number.
+#[test]
+fn a_size_that_cannot_be_is_not_even_asked_for() {
+    let way = Way::with(|_, right| right);
+    for size in [u64::MAX, u64::MAX / 4, (8 << 30) + 1] {
+        let mut release = way.released.release.clone();
+        release.archive.size = size;
+        assert_eq!(take(&way.work(), &release), Err(Error::Unfit), "{size}");
+        assert_eq!(way.server.paths(), [""; 0]);
+    }
+    way.assert_untouched();
+}
+
 #[test]
 fn what_is_not_the_archive_is_thrown_away() {
     let longer = |body: &[u8]| [body, &[0; 10]].concat();
@@ -158,6 +188,19 @@ fn what_is_not_the_archive_is_thrown_away() {
         assert_taken(&way.trial, "0.2.0");
         assert_eq!(way.begins(), [0, 0], "{what}");
     }
+}
+
+/// The version was made and published a second time, while the download of the first one had only begun. Both proofs are true.
+#[test]
+fn a_proof_of_other_bytes_is_not_kept() {
+    let way = Way::with(|_, right| right);
+    let first = way.sigstore.prove(&Run::that_made(&way.released.release.archive.name, b"the first one"));
+    std::fs::create_dir_all(way.trial.0.downloads()).unwrap();
+    std::fs::write(way.trial.0.downloads().join(&way.released.release.proof.name), first).unwrap();
+    assert_eq!(way.take(), Err(Error::Damaged));
+    way.assert_untouched();
+    way.take().unwrap();
+    assert_taken(&way.trial, "0.2.0");
 }
 
 /// A file is on GitHub under the right name, with a true proof of something else, or with none.
@@ -217,7 +260,11 @@ fn a_server_that_keeps_it_waiting_is_left() {
 fn it_stops_when_it_is_asked_to() {
     let way = Way::with(|time, right| Reply { slow: (time == 0).then_some((100_000, Duration::from_secs(3600))), ..right });
     let stop = Stop::new();
-    let work = way.work();
+    let mut work = way.work();
+    if cfg!(windows) {
+        // This server stays silent, and Windows does not wake who waits for it.
+        work.wire.silence = Duration::from_secs(2);
+    }
     let begun = Instant::now();
     let taken = std::thread::scope(|threads| {
         threads.spawn(|| {
@@ -301,11 +348,44 @@ fn it_ends_when_the_room_goes() {
 #[test]
 fn only_the_newest_download_is_kept() {
     let way = Way::with(|_, _| status(500));
-    std::fs::create_dir_all(way.trial.0.downloads().join("a folder")).unwrap();
-    std::fs::write(way.trial.0.downloads().join("coy-0.1.5-linux-x64.tar.gz.part"), b"old").unwrap();
+    std::fs::create_dir_all(way.trial.0.downloads()).unwrap();
+    for older in [format!("{}.part", HERE.archive(&v("0.1.5-pre.1"))), "coy-0.1.5.sigstore.json".into(), "coy-0.1.5.sigstore.json.new".into()] {
+        std::fs::write(way.trial.0.downloads().join(older), b"old").unwrap();
+    }
     assert_eq!(way.take(), Err(Error::Unreachable));
     let of_this_one = &way.released.release;
     assert_eq!(way.trial.downloads(), [format!("{}.part", of_this_one.archive.name), of_this_one.proof.name.clone()]);
+}
+
+/// The person had Coy put into a folder that has a `downloads` already. In the one of a person on Windows that is where the browser puts things.
+#[test]
+fn what_coy_did_not_download_stays() {
+    let way = Way::with(|_, right| right);
+    let theirs = ["coy-.part", "coy-0.1.5-notes.txt", "holiday.part", "photos", "taxes.pdf", "x.sigstore.json"];
+    std::fs::create_dir_all(way.trial.0.downloads().join("photos").join("2026")).unwrap();
+    for file in theirs.iter().filter(|name| **name != "photos") {
+        std::fs::write(way.trial.0.downloads().join(file), b"mine").unwrap();
+    }
+    way.take().unwrap();
+    assert_eq!(way.trial.current(), Some(v("0.2.0")));
+    assert_eq!(way.trial.downloads(), theirs);
+    assert!(way.trial.0.downloads().join("photos").join("2026").is_dir());
+}
+
+/// A virus scanner takes the program out of a version. Once that can be put right, and then it would go on for ever, with 200 MB each time.
+#[test]
+fn a_version_that_is_taken_away_each_time_is_fetched_twice() {
+    let way = Way::with(|_, right| right);
+    let release = std::slice::from_ref(&way.released.release);
+    let mut fetched = 0;
+    // What the version before finds, which the starter starts then.
+    while releases::next(release, &v("0.1.0-pre.1"), &way.trial.0.state().unwrap().failed()).is_some() {
+        way.take().unwrap();
+        fetched += 1;
+        assert!(way.trial.0.has(&v("0.2.0")) && fetched < 10, "there is no end to it");
+        std::fs::remove_file(way.trial.0.program(&v("0.2.0"))).unwrap();
+    }
+    assert_eq!((fetched, way.begins().len()), (2, 2));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Whether a process that was written down still runs. Its number alone does not say so, because the system gives numbers again.
 use std::path::Path;
 
-/// Whether the process `id` runs a program from `folder`.
+/// Whether the process `id` runs a program from `folder`, which can also be the program itself.
 pub fn runs_in(id: u32, folder: &Path) -> bool {
     // Both paths in the same form: without links, and on Windows with the long names.
     let Ok(folder) = folder.canonicalize() else { return false };

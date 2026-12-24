@@ -2,7 +2,7 @@
 use crate::error::writing;
 use crate::net::{Wire, text};
 use crate::room::Room;
-use crate::{Archive, Checker, Error, Home, Proven, Release, Stop, Version, step, unpack};
+use crate::{Archive, Checker, Error, Home, Proven, Release, Stop, Version, releases, step, unpack};
 use coy_home::{lock, now, rename, sync_folder, write_whole};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek as _, SeekFrom, Write as _};
@@ -30,12 +30,16 @@ pub enum Progress {
     Unpacking { done: u64, of: u64 },
 }
 
+pub(crate) type Rename = fn(&Path, &Path, Duration) -> std::io::Result<()>;
+
 /// The right to change a home, which one program at a time has. Starting Coy and saying that it arrived need no such right.
 pub struct Work {
     home: Home,
     pub(crate) checker: Checker,
     pub(crate) wire: Wire,
     pub(crate) room: Room,
+    /// A program has one way to give a folder another name. A test can have one that fails.
+    pub(crate) rename: Rename,
     _lock: File,
 }
 
@@ -45,9 +49,8 @@ impl Work {
     pub fn begin(home: &Home) -> Result<Self, Error> {
         fs::create_dir_all(home.root()).map_err(writing(home.root()))?;
         let path = home.root().join("work.lock");
-        let lock =
-            lock(&path, Duration::from_millis(500)).map_err(|error| if error.kind() == ErrorKind::WouldBlock { Error::Busy } else { writing(&path)(error) })?;
-        Ok(Self { home: home.clone(), checker: Checker::new(), wire: Wire::default(), room: Room::default(), _lock: lock })
+        let lock = lock(&path, Duration::from_millis(500)).map_err(writing(&path))?;
+        Ok(Self { home: home.clone(), checker: Checker::new(), wire: Wire::default(), room: Room::default(), rename, _lock: lock })
     }
 
     /// Gets a release, checks it, unpacks it, and has it started from the next start on. What was done before is not done again, so this is also
@@ -61,7 +64,7 @@ impl Work {
         if self.home.has(&release.version) {
             // It ended between the last two steps. The proof is still there, unless somebody has tidied up.
             let proven = fs::read(self.home.downloads().join(&release.proof.name)).ok().and_then(|proof| self.prove(&proof, &release.version).ok());
-            return self.switch_to(&release.version, proven.map(|proven| proven.made));
+            return self.switch_to(&release.version, proven.map(|proven| proven.made), false);
         }
         let archive = self.download(release, stop, seen)?;
         let put_in = self.put_in(archive, stop, seen);
@@ -73,9 +76,14 @@ impl Work {
 
     /// Downloads a release and compares it with its proof. The proof comes first: nothing is downloaded that would not be taken.
     pub fn download(&self, release: &Release, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<Archive, Error> {
+        // Nothing says yet that this number is true.
+        if release.archive.size > unpack::LARGE {
+            log::warn!("{} is said to have {} bytes", release.archive.name, release.archive.size);
+            return Err(Error::Unfit);
+        }
         let downloads = self.home.downloads();
         fs::create_dir_all(&downloads).map_err(writing(&downloads))?;
-        let part = format!("{}.part", release.archive.name);
+        let part = releases::part(&release.archive.name);
         self.clear_downloads(&[&release.proof.name, &part]);
         let agent = self.wire.agent();
         stop.ends(&agent)?;
@@ -105,6 +113,8 @@ impl Work {
         });
         if compared.as_ref().is_err_and(|error| *error == Error::Damaged) {
             let _ = fs::remove_file(&part);
+            // It may be the proof that belongs to another archive of this name, and then no download would ever be right.
+            let _ = fs::remove_file(&kept);
         }
         compared
     }
@@ -113,10 +123,18 @@ impl Work {
     /// with the archive that it carries.
     pub fn put_in(&self, archive: Archive, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error> {
         let (version, made) = (archive.proven().version.clone(), archive.proven().made);
-        let versions = self.home.versions();
+        let (versions, folder) = (self.home.versions(), self.home.version(&version));
         fs::create_dir_all(&versions).map_err(writing(&versions))?;
+        // One that somebody took the desktop out of may be there already, and its core may still finish a turn.
+        if in_use(&folder) {
+            return Err(writing(&folder)(ErrorKind::ResourceBusy.into()));
+        }
+        // It is the current one, and its program is gone, which a virus scanner does. That can be put right once. If it happens again, it would go
+        // on for ever.
+        let was_taken_away = !self.home.has(&version) && self.home.state().unwrap_or_default().current().as_ref() == Some(&version);
         let new = versions.join(format!("{NOT_YET}{version}"));
-        remove(&new).map_err(writing(&new))?;
+        let ready = versions.join(format!("{NOT_YET}{version}-ready"));
+        [&new, &ready].into_iter().try_for_each(|left| remove(left).map_err(writing(left)))?;
         fs::create_dir(&new).map_err(writing(&new))?;
         let unpacked = unpack::unpack(archive, &new, self.room, stop, &mut |done, of| seen(Progress::Unpacking { done, of }));
         let whole = unpacked.and_then(|()| {
@@ -131,17 +149,27 @@ impl Work {
             return Err(error);
         }
         step("unpacked");
-        let folder = self.home.version(&version);
-        // One that somebody took the program out of is there already.
-        self.set_aside(&folder)?;
-        rename(&new, &folder, SCANNED).map_err(writing(&folder))?;
+        // The version may be there already, as when Coy is installed again, and may be the only one. So it keeps its name until no scanner holds
+        // the new folder any more, and gets it back if that cannot have it all the same.
+        (self.rename)(&new, &ready, SCANNED).map_err(writing(&new))?;
+        let aside = self.set_aside(&folder)?;
+        step("out of the way");
+        if let Err(error) = (self.rename)(&ready, &folder, PATIENCE) {
+            let _ = aside.map(|aside| (self.rename)(&aside, &folder, PATIENCE));
+            return Err(writing(&folder)(error));
+        }
         sync_folder(&versions).map_err(writing(&versions))?;
         step("named");
-        self.switch_to(&version, Some(made))
+        self.switch_to(&version, Some(made), was_taken_away)
     }
 
-    fn switch_to(&self, version: &Version, made: Option<u64>) -> Result<(), Error> {
-        self.change(|state| state.switch_to(version, made))?;
+    fn switch_to(&self, version: &Version, made: Option<u64>, for_the_last_time: bool) -> Result<(), Error> {
+        self.change(|state| {
+            state.switch_to(version, made);
+            if for_the_last_time {
+                state.not_again(version);
+            }
+        })?;
         step("switched");
         self.clear_downloads(&[]);
         Ok(())
@@ -156,7 +184,7 @@ impl Work {
     /// Takes away what nobody needs: the version before when the current one has worked for a day, those that did not work, and what was left
     /// when something broke off. Nothing goes that a program still runs from, as the core of an older version does until its turn is over.
     ///
-    /// Gives back what should be gone and is not. That is no error: the next time tries it again. Once after each start and then every few
+    /// Gives back what should be gone and is not. That is no error: the next time tries it again. Once when Coy has arrived and then every few
     /// hours is often enough.
     pub fn tidy(&self) -> Result<Vec<PathBuf>, Error> {
         let mut left = Vec::new();
@@ -186,9 +214,11 @@ impl Work {
         }
         step("set aside");
         for (path, name) in entries(&self.home.versions()) {
-            if (name.starts_with(NOT_YET) || name.starts_with(GONE))
-                && let Err(error) = remove(&path)
-            {
+            if !name.starts_with(NOT_YET) && !name.starts_with(GONE) {
+                continue;
+            }
+            let removed = if in_use(&path) { Err(ErrorKind::ResourceBusy.into()) } else { remove(&path) };
+            if let Err(error) = removed {
                 log::info!("{} cannot be deleted yet: {error}", path.display());
                 left.push(path);
             }
@@ -208,20 +238,24 @@ impl Work {
         Ok(changed)
     }
 
-    /// Gives a folder a name under which nobody looks for it. That is one step, and deleting is many.
-    fn set_aside(&self, folder: &Path) -> Result<(), Error> {
+    /// Gives a folder a name under which nobody looks for it, and says which. That is one step, and deleting is many.
+    fn set_aside(&self, folder: &Path) -> Result<Option<PathBuf>, Error> {
         if !folder.exists() {
-            return Ok(());
+            return Ok(None);
         }
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
         let aside = (0..).map(|number| self.home.versions().join(format!("{GONE}{name}-{number}"))).find(|aside| !aside.exists());
-        rename(folder, &aside.expect("there is always a next number"), PATIENCE).map_err(writing(folder))
+        let aside = aside.expect("there is always a next number");
+        (self.rename)(folder, &aside, PATIENCE).map_err(writing(folder))?;
+        Ok(Some(aside))
     }
 
-    /// Nothing depends on it, so what cannot be deleted stays until the next time.
+    /// Only what Coy put there: a home can lie in a folder of the person's that has `downloads` already. Nothing depends on it, so what cannot
+    /// be deleted stays until the next time.
     fn clear_downloads(&self, but: &[&str]) {
-        for (path, _) in entries(&self.home.downloads()).into_iter().filter(|(_, name)| !but.contains(&&**name)) {
-            if let Err(error) = remove(&path) {
+        let is_old = |name: &str| releases::is_a_download(name, self.wire.system) && !but.contains(&name);
+        for (path, _) in entries(&self.home.downloads()).into_iter().filter(|(_, name)| is_old(name)) {
+            if let Err(error) = fs::remove_file(&path) {
                 log::info!("{} cannot be deleted yet: {error}", path.display());
             }
         }
@@ -245,8 +279,10 @@ impl Work {
             file.set_len(0).map_err(writing(path))?;
             done = 0;
         }
-        self.room.is_there(path.parent().unwrap_or(path), size - done + size.saturating_mul(UNPACKED))?;
-        // Each round is one connection. One that brings something is followed by another, however often they break off.
+        self.room.is_there(path.parent().unwrap_or(path), size - done + size * UNPACKED)?;
+        // Each round is one connection. One that brings something is followed by another, however often they break off. But it begins anew only
+        // once: a proxy that knows no parts and breaks off each time would bring the same beginning for ever.
+        let mut anew = false;
         while done < size {
             let begin = done;
             let range = format!("bytes={begin}-");
@@ -255,12 +291,18 @@ impl Work {
             let answer = self.wire.get(agent, address, headers, None)?;
             let whole = match (answer.status(), text(answer.headers(), "content-range").and_then(content_range)) {
                 (StatusCode::PARTIAL_CONTENT, Some((from, whole))) if from == begin => Some(whole),
+                (StatusCode::OK | StatusCode::RANGE_NOT_SATISFIABLE | StatusCode::PARTIAL_CONTENT, _) if begin > 0 && anew => {
+                    log::info!("{address} cannot be gone on with, and breaks off");
+                    return Err(Error::Unreachable);
+                }
                 (StatusCode::OK, _) => {
+                    anew |= begin > 0;
                     done = 0;
                     text(answer.headers(), "content-length").and_then(|length| length.parse().ok())
                 }
                 (StatusCode::RANGE_NOT_SATISFIABLE | StatusCode::PARTIAL_CONTENT, _) if begin > 0 => {
                     file.set_len(0).map_err(writing(path))?;
+                    anew = true;
                     done = 0;
                     continue;
                 }

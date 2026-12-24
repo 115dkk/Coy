@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 const DAY: u64 = 24 * 60 * 60;
 
 /// The current version has worked for so many seconds.
-fn works_for(trial: &Trial, seconds: u64) {
+pub fn works_for(trial: &Trial, seconds: u64) {
     let path = trial.0.root().join("state.json");
     let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     state["arrived"]["at"] = (coy_home::now() - seconds).into();
@@ -100,6 +100,44 @@ fn a_version_that_a_program_runs_from_stays_whole() {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(trial.versions(), ["0.3.0"]);
+}
+
+/// The desktop is gone from a version, and its core still finishes a turn. The version is to come anew, or was set aside before.
+#[test]
+fn a_core_whose_desktop_is_gone_keeps_its_folder() {
+    let sigstore = Sigstore::new();
+    let released = Released::new(&sigstore, "0.2.0");
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    let folder = trial.0.version(&v("0.2.0"));
+    let mut core = runs_in(&folder);
+    std::fs::remove_file(folder.join(PROGRAM)).unwrap();
+    let put_in = || {
+        let path = trial.0.root().join("archive");
+        std::fs::write(&path, &released.archive).unwrap();
+        let mut work = Work::begin(&trial.0).unwrap();
+        (work.checker, work.room) = (Checker::with(&sigstore.roots()), ENOUGH);
+        let proven = work.checker.check_for(&released.proof, &v("0.2.0"), HERE).unwrap();
+        let archive = crate::Archive::compare(proven, std::fs::File::open(&path).unwrap(), &Stop::new(), &mut |_| ()).unwrap();
+        work.put_in(archive, &Stop::new(), &mut |_| ())
+    };
+    assert!(matches!(put_in(), Err(Error::NotWritable { path, .. }) if path == folder));
+    assert_eq!(trial.versions(), ["0.1.0", "0.2.0"]);
+
+    // Windows renames no folder that a program runs from, so there it cannot come to this.
+    if cfg!(unix) {
+        let aside = trial.0.versions().join(".gone-0.2.0-0");
+        std::fs::rename(&folder, &aside).unwrap();
+        assert_eq!(tidy(&trial), [".gone-0.2.0-0"]);
+        assert!(aside.join("core").join("coyd").is_file(), "it is gone while a program runs from it");
+        std::fs::rename(&aside, &folder).unwrap();
+    }
+    core.kill().unwrap();
+    core.wait().unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while put_in().is_err() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(trial.0.has(&v("0.2.0")));
 }
 
 /// A folder that the system does not let go of. On Linux that takes a person who is not the administrator.

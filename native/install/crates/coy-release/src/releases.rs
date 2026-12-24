@@ -85,6 +85,19 @@ pub(crate) fn proof(version: &Version) -> String {
     format!("coy-{version}.sigstore.json")
 }
 
+/// What an archive is called while it comes down.
+pub(crate) fn part(archive: &str) -> String {
+    format!("{archive}.part")
+}
+
+/// Whether a file in `downloads` has a name that only Coy gives there, for whichever version.
+pub(crate) fn is_a_download(name: &str, system: System) -> bool {
+    let Some(rest) = name.strip_prefix("coy-") else { return false };
+    let is = |ending: &str| rest.strip_suffix(ending).is_some_and(|text| version(text).is_some());
+    // The last one is a proof while it is written down.
+    is(&part(&format!("-{}.{}", system.key, system.ending))) || is(".sigstore.json") || is(".sigstore.json.new")
+}
+
 /// A release as GitHub lists it.
 #[derive(Deserialize)]
 struct Listed {

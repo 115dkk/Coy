@@ -60,7 +60,8 @@ fn free(folder: &Path) -> io::Result<u64> {
 #[cfg(windows)]
 fn free(folder: &Path) -> io::Result<u64> {
     use std::os::windows::ffi::OsStrExt as _;
-    let path: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+    // With a backslash at its end, which a folder on another computer has to have.
+    let path: Vec<u16> = folder.join("").as_os_str().encode_wide().chain([0]).collect();
     let mut free = 0;
     // SAFETY: the path ends with a zero, `free` has room for the answer, and the other two answers are not wanted.
     let done = unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(path.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };

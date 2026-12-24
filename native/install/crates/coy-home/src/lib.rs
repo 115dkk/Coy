@@ -121,8 +121,8 @@ impl Home {
     }
 
     /// The desktop of this version has reached its core: the version works. Every process of the desktop says so that gets to where it is of
-    /// use, also one that only hands over to a window that is there already. The starter goes back to the version before when two starts in a
-    /// row ended without it.
+    /// use, also one that only hands over to a window of the same version that is there already. The starter goes back to the version before
+    /// when two starts in a row ended without it. If this cannot be written down, it has to be tried again.
     ///
     /// From the first time on the version has a day to show that it stays that way. The version before is kept until then.
     pub fn arrived(&self, version: &Version) -> io::Result<()> {
@@ -136,6 +136,14 @@ impl Home {
             return Ok(());
         }
         held.state.arrive(now, std::process::id());
+        held.keep()
+    }
+
+    /// This process of the desktop ends because a window of another version is there, as after an update while Coy is open. Its own version did
+    /// not fail, but did not show that it works either: with [`arrived`](Self::arrived) its day would begin before it ever ran.
+    pub fn left_to_another(&self) -> io::Result<()> {
+        let mut held = self.hold(PATIENCE)?;
+        held.state.not_started(std::process::id());
         held.keep()
     }
 

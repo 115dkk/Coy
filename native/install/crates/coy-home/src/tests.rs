@@ -109,7 +109,27 @@ fn a_version_that_does_not_arrive_twice_gives_way_to_the_one_before() {
     assert_eq!(trial.start(), back("0.1.0", "0.2.0"));
     let state = trial.state();
     assert_eq!((state.current(), state.previous(), state.failed()), (Some(v("0.1.0")), None, vec![v("0.2.0")]));
-    // It stays there, and there is nothing to go back to from the one that works.
+    // It stays there when that one works.
+    trial.0.arrived(&v("0.1.0")).unwrap();
+    assert_eq!(trial.start(), plain("0.1.0"));
+    assert_eq!(trial.state().current(), Some(v("0.1.0")));
+}
+
+/// The new version was ended twice because it took long, and the older one cannot read what it left behind.
+#[test]
+fn when_both_versions_fail_each_gets_its_turn() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    trial.0.arrived(&v("0.1.0")).unwrap();
+    trial.change(|state| state.switch_to(&v("0.2.0"), Some(MADE)));
+    let turns: Vec<_> = (0..8).map(|_| trial.start().unwrap().version.to_string()).collect();
+    assert_eq!(turns, ["0.2.0", "0.2.0", "0.1.0", "0.1.0", "0.2.0", "0.2.0", "0.1.0", "0.1.0"], "and not the one that fails for ever");
+    assert_eq!(trial.start(), back("0.2.0", "0.1.0"));
+    trial.0.arrived(&v("0.2.0")).unwrap();
+    assert_eq!(trial.start(), plain("0.2.0"));
+    assert!(!trial.state().failed().contains(&v("0.2.0")), "{:?}", trial.state());
+    // A version that is alone is started whatever it did.
+    let trial = Trial::with(&["0.1.0"]);
     (0..5).for_each(|_| assert_eq!(trial.start(), plain("0.1.0")));
 }
 
@@ -127,6 +147,27 @@ fn a_version_that_arrives_once_starts_counting_anew() {
     }
 }
 
+/// An update came while Coy was open, and the person clicks to see the window again. That window is of the version before.
+#[test]
+fn a_start_that_leaves_the_person_to_an_older_window_says_nothing() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    trial.change(|state| state.switch_to(&v("0.2.0"), None));
+    let click = || {
+        assert_eq!(trial.change(|state| state.next_start(&trial.0)), plain("0.2.0"));
+        trial.change(|state| state.started(std::process::id()));
+        trial.0.left_to_another().unwrap();
+        trial.state()
+    };
+    for _ in 0..5 {
+        let state = click();
+        assert_eq!((state.starts(), state.arrived()), (vec![], None), "it neither failed nor worked");
+    }
+    // It speaks for itself alone.
+    trial.start();
+    assert_eq!(click().starts(), [0]);
+}
+
 /// Linux starts no program that somebody has open to write it, and a process that another test just starts has open for a moment whatever this
 /// one has. So nobody copies a program while somebody starts one.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -136,17 +177,20 @@ fn spawn(command: &mut Command) -> Child {
     command.spawn().unwrap()
 }
 
+/// This test as a program that lies there and runs.
+fn runs_as(program: &Path) -> Child {
+    {
+        let _one = ONE_AT_A_TIME.lock();
+        std::fs::copy(std::env::current_exe().unwrap(), program).unwrap();
+    }
+    spawn(Command::new(program).args(["--exact", "tests::stays_until_it_is_ended", "--ignored"]).stdout(Stdio::null()))
+}
+
 /// The person clicks again because the first start takes long, or while the window is there.
 #[test]
 fn a_start_beside_one_that_runs_is_no_failure() {
     let trial = Trial::with(&["0.1.0", "0.2.0"]);
-    // This test is the program that runs, so it has to lie in the version's folder.
-    let lie = trial.0.version(&v("0.2.0")).join("running").with_extension(std::env::consts::EXE_EXTENSION);
-    {
-        let _one = ONE_AT_A_TIME.lock();
-        std::fs::copy(std::env::current_exe().unwrap(), &lie).unwrap();
-    }
-    let mut running = spawn(Command::new(&lie).args(["--exact", "tests::stays_until_it_is_ended", "--ignored"]).stdout(Stdio::null()));
+    let mut running = runs_as(&trial.0.version(&v("0.2.0")).join("running").with_extension(std::env::consts::EXE_EXTENSION));
     trial.change(|state| {
         state.switch_to(&v("0.1.0"), None);
         state.switch_to(&v("0.2.0"), None);
@@ -160,6 +204,25 @@ fn a_start_beside_one_that_runs_is_no_failure() {
     assert_eq!(trial.start(), plain("0.2.0"), "the window is there");
     running.kill().unwrap();
     running.wait().unwrap();
+    assert_eq!(trial.start(), back("0.1.0", "0.2.0"));
+}
+
+/// On Linux the starter becomes the desktop, and until then it is still the starter. From a slow disk that takes a while.
+#[test]
+fn a_starter_that_has_not_become_the_desktop_yet_is_no_failure() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    let mut starter = runs_as(&trial.0.root().join(STARTER));
+    trial.change(|state| {
+        state.switch_to(&v("0.1.0"), None);
+        state.switch_to(&v("0.2.0"), None);
+        state.started(starter.id());
+    });
+    // Somebody in a hurry.
+    for _ in 0..20 {
+        assert_eq!(trial.start(), plain("0.2.0"));
+    }
+    starter.kill().unwrap();
+    starter.wait().unwrap();
     assert_eq!(trial.start(), back("0.1.0", "0.2.0"));
 }
 
@@ -191,6 +254,30 @@ fn without_a_state_the_newest_version_is_started() {
         assert_eq!(trial.state().current(), Some(v("0.1.0-pre.10")));
     }
     assert_eq!(Trial::with(&[]).start(), None);
+}
+
+/// With the state it is lost, too, that the newest one does not work here.
+#[test]
+fn without_a_state_there_is_a_way_back() {
+    let trial = Trial::with(&["0.1.0", "0.2.0", "0.3.0"]);
+    trial.write("");
+    assert_eq!([trial.start(), trial.start()], [plain("0.3.0"), plain("0.3.0")]);
+    assert_eq!(trial.state().previous(), Some(v("0.2.0")), "nobody tidies it away before the newest one has shown that it works");
+    assert_eq!(trial.start(), back("0.2.0", "0.3.0"));
+}
+
+/// A virus scanner took the program out of the version that worked, and all that is left is one that did not.
+#[test]
+fn one_that_failed_is_started_only_if_there_is_no_other() {
+    let trial = Trial::with(&["0.1.0", "0.2.0", "0.3.0"]);
+    trial.change(|state| {
+        state.switch_to(&v("0.2.0"), None);
+        state.add_failed("0.3.0");
+    });
+    std::fs::remove_file(trial.0.program(&v("0.2.0"))).unwrap();
+    assert_eq!(trial.start(), back("0.1.0", "0.2.0"));
+    std::fs::remove_file(trial.0.program(&v("0.1.0"))).unwrap();
+    assert_eq!(trial.start(), back("0.3.0", "0.2.0"));
 }
 
 #[test]
@@ -234,6 +321,14 @@ fn a_day_is_a_day_also_when_the_clock_is_wrong() {
     arrive(MADE + 3600);
     assert!(over(MADE + 60 + DAY), "a second start does not begin the day anew");
 
+    // Yesterday it worked, and today's start is still on its way. If that fails, the version before is needed.
+    begin();
+    arrive(MADE);
+    trial.start();
+    assert!(!over(MADE + 2 * DAY));
+    arrive(MADE + 2 * DAY);
+    assert!(over(MADE + 2 * DAY));
+
     // The battery of the clock is empty: it says 1970, and then the network puts it right.
     begin();
     arrive(100);
@@ -248,6 +343,27 @@ fn a_day_is_a_day_also_when_the_clock_is_wrong() {
     assert!(!over(MADE + 2 * DAY));
     arrive(MADE + 2 * DAY);
     assert!(over(MADE + 3 * DAY));
+}
+
+/// A virus scanner has the state for a moment, and nobody else may even read it. Without it the starter would start whatever is newest, and a
+/// desktop that cannot say that it arrived counts as one that failed.
+#[cfg(windows)]
+#[test]
+fn a_state_that_somebody_holds_is_waited_for() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    trial.change(|state| state.switch_to(&v("0.1.0"), None));
+    for name in ["state.json", "state.json.new"] {
+        let path = trial.0.root().join(name);
+        let held = std::fs::File::options().read(true).write(true).create(true).truncate(false).share_mode(0).open(path).unwrap();
+        let lets_go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        assert_eq!(trial.start(), plain("0.1.0"), "{name}");
+        trial.0.arrived(&v("0.1.0")).unwrap();
+        lets_go.join().unwrap();
+    }
 }
 
 /// Runs a test of this file as a program of its own, which ends at `step`.
@@ -266,7 +382,9 @@ fn a_crash_leaves_the_old_state_or_the_new_one() {
     for (step, after) in [("half of the state is written", "0.1.0"), ("the state lies beside the old one", "0.1.0"), ("the state has its name", "0.2.0")] {
         let trial = Trial::with(&["0.1.0", "0.2.0"]);
         trial.change(|state| state.switch_to(&v("0.1.0"), None));
-        assert!(!spawn(&mut child("tests::switches", &trial.0, step)).wait().unwrap().success(), "it did not end at {step:?}");
+        // A test that fails for a reason of its own ends with 101.
+        let ended = spawn(&mut child("tests::switches", &trial.0, step)).wait().unwrap();
+        assert!(!ended.success() && ended.code() != Some(101), "it did not end at {step:?}: {ended}");
         assert_eq!(trial.state().current(), Some(v(after)), "{step}");
         // And whoever comes next is not kept from working by what is left.
         assert!(spawn(&mut child("tests::switches", &trial.0, "")).wait().unwrap().success());

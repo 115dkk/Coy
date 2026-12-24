@@ -12,7 +12,7 @@
 //!   "failed": []
 //! }
 //! ```
-use crate::{Home, disk, runs_in, version};
+use crate::{Home, STARTER, disk, runs_in, version};
 use semver::Version;
 use serde_json::{Map, Value, json};
 use std::fs::File;
@@ -21,8 +21,8 @@ use std::path::{Path, PathBuf};
 
 /// So many starts in a row that did not arrive, and the version before is started instead.
 const ENOUGH: usize = 2;
-/// More starts than this are not written down.
-const REMEMBERED: usize = 8;
+/// More starts than this are not written down. The first one may be the one that is on its way, so somebody in a hurry must not get this far.
+const REMEMBERED: usize = 64;
 /// So long a version has to work before the one before it goes.
 const PROBATION: u64 = 24 * 60 * 60;
 
@@ -46,7 +46,7 @@ pub struct Start {
 
 impl State {
     pub(crate) fn read(path: &Path) -> io::Result<Self> {
-        match std::fs::read(path) {
+        match disk::read(path) {
             // No crash leaves half a file, so one that is no JSON was damaged by something else. What it said can be found out again: the
             // folders of the versions are there.
             Ok(bytes) => Ok(Self(serde_json::from_slice(&bytes).unwrap_or_default())),
@@ -96,14 +96,43 @@ impl State {
         self.set_failed(failed.collect());
     }
 
+    /// Nobody gets this version again without asking.
+    pub fn not_again(&mut self, version: &Version) {
+        let others = self.failed().into_iter().filter(|failed| failed != version);
+        self.set_failed(others.chain([version.clone()]).collect());
+    }
+
     /// Back to the version before, if its folder is there. The one that is left counts as failed: otherwise it would be the next update.
     pub fn go_back(&mut self, home: &Home) -> Option<Version> {
         let previous = self.previous().filter(|previous| home.has(previous))?;
-        let mut failed = self.failed();
-        failed.extend(self.current().filter(|left| !failed.contains(left)));
-        self.set_failed(failed);
-        self.begin(&previous);
+        self.leave_for(&previous);
         Some(previous)
+    }
+
+    /// Away from the current version, which does not work: back, or where no way leads back, to another one that is there. That one may have
+    /// failed before. But it may do better the next time, and the person has nothing else.
+    fn give_up(&mut self, home: &Home) -> Option<Version> {
+        self.go_back(home).or_else(|| {
+            let left = self.current();
+            let other = self.any(home, left.as_ref())?;
+            self.leave_for(&other);
+            self.set("previous", left);
+            Some(other)
+        })
+    }
+
+    fn leave_for(&mut self, version: &Version) {
+        self.set_failed(self.failed().into_iter().filter(|failed| failed != version).collect());
+        if let Some(left) = self.current() {
+            self.not_again(&left);
+        }
+        self.begin(version);
+    }
+
+    /// The newest version that is there, and one that failed only if there is no other.
+    fn any(&self, home: &Home, but: Option<&Version>) -> Option<Version> {
+        let failed = self.failed();
+        home.all().into_iter().filter(|version| Some(version) != but && home.has(version)).min_by_key(|version| failed.contains(version))
     }
 
     /// The way back is not needed any more.
@@ -111,30 +140,33 @@ impl State {
         self.0.remove("previous");
     }
 
-    /// Whether the current version has worked for a day. A clock that was put forward or back since, or that was wrong when the version
-    /// arrived, shows a time that cannot be: then the day is not over.
+    /// Whether the current version has worked for a day, and also this time: while a start has not arrived, nobody knows. A clock that was put
+    /// forward or back since, or that was wrong when the version arrived, shows a time that cannot be: then the day is not over.
     pub fn proved_itself(&self, now: u64) -> bool {
-        self.arrived().is_some_and(|arrived| self.can_be(arrived.at, now) && now - arrived.at >= PROBATION)
+        self.starts().is_empty() && self.arrived().is_some_and(|arrived| self.can_be(arrived.at, now) && now - arrived.at >= PROBATION)
     }
 
-    /// Which version a starter is to start now. Goes back to the one before if the current one did not work twice in a row, and writes that
-    /// down.
+    /// Which version a starter is to start now. Gives the current one up if it did not work twice in a row, and writes that down.
     pub fn next_start(&mut self, home: &Home) -> Option<Start> {
         let there = |version: Option<Version>| version.filter(|version| home.has(version));
         let (current, previous) = (self.current(), there(self.previous()));
         let Some(here) = there(current.clone()) else {
             // Nothing says that the current one is bad, only that it cannot be started: it is not written down as failed.
-            let version = previous.or_else(|| home.all().into_iter().find(|version| home.has(version)))?;
+            let version = previous.or_else(|| self.any(home, None))?;
             if current.is_none() {
                 self.switch_to(&version, None);
+                // The state was lost, and with it whether this one works.
+                self.set("previous", self.any(home, Some(&version)));
             }
             return Some(Start { version, instead_of: current });
         };
-        let folder = home.version(&here);
-        // A process that is still on its way has not failed. The person may click again because it takes long.
-        let failed = self.starts().len() >= ENOUGH && !self.starts().into_iter().any(|start| runs_in(start, &folder));
+        let (folder, starter) = (home.version(&here), home.root().join(STARTER));
+        // A process that is still on its way has not failed. The person may click again because it takes long. On Linux it may even be the
+        // starter still, which becomes the desktop only when that has come from the disk.
+        let is_on_its_way = |start| runs_in(start, &folder) || runs_in(start, &starter);
+        let failed = self.starts().len() >= ENOUGH && !self.starts().into_iter().any(is_on_its_way);
         // And one that is there works, whatever became of those that were started beside it.
-        if failed && !self.arrived().is_some_and(|arrived| runs_in(arrived.by, &folder)) && self.go_back(home).is_some() {
+        if failed && !self.arrived().is_some_and(|arrived| runs_in(arrived.by, &folder)) && self.give_up(home).is_some() {
             return Some(Start { version: self.current()?, instead_of: Some(here) });
         }
         Some(Start { version: here, instead_of: None })
@@ -146,6 +178,12 @@ impl State {
         starts.push(process);
         let old = starts.len().saturating_sub(REMEMBERED);
         self.0.insert("starts".into(), json!(starts[old..]));
+    }
+
+    /// This one neither arrived nor failed.
+    pub(crate) fn not_started(&mut self, process: u32) {
+        let others: Vec<_> = self.starts().into_iter().filter(|start| *start != process).collect();
+        self.0.insert("starts".into(), json!(others));
     }
 
     pub(crate) fn arrive(&mut self, now: u64, by: u32) {

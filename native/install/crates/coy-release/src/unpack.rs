@@ -15,7 +15,7 @@ use std::sync::atomic::Ordering;
 
 /// Version 0.1.0-pre.23 has 40 files and folders, and 674 MB.
 const MANY: usize = 10_000;
-const LARGE: u64 = 8 << 30;
+pub const LARGE: u64 = 8 << 30;
 const DEEP: usize = 16;
 /// Windows has programs that open no path over 260 characters, and the folder of a person comes before this.
 const LONG: usize = 180;

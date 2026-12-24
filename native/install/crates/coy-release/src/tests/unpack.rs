@@ -252,6 +252,37 @@ fn an_archive_that_is_not_the_proven_one_is_not_even_opened() {
     assert_eq!(compared.map(drop), Err(Error::Damaged));
 }
 
+/// Coy is installed again, as the starter recommends when it cannot start it. A virus scanner does not let go of the new folder.
+#[test]
+fn the_only_version_stays_when_the_new_one_gets_no_name() {
+    let sigstore = Sigstore::new();
+    let released = Released::new(&sigstore, "0.2.0");
+    fn is_new(path: &std::path::Path) -> bool {
+        path.file_name().unwrap().to_str().unwrap().starts_with(".new-")
+    }
+    fn refused() -> std::io::Result<()> {
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    }
+    let ways: [crate::work::Rename; 2] = [
+        |from, to, wait| if is_new(from) { refused() } else { coy_home::rename(from, to, wait) },
+        |from, to, wait| if is_new(from) && !is_new(to) { refused() } else { coy_home::rename(from, to, wait) },
+    ];
+    for way in ways {
+        let trial = Trial::with(&["0.2.0"]);
+        let mut work = Work::begin(&trial.0).unwrap();
+        (work.checker, work.room, work.rename) = (Checker::with(&sigstore.roots()), ENOUGH, way);
+        let put_in = |work: &Work| work.put_in(compared(&trial, &sigstore, &released, HERE).0, &Stop::new(), &mut |_| ());
+        assert!(matches!(put_in(&work), Err(Error::NotWritable { .. })));
+        assert!(trial.0.has(&v("0.2.0")), "{:?}", trial.versions());
+        work.tidy().unwrap();
+        assert_eq!((trial.versions(), trial.0.has(&v("0.2.0"))), (vec!["0.2.0".into()], true));
+        work.rename = coy_home::rename;
+        put_in(&work).unwrap();
+        assert_eq!(trial.0.state().unwrap().failed(), [], "nothing was wrong with it");
+        assert_eq!(std::fs::read(trial.0.version(&v("0.2.0")).join("core/coyd")).unwrap(), noise(700_000));
+    }
+}
+
 #[test]
 fn it_unpacks_only_with_room() {
     let (trial, sigstore) = (Trial::with(&["0.1.0"]), Sigstore::new());
