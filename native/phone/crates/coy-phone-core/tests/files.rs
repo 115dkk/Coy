@@ -1028,15 +1028,17 @@ async fn nobody_meets_the_limit_of_the_core() {
 async fn a_small_file_does_not_wait_for_large_ones() {
     let core = Core::new().await;
     let app = App::open(&core).await;
-    let large: Vec<_> = (0..4).map(|nth| core.offer(&format!("{nth}.mp4"), noise(60_000_000))).collect();
-    for id in &large {
+    let (film, photo) = (noise(60_000_000), noise(8 * 1024 * 1024));
+    let large: Vec<_> = (0..4).map(|nth| core.offer(&format!("{nth}.mp4"), film.clone())).collect();
+    // One by one: the core may hear two answers of one moment in either order.
+    for id in &large[..3] {
         app.is(*id, FileState::Offered).await;
         app.files.accept(&id.to_string());
+        app.is(*id, FileState::Moving).await;
     }
-    for id in &large[..3] {
-        app.until(*id, "some of it", |transfer| transfer.held > 1_000_000).await;
-    }
-    let small = core.offer("photo.jpg", noise(8 * 1024 * 1024));
+    app.files.accept(&large[3].to_string());
+    app.is(large[3], FileState::Waiting).await;
+    let small = core.offer("photo.jpg", photo);
     app.is(small, FileState::Offered).await;
     app.files.accept(&small.to_string());
     app.is(small, FileState::Moving).await;
@@ -1117,8 +1119,10 @@ async fn a_shelf_that_never_answers_holds_nobody_up() {
 async fn what_hangs_on_a_dead_shelf_lets_the_others_pass() {
     struct Partly(Folder);
     fn hang_if(is_dead: bool) {
-        while is_dead {
-            std::thread::park();
+        if is_dead {
+            loop {
+                std::thread::park();
+            }
         }
     }
     impl Shelf for Partly {
@@ -1211,7 +1215,9 @@ async fn a_life_of_the_app() {
     let mark = |id: &str, what: &str| folder.join(format!("{id}.{what}"));
     let plan: Vec<(String, String, bool)> = serde_json::from_slice(&std::fs::read(folder.join("plan.json")).unwrap()).unwrap();
     let mut left = plan.into_iter().filter(|(id, ..)| !mark(id, "sent").exists()).collect::<Vec<_>>().into_iter();
-    for turn in 0_u64.. {
+    let mut turn = 0_u64;
+    loop {
+        turn += 1;
         for transfer in files.list().items {
             match transfer.state {
                 FileState::Offered => files.accept(&transfer.id),
