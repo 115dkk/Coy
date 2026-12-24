@@ -117,7 +117,9 @@ impl Scribe {
                 if !edits.is_empty() {
                     let _ = notes.change(|content| edits.into_iter().for_each(|edit| edit(content)));
                 }
-                asked.into_iter().for_each(|written| drop(written.send(())));
+                for written in asked {
+                    let _ = written.send(());
+                }
             }
         })?;
         Ok(Self(orders))
