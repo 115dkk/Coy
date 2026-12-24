@@ -470,20 +470,32 @@ test('publishing makes a new tag at the built commit, and never publishes under 
     mkdirSync(join(work, 'dist'));
     for (const file of ['notes.md', 'dist/a.tar.gz', 'dist/b.zip', 'dist/SHA256SUMS'])
       writeFileSync(join(work, file), '');
-    const { gh, ...result } = run(scriptOf('publish', 'Publish the release'), work, {
+    const env = {
       TAG: tag,
       NEW_TAG: String(isNew),
       PRERELEASE: String(prerelease),
       SHA: sha,
       PUBLISHED: published,
       GITHUB_SERVER_URL: pathToFileURL(base).href,
+    };
+    const may = run(scriptOf('publish', 'See whether it may be published'), work, env);
+    assert.ok(!may.gh.includes('release'), 'looking publishes nothing');
+    if (may.outputs.publish !== 'true') return { ...may, made: '', proved: [] };
+    writeFileSync(join(work, 'attestation.json'), 'proof');
+    const { gh, ...result } = run(scriptOf('publish', 'Publish the release'), work, {
+      ...env,
+      PROOF: 'attestation.json',
     });
     const at = gh.indexOf('release');
-    return { ...result, made: at < 0 ? '' : gh.slice(at).join(' ') };
+    return {
+      ...result,
+      made: gh.slice(at).join(' '),
+      proved: gh.slice(0, at).join(' ').split('attestation ').slice(1),
+    };
   };
   const created = (tag, at, kind) =>
     `release create ${tag} --repo owner/repo ${at} ${kind} --title Coy ${tag} ` +
-    '--notes-file notes.md dist/a.tar.gz dist/b.zip dist/SHA256SUMS';
+    `--notes-file notes.md dist/a.tar.gz dist/b.zip dist/SHA256SUMS dist/coy-${tag.slice(1)}.sigstore.json`;
   const pre = '--prerelease --latest=false';
   // A later merge that leaves the workflows alone changes nothing for this release.
   commit('third', 'native/core/b.rs');
@@ -494,9 +506,15 @@ test('publishing makes a new tag at the built commit, and never publishes under 
     ['v0.1.0-pre.2', false, tagged, '--verify-tag', pre],
     ['v0.1.0', true, built, `--target ${built}`, '--latest'],
   ]) {
-    const { status, said, made } = publish(tag, isNew, sha, { prerelease: kind === pre });
+    const { status, said, made, proved } = publish(tag, isNew, sha, { prerelease: kind === pre });
     assert.equal(status, 0, said);
     assert.equal(made, created(tag, at, kind));
+    // Each archive is held against the proof for what an installed Coy asks of it, before anything is published.
+    assert.deepEqual(
+      proved.map((line) => line.split(' ')[1]),
+      ['dist/a.tar.gz', 'dist/b.zip']
+    );
+    for (const line of proved) assert.match(line, /release\.yml@refs\/heads\/main/);
   }
 
   for (const [{ status, said, made }, why] of [
@@ -591,4 +609,24 @@ test('no release opens the web in its page tab', () => {
     assert.match(manifest, /^the-web = \[/m, crate);
     assert.doesNotMatch(manifest, /^default = /m, crate);
   }
+});
+
+test('only what is published is proved, by an action of a fixed version, and both steps wait for the look', () => {
+  const steps = release.jobs.publish.steps;
+  const [look, proof, publish] = [
+    'See whether it may be published',
+    'Prove where the archives come from',
+    'Publish the release',
+  ].map((name) => steps.findIndex((step) => step.name === name));
+  assert.ok(look >= 0 && look < proof && proof < publish);
+  for (const at of [proof, publish]) assert.equal(steps[at].if, "steps.may.outputs.publish == 'true'");
+  assert.match(steps[proof].uses, /^actions\/attest@[0-9a-f]{40}$/);
+  // Nobody else gets the run's identity: with it any step could make such a proof.
+  const others = Object.entries(release.jobs).filter(
+    ([, job]) => job.permissions?.['id-token'] || job.permissions?.attestations
+  );
+  assert.deepEqual(
+    others.map(([name]) => name),
+    ['publish']
+  );
 });
