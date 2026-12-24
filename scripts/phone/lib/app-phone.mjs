@@ -1,9 +1,11 @@
 // The app as it is released, in an emulator, as the phone lab uses it: looked at and touched as a person would (lib/emulator.mjs).
 // Its camera sees the picture that was taken of the PC's screen. The words are those of the app in Korean
 // (native/phone/android/app/src/main/res/values-ko).
-import { setTimeout as delay } from 'node:timers/promises';
+import { statSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Emulator } from './emulator.mjs';
+import { until } from './until.mjs';
 
 const APP = 'dev.dkk115.coy';
 const word = (text) => new RegExp(`^${text}$`);
@@ -106,6 +108,9 @@ export class AppPhone {
   async share(file, type) {
     const { emulator } = this;
     await emulator.share(file, type);
+    // The app copies a share of up to a tenth of the room that is left. A larger one it only borrows, and loses when it is thrown out.
+    const [size, room] = [statSync(file).size, await emulator.room()];
+    if (size > room / 10) throw new Error(`the phone has ${room} bytes left, too few for a share of ${size}`);
     const sheet = '컴퓨터로 보내기';
     const either = /^Coy$|컴퓨터로 보내기/;
     const { words } = await emulator.see(either, { seconds: 15 }).catch(async () => {
@@ -141,6 +146,13 @@ export class AppPhone {
     await emulator.tap(/^파일 \d+개/);
     for (const name of names) await emulator.tap(word(`재개, ${name}`));
     await emulator.picture('files');
+  }
+
+  /** The phone leaves the Wi-Fi, and does so only a moment after it is told to. */
+  async leavesWifi() {
+    await this.emulator.network(false, ['wifi']);
+    await until('mobile data alone', () => this.emulator.onMobileData());
+    await delay(2000);
   }
 
   /** Without Wi-Fi a file waits for a word, and comes after it. */

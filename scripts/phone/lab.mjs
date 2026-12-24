@@ -295,7 +295,7 @@ async function holdWithTheApp({ core, phone, folder, root, model }) {
       same(down, await phone.landed('build.apk', received));
       say('   both files are whole on the other side, and so is one that was shared while the computer was away');
 
-      await phone.emulator.network(false, ['wifi']);
+      await phone.leavesWifi();
       const plan = join(root, 'plan.txt');
       writeFileSync(plan, 'small, and asked about all the same');
       await next.call('files/send', { phone: id, path: plan });
