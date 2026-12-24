@@ -240,6 +240,10 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/set-core-version.mjs "$VERSION"
+      # Windows does not have Microsoft's C library (VCRUNTIME140.dll) by itself, and without it no program of Coy's starts. It goes into them.
+      - name: Link the C library into the programs (Windows)
+        if: runner.os == 'Windows'
+        run: echo "RUSTFLAGS=-Ctarget-feature=+crt-static" >> "$GITHUB_ENV"
       - name: Build the programs (release profile)
         working-directory: native/core
         run: >-
@@ -382,6 +386,10 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/set-core-version.mjs "$VERSION"
+      # Windows does not have Microsoft's C library (VCRUNTIME140.dll) by itself, and without it no program of Coy's starts. It goes into them.
+      - name: Link the C library into the programs (Windows)
+        if: runner.os == 'Windows'
+        run: echo "RUSTFLAGS=-Ctarget-feature=+crt-static" >> "$GITHUB_ENV"
       - name: Build the app and the spikes (release profile)
         run: cargo build --locked --release -p coy-desktop -p coy-spike-ime -p coy-spike-frames -p coy-frame-producer
       # Each spike opens its window on this runner and quits once it has drawn (coy-spike-frames: 30 producer frames and
@@ -563,6 +571,13 @@ jobs:
           cp LICENSES/rust-crates-engine-NOTICE.txt "dist/$dir/licenses/"
           cp LICENSES/MIT.txt LICENSES/Apache-2.0.txt LICENSES/desktop-fonts-OFL-1.1.txt "dist/$dir/licenses/"
           find "dist/$dir" -maxdepth 2 | sort
+      # Every runner has the libraries that this looks for, so a program that lacks one starts here all the same.
+      - name: Check that a fresh Windows has all that the programs need
+        if: runner.os == 'Windows'
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/check-windows-imports.mjs --folder "dist/coy-${VERSION}-${KEY}"
       - name: Start the packed app against its core
         env:
           KEY: ${{ matrix.key }}
