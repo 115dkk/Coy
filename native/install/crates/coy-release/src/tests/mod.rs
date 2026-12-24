@@ -1,13 +1,16 @@
-//! Everything here runs against [`server`], a GitHub on this computer. The rules for addresses are never turned off: a test has other roots than a
-//! program, and otherwise the same.
+//! Everything here runs against [`server`], a GitHub on this computer, and [`sigstore`], which proves what the tests make. Neither the rules for
+//! addresses nor the check of a proof is ever turned off: a test has other roots than a program, and otherwise the same.
 mod ask;
+mod proof;
 mod server;
+mod sigstore;
 
 use crate::net::Wire;
 use crate::releases::{self, Asset, Release, System};
-use crate::{Error, GitHub, Home, Version, version};
+use crate::{Checker, Error, GitHub, Home, Version, version};
 pub(crate) use server::Here;
 use server::{Reply, Server, ok, redirect, status};
+use sigstore::{Run, Sigstore};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
