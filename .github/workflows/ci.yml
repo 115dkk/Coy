@@ -183,7 +183,8 @@ jobs:
           # The engine host builds two crates of the desktop by path. Servo is not built here (servo-spike.yml, release.yml).
           flag engine "^(native/coy-engine/|native/desktop/crates/coy-(frame-channel|page-link)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-engine-NOTICE\.txt$|${WORKFLOW})"
           flag graph "^(native/mixdog-graph/|${ICON}|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-graph-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
-          flag install "^(native/install/|native/rustfmt\.toml$|${WORKFLOW})"
+          # The setup carries the licences and its crate notice, and is built as the version that the root manifest names.
+          flag install "^(native/install/|native/rustfmt\.toml$|package\.json$|scripts/rust-crates-notice\.mjs$|LICENSE$|LICENSES/(MIT|Apache-2\.0|rust-crates-install-NOTICE)\.txt$|${WORKFLOW})"
           flag packages "$PACKAGES_RE"
           flag patch "$PATCH_RE"
           flag runtime "$RUNTIME_RE"
@@ -1135,6 +1136,24 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --workspace --locked --no-fail-fast
+      # A test walks through the setup's dialog and takes a picture of each page: how Windows draws it can be seen nowhere else.
+      - name: Keep the pictures of the setup (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: setup-pages
+          path: native/install/target/tmp/pages
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: runner.os == 'Linux'
+        with:
+          node-version: "22"
+      - name: Check the crates notice of the setup and the starter against the lockfile
+        if: runner.os == 'Linux'
+        run: |
+          cargo fetch --locked
+          node ../../scripts/rust-crates-notice.mjs --set install --check
 
   # The phone's side (native/phone, docs/adr/0023): its core, whose contract with coyd is held against the recorded copy, and the
   # Android app over it. The app is built as it is released; a key that is made here and thrown away signs it for the lab and for
