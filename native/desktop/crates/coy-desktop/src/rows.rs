@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
 pub use coy_presentation::reading::{ToolState, reasoning_summary, reasoning_text, tool_has_body, tool_outcome, tool_state};
-use coy_presentation::{Failure, Job, JobState, Row, SessionChange};
+use coy_presentation::{ContextEdit, Failure, Job, JobState, Row, SessionChange, TakenOut};
 use mixdog_protocol::item::TurnEndChangeState;
-use mixdog_protocol::{CompactionStatus, ItemStatus, TurnEndChanges, TurnEndStatus};
+use mixdog_protocol::{CompactionStatus, ContextEditKind, ItemStatus, TurnEndChanges, TurnEndStatus};
 
 use crate::notices;
 use crate::strings::elapsed;
@@ -22,7 +22,7 @@ pub enum Shape {
     Reasoning,
     /// A tool call, as a card from the presentation model's tool card.
     Tool,
-    /// A context compaction or a change of the session itself, as a divider.
+    /// A context compaction, an edit of the context or a change of the session itself, as a divider.
     Divider,
     /// The end of a turn: its status and how long it ran.
     TurnEnd,
@@ -38,7 +38,7 @@ pub fn shape(row: &Row) -> Shape {
         Row::AgentMessage { .. } => Shape::Agent,
         Row::Reasoning { .. } => Shape::Reasoning,
         Row::ToolCall { .. } => Shape::Tool,
-        Row::ContextCompaction { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
+        Row::ContextCompaction { .. } | Row::ContextEdit { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
         Row::Notice { notice, .. } if notices::is_route_change(notice) => Shape::Divider,
         Row::Notice { .. } => Shape::Notice,
         Row::TurnEnd { .. } => Shape::TurnEnd,
@@ -174,6 +174,7 @@ pub fn divider_text(strings: &Strings, row: &Row) -> String {
         Row::ContextCompaction { meta, status, .. } => (meta, status),
         Row::StatusRow { change: Some(change), .. } => return change_text(strings, change),
         Row::Notice { notice, .. } => return notices::text(strings, notice),
+        Row::ContextEdit { edit, .. } => return edit_text(strings, edit),
         _ => return String::new(),
     };
     if let Some(label) = meta.label.as_deref().filter(|label| !label.trim().is_empty()) {
@@ -185,6 +186,40 @@ pub fn divider_text(strings: &Strings, row: &Row) -> String {
         _ => "Conversation compacted",
     };
     strings.t(key).into_owned()
+}
+
+/// How the head's edit of its context stands, and for one that failed what the provider said.
+fn edit_text(strings: &Strings, edit: &ContextEdit) -> String {
+    let sizes = edit.sizes();
+    let sizes: Vec<_> = sizes.iter().map(|(name, size)| (*name, Arg::Str(size))).collect();
+    let said = strings.t_with(edit.said(), &sizes);
+    match &edit.failure {
+        Some(failure) => format!("{said} \u{b7} {}", notices::failure(strings, failure)),
+        None => said,
+    }
+}
+
+/// What a part is that the head took out of its context: what it was about, and of what it was.
+pub fn taken_out(strings: &Strings, part: &TakenOut) -> (String, Option<String>) {
+    let of = |key: &str| strings.t_with(key, &[("tool", Arg::Str(&part.tool))]);
+    let kind = match part.kind {
+        ContextEditKind::Answer => Some(strings.t("The head's answer").into_owned()),
+        _ if part.tool.is_empty() => None,
+        ContextEditKind::Result => Some(of("Result of {{tool}}")),
+        ContextEditKind::Input => Some(of("Input of {{tool}}")),
+    };
+    match kind {
+        Some(kind) if part.about.is_empty() => (kind, None),
+        kind => (part.about.clone(), kind),
+    }
+}
+
+/// How many parts of an edit are named before the rest is asked for.
+const PARTS_SHOWN: usize = 8;
+
+/// How many of `parts` are named.
+pub fn parts_shown(parts: usize, all: bool) -> usize {
+    if all { parts } else { parts.min(PARTS_SHOWN) }
 }
 
 /// What changed about the session (`sessionChangeDivider`).

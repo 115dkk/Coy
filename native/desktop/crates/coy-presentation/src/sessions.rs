@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use indexmap::IndexMap;
 use mixdog_app_protocol::v2::approval::{ApprovalEnvelope, ToolApprovalKind};
+use mixdog_app_protocol::v2::cache::{CacheState, CacheStatus};
 use mixdog_app_protocol::v2::thread::ThreadRoute;
 use mixdog_app_server_client::{Json, ReplyAddress, RequestId, ServerRequest};
 use mixdog_protocol::{ApprovalRemember, ThreadActiveFlag, ThreadStatus, ThreadSummary};
@@ -109,6 +110,12 @@ impl ContextUse {
     pub fn percent(&self) -> i64 {
         ((self.used * 100 + self.window / 2) / self.window).max(1)
     }
+}
+
+/// Until when the provider holds the thread's prompt cache (`context` as for [`ContextUse`]). `None` where nothing was sent, and for
+/// what a newer core may say of it that this one does not know.
+pub(crate) fn read_cache(context: &Json) -> Option<CacheStatus> {
+    CacheStatus::deserialize(context.get("cache")?).ok().filter(|cache| cache.state != CacheState::None)
 }
 
 /// A prompt sent while a turn runs, waiting for its own (the snapshot's `state.queued`, then `thread/queue/changed`).

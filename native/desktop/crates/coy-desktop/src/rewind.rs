@@ -7,8 +7,9 @@ use std::sync::Arc;
 use coy_i18n::{Arg, Strings};
 use coy_presentation::Row;
 use mixdog_app_protocol::v2::thread::{
-    PendingUndoPhase, PendingUndoState, RewindTarget, ThreadRewindTargetsListResponse, ThreadUndoPreviewResponse, ThreadUndoResponse, UndoAbandonReason,
-    UndoAttentionReason, UndoChoiceReason, UndoFileReason, UndoFileState, UndoMode, UndoOutcome, UndoPromptOffer, UndoRefusal,
+    PendingUndoPhase, PendingUndoState, RewindTarget, ThreadContextEditUndoResponse, ThreadRewindTargetsListResponse, ThreadUndoPreviewResponse,
+    ThreadUndoResponse, UndoAbandonReason, UndoAttentionReason, UndoChoiceReason, UndoFileReason, UndoFileState, UndoMode, UndoOutcome, UndoPromptOffer,
+    UndoRefusal,
 };
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, ProtocolClientExt, engine::Client};
 use mixdog_protocol::{MessageSource, ThreadSummary};
@@ -144,6 +145,12 @@ impl From<ClientError> for NoChange {
 }
 
 impl Core {
+    /// `thread/contextEdit/undo`: whether what the head took out of its context is in it again. It is not where a compaction took
+    /// the place of that context.
+    pub async fn undo_context_edit(client: Arc<Client>, thread: String, edit: String) -> Result<ThreadContextEditUndoResponse, ClientError> {
+        client.call_typed("thread/contextEdit/undo", &json!({ "threadId": thread, "itemId": edit }), CallOptions::default()).await
+    }
+
     /// `thread/undo/preview`: what going back to the message would take along.
     pub async fn outlook(client: Arc<Client>, thread: String, point: Point) -> Result<Outlook, ClientError> {
         let params = json!({ "threadId": thread, "position": point.position });

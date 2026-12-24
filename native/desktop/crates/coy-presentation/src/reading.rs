@@ -12,6 +12,16 @@ pub fn reasoning_summary(row: &Row) -> Option<String> {
     (!plain.is_empty()).then_some(plain)
 }
 
+/// 842, 12.3k, 1.2M: one decimal, none where it would be zero.
+pub fn short_tokens(tokens: i64) -> String {
+    let (value, unit) = match tokens {
+        ..1_000 => return tokens.to_string(),
+        1_000..999_950 => (tokens as f64 / 1e3, "k"),
+        _ => (tokens as f64 / 1e6, "M"),
+    };
+    format!("{value:.1}").trim_end_matches(".0").to_owned() + unit
+}
+
 /// The full reasoning text an opened row shows.
 pub fn reasoning_text(row: &Row) -> String {
     let Row::Reasoning { summary, content, .. } = row else { return String::new() };

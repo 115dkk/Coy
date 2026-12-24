@@ -94,6 +94,23 @@ pub fn local_time(strings: &Strings, at_ms: i64) -> Option<LocalTime> {
     time_in(strings, at_ms, &chrono::Local)
 }
 
+/// When something was or will be, in a sentence: the time of day, with the date where that is not the date of `now_ms`.
+pub fn moment(strings: &Strings, at_ms: i64, now_ms: i64) -> Option<String> {
+    moment_in(strings, at_ms, now_ms, &chrono::Local)
+}
+
+fn moment_in<Zone: chrono::TimeZone>(strings: &Strings, at_ms: i64, now_ms: i64, zone: &Zone) -> Option<String> {
+    let day = |ms| Some(zone.timestamp_millis_opt(ms).single()?.date_naive());
+    let LocalTime { time, full } = time_in(strings, at_ms, zone)?;
+    Some(if day(at_ms) == day(now_ms) { time } else { full })
+}
+
+/// Now, in milliseconds since the Unix epoch.
+pub fn now_ms() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(now.as_millis()).unwrap_or(i64::MAX)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -112,6 +129,14 @@ pub(crate) mod tests {
         assert_eq!(at(Locale::Ko, 9).full, "2026-12-23 오후 1:32");
         assert_eq!(at(Locale::De, -8).full, "2026-12-22 20:32");
         assert_eq!(time_in(&Strings::new(Locale::En), i64::MAX, &chrono::Utc), None);
+    }
+
+    #[test]
+    fn a_moment_of_another_day_says_which() {
+        let (at, zone) = (1_798_000_320_000, chrono::FixedOffset::east_opt(9 * 3_600).unwrap());
+        let said = |now| moment_in(&Strings::new(Locale::En), at, now, &zone).unwrap();
+        assert_eq!(said(at + 3_600_000), "1:32 PM");
+        assert_eq!(said(at + 11 * 3_600_000), "2026-12-23 1:32 PM", "after midnight");
     }
 
     /// The strings that stand in a table, which `coy-i18n` does not see when it looks through the sources for calls of `t`.

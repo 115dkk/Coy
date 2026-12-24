@@ -31,7 +31,7 @@ use crate::notices;
 use crate::prompt_rail::{self, PromptRail, RailEvent};
 use crate::rewind::{self, Point, Told};
 use crate::rows::{self, Shape, ToolState, TurnFoot};
-use crate::strings::{self, I18n, t, t_with};
+use crate::strings::{self, I18n, now_ms, t, t_with};
 use crate::theme::AppTheme;
 use crate::tool_words;
 use crate::widgets::{Look, action};
@@ -40,6 +40,7 @@ use crate::working_mark::WorkingMark;
 
 mod agent_card;
 mod changes_card;
+mod context_card;
 mod find;
 mod message_buttons;
 mod run_card;
@@ -138,7 +139,7 @@ impl TranscriptView {
         if self.locked != why {
             self.locked = why;
             for (row, view) in self.mirror.rows().iter().zip(&self.rows) {
-                if matches!(row.as_ref(), Row::UserMessage { .. } | Row::TurnEnd { changes: Some(_), .. }) {
+                if matches!(row.as_ref(), Row::UserMessage { .. } | Row::TurnEnd { changes: Some(_), .. } | Row::ContextEdit { .. }) {
                     view.update(cx, |_, cx| cx.notify());
                 }
             }
@@ -263,6 +264,8 @@ pub enum TranscriptEvent {
     BranchOff(Point),
     /// What the turn that ends with this row did to files is taken back, or brought `again`.
     ChangeTurn { end: String, checkpoint: String, again: bool },
+    /// What the head took out of its context goes back into it: the id of the edit's row.
+    PutBack(String),
     /// The card of a run of ultracode is asked for, by the run's id.
     ShowRun(String),
     /// That run is to stop.
@@ -335,6 +338,8 @@ pub struct RowView {
     told: Option<Told>,
     /// What is opened in the card of a run.
     opened: Box<run_card::Opened>,
+    /// The same of an edit of the context, and what is known of it beside its row.
+    edited: context_card::Edited,
     marks: find::Marks,
 }
 
@@ -348,10 +353,6 @@ fn markdown_of(row: &Row) -> Option<String> {
         Row::ToolCall { card, .. } if card.job.as_ref().is_some_and(|job| job.report && job.agent.is_some()) => Some(card.displayed_result_body_text.clone()),
         _ => None,
     }
-}
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64
 }
 
 impl RowView {
@@ -371,6 +372,7 @@ impl RowView {
             buttons: cx.focus_handle(),
             told: None,
             opened: Box::default(),
+            edited: context_card::Edited::default(),
             marks: find::Marks::default(),
         }
     }
@@ -681,18 +683,9 @@ impl RowView {
             Row::ContextCompaction { .. } => gpui_kit::assets::IconName::FoldVertical,
             _ => gpui_kit::assets::IconName::ArrowLeftRight,
         };
-        let rule = || div().h(px(1.)).flex_1().bg(app.border_muted);
-        h_flex()
-            .w_full()
-            .min_h(px(24.))
-            .gap(px(8.))
-            .text_size(app.font_ui)
-            .text_color(app.text_muted)
-            .child(rule())
-            .child(Icon::new(icon).size(px(16.)).flex_none().text_color(app.icon_muted))
-            .child(rows::divider_text(&strings, &self.row))
-            .child(rule())
-            .into_any_element()
+        let words =
+            h_flex().gap(px(8.)).child(Icon::new(icon).size(px(16.)).flex_none().text_color(app.icon_muted)).child(rows::divider_text(&strings, &self.row));
+        between_rules(words, app).into_any_element()
     }
 
     fn notice(&self, app: &AppTheme, cx: &App) -> AnyElement {
@@ -735,6 +728,12 @@ impl RowView {
             .child(div().min_w_0().truncate().child(rows::line_text(&self.row)))
             .into_any_element()
     }
+}
+
+/// `words` in the middle of a line across the column.
+fn between_rules(words: impl IntoElement, app: &AppTheme) -> Div {
+    let rule = || div().h(px(1.)).flex_1().min_w(px(12.)).bg(app.border_muted);
+    h_flex().w_full().min_h(px(24.)).gap(px(8.)).text_size(app.font_ui).text_color(app.text_muted).child(rule()).child(words).child(rule())
 }
 
 /// The picture of a tool's card. A call of ultracode that has started no run has that of the runs.
@@ -819,7 +818,10 @@ impl Render for RowView {
             Shape::Reasoning => self.reasoning(&app, cx),
             Shape::Tool => self.tool(&app, cx),
             Shape::TurnEnd => self.turn_end(&app, cx),
-            Shape::Divider => self.divider(&app, cx),
+            Shape::Divider => match row.as_ref() {
+                Row::ContextEdit { edit, .. } => self.context_edit(edit, &app, cx),
+                _ => self.divider(&app, cx),
+            },
             Shape::Notice => self.notice(&app, cx),
             Shape::Line => self.line(&app),
         };
