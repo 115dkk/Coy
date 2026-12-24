@@ -22,7 +22,7 @@ mod support;
 use stand_in::{BUTTONS, Button, FIELD, REDIRECT, StandIn, THINGS, Thing, button, thing};
 use support::{ATTACH, FakeCore, accept, follow, listen};
 
-const SOON: Duration = Duration::from_secs(5);
+const SOON: Duration = Duration::from_secs(30);
 const HERE: &str = "http://localhost:3000/a";
 
 /// A host on a thread. It is declared before its core, so that the core is dropped first and the host ends and takes its files along.

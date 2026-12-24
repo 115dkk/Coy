@@ -17,7 +17,8 @@ use tungstenite::handshake::server::{Request, Response};
 use tungstenite::{Message, WebSocket, accept_hdr};
 
 pub const ATTACH: &str = "host/browser/surface/attach";
-const SOON: Duration = Duration::from_secs(5);
+/// What has not come by then hangs. A runner whose disk is busy took more than five seconds for a page once.
+const SOON: Duration = Duration::from_secs(30);
 
 /// The core's side of the engine's connection.
 pub struct FakeCore {
@@ -53,6 +54,7 @@ pub fn accept(listener: &TcpListener) -> FakeCore {
 }
 
 impl FakeCore {
+    #[track_caller]
     pub fn read(&mut self) -> Value {
         loop {
             if let Message::Text(text) = self.socket.read().unwrap() {
@@ -65,6 +67,7 @@ impl FakeCore {
         self.socket.send(Message::text(frame.to_string())).unwrap();
     }
 
+    #[track_caller]
     pub fn take_on(&mut self) {
         let hello = self.read();
         assert_eq!(hello["method"], "initialize");
@@ -79,6 +82,7 @@ impl FakeCore {
     }
 
     /// Asks as the core does. What the engine says of its pages meanwhile is kept.
+    #[track_caller]
     pub fn ask(&mut self, method: &str, params: Value) -> Value {
         self.asked += 1;
         let id = format!("host-{}", self.asked);
@@ -92,12 +96,14 @@ impl FakeCore {
         }
     }
 
+    #[track_caller]
     pub fn attach(&mut self, params: Value) -> Value {
         let answer = self.ask(ATTACH, params);
         assert!(answer["result"].is_object(), "{answer}");
         answer["result"].clone()
     }
 
+    #[track_caller]
     pub fn next_count(&mut self) -> u64 {
         if self.pages.is_empty() {
             let frame = self.read();
