@@ -70,6 +70,7 @@ import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Conversation
 import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Row
@@ -77,6 +78,7 @@ import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Waiting
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
@@ -119,6 +121,12 @@ data class Talk(
     val outgoing: List<Outgoing> = emptyList(),
     /** What waits for the person in this session, the oldest first. */
     val asks: List<Ask> = emptyList(),
+    /** The files of the message that is being written. */
+    val pieces: List<ShownPiece> = emptyList(),
+    /** What has become of a file that a message speaks of. */
+    val stateOf: (Piece) -> PieceState = { if (it.landed) PieceState.There else PieceState.Going(null) },
+    /** What is sent goes over mobile data. */
+    val metered: Boolean = false,
 ) {
     val working: Boolean get() = conversation?.about?.working == true
 }
@@ -135,6 +143,12 @@ data class TalkActions(
     val again: (String) -> Unit = {},
     val takeBack: (String) -> Unit = {},
     val openAgain: () -> Unit = {},
+    val pickFiles: () -> Unit = {},
+    val dropPiece: (String) -> Unit = {},
+    /** The page of the files. */
+    val files: () -> Unit = {},
+    /** Sends a message although a file of it is not there. */
+    val withoutFiles: (String) -> Unit = {},
 )
 
 /**
@@ -288,6 +302,9 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
                 one,
                 { actions.again(one.id) },
                 { actions.takeBack(one.id) },
+                { actions.withoutFiles(one.id) },
+                actions.files,
+                one.files.map(talk.stateOf),
                 Modifier.widthIn(max = ReadingColumn).padding(horizontal = Edge).padding(top = gap.dp),
             )
         }
@@ -382,6 +399,7 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
             onSend,
             Modifier.padding(top = 6.dp).widthIn(max = FOOT),
             onStop = actions.stop.takeIf { talk.working && talk.computer?.there == true },
+            files = FieldFiles(talk.pieces, talk.metered, talk.computer?.there == true, actions.pickFiles, actions.dropPiece, actions.files),
         )
     }
 }

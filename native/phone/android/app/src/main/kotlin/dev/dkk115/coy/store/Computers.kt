@@ -95,8 +95,16 @@ class Computers(
 
     /** A computer was connected, for the first time or once more. */
     fun paired(one: Paired) {
+        val before = known.value[one.id]
         known.update { it + (one.id to one) }
         cores.add(one.id, one.name, local = true, way = book.way(one), anew = true)
+        // For the computer this is another phone, and what was on its way to the one before is over.
+        if (before != null && before.association != one.association) forgetFiles(one.id, before)
+    }
+
+    private fun forgetFiles(id: String, one: Paired) {
+        val closing = cores.closingFiles(id)
+        scope.launch { cores.forgetFiles(one.association, closing) }
     }
 
     /** An empty name goes back to the computer's own. */
@@ -109,6 +117,7 @@ class Computers(
 
     /** Forgets a computer. It is not told: whoever wants the phone out removes it there. */
     fun remove(id: String) {
+        known.value[id]?.let { forgetFiles(id, it) }
         known.update { it - id }
         drop(id)
         changing { book.remove(id) }

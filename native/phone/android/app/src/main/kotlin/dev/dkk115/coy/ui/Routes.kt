@@ -1,5 +1,8 @@
 package dev.dkk115.coy.ui
 
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,20 +17,27 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.core.FileAct
 import dev.dkk115.coy.core.LocalNetwork
 import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.homeOf
+import dev.dkk115.coy.model.state
+import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.store.giveBack
+import dev.dkk115.coy.store.ref
 import dev.dkk115.coy.store.take
 import dev.dkk115.coy.store.unseen
 import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
 import dev.dkk115.coy.ui.home.HomeActions
@@ -66,6 +76,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
     val outgoing by app.outbox.all.collectAsStateWithLifecycle()
     val home = remember(computers, fates, outgoing) { homeOf(computers, fates, outgoing) }
     val trouble by app.computers.trouble.collectAsStateWithLifecycle()
+    val passing by app.porter.passing.collectAsStateWithLifecycle()
     val network = rememberLeave(LocalNetwork.PERMISSION) { app.network.look() }
     val go = if (wide) places::goFromHome else places::go
     val actions =
@@ -82,6 +93,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
                 connect = { places.go(Place.Pairing) },
                 allowNetwork = network.ask,
                 troubleRead = app.computers::forgetTrouble,
+                answerFiles = { question, reply -> app.porter.answer(question.files.map { it.ref }, reply) },
+                files = { go(Place.Files(it)) },
             )
         }
     HomeScreen(
@@ -91,6 +104,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
         chosen = (places.stack.lastOrNull { it is Place.Talk } as? Place.Talk)?.ref.takeIf { wide },
         trouble,
         network.refusedForGood,
+        passing.questions,
+        passing.traffic,
     )
 }
 
@@ -98,7 +113,11 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
 internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boolean) {
     DisposableEffect(ref) {
         app.cores.follow(ref)
-        onDispose { app.cores.leave(ref) }
+        app.lastTalks.seen(ref)
+        onDispose {
+            app.cores.leave(ref)
+            app.lastTalks.seen(ref)
+        }
     }
     // A long conversation takes longer to read than a frame lasts. The cells of what did not change are kept.
     val read =
@@ -114,6 +133,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     LaunchedEffect(conversation) { conversation?.let(app.outbox::saw) }
     val computer = computers.find { it.id == ref.computer }
     val session = computer?.sessions?.find { it.ref == ref }
+    val passing by app.porter.passing.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     val talk =
         Talk(
@@ -125,6 +145,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             conversation = conversation,
             cells = shown?.second.orEmpty(),
             outgoing = remember(outgoing, conversation) { conversation?.let { unseen(outgoing, it) }.orEmpty() },
+            metered = passing.net == Net.Metered,
             asks =
                 remember(
                     computer?.answerable,
@@ -132,21 +153,43 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 ) { computer?.answerable.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) } },
         )
     val field = remember(ref) { app.drafts.message(ref) }
+    val pieces by app.pieces.all.collectAsStateWithLifecycle()
+    val pick =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
+            if (picked.isNotEmpty()) app.send(Destination(ref.computer, ref), picked, emptyMap(), "", share = false)
+        }
+    val files = passing.files[ref.computer]
+    val stateOf = { piece: Piece -> piece.state(files, passing.ready.keys) }
+    val shownPieces = pieces[ref].orEmpty().map { ShownPiece(it, stateOf(it)) }
     val actions =
         remember(app, places, ref, back) {
             TalkActions(
                 back = places::back.takeIf { back },
-                send = { app.outbox.send(ref, field.take().trim()) },
+                send = { app.outbox.send(ref, field.take().trim(), app.pieces.drop(ref)) },
                 stop = { app.asking { app.cores.stop(ref)?.let(field::giveBack) } },
                 decide = { request, decision -> app.cores.decide(request, decision) },
                 request = { places.go(Place.Asked(it)) },
                 open = { places.go(Place.Talk(it)) },
                 again = app.outbox::again,
-                takeBack = { id -> app.outbox.takeBack(id)?.let(field::giveBack) },
+                takeBack = { id -> app.outbox.takeBack(id) { files -> app.pieces.add(ref, files) }?.let(field::giveBack) },
                 openAgain = { app.cores.openAgain(ref) },
+                pickFiles = {
+                    try {
+                        pick.launch(arrayOf("*/*"))
+                    } catch (_: ActivityNotFoundException) {
+                        // A phone without a file manager has nothing to pick from.
+                    }
+                },
+                dropPiece = { id ->
+                    // One that is on its way was wanted for this message alone.
+                    val gone = app.pieces.drop(ref, id).filter { !it.landed }
+                    app.porter.act(gone.map { it.ref(ref) }, FileAct.Cancel)
+                },
+                files = { places.go(Place.Files(ref.computer)) },
+                withoutFiles = app.outbox::withoutFiles,
             )
         }
-    ConversationScreen(talk, field, actions)
+    ConversationScreen(talk.copy(pieces = shownPieces, stateOf = stateOf), field, actions)
 }
 
 /** A task that has no session yet. Its message stands where it will stand, so the screen does not change when the session comes. */

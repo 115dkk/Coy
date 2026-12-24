@@ -16,6 +16,8 @@ internal object CallbackThreads {
     private val kept: Unit by lazy {
         val observer = uniffiCallbackInterfacePhoneObserver.vtable
         val signer = uniffiCallbackInterfaceKeystoreSigner.vtable
+        val drawer = uniffiCallbackInterfaceFileDrawer.vtable
+        val files = uniffiCallbackInterfaceFilesObserver.vtable
         val callbacks: List<Callback?> =
             listOf(
                 observer.uniffiFree,
@@ -25,6 +27,17 @@ internal object CallbackThreads {
                 signer.uniffiClone,
                 signer.publicKey,
                 signer.sign,
+                drawer.uniffiFree,
+                drawer.uniffiClone,
+                drawer.create,
+                drawer.open,
+                drawer.land,
+                drawer.discard,
+                drawer.keep,
+                drawer.source,
+                files.uniffiFree,
+                files.uniffiClone,
+                files.updated,
             )
         callbacks.filterNotNull().forEach { Native.setCallbackThreadInitializer(it, stay) }
     }

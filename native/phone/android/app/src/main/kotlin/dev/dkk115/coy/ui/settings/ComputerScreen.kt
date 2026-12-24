@@ -29,6 +29,7 @@ import dev.dkk115.coy.ui.conversation.Field
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Choices
 import dev.dkk115.coy.ui.parts.Group
+import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Line
 import dev.dkk115.coy.ui.parts.Lines
 import dev.dkk115.coy.ui.parts.LinkWords
@@ -55,6 +56,7 @@ data class ComputerActions(
     val rename: (String) -> Unit = {},
     val again: () -> Unit = {},
     val connect: () -> Unit = {},
+    val files: () -> Unit = {},
     val remove: () -> Unit = {},
 )
 
@@ -101,6 +103,7 @@ fun ComputerScreen(facts: ComputerFacts, name: TextFieldState, actions: Computer
                 text(R.string.first_connected).takeIf { facts.firstConnected != null } to facts.firstConnected,
             )
         Lines(*lines.mapNotNull { (name, value) -> name?.let { @Composable { Line(it, under = value) } } }.toTypedArray())
+        Lines({ Line(text(R.string.files_title), under = text(R.string.files_of_computer), icon = Icons.File, onClick = actions.files) })
         Lines({ Line(text(R.string.remove_computer), tint = colors.danger, leads = false, onClick = { removing = true }) })
     }
     if (removing) Removing(facts.name, actions.remove) { removing = false }

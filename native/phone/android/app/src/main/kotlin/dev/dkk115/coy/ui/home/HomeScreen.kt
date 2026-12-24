@@ -52,14 +52,19 @@ import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.FileQuestion
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Traffic
 import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.Reply
+import dev.dkk115.coy.ui.files.FileQuestionCard
+import dev.dkk115.coy.ui.files.TrafficRow
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
@@ -115,12 +120,16 @@ data class HomeActions(
     /** Has the phone ask whether the app may use the local network, or opens its settings. */
     val allowNetwork: () -> Unit = {},
     val troubleRead: () -> Unit = {},
+    val answerFiles: (FileQuestion, Reply) -> Unit = { _, _ -> },
+    /** The files that pass between the phone and a computer. */
+    val files: (String) -> Unit = {},
 )
 
 /**
  * The first screen answers three questions without a tap: does anything wait for me, how far is it, and what shall it do next? The groups
  * stand in that order and are there only when they have something. [chosen]: the session that is open beside this list on a tablet.
  * [trouble]: what was wrong with the file of the computers. [networkRefused]: the phone does not ask for the local network any more.
+ * [files]: what is on its way, one line for each computer, and [questions]: what the person is asked about files.
  */
 @Composable
 fun HomeScreen(
@@ -130,6 +139,8 @@ fun HomeScreen(
     chosen: SessionRef? = null,
     trouble: BookTrouble? = null,
     networkRefused: Boolean = false,
+    questions: List<FileQuestion> = emptyList(),
+    files: List<Traffic> = emptyList(),
     list: LazyListState = rememberLazyListState(),
 ) {
     val colors = Coy.colors
@@ -140,8 +151,8 @@ fun HomeScreen(
         Head(home, actions)
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
             when {
-                !home.empty || trouble != null || home.computers.any { it.isOver() || it.isHindered() } -> {
-                    Entries(home, actions, chosen, trouble, networkRefused, list)
+                !home.empty || trouble != null || questions.isNotEmpty() || files.isNotEmpty() || home.computers.any { it.isOver() || it.isHindered() } -> {
+                    Entries(home, actions, chosen, trouble, networkRefused, questions, files, list)
                 }
 
                 home.loading -> {
@@ -195,7 +206,16 @@ private fun Head(home: Home, actions: HomeActions) {
 }
 
 @Composable
-private fun Entries(home: Home, actions: HomeActions, chosen: SessionRef?, trouble: BookTrouble?, networkRefused: Boolean, list: LazyListState) {
+private fun Entries(
+    home: Home,
+    actions: HomeActions,
+    chosen: SessionRef?,
+    trouble: BookTrouble?,
+    networkRefused: Boolean,
+    questions: List<FileQuestion>,
+    files: List<Traffic>,
+    list: LazyListState,
+) {
     val resources = LocalResources.current
     val core = remember(resources) { CoreText(resources) }
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -233,6 +253,26 @@ private fun Entries(home: Home, actions: HomeActions, chosen: SessionRef?, troub
             }
         }
         items(over, key = { "over/${it.id}" }) { Over(it, { actions.connectAgain(it.id) }, actions.connect, moving().then(noted)) }
+        items(questions, key = { "files/ask/${it.computer}/${it.comes}" }) { question ->
+            val computer = home.computer(question.computer)
+            val from =
+                question.files.singleOrNull()?.agent?.let { ref ->
+                    computer?.sessions?.find { it.ref == ref }?.title?.ifEmpty { null }?.lineSequence()?.first()
+                }
+            FileQuestionCard(question, from, computer?.name, { actions.answerFiles(question, it) }, moving().then(noted).calmTaps(list))
+        }
+        items(files, key = { "files/${it.computer}" }) { traffic ->
+            val computer = home.computer(traffic.computer)
+            TrafficRow(
+                traffic,
+                computer?.name?.takeIf {
+                    home.several
+                },
+                computer?.there == true,
+                { actions.files(traffic.computer) },
+                moving().widthIn(max = LIST).padding(top = 4.dp),
+            )
+        }
         if (home.waiting.isNotEmpty()) {
             item("waiting") { GroupName(text(R.string.waiting_for_you), moving().widthIn(max = LIST), home.waiting.size) }
             // The first request of a session has the session's own key: once it is answered, the card goes to where the session is then.

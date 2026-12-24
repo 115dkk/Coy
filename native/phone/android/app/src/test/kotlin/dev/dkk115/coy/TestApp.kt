@@ -4,6 +4,8 @@ import android.app.Activity
 import dev.dkk115.coy.core.Book
 import dev.dkk115.coy.core.BookTrouble
 import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.FakeDesk
+import dev.dkk115.coy.core.FileDesk
 import dev.dkk115.coy.core.Paired
 import dev.dkk115.coy.core.PairingTry
 import dev.dkk115.coy.core.PhoneKey
@@ -25,6 +27,10 @@ class TestApp : CoyApp() {
     private var yes: () -> Unit = {}
 
     fun opens() = yes()
+
+    val fakeDesk = FakeDesk()
+
+    override fun desk(): FileDesk? = if (System.getProperty("coy.pairing") == null) fakeDesk else super.desk()
 
     override fun gate() = object : Gate {
         override fun there() = secure

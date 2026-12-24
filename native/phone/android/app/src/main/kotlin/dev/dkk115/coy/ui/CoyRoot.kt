@@ -40,12 +40,14 @@ import dev.dkk115.coy.R
 import dev.dkk115.coy.dev.DevDoor
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.telling.Looking
+import dev.dkk115.coy.ui.files.FilesRoute
 import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.UprightHairline
 import dev.dkk115.coy.ui.settings.AboutScreen
 import dev.dkk115.coy.ui.settings.ComputerRoute
 import dev.dkk115.coy.ui.settings.LicenceRoute
+import dev.dkk115.coy.ui.settings.ReceivingRoute
 import dev.dkk115.coy.ui.settings.SettingsRoute
 import dev.dkk115.coy.ui.settings.versionWords
 import dev.dkk115.coy.ui.theme.Coy
@@ -198,6 +200,14 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, onNewTask: () -> Uni
 
                     is Place.AComputer -> {
                         ComputerRoute(app, places, place.id)
+                    }
+
+                    is Place.Files -> {
+                        FilesRoute(app, places, place.computer, back = !wide || places.stack.indexOf(place) > 1)
+                    }
+
+                    Place.Receiving -> {
+                        ReceivingRoute(app, places)
                     }
 
                     Place.About -> {

@@ -29,6 +29,12 @@ sealed interface Place {
 
     data class License(val which: Licence) : Place
 
+    /** The files that pass between the phone and one computer. */
+    data class Files(val computer: String) : Place
+
+    /** How files are received, in the settings. */
+    data object Receiving : Place
+
     /** Where one more computer is connected. */
     data object Pairing : Place
 }
@@ -89,6 +95,8 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             Place.Pairing -> listOf("pairing")
             is Place.AComputer -> listOf("computer", place.id)
             Place.About -> listOf("about")
+            is Place.Files -> listOf("files", place.computer)
+            Place.Receiving -> listOf("receiving")
             is Place.License -> listOf("licence", place.which.name)
             is Place.Talk -> listOf("talk", place.ref.computer, place.ref.session)
             is Place.Starting -> listOf("starting", place.id)
@@ -101,6 +109,8 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             "pairing" -> Place.Pairing
             "computer" -> Place.AComputer(words[1])
             "about" -> Place.About
+            "files" -> Place.Files(words[1])
+            "receiving" -> Place.Receiving
             "licence" -> Licence.entries.find { it.name == words[1] }?.let(Place::License)
             "talk" -> Place.Talk(SessionRef(words[1], words[2]))
             "starting" -> Place.Starting(words[1])

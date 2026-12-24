@@ -47,6 +47,7 @@ import dev.dkk115.coy.model.Agent
 import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Ending
+import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Tone
@@ -62,6 +63,7 @@ import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.rememberNow
+import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.ui.theme.Type
@@ -149,11 +151,42 @@ private fun Share(part: Float, content: @Composable () -> Unit) {
     }
 }
 
+/** More files than this are counted and not named. */
+private const val NAMED = 4
+
 /** A message that the conversation does not show by itself yet. */
 @Composable
-fun OutgoingBubble(one: Outgoing, onAgain: () -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun OutgoingBubble(
+    one: Outgoing,
+    onAgain: () -> Unit,
+    onBack: () -> Unit,
+    onWithoutFiles: () -> Unit,
+    onFiles: () -> Unit,
+    /** How the files of the message stand, in their order. */
+    files: List<PieceState>,
+    modifier: Modifier = Modifier,
+) {
     val colors = Coy.colors
-    Bubble(one.text, emptyList(), modifier) {
+    val names = if (one.files.size > NAMED) listOf(counted(R.plurals.files, one.files.size)) else one.files.map { withoutDisguise(it.name) }
+    Bubble(one.text, names, modifier) {
+        if (one.awaitsFiles) {
+            val lost = files.any { it is PieceState.Lost }
+            Pressable(onFiles, Modifier, RoundedCornerShape(8.dp), says = text(R.string.files_title)) {
+                Row(Modifier.padding(4.dp), Arrangement.spacedBy(5.dp)) {
+                    BesideLine(Type.meta) { Glyph(if (lost) Icons.Alert else Icons.Clock, size = 15.dp, tint = if (lost) colors.warning else colors.muted) }
+                    Text(
+                        text(if (lost) R.string.message_file_lost else R.string.message_awaits_files),
+                        color = if (lost) colors.warning else colors.muted,
+                        style = Type.meta,
+                    )
+                }
+            }
+            FlowRow(Modifier.offset(x = 16.dp), Arrangement.End) {
+                Act(text(R.string.back_to_field), onBack, look = Look.Bare)
+                if (lost) Act(text(R.string.message_without_files), onWithoutFiles, look = Look.Bare)
+            }
+            return@Bubble
+        }
         val said =
             when (one.state) {
                 Outgoing.State.Waiting -> if (one.task) R.string.starts_later else R.string.sends_later

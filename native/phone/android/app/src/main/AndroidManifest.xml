@@ -14,6 +14,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- So that a file goes on while the screen is off: the processor is kept awake only while bytes move. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- For a file of which the person says that it can wait for Wi-Fi. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <!-- Without it Android does not show its installer for an app that has come from the computer. The person still has to allow it there. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- For whoever wants to stay connected at all times. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- For the lock on the app. -->
@@ -45,12 +51,37 @@
             </intent-filter>
         </activity>
 
+        <!-- "Coy" in the share sheet of every other app. It stands over that app in its task, so whoever closes it is back there, and never
+             joins the task of Coy itself. -->
+        <activity
+            android:name=".ui.files.SendActivity"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|keyboard|keyboardHidden|navigation"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Coy.Over"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".telling.StayService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <service
+            android:name=".telling.WifiJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver
             android:name=".telling.AnswerReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".telling.FilesReceiver"
             android:exported="false" />
         <!-- Only the system can send these. -->
         <receiver
