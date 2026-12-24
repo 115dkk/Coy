@@ -908,6 +908,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "coy-engine-reach"
+version = "0.0.0"
+
+[[package]]
 name = "coy-frame-channel"
 version = "0.0.0"
 dependencies = [
@@ -919,6 +923,7 @@ dependencies = [
 name = "coy-page-link"
 version = "0.0.0"
 dependencies = [
+ "coy-engine-reach",
  "futures-channel",
  "futures-core",
  "getrandom 0.4.4",

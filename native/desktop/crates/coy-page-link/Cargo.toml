@@ -10,11 +10,13 @@ publish.workspace = true
 workspace = true
 
 [features]
-# For a trial of the engine on the web, never for a release: Servo has no sandbox for what a page does. Both ends take every http address.
+# For a trial by hand of a desktop that knows the engine of this computer alone, never for a release: that engine is taken for one that shows
+# every http address. The engine itself needs no such thing, for it is told what it shows (docs/adr/0030).
 the-web = []
 
 # The engine's workspace (../../../coy-engine) builds this crate too: nothing here may ask for a version Servo pins otherwise.
 [dependencies]
+coy-engine-reach = { path = "../../../coy-engine/crates/coy-engine-reach" }
 futures-channel = "0.3"
 futures-core = "0.3"
 getrandom = "0.4"

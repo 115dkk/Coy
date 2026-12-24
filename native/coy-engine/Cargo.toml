@@ -1,11 +1,11 @@
 # The engine host (docs/adr/0002, docs/adr/0009): `coy-engine`, the program that paints web pages, `coy-engine-host`, all of it that is not
-# Servo, and `coy-engine-fence`, which takes its rights away (docs/adr/0029). A workspace of its own, because Servo pins versions the core and
-# the desktop do not share.
+# Servo, `coy-engine-fence`, which takes its rights away (docs/adr/0029), and `coy-engine-reach`, which knows what the web is (docs/adr/0030). A
+# workspace of its own, because Servo pins versions the core and the desktop do not share.
 [workspace]
 resolver = "3"
 members = ["crates/*"]
 # Servo takes 5 GB and twenty minutes to build, so nobody starts that by accident: `-p coy-engine` asks for it.
-default-members = ["crates/coy-engine-fence", "crates/coy-engine-host"]
+default-members = ["crates/coy-engine-fence", "crates/coy-engine-host", "crates/coy-engine-reach"]
 
 [workspace.package]
 version = "0.0.0"
@@ -15,6 +15,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+coy-engine-reach = { path = "crates/coy-engine-reach" }
 coy-frame-channel = { path = "../desktop/crates/coy-frame-channel" }
 coy-page-link = { path = "../desktop/crates/coy-page-link" }
 serde_json = "1"

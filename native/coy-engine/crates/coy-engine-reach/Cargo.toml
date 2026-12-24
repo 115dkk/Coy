@@ -1,0 +1,12 @@
+[package]
+name = "coy-engine-reach"
+description = "Which addresses are of the web, and so may be reached by the engine that shows it (docs/adr/0030)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The desktop builds this crate too, through coy-page-link. It has no dependency, and neither the engine nor Servo is known to it.
+[lints]
+workspace = true
