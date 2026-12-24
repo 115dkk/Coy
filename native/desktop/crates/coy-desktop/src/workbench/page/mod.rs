@@ -248,6 +248,8 @@ pub struct PageDocument {
     caret: Option<Bounds<Pixels>>,
     /// What the input method is composing.
     composing: Option<String>,
+    /// What it was composing when the page lost the keys, and the page has got.
+    left: Option<String>,
     /// The buttons that went down in the page, a bit for each.
     held: u8,
     hovered: bool,
@@ -311,6 +313,7 @@ impl PageDocument {
             cursor: CursorStyle::Arrow,
             caret: None,
             composing: None,
+            left: None,
             held: 0,
             hovered: false,
             modifiers: Modifiers::none(),
@@ -693,7 +696,9 @@ impl PageDocument {
     fn tell_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let on = self.focus.is_focused(window) && window.is_window_active();
         if self.link.is_some() && std::mem::replace(&mut self.has_keys, on) != on {
-            if !on {
+            if on {
+                self.left = None;
+            } else {
                 self.let_go();
             }
             self.say(ToEngine::Focus { on });

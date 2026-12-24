@@ -240,12 +240,17 @@ impl PageDocument {
         self.put(Wire::PointerUp { x, y, button });
     }
 
-    /// The page has lost the keys, or the window has.
+    /// The page has lost the keys, or the window has. What was being composed stays as it stands: the person has written it.
     pub(super) fn let_go(&mut self) {
         turned(std::mem::take(&mut self.modifiers), Modifiers::none()).into_iter().for_each(|event| self.put(event));
-        if self.composing.take().is_some() {
-            self.put(Wire::ImeDismissed);
+        self.left = self.composing.take();
+        if let Some(text) = &self.left {
+            self.commit(text);
         }
+    }
+
+    fn commit(&self, text: &str) {
+        pieces(text).into_iter().for_each(|text| self.put(Wire::ImeCommit { text }));
     }
 }
 
@@ -270,7 +275,7 @@ impl EntityInputHandler for PageDocument {
     /// The composing ends as it stands, as by a click elsewhere: that is what the person wrote.
     fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
         if let Some(text) = self.composing.take() {
-            pieces(&text).into_iter().for_each(|text| self.put(Wire::ImeCommit { text }));
+            self.commit(&text);
         }
     }
 
@@ -283,8 +288,12 @@ impl EntityInputHandler for PageDocument {
         if text.is_empty() && composed {
             return self.put(Wire::ImeDismissed);
         }
+        // Some systems end a composition themselves when the window goes, and that is later than the page was told.
+        if !self.has_keys && self.left.take().is_some_and(|left| left == text) {
+            return;
+        }
         self.hand.acts();
-        pieces(text).into_iter().for_each(|text| self.put(Wire::ImeCommit { text }));
+        self.commit(text);
     }
 
     fn replace_and_mark_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, at: Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) {
