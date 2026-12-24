@@ -6,11 +6,13 @@ use mixdog_app_protocol_params::v2::files::FileFailure;
 use mixdog_app_protocol_params::v2::files::FileState::*;
 use mixdog_parcel::Control;
 use mixdog_parcel::Role;
+use mixdog_parcel::Source as _;
 use mixdog_parcel::Why;
 use mixdog_parcel::already_landed;
 use mixdog_parcel::open;
 use mixdog_parcel_book::Act;
 use mixdog_parcel_book::Transfer;
+use mixdog_parcel_folder::FileSource;
 use mixdog_rt::time;
 use tokio::io::AsyncReadExt as _;
 use tokio::io::AsyncWriteExt as _;
@@ -267,6 +269,18 @@ async fn a_failure_that_was_seen_to_goes_on() {
     until("the word of the change", || core.now(sent.id) == (Failed, Some(FileFailure::Changed))).await;
     assert_eq!(core.book.act(None, &sent.id.to_string(), Act::Resume).await.unwrap().state, Failed, "it has to be offered again");
     assert!(phone.disk.landed().is_empty());
+}
+
+/// A phone that takes whatever source it is named, as no app of ours does. The person offered one version of the file, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_cannot_read_what_became_of_a_file_it_was_offered() {
+    let core = Core::new().await;
+    let sent = agreed(&core, "notes.txt", b"for the phone").await;
+    let now = FileSource::open(core.write("notes.txt", b"what was written later")).unwrap().facts().unwrap();
+    let greedy = Phone::new(PHONE, Vec::new());
+    let ended = greedy.receives(&core, &Transfer { size: now.size, stamp: now.stamp, ..sent.clone() }).await;
+    assert_eq!(ended.unwrap_err().why(), Some(Why::Changed), "{:?}", greedy.disk.landed());
+    assert_eq!(core.now(sent.id), (Failed, Some(FileFailure::Changed)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

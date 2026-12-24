@@ -175,8 +175,8 @@ impl Book {
         };
         let facts = transfer.facts();
         let opened = on_a_thread(move || match transfer.way {
-            FileWay::ToComputer => ends::open_folder(&transfer).map(End::Folder),
-            FileWay::ToPhone => FileSource::open(&transfer.path).map(End::File),
+            FileWay::ToComputer => ends::open_folder(&transfer).map(|store| Some(End::Folder(store))),
+            FileWay::ToPhone => ends::open_source(&transfer).map(|source| source.map(End::File)),
         })
         .await
         .and_then(|opened| opened);
@@ -197,7 +197,11 @@ impl Book {
                     self.change(row, |transfer| (transfer.state, transfer.why) = (FileState::Failed, Some(failure)));
                     Seat::Refused(why)
                 }
-                (Ok(opened), state) => {
+                (Ok(None), _) => {
+                    self.change(row, |transfer| (transfer.state, transfer.why) = (FileState::Failed, Some(FileFailure::Changed)));
+                    Seat::Refused(Why::Changed)
+                }
+                (Ok(Some(opened)), state) => {
                     let (control, progress) = (Control::new(), watch::channel(Progress::default()));
                     let paused = watch::Sender::new(false);
                     let seen = paused.subscribe();
@@ -212,7 +216,7 @@ impl Book {
                 }
             }
         };
-        if let Seat::Refused(Why::Unwritable | Why::Unreadable) = seat {
+        if let Seat::Refused(Why::Unwritable | Why::Unreadable | Why::Changed) = seat {
             self.note().await;
         }
         seat

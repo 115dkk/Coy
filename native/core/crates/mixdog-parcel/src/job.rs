@@ -3,6 +3,8 @@
 //! When the transfer's future is dropped, both channels close. The job then ends after the call it is in, without a checkpoint.
 
 use std::io;
+use std::time::Duration;
+use std::time::Instant;
 
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -77,8 +79,12 @@ pub(crate) enum ReadAnswer {
 
 pub(crate) type Reading = Job<Read, ReadAnswer>;
 
+/// The facts are read again after so long, however few bytes were read since. A receiver may allow the next byte when it likes, and
+/// must not get what was written to the source meanwhile.
+const FACTS_AFTER: Duration = Duration::from_secs(1);
+
 pub(crate) fn read(worker: &dyn Worker, source: Box<dyn Source>, facts_every: u64) -> io::Result<Reading> {
-    let mut reader = Reader { source, facts: None, unchecked: 0, facts_every };
+    let mut reader = Reader { source, facts: None, unchecked: 0, facts_every, checked_at: Instant::now() };
     Job::start(worker, move |order| reader.work(order).unwrap_or_else(ReadAnswer::Failed))
 }
 
@@ -89,6 +95,7 @@ struct Reader {
     /// The bytes read since the facts were.
     unchecked: u64,
     facts_every: u64,
+    checked_at: Instant,
 }
 
 impl Reader {
@@ -113,7 +120,8 @@ impl Reader {
                 let Some(bytes) = self.piece(at, length)? else { return Ok(SHORTER) };
                 self.unchecked += length as u64;
                 // After the read, so that what was read before a change never leaves as if it were read before it.
-                if self.unchecked >= self.facts_every && !self.is_the_same()? {
+                let is_due = self.unchecked >= self.facts_every || self.checked_at.elapsed() >= FACTS_AFTER;
+                if is_due && !self.is_the_same()? {
                     return Ok(OTHER);
                 }
                 ReadAnswer::Piece { at, bytes }
@@ -124,7 +132,7 @@ impl Reader {
     }
 
     fn is_the_same(&mut self) -> io::Result<bool> {
-        self.unchecked = 0;
+        (self.unchecked, self.checked_at) = (0, Instant::now());
         Ok(Some(self.source.facts()?) == self.facts)
     }
 
@@ -281,6 +289,21 @@ mod tests {
         drop(job);
         let work = holds.0.lock().unwrap().take().unwrap();
         work();
+    }
+
+    /// A receiver that allows nothing until the source has been written to gets none of what was written.
+    #[test]
+    fn what_was_written_during_a_long_wait_never_leaves() {
+        let file = MemoryFile::new([1; 48]);
+        let mut reader = Reader { source: file.source(), facts: None, unchecked: 0, facts_every: u64::MAX, checked_at: Instant::now() };
+        let mut work = |order, waits: Duration| {
+            reader.checked_at = reader.checked_at.checked_sub(waits).unwrap();
+            reader.work(order).unwrap()
+        };
+        assert!(matches!(work(Read::Facts, Duration::ZERO), ReadAnswer::Facts(_)));
+        assert!(matches!(work(Read::Piece { at: 0, length: 16 }, FACTS_AFTER), ReadAnswer::Piece { .. }));
+        file.write(|bytes| bytes.fill(2));
+        assert!(matches!(work(Read::Piece { at: 16, length: 16 }, FACTS_AFTER), ReadAnswer::Changed(_)));
     }
 
     /// The blocks behind the one that failed are at the job already. Written, they would stand in its place.

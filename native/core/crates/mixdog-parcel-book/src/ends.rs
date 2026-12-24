@@ -123,6 +123,14 @@ pub(crate) fn try_folder(transfer: &Transfer) -> Result<(), BookError> {
     store.begin(&transfer.facts(), 0).and_then(|()| store.discard()).map_err(refusal)
 }
 
+/// The file that was offered to a phone, or `None` when what stands there now is another version of it. A phone compares them too, but
+/// it may be a stranger's by now, and the person offered it this one and no later one.
+pub(crate) fn open_source(transfer: &Transfer) -> io::Result<Option<FileSource>> {
+    use mixdog_parcel::Source as _;
+    let mut source = FileSource::open(&transfer.path)?;
+    Ok((source.facts()? == transfer.facts()).then_some(source))
+}
+
 /// The file at `path` as it is now.
 pub(crate) fn look_at(path: &Path) -> Result<Facts, BookError> {
     use mixdog_parcel::Source as _;
