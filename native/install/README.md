@@ -29,13 +29,13 @@ cp target/release/coy-start /tmp/coy-trial/Coy
 
 Versions of different age read and write it, so each leaves what it does not know as it found it, and an entry never changes its meaning. What is new gets a name of its own.
 
-| Entry      | What it says                                                                                          |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| `current`  | the version to be started                                                                             |
-| `previous` | the version before, for as long as there is a way back                                                |
-| `made`     | when the current one was made, by its proof, in seconds since 1970: a clock that shows less is wrong  |
-| `arrived`  | `at`: when the current one first reached its core; `by`: the process that did so last                 |
-| `starts`   | the processes that were started for the current one and have not arrived                              |
+| Entry      | What it says                                                                                                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `current`  | the version to be started                                                                                                                                                                                     |
+| `previous` | the version before, for as long as there is a way back                                                                                                                                                        |
+| `made`     | when the current one was made, by its proof, in seconds since 1970: a clock that shows less is wrong                                                                                                          |
+| `arrived`  | `at`: when the current one first reached its core; `by`: the process that did so last                                                                                                                         |
+| `starts`   | the processes that were started for the current one and have not arrived                                                                                                                                      |
 | `failed`   | versions that nobody gets without asking: they did not arrive twice in a row, the person went back, or they had to be fetched a second time because their program was gone. The current one can be among them |
 
 ## Tests
