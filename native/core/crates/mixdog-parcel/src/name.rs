@@ -17,7 +17,7 @@ pub fn clean_file_name(name: &str) -> String {
     if clean.is_empty() {
         return "file".to_owned();
     }
-    if is_device(&clean) {
+    if is_device(&clean) || is_of_a_partial(&clean) {
         clean.insert(0, '_');
     }
     if clean.len() > MAX_NAME_BYTES {
@@ -49,6 +49,13 @@ fn is_refused(character: char) -> bool {
 /// Control characters, the ends of a line and a paragraph, and the marks and brackets that change the direction of text.
 fn is_hidden(character: char) -> bool {
     character.is_control() || matches!(character, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Whether `name` is one of those a store gives what it holds in part, `.coy-<id>.part` and `.coy-<id>.json`. A whole file of that
+/// name would be taken for something that was left, and thrown away.
+fn is_of_a_partial(name: &str) -> bool {
+    let (prefix, id) = (name.get(..5), name.get(5..37));
+    prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case(".coy-")) && id.is_some_and(|id| id.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 /// Whether Windows takes `name` for a device, whatever its ending and its case.
@@ -109,6 +116,11 @@ mod tests {
             ("COM0", "COM0"),
             ("COM10", "COM10"),
             ("console.log", "console.log"),
+            // Partial files of ours.
+            (".coy-0123456789abcdef0123456789abcdef.part", "_.coy-0123456789abcdef0123456789abcdef.part"),
+            (".COY-0123456789ABCDEF0123456789abcdef", "_.COY-0123456789ABCDEF0123456789abcdef"),
+            (".coy-0123456789abcdef0123456789abcde", ".coy-0123456789abcdef0123456789abcde"),
+            (".coy-theme.json", ".coy-theme.json"),
             // Nothing left.
             ("", "file"),
             ("...", "file"),

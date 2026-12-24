@@ -64,6 +64,22 @@ async fn each_phone_has_its_own_two_hundred() {
     assert_eq!((core.book.list(Some(PHONE)).len(), core.book.list(Some(OTHER)).len()), (1, 200));
 }
 
+/// A name that the sweep would take for a partial file of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_landed_is_never_swept_away() {
+    let core = Core::new().await;
+    let names = [format!(".coy-{}.part", "0a".repeat(16)), format!(".COY-{}", "f".repeat(32)), format!(".coy-{}.json.txt", "1".repeat(32))];
+    for (at, name) in names.iter().enumerate() {
+        let phone = Phone { offer: mixdog_parcel::OfferId::from_bytes([at as u8; 16]), ..Phone::new(PHONE, noise(32, 10)) };
+        core.offer(&phone, name, Some("s1")).await.unwrap();
+        phone.sends(&core).await.unwrap();
+    }
+    core.clock.fetch_add(2 * DAY, Ordering::SeqCst);
+    core.book.sweep().await;
+    let there = core.names("project");
+    assert_eq!(there.len(), 3, "{there:?}");
+}
+
 /// The partial files of two transfers: the book knows the one, and lost the other.
 #[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "a test makes files older than they are")]
 #[tokio::test(flavor = "multi_thread")]
