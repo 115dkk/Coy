@@ -71,6 +71,8 @@ const SLOW: Duration = Duration::from_millis(300);
 const KEEPS: Duration = Duration::from_millis(50);
 /// How long after a click or a key what the page opens is taken for what the person wanted.
 const FOLLOWS: Duration = Duration::from_secs(1);
+/// The same of what it copies. A page that is busy copies late, and nothing would say that the clipboard has not got it.
+const COPIES: Duration = Duration::from_secs(5);
 /// The connection to the core may have been lost together with the page, and says so a moment later.
 const SETTLES: Duration = Duration::from_millis(300);
 
@@ -161,22 +163,34 @@ enum Line {
     TooLong,
 }
 
-/// The last click or key of the person in the page, which is good for one thing that the page opens.
+/// The last click or key of the person in the page, which is good for one thing that the page opens, and for what it copies.
 #[derive(Default)]
-struct Hand(Option<Instant>);
+struct Hand {
+    at: Option<Instant>,
+    /// The page has opened something for it.
+    used: bool,
+}
 
 impl Hand {
     fn acts(&mut self) {
-        self.0 = Some(Instant::now());
+        *self = Self { at: Some(Instant::now()), used: false };
     }
 
     /// The button that went down comes up. What the page has opened in between was all of it.
     fn goes_on(&mut self) {
-        self.0 = self.0.map(|_| Instant::now());
+        self.at = self.at.map(|_| Instant::now());
+    }
+
+    fn within(&self, time: Duration, now: Instant) -> bool {
+        self.at.is_some_and(|at| now.saturating_duration_since(at) <= time)
     }
 
     fn takes(&mut self, now: Instant) -> bool {
-        self.0.take().is_some_and(|at| now.saturating_duration_since(at) <= FOLLOWS)
+        !std::mem::replace(&mut self.used, true) && self.within(FOLLOWS, now)
+    }
+
+    fn copies(&self, now: Instant) -> bool {
+        self.within(COPIES, now)
     }
 }
 
@@ -234,6 +248,8 @@ pub struct PageDocument {
     caret: Option<Bounds<Pixels>>,
     /// What the input method is composing.
     composing: Option<String>,
+    /// What it was composing when the page lost the keys, and the page has got.
+    left: Option<String>,
     /// The buttons that went down in the page, a bit for each.
     held: u8,
     hovered: bool,
@@ -259,7 +275,10 @@ impl PageDocument {
             cx.observe_window_activation(window, Self::tell_keys),
             cx.on_release({
                 let id = id.clone();
-                move |_, cx| drop(cx.default_global::<Known>().at.remove(&id))
+                move |this: &mut Self, cx| {
+                    this.has_icon(None, cx);
+                    cx.default_global::<Known>().at.remove(&id);
+                }
             }),
         ];
         PageDocument {
@@ -294,6 +313,7 @@ impl PageDocument {
             cursor: CursorStyle::Arrow,
             caret: None,
             composing: None,
+            left: None,
             held: 0,
             hovered: false,
             modifiers: Modifiers::none(),
@@ -327,7 +347,10 @@ impl PageDocument {
 
     /// Enter in the field.
     fn typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match address_typed(&self.field.read(cx).value()) {
+        let text = self.field.read(cx).value();
+        // Of a long address the field has the beginning, and as long as that stands there the whole is meant.
+        let still = self.url.clone().filter(|url| *address::shown(url.as_str()) == *text);
+        match still.map_or_else(|| address_typed(&text), Typed::Here) {
             Typed::Here(url) => {
                 self.focus.focus(window, cx);
                 self.go(url, window, cx);
@@ -385,6 +408,7 @@ impl PageDocument {
     /// answers, for the engine would show a page of its own about that, and it need not be started for it.
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(url) = self.url.clone() else { return };
+        self.leaves(window, cx);
         self.begun = true;
         if !self.is_there() {
             self.comes(cx);
@@ -441,6 +465,10 @@ impl PageDocument {
         if self.link.is_some() {
             let again = self.facts.url == url.as_str();
             self.say(if again { ToEngine::Reload } else { ToEngine::Navigate { url: url.to_string() } });
+            // The engine says so too, once it gets to it. A page that keeps it busy may hold that up for long.
+            self.facts.loading = true;
+            cx.emit(DocumentEvent::Changed);
+            cx.notify();
             return None;
         }
         let core = self.core.clone();
@@ -547,9 +575,9 @@ impl PageDocument {
                     self.tell(Line::Went(url), cx);
                 }
             }
-            // A page that nobody is in does not get at the clipboard.
+            // A page gets at the clipboard while somebody does something in it, and not at any time: what is pasted next may be a command.
             ToDesktop::Copied { text } => {
-                if self.focus.is_focused(window) {
+                if self.has_keys && self.hand.copies(Instant::now()) {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
             }
@@ -558,7 +586,10 @@ impl PageDocument {
                 cx.emit(DocumentEvent::Changed);
             }
             ToDesktop::DialogGone { id } => self.done_asking(id, window, cx),
-            ToDesktop::Failed { why, .. } => self.dies(why, cx),
+            ToDesktop::Failed { why, .. } => {
+                self.leaves(window, cx);
+                self.dies(why, cx);
+            }
             ToDesktop::Unknown => {}
         }
     }
@@ -567,20 +598,39 @@ impl PageDocument {
     fn learn(&mut self, facts: Facts, window: &mut Window, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.facts, facts);
         if before.icon != self.facts.icon {
-            self.icon = self.facts.icon.as_deref().and_then(picture_of);
+            self.has_icon(self.facts.icon.as_deref().and_then(picture_of), cx);
         }
         let moved = before.url != self.facts.url;
-        if moved && let Some(url) = Url::parse(&self.facts.url).ok().filter(at_home) {
+        // It may come to rest where it was, and not where the person sent it: that led to the web, or was given up. Where nobody answers it was
+        // never sent, and the page before that one may do what it likes.
+        let rests = before.loading && !self.facts.loading && matches!(self.state, State::There | State::Comes { .. });
+        if (moved || rests)
+            && let Some(url) = Url::parse(&self.facts.url).ok().filter(at_home)
+        {
+            // What it wanted at the last one. But to the empty page it goes when it was led to the web and has nowhere to go back to, and then
+            // the line is all that says so.
+            if moved && url.scheme() != "about" {
+                self.line = self.line.take().filter(|line| !matches!(line, Line::Elsewhere(_) | Line::Went(_) | Line::Wants(_)));
+            }
             self.is_at(url, window, cx);
-            // What it wanted at the last one.
-            self.line = self.line.take().filter(|line| !matches!(line, Line::Elsewhere(_) | Line::Went(_) | Line::Wants(_)));
         }
-        // It loads by itself, by a link or a script or because it goes back. The engine does not say when nobody answers.
-        if self.facts.loading && (moved || !before.loading) {
+        // It loads by itself, by a link or a script or because it goes back. The engine does not say when nobody answers. Where the person
+        // has sent it, that is known already.
+        if self.facts.loading && (moved || !before.loading) && self.url.as_ref().is_some_and(|url| url.as_str() == self.facts.url) {
             self.check(cx);
         }
         cx.emit(DocumentEvent::Changed);
         cx.notify();
+    }
+
+    /// GPUI keeps what it has made of a picture until it is told that nobody shows it, and a page may have a new icon many times a second.
+    fn has_icon(&mut self, icon: Option<Arc<Image>>, cx: &mut App) {
+        if let Some(icon) = &icon {
+            icon.claim_asset(cx);
+        }
+        if let Some(before) = std::mem::replace(&mut self.icon, icon) {
+            before.release_asset(cx);
+        }
     }
 
     fn check(&mut self, cx: &mut Context<Self>) {
@@ -624,7 +674,8 @@ impl PageDocument {
     fn forget_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.link, self.caret, self.composing, self.held) = (None, None, None, 0);
         self.cursor = CursorStyle::Arrow;
-        (self.facts, self.icon) = (Facts::default(), None);
+        self.facts = Facts::default();
+        self.has_icon(None, cx);
         while let Some(id) = self.asked.first().map(Asked::id) {
             self.done_asking(id, window, cx);
         }
@@ -662,7 +713,9 @@ impl PageDocument {
     fn tell_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let on = self.focus.is_focused(window) && window.is_window_active();
         if self.link.is_some() && std::mem::replace(&mut self.has_keys, on) != on {
-            if !on {
+            if on {
+                self.left = None;
+            } else {
                 self.let_go();
             }
             self.say(ToEngine::Focus { on });
@@ -673,11 +726,21 @@ impl PageDocument {
     fn travel(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(url) = self.behind().filter(|_| back) {
             self.is_at(url, window, cx);
-            return self.stands(State::There, cx);
+            self.stands(State::There, cx);
+            // It may have asked something meanwhile.
+            if self.focus.is_focused(window) {
+                self.focus_handle(cx).focus(window, cx);
+            }
+            return;
         }
         let can = if back { self.facts.back } else { self.facts.forward };
         if can {
+            self.leaves(window, cx);
             self.say(if back { ToEngine::Back } else { ToEngine::Forward });
+            // The engine may have that page still, and shows it though nobody answers any more. If it has to load it, that is found out then.
+            if self.state == State::Silent {
+                self.stands(State::There, cx);
+            }
         }
     }
 
@@ -881,7 +944,7 @@ impl EventEmitter<DocumentEvent> for PageDocument {}
 
 impl Focusable for PageDocument {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        match self.asked.first() {
+        match self.asking() {
             Some(asked) => asked.keys(cx),
             None if self.state == State::Blank => self.field.focus_handle(cx),
             None => self.focus.clone(),
@@ -918,7 +981,7 @@ impl Document for PageDocument {
 
     fn mark(&self, _: &App) -> Option<Mark> {
         // A script waits for the person.
-        (!self.shown && !self.asked.is_empty()).then_some(Mark::News)
+        (!self.shown && self.asking().is_some()).then_some(Mark::News)
     }
 
     fn closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1023,6 +1086,16 @@ mod tests {
         hand.acts();
         hand.goes_on();
         assert!(hand.takes(now()));
+    }
+
+    #[test]
+    fn a_page_copies_only_for_somebody() {
+        let mut hand = Hand::default();
+        assert!(!hand.copies(Instant::now()), "nobody has pressed anything");
+        hand.acts();
+        assert!(hand.takes(Instant::now()) && hand.copies(Instant::now()), "what it has opened does not count");
+        assert!(hand.copies(Instant::now() + FOLLOWS * 2), "it was busy");
+        assert!(!hand.copies(Instant::now() + COPIES * 2), "that was for something else");
     }
 
     #[test]

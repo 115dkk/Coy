@@ -1,5 +1,6 @@
 //! Servo 0.9 behind the host's seam. Only CI compiles this, so it holds nothing that could be tested without Servo.
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -7,14 +8,14 @@ use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META, SHIFT};
 use coy_engine_host::self_test::metrics::Timings;
-use coy_engine_host::{DialogKind, Engine, EngineError, Page, Painted, Size, Tell, pixels};
+use coy_engine_host::{DialogKind, Engine, EngineError, Facts, Page, Painted, Size, Tell, pixels};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent as Wire};
 use servo::{
     ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, CreateNewWebViewRequest, Cursor, DeviceIntRect, DeviceIntSize, DevicePoint,
     EmbedderControl, EmbedderControlId, EventLoopWaker, Image, ImeEvent, InputEvent, Key, KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton,
     MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts, PixelFormat, Preferences, RenderingContext, Servo, ServoBuilder,
-    SimpleDialog, SoftwareRenderingContext, StringRequest, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WebViewPoint,
-    WheelDelta, WheelEvent, WheelMode,
+    SimpleDialog, SoftwareRenderingContext, StringRequest, TraversalId, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate,
+    WebViewPoint, WheelDelta, WheelEvent, WheelMode,
 };
 use url::Url;
 
@@ -26,6 +27,12 @@ const FRAME: Duration = Duration::from_millis(16);
 const NO_PROXY: &str = "localhost,127.0.0.0/8,::1";
 /// Windows that were opened and have not said where they go. A script may open as many as it likes.
 const WINDOWS: usize = 8;
+/// How long a paste waits for the one before it. Servo asks for each in its turn, but for none that came as the page went.
+const PASTES: Duration = Duration::from_secs(2);
+/// How long a view may take to begin with a load it was told of. A healthy one takes milliseconds, and one that is held up never does.
+const HELD_UP: Duration = Duration::from_secs(2);
+/// How long an address that is being loaded is not asked for once more.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 fn failed(what: &'static str) -> impl Fn(&dyn std::fmt::Debug) -> EngineError {
     move |error| {
@@ -66,16 +73,14 @@ impl Engine for ServoEngine {
     type Page = ServoPage;
 
     fn open(&mut self, url: &Url, tell: Tell) -> Result<ServoPage, EngineError> {
-        // One for each page: Servo gives all pages of a context the same size.
-        let context = Rc::new(SoftwareRenderingContext::new(FIRST.into()).map_err(|error| failed("software context")(&error))?);
-        context.make_current().map_err(|error| failed("make current")(&error))?;
         let seen = Rc::new(Seen { tell, ..Seen::default() });
-        let view = WebViewBuilder::new(&self.servo, context.clone()).delegate(seen.clone()).clipboard_delegate(seen.clone()).url(url.clone()).build();
+        let (view, context) = view(&self.servo, &seen, FIRST, url)?;
         view.hide();
         view.set_focused(false);
         self.pages.retain(|page| page.strong_count() > 0);
         self.pages.push(Rc::downgrade(&seen));
-        Ok(ServoPage { view, context, seen, marked: None, times: Timings::default() })
+        let (servo, to) = (self.servo.clone(), url.clone());
+        Ok(ServoPage { servo, view, context, seen, to, shown: false, focused: false, marked: None, times: Timings::default() })
     }
 
     fn turn(&mut self) {
@@ -86,10 +91,23 @@ impl Engine for ServoEngine {
     }
 }
 
+/// A view at an address, and what it paints into. Each has that for itself, for Servo gives all views of a context the same size.
+fn view(servo: &Servo, seen: &Rc<Seen>, size: (u32, u32), url: &Url) -> Result<(WebView, Rc<SoftwareRenderingContext>), EngineError> {
+    let context = Rc::new(SoftwareRenderingContext::new(size.into()).map_err(|error| failed("software context")(&error))?);
+    context.make_current().map_err(|error| failed("make current")(&error))?;
+    let view = WebViewBuilder::new(servo, context.clone()).delegate(seen.clone()).clipboard_delegate(seen.clone()).url(url.clone()).build();
+    Ok((view, context))
+}
+
 pub struct ServoPage {
+    servo: Servo,
     view: WebView,
     context: Rc<SoftwareRenderingContext>,
     seen: Rc<Seen>,
+    /// Where it was last sent.
+    to: Url,
+    shown: bool,
+    focused: bool,
     /// What the input method composes.
     marked: Option<String>,
     pub times: Timings,
@@ -101,6 +119,44 @@ impl ServoPage {
         let gl = self.context.gleam_gl_api();
         // GL_VENDOR, GL_RENDERER and GL_VERSION.
         [0x1f00, 0x1f01, 0x1f02].map(|name| gl.get_string(name))
+    }
+
+    /// Sends the page to an address, and answers whether the view is to be told. While Servo 0.9 waits for the answer of one address it passes
+    /// over every other without a word, and has no way to give the first one up. A script that asks a person again and again, or never ends,
+    /// holds up all that comes from the same server. So it is watched whether the view begins with the load ([`Self::paint`]).
+    fn sets_out(&mut self, to: Url) -> bool {
+        let loads = self.seen.begun.borrow().as_ref().is_some_and(|(url, since)| same(url, &to) && since.elapsed() < PATIENCE);
+        self.to = to.clone();
+        if loads && !self.seen.closed.get() {
+            return false;
+        }
+        // Before its first page is there a view can be told nothing, and after its last one either.
+        if self.seen.closed.get() || self.view.url().is_none() {
+            self.renew(&to);
+            return false;
+        }
+        self.seen.sent.set(true);
+        self.seen.asked.replace(Some((to, Instant::now())));
+        // Servo tells of a load only once the server has answered.
+        self.seen.tell.facts(|facts| facts.loading = true);
+        true
+    }
+
+    /// Goes to an address with a new view, which nothing holds up. It has nothing to go back to.
+    fn renew(&mut self, url: &Url) {
+        let size = self.context.size();
+        let (view, context) = match view(&self.servo, &self.seen, (size.width, size.height), url) {
+            Ok(new) => new,
+            Err(error) => return self.seen.tell.failed(&error.0),
+        };
+        view.set_hidpi_scale_factor(self.view.hidpi_scale_factor());
+        if !self.shown {
+            view.hide();
+        }
+        view.set_focused(self.focused);
+        // The one before closes as it is dropped, and is not heard any more.
+        (self.view, self.context, self.marked) = (view, context, None);
+        self.seen.starts_over(url);
     }
 
     fn compose(&self, state: CompositionState, data: String) {
@@ -128,7 +184,9 @@ impl ServoPage {
 
 impl Page for ServoPage {
     fn navigate(&mut self, url: &Url) {
-        self.view.load(url.clone());
+        if self.sets_out(url.clone()) {
+            self.view.load(url.clone());
+        }
     }
 
     fn back(&mut self) {
@@ -144,14 +202,18 @@ impl Page for ServoPage {
     }
 
     fn reload(&mut self) {
-        self.view.reload();
-        // Servo tells of a load that has begun only when it learns of it from the page.
-        self.seen.tell.facts(|facts| facts.loading = true);
+        if self.sets_out(self.view.url().unwrap_or_else(|| self.to.clone())) {
+            self.view.reload();
+        }
     }
 
     fn stop(&mut self) {
-        // Servo 0.9 has no call for it.
+        // Servo 0.9 has no call for it. This ends what the page itself loads. For an address that does not answer there is nothing, but a
+        // person who has given it up may go elsewhere or load it anew.
         self.view.evaluate_javascript("window.stop()", |_| {});
+        self.seen.sent.set(false);
+        self.seen.asked.take();
+        self.seen.tell.facts(|facts| facts.loading = false);
     }
 
     fn resize(&mut self, size: Size) {
@@ -191,9 +253,14 @@ impl Page for ServoPage {
                 }
                 InputEvent::Ime(ImeEvent::Commit(text))
             }
+            // The last letter was taken back. Servo's own `Dismissed` is for the keyboard of a phone that is put away: it takes the caret out of
+            // the field, and what was composed stays in it.
             Wire::ImeDismissed => {
-                self.marked = None;
-                InputEvent::Ime(ImeEvent::Dismissed)
+                if self.marked.take().is_some() {
+                    self.compose(CompositionState::Update, String::new());
+                    self.compose(CompositionState::End, String::new());
+                }
+                return;
             }
             Wire::Resize { .. } | Wire::Ping { .. } => return,
         };
@@ -201,6 +268,7 @@ impl Page for ServoPage {
     }
 
     fn visible(&mut self, on: bool) {
+        self.shown = on;
         if on {
             self.view.show();
             self.seen.ready.set(true);
@@ -210,11 +278,15 @@ impl Page for ServoPage {
     }
 
     fn focus(&mut self, on: bool) {
+        self.focused = on;
         self.view.set_focused(on);
     }
 
     fn paste(&mut self, text: String) {
-        self.seen.pasted.replace(Some(text));
+        let mut pasted = self.seen.pasted.borrow_mut();
+        pasted.retain(|(at, _)| at.elapsed() < PASTES);
+        pasted.push_back((Instant::now(), text));
+        drop(pasted);
         self.view.notify_input_event(InputEvent::EditingAction(ClipboardAction::Paste));
     }
 
@@ -238,6 +310,10 @@ impl Page for ServoPage {
     }
 
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
+        let held_up = self.seen.asked.borrow().as_ref().is_some_and(|(_, since)| since.elapsed() >= HELD_UP);
+        if held_up && let Some((to, _)) = self.seen.asked.take() {
+            self.renew(&to);
+        }
         if !self.seen.ready.replace(false) {
             return Ok(Painted::Nothing);
         }
@@ -262,7 +338,9 @@ impl Page for ServoPage {
     }
 
     fn pace(&self) -> Option<Duration> {
-        self.seen.moves.get().then_some(FRAME)
+        // To see whether a load has begun.
+        let asked = self.seen.asked.borrow().as_ref().map(|(_, since)| HELD_UP.saturating_sub(since.elapsed()).max(FRAME));
+        if self.seen.moves.get() { Some(FRAME) } else { asked }
     }
 }
 
@@ -277,9 +355,37 @@ struct Seen {
     dialogs: RefCell<Vec<(u64, EmbedderControlId, SimpleDialog)>>,
     /// The field that takes text.
     field: Cell<Option<EmbedderControlId>>,
-    /// A person's paste, for the one time Servo asks for it.
-    pasted: RefCell<Option<String>>,
+    /// What a person has pasted, each for the one time Servo asks for it.
+    pasted: RefCell<VecDeque<(Instant, String)>>,
     windows: RefCell<Vec<(WebView, Rc<NewWindow>)>>,
+    /// The address the view was told to load and has not begun with, and since when.
+    asked: RefCell<Option<(Url, Instant)>>,
+    /// The one that it has begun with and that is not there yet.
+    begun: RefCell<Option<(Url, Instant)>>,
+    /// A person has sent the page somewhere, and it is still where it was.
+    sent: Cell<bool>,
+    /// Nothing can be loaded into its view any more.
+    closed: Cell<bool>,
+}
+
+impl Seen {
+    /// Another view has taken the place of the one that all this was seen in.
+    fn starts_over(&self, url: &Url) {
+        self.moves.set(false);
+        self.closed.set(false);
+        self.sent.set(false);
+        self.asked.take();
+        self.begun.take();
+        self.pasted.take();
+        self.windows.take();
+        for (number, ..) in self.dialogs.take() {
+            self.tell.dialog_gone(number);
+        }
+        if self.field.take().is_some() {
+            self.tell.caret(None);
+        }
+        self.tell.facts(|facts| *facts = Facts { url: url.to_string(), loading: true, ..Facts::default() });
+    }
 }
 
 impl WebViewDelegate for Seen {
@@ -295,7 +401,13 @@ impl WebViewDelegate for Seen {
         self.tell.facts(|facts| facts.url = url.into());
     }
 
-    fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
+    fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
+        self.begun.take();
+        // The empty page is not fetched from anywhere.
+        self.asked.borrow_mut().take_if(|(url, _)| entries.get(current).is_some_and(|here| same(url, here)));
+        if self.sent.take() {
+            self.tell.facts(|facts| facts.loading = loads(view.load_status()));
+        }
         self.tell.facts(|facts| (facts.back, facts.forward) = (current > 0, current + 1 < entries.len()));
     }
 
@@ -304,7 +416,13 @@ impl WebViewDelegate for Seen {
     }
 
     fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
-        self.tell.facts(|facts| facts.loading = matches!(status, LoadStatus::Started | LoadStatus::HeadParsed));
+        // While it is on its way this is still said of the page that it leaves.
+        self.tell.facts(|facts| facts.loading = self.sent.get() || loads(status));
+    }
+
+    /// The page that was gone back to is there as it was left, and Servo says nothing of its load. What it said last was of the other page.
+    fn notify_traversal_complete(&self, _: WebView, _: TraversalId) {
+        self.tell.facts(|facts| facts.loading = false);
     }
 
     fn notify_favicon_changed(&self, view: WebView) {
@@ -322,6 +440,7 @@ impl WebViewDelegate for Seen {
     }
 
     fn notify_closed(&self, _: WebView) {
+        self.closed.set(true);
         self.tell.failed("the page has closed itself");
     }
 
@@ -337,8 +456,14 @@ impl WebViewDelegate for Seen {
     /// Every address the page itself is to be loaded from passes here before anyone is asked for it, but for a redirect's: there Servo 0.9 names
     /// the address the redirect came from. The host judges where that one led once the page is there.
     fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
+        if !load.request().is_for_main_frame {
+            return;
+        }
         let url = load.request().url.as_url().clone();
-        if load.request().is_for_main_frame && !self.tell.may_load(&url) {
+        if self.tell.may_load(&url) {
+            self.asked.borrow_mut().take_if(|(asked, _)| same(asked, &url));
+            self.begun.replace(Some((url, Instant::now())));
+        } else {
             // To an answer without content a page stays where it is. A load that is cancelled would show an error in its place.
             load.intercept(WebResourceResponse::new(url).status_code(http::StatusCode::NO_CONTENT)).finish();
         }
@@ -395,8 +520,8 @@ impl WebViewDelegate for Seen {
 
 impl ClipboardDelegate for Seen {
     fn get_text(&self, _: WebView, request: StringRequest) {
-        match self.pasted.take() {
-            Some(text) => request.success(text),
+        match self.pasted.borrow_mut().pop_front() {
+            Some((_, text)) => request.success(text),
             None => request.failure("only a person pastes".into()),
         }
     }
@@ -419,6 +544,24 @@ impl WebViewDelegate for NewWindow {
         }
         request.deny();
     }
+
+    fn notify_closed(&self, _: WebView) {
+        self.asked.set(true);
+    }
+}
+
+/// Whether two addresses are of one page, whatever place in it they name.
+fn same(one: &Url, other: &Url) -> bool {
+    let bare = |url: &Url| {
+        let mut url = url.clone();
+        url.set_fragment(None);
+        url
+    };
+    bare(one) == bare(other)
+}
+
+fn loads(status: LoadStatus) -> bool {
+    matches!(status, LoadStatus::Started | LoadStatus::HeadParsed)
 }
 
 fn icon(image: &Image) -> Option<String> {

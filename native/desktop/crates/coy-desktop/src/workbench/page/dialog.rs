@@ -9,7 +9,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{PageDocument, address};
+use super::{PageDocument, State, address};
 use crate::fonts;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
@@ -58,6 +58,19 @@ impl PageDocument {
         cx.notify();
     }
 
+    /// The person goes away from the page, and what it has asked goes with it. Its script waits for an answer all the same, and that is no.
+    pub(super) fn leaves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(id) = self.asked.first().map(Asked::id) {
+            self.answer(id, false, window, cx);
+        }
+    }
+
+    /// What stands over the page: the one that asked first. Where the page cannot be seen, as when nobody answers at the next address, a
+    /// question of the one before has nothing to stand over. It waits until the person goes back to that page or it is gone.
+    pub(super) fn asking(&self) -> Option<&Asked> {
+        self.asked.first().filter(|_| matches!(self.state, State::There | State::Comes { .. }))
+    }
+
     fn answer(&mut self, id: u64, accept: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(asked) = self.asked.iter().find(|asked| asked.id() == id) else { return };
         let text = asked.field.as_ref().filter(|_| accept).map(|field| field.read(cx).value().to_string());
@@ -77,9 +90,9 @@ impl PageDocument {
         cx.notify();
     }
 
-    /// The one that asked first, over the page.
+    /// The one that is to be answered, over the page.
     pub(super) fn dialog(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Asked { dialog, field, yes, .. } = self.asked.first()?;
+        let Asked { dialog, field, yes, .. } = self.asking()?;
         let id = dialog.id;
         let who = address::host(&self.facts.url).unwrap_or_else(|| address::shown(&self.facts.url));
         let button = |name: &'static str, label: SharedString, look: Look, accept: bool| {

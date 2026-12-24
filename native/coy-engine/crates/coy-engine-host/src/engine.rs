@@ -103,6 +103,11 @@ impl Waker {
 /// A page's title and a dialog's words are the page's own, and may be of any length.
 const LONGEST_TITLE: usize = 1024;
 const LONGEST_MESSAGE: usize = 16 * 1024;
+/// So may its address be, of which a script may make a store for all that the page holds. No other program is started with a longer one, and
+/// what is told of the page has to fit into a message of the link.
+const LONGEST_ADDRESS: usize = 64 * 1024;
+/// How many windows and addresses of the web a page may ask for in one turn. A person wants one.
+const LONGEST_ROW: usize = 8;
 
 /// What a page says to whoever shows it. The host passes it on after the call it was said in.
 #[derive(Clone, Default)]
@@ -123,6 +128,7 @@ impl Tell {
         let before = facts.clone();
         change(&mut facts);
         shorten(&mut facts.title, LONGEST_TITLE);
+        shorten_address(&mut facts.url);
         self.0.changed.set(self.0.changed.get() || *facts != before);
     }
 
@@ -181,8 +187,24 @@ impl Tell {
         self.say(ToDesktop::Failed { url, why: why.into() });
     }
 
+    /// A script that does nothing else can say things faster than they are passed on, so what waits must not grow with that. Of what is
+    /// replaced by the next of its kind only the last is kept.
     fn say(&self, message: ToDesktop) {
-        self.0.said.borrow_mut().push(message);
+        use ToDesktop::{Caret, CaretGone, Copied, Cursor, Elsewhere, Open};
+        let mut said = self.0.said.borrow_mut();
+        match &message {
+            Cursor { .. } => said.retain(|other| !matches!(other, Cursor { .. })),
+            Caret { .. } | CaretGone => said.retain(|other| !matches!(other, Caret { .. } | CaretGone)),
+            Copied { .. } => said.retain(|other| !matches!(other, Copied { .. })),
+            Open { .. } | Elsewhere { .. } if said.iter().filter(|other| matches!(other, Open { .. } | Elsewhere { .. })).count() >= LONGEST_ROW => return,
+            _ => {}
+        }
+        said.push(message);
+    }
+
+    /// Whether there is something to take.
+    pub(crate) fn waits(&self) -> bool {
+        self.0.changed.get() || !self.0.said.borrow().is_empty()
     }
 
     /// The facts if they have changed, and everything else since the last time.
@@ -194,6 +216,21 @@ impl Tell {
 
 fn shorten(text: &mut String, longest: usize) {
     text.truncate(text.floor_char_boundary(longest));
+}
+
+/// What is left of a long address is one that leads to the same server, if not to the same page.
+fn shorten_address(text: &mut String) {
+    if text.len() <= LONGEST_ADDRESS {
+        return;
+    }
+    if let Ok(mut url) = Url::parse(text) {
+        url.set_query(None);
+        url.set_fragment(None);
+        if url.as_str().len() > LONGEST_ADDRESS {
+            url.set_path("");
+        }
+        *text = url.into();
+    }
 }
 
 #[cfg(test)]
@@ -231,5 +268,31 @@ mod tests {
         let Some(ToDesktop::Dialog(dialog)) = tell.take().1.pop() else { panic!("no dialog") };
         assert_eq!((dialog.id, dialog.message.len(), dialog.value.unwrap().len()), (id, LONGEST_MESSAGE, LONGEST_MESSAGE));
         assert_ne!(tell.dialog(DialogKind::Alert, String::new(), None), id);
+        let long = "x".repeat(2_000_000);
+        for (url, expected) in [
+            (format!("http://localhost:3000/a#{long}"), "http://localhost:3000/a"),
+            (format!("http://localhost:3000/b?{long}"), "http://localhost:3000/b"),
+            (format!("http://localhost:3000/{long}"), "http://localhost:3000/"),
+        ] {
+            tell.facts(|facts| facts.url = url);
+            assert_eq!(tell.take().0.unwrap().url, expected);
+        }
+    }
+
+    #[test]
+    fn a_page_that_says_things_without_end_makes_no_row_without_end() {
+        let tell = Tell::default();
+        for count in 0..1000 {
+            tell.copied(format!("{count}"));
+            tell.cursor(if count % 2 == 0 { "text" } else { "pointer" });
+            tell.caret((count % 2 == 0).then_some([0.; 4]));
+            tell.open(&Url::parse(&format!("http://localhost/{count}")).unwrap());
+        }
+        let said = tell.take().1;
+        assert_eq!(said.len(), LONGEST_ROW + 3);
+        assert_eq!(said.first(), Some(&ToDesktop::Open { url: "http://localhost/0".into() }), "the first is the one that was pressed");
+        for last in [ToDesktop::Copied { text: "999".into() }, ToDesktop::Cursor { kind: "pointer".into() }, ToDesktop::CaretGone] {
+            assert!(said.contains(&last), "{last:?}");
+        }
     }
 }

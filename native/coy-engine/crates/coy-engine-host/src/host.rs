@@ -42,6 +42,13 @@ pub(crate) struct Limits {
 
 pub(crate) const LIMITS: Limits = Limits { alone: Duration::from_secs(10), beat: Duration::from_millis(400), pages: 32, frame: (3840, 2400) };
 
+/// How often a page is heard and painted at the most. A script can change its title a hundred thousand times a second, and each time it was
+/// told would be work for the window that shows it.
+const HEARD: Duration = Duration::from_millis(16);
+
+/// How long after a page of the web was left it may still be heard. It is not gone at once, and nothing tells whose title a title is.
+const ECHO: Duration = Duration::from_secs(2);
+
 /// `about:blank`, where a page goes that has nowhere to go back to.
 const NOWHERE: &str = "about:blank";
 
@@ -80,17 +87,23 @@ struct Held<P> {
     visible: bool,
     /// When a still page says again that it lives.
     beat: Instant,
+    /// When what it says is heard next.
+    heard: Instant,
     /// The desktop has said how large it is. Before that there is nothing to paint it for.
     sized: bool,
     /// It cannot be painted until it is loaded anew.
     broken: bool,
     /// The address it is at and may not be at. Nobody sees it until it has left.
     astray: Option<String>,
+    /// Until when it may still say what the page said that it has left.
+    echo: Option<Instant>,
     // What a desktop that comes back has to be told again.
     facts: Facts,
     cursor: Option<ToDesktop>,
     caret: Option<ToDesktop>,
     dialogs: Vec<Dialog>,
+    /// Why there is no page to see, or not the one that was asked for, if it came about while no desktop was there.
+    missed: Option<ToDesktop>,
 }
 
 #[derive(Deserialize)]
@@ -153,7 +166,7 @@ impl<E: Engine> Host<E> {
             .values()
             .flat_map(|held| {
                 let moves = held.shown().then(|| held.page.pace()).flatten().map(|pace| self.turned + pace);
-                [held.until, held.shown().then_some(held.beat), moves]
+                [held.until, held.shown().then_some(held.beat), moves, held.tell.waits().then_some(held.heard)]
             })
             .flatten()
             .min()
@@ -238,13 +251,16 @@ impl<E: Engine> Host<E> {
             until,
             visible: false,
             beat: Instant::now(),
+            heard: Instant::now(),
             sized: false,
             broken: false,
             astray: None,
+            echo: None,
             facts,
             cursor: None,
             caret: None,
             dialogs: Vec::new(),
+            missed: None,
         };
         self.pages.insert(page, held);
         Ok(answer)
@@ -257,9 +273,13 @@ impl<P: Page> Held<P> {
         self.visible && self.until.is_none()
     }
 
-    fn say(&self, message: &ToDesktop) {
+    fn say(&mut self, message: &ToDesktop) {
         // Without a desktop there is nobody to tell, and one that comes is told what still counts. It hears `ready` before all else.
-        if self.until.is_none() && self.link.send(message) == Err(SendError::TooLong) {
+        if self.until.is_some() {
+            if matches!(message, ToDesktop::Elsewhere { .. } | ToDesktop::Failed { .. }) {
+                self.missed = Some(message.clone());
+            }
+        } else if self.link.send(message) == Err(SendError::TooLong) {
             eprintln!("a page said more than its link takes at once");
         }
     }
@@ -281,11 +301,9 @@ impl<P: Page> Held<P> {
         let (max_width, max_height) = limits.frame;
         self.say(&ToDesktop::Ready { page_id: id.into(), frames: self.name.clone(), max_width, max_height });
         self.say(&ToDesktop::Facts(self.facts.clone()));
-        for message in [&self.cursor, &self.caret].into_iter().flatten() {
-            self.say(message);
-        }
-        for dialog in &self.dialogs {
-            self.say(&ToDesktop::Dialog(dialog.clone()));
+        let known = [self.cursor.clone(), self.caret.clone(), self.missed.take()].into_iter().flatten();
+        for message in known.chain(self.dialogs.clone().into_iter().map(ToDesktop::Dialog)) {
+            self.say(&message);
         }
         self.show(true);
         self.frames.heartbeat();
@@ -352,11 +370,18 @@ impl<P: Page> Held<P> {
 
     /// Passes on what the page said, paints it if a person sees it, and shows that it lives.
     fn tend(&mut self, limits: &Limits) {
+        let now = Instant::now();
+        if self.tell.waits() {
+            // Nor is it painted before it was heard, for it may be where nobody is to see it.
+            if self.heard > now {
+                return;
+            }
+            self.heard = now + HEARD;
+        }
         self.pass_on();
         if !self.shown() {
             return;
         }
-        let now = Instant::now();
         let painted = if self.broken || !self.sized || self.astray.is_some() { Ok(Painted::Nothing) } else { self.page.paint(&mut self.frames) };
         match painted {
             // A frame says as much.
@@ -407,10 +432,20 @@ impl<P: Page> Held<P> {
 
     /// The engine asks before it loads an address, but it may learn of one only once it is there: Servo does not say where a redirect leads.
     /// Such a page is not shown. It goes back where it came from, and the address to the person's browser if it is one for it.
-    fn believe(&mut self, facts: Facts) {
+    fn believe(&mut self, mut facts: Facts) {
         let url = Url::parse(&facts.url).ok();
         if url.as_ref().is_some_and(at_home) {
-            self.astray = None;
+            let now = Instant::now();
+            if self.astray.take().is_some() {
+                self.echo = Some(now + ECHO);
+                if self.facts.url != facts.url {
+                    self.facts = Facts { url: facts.url.clone(), ..Facts::default() };
+                }
+            }
+            if self.facts.url == facts.url && self.echo.is_some_and(|until| until > now) {
+                (facts.title, facts.icon, facts.loading) = (self.facts.title.clone(), self.facts.icon.clone(), false);
+                self.tell.facts(|known| known.clone_from(&facts));
+            }
             self.facts = facts;
             return self.say(&ToDesktop::Facts(self.facts.clone()));
         }
