@@ -518,8 +518,12 @@ fn names(core: &Core) -> Vec<String> {
 }
 
 async fn leaves_nothing(core: &Core) {
+    leaves_only(core, |_| false).await;
+}
+
+async fn leaves_only(core: &Core, may_stay: impl Fn(&str) -> bool) {
     for _ in 0..500 {
-        if names(core).is_empty() {
+        if names(core).iter().all(|name| may_stay(name)) {
             return;
         }
         sleep(Duration::from_millis(20)).await;
@@ -1024,15 +1028,17 @@ async fn nobody_meets_the_limit_of_the_core() {
 async fn a_small_file_does_not_wait_for_large_ones() {
     let core = Core::new().await;
     let app = App::open(&core).await;
-    let large: Vec<_> = (0..4).map(|nth| core.offer(&format!("{nth}.mp4"), noise(60_000_000))).collect();
-    for id in &large {
+    let (film, photo) = (noise(60_000_000), noise(8 * 1024 * 1024));
+    let large: Vec<_> = (0..4).map(|nth| core.offer(&format!("{nth}.mp4"), film.clone())).collect();
+    // One by one: the core may hear two answers of one moment in either order.
+    for id in &large[..3] {
         app.is(*id, FileState::Offered).await;
         app.files.accept(&id.to_string());
+        app.is(*id, FileState::Moving).await;
     }
-    for id in &large[..3] {
-        app.until(*id, "some of it", |transfer| transfer.held > 1_000_000).await;
-    }
-    let small = core.offer("photo.jpg", noise(8 * 1024 * 1024));
+    app.files.accept(&large[3].to_string());
+    app.is(large[3], FileState::Waiting).await;
+    let small = core.offer("photo.jpg", photo);
     app.is(small, FileState::Offered).await;
     app.files.accept(&small.to_string());
     app.is(small, FileState::Moving).await;
@@ -1113,8 +1119,10 @@ async fn a_shelf_that_never_answers_holds_nobody_up() {
 async fn what_hangs_on_a_dead_shelf_lets_the_others_pass() {
     struct Partly(Folder);
     fn hang_if(is_dead: bool) {
-        while is_dead {
-            std::thread::park();
+        if is_dead {
+            loop {
+                std::thread::park();
+            }
         }
     }
     impl Shelf for Partly {
@@ -1190,4 +1198,103 @@ async fn a_shelf_is_given_a_name_that_leads_nowhere() {
     app.files.accept(&id.to_string());
     app.is(id, FileState::Done).await;
     assert_eq!(*shelf.1.lock().unwrap(), ["agpj.exe"]);
+}
+
+/// What a life of the app does in [`an_app_that_is_killed_at_any_moment_loses_nothing_and_sends_nothing_twice`]: it wants every file, sends
+/// those of the plan, holds some for a while, and thinks better of others. It marks what it has done once that is on the disk.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "the program that the test below kills"]
+async fn a_life_of_the_app() {
+    let Some(folder) = std::env::var_os("COY_LIFE").map(PathBuf::from) else { return };
+    let hosts = Hosts::open(folder.join("hosts")).unwrap().0;
+    let id = hosts.list().unwrap()[0].id.clone();
+    let key = Arc::new(SoftwareKey::from_pkcs8(&std::fs::read(folder.join("phone.key")).unwrap()).unwrap());
+    let (phone, _updates) = Connection::to_host(id.as_str(), hosts, key, "Phone".into(), "app".into()).unwrap();
+    let options = FilesOptions { shelf: Arc::new(Folder::new(folder.join("Coy"))), notes: folder.join("notes"), carries: Box::new(|_| true) };
+    let files = phone.files(options).unwrap();
+    let mark = |id: &str, what: &str| folder.join(format!("{id}.{what}"));
+    let plan: Vec<(String, String, bool)> = serde_json::from_slice(&std::fs::read(folder.join("plan.json")).unwrap()).unwrap();
+    let mut left = plan.into_iter().filter(|(id, ..)| !mark(id, "sent").exists()).collect::<Vec<_>>().into_iter();
+    let mut turn = 0_u64;
+    loop {
+        turn += 1;
+        for transfer in files.list().items {
+            match transfer.state {
+                FileState::Offered => files.accept(&transfer.id),
+                FileState::Moving | FileState::Waiting if turn % 9 == 4 => files.pause(&transfer.id),
+                FileState::Paused if turn.is_multiple_of(3) => files.resume(&transfer.id),
+                _ => {}
+            }
+        }
+        if let Some((id, source, is_unwanted)) = left.next() {
+            files.send(NewFile { id: id.clone(), source, name: "a".into(), note: None, session: None }).unwrap();
+            if is_unwanted {
+                sleep(Duration::from_millis(turn * 40)).await;
+                files.cancel(&id);
+            }
+            sleep(Duration::from_millis(60)).await;
+            std::fs::write(mark(&id, "sent"), "").unwrap();
+        }
+        sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_that_is_killed_at_any_moment_loses_nothing_and_sends_nothing_twice() {
+    let core = Core::new().await;
+    core.limit.store(5, Ordering::SeqCst);
+    App::open(&core).await.end().await;
+    let folder = core.folder.path().to_owned();
+    std::fs::write(folder.join("phone.key"), core.phone.to_pkcs8()).unwrap();
+    let content = |nth: usize, size: usize| [&nth.to_be_bytes()[..], &noise(size)].concat();
+    // Of what is unwanted none could pass before the person says so.
+    let sent: Vec<_> = (0..12).map(|nth| (new_file_id().unwrap(), content(nth, if nth % 4 == 3 { 40_000_000 } else { 500_000 }), nth % 4 == 3)).collect();
+    let plan: Vec<_> = sent.iter().map(|(id, content, is_unwanted)| (id, write(&core, id, content).source, is_unwanted)).collect();
+    std::fs::write(folder.join("plan.json"), serde_json::to_vec(&plan).unwrap()).unwrap();
+    let mut offered = Vec::new();
+    for life in 0..20_usize {
+        if life % 2 == 0 {
+            let content = content(life, 400_000);
+            offered.push((core.offer(&format!("{life}.bin"), content.clone()), content));
+        }
+        core.is_away.store(life % 6 == 5, Ordering::SeqCst);
+        let mut app = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "a_life_of_the_app", "--ignored"])
+            .env("COY_LIFE", &folder)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        // Times that share no measure with anything the app does.
+        sleep(Duration::from_millis(80 + (life as u64 * 137) % 510)).await;
+        assert!(app.try_wait().unwrap().is_none(), "it ended by itself");
+        app.kill().unwrap();
+        app.wait().unwrap();
+    }
+    core.is_away.store(false, Ordering::SeqCst);
+    let app = App::open(&core).await;
+    let begun = std::time::Instant::now();
+    loop {
+        let list = app.files.list();
+        list.items.iter().filter(|transfer| transfer.state == FileState::Offered).for_each(|transfer| app.files.accept(&transfer.id));
+        list.items.iter().filter(|transfer| transfer.state == FileState::Paused).for_each(|transfer| app.files.resume(&transfer.id));
+        let is_settled = |transfer: &FileTransfer| matches!(transfer.state, FileState::Done | FileState::Cancelled) && transfer.is_told;
+        if list.known && list.items.len() >= offered.len() && list.items.iter().all(is_settled) {
+            break;
+        }
+        assert!(begun.elapsed() < Duration::from_secs(60), "{:?}", list.items.iter().filter(|transfer| !is_settled(transfer)).collect::<Vec<_>>());
+        sleep(Duration::from_millis(50)).await;
+    }
+    let there = core.disk.landed();
+    for (id, content, is_unwanted) in &sent {
+        if folder.join(format!("{id}.sent")).exists() {
+            let copies = there.iter().filter(|(_, bytes)| bytes == content).count();
+            assert_eq!(copies, usize::from(!is_unwanted), "{id}, unwanted: {is_unwanted}");
+        }
+    }
+    let here: Vec<_> = names(&core).iter().map(|name| std::fs::read(landed(&core).join(name)).unwrap()).collect();
+    for (id, content) in &offered {
+        // Killed between the name of a file and the note of it, the app receives it once more.
+        assert!(here.contains(content), "{id}");
+    }
+    leaves_only(&core, |name| !name.starts_with('.')).await;
 }

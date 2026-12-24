@@ -3,7 +3,7 @@
 //! Three things make up what a person sees of a file: what the core last said ([`Row`]), what the phone knows better (that one landed
 //! here, or that one can neither be sent nor received), and what the person wants and the core has not heard yet ([`Wishes`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
 use mixdog_parcel::{Control, Facts, Landed, Offer, OfferId, Progress, Stamp, State, Volume, clean_file_name, clean_note};
@@ -529,11 +529,11 @@ impl Table {
             return Vec::new();
         }
         let busy = self.sends.values().filter(|send| send.takes_a_call()).count();
-        let (rows, odd) = (&self.rows, &self.odd);
+        let odd = &self.odd;
         let is_due = |(id, send): &(&OfferId, &mut Send)| {
             let Send { noted, patience, busy, is_open, .. } = &**send;
-            let is_unheard = !rows.iter().any(|row| row.id == **id);
-            is_unheard && !odd.contains(id) && noted.facts.is_some() && noted.failed.is_none() && busy.is_none() && !is_open && patience.is_over()
+            // Whatever has a row is heard.
+            !noted.is_heard && !odd.contains(id) && noted.facts.is_some() && noted.failed.is_none() && busy.is_none() && !is_open && patience.is_over()
         };
         let mut due: Vec<_> = self.sends.iter_mut().filter(is_due).collect();
         due.sort_by_key(|(_, send)| send.noted.at);
@@ -799,8 +799,9 @@ impl Table {
     /// day, and one it does not know would be sent a second time. After the whole list (`is_whole`) that holds for what the core does not
     /// know either.
     pub fn leftovers(&self, is_whole: bool) -> (Vec<Offer>, Vec<OfferId>) {
-        let ended = self.sends.keys().filter(|id| self.row(id).is_some_and(|row| is_ended(&row.seen) || is_over(&row.seen)));
-        let mut forgotten: Vec<OfferId> = ended.copied().collect();
+        // Row by row: there may be a thousand of each.
+        let ended = self.rows.iter().filter(|row| (is_ended(&row.seen) || is_over(&row.seen)) && self.sends.contains_key(&row.id));
+        let mut forgotten: Vec<OfferId> = ended.map(|row| row.id).collect();
         // A line that still stands throws its own away.
         let is_gone = |id: &OfferId| self.row(id).map_or(is_whole && !self.odd.contains(id), |row| row.live.is_none() && is_over(&row.seen));
         let gone = self.receives.iter().filter(|(id, receiving)| receiving.landed.is_none() && is_gone(id));
@@ -875,7 +876,8 @@ impl Table {
 
     pub fn show(&self) -> FileList {
         let rows = self.rows.iter().map(|row| self.show_row(row));
-        let sends = self.sends.iter().filter(|(id, _)| self.row(id).is_none()).map(|(id, send)| {
+        let known: HashSet<OfferId> = self.rows.iter().map(|row| row.id).collect();
+        let sends = self.sends.iter().filter(|(id, _)| !known.contains(id)).map(|(id, send)| {
             let state = match send.noted.failed {
                 Some(why) => (FileState::Failed, Some(why)),
                 // From before the app was started. The core has not said yet how far it is.

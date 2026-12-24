@@ -21,6 +21,9 @@ use super::{FileFailure, Seen, Shared, Wish, now_ms, on_a_thread};
 /// How long the end waits for the transfers. An app that is ended has five seconds.
 const LETTING_GO: Duration = Duration::from_secs(4);
 
+/// Between two lists for whoever watches. With a thousand photos each takes its time, and nobody sees more of them than that.
+const SHOW_AFTER: Duration = Duration::from_millis(50);
+
 /// Between two questions for the list, when the core answers the first with an error.
 const LIST_AGAIN: Duration = Duration::from_secs(5);
 
@@ -78,11 +81,15 @@ struct Keeper {
     is_behind: bool,
     /// The whole list has come since the last time.
     is_whole: bool,
+    /// When whoever watches may hear again, and whether there may be something to hear.
+    show_at: Instant,
+    is_shown: bool,
 }
 
 pub(super) async fn keep(shared: Arc<Shared>) {
     let (tell, mut told) = mpsc::unbounded_channel();
-    let mut keeper = Keeper { shared: shared.clone(), tell, client: None, list_at: None, is_tidying: false, is_behind: false, is_whole: false };
+    let (is_tidying, is_behind, is_whole, show_at) = (false, false, false, Instant::now());
+    let mut keeper = Keeper { shared: shared.clone(), tell, client: None, list_at: None, is_tidying, is_behind, is_whole, show_at, is_shown: true };
     let mut network = shared.pinned.network();
     let mut connecting = std::pin::pin!(shared.inner.client());
     let mut events: Option<broadcast::Receiver<ClientEvent>> = None;
@@ -91,7 +98,8 @@ pub(super) async fn keep(shared: Arc<Shared>) {
         if shared.with(|table| table.is_closing) {
             break;
         }
-        let look = shared.with(|table| table.next_look()).into_iter().chain(keeper.list_at).min();
+        let show_at = (!keeper.is_shown).then_some(keeper.show_at);
+        let look = shared.with(|table| table.next_look()).into_iter().chain(keeper.list_at).chain(show_at).min();
         tokio::select! {
             // What the core said before it answered comes first.
             biased;
@@ -208,12 +216,16 @@ impl Keeper {
         self.dial();
         self.send();
         self.ask();
-        let list = shared.with(|table| table.show());
-        shared.list.send_if_modified(|last| {
-            let changed = *last != list;
-            *last = list;
-            changed
-        });
+        self.is_shown = self.show_at <= Instant::now();
+        if self.is_shown {
+            let list = shared.with(|table| table.show());
+            shared.list.send_if_modified(|last| {
+                let changed = *last != list;
+                *last = list;
+                changed
+            });
+            self.show_at = Instant::now() + SHOW_AFTER;
+        }
     }
 
     /// Reads the list beside everything else.
