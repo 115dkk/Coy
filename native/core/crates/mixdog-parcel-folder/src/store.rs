@@ -226,7 +226,7 @@ impl Store for FolderStore {
         let Some(volume) = mixdog_fsio::volume(&Unlaned, &self.folder).ok().filter(|volume| volume.size > 0) else { return Ok(None) };
         // The bytes behind the ones that are held go away when the transfer begins, and only then.
         let goes = match &self.file {
-            Some(file) if self.facts.is_none() => file.metadata(&Unlaned)?.len() - self.held()?.bytes,
+            Some(file) if self.facts.is_none() => file.metadata(&Unlaned)?.len().saturating_sub(self.held()?.bytes),
             _ => 0,
         };
         Ok(Some(Volume { number: volume.number, free: volume.free.saturating_add(goes), size: volume.size }))
