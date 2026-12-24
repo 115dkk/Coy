@@ -45,6 +45,7 @@ use mixdog_core_api::ops::OpScope;
 use mixdog_core_api::ops::OpStatus;
 use mixdog_core_api::service::DomainService;
 use mixdog_core_api::thread::ThreadDirectory;
+use mixdog_reach::FilesStream;
 use mixdog_reach::Gateway;
 use mixdog_reach::GatewayIn;
 use mixdog_reach::Options;
@@ -145,6 +146,9 @@ pub struct Around {
     /// In words, why the config section cannot be written.
     pub refuses_settings: Mutex<Option<String>>,
     pub addresses: Mutex<Vec<IpAddr>>,
+    pub connected: Mutex<Vec<ConnectionId>>,
+    /// The connections for files, with their phones, which nobody serves unless a test does.
+    pub files: Mutex<Vec<(String, FilesStream)>>,
     updates: mpsc::UnboundedSender<PairingUpdate>,
 }
 
@@ -154,7 +158,8 @@ impl mixdog_reach::Core for Around {
         self.told.lock().unwrap().push(format!("attach {generation} {peer_id} {credential} {name}"));
     }
 
-    fn connect_peer(&self, _: ConnectionId, peer_id: &str, generation: u64) {
+    fn connect_peer(&self, connection: ConnectionId, peer_id: &str, generation: u64) {
+        self.connected.lock().unwrap().push(connection);
         self.told.lock().unwrap().push(format!("connect {generation} {peer_id}"));
     }
 
@@ -168,6 +173,10 @@ impl mixdog_reach::Core for Around {
     fn serve(&self, accepted: AcceptedConnection) {
         self.told.lock().unwrap().push(format!("serve {:?} as {:?}", accepted.origin, accepted.authenticated_relay_credential));
         tokio::spawn(drive(self.server.clone(), accepted));
+    }
+
+    fn serve_files(&self, association: &str, stream: FilesStream) {
+        self.files.lock().unwrap().push((association.to_owned(), stream));
     }
 
     fn interfaces(&self) -> Vec<(IpAddr, u8)> {
@@ -343,6 +352,8 @@ impl Bench {
             ended: Mutex::default(),
             refuses_settings: Mutex::default(),
             addresses: Mutex::new(vec!["127.0.0.1".parse().unwrap(), "192.168.0.7".parse().unwrap()]),
+            connected: Mutex::default(),
+            files: Mutex::default(),
             updates: updates_in,
         });
         let (stand_in, screens) = StandIn::new();
@@ -469,6 +480,9 @@ impl mixdog_reach::Core for NoServer {
         unreachable!()
     }
     fn serve(&self, _: AcceptedConnection) {
+        unreachable!()
+    }
+    fn serve_files(&self, _: &str, _: FilesStream) {
         unreachable!()
     }
     fn interfaces(&self) -> Vec<(IpAddr, u8)> {

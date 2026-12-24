@@ -20,6 +20,7 @@ path = "tests/it/main.rs"
 [dependencies]
 async-trait = { workspace = true }
 base64 = { workspace = true }
+bytes = { workspace = true }
 futures = { workspace = true, features = ["std"] }
 mixdog-app-protocol = { workspace = true }
 mixdog-app-server-transport = { workspace = true }

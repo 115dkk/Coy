@@ -138,7 +138,9 @@ async fn a_client_dials_for_one_thing_that_is_open() {
         config
     };
     assert!(secure(bench.address(), naming(&["coy/1"])).await.is_ok());
-    for alpn in [&[][..], &["coy/2"], &["h2"], &["coy/1", "coy-pair/1"], &["coy-pair/1", "coy/1"], &["h2", "coy/1"]] {
+    for alpn in
+        [&[][..], &["coy/2"], &["h2"], &["coy/1", "coy-pair/1"], &["coy-pair/1", "coy/1"], &["h2", "coy/1"], &["coy-files/2"], &["coy-files/1", "coy/1"]]
+    {
         let error = secure(bench.address(), naming(alpn)).await.unwrap_err();
         assert_eq!(alert(&error), None, "{alpn:?}: {error}");
     }
