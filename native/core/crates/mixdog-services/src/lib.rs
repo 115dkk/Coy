@@ -22,5 +22,6 @@ pub mod scheduler;
 pub mod task_reports;
 pub mod tidy;
 pub mod tool_state;
+pub(crate) mod vc_runtime;
 pub mod voice;
 pub mod webhooks;

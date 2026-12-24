@@ -60,6 +60,9 @@ use crate::sharded::lock;
 
 mod engine_host;
 
+pub(crate) use engine_host::ENGINE_ATTACH;
+pub(crate) use engine_host::only_shows_pages;
+
 struct Pending {
     req: PendingServerRequest,
     /// Position in publication order, for re-delivery in request order.

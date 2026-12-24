@@ -1,0 +1,49 @@
+[package]
+name = "coy-setup"
+description = "The one file that a person downloads: it installs Coy for them alone, puts it right, and takes it away again (docs/adr/0028)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+coy-home.workspace = true
+coy-release.workspace = true
+log = "0.4"
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2" # Asks a program to end.
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Globalization", # The languages of the person's Windows.
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Controls", # The dialog.
+    "Win32_UI_Shell", # Shortcuts, and where they go.
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-registry = "0.101"
+
+# The examples open a window of their own, and take pictures of the dialog.
+[target.'cfg(windows)'.dev-dependencies]
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+windows = { version = "0.101", features = ["Win32_Graphics_Gdi", "Win32_Storage_Xps"] }
+
+[build-dependencies]
+winresource.workspace = true

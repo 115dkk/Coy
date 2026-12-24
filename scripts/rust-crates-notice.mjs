@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Writes LICENSES/rust-crates-NOTICE.txt (core, the default), LICENSES/rust-crates-desktop-NOTICE.txt (desktop), the
 // notice of the Android app's library, LICENSES/rust-crates-phone-NOTICE.txt (phone), that of the browser engine,
-// LICENSES/rust-crates-engine-NOTICE.txt (engine), or that of a native helper,
+// LICENSES/rust-crates-engine-NOTICE.txt (engine), that of the setup and the starter, LICENSES/rust-crates-install-NOTICE.txt (install), or that
+// of a native helper,
 // LICENSES/rust-crates-graph-NOTICE.txt (graph) or LICENSES/rust-crates-computer-NOTICE.txt (computer): every third-party
 // crate linked into the selected binaries, with its version, licence expression and copyright lines, then the licence
 // texts those crates carry beyond MIT.txt and Apache-2.0.txt.
-// Usage: node scripts/rust-crates-notice.mjs [--set core|desktop|graph|computer|phone|engine] [--check]
+// Usage: node scripts/rust-crates-notice.mjs [--set core|desktop|graph|computer|phone|engine|install] [--check]
 // --check writes nothing and fails when the notice differs from what this would write.
 // A licence expression it cannot parse, a licence id it does not know, a crate without a licence
 // and a licence whose text no listed crate carries stop either run with the crate named. MIXDOG_CARGO, when set, is the
@@ -774,6 +775,11 @@ the crates sharing a text are named in its heading, and their copyright lines ar
 ${more}`;
 };
 
+const INSTALL_HEADER = helperHeader(
+  'install',
+  "Rust crates linked into Coy's setup and its starter (coy-setup, coy-start)"
+).replace('build dependencies of install on', 'build dependencies of the two programs on');
+
 const ENGINE_HEADER = helperHeader(
   'coy-engine',
   'Rust crates linked into coy-engine, the browser engine the core runs from native-tools/engine/',
@@ -838,6 +844,11 @@ const SETS = {
     beside: ['MPL-2.0.txt'],
   },
   engine: { ...helperSet('coy-engine', 'rust-crates-engine-NOTICE.txt'), header: ENGINE_HEADER },
+  install: {
+    ...helperSet('install', 'rust-crates-install-NOTICE.txt'),
+    builds: [{ packages: ['coy-setup', 'coy-start'], targets: ['x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu'] }],
+    header: INSTALL_HEADER,
+  },
 };
 
 /** The notice for `crates` (as describeCrate gives them, sorted). */

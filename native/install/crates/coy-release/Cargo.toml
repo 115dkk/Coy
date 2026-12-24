@@ -1,0 +1,39 @@
+[package]
+name = "coy-release"
+description = "Gets a newer version of Coy from GitHub, checks that Coy's release workflow made it, and puts it beside the older one (docs/adr/0028)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+coy-home.workspace = true
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+log = "0.4"
+# The cryptography that the core's own requests use. A second one in rustls would leave the desktop, which links both, without a default: every
+# request that names none would end the program. The proof brings aws-lc-rs along for itself, apart from rustls.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+# Without its features it has no way to the network. The roots are in it.
+sigstore-verify = { version = "0.18", default-features = false, features = ["aws-lc-rs"] }
+tar = { version = "0.4.47", default-features = false }
+# What it calls unversioned may change with any release: the choice of the cryptography, and the tests' way to a server of their own.
+ureq = { version = "~3.6.0", default-features = false, features = ["platform-verifier", "rustls-no-provider", "win-system-proxy"] }
+url = "2"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2" # How much room is on a disk.
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Storage_FileSystem"] } # The same.
+
+[dev-dependencies]
+base64 = "0.23"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+time = { version = "0.3", default-features = false }

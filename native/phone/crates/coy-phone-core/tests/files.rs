@@ -1228,7 +1228,7 @@ async fn a_life_of_the_app() {
                 sleep(Duration::from_millis(turn * 40)).await;
                 files.cancel(&id);
             }
-            sleep(Duration::from_millis(60)).await;
+            files.is_written().await;
             std::fs::write(mark(&id, "sent"), "").unwrap();
         }
         sleep(Duration::from_millis(20)).await;
@@ -1277,7 +1277,12 @@ async fn an_app_that_is_killed_at_any_moment_loses_nothing_and_sends_nothing_twi
         if list.known && list.items.len() >= offered.len() && list.items.iter().all(is_settled) {
             break;
         }
-        assert!(begun.elapsed() < Duration::from_secs(60), "{:?}", list.items.iter().filter(|transfer| !is_settled(transfer)).collect::<Vec<_>>());
+        assert!(
+            begun.elapsed() < Duration::from_secs(60),
+            "{:?}, {:?}",
+            app.phone.link(),
+            list.items.iter().filter(|transfer| !is_settled(transfer)).collect::<Vec<_>>()
+        );
         sleep(Duration::from_millis(50)).await;
     }
     let there = core.disk.landed();

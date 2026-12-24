@@ -1,0 +1,23 @@
+[package]
+name = "coy-home"
+description = "Where an installed Coy lies, and which of its versions is to be started (docs/adr/0028)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The starter is made of this and hardly more, so every crate here is one that it carries.
+[dependencies]
+semver.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry", # The version under "Installed apps".
+    "Win32_System_Threading", # Whether a process still runs, and from which file.
+] }

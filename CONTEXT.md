@@ -19,7 +19,7 @@ The core's requests to the machine it runs on (`host/*`: browser, computer, wind
 _Avoid_: Electron main, native bridge
 
 **Engine host**:
-The `coy-engine` process that the core starts to render and drive web pages; it joins the core as a host-role client, serves the `host/browser/*` lane and shares frames with the GUI.
+The `coy-engine` process that the core starts to render and drive web pages; it joins the core as a host-role client, with a token that lets it show pages and nothing else, and shares frames with the GUI.
 _Avoid_: browser host, webview, Chromium
 
 **Engine adapter**:
@@ -171,6 +171,27 @@ _Avoid_: mobile SDK, bridge
 **Push keeper**:
 The Android foreground service that holds one connection per association and turns approval requests into notifications.
 _Avoid_: push service (there is no push server)
+
+### Installing
+
+**Home**:
+The folder that an installed Coy lies in, with a folder for each version, `state.json` and the Starter (ADR 0028). A Coy that somebody unpacked by hand lies in none, and only tells of a new version. The person's data are not in it.
+_Avoid_: data folder (`~/.coy`), install prefix
+
+**Starter**:
+The one program that a shortcut names, called `Coy` where it lies. It starts the version that `state.json` names, or the one before when that one did not arrive twice in a row, and is gone.
+_Avoid_: launcher (that is `mixdog-launch`, which starts the core), updater
+
+**Setup**:
+The one file that a person downloads (`coy-setup`). It installs Coy into the home, repairs it and removes it, and leaves a copy of itself in the home for that.
+_Avoid_: installer (Windows Installer and the updates of the desktop are something else)
+
+**Arrive**:
+What a version does when its desktop has reached its core. A start that ends without it has failed.
+
+**Proof**:
+The file beside a release's archives (`coy-<version>.sigstore.json`) that shows that the release workflow on `main` made them. An installed Coy takes nothing without it.
+_Avoid_: signature (nothing of Coy is signed), checksum
 
 ### Identity
 

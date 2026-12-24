@@ -41,6 +41,10 @@ runs:
       shell: bash
       run: |
         test -f "/c/Program Files/LLVM/bin/libclang.dll"
+        # What goes beside the program at the end. Looked for now, since the build takes twenty minutes.
+        runtime="$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Redist/MSVC/14.*/x64/Microsoft.VC143.CRT | sort -V | tail -1)"
+        for library in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do test -f "$runtime/$library"; done
+        echo "VC_RUNTIME=$runtime" >> "$GITHUB_ENV"
         {
           echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin'
           echo 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link.exe'
@@ -77,6 +81,9 @@ runs:
         # ANGLE's libraries stay where the crate's build script made them.
         if [[ "$RUNNER_OS" == Windows ]]; then
           for library in libEGL.dll libGLESv2.dll; do cp "$built"/build/mozangle-*/out/"$library" "$STAGE"/; done
+          # SpiderMonkey comes built against Microsoft's C and C++ libraries as they lie beside a program, and a fresh Windows has neither.
+          # Visual Studio has them in a folder for whoever gives them out.
+          for library in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do cp "$VC_RUNTIME/$library" "$STAGE"/; done
         fi
         ls -l "$STAGE" | tee "$EVIDENCE/sizes.txt"
         du -sk "$built/.." | tee -a "$EVIDENCE/sizes.txt"

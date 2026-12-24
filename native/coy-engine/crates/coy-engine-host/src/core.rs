@@ -84,6 +84,7 @@ impl Core {
         request.headers_mut().insert(AUTHORIZATION, token);
         let (mut reader, _) = client(request, line).map_err(|error| format!("the core did not let this program in: {error}"))?;
 
+        // The core compares this and the claim word for word with its list (mixdog-app-server/src/server/engine.rs) and takes nothing else.
         let version = start.version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
         let hello = json!({"id": INITIALIZE, "method": "initialize", "params": {
             // There is no kind for an engine. This one has no window, follows no feed and gets no notifications of its own.

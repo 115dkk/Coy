@@ -6,6 +6,7 @@ mod approvals;
 mod closing;
 mod control;
 mod dispatch;
+mod engine;
 mod errors;
 mod gateway_close;
 mod handshake;

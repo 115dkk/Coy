@@ -79,7 +79,9 @@ impl PgRuntime {
         } else {
             // Windows keeps the DLLs beside the executables.
             let path = std::env::var_os("PATH").unwrap_or_default();
-            HashMap::from([("PATH".to_owned(), format!("{};{}", self.dir.join("bin").display(), path.to_string_lossy()))])
+            let path = format!("{};{}", self.dir.join("bin").display(), path.to_string_lossy());
+            let with_runtime = crate::vc_runtime::path(path.as_ref());
+            HashMap::from([("PATH".to_owned(), with_runtime.unwrap_or(path))])
         }
     }
 

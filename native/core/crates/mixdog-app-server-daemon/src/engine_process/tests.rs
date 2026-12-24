@@ -49,8 +49,22 @@ struct World {
     asked: Mutex<Vec<(String, Value)>>,
     /// The answer to a request for a page; without one the engine keeps silent.
     answer: Mutex<Option<Result<Value, HostError>>>,
-    owned: Mutex<Vec<ConnectionId>>,
+    /// The engine hosts whose way in is open, and the number of ways there were.
+    ways: Arc<Mutex<Vec<String>>>,
+    given: AtomicU64,
     closed: Mutex<Vec<ConnectionId>>,
+}
+
+/// What a [`WayIn`] holds: with it goes the way of `host`.
+struct Way {
+    ways: Arc<Mutex<Vec<String>>>,
+    host: String,
+}
+
+impl Drop for Way {
+    fn drop(&mut self) {
+        locked(&self.ways).retain(|host| *host != self.host);
+    }
 }
 
 struct Child(Arc<Program>);
@@ -90,18 +104,19 @@ impl Launcher for World {
 
 #[async_trait]
 impl Door for World {
-    fn way_in(&self) -> Option<(String, String)> {
-        self.serves.load(Ordering::SeqCst).then(|| ("ws://127.0.0.1:1/rpc".to_owned(), "secret".to_owned()))
+    fn way_in(&self, host: &HostId) -> Option<WayIn> {
+        self.serves.load(Ordering::SeqCst).then(|| {
+            let host = host.as_str().to_owned();
+            locked(&self.ways).push(host.clone());
+            let token = format!("secret-{}", self.given.fetch_add(1, Ordering::SeqCst));
+            WayIn { endpoint: "ws://127.0.0.1:1/rpc".to_owned(), token, held: Box::new(Way { ways: self.ways.clone(), host }) }
+        })
     }
 
     async fn claimed(&self, host: &HostId) -> ConnectionId {
         let mut claims = self.claims.subscribe();
         let claims = claims.wait_for(|claims| claims.iter().any(|(name, _)| name == host.as_str())).await.unwrap();
         claims.iter().find(|(name, _)| name == host.as_str()).unwrap().1
-    }
-
-    fn own(&self, connection: ConnectionId) {
-        locked(&self.owned).push(connection);
     }
 
     async fn attach(&self, host: &HostId, params: Value) -> Result<Value, HostError> {
@@ -141,7 +156,8 @@ impl Rig {
             next: AtomicU64::new(1),
             asked: Mutex::default(),
             answer: Mutex::new(Some(Ok(page()))),
-            owned: Mutex::default(),
+            ways: Arc::default(),
+            given: AtomicU64::new(1),
             closed: Mutex::default(),
         });
         let stop = CancellationToken::new();
@@ -163,6 +179,11 @@ impl Rig {
 
     fn behaves(&self, manner: Manner) {
         *locked(&self.world.manner) = manner;
+    }
+
+    /// The engine hosts that a token lets in now.
+    fn let_in(&self) -> Vec<String> {
+        locked(&self.world.ways).clone()
     }
 
     /// The connection of the newest program.
@@ -222,7 +243,7 @@ async fn many_who_ask_at_once_share_one_start() {
     settle().await;
     assert_eq!(rig.starts(), 1);
     let line = rig.program().line.clone();
-    assert_eq!((line.endpoint.as_str(), line.token.as_str()), ("ws://127.0.0.1:1/rpc", "secret"));
+    assert_eq!((line.endpoint.as_str(), line.token.as_str()), ("ws://127.0.0.1:1/rpc", "secret-1"));
     assert_eq!((line.profile.as_str(), line.version.as_str()), ("/data/engine/profile", mixdog_rt::app_version()));
     // The claim of another program is not this one's.
     rig.world.claims.send_modify(|claims| claims.push(("engine-0".to_owned(), ConnectionId(70))));
@@ -237,7 +258,78 @@ async fn many_who_ask_at_once_share_one_start() {
     let asked = locked(&rig.world.asked).clone();
     assert_eq!(asked.len(), 9);
     assert!(asked.iter().all(|(host, params)| *host == line.host_id && *params == json!({ "url": "http://localhost:3000/" })));
-    assert_eq!(*locked(&rig.world.owned), [ConnectionId(71)], "its connection keeps no core running");
+}
+
+/// Each start has a token of its own, for its own name, and nobody comes in with it once that start is over, however it ended.
+#[tokio::test(start_paused = true)]
+async fn the_way_in_lasts_as_long_as_the_start_it_was_made_for() {
+    let nobody = Vec::<String>::new();
+    let rig = Rig::new(Manner::Claims);
+    let mut seen = Vec::new();
+    let mut open = |rig: &Rig| {
+        let line = rig.program().line.clone();
+        assert_eq!(rig.let_in(), std::slice::from_ref(&line.host_id));
+        assert!(!seen.contains(&line.token), "each start has a token of its own");
+        seen.push(line.token);
+    };
+    assert!(rig.attach().await.is_ok());
+    open(&rig);
+    rig.program().end("crashed");
+    settle().await;
+    assert_eq!(rig.let_in(), nobody, "it went by itself");
+
+    assert!(rig.attach().await.is_ok());
+    open(&rig);
+    rig.engine.connection_closed(rig.connection());
+    pass(6 * SECOND).await;
+    assert_eq!(rig.let_in(), nobody, "it lost its connection");
+
+    assert!(rig.attach().await.is_ok());
+    open(&rig);
+    rig.says_pages(rig.connection(), 0);
+    pass(21 * SECOND).await;
+    assert_eq!(rig.let_in(), nobody, "nobody wanted it any more");
+
+    rig.behaves(Manner::NeverClaims);
+    let asking = rig.asking();
+    pass(19 * SECOND).await;
+    open(&rig);
+    pass(2 * SECOND).await;
+    assert!(asking.await.unwrap().is_err());
+    assert_eq!(rig.let_in(), nobody, "it ran out of time");
+
+    let rig = Rig::new(Manner::EndsAtOnce);
+    assert!(rig.attach().await.is_err());
+    assert_eq!(rig.let_in(), nobody, "it failed to start");
+
+    for manner in [Manner::Stays, Manner::NeverClaims] {
+        let rig = Rig::new(manner);
+        let _asking = rig.asking();
+        settle().await;
+        assert_eq!(rig.let_in().len(), 1);
+        rig.engine.stop().await;
+        assert_eq!(rig.let_in(), nobody, "the core stopped");
+    }
+}
+
+/// A program that cannot even be started leaves no token behind.
+#[tokio::test(start_paused = true)]
+async fn a_start_that_comes_to_nothing_lets_nobody_in() {
+    struct Broken(Arc<World>);
+    #[async_trait]
+    impl Launcher for Broken {
+        async fn find(&self) -> Option<PathBuf> {
+            Some(PathBuf::from("/engine"))
+        }
+        async fn start(&self, _: &Path, line: StartLine) -> Result<Box<dyn Started>, String> {
+            assert_eq!(*locked(&self.0.ways), [line.host_id]);
+            Err("not a program".into())
+        }
+    }
+    let rig = Rig::new(Manner::Claims);
+    let engine = EngineSupervisor::new(Arc::new(Broken(rig.world.clone())), rig.world.clone(), PathBuf::new(), &rig.stop);
+    assert_eq!(engine.attach(&wanted()).await, Err(NoPage::FailedToStart("not a program".into())));
+    assert_eq!(rig.let_in(), Vec::<String>::new());
 }
 
 /// Who asked first closes the window. The others still get their page.

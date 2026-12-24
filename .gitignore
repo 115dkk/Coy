@@ -177,6 +177,7 @@ benchmarks/terminal-bench-2.1/benchmarks/
 native/core/target/
 native/desktop/target/
 native/coy-engine/target/
+native/install/target/
 native/phone/target/
 # The core's builds of the native tools are built through the workspace and locked by its lockfile; a cargo run inside one
 # of them writes a lockfile nothing keeps current.

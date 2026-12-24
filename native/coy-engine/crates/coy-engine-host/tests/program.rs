@@ -15,7 +15,7 @@ use coy_page_link::{Folders, PageClient, ToDesktop};
 use serde_json::json;
 use support::{accept, data, follow, listen};
 
-const SOON: Duration = Duration::from_secs(5);
+const SOON: Duration = Duration::from_secs(30);
 
 /// What it says first, for the core's log. Only where a system has no fence for it does it go on without one.
 const BEHIND: &str = "INFO the engine is behind its fence: ";

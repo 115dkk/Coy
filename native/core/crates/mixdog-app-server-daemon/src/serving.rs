@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 
 use mixdog_app_server_transport::websocket::BearerAuth;
+use mixdog_app_server_transport::websocket::EngineTokens;
 use mixdog_app_server_transport::websocket::ListenError;
 use mixdog_app_server_transport::websocket::ListenerOrigin;
 use mixdog_app_server_transport::websocket::WebSocketListener;
@@ -391,15 +392,17 @@ pub async fn attach(booting: Booting, core: Arc<ComposedCore>, outgoing: Arc<mix
             .map_err(ServingError::Bound)?;
     }
     let sections = core.sections().clone();
-    let rpc =
-        WebSocketListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), running.hub.clone(), BearerAuth::new(&token), ListenerOrigin::Loopback).await?;
+    // The browser engine is let in here and nowhere else, by a token of its own (ADR 0029).
+    let engines = EngineTokens::new(running.hub.clone());
+    let auth = BearerAuth::new(&token).with_engines(engines.clone());
+    let rpc = WebSocketListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), running.hub.clone(), auth, ListenerOrigin::Loopback).await?;
     // The listener an ssh forward targets: the same bearer, hub and limits, but what it accepts is `Origin::Ssh`, so the core knows a
     // connection came by the ssh designated endpoint (the client's own kind stays `desktop`). Bound for every serving core, before
     // either port is published.
     let ssh_rpc =
         WebSocketListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), running.hub.clone(), BearerAuth::new(&token), ListenerOrigin::SshTunnel).await?;
     // Before the listener accepts, so that no client asks for a page of an engine that has no way in.
-    core.page_engine().door.open(rpc.local_addr().port(), &token, running.hub.clone());
+    core.page_engine().door.open(rpc.local_addr().port(), engines, running.hub.clone());
     discovery.set_rpc_port(rpc.local_addr().port());
     discovery.set_ssh_rpc_port(ssh_rpc.local_addr().port());
     discovery.set_model_proxy(mixdog_ai::service::admin_models::model_proxy_client_mode(&|name| std::env::var(name).ok()));
@@ -542,6 +545,7 @@ mod tests {
                         counted.fetch_add(1, Ordering::SeqCst);
                     }),
                 );
+                let engine_door = core.page_engine().door.clone();
                 let (exited, exit) = oneshot::channel();
                 let root = dir.join("runtime");
                 let serving = start(
@@ -574,6 +578,17 @@ mod tests {
                 assert_eq!(client.get(&status).bearer_auth("wrong").send().await.unwrap().status(), 401);
                 assert!(upgrade(rpc, Some(&token)).await.contains("101"));
                 assert!(upgrade(rpc, Some("wrong")).await.contains("401"));
+
+                // An engine's way in opens one door of the three, and that one once (ADR 0029).
+                let ssh = u16::try_from(document["core"]["sshRpc"]["port"].as_u64().unwrap()).unwrap();
+                let host = mixdog_core_api::ids::HostId::from("engine-1");
+                let way = crate::engine_process::Door::way_in(&*engine_door, &host).unwrap();
+                assert_eq!(way.endpoint, format!("ws://127.0.0.1:{rpc}/rpc"));
+                assert!(way.token != token && way.token.len() == token.len());
+                assert_eq!(client.get(&status).bearer_auth(&way.token).send().await.unwrap().status(), 401);
+                assert!(upgrade(ssh, Some(&token)).await.contains("101") && upgrade(ssh, Some(&way.token)).await.contains("401"));
+                assert!(upgrade(rpc, Some(&way.token)).await.contains("101"));
+                assert!(upgrade(rpc, Some(&way.token)).await.contains("401"));
 
                 serving.lifecycle.stop(StopMode::WhenIdle, StopReason::Quit, None).unwrap();
                 exit.await.unwrap();

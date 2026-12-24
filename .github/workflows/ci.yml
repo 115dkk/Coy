@@ -18,6 +18,7 @@ name: CI
 #      +--> runtime (sharded), runtime-slow, packages, spawn, patch, graph, secure-desktop, computer-backend
 #      +--> desktop (native/desktop: the GPUI workspace on its own toolchain, Linux and Windows)
 #      +--> engine-host (native/coy-engine without Servo, Linux and Windows)
+#      +--> install (native/install: getting, checking and starting a version of Coy, Linux and Windows)
 #      +--> phone (native/phone: the phone's core, its contract with coyd, the Android app)
 #
 #   phone, desktop (linux), coyd (linux) --> phone-lab (the app in an emulator, paired with a coyd that runs beside it)
@@ -72,6 +73,7 @@ jobs:
       desktop: ${{ steps.paths.outputs.desktop }}
       engine: ${{ steps.paths.outputs.engine }}
       graph: ${{ steps.paths.outputs.graph }}
+      install: ${{ steps.paths.outputs.install }}
       packages: ${{ steps.paths.outputs.packages }}
       patch: ${{ steps.paths.outputs.patch }}
       phone: ${{ steps.paths.outputs.phone }}
@@ -122,7 +124,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          lanes=(computer desktop engine graph packages patch phone runtime rustfmt secure_desktop spawn)
+          lanes=(computer desktop engine graph install packages patch phone runtime rustfmt secure_desktop spawn)
           if [[ "$FULL_GATE" == true ]]; then
             echo "full=true" >> "$GITHUB_OUTPUT"
             : > /tmp/changed
@@ -181,6 +183,8 @@ jobs:
           # The engine host builds two crates of the desktop by path. Servo is not built here (servo-spike.yml, release.yml).
           flag engine "^(native/coy-engine/|native/desktop/crates/coy-(frame-channel|page-link)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-engine-NOTICE\.txt$|${WORKFLOW})"
           flag graph "^(native/mixdog-graph/|${ICON}|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-graph-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
+          # The setup carries the licences and its crate notice, and is built as the version that the root manifest names.
+          flag install "^(native/install/|native/rustfmt\.toml$|package\.json$|scripts/rust-crates-notice\.mjs$|LICENSE$|LICENSES/(MIT|Apache-2\.0|rust-crates-install-NOTICE)\.txt$|${WORKFLOW})"
           flag packages "$PACKAGES_RE"
           flag patch "$PATCH_RE"
           flag runtime "$RUNTIME_RE"
@@ -1088,6 +1092,68 @@ jobs:
         run: |
           cargo fetch --locked
           node ../../scripts/rust-crates-notice.mjs --set engine --check
+
+  # Installing Coy and bringing it up to date (native/install, docs/adr/0028). Its workspace has its own toolchain pin. The tests bring a
+  # server and a certificate authority of their own, and ask nothing of GitHub.
+  install:
+    name: install (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.install == 'true'
+    timeout-minutes: 20
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-22.04
+          - os: windows
+            runner: windows-2022
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/install
+    env:
+      # aws-lc-sys brings what NASM would make of its sources, and the Windows runner has no NASM.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Put the Rust homes on drive D (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          printf 'CARGO_HOME=D:\\.cargo\nRUSTUP_HOME=D:\\.rustup\n' >> "$GITHUB_ENV"
+          printf 'D:\\.cargo\\bin\n' >> "$GITHUB_PATH"
+      - name: Read the folder's Rust toolchain
+        id: rust-pin
+        run: echo "version=$(sed -n 's/^channel = "\([^" ]*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: ${{ steps.rust-pin.outputs.version }}
+          components: clippy
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked --no-fail-fast
+      # A test walks through the setup's dialog and takes a picture of each page: how Windows draws it can be seen nowhere else.
+      - name: Keep the pictures of the setup (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: setup-pages
+          path: native/install/target/tmp/pages
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: runner.os == 'Linux'
+        with:
+          node-version: "22"
+      - name: Check the crates notice of the setup and the starter against the lockfile
+        if: runner.os == 'Linux'
+        run: |
+          cargo fetch --locked
+          node ../../scripts/rust-crates-notice.mjs --set install --check
 
   # The phone's side (native/phone, docs/adr/0023): its core, whose contract with coyd is held against the recorded copy, and the
   # Android app over it. The app is built as it is released; a key that is made here and thrown away signs it for the lab and for
@@ -2138,7 +2204,7 @@ jobs:
   # request may skip a job its change did not select, and must pass every job it did.
   complete:
     if: always()
-    needs: [changes, runtime, runtime-slow, computer-backend, spawn, packages, patch, graph, secure-desktop, desktop, engine-host, phone, phone-lab, core-build-linux, mixdogd-linux, core-tests-linux, core-tests-windows, core-doctests, core-entry, core-pg, core-lint]
+    needs: [changes, runtime, runtime-slow, computer-backend, spawn, packages, patch, graph, secure-desktop, desktop, engine-host, install, phone, phone-lab, core-build-linux, mixdogd-linux, core-tests-linux, core-tests-windows, core-doctests, core-entry, core-pg, core-lint]
     timeout-minutes: 5
     runs-on: ubuntu-22.04
     steps:
@@ -2156,6 +2222,7 @@ jobs:
           SECURE_DESKTOP: ${{ needs.secure-desktop.result }}
           DESKTOP: ${{ needs.desktop.result }}
           ENGINE_HOST: ${{ needs.engine-host.result }}
+          INSTALL: ${{ needs.install.result }}
           PHONE: ${{ needs.phone.result }}
           PHONE_LAB: ${{ needs.phone-lab.result }}
           CORE_BUILD_LINUX: ${{ needs.core-build-linux.result }}
@@ -2176,6 +2243,7 @@ jobs:
           SEL_SECURE_DESKTOP: ${{ needs.changes.outputs.secure_desktop == 'true' }}
           SEL_DESKTOP: ${{ needs.changes.outputs.desktop == 'true' }}
           SEL_ENGINE_HOST: ${{ needs.changes.outputs.engine == 'true' }}
+          SEL_INSTALL: ${{ needs.changes.outputs.install == 'true' }}
           SEL_PHONE: ${{ needs.changes.outputs.phone == 'true' }}
           SEL_PHONE_LAB: ${{ needs.changes.outputs.phone == 'true' }}
           SEL_CORE_BUILD_LINUX: ${{ needs.changes.outputs.core_build == 'true' }}
@@ -2206,6 +2274,7 @@ jobs:
           gate secure-desktop "$SEL_SECURE_DESKTOP" "$SECURE_DESKTOP"
           gate desktop "$SEL_DESKTOP" "$DESKTOP"
           gate engine-host "$SEL_ENGINE_HOST" "$ENGINE_HOST"
+          gate install "$SEL_INSTALL" "$INSTALL"
           gate phone "$SEL_PHONE" "$PHONE"
           gate phone-lab "$SEL_PHONE_LAB" "$PHONE_LAB"
           gate core-build-linux "$SEL_CORE_BUILD_LINUX" "$CORE_BUILD_LINUX"

@@ -527,7 +527,7 @@ impl Launcher for SystemLauncher {
             handle: handle.clone(),
             command: CommandSpec::Argv { program: program.clone(), args: argv },
             cwd,
-            env: EnvSpec { inherit: true, set: env.to_vec(), remove: Vec::new() },
+            env: EnvSpec { inherit: true, set: crate::vc_runtime::variable().into_iter().chain(env.iter().cloned()).collect(), remove: Vec::new() },
             pty: None,
             stdin_piped: false,
             output: OutputMode::Separate,
@@ -590,7 +590,9 @@ pub async fn smoke_check_binary(
     if cancel.is_cancelled() {
         return Err("aborted".into());
     }
+    let runtime = crate::vc_runtime::variable().into_iter().collect();
     let mut options = RunOptions::new(cwd);
+    options.env = Some(&runtime);
     options.inherit_env = true;
     options.timeout = SMOKE_CHECK_TIMEOUT;
     options.cancel = Some(cancel);

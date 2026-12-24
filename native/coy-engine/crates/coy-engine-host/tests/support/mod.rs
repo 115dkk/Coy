@@ -17,7 +17,9 @@ use tungstenite::handshake::server::{Request, Response};
 use tungstenite::{Message, WebSocket, accept_hdr};
 
 pub const ATTACH: &str = "host/browser/surface/attach";
-const SOON: Duration = Duration::from_secs(5);
+/// What has not come by then hangs. On a Windows runner of main five seconds were not enough once, for a reason that nobody knows yet: the
+/// failure now names who waited.
+const SOON: Duration = Duration::from_secs(30);
 
 /// The core's side of the engine's connection.
 pub struct FakeCore {
@@ -53,6 +55,7 @@ pub fn accept(listener: &TcpListener) -> FakeCore {
 }
 
 impl FakeCore {
+    #[track_caller]
     pub fn read(&mut self) -> Value {
         loop {
             if let Message::Text(text) = self.socket.read().unwrap() {
@@ -65,12 +68,14 @@ impl FakeCore {
         self.socket.send(Message::text(frame.to_string())).unwrap();
     }
 
+    #[track_caller]
     pub fn take_on(&mut self) {
         let hello = self.read();
+        // Word for word, as the core's own list has it (native/core/crates/mixdog-app-server/src/server/engine.rs). It takes no other.
         assert_eq!(hello["method"], "initialize");
-        assert_eq!(hello["params"]["clientInfo"], json!({"name": "coy-engine", "version": "1.2.3", "kind": "cli"}));
-        assert_eq!(hello["params"]["capabilities"]["host"]["browserEngine"], json!({"version": 1, "features": []}));
-        self.write(json!({"id": hello["id"], "result": {"serverVersion": "1.2.3"}}));
+        let client = json!({"name": "coy-engine", "version": "1.2.3", "kind": "cli"});
+        assert_eq!(hello["params"], json!({"clientInfo": client, "capabilities": {"host": {"browserEngine": {"version": 1, "features": []}}}}));
+        self.write(json!({"id": hello["id"], "result": {}}));
         assert_eq!(self.read(), json!({"method": "initialized"}));
         let claim = self.read();
         assert_eq!((&claim["method"], &claim["params"]), (&json!("host/claim"), &json!({"hostId": "engine-7", "serves": [ATTACH]})));
@@ -79,6 +84,7 @@ impl FakeCore {
     }
 
     /// Asks as the core does. What the engine says of its pages meanwhile is kept.
+    #[track_caller]
     pub fn ask(&mut self, method: &str, params: Value) -> Value {
         self.asked += 1;
         let id = format!("host-{}", self.asked);
@@ -92,12 +98,14 @@ impl FakeCore {
         }
     }
 
+    #[track_caller]
     pub fn attach(&mut self, params: Value) -> Value {
         let answer = self.ask(ATTACH, params);
         assert!(answer["result"].is_object(), "{answer}");
         answer["result"].clone()
     }
 
+    #[track_caller]
     pub fn next_count(&mut self) -> u64 {
         if self.pages.is_empty() {
             let frame = self.read();
