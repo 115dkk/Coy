@@ -9,6 +9,7 @@ use mixdog_parcel::OfferId;
 use mixdog_parcel::Why;
 use mixdog_parcel_book::Act;
 use mixdog_parcel_book::BookError;
+use mixdog_rt::time;
 
 use crate::bench::Core;
 use crate::bench::OTHER;
@@ -76,7 +77,7 @@ async fn a_disk_that_others_fill_stops_a_file_before_its_reserve() {
     let running = phone.sending(phone.dial(&core, 4096), Control::new());
     until("some bytes", || core.book.list(None)[0].held > MB).await;
     *core.told.disk.lock().unwrap() = Some((5 * MB, 100 * MB));
-    let ended = tokio::time::timeout(Duration::from_secs(10), running).await.unwrap().unwrap().unwrap_err();
+    let ended = time::timeout(Duration::from_secs(10), running).await.unwrap().unwrap().unwrap_err();
     assert_eq!(ended.why(), Some(Why::NoSpace));
     core.comes_to(phone.offer, Failed).await;
     assert_eq!(core.now(phone.offer), (Failed, Some(FileFailure::NoSpace)));

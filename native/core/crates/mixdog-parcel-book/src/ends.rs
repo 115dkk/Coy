@@ -128,7 +128,7 @@ pub(crate) fn try_folder(transfer: &Transfer, as_seen: &Seen) -> Result<Option<V
         _ => BookError::Unwritable(error.to_string()),
     };
     let mut store = open_folder(transfer).map_err(refusal)?;
-    let volume = store.volume().map_err(refusal)?.map(|volume| as_seen(volume));
+    let volume = store.volume().map_err(refusal)?.map(as_seen);
     if volume.is_some_and(|volume| volume.room(0) < transfer.size) {
         return Err(BookError::NoSpace);
     }

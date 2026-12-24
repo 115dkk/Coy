@@ -53,6 +53,8 @@ use tokio_util::sync::CancellationToken;
 pub const PHONE: &str = "00000000000000000000000000000001";
 pub const OTHER: &str = "00000000000000000000000000000002";
 
+type Happens = Box<dyn FnOnce() + Send>;
+
 /// The core as the book sees it.
 #[derive(Default)]
 pub struct Told {
@@ -60,7 +62,7 @@ pub struct Told {
     pub downloads: Mutex<Option<PathBuf>>,
     pub phones: Mutex<Vec<String>>,
     /// Done just before the nth question from now on whether a phone is known, 1 for the next.
-    pub at_question: Mutex<Option<(u32, Box<dyn FnOnce() + Send>)>>,
+    pub at_question: Mutex<Option<(u32, Happens)>>,
     pub news: Mutex<Vec<Transfer>>,
     /// The bytes that are free on every volume, of so many. `None` is the real disk.
     pub disk: Mutex<Option<(u64, u64)>>,
