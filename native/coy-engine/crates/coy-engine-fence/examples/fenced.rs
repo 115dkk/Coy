@@ -106,14 +106,17 @@ fn said<T: Into<Value>>(result: io::Result<T>) -> Value {
 /// What an engine does with its folders, and what it must not do with them.
 fn own_folders(write: &Path, share: &Path, read: &Path) -> Value {
     let profile = || -> io::Result<()> {
-        let (one, other, folder) = (write.join("one"), write.join("other"), write.join("folder"));
+        let (one, folder) = (write.join("one"), write.join("folder"));
+        let (moved, away) = (folder.join("moved"), folder.join("away"));
         fs::write(&one, "a long text")?;
         fs::write(&one, "short")?;
         File::options().write(true).open(&one)?.set_len(2)?;
-        fs::rename(&one, &other)?;
+        assert_eq!(fs::read(&one)?, b"sh");
+        fs::remove_file(&one)?;
+        // Within one folder: from one to another, no file can be moved behind the fence before Linux 5.19.
         fs::create_dir(&folder)?;
-        fs::rename(&other, folder.join("moved"))?;
-        assert_eq!(fs::read(folder.join("moved"))?, b"sh");
+        fs::write(&moved, "")?;
+        fs::rename(&moved, &away)?;
         fs::remove_dir_all(&folder)
     };
     let frames = || -> io::Result<File> {
@@ -280,6 +283,7 @@ fn calls(own: &Path) -> Value {
                 child => number(child.into()),
             },
             "kill another": number(libc::kill(std::os::unix::process::parent_id() as i32, 0).into()),
+            "have another told": number(libc::fcntl(0, libc::F_SETOWN, std::os::unix::process::parent_id() as i32).into()),
             "limit another": number(libc::prlimit(std::os::unix::process::parent_id() as i32, libc::RLIMIT_CORE, std::ptr::null(), &raw mut limit).into()),
             "outlive the core": number(libc::prctl(libc::PR_SET_PDEATHSIG, 0).into()),
             // These have to go on working.

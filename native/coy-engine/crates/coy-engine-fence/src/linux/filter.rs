@@ -166,6 +166,10 @@ const ASKED: &[u32] = &[
     libc::TIOCGWINSZ as u32,
 ];
 
+/// Of the system's `fcntl.h`, which `libc` has in part.
+const F_SETSIG: c_int = 10;
+const F_SETOWN_EX: c_int = 15;
+
 #[cfg(target_arch = "x86_64")]
 const HERE: u32 = 0xc000_003e; // AUDIT_ARCH_X86_64
 #[cfg(target_arch = "aarch64")]
@@ -283,6 +287,15 @@ fn program(process: u32, around: bool) -> Program {
             one.answer(ALLOW);
         });
     }
+    // The other way to send one: a file can be told whom to tell that there is something to read, and with which signal.
+    all.judge(libc::SYS_fcntl, |one| {
+        one.load(argument(1));
+        for asked in [libc::F_SETOWN, F_SETOWN_EX, F_SETSIG] {
+            one.step(EQUAL, asked as u32, 0, 1);
+            one.answer(refuse(libc::EPERM));
+        }
+        one.answer(ALLOW);
+    });
     all.judge(libc::SYS_prlimit64, |one| {
         one.one_of(0, u32::MAX, &[0, process], libc::EPERM);
         one.answer(ALLOW);

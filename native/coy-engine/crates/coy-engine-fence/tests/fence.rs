@@ -87,7 +87,7 @@ fn an_engine_finds_what_the_one_before_it_has_written() {
     let within = run(&example("fenced"), &place, false, |_| {});
     holds(&within);
     assert!(within["own"]["writes its profile"].get("error").is_none(), "{within}");
-    assert!(!left.exists(), "it was moved away");
+    assert!(!left.exists(), "it was deleted");
 }
 
 /// Coy may be installed for one person alone, where nobody else may read.
