@@ -1,33 +1,36 @@
+# The engine host (docs/adr/0002, docs/adr/0009): `coy-engine`, the program that paints web pages, and `coy-engine-host`, all of it that is
+# not Servo. A workspace of its own, because Servo pins versions the core and the desktop do not share.
 [workspace]
+resolver = "3"
+members = ["crates/*"]
+# Servo takes 5 GB and twenty minutes to build, so nobody starts that by accident: `-p coy-engine` asks for it.
+default-members = ["crates/coy-engine-host"]
 
-[package]
-name = "coy-engine-spike"
+[workspace.package]
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.99.1"
 license = "Apache-2.0"
 publish = false
 
-[dependencies]
+[workspace.dependencies]
 coy-frame-channel = { path = "../desktop/crates/coy-frame-channel" }
+coy-page-link = { path = "../desktop/crates/coy-page-link" }
 serde_json = "1"
-# Enable only the encoder needed for first.png in the reader.
-image = { version = "0.25", default-features = false, features = ["png"] }
-servo = { version = "=0.9.0", default-features = false, features = [
-    "aws-lc-rs", # Let Servo install its TLS provider.
-    "bundled", # Embed resources and use bundled FreeType without a Servo checkout.
-    "harfrust", # Shape text with one backend, including the Hangul sample.
-    "js_jit", # Match the JIT configuration of the SpiderMonkey release archives.
-] }
+url = "2"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2" # Process CPU clock, including Servo's worker threads.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
 
-[target.'cfg(windows)'.dependencies]
-# ANGLE instead of the system's OpenGL: it draws with Direct3D 11, which Windows has without a graphics card too. The system's OpenGL
-# needs a driver, and gave no context on a machine without one. Its two libraries have to lie beside the program.
-servo = { version = "=0.9.0", default-features = false, features = ["no-wgl"] }
-windows-sys = { version = "0.61", features = [
-    "Win32_System_ProcessStatus", # Peak working set.
-    "Win32_System_Threading", # Current process and CPU times.
-] }
+# The desktop's rules (../desktop/Cargo.toml), with their settings in clippy.toml beside this file.
+[workspace.lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"
+print_stdout = "deny"
+unwrap_used = "deny"

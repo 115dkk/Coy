@@ -1,0 +1,78 @@
+//! The line the core writes to the program's standard input.
+use std::io::BufRead;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use url::{Host, Url};
+
+const LONGEST: u64 = 64 * 1024;
+
+/// How to reach the core and who to be there. It holds the token, so it has no `Debug`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Start {
+    /// `ws://127.0.0.1:<port>/rpc`, or the address and port alone.
+    pub endpoint: String,
+    pub token: String,
+    /// The core knows by it which of its processes has claimed.
+    pub host_id: String,
+    /// The folder of cookies and storage.
+    pub profile: PathBuf,
+    /// The core's own version: it takes no client of another. Without it the core refuses this one.
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+impl Start {
+    pub fn read(from: impl BufRead) -> Result<Self, String> {
+        let mut line = String::new();
+        from.take(LONGEST).read_line(&mut line).map_err(|error| format!("standard input: {error}"))?;
+        // Where and not what: the error's own text may quote the line, and the token with it.
+        serde_json::from_str(&line).map_err(|error| format!("standard input has no start line of the core (column {})", error.column()))
+    }
+
+    /// The core listens on this computer. The token goes nowhere else.
+    pub(crate) fn address(&self) -> Result<SocketAddr, String> {
+        let address = self.endpoint.parse().ok().or_else(|| {
+            let url = Url::parse(&self.endpoint).ok().filter(|url| url.scheme() == "ws" && url.path() == "/rpc")?;
+            let ip = match url.host()? {
+                Host::Ipv4(ip) => IpAddr::V4(ip),
+                Host::Ipv6(ip) => IpAddr::V6(ip),
+                Host::Domain("localhost") => IpAddr::V4(Ipv4Addr::LOCALHOST),
+                Host::Domain(_) => return None,
+            };
+            Some(SocketAddr::new(ip, url.port()?))
+        });
+        address.filter(|address: &SocketAddr| address.ip().is_loopback()).ok_or_else(|| "the core's endpoint is not one of this computer".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn start(endpoint: &str) -> Start {
+        Start::read(format!("{{\"endpoint\":\"{endpoint}\",\"token\":\"t\",\"hostId\":\"h\",\"profile\":\"/p\"}}\nrest").as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn the_core_is_on_this_computer_or_nowhere() {
+        for endpoint in ["ws://127.0.0.1:4000/rpc", "ws://localhost:4000/rpc", "127.0.0.1:4000"] {
+            assert_eq!(start(endpoint).address().unwrap(), "127.0.0.1:4000".parse().unwrap(), "{endpoint}");
+        }
+        assert_eq!(start("ws://[::1]:4000/rpc").address().unwrap(), "[::1]:4000".parse().unwrap());
+        for endpoint in ["ws://example.com:4000/rpc", "ws://192.168.0.2:4000/rpc", "192.168.0.2:4000", "http://127.0.0.1:4000/rpc", "ws://127.0.0.1/rpc", ""] {
+            assert!(start(endpoint).address().is_err(), "{endpoint}");
+        }
+    }
+
+    #[test]
+    fn a_wrong_line_is_refused_without_repeating_the_token() {
+        assert_eq!(start("x").version, None);
+        for line in ["", "\n", "secret", "{\"token\":\"secret\"}", "{\"endpoint\":\"e\",\"token\":[\"secret\"],\"hostId\":\"h\",\"profile\":\"p\"}"] {
+            let Err(error) = Start::read(line.as_bytes()) else { panic!("{line} was taken") };
+            assert!(!error.contains("secret"), "{error}");
+        }
+    }
+}

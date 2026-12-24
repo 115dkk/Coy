@@ -1,0 +1,431 @@
+//! The host with the stand-in for an engine, a small core on the other side of a real connection, and desktops at the links.
+use std::sync::mpsc::{self, Receiver};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use coy_frame_channel::{FrameReader, InputEvent};
+use coy_page_link::{DialogKind, Facts, PageClient, ToDesktop, ToEngine};
+use serde_json::{Value, json};
+
+use crate::core::{Core, End};
+use crate::host::{Host, LIMITS, Limits, queue};
+use crate::{Engine, EngineError, Start, Tell, Waker};
+
+#[path = "../examples/stand-in/draw.rs"]
+#[allow(dead_code, reason = "the example uses the rest")]
+mod draw;
+#[path = "../examples/stand-in/engine.rs"]
+mod stand_in;
+#[path = "../tests/support/mod.rs"]
+mod support;
+
+use stand_in::{BUTTONS, Button, FIELD, REDIRECT, StandIn, button};
+use support::{ATTACH, FakeCore, accept, follow, listen};
+
+const SOON: Duration = Duration::from_secs(5);
+const HERE: &str = "http://localhost:3000/a";
+
+/// A host on a thread. It is declared before its core, so that the core is dropped first and the host ends and takes its files along.
+struct Running(Option<JoinHandle<End>>);
+
+impl Running {
+    fn end(mut self) -> End {
+        self.0.take().unwrap().join().unwrap()
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(host) = self.0.take() {
+            let _ = host.join();
+        }
+    }
+}
+
+fn host<E: Engine>(limits: Limits, engine: impl FnOnce(Waker) -> E + Send + 'static) -> (Running, FakeCore) {
+    let (listener, start) = listen();
+    let start = Start::read(start.as_bytes()).unwrap();
+    let host = thread::spawn(move || {
+        let queue = queue();
+        let waker = Waker::new(queue.0.clone());
+        let engine = engine(waker.clone());
+        let core = Core::connect(&start, queue.0.clone(), SOON, || {}).unwrap();
+        Host::new(engine, core, waker, queue, limits).run()
+    });
+    let mut core = accept(&listener);
+    core.take_on();
+    (Running(Some(host)), core)
+}
+
+fn stand_in(limits: Limits) -> (Running, FakeCore) {
+    host(limits, |_| StandIn::default())
+}
+
+/// A window's side of one page.
+struct Desktop {
+    client: PageClient,
+    said: Receiver<ToDesktop>,
+    page: String,
+    frames: FrameReader,
+}
+
+impl Desktop {
+    fn at(answer: &Value) -> Self {
+        let (client, incoming) = PageClient::connect(answer["address"].as_str().unwrap(), answer["token"].as_str().unwrap());
+        let said = follow(incoming);
+        let Ok(ToDesktop::Ready { page_id, frames, max_width, max_height }) = said.recv_timeout(SOON) else { panic!("not ready") };
+        assert_eq!((page_id.as_str(), max_width, max_height), (answer["pageId"].as_str().unwrap(), LIMITS.frame.0, LIMITS.frame.1));
+        assert_ne!(page_id, frames);
+        let mut desktop = Self { client, said, page: page_id, frames: FrameReader::open(&frames).unwrap() };
+        desktop.input(InputEvent::Resize { width: 640, height: 400, scale_milli: 1000 });
+        desktop
+    }
+
+    fn say(&self, message: ToEngine) {
+        self.client.send(&message).unwrap();
+    }
+
+    fn input(&mut self, event: InputEvent) {
+        self.frames.send_input(&event).unwrap();
+        self.client.input_waits(1).unwrap();
+    }
+
+    fn click(&mut self, [x, y, ..]: [f32; 4]) {
+        self.input(InputEvent::PointerDown { x: x + 3., y: y + 3., button: 0, clicks: 1 });
+        self.input(InputEvent::PointerUp { x: x + 3., y: y + 3., button: 0 });
+    }
+
+    fn press(&mut self, wanted: Button) {
+        self.click(button(BUTTONS.iter().position(|(button, _)| *button == wanted).unwrap()));
+    }
+
+    /// The next message that is wanted. Others are passed over.
+    fn hears<T>(&self, wanted: impl Fn(&ToDesktop) -> Option<T>) -> T {
+        let deadline = Instant::now() + SOON;
+        loop {
+            let message = self.said.recv_timeout(deadline.saturating_duration_since(Instant::now())).expect("what is wanted was not said");
+            if let Some(found) = wanted(&message) {
+                return found;
+            }
+        }
+    }
+
+    fn arrives(&self, url: &str) -> Facts {
+        self.hears(|message| match message {
+            ToDesktop::Facts(facts) if facts.url == url && !facts.loading => Some(facts.clone()),
+            _ => None,
+        })
+    }
+
+    fn elsewhere(&self) -> String {
+        self.hears(|message| match message {
+            ToDesktop::Elsewhere { url } => Some(url.clone()),
+            _ => None,
+        })
+    }
+
+    /// Waits until the page has been still for a while, and answers the number of its last frame.
+    fn settles(&mut self) -> Option<u64> {
+        let (mut last, mut since) = (None, Instant::now());
+        while since.elapsed() < Duration::from_millis(250) {
+            if let Some(frame) = self.frames.latest() {
+                (last, since) = (Some(frame.seq), Instant::now());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        last
+    }
+}
+
+#[test]
+fn a_page_is_opened_shown_and_told_about() {
+    let (host, mut core) = stand_in(LIMITS);
+    let answer = core.attach(json!({"url": HERE}));
+    assert_eq!(core.next_count(), 1);
+    let mut desktop = Desktop::at(&answer);
+    let facts = desktop.arrives(HERE);
+    assert_eq!((facts.title.as_str(), facts.back, facts.forward), ("Stand-in localhost/a", false, false));
+    assert!(facts.icon.unwrap().starts_with("data:image/png;base64,"));
+    desktop.settles().unwrap();
+
+    desktop.press(Button::Next);
+    let facts = desktop.arrives("http://localhost:3000/page-1");
+    assert_eq!((facts.back, facts.forward), (true, false));
+    desktop.say(ToEngine::Back);
+    assert!(desktop.arrives(HERE).forward);
+    desktop.say(ToEngine::Forward);
+    desktop.arrives("http://localhost:3000/page-1");
+    desktop.say(ToEngine::Navigate { url: "http://127.0.0.1:8080/".into() });
+    desktop.arrives("http://127.0.0.1:8080/");
+    desktop.press(Button::NewTab);
+    assert_eq!(desktop.hears(|message| if let ToDesktop::Open { url } = message { Some(url.clone()) } else { None }), "http://127.0.0.1:8080/tab");
+
+    desktop.say(ToEngine::Close);
+    assert_eq!(core.next_count(), 0);
+    drop(core);
+    assert_eq!(host.end(), End::Closed);
+}
+
+#[test]
+fn keys_the_input_method_and_the_clipboard_go_through_the_field() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.input(InputEvent::PointerMove { x: FIELD[0] + 1., y: FIELD[1] + 1. });
+    assert_eq!(desktop.hears(|message| if let ToDesktop::Cursor { kind } = message { Some(kind.clone()) } else { None }), "text");
+    desktop.click(FIELD);
+    let caret = |desktop: &Desktop| desktop.hears(|message| if let ToDesktop::Caret { x, .. } = message { Some(*x) } else { None });
+    let empty = caret(&desktop);
+    desktop.input(InputEvent::KeyDown { key: "a".into(), text: None, modifiers: 0 });
+    assert!(caret(&desktop) > empty);
+    // The names are the toolkit's: `backspace` is no text.
+    for key in ["b", "backspace"] {
+        desktop.input(InputEvent::KeyDown { key: key.into(), text: None, modifiers: 0 });
+    }
+    desktop.input(InputEvent::ImeUpdate { text: "하".into(), selection: None });
+    desktop.input(InputEvent::ImeCommit { text: "한".into() });
+    desktop.say(ToEngine::Paste { text: "글".into() });
+    let copied = |desktop: &mut Desktop| {
+        desktop.input(InputEvent::KeyDown { key: "c".into(), text: None, modifiers: crate::keys::CONTROL });
+        desktop.hears(|message| if let ToDesktop::Copied { text } = message { Some(text.clone()) } else { None })
+    };
+    assert_eq!(copied(&mut desktop), "a한글");
+    desktop.input(InputEvent::KeyDown { key: "b".into(), text: Some("B".into()), modifiers: crate::keys::SHIFT });
+    assert_eq!(copied(&mut desktop), "a한글B");
+    desktop.click(button(5));
+    desktop.hears(|message| (*message == ToDesktop::CaretGone).then_some(()));
+}
+
+#[test]
+fn an_address_elsewhere_goes_to_the_desktop_and_is_not_loaded() {
+    let (_host, mut core) = stand_in(LIMITS);
+    for (url, page) in [("https://example.com/", None), ("file:///etc/passwd", None), ("nonsense", None), ("http://localhost@example.com/", Some("unknown"))] {
+        let answer = core.ask(ATTACH, json!({"url": url, "pageId": page}));
+        assert_eq!(answer["error"]["code"], -32602, "{answer}");
+    }
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.arrives(HERE);
+    desktop.press(Button::Elsewhere);
+    assert_eq!(desktop.elsewhere(), "https://example.com/link");
+    desktop.say(ToEngine::Navigate { url: "https://example.com/typed".into() });
+    assert_eq!(desktop.elsewhere(), "https://example.com/typed");
+    for url in ["file:///etc/passwd", "nonsense", "javascript:alert(1)"] {
+        desktop.say(ToEngine::Navigate { url: url.into() });
+        assert_eq!(desktop.hears(|message| if let ToDesktop::Failed { url, .. } = message { Some(url.clone()) } else { None }), url);
+    }
+    // Nothing of all this moved the page.
+    desktop.say(ToEngine::Reload);
+    assert!(!desktop.arrives(HERE).back);
+}
+
+#[test]
+fn a_page_that_lands_elsewhere_is_never_shown_there() {
+    let (_host, mut core) = stand_in(LIMITS);
+    // How often the web is named until the page stands still at an address of this computer, and that address.
+    let returns = |desktop: &Desktop| {
+        let mut named = Vec::new();
+        loop {
+            match desktop.said.recv_timeout(SOON).expect("the page does not come back") {
+                ToDesktop::Elsewhere { url } => named.push(url),
+                ToDesktop::Facts(facts) => {
+                    assert!(!facts.url.contains("example.com") && !facts.title.contains("example.com"), "{facts:?}");
+                    if !facts.loading {
+                        return (named, facts.url);
+                    }
+                }
+                ToDesktop::Copied { .. } | ToDesktop::Dialog(_) => panic!("a page of the web was heard"),
+                _ => {}
+            }
+        }
+    };
+    let landed = vec!["https://example.com/landed".to_owned()];
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.arrives(HERE);
+    desktop.press(Button::Redirect);
+    assert_eq!(returns(&desktop), (landed.clone(), HERE.into()));
+    // The page takes input again.
+    desktop.press(Button::Next);
+    desktop.arrives("http://localhost:3000/page-1");
+    // With nowhere to go back to.
+    let answer = core.attach(json!({"url": format!("http://localhost:3000{REDIRECT}")}));
+    assert_eq!(returns(&Desktop::at(&answer)).1, "about:blank");
+}
+
+#[test]
+fn a_dialog_waits_for_its_answer_and_outlives_its_desktop() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    let dialog = |desktop: &Desktop| desktop.hears(|message| if let ToDesktop::Dialog(dialog) = message { Some(dialog.clone()) } else { None });
+    desktop.press(Button::Dialog);
+    let first = dialog(&desktop);
+    assert_eq!((first.kind, first.value.as_ref()), (DialogKind::Alert, None));
+    desktop.say(ToEngine::Answer { id: first.id, accept: true, text: None });
+    desktop.press(Button::Dialog);
+    let second = dialog(&desktop);
+    assert_eq!(second.kind, DialogKind::Confirm);
+
+    let page = desktop.page.clone();
+    drop(desktop);
+    let answer = core.attach(json!({"url": HERE, "pageId": page}));
+    assert_eq!(answer["pageId"], json!(page));
+    let mut desktop = Desktop::at(&answer);
+    assert_eq!(dialog(&desktop), second);
+    desktop.say(ToEngine::Reload);
+    assert_eq!(desktop.hears(|message| if let ToDesktop::DialogGone { id } = message { Some(*id) } else { None }), second.id);
+    desktop.press(Button::Dialog);
+    let third = dialog(&desktop);
+    assert_eq!((third.kind, third.value.as_deref()), (DialogKind::Prompt, Some("")));
+}
+
+#[test]
+fn a_page_waits_for_its_desktop_and_then_goes() {
+    let (_host, mut core) = stand_in(Limits { alone: Duration::from_millis(600), ..LIMITS });
+    let answer = core.attach(json!({"url": HERE}));
+    let desktop = Desktop::at(&answer);
+    desktop.arrives(HERE);
+    desktop.say(ToEngine::Navigate { url: "http://localhost:3000/b".into() });
+    desktop.arrives("http://localhost:3000/b");
+    assert_eq!(core.next_count(), 1);
+    drop(desktop);
+    // The address of the request is for a page that is gone. This one is where it was.
+    let again = core.attach(json!({"url": HERE, "pageId": answer["pageId"]}));
+    assert_eq!(again["pageId"], answer["pageId"]);
+    assert_ne!(again["token"], answer["token"]);
+    let desktop = Desktop::at(&again);
+    assert!(desktop.arrives("http://localhost:3000/b").back);
+
+    // Whoever comes last has the page.
+    let page = answer["pageId"].clone();
+    let taken = core.attach(json!({"url": HERE, "pageId": page}));
+    assert!(matches!(desktop.said.recv_timeout(SOON), Err(mpsc::RecvTimeoutError::Disconnected)));
+    drop(desktop);
+    drop(Desktop::at(&taken));
+    assert_eq!(core.next_count(), 0);
+    let fresh = core.attach(json!({"url": HERE, "pageId": page}));
+    assert_ne!(fresh["pageId"], page);
+    assert_eq!(core.next_count(), 1);
+    // Nobody comes for it.
+    assert_eq!(core.next_count(), 0);
+}
+
+#[test]
+fn only_a_page_that_is_seen_is_painted() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.arrives(HERE);
+    desktop.settles().unwrap();
+    assert_eq!(desktop.settles(), None);
+    desktop.press(Button::Move);
+    let deadline = Instant::now() + SOON;
+    let mut seen = 0;
+    while seen < 10 {
+        seen += u32::from(desktop.frames.latest().is_some());
+        assert!(Instant::now() < deadline, "it does not move");
+        thread::sleep(Duration::from_millis(2));
+    }
+    desktop.say(ToEngine::Visible { on: false });
+    desktop.settles();
+    assert_eq!(desktop.settles(), None);
+    assert!(desktop.frames.writer_silence_micros() > 400_000);
+    desktop.say(ToEngine::Visible { on: true });
+    let deadline = Instant::now() + SOON;
+    while desktop.frames.latest().is_none() {
+        assert!(Instant::now() < deadline, "it is not painted again");
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(desktop.frames.writer_silence_micros() < 400_000);
+}
+
+#[test]
+fn a_size_the_channel_cannot_hold_is_cut_and_numbers_that_are_none_are_dropped() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.input(InputEvent::PointerDown { x: f32::NAN, y: f32::INFINITY, button: 0, clicks: 1 });
+    desktop.input(InputEvent::Resize { width: 5000, height: 0, scale_milli: 0 });
+    let deadline = Instant::now() + SOON;
+    loop {
+        if desktop.frames.latest().is_some_and(|frame| (frame.width, frame.height) == (LIMITS.frame.0, 1)) {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Counts the turns it gets.
+struct Counting(StandIn, mpsc::Sender<()>);
+
+impl Engine for Counting {
+    type Page = stand_in::Sheet;
+    fn open(&mut self, url: &url::Url, tell: Tell) -> Result<Self::Page, EngineError> {
+        if url.path() == "/refused" { Err(EngineError("no context".into())) } else { self.0.open(url, tell) }
+    }
+    fn turn(&mut self) {
+        let _ = self.1.send(());
+        self.0.turn();
+    }
+}
+
+#[test]
+fn an_engine_at_rest_sleeps_and_one_that_is_woken_gets_its_turn() {
+    let (count, turns) = mpsc::channel();
+    let (hand, waker) = mpsc::channel();
+    let (_host, mut core) = host(LIMITS, move |waker| {
+        hand.send(waker).unwrap();
+        Counting(StandIn::default(), count)
+    });
+    let waker = waker.recv().unwrap();
+    let counted = |time: u64| {
+        while turns.try_recv().is_ok() {}
+        thread::sleep(Duration::from_millis(time));
+        turns.try_iter().count()
+    };
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(counted(400), 0, "without a page");
+    let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
+    desktop.arrives(HERE);
+    desktop.settles();
+    assert!((1..=3).contains(&counted(1000)), "with a page that is still, it only beats");
+    desktop.say(ToEngine::Visible { on: false });
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(counted(1000), 0, "with a page nobody sees");
+    for _ in 0..1000 {
+        waker.wake();
+    }
+    thread::sleep(Duration::from_millis(100));
+    assert!((1..1000).contains(&turns.try_iter().count()));
+}
+
+#[test]
+fn what_the_engine_cannot_do_is_an_answer() {
+    let (count, _turns) = mpsc::channel();
+    let (host, mut core) = host(Limits { pages: 1, ..LIMITS }, |_| Counting(StandIn::default(), count));
+    let answer = core.ask("host/browser/pages/list", json!({"sessionId": "s"}));
+    assert_eq!(answer["error"], json!({"code": -32601, "message": "not supported yet"}));
+    assert_eq!(core.ask(ATTACH, json!({}))["error"]["code"], -32602);
+    let refused = core.ask(ATTACH, json!({"url": "http://localhost/refused"}));
+    assert_eq!(refused["error"], json!({"code": -32603, "message": "the page could not be opened: no context"}));
+    core.attach(json!({"url": HERE}));
+    assert_eq!(core.ask(ATTACH, json!({"url": HERE}))["error"]["message"], "too many pages are open");
+    // A page that dies says so and stays: the person may go elsewhere with it.
+    core.socket.close(None).unwrap();
+    while core.socket.read().is_ok() {}
+    assert_eq!(host.end(), End::Closed);
+}
+
+#[test]
+fn a_core_that_does_not_take_the_engine_ends_it_with_the_reason() {
+    let (listener, start) = listen();
+    let start = Start::read(start.as_bytes()).unwrap();
+    let (post, hear) = queue();
+    let (late, too_late) = mpsc::channel();
+    {
+        let connecting = thread::spawn(move || Core::connect(&start, post, Duration::from_millis(50), move || late.send(()).unwrap()).unwrap());
+        let mut core = accept(&listener);
+        let hello = core.read();
+        core.write(json!({"id": hello["id"], "error": {"code": -32600, "message": "client is outdated"}}));
+        connecting.join().unwrap();
+    };
+    let Ok(crate::host::Wake::Core(crate::core::FromCore::Ended(End::Refused(why)))) = hear.recv_timeout(SOON) else { panic!("it goes on") };
+    assert!(why.contains("client is outdated"), "{why}");
+    too_late.recv_timeout(SOON).expect("the last resort does not come");
+}

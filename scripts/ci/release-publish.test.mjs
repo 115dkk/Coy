@@ -381,7 +381,7 @@ test('what an archive holds, and what decides it, makes a release due; tests, to
     'native/core/crates/a/src/turn_ops_tests/stops.rs',
     'native/core/crates/a/benches/b.rs',
     'native/core/crates/mixdog-testkit/src/lib.rs',
-    'native/coy-engine/src/main.rs',
+    'native/coy-engine/crates/coy-engine/src/main.rs',
   ])
     assert.ok(!ships(path), path);
 });
