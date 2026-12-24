@@ -255,14 +255,7 @@ impl Book {
         let document = Document::of(&data);
         let reads = Document::of(&data);
         let read = async { io.submit_wait(&CancellationToken::new(), move |lane| reads.load(lane)).await.ok()?.await.ok() };
-        let content = match read.await {
-            Some(Ok(content)) => content,
-            Some(Err(error)) => {
-                tracing::warn!(%error, "the book of files cannot be read");
-                crate::document::Content::default()
-            }
-            None => crate::document::Content::default(),
-        };
+        let content = read.await.unwrap_or_default();
         let pages = Pages {
             rows: content.transfers.into_iter().map(|transfer| Row { is_entered: true, ..Row::new(transfer) }).collect(),
             folders: content.folders,

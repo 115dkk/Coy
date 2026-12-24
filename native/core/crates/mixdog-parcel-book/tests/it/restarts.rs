@@ -126,7 +126,7 @@ async fn a_book_that_does_not_read_is_put_aside() {
         assert!(core.send(PHONE, core.path("a").to_str().unwrap()).await.is_ok());
         core.restart(false).await;
         assert_eq!(core.book.list(None).len(), 1);
-        let aside = core.names("data/files").into_iter().filter(|name| name != "transfers.json").count();
+        let aside = core.names("data/files").into_iter().filter(|name| !matches!(&**name, "transfers.json" | "folders.jsonl")).count();
         assert_eq!(aside, usize::from(!text.contains("\"version\":1")), "{:?}", core.names("data/files"));
     }
 }
@@ -143,6 +143,35 @@ async fn a_newer_book_still_says_where_partial_files_are() {
     core.clock.fetch_add(2 * crate::bench::DAY, std::sync::atomic::Ordering::SeqCst);
     core.book.sweep().await;
     assert_eq!(core.names("elsewhere"), Vec::<String>::new());
+}
+
+/// Whatever is wrong with the book, the partial files of the phones are found and thrown away, and it can be written again.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_book_at_all_costs_the_folders_of_partial_files() {
+    let bytes: &[&[u8]] = &[b"", b"{", b"\xff\xfe\0", br#"{"version":1,"transfers":7,"folders":{}}"#, b"[]"];
+    // A name that would be two lines, where the system has such.
+    let name = if cfg!(windows) { "elsewhere" } else { "else\nwhere" };
+    for wrong in bytes.iter().map(|bytes| Some(*bytes)).chain([None]) {
+        let mut core = Core::new().await;
+        let elsewhere = core.make_folder(name);
+        core.session("s2", Ok(Some(elsewhere)));
+        let phone = Phone::new(PHONE, noise(45, 10));
+        core.offer(&phone, "a", Some("s2")).await.unwrap();
+        core.write(&format!("{name}/.coy-{}.part", "0a".repeat(16)), b"x");
+        mixdog_fsio::remove_file(&Unlaned, core.path(DOCUMENT)).unwrap();
+        match wrong {
+            Some(bytes) => drop(core.write(DOCUMENT, bytes)),
+            // Nothing that can be read as a file.
+            None => drop(core.make_folder(DOCUMENT)),
+        }
+        core.restart(false).await;
+        core.clock.fetch_add(2 * crate::bench::DAY, std::sync::atomic::Ordering::SeqCst);
+        core.book.sweep().await;
+        assert_eq!(core.names(name), Vec::<String>::new(), "{wrong:?}");
+        core.offer(&phone, "a", Some("s1")).await.unwrap();
+        core.restart(false).await;
+        assert_eq!(core.state(phone.offer), Waiting, "{wrong:?}");
+    }
 }
 
 /// Nobody is told that something is agreed which the next core would not know. What changes later is written once the disk takes it.
