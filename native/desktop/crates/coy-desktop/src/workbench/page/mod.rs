@@ -601,8 +601,9 @@ impl PageDocument {
             self.has_icon(self.facts.icon.as_deref().and_then(picture_of), cx);
         }
         let moved = before.url != self.facts.url;
-        // It may come to rest where it was, and not where the person sent it: that led to the web, or was given up.
-        let rests = before.loading && !self.facts.loading;
+        // It may come to rest where it was, and not where the person sent it: that led to the web, or was given up. Where nobody answers it was
+        // never sent, and the page before that one may do what it likes.
+        let rests = before.loading && !self.facts.loading && matches!(self.state, State::There | State::Comes { .. });
         if (moved || rests)
             && let Some(url) = Url::parse(&self.facts.url).ok().filter(at_home)
         {
