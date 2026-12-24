@@ -26,7 +26,9 @@ export const isTest = (path) => /(^|\/)(tests|benches|examples)\/|(^|[/_])tests?
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const width = Number(/^max_width = (\d+)$/m.exec(readFileSync(join(ROOT, 'native/rustfmt.toml'), 'utf8'))[1]);
-  const files = execFileSync('git', ['ls-files', '-z', '--', ...FOLDERS.map((folder) => `${folder}/*.rs`)], { cwd: ROOT })
+  const files = execFileSync('git', ['ls-files', '-z', '--', ...FOLDERS.map((folder) => `${folder}/*.rs`)], {
+    cwd: ROOT,
+  })
     .toString()
     .split('\0')
     .filter((path) => path && !isTest(path));

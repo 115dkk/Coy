@@ -17,7 +17,8 @@ use tungstenite::handshake::server::{Request, Response};
 use tungstenite::{Message, WebSocket, accept_hdr};
 
 pub const ATTACH: &str = "host/browser/surface/attach";
-/// What has not come by then hangs. A runner whose disk is busy took more than five seconds for a page once.
+/// What has not come by then hangs. On a Windows runner of main five seconds were not enough once, for a reason that nobody knows yet: the
+/// failure now names who waited.
 const SOON: Duration = Duration::from_secs(30);
 
 /// The core's side of the engine's connection.
