@@ -158,7 +158,7 @@ impl FileDesk {
         });
     }
 
-    /// Forgets the files of a core that the phone is not connected with any more. Its [`CoreFiles`] have to be closed before.
+    /// Forgets the files of a core that the phone is not connected with any more. Its [`CoreFiles`] have to be stopped before.
     pub async fn forget(self: Arc<Self>, core: String) -> Result<(), PhoneFailure> {
         blocking(move || core::forget(&self.notes, &core, &self.shelf).map_err(|error| failed(&error))).await
     }
@@ -176,7 +176,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, PhoneFailu
 #[uniffi::export(foreign)]
 pub trait FilesObserver: Send + Sync {
     /// The calls come one after the other from a thread of their own, as those of `PhoneObserver` do. `known`: the core has said what there is.
-    /// Before that the list has only what this phone sends. An exception ends the news: the app closes the files and opens them again.
+    /// Before that the list has only what this phone sends. An exception ends the news: the app stops the files and opens them again.
     fn updated(&self, edits: Vec<FileEdit>, known: bool) -> Result<(), ObserverFailure>;
 }
 
@@ -340,7 +340,7 @@ pub fn new_file_id() -> Result<String, PhoneFailure> {
     Ok(core::new_file_id()?)
 }
 
-/// The files between this phone and one core, until they are [closed](Self::close) or the app lets go of this. What a person does is seen
+/// The files between this phone and one core, until they are [stopped](Self::stop) or the app lets go of this. What a person does is seen
 /// in the list at once and told to the core when it is there.
 #[derive(uniffi::Object)]
 pub struct CoreFiles(Arc<RwLock<Option<Files>>>);
@@ -438,7 +438,7 @@ impl CoreFiles {
 
     /// Stops moving files and writes down what has come, within five seconds. What was begun goes on when the files of this core are opened
     /// again.
-    pub async fn close(&self) -> Result<(), PhoneFailure> {
+    pub async fn stop(&self) -> Result<(), PhoneFailure> {
         let files = self.0.write().unwrap_or_else(PoisonError::into_inner).take();
         run(async move {
             if let Some(files) = files {

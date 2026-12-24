@@ -194,7 +194,7 @@ impl CoreConnection {
         self.connection.network_changed();
     }
 
-    /// The files between this phone and the core. There is one of these at a time for a core: the one before has to be closed. Refused
+    /// The files between this phone and the core. There is one of these at a time for a core: the one before has to be stopped. Refused
     /// for a connection over a port of the phone itself.
     pub fn files(&self, desk: Arc<FileDesk>, observer: Arc<dyn FilesObserver>) -> Result<Arc<CoreFiles>, PhoneFailure> {
         let _on_runtime = RUNTIME.enter();
