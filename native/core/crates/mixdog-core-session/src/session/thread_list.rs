@@ -1479,13 +1479,13 @@ mod tests {
         })
         .await;
         assert_eq!(shown, view);
-        let sent: Vec<Value> = rig
-            .feeds
-            .frames(thread.as_str())
-            .into_iter()
-            .filter(|(_, method, _)| method == "thread/roomView/updated")
-            .map(|(_, _, params)| params["value"].clone())
-            .collect();
+        // The view changes a moment before the frame that tells of it goes out.
+        let sent = crate::eventually_on!(&[&log.cell.stepped], || {
+            let frames = rig.feeds.frames(thread.as_str()).into_iter().filter(|(_, method, _)| method == "thread/roomView/updated");
+            let sent: Vec<Value> = frames.map(|(_, _, params)| params["value"].clone()).collect();
+            (!sent.is_empty()).then_some(sent)
+        })
+        .await;
         assert_eq!(sent, vec![serde_json::to_value(&view).unwrap()]);
 
         summaries.publish_room(&thread, None).await;
