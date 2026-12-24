@@ -9,14 +9,18 @@
 //!
 //! [`place`] decides which addresses the engine may load. Whoever opens an address that came as [`ToDesktop::Elsewhere`] asks it too: only
 //! [`Place::Elsewhere`] is for the person's browser.
+//!
+//! Neither tells the other where the frames and the files that were picked lie: each finds the [`Folders`] by itself.
 mod address;
 mod client;
+mod folders;
 mod link;
 mod message;
 mod server;
 
 pub use address::{Place, Typed, address_typed, at_home, place};
 pub use client::{Incoming, PageClient};
+pub use folders::Folders;
 pub use link::{End, LONGEST_LINE, SendError};
 pub use message::{Choice, Dialog, DialogKind, Edit, Facts, Files, Menu, Row, ToDesktop, ToEngine};
 pub use server::{Heard, PageServer};

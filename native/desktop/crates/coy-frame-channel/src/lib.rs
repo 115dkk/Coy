@@ -1,13 +1,18 @@
-//! One trusted writer and one trusted reader per file. Do not truncate, edit,
-//! or reuse a live region outside this protocol. Choose a fresh, unpredictable
-//! name when sharing a temporary directory with other users.
+//! One writer and one reader per file, in a folder that both know by themselves. Do not
+//! truncate, edit, or reuse a live region outside this protocol.
+//!
+//! The writer may be an engine that a page has taken over (docs/adr/0029), so the reader
+//! believes nothing that it finds: it opens a plain file of a name that can lead nowhere
+//! else, reads each number once and judges what it has read. A writer that breaks the
+//! protocol can show a torn image and no more. That it cannot make the file shorter,
+//! which would end the reader, is for its fence to see to; `create` does without.
 mod input;
 mod region;
 
 pub use input::InputEvent;
 use region::{Layout, NONE, Region, SLOTS};
 use std::fs::{File, OpenOptions};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::{Acquire, Release, SeqCst};
 use std::{fmt, io};
 
@@ -67,15 +72,35 @@ pub struct Frame<'a> {
     pub bgra: &'a [u8],
 }
 
-fn path(name: &str) -> Result<PathBuf, ChannelError> {
-    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
-        return Err(ChannelError::BadName(name.into()));
+/// The longest name. An engine's is `engine-`, the number of its process and 32 digits.
+const LONGEST_NAME: usize = 64;
+
+fn path(folder: &Path, name: &str) -> Result<PathBuf, ChannelError> {
+    if name.is_empty() || name.len() > LONGEST_NAME || !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
+        return Err(ChannelError::BadName(name.chars().take(LONGEST_NAME).collect()));
     }
-    Ok(std::env::temp_dir().join(format!("coy-frames-{name}")))
+    Ok(folder.join(format!("coy-frames-{name}")))
+}
+
+/// Opens the file that a writer has made there. It may have put something else into its place: a link to a file of the person's, or a pipe that
+/// never opens.
+fn open(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    #[cfg(windows)]
+    // FILE_FLAG_OPEN_REPARSE_POINT: the link itself and not where it leads.
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0020_0000);
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "the frames are no file"));
+    }
+    Ok(file)
 }
 
 #[cfg(unix)]
-fn unlink(path: &std::path::Path, original: &std::fs::Metadata) {
+fn unlink(path: &Path, original: &std::fs::Metadata) {
     use std::os::unix::fs::MetadataExt;
     // If a viewer unlinked us and another writer started, leave it alone.
     if let Ok(current) = std::fs::symlink_metadata(path)
@@ -100,8 +125,9 @@ pub struct FrameWriter {
 }
 
 impl FrameWriter {
-    pub fn create(name: &str, max_width: u32, max_height: u32) -> Result<Self, ChannelError> {
-        let path = path(name)?;
+    /// The folder has to be there, and the reader has to know it.
+    pub fn create(folder: &Path, name: &str, max_width: u32, max_height: u32) -> Result<Self, ChannelError> {
+        let path = path(folder, name)?;
         let layout = Layout::new(max_width, max_height)?;
         let mut options = OpenOptions::new();
         options.read(true).write(true).create_new(true);
@@ -203,8 +229,8 @@ pub struct FrameReader {
 }
 
 impl FrameReader {
-    pub fn open(name: &str) -> Result<Self, ChannelError> {
-        let file = OpenOptions::new().read(true).write(true).open(path(name)?)?;
+    pub fn open(folder: &Path, name: &str) -> Result<Self, ChannelError> {
+        let file = open(&path(folder, name)?)?;
         file.try_lock().map_err(io::Error::from)?;
         let region = Region::open(&file)?;
         // No previous reader is alive. Discard any pin left by a crashed peer.
