@@ -97,6 +97,15 @@ pub(crate) fn open_folder(transfer: &Transfer) -> io::Result<FolderStore> {
     if transfer.thread_id.is_none() {
         mixdog_fsio::create_dir_all(&Unlaned, &transfer.path)?;
     }
+    open_place(transfer)
+}
+
+/// Removes the partial file of a transfer. The thread that wrote it may still be on its way out.
+pub(crate) fn discard(transfer: &Transfer) -> io::Result<()> {
+    open_place(transfer)?.discard()
+}
+
+fn open_place(transfer: &Transfer) -> io::Result<FolderStore> {
     let mut patience = LETTING_GO.iter();
     loop {
         match FolderStore::open(&transfer.path, &transfer.offer()) {

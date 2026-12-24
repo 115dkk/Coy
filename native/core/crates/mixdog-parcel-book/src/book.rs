@@ -29,7 +29,6 @@ use mixdog_parcel::OfferId;
 use mixdog_parcel::SIZE_END;
 use mixdog_parcel::Stamp;
 use mixdog_parcel::clean_file_name;
-use mixdog_parcel_folder::FolderStore;
 use mixdog_protocol::ThreadId;
 use mixdog_rt::DurabilityIo;
 use mixdog_rt::Gate;
@@ -498,8 +497,7 @@ impl Book {
         mixdog_rt::spawn("files.discard", TaskClass::Work, async move {
             // A connection that is still on its way to the folder looks at the state again once it has its turn, and leaves.
             let Ok(_turn) = turn.enter(&CancellationToken::new()).await else { return };
-            let _ =
-                on_a_thread(move || FolderStore::open(&transfer.path, &transfer.offer()).and_then(|mut store| mixdog_parcel::Store::discard(&mut store))).await;
+            let _ = on_a_thread(move || ends::discard(&transfer)).await;
         });
     }
 

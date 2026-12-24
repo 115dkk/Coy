@@ -244,6 +244,30 @@ async fn a_transfer_is_cancelled_wherever_it_stands() {
     until("an empty folder", || core.names("project").is_empty()).await;
 }
 
+/// The thread of the last connection still has the partial file in its hand when the person cancels.
+#[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "a test holds the lock of a file")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_partial_file_that_is_not_let_go_yet_goes_a_moment_later() {
+    let core = Core::new().await;
+    let phone = Phone::new(PHONE, noise(27, 2_000_000));
+    core.offer(&phone, "a.bin", Some("s1")).await.unwrap();
+    let line = phone.dial(&core, 4096);
+    let cut = line.cut.clone();
+    let running = phone.sending(line, Control::new());
+    until("some bytes", || held(&core, phone.offer) > 100_000).await;
+    cut.cancel();
+    assert!(running.await.unwrap().is_err());
+    core.comes_to(phone.offer, Waiting).await;
+    let partial = core.names("project").into_iter().find(|name| name.ends_with(".part")).unwrap();
+    let in_hand = std::fs::File::options().write(true).open(core.path("project").join(partial)).unwrap();
+    in_hand.lock().unwrap();
+    core.book.act(None, &phone.offer.to_string(), Act::Cancel).await.unwrap();
+    time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(core.names("project").len(), 2);
+    drop(in_hand);
+    until("an empty folder", || core.names("project").is_empty()).await;
+}
+
 /// What a person can see to is seen to, and the transfer goes on with what it has.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failure_that_was_seen_to_goes_on() {
