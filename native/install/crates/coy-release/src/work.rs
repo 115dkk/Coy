@@ -30,12 +30,16 @@ pub enum Progress {
     Unpacking { done: u64, of: u64 },
 }
 
+pub(crate) type Rename = fn(&Path, &Path, Duration) -> std::io::Result<()>;
+
 /// The right to change a home, which one program at a time has. Starting Coy and saying that it arrived need no such right.
 pub struct Work {
     home: Home,
     pub(crate) checker: Checker,
     pub(crate) wire: Wire,
     pub(crate) room: Room,
+    /// A program has one way to give a folder another name. A test can have one that fails.
+    pub(crate) rename: Rename,
     _lock: File,
 }
 
@@ -46,7 +50,7 @@ impl Work {
         fs::create_dir_all(home.root()).map_err(writing(home.root()))?;
         let path = home.root().join("work.lock");
         let lock = lock(&path, Duration::from_millis(500)).map_err(writing(&path))?;
-        Ok(Self { home: home.clone(), checker: Checker::new(), wire: Wire::default(), room: Room::default(), _lock: lock })
+        Ok(Self { home: home.clone(), checker: Checker::new(), wire: Wire::default(), room: Room::default(), rename, _lock: lock })
     }
 
     /// Gets a release, checks it, unpacks it, and has it started from the next start on. What was done before is not done again, so this is also
@@ -126,7 +130,8 @@ impl Work {
             return Err(writing(&folder)(ErrorKind::ResourceBusy.into()));
         }
         let new = versions.join(format!("{NOT_YET}{version}"));
-        remove(&new).map_err(writing(&new))?;
+        let ready = versions.join(format!("{NOT_YET}{version}-ready"));
+        [&new, &ready].into_iter().try_for_each(|left| remove(left).map_err(writing(left)))?;
         fs::create_dir(&new).map_err(writing(&new))?;
         let unpacked = unpack::unpack(archive, &new, self.room, stop, &mut |done, of| seen(Progress::Unpacking { done, of }));
         let whole = unpacked.and_then(|()| {
@@ -141,8 +146,14 @@ impl Work {
             return Err(error);
         }
         step("unpacked");
-        self.set_aside(&folder)?;
-        rename(&new, &folder, SCANNED).map_err(writing(&folder))?;
+        // The version may be there already, as when Coy is installed again, and may be the only one. So it keeps its name until no scanner holds
+        // the new folder any more, and gets it back if that cannot have it all the same.
+        (self.rename)(&new, &ready, SCANNED).map_err(writing(&new))?;
+        let aside = self.set_aside(&folder)?;
+        if let Err(error) = (self.rename)(&ready, &folder, PATIENCE) {
+            let _ = aside.map(|aside| (self.rename)(&aside, &folder, PATIENCE));
+            return Err(writing(&folder)(error));
+        }
         sync_folder(&versions).map_err(writing(&versions))?;
         step("named");
         self.switch_to(&version, Some(made))
@@ -218,14 +229,16 @@ impl Work {
         Ok(changed)
     }
 
-    /// Gives a folder a name under which nobody looks for it. That is one step, and deleting is many.
-    fn set_aside(&self, folder: &Path) -> Result<(), Error> {
+    /// Gives a folder a name under which nobody looks for it, and says which. That is one step, and deleting is many.
+    fn set_aside(&self, folder: &Path) -> Result<Option<PathBuf>, Error> {
         if !folder.exists() {
-            return Ok(());
+            return Ok(None);
         }
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
         let aside = (0..).map(|number| self.home.versions().join(format!("{GONE}{name}-{number}"))).find(|aside| !aside.exists());
-        rename(folder, &aside.expect("there is always a next number"), PATIENCE).map_err(writing(folder))
+        let aside = aside.expect("there is always a next number");
+        (self.rename)(folder, &aside, PATIENCE).map_err(writing(folder))?;
+        Ok(Some(aside))
     }
 
     /// Only what Coy put there: a home can lie in a folder of the person's that has `downloads` already. Nothing depends on it, so what cannot
