@@ -86,7 +86,7 @@ impl ContextEdit {
             ContextEditState::Stopped => "Stopped before the context was tidied: nothing was taken out",
             ContextEditState::Limit => "The head did not decide in time what it no longer needs: nothing was taken out",
             ContextEditState::Failed => "The context could not be tidied: nothing was taken out",
-            ContextEditState::Undone => "All that was taken out is back in the context",
+            ContextEditState::Undone => "What was taken out is back in the context",
         }
     }
 

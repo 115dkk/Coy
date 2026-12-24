@@ -155,9 +155,9 @@ It takes the history's place only when somebody comes back after the end.
 
 **When the entry is gone** before a turn begins (its lifetime ran out, or the
 provider, model or account changed), sending everything again costs the full
-price once whatever is done. `whenGone` says what happens. `leave` sends the
+price once whatever is done. `whenGone` says what happens. `leave`, the default, sends the
 conversation as it is. `summarise` puts a summary in the history's place, from
-20 000 tokens on. `headEdits`, the default, lets the head take out of its own
+20 000 tokens on. `headEdits` lets the head take out of its own
 context what it no longer needs:
 
 - It happens inside the turn, after the person's message is stored and shown and

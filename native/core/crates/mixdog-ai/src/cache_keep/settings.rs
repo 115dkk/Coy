@@ -1,9 +1,8 @@
 //! `agent.promptCache` of the agent config: whether the cache of a resting conversation is kept, from which share of its
 //! lifetime on, whether a summary is written instead, and what happens to a conversation whose entry is gone.
 //!
-//! A decision from before this setting counts (ADR 0026): an idle rule somebody switched off (`autoClear.enabled: false`)
-//! leaves a conversation alone, and the switch of upstream's learned rule (`promptCacheWarming`) goes on with that rule. Both
-//! only until something is stored here.
+//! A decision from before this setting counts (ADR 0026): the switch of upstream's learned rule (`promptCacheWarming`) goes on with
+//! that rule until something is stored here.
 
 use serde_json::{Map, Value, json};
 
@@ -31,9 +30,10 @@ pub enum Before {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum WhenGone {
     /// The head takes out of its own context what it no longer needs.
-    #[default]
     HeadEdits,
     Summarise,
+    /// The default as long as the edit has not been tried with each provider in earnest (ADR 0026), and what a word of a newer Coy reads as.
+    #[default]
     Leave,
 }
 
@@ -101,10 +101,7 @@ impl PromptCache {
     /// The settings `agent` states. A field that holds nothing usable (a hand-edited file) reads as its default.
     pub fn of(agent: &Doc) -> Self {
         let default = Self::default();
-        let Some(stored) = Self::stored(agent) else {
-            let idle_off = agent.get("autoClear").and_then(|rule| rule.get("enabled")) == Some(&Value::Bool(false));
-            return Self { when_gone: if idle_off { WhenGone::Leave } else { default.when_gone }, ..default };
-        };
+        let Some(stored) = Self::stored(agent) else { return default };
         Self {
             keep: stored.get("keep").and_then(Value::as_bool).unwrap_or(default.keep),
             share: share_of(stored.get("share")).unwrap_or(default.share),
@@ -190,22 +187,20 @@ mod tests {
     }
 
     #[test]
-    fn without_a_stored_setting_the_cache_is_kept_and_the_head_edits() {
+    fn without_a_stored_setting_the_cache_is_kept_and_a_conversation_stays_whole() {
         let settings = PromptCache::of(&agent(json!({})));
-        assert_eq!(settings, PromptCache { keep: true, share: 10, before: Before::Refresh, when_gone: WhenGone::HeadEdits });
+        assert_eq!(settings, PromptCache { keep: true, share: 10, before: Before::Refresh, when_gone: WhenGone::Leave });
         assert_eq!(PromptCache::rule(&agent(json!({}))), Rule::Share(settings));
     }
 
     #[test]
     fn what_somebody_decided_before_counts_until_something_is_stored() {
-        let idle_off = agent(json!({ "autoClear": { "enabled": false } }));
-        assert_eq!(PromptCache::of(&idle_off).when_gone, WhenGone::Leave);
-        assert_eq!(PromptCache::of(&agent(json!({ "autoClear": { "enabled": true } }))).when_gone, WhenGone::HeadEdits);
-        let mut stored = idle_off.clone();
-        stored.insert(KEY.into(), PromptCache::section(&idle_off, &json!({ "share": 5 })).expect("stored"));
-        assert_eq!(PromptCache::of(&stored).when_gone, WhenGone::Leave, "the first write keeps what counted");
+        let mut stored = agent(json!({}));
         stored.insert(KEY.into(), PromptCache::section(&stored, &json!({ "whenGone": "headEdits" })).expect("stored"));
-        assert_eq!(PromptCache::of(&stored).when_gone, WhenGone::HeadEdits, "and a later decision wins");
+        stored.insert(KEY.into(), PromptCache::section(&stored, &json!({ "share": 5 })).expect("stored"));
+        assert_eq!(PromptCache::of(&stored).when_gone, WhenGone::HeadEdits, "what was chosen stays when something else is changed");
+        let newer = agent(json!({ "promptCache": { "whenGone": "askFirst" } }));
+        assert_eq!(PromptCache::of(&newer).when_gone, WhenGone::Leave, "a word of a newer Coy changes no conversation");
 
         let learned = agent(json!({ "promptCacheWarming": true }));
         assert_eq!(PromptCache::rule(&learned), Rule::Learned, "only upstream's switch is on");
@@ -235,7 +230,7 @@ mod tests {
             assert!(PromptCache::section(&none, &refused).is_err(), "{refused}");
         }
         let whole = PromptCache::section(&none, &json!({ "before": "summary" })).expect("taken");
-        assert_eq!(whole, json!({ "keep": true, "share": 10, "before": "summary", "whenGone": "headEdits" }));
+        assert_eq!(whole, json!({ "keep": true, "share": 10, "before": "summary", "whenGone": "leave" }));
         assert_eq!(PromptCache::of(&agent(json!({ "promptCache": { "share": 90, "before": 3 } }))), PromptCache::default(), "a hand-edited file");
     }
 

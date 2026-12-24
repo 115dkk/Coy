@@ -261,7 +261,7 @@ key's source.
   disable it.
 - `set_prompt_cache` takes `promptCache` with any of `keep`, `share` (2 to 20
   percent), `before` (`refresh` | `summary`) and `whenGone` (`headEdits` |
-  `summarise` | `leave`). It decides for Lead sessions and chats, where idle
+  `summarise` | `leave`, the default). It decides for Lead sessions and chats, where idle
   clearing no longer does; bots, headless runs and heartbeats keep the idle
   rule. `summary` and `summarise` need Auto-compact: the answer's
   `beforeApplies` and `whenGoneApplies` say whether a choice does anything.

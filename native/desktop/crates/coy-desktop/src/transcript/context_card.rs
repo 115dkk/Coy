@@ -22,6 +22,14 @@ pub(super) struct Edited {
 }
 
 impl TranscriptView {
+    /// How many parts the head took out in the edit.
+    pub fn parts_taken_out(&self, edit: &str) -> usize {
+        match self.mirror.rows().iter().find(|row| row.id() == edit).map(|row| &**row) {
+            Some(Row::ContextEdit { edit, .. }) => edit.parts.len(),
+            _ => 0,
+        }
+    }
+
     /// Nothing is left of the edit that could be put back.
     pub fn edit_is_replaced(&mut self, edit: &str, cx: &mut Context<Self>) {
         if let Some(at) = self.mirror.rows().iter().position(|row| row.id() == edit) {
