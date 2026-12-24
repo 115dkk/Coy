@@ -107,7 +107,12 @@ export class AppPhone {
     const { emulator } = this;
     await emulator.share(file, type);
     const sheet = '컴퓨터로 보내기';
-    const { words } = await emulator.see(/^Coy$|컴퓨터로 보내기/);
+    const either = /^Coy$|컴퓨터로 보내기/;
+    const { words } = await emulator.see(either, { seconds: 15 }).catch(async () => {
+      // The phone shows the first few apps that take the file. The others are further down.
+      await emulator.shell('input', 'swipe', '540', '1900', '540', '700', '400');
+      return emulator.see(either);
+    });
     if (!words.includes(sheet)) {
       await emulator.picture('share-sheet');
       await emulator.tap(word('Coy'));
