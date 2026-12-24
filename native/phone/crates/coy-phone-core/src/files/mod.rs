@@ -356,6 +356,11 @@ impl Files {
         }
     }
 
+    /// Until all that was said here so far is on the disk, or could not be written. An app that is ended before that forgets it.
+    pub async fn is_written(&self) {
+        self.shared.scribe.is_done().await;
+    }
+
     /// Stops moving files and writes down what has come. Offers and transfers stay as they are. It takes five seconds at most: what a
     /// [`Shelf`] has not written down by then the next connection brings again.
     pub async fn close(mut self) {

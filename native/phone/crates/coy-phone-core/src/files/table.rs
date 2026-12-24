@@ -585,8 +585,11 @@ impl Table {
             let row = rows.iter().find(|row| row.id == *id)?;
             // The core has to have heard that this phone gave up, and the line that says so has to be gone. Otherwise the word comes
             // behind the wish and undoes it.
-            let gives_up = row.given_up.is_some() || (row.live.is_some() && row.seen.state == mixdog_app_protocol::v2::files::FileState::Failed);
-            let is_early = wish == Wish::Resume && (is_full || gives_up);
+            let has_failed = row.seen.state == mixdog_app_protocol::v2::files::FileState::Failed;
+            let gives_up = row.given_up.is_some() || (row.live.is_some() && has_failed);
+            // One that is paused has its place in a core that is full, and one that has failed needs one. Were both to wait for a place,
+            // nothing would ever go on once all are paused.
+            let is_early = wish == Wish::Resume && ((is_full && has_failed) || gives_up);
             (wishes.asked.is_none() && wishes.patience.is_over() && !is_early).then(|| {
                 wishes.asked = Some(nth);
                 (*id, wish, nth)
@@ -1103,6 +1106,21 @@ mod tests {
         assert_eq!(table.next_offers().len(), 1);
         table.offered(id(1), Heard::Full, table.heard);
         assert_eq!(table.next_offers().len(), 0, "until another one ends");
+    }
+
+    /// Everything that a full core has is paused, so no place gets free by itself. The person goes on with it.
+    #[test]
+    fn what_is_paused_goes_on_although_the_core_is_full() {
+        let mut table = noted(&[(1, sending(1, true)), (2, sending(2, true)), (3, sending(3, false))]);
+        table.hear_all(vec![seen(1, "toComputer", 5, "paused"), seen(2, "toComputer", 5, "failed")], Vec::new(), 0, 1);
+        assert_eq!(table.next_offers().len(), 1);
+        table.offered(id(3), Heard::Full, table.heard);
+        table.wish(id(1), Wish::Resume);
+        table.wish(id(2), Wish::Resume);
+        let asked: Vec<_> = table.next_wishes().into_iter().map(|(id, wish, _)| (id, wish)).collect();
+        assert_eq!(asked, [(id(1), Wish::Resume)], "the one that failed waits for a place");
+        table.hear(seen(1, "toComputer", 5, "done"));
+        assert_eq!(table.next_wishes().len(), 1);
     }
 
     /// Another program of this phone sent it, and its note is being read.
