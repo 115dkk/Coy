@@ -71,6 +71,8 @@ const SLOW: Duration = Duration::from_millis(300);
 const KEEPS: Duration = Duration::from_millis(50);
 /// How long after a click or a key what the page opens is taken for what the person wanted.
 const FOLLOWS: Duration = Duration::from_secs(1);
+/// The same of what it copies. A page that is busy copies late, and nothing would say that the clipboard has not got it.
+const COPIES: Duration = Duration::from_secs(5);
 /// The connection to the core may have been lost together with the page, and says so a moment later.
 const SETTLES: Duration = Duration::from_millis(300);
 
@@ -161,22 +163,34 @@ enum Line {
     TooLong,
 }
 
-/// The last click or key of the person in the page, which is good for one thing that the page opens.
+/// The last click or key of the person in the page, which is good for one thing that the page opens, and for what it copies.
 #[derive(Default)]
-struct Hand(Option<Instant>);
+struct Hand {
+    at: Option<Instant>,
+    /// The page has opened something for it.
+    used: bool,
+}
 
 impl Hand {
     fn acts(&mut self) {
-        self.0 = Some(Instant::now());
+        *self = Self { at: Some(Instant::now()), used: false };
     }
 
     /// The button that went down comes up. What the page has opened in between was all of it.
     fn goes_on(&mut self) {
-        self.0 = self.0.map(|_| Instant::now());
+        self.at = self.at.map(|_| Instant::now());
+    }
+
+    fn within(&self, time: Duration, now: Instant) -> bool {
+        self.at.is_some_and(|at| now.saturating_duration_since(at) <= time)
     }
 
     fn takes(&mut self, now: Instant) -> bool {
-        self.0.take().is_some_and(|at| now.saturating_duration_since(at) <= FOLLOWS)
+        !std::mem::replace(&mut self.used, true) && self.within(FOLLOWS, now)
+    }
+
+    fn copies(&self, now: Instant) -> bool {
+        self.within(COPIES, now)
     }
 }
 
@@ -553,9 +567,9 @@ impl PageDocument {
                     self.tell(Line::Went(url), cx);
                 }
             }
-            // A page that nobody is in does not get at the clipboard.
+            // A page gets at the clipboard while somebody does something in it, and not at any time: what is pasted next may be a command.
             ToDesktop::Copied { text } => {
-                if self.focus.is_focused(window) {
+                if self.has_keys && self.hand.copies(Instant::now()) {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
             }
@@ -690,7 +704,12 @@ impl PageDocument {
     fn travel(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(url) = self.behind().filter(|_| back) {
             self.is_at(url, window, cx);
-            return self.stands(State::There, cx);
+            self.stands(State::There, cx);
+            // It may have asked something meanwhile.
+            if self.focus.is_focused(window) {
+                self.focus_handle(cx).focus(window, cx);
+            }
+            return;
         }
         let can = if back { self.facts.back } else { self.facts.forward };
         if can {
@@ -1040,6 +1059,16 @@ mod tests {
         hand.acts();
         hand.goes_on();
         assert!(hand.takes(now()));
+    }
+
+    #[test]
+    fn a_page_copies_only_for_somebody() {
+        let mut hand = Hand::default();
+        assert!(!hand.copies(Instant::now()), "nobody has pressed anything");
+        hand.acts();
+        assert!(hand.takes(Instant::now()) && hand.copies(Instant::now()), "what it has opened does not count");
+        assert!(hand.copies(Instant::now() + FOLLOWS * 2), "it was busy");
+        assert!(!hand.copies(Instant::now() + COPIES * 2), "that was for something else");
     }
 
     #[test]
