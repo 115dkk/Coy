@@ -1,5 +1,5 @@
-//! The files that an answer names. A link to one, and a path in code (`src/main.rs:12`), open in the work pane; every other link goes to
-//! the system, as before.
+//! The files and the pages that an answer names. A link to a file or to a page of this computer opens in the work pane, and so does a piece of
+//! code that is the way to one (`src/main.rs:12`, `localhost:3000`). Every other link goes to the system.
 
 use std::borrow::Cow;
 
@@ -7,8 +7,9 @@ use gpui_kit::{App, ClickEvent, Window};
 
 use super::document::{DocumentKey, Open, Spot};
 use super::folder::FilePath;
+use super::page;
 
-/// Goes where a link of an answer leads.
+/// Goes where a link of an answer leads. With Ctrl a page opens in the person's browser.
 pub fn follow(url: &str, event: &ClickEvent, window: &mut Window, cx: &mut App) {
     match (target(url), super::here(cx)) {
         (Some((path, at)), Some(folder)) => {
@@ -16,7 +17,7 @@ pub fn follow(url: &str, event: &ClickEvent, window: &mut Window, cx: &mut App) 
             let how = if event.click_count() > 1 { Open::keep(key) } else { Open::glance(key) };
             super::open(&folder, how.at(at), window, cx);
         }
-        _ => cx.open_url(url),
+        _ => page::follow(url, event.modifiers().control, window, cx),
     }
 }
 
@@ -74,7 +75,7 @@ fn names_file(code: &str) -> bool {
     ending && plain && !numbers && !path.contains("//") && (at.is_some() || path.len() > name.len()) && target(code).is_some()
 }
 
-/// Makes links of the paths that stand in code. Blocks of code stay as they are, and so does code that is in a link already.
+/// Makes links of the paths and the addresses of this computer that stand in code. Blocks of code stay as they are, and so does code that is in a link already.
 pub fn linked(markdown: &str) -> Cow<'_, str> {
     if !markdown.contains('`') {
         return Cow::Borrowed(markdown);
@@ -111,11 +112,13 @@ fn link_line(line: &str, out: &mut String) -> bool {
         let (code, after) = (&rest[begins..end], &rest[end + ticks..]);
         let in_link = rest[..at].ends_with('[') || after.starts_with("](");
         out.push_str(&rest[..at]);
-        if ticks == 1 && !in_link && names_file(code) {
-            out.push_str(&format!("[`{code}`](<{code}>)"));
-            found = true;
-        } else {
-            out.push_str(&rest[at..end + ticks]);
+        let leads_to = |code: &str| if names_file(code) { Some(code.to_owned()) } else { page::in_code(code).map(String::from) };
+        match (ticks == 1 && !in_link).then_some(code).and_then(leads_to) {
+            Some(to) => {
+                out.push_str(&format!("[`{code}`](<{to}>)"));
+                found = true;
+            }
+            None => out.push_str(&rest[at..end + ticks]),
         }
         rest = after;
     }
@@ -148,12 +151,16 @@ mod tests {
         assert_eq!(linked("See `src/main.rs:12`."), "See [`src/main.rs:12`](<src/main.rs:12>).");
         assert_eq!(linked("`설정/읽기.rs` 끝"), "[`설정/읽기.rs`](<설정/읽기.rs>) 끝");
         assert_eq!(linked("`settings.rs:3`과 `a/b.toml`"), "[`settings.rs:3`](<settings.rs:3>)과 [`a/b.toml`](<a/b.toml>)");
+        assert_eq!(linked("`localhost:3000`에서 봅니다."), "[`localhost:3000`](<http://localhost:3000/>)에서 봅니다.");
+        assert_eq!(linked("Open `http://127.0.0.1:5173/a`"), "Open [`http://127.0.0.1:5173/a`](<http://127.0.0.1:5173/a>)");
         let as_they_are = [
             "`settings.rs`",
             "`and/or`",
             "`Config::default()`",
             "`1.2/3.4`",
             "`https://coy.dev/a.html`",
+            "`3000`",
+            "[`localhost:3000`](https://x.y)",
             "`cargo run a/b.rs`",
             "``src/main.rs:12``",
             "[`src/main.rs`](https://x.y)",

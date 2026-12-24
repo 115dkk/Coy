@@ -35,7 +35,7 @@ use crate::strings::{self, I18n, now_ms, t, t_with};
 use crate::theme::AppTheme;
 use crate::tool_words;
 use crate::widgets::{Look, action};
-use crate::workbench::{self, DiffOf, DocumentKey, FilePath, Open, Spot, links};
+use crate::workbench::{self, DiffOf, DocumentKey, FilePath, Open, Spot, links, page};
 use crate::working_mark::WorkingMark;
 
 mod agent_card;
@@ -341,6 +341,13 @@ pub struct RowView {
     /// The same of an edit of the context, and what is known of it beside its row.
     edited: context_card::Edited,
     marks: find::Marks,
+    /// The addresses of this computer in the output of a tool.
+    addresses: Vec<(Range<usize>, String)>,
+}
+
+/// The addresses that a click on the output of a tool leads to.
+fn addresses_of(row: &Row) -> Vec<(Range<usize>, String)> {
+    if let Row::ToolCall { card, .. } = row { page::in_output(&card.displayed_result_body_text) } else { Vec::new() }
 }
 
 /// The Markdown a row shows, now or once it is opened.
@@ -360,6 +367,7 @@ impl RowView {
         let markdown = markdown_of(&row).map(|text| cx.new(|cx| TextViewState::markdown(&text, cx)));
         let open = rows::starts_open(&row);
         RowView {
+            addresses: addresses_of(&row),
             row,
             transcript,
             open,
@@ -403,6 +411,7 @@ impl RowView {
             markdown.update(cx, |state, cx| state.set_text(&text, cx));
         }
         self.tool_tick = None;
+        self.addresses = addresses_of(&row);
         self.row = row;
         cx.notify();
     }
@@ -600,7 +609,7 @@ impl RowView {
                         .text_size(app.font_code)
                         .line_height(app.line_ui)
                         .code_font(cx)
-                        .child(self.marks.text(Part::Body, card.displayed_result_body_text.clone(), app)),
+                        .child(self.marks.text_with(Part::Body, card.displayed_result_body_text.clone(), &self.addresses, app)),
                 )
             })
             .children(verdict.as_ref().map(|verdict| crate::verdict::band(verdict, app, cx)))

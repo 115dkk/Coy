@@ -20,6 +20,7 @@ use super::super::document::{DocumentKey, Open, Spot};
 use super::super::folder::FilePath;
 use super::super::fs::Disk;
 use super::super::keys::Find;
+use super::super::page;
 use super::hub::board;
 use super::{Copy, Goes, Paste, State, TerminalDocument};
 use crate::confirm::{self, Choice};
@@ -340,7 +341,7 @@ impl TerminalDocument {
         match event.button {
             MouseButton::Left => {
                 if let Some((target, _)) = self.pointer.link.clone().filter(|_| event.modifiers.control) {
-                    return self.go(target, window, cx);
+                    return self.go(target, event.modifiers.shift, window, cx);
                 }
                 let side = if right { Side::Right } else { Side::Left };
                 let mut screen = self.screen.lock();
@@ -502,10 +503,11 @@ impl TerminalDocument {
 
     // Links.
 
-    fn go(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+    /// A page of this computer opens beside the terminal, or in the person's browser if it is to go `elsewhere`.
+    fn go(&mut self, target: Target, elsewhere: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.pointer.link = None;
         let (path, line, column) = match target {
-            Target::Web(address) => return cx.open_url(&address),
+            Target::Web(address) => return page::follow(&address, elsewhere, window, cx),
             Target::File { path, line, column } => (FilePath::new(&self.folder, &path), line, column),
         };
         let Some(core) = board(cx).read(cx).core().cloned() else { return };
@@ -536,12 +538,18 @@ impl TerminalDocument {
                 Target::Web(address) => ("Open link", "Copy link", address.clone()),
                 Target::File { path, .. } => ("Open file", "Copy path", path.clone()),
             };
-            menu = menu
-                .item(PopupMenuItem::new(t(cx, open)).on_click(move |_, window, cx| {
-                    let _ = this.update(cx, |this, cx| this.go(target.clone(), window, cx));
-                }))
-                .item(PopupMenuItem::new(t(cx, copy)).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))))
-                .separator();
+            let go = |label: &str, elsewhere: bool| {
+                let (this, target) = (this.clone(), target.clone());
+                PopupMenuItem::new(t(cx, label)).on_click(move |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| this.go(target.clone(), elsewhere, window, cx));
+                })
+            };
+            menu = menu.item(go(open, false));
+            if matches!(&target, Target::Web(address) if page::shows(address, cx).is_some()) {
+                menu = menu.item(go("Open in browser", true));
+            }
+            menu =
+                menu.item(PopupMenuItem::new(t(cx, copy)).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))).separator();
         }
         let selected = self.screen.lock().selected().is_some();
         let this = cx.weak_entity();

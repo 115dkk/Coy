@@ -5,6 +5,9 @@
 //! terminals either ([`stays_coys`]). The rule holds by itself: an entry says whether it holds in a terminal, a test compares that with
 //! the rule, and [`bind`] frees every other key there, those of the Kit among them. The frame draws each terminal in the context
 //! [`TERMINAL`], so its part has nothing to do for this and takes its keys with `on_key_down`.
+//!
+//! **So does a page**, as far as it is the page and not the bar over it ([`PAGE_FACE`]). Coy keeps there what holds everywhere, the closing of
+//! a tab, and the few keys of the bar, which every browser keeps for itself too ([`stays_over_a_page`]).
 
 use std::sync::OnceLock;
 
@@ -15,6 +18,9 @@ use super::Side;
 /// The key context of every document, and with it that of a terminal.
 pub const DOCUMENT: &str = "Document";
 pub const TERMINAL: &str = "Terminal";
+/// That of a page with its bar, and that of the page alone, which has a use for every key.
+pub const PAGE: &str = "Page";
+pub const PAGE_FACE: &str = "PageFace";
 /// That of a view in the side panel.
 pub const SIDE_VIEW: &str = "SideView";
 
@@ -32,6 +38,8 @@ pub enum Holds {
     Everywhere,
     NotInTerminal,
     InTerminal,
+    /// In a page and in the bar over it.
+    InPage,
 }
 
 impl Holds {
@@ -41,6 +49,7 @@ impl Holds {
             // As far out as it goes: what a field has bound itself, as an editor has Ctrl+F, comes first there.
             Holds::NotInTerminal => Some("Root && !Terminal"),
             Holds::InTerminal => Some(TERMINAL),
+            Holds::InPage => Some(PAGE),
         }
     }
 }
@@ -95,6 +104,8 @@ impl Shortcut {
     }
 }
 
+const CLOSE: &str = "Close tab";
+
 pub const TABLE: &[Shortcut] = &[
     Shortcut { label: "Go to File…", keys: "ctrl-p", holds: Holds::NotInTerminal, does: Does::Run(crate::quick_open::open) },
     Shortcut { label: crate::quick_open::COMMANDS, keys: "ctrl-shift-p", holds: Holds::Everywhere, does: Does::Run(crate::quick_open::open_commands) },
@@ -114,8 +125,8 @@ pub const TABLE: &[Shortcut] = &[
     Shortcut { label: "Show the terminal", keys: "ctrl-`", holds: Holds::Everywhere, does: Does::Run(super::show_terminal) },
     Shortcut { label: "Hide or show the work pane", keys: "ctrl-\\", holds: Holds::NotInTerminal, does: Does::Run(super::toggle_pane) },
     Shortcut { label: "Widen the work pane", keys: "ctrl-shift-m", holds: Holds::Everywhere, does: Does::Run(super::widen_pane) },
-    Shortcut { label: "Close tab", keys: "ctrl-w", holds: Holds::NotInTerminal, does: Does::Run(super::close_document) },
-    Shortcut { label: "Close tab", keys: "ctrl-shift-w", holds: Holds::InTerminal, does: Does::Run(super::close_document) },
+    Shortcut { label: CLOSE, keys: "ctrl-w", holds: Holds::NotInTerminal, does: Does::Run(super::close_document) },
+    Shortcut { label: CLOSE, keys: "ctrl-shift-w", holds: Holds::InTerminal, does: Does::Run(super::close_document) },
     Shortcut { label: "Next tab", keys: "ctrl-tab", holds: Holds::Everywhere, does: Does::Run(|window, cx| super::step_document(1, window, cx)) },
     Shortcut { label: "Previous tab", keys: "ctrl-shift-tab", holds: Holds::Everywhere, does: Does::Run(|window, cx| super::step_document(-1, window, cx)) },
     Shortcut { label: "Find", keys: "ctrl-f", holds: Holds::NotInTerminal, does: asks::<Find>() },
@@ -124,6 +135,11 @@ pub const TABLE: &[Shortcut] = &[
     Shortcut { label: "Find", keys: "ctrl-shift-f", holds: Holds::InTerminal, does: asks::<Find>() },
     Shortcut { label: "Copy", keys: "ctrl-shift-c", holds: Holds::InTerminal, does: asks::<super::terminal::Copy>() },
     Shortcut { label: "Paste", keys: "ctrl-shift-v", holds: Holds::InTerminal, does: asks::<super::terminal::Paste>() },
+    Shortcut { label: "Address", keys: "ctrl-l", holds: Holds::InPage, does: asks::<super::page::ToAddress>() },
+    Shortcut { label: "Reload", keys: "ctrl-r", holds: Holds::InPage, does: asks::<super::page::Reload>() },
+    Shortcut { label: "Reload", keys: "f5", holds: Holds::InPage, does: asks::<super::page::Reload>() },
+    Shortcut { label: "Back", keys: "alt-left", holds: Holds::InPage, does: asks::<super::page::Back>() },
+    Shortcut { label: "Forward", keys: "alt-right", holds: Holds::InPage, does: asks::<super::page::Forward>() },
     Shortcut { label: "Next change", keys: "f7", holds: Holds::NotInTerminal, does: asks::<super::diff::NextChange>() },
     Shortcut { label: "Previous change", keys: "shift-f7", holds: Holds::NotInTerminal, does: asks::<super::diff::PreviousChange>() },
 ];
@@ -136,19 +152,34 @@ pub fn shown(label: &str) -> Option<String> {
 /// Whether Coy takes this in a terminal too.
 fn stays_coys(keys: &Keystroke) -> bool {
     let Modifiers { control, shift, alt, platform, .. } = keys.modifiers;
-    let size_of_text = ["=", "+", "-", "0"].contains(&keys.key.as_str());
-    control && !alt && !platform && (shift || size_of_text || ["tab", "`"].contains(&keys.key.as_str()))
+    control && !alt && !platform && (shift || is_size_of_text(keys) || ["tab", "`"].contains(&keys.key.as_str()))
 }
 
-/// What frees, in a terminal, the keys that others have bound.
-fn freed<'a>(bound: impl IntoIterator<Item = &'a KeyBinding>) -> Vec<KeyBinding> {
+fn is_size_of_text(keys: &Keystroke) -> bool {
+    let Modifiers { control, alt, platform, .. } = keys.modifiers;
+    control && !alt && !platform && ["=", "+", "-", "0"].contains(&keys.key.as_str())
+}
+
+/// Whether Coy takes this while a page has the keys.
+fn stays_over_a_page(keys: &Keystroke) -> bool {
+    let holds = |shortcut: &&Shortcut| match shortcut.holds {
+        Holds::Everywhere | Holds::InPage => true,
+        Holds::NotInTerminal => shortcut.label == CLOSE,
+        Holds::InTerminal => false,
+    };
+    let keys_of = |shortcut: &Shortcut| Keystroke::parse(shortcut.keys).is_ok_and(|its| written(&its) == written(keys));
+    is_size_of_text(keys) || TABLE.iter().filter(holds).any(keys_of)
+}
+
+/// What frees, where the `context` is, the keys that others have bound, but for those that stay.
+fn freed<'a>(bound: impl IntoIterator<Item = &'a KeyBinding>, context: &str, stays: fn(&Keystroke) -> bool) -> Vec<KeyBinding> {
     let mut freed: Vec<KeyBinding> = Vec::new();
     for binding in bound {
         // One of several strokes would hold back the first of them.
         let Some(first) = binding.keystrokes().first() else { continue };
         let keys = written(first.inner());
-        if !stays_coys(first.inner()) && !freed.iter().any(|known| written(known.keystrokes()[0].inner()) == keys) {
-            freed.push(KeyBinding::new(leaked(keys), NoAction, Some(TERMINAL)));
+        if !stays(first.inner()) && !freed.iter().any(|known| written(known.keystrokes()[0].inner()) == keys) {
+            freed.push(KeyBinding::new(leaked(keys), NoAction, Some(context)));
         }
     }
     freed
@@ -186,9 +217,12 @@ pub fn bind(cx: &mut App) {
     if BOUND.set(()).is_err() {
         return;
     }
-    let freed = freed(cx.key_bindings().borrow().bindings());
-    cx.bind_keys(freed);
+    let in_terminal = freed(cx.key_bindings().borrow().bindings(), TERMINAL, stays_coys);
+    cx.bind_keys(in_terminal);
     cx.bind_keys(bindings());
+    // The table's own among them.
+    let in_page = freed(cx.key_bindings().borrow().bindings(), PAGE_FACE, stays_over_a_page);
+    cx.bind_keys(in_page);
     cx.on_action(|pressed: &Pressed, cx| {
         let Pressed(at) = *pressed;
         // The window is in the middle of the key press.
@@ -222,6 +256,8 @@ mod tests {
         Some(match action.as_any().downcast_ref::<Pressed>() {
             Some(Pressed(at)) => TABLE[*at].label,
             None if action.as_any().is::<Find>() => "Find",
+            None if action.as_any().is::<super::super::page::Reload>() => "Reload",
+            None if action.as_any().is::<super::super::page::Back>() => "Back",
             None => "another's",
         })
     }
@@ -241,21 +277,26 @@ mod tests {
 
     fn keymap() -> Keymap {
         let others = others();
-        let freed = freed(&others);
+        let in_terminal = freed(&others, TERMINAL, stays_coys);
         let mut keymap = Keymap::default();
         keymap.add_bindings(others);
-        keymap.add_bindings(freed);
+        keymap.add_bindings(in_terminal);
         keymap.add_bindings(bindings());
+        let in_page = freed(keymap.bindings(), PAGE_FACE, stays_over_a_page);
+        keymap.add_bindings(in_page);
         keymap
     }
 
     const IN_TERMINAL: [&str; 3] = ["Root", DOCUMENT, "Document Terminal"];
     const IN_FILE: [&str; 3] = ["Root", DOCUMENT, "Input"];
     const IN_COMPOSER: [&str; 2] = ["Root", "Input"];
+    const IN_PAGE: [&str; 3] = ["Root", "Document Page", PAGE_FACE];
+    const IN_ADDRESS: [&str; 3] = ["Root", "Document Page", "Input"];
 
     #[test]
     fn a_shortcut_holds_in_a_terminal_only_by_the_rule() {
-        for shortcut in TABLE {
+        // Those of a page are bound where no terminal is.
+        for shortcut in TABLE.iter().filter(|shortcut| shortcut.holds != Holds::InPage) {
             let coys = stays_coys(&Keystroke::parse(shortcut.keys).unwrap());
             assert_eq!(shortcut.holds != Holds::NotInTerminal || shortcut.keys == "ctrl-shift-f", coys, "{}", shortcut.keys);
             assert_ne!((shortcut.holds, coys), (Holds::Everywhere, false), "{}", shortcut.keys);
@@ -284,6 +325,28 @@ mod tests {
         }
         // A field in a terminal, such as the one to find with, is a field as any other.
         assert_eq!(pressed(&keymap, "ctrl-a", &["Root", "Document Terminal", "Input"]), Some("another's"));
+    }
+
+    #[test]
+    fn a_page_keeps_its_keys_and_its_bar_is_a_field_as_any_other() {
+        let keymap = keymap();
+        for keys in ["ctrl-c", "ctrl-a", "ctrl-f", "ctrl-g", "ctrl-s", "ctrl-p", "ctrl-shift-f", "ctrl-\\", "tab", "shift-tab", "escape", "enter", "f7"] {
+            assert_eq!(pressed(&keymap, keys, &IN_PAGE), None, "{keys} is the page's");
+        }
+        let coys = [("ctrl-w", "Close tab"), ("ctrl-tab", "Next tab"), ("ctrl-shift-p", crate::quick_open::COMMANDS), ("ctrl-`", "Show the terminal")];
+        let bars = [("ctrl-r", "Reload"), ("f5", "Reload"), ("alt-left", "Back")];
+        for (keys, label) in coys.into_iter().chain(bars) {
+            for contexts in [&IN_PAGE, &IN_ADDRESS] {
+                assert_eq!(pressed(&keymap, keys, contexts), Some(label), "{keys} in {contexts:?}");
+            }
+        }
+        for keys in ["ctrl-=", "ctrl--", "ctrl-0"] {
+            assert_eq!(pressed(&keymap, keys, &IN_PAGE), Some("another's"), "{keys} is the size of the text");
+        }
+        for keys in ["ctrl-a", "tab", "escape", "enter"] {
+            assert_eq!(pressed(&keymap, keys, &IN_ADDRESS), Some("another's"), "{keys}");
+        }
+        assert_eq!(pressed(&keymap, "ctrl-r", &IN_FILE), None);
     }
 
     #[test]

@@ -26,7 +26,7 @@ use super::document::{AnyDocument, Closing, DocumentEvent, DocumentKey, Mark, Op
 use super::folder::{FilePath, Folder};
 use super::fs::{Disk, Entry};
 use super::side::{BAND, band_button, reachable};
-use super::{Workbench, keys, makers, terminal};
+use super::{Workbench, keys, makers, page, terminal};
 use crate::confirm;
 use crate::connection::Core;
 use crate::fonts;
@@ -63,8 +63,11 @@ impl Focusable for Page {
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let context =
-            if matches!(self.key, DocumentKey::Terminal { .. }) { format!("{} {}", keys::DOCUMENT, keys::TERMINAL) } else { keys::DOCUMENT.to_owned() };
+        let context = match self.key {
+            DocumentKey::Terminal { .. } => format!("{} {}", keys::DOCUMENT, keys::TERMINAL),
+            DocumentKey::Page { .. } => format!("{} {}", keys::DOCUMENT, keys::PAGE),
+            _ => keys::DOCUMENT.to_owned(),
+        };
         div().size_full().bg(AppTheme::global(cx).sheet).key_context(context.as_str()).track_focus(&self.frame).child(self.document.view())
     }
 }
@@ -658,8 +661,7 @@ impl Render for Pane {
         if !self.pages.is_empty() {
             return frame.child(self.area.clone());
         }
-        let offer = |id: &'static str, icon: Icon, label: &'static str, words: SharedString| {
-            let shortcut = keys::TABLE.iter().find(|shortcut| shortcut.label == label);
+        let line = |id: &'static str, icon: Icon, words: SharedString, keys: Option<String>| {
             reachable(h_flex().id(id), &app)
                 .w(px(260.))
                 .h(px(32.))
@@ -672,13 +674,21 @@ impl Render for Pane {
                 .hover(|style| style.bg(app.hover).text_color(app.text))
                 .child(icon.size(px(16.)).flex_none().text_color(app.icon_muted))
                 .child(div().flex_1().min_w_0().truncate().child(words))
-                .children(keys::shown(label).map(|keys| div().flex_none().text_size(app.font_meta).text_color(app.text_muted).child(keys)))
-                .on_click(move |_, window, cx| {
-                    if let Some(shortcut) = shortcut {
-                        shortcut.run(window, cx);
-                    }
-                })
+                .children(keys.map(|keys| div().flex_none().text_size(app.font_meta).text_color(app.text_muted).child(keys)))
         };
+        let offer = |id: &'static str, icon: Icon, label: &'static str, words: SharedString| {
+            let shortcut = keys::TABLE.iter().find(|shortcut| shortcut.label == label);
+            line(id, icon, words, keys::shown(label)).on_click(move |_, window, cx| {
+                if let Some(shortcut) = shortcut {
+                    shortcut.run(window, cx);
+                }
+            })
+        };
+        let folder = self.folder.clone();
+        let new_page = page::is_offered(cx).then(|| {
+            let line = line("open-page", Icon::new(IconName::Globe), t(cx, "New page"), None);
+            line.on_click(move |_, window, cx| page::new(&folder, window, cx))
+        });
         frame.flex().flex_col().child(h_flex().h(px(BAND)).flex_none().justify_end().pr(px(8.)).children(self.back(&app, cx))).child(
             v_flex()
                 .flex_1()
@@ -688,7 +698,8 @@ impl Render for Pane {
                 .child(offer("go-to-file", Icon::new(Lucide::FileSearch), "Go to File…", t(cx, "Go to File…")))
                 .child(offer("open-files", Icon::new(IconName::Folder), "Show files", t(cx, "Files")))
                 .child(offer("open-changes", Icon::new(Lucide::FileDiff), "Show changes", t(cx, "Changes")))
-                .child(offer("open-terminal", Icon::new(IconName::SquareTerminal), "Show the terminal", t(cx, "New terminal"))),
+                .child(offer("open-terminal", Icon::new(IconName::SquareTerminal), "Show the terminal", t(cx, "New terminal")))
+                .children(new_page),
         )
     }
 }
@@ -753,7 +764,8 @@ impl TabStrip {
     fn tab(&self, group: &TabGroupContext, at: usize, page: &Entity<Page>, app: &AppTheme, cx: &mut App) -> AnyElement {
         let active = at == group.active_ix();
         let (document, kept) = (page.read(cx).document.clone(), page.read(cx).kept);
-        let (title, icon, tooltip) = (document.title(cx), document.icon(cx), document.tooltip(cx));
+        let (title, tooltip) = (document.title(cx), document.tooltip(cx));
+        let sign = document.sign(cx).unwrap_or_else(|| document.icon(cx).size(px(15.)).flex_none().into_any_element());
         let (unsaved, mark) = (document.unsaved(cx), document.mark(cx));
         let folder = self.pane.read_with(cx, |pane, cx| pane.told_apart(page, cx)).ok().flatten();
         let name = SharedString::from(format!("document-{}", page.entity_id()));
@@ -838,7 +850,7 @@ impl TabStrip {
                     .when(active, |plate| plate.bg(app.tab_plate))
                     .when(!active, |plate| plate.group_hover(name.clone(), |style| style.bg(app.hover))),
             )
-            .child(icon.size(px(15.)).flex_none())
+            .child(sign)
             .child(div().min_w_0().truncate().when(active, |label| label.font_weight(fonts::LABEL)).when(!kept, |label| label.italic()).child(title.clone()))
             .children(folder.map(|folder| div().min_w(px(16.)).max_w(px(64.)).truncate().text_size(app.font_meta).text_color(app.text_muted).child(folder)))
             .child(end)
@@ -990,7 +1002,7 @@ impl TabGroupRenderer for TabStrip {
             .ghost()
             .size(px(28.))
             .icon(Icon::new(IconName::Plus).size(px(16.)).text_color(app.text_soft))
-            .tooltip(t(cx, "New terminal"))
+            .tooltip(t(cx, if page::is_offered(cx) { "New tab" } else { "New terminal" }))
             .dropdown_menu(move |menu, window, cx| terminal::new_menu(menu, &folder, window, cx));
         let room = div().id("room").flex_1().h_full().min_w(px(12.)).when(group.is_droppable(), |room| {
             let (group, wash) = (group.clone(), app.hover);
