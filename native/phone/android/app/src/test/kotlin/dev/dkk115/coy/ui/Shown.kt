@@ -12,6 +12,10 @@ import dev.dkk115.coy.core.Doing
 import dev.dkk115.coy.core.Ending
 import dev.dkk115.coy.core.Failure
 import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.FakeCore.Companion.file
+import dev.dkk115.coy.core.FileItem
+import dev.dkk115.coy.core.FileProblem
+import dev.dkk115.coy.core.FileState
 import dev.dkk115.coy.core.Hunk
 import dev.dkk115.coy.core.Lasting
 import dev.dkk115.coy.core.LineKind
@@ -32,18 +36,31 @@ import dev.dkk115.coy.core.SessionItem
 import dev.dkk115.coy.core.ToolState
 import dev.dkk115.coy.core.Verdict
 import dev.dkk115.coy.core.WaitingMessage
+import dev.dkk115.coy.core.toModel
 import dev.dkk115.coy.model.Ask
+import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.model.Net
+import dev.dkk115.coy.model.Parcels
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Stage
+import dev.dkk115.coy.model.Word
 import dev.dkk115.coy.model.homeOf
+import dev.dkk115.coy.model.state
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.Passing
+import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
+import dev.dkk115.coy.ui.files.FilesShown
+import dev.dkk115.coy.ui.files.Share
+import dev.dkk115.coy.ui.files.filesShown
 import dev.dkk115.coy.ui.settings.ComputerLine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -331,6 +348,142 @@ class Shown(private val korean: Boolean) {
     val gone get() = say("회사 PC에 연결할 수 없습니다", "Keine Verbindung zu Büro-PC möglich")
     val advice get() = say("컴퓨터가 켜져 있고 같은 네트워크에 있는지 확인하세요.", "Prüfen Sie, ob der Computer eingeschaltet und im selben Netzwerk ist.")
     val firstConnected get() = say("12월 23일", "23. Dez.")
+
+    private val film = say("시연 영상.mp4", "Vorführung.mp4")
+    private val voice = say("회의 녹음 12월 24일.m4a", "Besprechung 24. Dezember.m4a")
+
+    /** What passes between the phone and the computer, as the library tells it. */
+    fun passing(vararg files: FileItem, net: Net = Net.Free, asking: Asking = Asking.OnMobile, words: Map<String, Word> = emptyMap()) =
+        Passing(mapOf("pc" to Parcels(files.map { it.toModel("pc") }, known = true)), asking, net, words)
+
+    private fun moving(id: String, name: String, size: Long, held: Long, comes: Boolean = true, state: FileState = FileState.MOVING, minutes: Long = 1) =
+        file(id, state, comes, name, size, held, at = NOW - minutes * MINUTE, session = "notes".takeIf { !comes })
+
+    fun filesAsked() = passing(
+        file(
+            "f1",
+            FileState.OFFERED,
+            name = film,
+            size = 1_240_000_000,
+            agent = "import",
+            at = NOW,
+            note = say("새 화면 시연입니다.", "Die neue Ansicht in Aktion."),
+        ),
+        net = Net.Metered,
+    )
+
+    /** It came over Wi-Fi, and the person has left the house. */
+    fun filesStopped() = passing(
+        moving("f1", film, 1_240_000_000, 340_000_000),
+        moving("f2", "coy-arm64-v8a.apk", 48_200_000, 0, state = FileState.WAITING),
+        moving("f3", voice, 82_000_000, 12_000_000, comes = false),
+        net = Net.Metered,
+    )
+
+    fun filesOffered() = passing(file("f1", FileState.OFFERED, name = "build.tar.zst", size = 310_000_000, at = NOW), asking = Asking.Always)
+
+    fun filesMoving() = passing(moving("f1", film, 1_240_000_000, 340_000_000))
+
+    fun filesUnheard() = passing(moving("f1", voice, 82_000_000, 0, comes = false, state = FileState.UNHEARD))
+
+    fun filesMany() = passing(*Array(24) { moving("f$it", "IMG_20261224_1530$it.jpg", 4_200_000, if (it > 14) 4_100_000 else 0, comes = false) })
+
+    /** The page of the files. */
+    fun filesPage(all: Passing, there: Boolean = true): FilesShown {
+        if (there) busy() else away()
+        val shown = filesShown(all, homeNow().computers.first())
+        return shown.copy(steady = shown.going.filter { it.stage == Stage.Moving }.associate { it.ref to 23_400_000L })
+    }
+
+    fun filesBusy() = passing(
+        moving("f3", voice, 82_000_000, 12_000_000, comes = false, state = FileState.PAUSED),
+        moving("f2", "coy-arm64-v8a.apk", 48_200_000, 0, state = FileState.WAITING),
+        moving("f1", film, 1_240_000_000, 340_000_000, minutes = 2),
+        file(
+            "d1",
+            FileState.DONE,
+            name = "coy-0.3.21-arm64-v8a.apk",
+            size = 47_900_000,
+            place = "content://media/1",
+            changedAt = NOW - 25 * MINUTE,
+            agent = "types",
+        ),
+        file("d2", FileState.DONE, comes = false, name = "IMG_20261224_1102.jpg", size = 4_300_000, changedAt = NOW - 60 * 4 * MINUTE),
+        file("d3", FileState.FAILED, name = "design-assets.zip", size = 6_100_000_000, why = FileProblem.NO_SPACE, changedAt = NOW - 60 * 26 * MINUTE),
+        file("d4", FileState.REFUSED, name = "core-dump.bin", size = 9_000_000_000, changedAt = NOW - 60 * 24 * 3 * MINUTE),
+    )
+
+    fun filesAwaitWifi() = passing(
+        moving("f1", film, 1_240_000_000, 340_000_000, state = FileState.WAITING),
+        net = Net.Metered,
+        words =
+            mapOf("f1" to Word.WifiOnly),
+    )
+
+    /** Every reason, once for each way that it can happen in. */
+    fun filesLost(comes: Boolean) = passing(
+        *FileProblem.entries
+            .filter { !comes || it !in setOf(FileProblem.NO_SESSION, FileProblem.NO_DOWNLOADS, FileProblem.TOO_OLD, FileProblem.REFUSED) }
+            .map { file(it.name, FileState.FAILED, comes, it.name.lowercase() + ".zip", 5_000_000, why = it, changedAt = NOW - 5 * MINUTE) }
+            .toTypedArray(),
+    )
+
+    fun filesNone() = passing()
+
+    /** A file was picked and is on its way, one is there, and a message waits for a third. */
+    fun talkPieces(): Talk {
+        val files = passing(moving("p1", voice, 82_000_000, 23_000_000, comes = false), moving("p3", film, 1_240_000_000, 340_000_000, comes = false))
+        val state = { piece: Piece -> piece.state(files.files["pc"], emptySet()) }
+        val pieces = listOf(Piece("p1", voice), Piece("p2", "IMG_20261224_1102.jpg", landed = true)).map { ShownPiece(it, state(it)) }
+        val waits =
+            Outgoing(
+                "o1",
+                "pc",
+                "notes",
+                null,
+                false,
+                say("이 영상에서 자막을 뽑아 줘", "Schreib die Untertitel zu diesem Video"),
+                NOW,
+                Outgoing.State.Waiting,
+                "o1",
+                listOf(Piece("p3", film)),
+            )
+        return talkDone().let { it.copy(outgoing = listOf(waits), pieces = pieces, stateOf = state) }
+    }
+
+    fun talkPieceLost(): Talk {
+        val files = passing(file("p1", FileState.FAILED, comes = false, name = voice, why = FileProblem.UNREADABLE))
+        val state = { piece: Piece -> piece.state(files.files["pc"], emptySet()) }
+        val text = say("이 녹음을 글로 옮겨 줘", "Schreib diese Aufnahme ab")
+        val lost = Outgoing("o1", "pc", "notes", null, false, text, NOW, Outgoing.State.Waiting, "o1", listOf(Piece("p1", voice)))
+        return talkDone().let { it.copy(outgoing = listOf(lost), pieces = listOf(ShownPiece(Piece("p1", voice), state(Piece("p1", voice)))), stateOf = state) }
+    }
+
+    /** What another app shares, over the first screen of the phone. */
+    fun share(count: Int = 1, downloads: Boolean = false, metered: Boolean = false, away: Boolean = false): Share {
+        val home =
+            if (away) {
+                away()
+            } else if (count > 1) {
+                several()
+            } else {
+                busy()
+            }
+        val computer = home.computers.first()
+        val size =
+            if (count == 0) {
+                null
+            } else if (count == 1) {
+                82_000_000L
+            } else {
+                count * 4_200_000L
+            }
+        return Share(count, voice.takeIf { count == 1 }, size, home.computers, computer, computer.sessions.first().takeIf { !downloads }, metered)
+    }
+
+    val fonts get() = sessions[1].title
+
+    val shareWords get() = say("이 녹음을 글로 옮겨 줘", "Schreib diese Aufnahme bitte ab")
 
     fun lines() = listOf(ComputerLine("a", name, say("연결됨", "Verbunden")), ComputerLine("b", say("집 노트북", "Laptop zu Hause"), gone))
 

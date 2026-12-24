@@ -41,6 +41,7 @@ import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
+import dev.dkk115.coy.words.percent
 import dev.dkk115.coy.words.stageWords
 import dev.dkk115.coy.words.text
 
@@ -121,7 +122,7 @@ private fun PieceChip(shown: ShownPiece, files: FieldFiles) {
                 val file = state.file
                 when {
                     file == null -> text(R.string.files_preparing)
-                    file.stage == Stage.Moving -> "${(part(file.held, file.size) * 100).toInt()} %"
+                    file.stage == Stage.Moving -> resources.percent(part(file.held, file.size))
                     else -> resources.stageWords(file.stage, comes = false, files.there)
                 }
             }

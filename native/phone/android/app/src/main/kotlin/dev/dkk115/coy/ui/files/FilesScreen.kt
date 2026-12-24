@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.FileQuestion
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Hitch
@@ -57,6 +58,7 @@ import dev.dkk115.coy.ui.parts.Hairline
 import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Line
+import dev.dkk115.coy.ui.parts.LinkLine
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Notice
 import dev.dkk115.coy.ui.parts.Pressable
@@ -82,9 +84,7 @@ import dev.dkk115.coy.ui.parts.Column as ReadingColumn
 /** The files of one computer. */
 @Immutable
 data class FilesShown(
-    /** The computer's name. */
-    val computer: String,
-    val there: Boolean,
+    val computer: Computer,
     val questions: List<FileQuestion> = emptyList(),
     /** On their way, the oldest first: that is the order in which they go. */
     val going: List<Parcel> = emptyList(),
@@ -134,7 +134,13 @@ fun FilesScreen(shown: FilesShown, actions: FilesActions, modifier: Modifier = M
             text(R.string.files_title),
             text(R.string.back),
             actions.back,
-            under = { Text(shown.computer, color = colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            under = {
+                if (shown.computer.there) {
+                    Text(shown.computer.name, color = colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    LinkLine(shown.computer, lines = 2)
+                }
+            },
         )
         Hairline()
         val nothing = shown.questions.isEmpty() && shown.going.isEmpty() && shown.past.isEmpty() && !shown.preparing && shown.trouble == null
@@ -159,7 +165,7 @@ fun FilesScreen(shown: FilesShown, actions: FilesActions, modifier: Modifier = M
                 FileQuestionCard(
                     question,
                     from,
-                    shown.computer,
+                    shown.computer.name,
                     { actions.answer(question, it) },
                     wide.padding(horizontal = 12.dp).padding(top = 8.dp).calmTaps(list),
                 )
@@ -218,11 +224,12 @@ private fun Entry(file: Parcel, onClick: () -> Unit, modifier: Modifier, buttons
                         },
                 )
             }
-            Column(Modifier.weight(1f).align(Alignment.CenterVertically), Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 Text(withoutDisguise(file.name), style = Type.entry, maxLines = if (largeText) 3 else 2, overflow = TextOverflow.MiddleEllipsis)
                 under()
             }
-            Row(Modifier.align(Alignment.CenterVertically)) { buttons() }
+            // In the middle of the two lines that most have. One with more to say has them at its top all the same.
+            Row(Modifier.offset(y = (-2).dp)) { buttons() }
         }
     }
 }
@@ -240,7 +247,9 @@ private fun Going(file: Parcel, shown: FilesShown, actions: FilesActions, onMore
         onMore,
         modifier,
         buttons = {
-            if (file.stage == Stage.Paused) {
+            if (largeText) {
+                // The name needs the room, and the choices have this too.
+            } else if (file.stage == Stage.Paused) {
                 IconAct(Icons.Play, "${text(R.string.files_resume)}, $name", { actions.resume(file.ref) })
             } else {
                 IconAct(Icons.Pause, "${text(R.string.files_pause)}, $name", { actions.pause(file.ref) })
@@ -249,7 +258,7 @@ private fun Going(file: Parcel, shown: FilesShown, actions: FilesActions, onMore
         },
     ) {
         val amount = resources.amount(file.held, file.size).takeIf { moves || file.held > 0 } ?: file.size?.let(resources::bytes)
-        val state = if (moves) speed?.let(resources::speed) else resources.stageWords(file.stage, file.comes, shown.there, waits)
+        val state = if (moves) speed?.let(resources::speed) else resources.stageWords(file.stage, file.comes, shown.computer.there, waits)
         Text(listOfNotNull(amount, state).joinToString(CoreText.AND), color = colors.muted, style = Type.meta.breaking)
         if (moves || file.held > 0) Bar(part(file.held, file.size), Modifier.padding(top = 6.dp, bottom = 2.dp), if (moves) colors.accent else colors.muted)
     }
@@ -347,7 +356,7 @@ private fun FileSheet(file: Parcel, shown: FilesShown, actions: FilesActions, on
             }
             if (file.mayTryAgain) line(Icons.Play, R.string.try_again, false) { actions.resume(file.ref) }
             (file.agent ?: file.session)?.takeIf { it in shown.titles }?.let { session ->
-                line(Icons.Right, R.string.open_session, false) { actions.talk(session) }
+                line(Icons.Talk, R.string.open_session, false) { actions.talk(session) }
             }
             if (file.isGoing) {
                 line(Icons.Close, if (file.comes) R.string.file_cancel_coming else R.string.file_cancel_going, true) { actions.cancel(file.ref) }

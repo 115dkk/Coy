@@ -253,6 +253,8 @@ class Notifications(
 
     override fun filesThere(): Set<String> = manager.activeNotifications.filter { it.id == FILE }.mapNotNullTo(HashSet()) { it.tag }
 
+    internal fun drawn(note: FileNote): Notification = note.drawn(quietly = false)
+
     private fun FileNote.drawn(quietly: Boolean): Notification {
         val (kind, what) =
             when (this) {
@@ -303,7 +305,10 @@ class Notifications(
         says(words.title, listOfNotNull(words.what, words.why).joinToString("\n"))
         // Past the app's lock nobody decides anything.
         if (locked()) return
-        addAction(button(R.string.file_no.takeIf { question.comes } ?: R.string.cancel, note.tag, question.files, Reply.No.name))
+// Large text leaves room for two of them. Who wants neither opens it.
+        if (resources.configuration.fontScale < LARGE || !question.metered) {
+            addAction(button(if (question.comes) R.string.file_no else R.string.cancel, note.tag, question.files, Reply.No.name))
+        }
         if (question.metered) {
             addAction(
                 button(if (question.comes) R.string.file_take_wifi else R.string.file_send_wifi, note.tag, question.files, Reply.OnWifi.name),
@@ -384,6 +389,7 @@ class Notifications(
         private const val FILE = 3
         private const val PARTS = 1_000
         private const val LINES = 6
+        private const val LARGE = 1.4f
 
         /** An intent has room for the names of so many files. */
         private const val AT_MOST = 1_000

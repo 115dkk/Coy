@@ -98,7 +98,7 @@
   "file_unreadable_there": "Der Computer konnte die Datei nicht lesen. Prüfen Sie, ob sie noch da ist, und versuchen Sie es erneut.",
   "file_unwritable_here": "Die Datei konnte auf diesem Smartphone nicht gespeichert werden. Wählen Sie den Ordner unter Einstellungen › Dateien empfangen neu und versuchen Sie es erneut.",
   "file_unwritable_there": "Die Datei konnte auf dem Computer nicht gespeichert werden. Prüfen Sie, ob Coy in den Ordner schreiben darf, und versuchen Sie es erneut.",
-  "file_waiting": "Wartet, bis es an der Reihe ist",
+  "file_waiting": "In der Warteschlange",
   "file_went": "Gesendet",
   "files": {
     "one": "{{count}} Datei",

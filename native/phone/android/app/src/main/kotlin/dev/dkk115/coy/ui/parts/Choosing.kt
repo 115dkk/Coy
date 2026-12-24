@@ -75,7 +75,7 @@ internal fun Choice(icon: ImageVector, name: String, path: String?, chosen: Bool
         ) {
             Glyph(icon, tint = colors.muted)
             Column(Modifier.weight(1f)) {
-                Text(name, style = Type.entry, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, style = Type.entry, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
                 // The end of a path tells two folders of one name apart.
                 if (path != null) Text(path, color = colors.muted, style = Type.code, maxLines = 1, overflow = TextOverflow.StartEllipsis)
                 under?.invoke()

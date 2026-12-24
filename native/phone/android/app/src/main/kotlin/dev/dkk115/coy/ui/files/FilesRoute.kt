@@ -29,8 +29,7 @@ internal fun filesShown(passing: Passing, computer: Computer): FilesShown {
     val asked = passing.questions.filter { it.computer == computer.id }
     val inQuestion = asked.flatMapTo(HashSet()) { question -> question.files.map { it.ref } }
     return FilesShown(
-        computer.name,
-        computer.there,
+        computer,
         asked,
         going = all.filter { it.isGoing && it.ref !in inQuestion }.asReversed(),
         past = all.filter { it.isOver && it.ref.id !in passing.hidden },

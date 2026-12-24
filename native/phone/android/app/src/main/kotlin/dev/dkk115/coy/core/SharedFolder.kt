@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
@@ -31,8 +32,15 @@ fun kindOf(name: String): String =
  *
  * In another folder it is a hidden document that gets its name at the end. [folder]: the address of that folder; null for `Download/Coy`. It
  * says where the next file is made. One that was begun stays where it is.
+ *
+ * [handOver]: gives a descriptor away for good, which the machine that runs the tests does not know how to.
  */
-class SharedFolder(private val context: Context, private val folder: () -> Uri?, private val sources: Sources) : FileDrawer {
+class SharedFolder(
+    private val context: Context,
+    private val folder: () -> Uri?,
+    private val sources: Sources,
+    private val handOver: (ParcelFileDescriptor) -> Int = ParcelFileDescriptor::detachFd,
+) : FileDrawer {
     private val resolver: ContentResolver get() = context.contentResolver
     private val downloads = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
@@ -60,7 +68,7 @@ class SharedFolder(private val context: Context, private val folder: () -> Uri?,
         val at = Uri.parse(place)
         if (!isOpen(at)) throw FileNotFoundException(place)
         if (at.isMedia()) resolver.update(at, pending(), null, null)
-        (resolver.openFileDescriptor(at, "rw") ?: throw IOException("the phone opens no file")).detachFd()
+        handOver(resolver.openFileDescriptor(at, "rw") ?: throw IOException("the phone opens no file"))
     }
 
     /** It is there and has not landed. */
@@ -135,7 +143,7 @@ class SharedFolder(private val context: Context, private val folder: () -> Uri?,
         }
     }
 
-    override fun source(reference: String): Int = asking { sources.open(reference).detachFd() }
+    override fun source(reference: String): Int = asking { handOver(sources.open(reference)) }
 
     /** Called pending again, an entry has another seven days. */
     private fun pending() = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }

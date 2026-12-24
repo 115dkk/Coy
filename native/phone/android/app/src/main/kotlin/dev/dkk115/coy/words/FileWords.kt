@@ -30,7 +30,10 @@ fun Resources.bytes(count: Long): String {
 /** How much has passed: `340 MB of 1.2 GB`. */
 fun Resources.amount(held: Long, size: Long?): String = if (size == null) bytes(held) else text(R.string.file_amount, bytes(held), bytes(size))
 
-fun Resources.speed(perSecond: Long): String = text(R.string.file_speed, bytes(perSecond))
+/** [part]: from 0 to 1. */
+fun Resources.percent(part: Float): String = NumberFormat.getPercentInstance(written).format(kotlin.math.floor(part * 100.0) / 100)
+
+fun Resources.speed(perSecond: Long): String = text(R.string.file_speed, bytes(perSecond)).replace("/", "\u2060/\u2060")
 
 /** A file that is not moving, as it stands. [there]: its computer is. [awaitsWifi]: the person said that it can wait for that. */
 fun Resources.stageWords(stage: Stage, comes: Boolean, there: Boolean, awaitsWifi: Boolean = false): String = when {

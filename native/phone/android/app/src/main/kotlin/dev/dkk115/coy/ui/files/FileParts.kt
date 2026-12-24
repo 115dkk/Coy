@@ -19,11 +19,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.FileQuestion
@@ -33,7 +35,6 @@ import dev.dkk115.coy.store.Reply
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
-import dev.dkk115.coy.ui.parts.Choices
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Look
@@ -65,6 +66,48 @@ internal fun Bar(part: Float, modifier: Modifier = Modifier, color: Color = Coy.
 
 internal fun part(held: Long, size: Long?): Float = if (size == null || size <= 0) 0f else (held.toDouble() / size).toFloat()
 
+/**
+ * The answers to a question, the one that most people want last. They stand beside each other, each as wide as its words want, and the last one
+ * goes over the others when there is no room for that. Words that are longer still have a line for each of them.
+ */
+@Composable
+private fun Replies(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val wanted = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+
+        fun fits(some: List<Int>) = some.sum() + gap * (some.size - 1) <= width
+
+        // Each row: the places of those that stand in it.
+        val all = measurables.indices.toList()
+        val rows =
+            when {
+                fits(wanted) -> listOf(all)
+                all.size > 2 && fits(wanted.dropLast(1)) -> listOf(listOf(all.last()), all.dropLast(1))
+                else -> all.asReversed().map(::listOf)
+            }
+        val placed =
+            rows.map { row ->
+                val more = (width - row.sumOf { wanted[it] } - gap * (row.size - 1)).coerceAtLeast(0) / row.size
+                val wide = row.map { (wanted[it] + more).coerceAtMost(width) }
+                val high = row.indices.maxOf { measurables[row[it]].minIntrinsicHeight(wide[it]) }
+                row.indices.map { measurables[row[it]].measure(Constraints.fixed(wide[it], high)) }
+            }
+        layout(width, placed.sumOf { it.first().height } + gap * (placed.size - 1)) {
+            var top = 0
+            for (row in placed) {
+                var left = 0
+                for (one in row) {
+                    one.placeRelative(left, top)
+                    left += one.width + gap
+                }
+                top += row.first().height + gap
+            }
+        }
+    }
+}
+
 /** May these files go over mobile data, or come at all? [session]: the title of the one whose agent sends them. */
 @Composable
 fun FileQuestionCard(question: FileQuestion, session: String?, computer: String?, onReply: (Reply) -> Unit, modifier: Modifier = Modifier) {
@@ -81,7 +124,7 @@ fun FileQuestionCard(question: FileQuestion, session: String?, computer: String?
                 if (from.isNotEmpty()) Text(from.joinToString("\n"), color = colors.muted, style = Type.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
         }
-        Choices(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Replies(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             Act(text(if (question.comes) R.string.file_no else R.string.cancel), { onReply(Reply.No) })
             if (question.metered) Act(text(if (question.comes) R.string.file_take_wifi else R.string.file_send_wifi), { onReply(Reply.OnWifi) })
             Act(text(if (question.comes) R.string.file_take else R.string.send), { onReply(Reply.Now) }, look = Look.Filled)

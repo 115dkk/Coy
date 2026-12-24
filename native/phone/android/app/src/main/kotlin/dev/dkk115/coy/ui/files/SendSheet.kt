@@ -31,6 +31,7 @@ import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.ui.conversation.Field
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
@@ -104,7 +105,7 @@ fun SendSheet(words: TextFieldState, share: Share, actions: ShareActions, modifi
                         }
                     }
                     items(share.computer.sessions, key = { it.ref.session }) { session ->
-                        Choice(Icons.Thought, session.name(), session.folder, share.talk?.ref == session.ref) {
+                        Choice(Icons.Talk, session.name(), null, share.talk?.ref == session.ref, under = { Folder(session) }) {
                             actions.talk(session.ref)
                             back()
                         }
@@ -124,6 +125,11 @@ fun SendSheet(words: TextFieldState, share: Share, actions: ShareActions, modifi
             }
         }
     }
+}
+
+@Composable
+private fun Folder(session: Session) {
+    session.folder?.let { Text(folderName(it), color = Coy.colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
@@ -181,7 +187,7 @@ private fun Sharing(words: TextFieldState, share: Share, actions: ShareActions, 
             @Composable { place: Modifier ->
                 FlowRow(place, Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
                     val where = share.talk?.name() ?: text(if (share.count > 0) R.string.share_downloads else R.string.share_pick)
-                    Chip(if (share.talk != null) Icons.Thought else Icons.Download, where, text(R.string.share_where)) { onPage(Page.Talk) }
+                    Chip(if (share.talk != null) Icons.Talk else Icons.Download, where, text(R.string.share_where)) { onPage(Page.Talk) }
                     if (share.computers.size > 1) Chip(Icons.Computer, share.computer.name, text(R.string.share_computer)) { onPage(Page.Computer) }
                 }
             }
