@@ -182,6 +182,10 @@ _Avoid_: data folder (`~/.coy`), install prefix
 The one program that a shortcut names, called `Coy` where it lies. It starts the version that `state.json` names, or the one before when that one did not arrive twice in a row, and is gone.
 _Avoid_: launcher (that is `mixdog-launch`, which starts the core), updater
 
+**Setup**:
+The one file that a person downloads (`coy-setup`). It installs Coy into the home, repairs it and removes it, and leaves a copy of itself in the home for that.
+_Avoid_: installer (Windows Installer and the updates of the desktop are something else)
+
 **Arrive**:
 What a version does when its desktop has reached its core. A start that ends without it has failed.
 
