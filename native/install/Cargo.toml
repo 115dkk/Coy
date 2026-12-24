@@ -1,6 +1,6 @@
 # Installing Coy and bringing it up to date (docs/adr/0028): `coy-home`, where an installed Coy lies and which version is to be started,
-# `coy-release`, which gets a newer one from GitHub, and `coy-start`, the program that a shortcut names. A workspace of its own, because the
-# starter shares nothing with the core or the desktop, and the installer will need neither.
+# `coy-release`, which gets a newer one from GitHub, `coy-start`, the program that a shortcut names, and `coy-setup`, the one that a person
+# downloads. A workspace of its own, because none of them shares anything with the core or the desktop.
 [workspace]
 resolver = "3"
 members = ["crates/*"]
@@ -14,6 +14,7 @@ publish = false
 
 [workspace.dependencies]
 coy-home = { path = "crates/coy-home" }
+coy-release = { path = "crates/coy-release" }
 semver = "1"
 serde_json = "1"
 # The icon and the name of a program on Windows. Without its features it does not read manifests, and needs nothing else.

@@ -226,6 +226,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "coy-setup"
+version = "0.0.0"
+dependencies = [
+ "coy-home",
+ "coy-release",
+ "libc",
+ "log",
+ "serde_json",
+]
+
+[[package]]
 name = "coy-start"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,20 @@
+[package]
+name = "coy-setup"
+description = "The one file that a person downloads: it installs Coy for them alone, puts it right, and takes it away again (docs/adr/0028)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+coy-home.workspace = true
+coy-release.workspace = true
+log = "0.4"
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2" # Asks a program to end.
