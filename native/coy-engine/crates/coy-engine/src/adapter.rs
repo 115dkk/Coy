@@ -1,5 +1,6 @@
 //! Servo 0.9 behind the host's seam. Only CI compiles this, so it holds nothing that could be tested without Servo.
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -26,6 +27,8 @@ const FRAME: Duration = Duration::from_millis(16);
 const NO_PROXY: &str = "localhost,127.0.0.0/8,::1";
 /// Windows that were opened and have not said where they go. A script may open as many as it likes.
 const WINDOWS: usize = 8;
+/// How long a paste waits for the one before it. Servo asks for each in its turn, but for none that came as the page went.
+const PASTES: Duration = Duration::from_secs(2);
 
 fn failed(what: &'static str) -> impl Fn(&dyn std::fmt::Debug) -> EngineError {
     move |error| {
@@ -214,7 +217,10 @@ impl Page for ServoPage {
     }
 
     fn paste(&mut self, text: String) {
-        self.seen.pasted.replace(Some(text));
+        let mut pasted = self.seen.pasted.borrow_mut();
+        pasted.retain(|(at, _)| at.elapsed() < PASTES);
+        pasted.push_back((Instant::now(), text));
+        drop(pasted);
         self.view.notify_input_event(InputEvent::EditingAction(ClipboardAction::Paste));
     }
 
@@ -279,8 +285,8 @@ struct Seen {
     dialogs: RefCell<Vec<(u64, EmbedderControlId, SimpleDialog)>>,
     /// The field that takes text.
     field: Cell<Option<EmbedderControlId>>,
-    /// A person's paste, for the one time Servo asks for it.
-    pasted: RefCell<Option<String>>,
+    /// What a person has pasted, each for the one time Servo asks for it.
+    pasted: RefCell<VecDeque<(Instant, String)>>,
     windows: RefCell<Vec<(WebView, Rc<NewWindow>)>>,
 }
 
@@ -397,8 +403,8 @@ impl WebViewDelegate for Seen {
 
 impl ClipboardDelegate for Seen {
     fn get_text(&self, _: WebView, request: StringRequest) {
-        match self.pasted.take() {
-            Some(text) => request.success(text),
+        match self.pasted.borrow_mut().pop_front() {
+            Some((_, text)) => request.success(text),
             None => request.failure("only a person pastes".into()),
         }
     }
