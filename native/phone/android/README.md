@@ -15,23 +15,26 @@ The phone's side of Coy: Kotlin and Jetpack Compose over the Rust core in `nativ
 The first builds the Rust library through `scripts/phone/build-android.mjs` (Node, `cargo`, the NDK), and again only when its sources
 have changed. `-PcoyCore=<folder>` takes one that is built already: a folder with `jniLibs` and `kotlin`, as that script fills it.
 
-| Option                                                      | What it does                                                                                                                                              |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-Ppictures=<folder>`                                       | keeps the pictures of every screen and state: phones and a tablet, light and dark, 100 and 200 %                                                          |
-| `-Ppicture=<pattern>`                                       | draws only those whose name has it: `talk-.*-ko-dark-100`                                                                                                 |
-| `-PrealLibrary=<folder>`                                    | runs the tests that need the Rust library for this machine: `cargo build -p coy-phone --lib` in `native/phone`                                            |
-| `node scripts/phone/app-with-core.mjs --core … --library …` | runs the screens against a core that really runs, with a model that a script plays. `--pair`: over the gateway, from the code to the removal of the phone |
+| Option                                                      | What it does                                                                                                                                                                   |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-Ppictures=<folder>`                                       | keeps the pictures of every screen and state: phones and a tablet, light and dark, 100 and 200 %                                                                               |
+| `-Ppicture=<pattern>`                                       | draws only those whose name has it: `talk-.*-ko-dark-100`                                                                                                                      |
+| `-PrealLibrary=<folder>`                                    | runs the tests that need the Rust library for this machine: `cargo build -p coy-phone --lib` in `native/phone`                                                                 |
+| `node scripts/phone/app-with-core.mjs --core … --library …` | runs the screens against a core that really runs, with a model that a script plays. `--pair`: over the gateway, from the code over a file each way to the removal of the phone |
 
 ## Where things are
 
 - `core/`: the one place that knows the Rust library. `Cores` owns the connections, makes the edits they tell and publishes plain state;
   a list that would come out wrong is noticed and read anew. `Book` is the file of the paired
-  computers, `Pairer` one pairing from its code to its end, `PhoneKey` the key in Android's Keystore.
+  computers, `Pairer` one pairing from its code to its end, `PhoneKey` the key in Android's Keystore. `SharedFolder` opens the files that
+  are received and `Sources` those that are sent: the library reads and writes them, and no byte of them passes through Kotlin.
 - `model/`: that plain state, and what the screens make of it (`Home`, `Cells`). Nothing in it changes once it is made.
 - `markdown/`: a reply as blocks. What was read stays as it is while the reply grows.
-- `store/`: what outlives the app: drafts, messages that are still to go out, the last known sessions, the look, the lock.
+- `store/`: what outlives the app: drafts, messages that are still to go out, the last known sessions, the look, the lock. `Porter` sees to
+  the files: which may move, which are asked about (`model/Files.kt` has the rules), and what is shared from other apps.
 - `telling/`: what the person is told while they do not look. `Teller` decides that from plain state, `Notifications` draws it, and
-  `StayService` holds the connections for as long as `stayFor` finds a reason.
+  `StayService` holds the connections for as long as `stayFor` finds a reason. `FileTeller` does the same for files, and `WifiJob` has the
+  phone wake the app when one of them waits for Wi-Fi.
 - `words/`: the texts. Strings come from `words/*.json` beside this file and from the desktop's catalogs; `node scripts/phone/strings.mjs`
   writes the resources in all languages. `CoreText` words the core's English as the desktop does.
 - `ui/`: the screens. They are given state and callbacks and know nothing else; `Routes` connects them to what lives longer.

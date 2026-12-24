@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first two slices stand: files pass both ways between the core and a software phone; the app is to come
+status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first three slices stand: files pass both ways between the core and the app. The agent's tool is to come
 ---
 
 # Files pass between the phone and the computer, whoever sends them
@@ -30,13 +30,25 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 
 1. _Done._ The crate with its messages (`mixdog-parcel`), and a file that is sent and a folder that receives for the computer (`mixdog-parcel-folder`). Cut after every byte count in both directions, with and without a crash of the receiver, a transfer ends with the file that was sent. 20 GiB went through in under 9 MB of memory. The phone gets a store of its own, held to the same kit of checks.
 2. _Done._ The core's door (`coy-files/1`, at most four connections for each phone), the book of transfers (`mixdog-parcel-book`; what ended stays 30 days, and the newest 200 of each phone, so that no phone can make the core forget another's), the methods `files/…`, and the phone's core with the software phone, both ways. A transfer goes on after a restart of the core and of the phone's program.
-3. The app: receive, the question on mobile data, the setting, and "share to Coy" from other apps.
+3. _Done, but for what only a phone shows._ The app: receive, the question on mobile data, the setting, and "share to Coy" from other apps.
 4. The agent's tool, and the row in the conversation on both sides.
 5. The other direction for an agent on the phone, with issue #41.
 
+## On Android
+
+Found out on 2026-12-24, in Android's documentation and its sources (`main`), and decided by it. What a phone has yet to show is said.
+
+1. **The service that keeps the app connected carries the files too.** Its kind, `connectedDevice`, has no limit in time, where `dataSync` gets six hours a day from Android 15 on. A service in the foreground may use the network and hold a wake lock while the phone sleeps (`PowerManagerService` ignores the wake locks of apps that are less than that). The app holds one only while bytes move, for a minute at a time. A lock on the Wi-Fi helps up to Android 13; from 14 on it holds only while the screen is on, so the app takes none there.
+2. **A job a person started (Android 14) is only the alarm for Wi-Fi.** It has to be planned while the person sees the app, and a file that an agent sends comes when nobody does. For "receive on Wi-Fi" it fits: nothing has to be held until then, and the phone starts the app when there is Wi-Fi. Below Android 14, or where the phone does not take it as one, an ordinary job does it in pieces of ten minutes.
+3. **A file is written where it will lie, from its first byte.** In `Download/Coy` it is an entry of the phone's `MediaStore` that is pending: hidden from other apps, and there after a restart of the phone and an update of the app. So a file of 3 GB needs its room once. The phone throws a pending entry away seven days after it was last called one. The app calls it one again with each connection and at each start. A transfer that rests longer than that without the app being opened begins anew. In a folder that the person chose it is a hidden document that is renamed at the end.
+4. **What is shared is lent.** The right to read it ends with the share sheet, unless a service takes it over, and then with the service. So the sheet hands it to the service, which stays for as long as such a file waits, also when the computer is off. The phone gives it back to a service that it had to end, but not after a restart. A share of up to 256 MB that takes no more than a tenth of the free space is therefore copied into the app's folder first, and survives that too. What the person picks in the app itself is read where it lies for as long as they like. A file that cannot be read any more says so, and that it has to be shared again.
+5. **A file sent without Wi-Fi may go over mobile data.** The sheet says that it will. The rule of decision 4 holds for it from then on: one that was sent on Wi-Fi stops and asks when the phone falls back. Mobile data that costs nothing by the byte is mobile data.
+6. **A message names a file by its way from the session's folder** (`./voice.m4a`), and goes when the file is there. A phone hears no path of the computer, but what the file is called where it landed: a name that was taken gets a number.
+7. **The app may ask Android to install an app** (`REQUEST_INSTALL_PACKAGES`). Without that Android shows no installer. It opens on a tap alone, and asks the person itself.
+
 ## To be found out
 
-- What Android lets a long transfer do with the screen off. The app's service is of the kind for connected devices; newer versions have a kind of job of their own for transfers a person started, and limits for the others.
+- On a phone: the speed and the battery with the screen off, what a Samsung does to the service, and whether the right to read a share comes back after the phone ended the app.
 - Whether a second connection leaves the conversation as quick as it was on a poor mobile network. On an emulated line it needs the limit of decision 3. The median answer to a small request beside a transfer, on a line of 20 Mbit/s with a round trip of 50 ms: 52 ms without a transfer, about 550 ms with a fixed window of 8 MiB, 140 ms with the rule, which keeps 18 to 19 Mbit/s for the file. At 5 Mbit/s and 100 ms: 105, about 1800 and 190 ms. Beside four transfers it is the same, about 190 ms at 5 Mbit/s; with 128 KiB for each it was 640. The first request after a pause takes 400 to 460 ms, since the window is still the large one. A real mobile network has not been measured.
 
 ## Considered
@@ -52,4 +64,5 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 - A family of emoji in a name falls apart into its members, because the character that joins them has no width of its own.
 - Other bytes under the same size and time of change, deeper than the last 1 MiB of what is held, cannot be noticed.
 - A stick with FAT or exFAT may give a file another number when it is plugged in again. That reads as a change, and the transfer starts over.
+- A share is lost when the app is ended in the moments before it is noted. Three thousand files take some of them.
 - The number is raised before the sender knows, so a crash between the file's naming and the note of it can bring a second copy, never a loss.
