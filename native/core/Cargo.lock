@@ -6939,6 +6939,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixdog-parcel"
+version = "0.0.0"
+dependencies = [
+ "mixdog-parcel",
+ "mixdog-rt",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "mixdog-patch"
 version = "0.7.34"
 dependencies = [

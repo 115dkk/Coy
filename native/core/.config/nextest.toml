@@ -13,7 +13,7 @@
 #                  The environment variables they read have no default: an unset one fails the test.
 #   (no profile)   The other #[ignore]d tests, each needing a machine with that thing: a real Microsoft Office or a screen on Windows
 #                  (mixdog-office tests/live_com, mixdog-office-com *_live), a real LibreOffice (mixdog-ooxml soffice_lifecycle),
-#                  a quiet machine to time on (mixdog-tui perf_pty), an isolated Secret Service session on Linux
+#                  a quiet machine to time on (mixdog-tui perf_pty, mixdog-parcel memory), an isolated Secret Service session on Linux
 #                  (mixdog-secrets linux live, MIXDOG_LIVE_SECRET_SERVICE=isolated).
 #                  `cargo nextest run --run-ignored only -p <crate>` runs them there. Never in CI.
 #
