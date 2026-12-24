@@ -6,9 +6,10 @@ name: Release
 #   push to main   publishes by itself when something that goes into a release has changed since the last one, as the next
 #                  version of the stage in .github/release.json (pre-releases vX.Y.Z-pre.N for now, vX.Y.Z once it says
 #                  "stable"). The builds run beside main's own run of ci.yml, and nothing is published before that has passed.
-#   manual         with `tag`: publishes that version. A new tag in a run on main takes main's tip, an existing tag the commit
-#                  it is on, after a full gate of its own. Without `tag`: build and pack only.
-#   tag push       publishes the commit the version tag is on, after a full gate of its own.
+#   manual         with `tag`, on main: publishes that version. A new tag takes main's tip, an existing tag the commit it is on,
+#                  after a full gate of its own. Without `tag`: build and pack only.
+#   tag push       publishes nothing, and says to start the workflow by hand on main with that tag: the proof of a release
+#                  names main, and an installed Coy takes no other (docs/adr/0028).
 #   pull request   a change to this workflow or to what it runs rehearses the build and the packing, and publishes nothing.
 #
 # A new tag is made by the publish job together with the release, so a run that fails leaves none, and the next push to main
@@ -859,7 +860,7 @@ jobs:
           proof="dist/coy-${TAG#v}.sigstore.json"
           cp -- "$PROOF" "$proof"
           for archive in dist/*.tar.gz dist/*.zip; do
-            gh attestation verify "$archive" --bundle "$proof" --repo "$GITHUB_REPOSITORY" --source-digest "$SHA" \
+            gh attestation verify "$archive" --bundle "$proof" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
               --cert-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main"
           done
           if [[ "$NEW_TAG" == true ]]; then at=(--target "$SHA"); else at=(--verify-tag); fi
