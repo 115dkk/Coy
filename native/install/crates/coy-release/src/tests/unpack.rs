@@ -278,6 +278,7 @@ fn the_only_version_stays_when_the_new_one_gets_no_name() {
         assert_eq!((trial.versions(), trial.0.has(&v("0.2.0"))), (vec!["0.2.0".into()], true));
         work.rename = coy_home::rename;
         put_in(&work).unwrap();
+        assert_eq!(trial.0.state().unwrap().failed(), [], "nothing was wrong with it");
         assert_eq!(std::fs::read(trial.0.version(&v("0.2.0")).join("core/coyd")).unwrap(), noise(700_000));
     }
 }

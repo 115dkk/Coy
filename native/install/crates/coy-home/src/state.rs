@@ -82,11 +82,7 @@ impl State {
     }
 
     /// `version` is the one to be started from now on. `made` is when it was made, as its proof says: a clock that shows less is wrong.
-    ///
-    /// One that is the current one already was fetched anew because its program was gone, which a virus scanner does. It would do it again, and
-    /// for ever: so after this time nobody gets this version without asking.
     pub fn switch_to(&mut self, version: &Version, made: Option<u64>) {
-        let again = (self.current().as_ref() == Some(version)).then(|| version.clone());
         let before = self.current().filter(|before| before != version);
         // The way back leads to a version that worked. One that was never started, because the next one came first, is none.
         if before.is_some() && (self.arrived().is_some() || self.previous().is_none()) {
@@ -97,7 +93,13 @@ impl State {
             self.0.insert("made".into(), made.into());
         }
         let failed = self.failed().into_iter().filter(|failed| failed > version);
-        self.set_failed(failed.chain(again).collect());
+        self.set_failed(failed.collect());
+    }
+
+    /// Nobody gets this version again without asking.
+    pub fn not_again(&mut self, version: &Version) {
+        let others = self.failed().into_iter().filter(|failed| failed != version);
+        self.set_failed(others.chain([version.clone()]).collect());
     }
 
     /// Back to the version before, if its folder is there. The one that is left counts as failed: otherwise it would be the next update.
@@ -120,9 +122,10 @@ impl State {
     }
 
     fn leave_for(&mut self, version: &Version) {
-        let left = self.current();
-        let failed = self.failed().into_iter().filter(|failed| failed != version && Some(failed) != left.as_ref());
-        self.set_failed(failed.chain(left.clone()).collect());
+        self.set_failed(self.failed().into_iter().filter(|failed| failed != version).collect());
+        if let Some(left) = self.current() {
+            self.not_again(&left);
+        }
         self.begin(version);
     }
 

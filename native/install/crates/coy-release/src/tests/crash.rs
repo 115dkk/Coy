@@ -76,6 +76,20 @@ fn after_a_crash_at_any_step_the_next_program_goes_on() {
     }
 }
 
+/// The version is there already, without its desktop. Its folder has gone out of the way, and the new one has not got the name yet.
+#[test]
+fn after_a_crash_between_the_old_folder_and_the_new_one_it_goes_on() {
+    let outside = Outside::new();
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    std::fs::remove_file(trial.0.program(&v("0.2.0"))).unwrap();
+    outside.crashes(&trial.0, "takes", "out of the way");
+    assert!(!trial.0.version(&v("0.2.0")).exists() && trial.0.has(&v("0.1.0")));
+    assert_eq!(trial.0.state().unwrap().next_start(&trial.0).unwrap().version, v("0.1.0"), "there is one that starts");
+    assert!(outside.ends_well(&trial.0, "takes"));
+    work(&trial.0, &outside.server.here, &outside.sigstore).tidy().unwrap();
+    assert_taken(&trial, "0.2.0");
+}
+
 #[test]
 fn after_a_crash_while_tidying_the_next_one_goes_on() {
     let outside = Outside::new();

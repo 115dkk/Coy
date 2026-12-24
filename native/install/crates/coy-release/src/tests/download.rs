@@ -372,6 +372,22 @@ fn what_coy_did_not_download_stays() {
     assert!(way.trial.0.downloads().join("photos").join("2026").is_dir());
 }
 
+/// A virus scanner takes the program out of a version. Once that can be put right, and then it would go on for ever, with 200 MB each time.
+#[test]
+fn a_version_that_is_taken_away_each_time_is_fetched_twice() {
+    let way = Way::with(|_, right| right);
+    let release = std::slice::from_ref(&way.released.release);
+    let mut fetched = 0;
+    // What the version before finds, which the starter starts then.
+    while releases::next(release, &v("0.1.0-pre.1"), &way.trial.0.state().unwrap().failed()).is_some() {
+        way.take().unwrap();
+        fetched += 1;
+        assert!(way.trial.0.has(&v("0.2.0")) && fetched < 10, "there is no end to it");
+        std::fs::remove_file(way.trial.0.program(&v("0.2.0"))).unwrap();
+    }
+    assert_eq!((fetched, way.begins().len()), (2, 2));
+}
+
 #[test]
 fn an_older_release_is_not_taken() {
     let way = Way::with(|_, right| right);

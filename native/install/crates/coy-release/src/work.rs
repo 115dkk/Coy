@@ -64,7 +64,7 @@ impl Work {
         if self.home.has(&release.version) {
             // It ended between the last two steps. The proof is still there, unless somebody has tidied up.
             let proven = fs::read(self.home.downloads().join(&release.proof.name)).ok().and_then(|proof| self.prove(&proof, &release.version).ok());
-            return self.switch_to(&release.version, proven.map(|proven| proven.made));
+            return self.switch_to(&release.version, proven.map(|proven| proven.made), false);
         }
         let archive = self.download(release, stop, seen)?;
         let put_in = self.put_in(archive, stop, seen);
@@ -129,6 +129,9 @@ impl Work {
         if in_use(&folder) {
             return Err(writing(&folder)(ErrorKind::ResourceBusy.into()));
         }
+        // It is the current one, and its program is gone, which a virus scanner does. That can be put right once. If it happens again, it would go
+        // on for ever.
+        let was_taken_away = !self.home.has(&version) && self.home.state().unwrap_or_default().current().as_ref() == Some(&version);
         let new = versions.join(format!("{NOT_YET}{version}"));
         let ready = versions.join(format!("{NOT_YET}{version}-ready"));
         [&new, &ready].into_iter().try_for_each(|left| remove(left).map_err(writing(left)))?;
@@ -150,17 +153,23 @@ impl Work {
         // the new folder any more, and gets it back if that cannot have it all the same.
         (self.rename)(&new, &ready, SCANNED).map_err(writing(&new))?;
         let aside = self.set_aside(&folder)?;
+        step("out of the way");
         if let Err(error) = (self.rename)(&ready, &folder, PATIENCE) {
             let _ = aside.map(|aside| (self.rename)(&aside, &folder, PATIENCE));
             return Err(writing(&folder)(error));
         }
         sync_folder(&versions).map_err(writing(&versions))?;
         step("named");
-        self.switch_to(&version, Some(made))
+        self.switch_to(&version, Some(made), was_taken_away)
     }
 
-    fn switch_to(&self, version: &Version, made: Option<u64>) -> Result<(), Error> {
-        self.change(|state| state.switch_to(version, made))?;
+    fn switch_to(&self, version: &Version, made: Option<u64>, for_the_last_time: bool) -> Result<(), Error> {
+        self.change(|state| {
+            state.switch_to(version, made);
+            if for_the_last_time {
+                state.not_again(version);
+            }
+        })?;
         step("switched");
         self.clear_downloads(&[]);
         Ok(())
