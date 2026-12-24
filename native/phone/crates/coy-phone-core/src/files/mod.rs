@@ -38,7 +38,8 @@ use notes::{Notes, Sending};
 
 /// Where an app keeps files. Both calls may block, and come on threads that may.
 pub trait Shelf: Send + Sync + 'static {
-    /// The place of an offer, for a file that is received. The same offer gets the same place again, with what an earlier try left.
+    /// The place of an offer, for a file that is received. The same offer gets the same place again, with what an earlier try left. Its name
+    /// is one part of a path that any system can hold.
     fn store(&self, offer: &Offer) -> io::Result<Box<dyn Store>>;
 
     /// What `reference` names: a path, or an address of Android's. It has to name the same file after the app was ended.

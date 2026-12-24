@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ProtocolClient, ProtocolClientExt, engine::Client};
 use mixdog_parcel::{
-    Control, Ended, Facts, From, Held, Landed, Offer, OfferId, Progress, Role, Stamp, State, Store, Why, Worker, already_landed, give_way, open, receive,
-    refuse, send,
+    Control, Ended, Facts, From, Held, Landed, Offer, OfferId, Progress, Role, Stamp, State, Store, Why, Worker, already_landed, clean_file_name, give_way,
+    open, receive, refuse, send,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -94,8 +94,10 @@ impl Table {
     }
 
     /// Takes in what the core says of one transfer now.
-    pub(super) fn hear(&mut self, seen: Seen) {
+    pub(super) fn hear(&mut self, mut seen: Seen) {
         let Ok(id) = seen.id.parse() else { return };
+        // Whatever the core says: an app shows it, and a shelf names a file by it.
+        seen.name = clean_file_name(&seen.name);
         self.heard += 1;
         let heard = self.heard;
         self.is_untidy |= is_ended(&seen) || is_over(&seen);

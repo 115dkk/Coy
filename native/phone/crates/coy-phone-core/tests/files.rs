@@ -862,3 +862,26 @@ async fn a_file_that_is_cancelled_while_it_is_offered_is_not_sent() {
         assert!(!core.book.lock().unwrap().rows.values().any(|row| row.transfer["state"] != "cancelled"));
     }
 }
+
+/// An app that writes into Android's shared folder has only the name to go by.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shelf_is_given_a_name_that_leads_nowhere() {
+    struct Hears(Folder, Mutex<Vec<String>>);
+    impl Shelf for Hears {
+        fn store(&self, offer: &Offer) -> io::Result<Box<dyn Store>> {
+            self.1.lock().unwrap().push(offer.name.clone());
+            self.0.store(offer)
+        }
+        fn source(&self, reference: &str) -> io::Result<Box<dyn Source>> {
+            self.0.source(reference)
+        }
+    }
+    let core = Core::new().await;
+    let shelf = Arc::new(Hears(Folder::new(landed(&core)), Mutex::default()));
+    let app = App::with(&core, shelf.clone(), Box::new(|_| true)).await;
+    let id = core.offer("../../a\u{202e}gpj.exe", vec![1]);
+    assert_eq!(app.is(id, FileState::Offered).await.name, "agpj.exe");
+    app.files.accept(&id.to_string()).await.unwrap();
+    app.is(id, FileState::Done).await;
+    assert_eq!(*shelf.1.lock().unwrap(), ["agpj.exe"]);
+}
