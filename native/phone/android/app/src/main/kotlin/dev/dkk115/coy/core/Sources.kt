@@ -4,8 +4,8 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.FileUtils
 import android.os.ParcelFileDescriptor
+import android.os.ParcelFileDescriptor.AutoCloseInputStream
 import android.os.ParcelFileDescriptor.MODE_READ_ONLY
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -15,6 +15,8 @@ import android.system.OsConstants
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 /** A file that another app hands over. [size]: null when it does not say. */
 data class Handed(val at: Uri, val name: String, val size: Long?)
@@ -25,8 +27,10 @@ data class Handed(val at: Uri, val name: String, val size: Long?)
  * What the person picks in the app may be read for as long as they like: the phone keeps that right, and the file is read where it lies. What
  * another app shares may be read only until its share is over. The service holds that right for as long as it runs. A share that is small is
  * copied into the app's own folder, so it goes even when the phone was off in between.
+ *
+ * [spare]: the bytes that may still be written before the phone is as good as full.
  */
-class Sources(private val context: Context, private val copies: File) {
+class Sources(private val context: Context, private val copies: File, private val spare: () -> Long = { copies.usableSpace - reserve(copies) }) {
     private val resolver: ContentResolver get() = context.contentResolver
 
     /** What the other app says of the file. It may take its time, or not answer at all. */
@@ -43,7 +47,7 @@ class Sources(private val context: Context, private val copies: File) {
         } catch (_: RuntimeException) {
             // It is found out when the file is read.
         }
-        return Handed(at, name?.ifBlank { null } ?: at.lastPathSegment?.substringAfterLast('/') ?: "file", size?.takeIf { it >= 0 })
+        return unasked(at).let { Handed(at, name?.ifBlank { null } ?: it.name, size?.takeIf { it >= 0 }) }
     }
 
     /**
@@ -52,16 +56,9 @@ class Sources(private val context: Context, private val copies: File) {
      */
     fun take(file: Handed, id: String, copy: Boolean): Source {
         if (keep(file.at)) return Source(file.at.toString(), borrowed = false)
-        if (copy || !isOnDisk(file.at)) {
-            try {
-                return Source(copied(file.at, id), borrowed = false)
-            } catch (_: IOException) {
-                copyOf(id).delete()
-            } catch (_: RuntimeException) {
-                copyOf(id).delete()
-            }
-        }
-        return Source(file.at.toString(), borrowed = true)
+        // What an app says of the size is not always so, and by what it said there was room.
+        val copied = (copy && copied(file.at, id, maxOf(file.size ?: 0, SLIP))) || (!isOnDisk(file.at) && copied(file.at, id, Long.MAX_VALUE))
+        return if (copied) Source(copyOf(id).path, borrowed = false) else Source(file.at.toString(), borrowed = true)
     }
 
     /** [borrowed]: it can be read for as long as the share is held, and not after that. */
@@ -90,12 +87,39 @@ class Sources(private val context: Context, private val copies: File) {
 
     private fun copyOf(id: String) = File(copies, id)
 
-    private fun copied(at: Uri, id: String): String {
+    /** Copies a file, and answers whether all of it is there. One that has more than [most], or never ends, leaves nothing. */
+    private fun copied(at: Uri, id: String, most: Long): Boolean {
         copies.mkdirs()
         val copy = copyOf(id)
-        read(at).use { from -> copy.outputStream().use { to -> FileUtils.copy(from.fileDescriptor, to.fd) } }
-        return copy.path
+        val whole =
+            try {
+                // This stream tells the end of a file from the end of the app that was writing it.
+                AutoCloseInputStream(read(at)).use { from -> copy.outputStream().use { to -> pour(from, to, most) } }
+            } catch (_: IOException) {
+                false
+            } catch (_: RuntimeException) {
+                false
+            }
+        if (!whole) copy.delete()
+        return whole
     }
+
+    private fun pour(from: InputStream, to: OutputStream, most: Long): Boolean {
+        val some = ByteArray(64 * 1024)
+        var sum = 0L
+        while (true) {
+            // The disk may be filled by others meanwhile.
+            if (sum % LOOK_EVERY < some.size && spare() <= 0) return false
+            val count = from.read(some)
+            if (count < 0) return true
+            sum += count
+            if (sum > most) return false
+            to.write(some, 0, count)
+        }
+    }
+
+    /** How much of a file lies copied here. */
+    fun held(id: String): Long = copyOf(id).length()
 
     /** Opens what [take] has answered. */
     fun open(reference: String): ParcelFileDescriptor =
@@ -124,6 +148,16 @@ class Sources(private val context: Context, private val copies: File) {
     companion object {
         /** A share up to this size is copied: what is written or spoken into a phone, and some photos. */
         private const val SMALL = 256L * 1024 * 1024
+
+        /** Some apps say nothing of the size by saying 0. */
+        private const val SLIP = 1L shl 20
+        private const val LOOK_EVERY = 16L shl 20
+
+        /** The same stays free as beside a file that is received. */
+        private fun reserve(folder: File) = minOf(1L shl 30, folder.totalSpace / 20)
+
+        /** What the address alone says of a file. */
+        fun unasked(at: Uri) = Handed(at, at.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "file", null)
 
         /** Only addresses of other apps: one of a file by its path could name what is private to this one. */
         fun isFromElsewhere(at: Uri, own: String) = at.scheme == ContentResolver.SCHEME_CONTENT && at.authority?.startsWith(own) != true

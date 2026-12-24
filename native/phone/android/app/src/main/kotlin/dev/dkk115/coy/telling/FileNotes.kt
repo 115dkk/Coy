@@ -99,6 +99,13 @@ class FileTeller(
         paused = files.toSet()
     }
 
+    /** These could not even be got ready to go to a computer, and stand in no list. */
+    fun lost(computer: String, files: List<Parcel>) {
+        val all = computers.value
+        val name = all.find { it.id == computer }?.name?.takeIf { all.size > 1 }
+        put(FileNote.Lost(computer, hanging<FileNote.Lost>("${FileNote.LOST}$computer") { it.files } + files, name))
+    }
+
     private fun look(computers: List<Computer>, passing: Passing, at: Looking?) {
         fun name(id: String) = computers.find { it.id == id }?.name?.takeIf { computers.size > 1 }
         val asked = passing.questions.filter { at?.seesFiles(it.computer) != true }.associateBy({ "${FileNote.ASKS}${it.computer}/${it.comes}" }) { it }
@@ -134,7 +141,7 @@ class FileTeller(
             if (parcels.known) known += computer
         }
         before = passing.files.values.flatMap { it.all }.associateTo(HashMap()) { it.ref to it.stage }
-        notes.values.filter { it.computer !in passing.files }.map { it.tag }.forEach(::take)
+        notes.values.filter { note -> computers.none { it.id == note.computer } }.map { it.tag }.forEach(::take)
     }
 
     /** What the note with this tag tells of, unless the person has swiped it away since. */

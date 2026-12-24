@@ -82,7 +82,9 @@ open class CoyApp : Application() {
     private val desk by lazy { scope.async(Dispatchers.IO) { desk() } }
     val cores by lazy { Cores(scope, note, { network.allowed.value }, desk) }
     private val net by lazy { MutableStateFlow(netNow()) }
-    val porter by lazy { Porter(cores, sources, passed, net, scope, { computers.started() }) }
+    val porter: Porter by lazy {
+        Porter(cores, sources, passed, net, scope, { computers.started() }, onLost = { computer, files -> fileTeller.lost(computer, files) })
+    }
     private val connections by lazy { book() }
     val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note) }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
@@ -124,7 +126,7 @@ open class CoyApp : Application() {
     private val veiled by lazy { veil(lock.on, PhoneLock(this).closed, scope) }
     val notifications by lazy { Notifications(this, { lock.on.value }, { veiled.value }) }
     val teller by lazy { Teller(cores, notifications, looking, veiled, scope) }
-    val fileTeller by lazy { FileTeller(cores.computers, porter.passing, notifications, looking, veiled, scope) }
+    val fileTeller: FileTeller by lazy { FileTeller(cores.computers, porter.passing, notifications, looking, veiled, scope) }
     private val awake by lazy { Awake(this) }
 
     /** What the connections are held for while the app is not in sight. */

@@ -9,6 +9,7 @@ import dev.dkk115.coy.core.Cores
 import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.file
 import dev.dkk115.coy.core.FakeDesk
+import dev.dkk115.coy.core.FakeSource
 import dev.dkk115.coy.core.FileAct
 import dev.dkk115.coy.core.FileDesk
 import dev.dkk115.coy.core.FileProblem
@@ -17,6 +18,7 @@ import dev.dkk115.coy.core.Handed
 import dev.dkk115.coy.core.LinkState
 import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Sources
+import dev.dkk115.coy.core.StuckSource
 import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.FileRef
@@ -24,10 +26,17 @@ import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Stage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,11 +44,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.concurrent.Executors
+import kotlin.time.Duration.Companion.milliseconds
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -52,15 +64,21 @@ class PorterTest {
     private val core = FakeCore()
     private val net = MutableStateFlow(Net.Free)
     private var ids = 0
+    private var others: CoroutineDispatcher = Dispatchers.Unconfined
+    private val lost = ArrayList<String>()
 
-    private fun porter(cores: Cores = connected()) = Porter(
+    private fun porter(cores: Cores = connected(), scope: CoroutineScope = this.scope, started: suspend () -> Unit = {}) = Porter(
         cores,
         Sources(context, File(folder.root, "outgoing")),
         context.getSharedPreferences("files", Context.MODE_PRIVATE),
         net,
         scope,
+        started,
         newId = { "id${ids++}" },
         disk = Dispatchers.Unconfined,
+        others = others,
+        patience = 200.milliseconds,
+        onLost = { computer, files -> lost += files.map { "$computer ${it.name} ${it.why}" } },
     ).also { it.start() }
 
     private fun connected() = Cores(scope, desk = CompletableDeferred<FileDesk?>(desk)).also {
@@ -261,6 +279,71 @@ class PorterTest {
     }
 
     @Test
+    fun `what the person takes back while it is got ready is not sent`() {
+        val known = CompletableDeferred<Unit>()
+        val porter = porter(started = known::await)
+        porter.send(Destination("pc", null), listOf(shared("one", "1"), shared("two", "2")))
+        porter.act(listOf(ref("id0")), FileAct.Cancel)
+        assertEquals(setOf("id1"), porter.passing.value.ready.keys)
+        known.complete(Unit)
+        assertEquals(listOf("id1"), core.files.last().sent.map { it.id })
+        assertFalse(copy("id0").exists())
+    }
+
+    @Test
+    fun `nor does it go on when it is taken back in the moment in which it is handed over`() {
+        val cores = Cores(scope, desk = CompletableDeferred<FileDesk?>(desk))
+        val made = CompletableDeferred<Unit>()
+        cores.add("pc", "Office") { observer -> made.await().let { core.way(observer) } }
+        val porter = porter(cores)
+        porter.send(Destination("pc", null), listOf(shared("one", "1"), shared("two", "2")))
+        porter.act(listOf(ref("id0")), FileAct.Cancel)
+        made.complete(Unit)
+        assertEquals(listOf("cancel id0"), did)
+        assertTrue(porter.passing.value.ready.isEmpty())
+    }
+
+    @Test
+    fun `what cannot be sent at all is said to be`() {
+        val cores = connected()
+        val porter = porter(cores)
+        core.tell(PhoneUpdate.Link(LinkState.Closed(Closing.Removed)))
+        porter.send(Destination("pc", null), listOf(shared("one", "1")))
+        assertEquals(listOf("pc one PhoneRemoved"), lost)
+        cores.remove("pc")
+        porter.send(Destination("pc", null), listOf(shared("two", "2")))
+        assertEquals("whoever removed the computer knows", 1, lost.size)
+    }
+
+    /** It is in the list, where it can be cancelled, and the next share does not wait for it for long. */
+    @Test
+    fun `an app that never answers holds up nobody else`() {
+        others = Executors.newCachedThreadPool().asCoroutineDispatcher()
+        val main = CoroutineScope(SupervisorJob() + Executors.newSingleThreadExecutor().asCoroutineDispatcher())
+        val porter =
+            runBlocking(main.coroutineContext) {
+                val cores = Cores(main, desk = CompletableDeferred<FileDesk?>(desk)).also { it.add("pc", "Office", way = core.way) }
+                yield()
+                core.online()
+                porter(cores, main)
+            }
+        val stuck = Robolectric.setupContentProvider(StuckSource::class.java, "slow.app")
+        Robolectric.setupContentProvider(FakeSource::class.java, FakeSource.AUTHORITY)
+        val voice = File(folder.root, "voice.m4a").apply { writeText("a word") }
+        val slow = List(20) { Uri.parse("content://slow.app/film$it") }
+        main.launch {
+            porter.send(Destination("pc", null), slow)
+            porter.send(Destination("pc", null), listOf(FakeSource.of(voice)))
+        }
+        val end = System.nanoTime() + 3_000_000_000
+        while (core.files.last().sent.size < 21 && System.nanoTime() < end) Thread.sleep(10)
+        assertEquals((slow.map { it.lastPathSegment } + "voice.m4a").toSet(), core.files.last().sent.mapTo(HashSet()) { it.name })
+        assertEquals("content://slow.app/film0", core.files.last().sent.first { it.name == "film0" }.source)
+        stuck.until.countDown()
+        main.cancel()
+    }
+
+    @Test
     fun `what is sent without Wi-Fi may go over mobile data`() {
         net.value = Net.Metered
         val porter = porter()
@@ -268,6 +351,21 @@ class PorterTest {
         assertEquals(listOf("id0"), desk.rules.last().second)
         core.files(file("id0", FileState.MOVING, comes = false))
         assertTrue(porter.passing.value.questions.isEmpty())
+    }
+
+    @Test
+    fun `no copy is longer than was said, and none fills the phone`() {
+        val app = Robolectric.setupContentProvider(FakeSource::class.java, FakeSource.AUTHORITY)
+        val outgoing = File(folder.root, "outgoing")
+        val sources = Sources(context, outgoing) { (32L shl 20) - outgoing.walk().sumOf { it.length() } }
+        val film = File(folder.root, "film").apply { writeBytes(ByteArray(3 shl 20)) }
+        assertEquals(Sources.Source("$outgoing/a", borrowed = false), sources.take(sources.look(FakeSource.of(film)), "a", copy = true))
+        assertArrayEquals(film.readBytes(), File(outgoing, "a").readBytes())
+        app.claims = 10
+        val endless = sources.look(FakeSource.of(File("/dev/zero")))
+        assertEquals(10L, endless.size)
+        for (copy in listOf(true, false)) assertEquals(Sources.Source("${endless.at}", borrowed = true), sources.take(endless, "b", copy))
+        assertEquals(listOf("a"), outgoing.list().orEmpty().toList())
     }
 
     @Test

@@ -327,10 +327,11 @@ class Cores(
     /** The files of a computer, once they can be spoken of; null when there are none. */
     private suspend fun filesOf(computer: String): CoreFilesInterface? {
         val one = synchronized(held) { held[computer] } ?: return null
-        val (files) =
+        val (files, link) =
             combine(one.files, shown) { files, all -> files to all.find { it.id == computer }?.link }
                 .first { (files, link) -> files != Files.Opening || link == null || link is Link.Ended }
-        return (files as? Files.Open)?.files
+        // Behind a connection that has ended nothing goes on, and nothing more is told.
+        return (files as? Files.Open)?.files.takeIf { link != null && link !is Link.Ended }
     }
 
     /**

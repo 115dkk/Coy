@@ -10,8 +10,10 @@ import dev.dkk115.coy.core.NewFile
 import dev.dkk115.coy.core.Sources
 import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Computer
+import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.FileQuestion
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.Hitch
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.Pace
@@ -29,6 +31,7 @@ import dev.dkk115.coy.model.turnOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.security.SecureRandom
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** 16 random bytes: whoever knows them could ask for the file. */
@@ -103,6 +107,12 @@ class Porter(
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = ::randomId,
     private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    /** Where other apps are asked. One that never answers keeps a thread of these. */
+    private val others: CoroutineDispatcher = Dispatchers.IO,
+    /** How long one may take for an answer, or for the next bytes of a file that is copied. */
+    private val patience: Duration = 20.seconds,
+    /** Told of files that could not even be got ready to go to a computer. */
+    private val onLost: (String, List<Parcel>) -> Unit = { _, _ -> },
 ) {
     private val asked = MutableStateFlow(Asking.entries.find { it.name == kept.getString(ASKING, null) } ?: Asking.OnMobile)
 
@@ -123,6 +133,9 @@ class Porter(
     private val lent = MutableStateFlow(kept.getStringSet(LENT, null).orEmpty().toSet())
 
     private val readying = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Those that the person took back while they were got ready. */
+    private val takenBack = HashSet<String>()
 
     /** As they can be by what is known of the computers, whatever was last heard of the files. */
     private val files: StateFlow<Map<String, Parcels>> =
@@ -297,7 +310,16 @@ class Porter(
             write()
             say()
         }
-        cores.act(files, act)
+        val back = if (act == FileAct.Cancel) takeBack { id -> files.any { it.id == id } } else emptySet()
+        cores.act(files.filter { it.id !in back }, act)
+    }
+
+    /** What is still got ready no computer has heard of, and it is not sent at all. Answers which those are. */
+    private fun takeBack(which: (String) -> Boolean): Set<String> {
+        val back = readying.value.keys.filter(which).toSet()
+        takenBack += back
+        readying.update { it - back }
+        return back
     }
 
     /** Takes files off the list. They stay where they are. */
@@ -316,7 +338,7 @@ class Porter(
         val last = cores.computers.value.none { it.id != computer }
 
         fun goes(id: String) = last || id in its
-        readying.update { all -> all.filterKeys { !goes(it) } }
+        takeBack(::goes)
         words.update { all -> all.filterKeys { !goes(it) } }
         hidden.update { all -> all.filterTo(HashSet()) { !goes(it) } }
         write()
@@ -354,32 +376,82 @@ class Porter(
         }
         scope.launch {
             started()
-            val handed = withContext(disk) { each.map { (at, id) -> (names[at] ?: sources.look(at)) to id } }
+            val silent = HashSet<String?>()
+            val handed = each.map { (at, id) -> (names[at] ?: looked(at, silent)) to id }
             val copy = share && withContext(disk) { Sources.copies(handed.map { it.first.size }, sources.room()) }
             for (some in handed.chunked(AT_A_TIME)) {
                 val new =
-                    withContext(disk) {
-                        some.map { (file, id) ->
-                            val source = sources.take(file, id, copy)
-                            if (source.reference == file.at.toString()) read.update { it + (id to source.reference) }
-                            if (source.borrowed) lent.update { it + id }
-                            NewFile(id, source.reference, file.name, to.session?.session)
-                        }
+                    some.filter { (_, id) -> id !in takenBack }.map { (file, id) ->
+                        NewFile(id, taken(file, id, copy, silent), file.name, to.session?.session)
                     }
                 keepRead()
                 copies = copies.coerceAtLeast(0) + 1
-                // What cannot be sent at all is not in any list. The message that speaks of it says so.
-                if (cores.sendFiles(to.computer, new)) {
-                    val sent = new.map { it.id }
-                    withTimeoutOrNull(SEEN_WITHIN) {
-                        cores.files.first { all -> all[to.computer]?.all?.mapTo(HashSet()) { it.ref.id }?.containsAll(sent) == true }
-                    }
-                }
-                readying.update { it - some.mapTo(HashSet()) { (_, id) -> id } }
+                handOver(to, new.filter { it.id !in takenBack })
+                val all = some.mapTo(HashSet()) { (_, id) -> id }
+                readying.update { it - all }
+                val back = takenBack intersect all
+                if (back.isNotEmpty()) withContext(disk) { back.forEach(sources::drop) }
+                takenBack -= all
             }
             onReady()
         }
         return each.map { (at, id) -> Piece(id, names[at]?.name ?: at.lastPathSegment.orEmpty()) }
+    }
+
+    /** Gives files to the computer's connection, and comes back when they are in the list. */
+    private suspend fun handOver(to: Destination, files: List<NewFile>) {
+        if (files.isEmpty()) return
+        val ids = files.map { it.id }
+        if (cores.sendFiles(to.computer, files)) {
+            withTimeoutOrNull(SEEN_WITHIN) {
+                cores.files.first { all -> all[to.computer]?.all?.mapTo(HashSet()) { it.ref.id }?.containsAll(ids) == true }
+            }
+            // Until this moment nobody could be told that one is not wanted.
+            cores.act(ids.filter { it in takenBack }.map { FileRef(to.computer, it) }, FileAct.Cancel)
+            return
+        }
+        // It is in no list, and nobody would ever hear of it again.
+        val why =
+            when ((cores.computers.value.find { it.id == to.computer } ?: return).link.let { (it as? Link.Ended)?.why }) {
+                End.Removed -> Hitch.PhoneRemoved
+                is End.ComputerTooOld -> Hitch.TooOld
+                else -> Hitch.Protocol
+            }
+        fun lost(file: NewFile) =
+            Parcel(FileRef(to.computer, file.id), comes = false, file.name, size = null, session = to.session, stage = Stage.Failed, why = why, at = now())
+        onLost(to.computer, files.map(::lost))
+        takenBack += ids
+    }
+
+    /** What another app says of a file. [silent]: the apps that did not answer in time, of which nothing more is asked. */
+    private suspend fun looked(at: Uri, silent: MutableSet<String?>): Handed {
+        val said = if (at.authority in silent) null else answered { sources.look(at) }
+        if (said == null) silent += at.authority
+        return said ?: Sources.unasked(at)
+    }
+
+    /** Gets a file ready, and answers what it goes by. One of an app that does not answer is lent, and the library waits for it. */
+    private suspend fun taken(file: Handed, id: String, copy: Boolean, silent: MutableSet<String?>): String {
+        val address = file.at.toString()
+        // Noted before the phone is asked to keep the right to it: what nobody wants is given back.
+        read.update { it + (id to address) }
+        val source = if (file.at.authority in silent) null else answered({ sources.held(id) }) { sources.take(file, id, copy) }
+        if (source == null) silent += file.at.authority
+        if (source != null && source.reference != address) read.update { it - id }
+        if (source?.borrowed != false) lent.update { it + id }
+        return source?.reference ?: address
+    }
+
+    /** What comes of a question to another app. Null when it does not answer, and [passed] says that nothing comes of it either. */
+    private suspend fun <T : Any> answered(passed: () -> Long = { 0 }, ask: () -> T): T? {
+        val answer = scope.async(others) { ask() }
+        var before = 0L
+        while (true) {
+            withTimeoutOrNull(patience) { answer.await() }?.let { return it }
+            val now = passed()
+            if (now <= before) return null
+            before = now
+        }
     }
 
     private companion object {

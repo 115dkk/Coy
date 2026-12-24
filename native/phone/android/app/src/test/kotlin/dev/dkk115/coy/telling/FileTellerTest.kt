@@ -100,6 +100,15 @@ class FileTellerTest {
     }
 
     @Test
+    fun `what stands in no list is told of all the same`() {
+        teller.lost("pc", listOf(file("1", FileState.FAILED, comes = false).toModel("pc")))
+        files(file("2", FileState.MOVING, comes = false))
+        assertEquals(listOf("1"), (board.hanging.getValue("${FileNote.LOST}pc") as FileNote.Lost).files.map { it.ref.id })
+        computers.value = emptyList()
+        assertTrue("the computer is removed", board.hanging.isEmpty())
+    }
+
+    @Test
     fun `what was paused in the notification can be gone on with there, until it goes on`() {
         files(file("1", FileState.MOVING))
         teller.paused(listOf(FileRef("pc", "1")))
