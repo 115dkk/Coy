@@ -1,14 +1,34 @@
 //! Gets a newer version of Coy from GitHub and puts it beside the older one (docs/adr/0028). The desktop does it in the background, and the
 //! installer puts in what it carries by the same way.
 //!
+//! ```no_run
+//! # fn main() -> Result<(), coy_release::Error> {
+//! use coy_release::{Answer, GitHub, Home, Stop, Work};
+//! let Some((home, running)) = Home::of_this_program() else { return Ok(()) };
+//! let asked = GitHub::new().ask(&home, &running);
+//! if let Answer::Newer(release) = asked.answer {
+//!     let work = Work::begin(&home)?;
+//!     work.take(&release, &Stop::new(), &mut |progress| println!("{progress:?}"))?;
+//!     work.tidy()?;
+//! }
+//! // The next start is of the new version. Ask again after `asked.again`.
+//! # Ok(())
+//! # }
+//! ```
+//!
 //! Every call here blocks, some of them for minutes, so they belong on a thread of the caller's. The crate starts one thread itself: the system
 //! gives no way to end the lookup of a name, so that has a thread of its own, which is left behind when it takes too long.
+//!
+//! Two programs may do this at the same time. The second is told that the first is at it ([`Error::Busy`]). A program may end at any point of
+//! it: what counts is one name of a folder and then one entry in `state.json`, and either is there or not.
 mod archive;
 mod error;
 mod net;
 mod proof;
 mod releases;
 mod room;
+mod unpack;
+mod work;
 
 pub use archive::Archive;
 pub use coy_home::{FELL_BACK, Home, PROGRAM, STARTER, State, Version, version};
@@ -16,6 +36,7 @@ pub use error::Error;
 pub use net::{GitHub, Stop};
 pub use proof::{Checker, Proven};
 pub use releases::{Answer, Asked, Asset, Release};
+pub use work::{Progress, Work};
 
 /// Tests end the process here, as a crash or a power cut would. Nothing of it is in a program.
 #[cfg(test)]

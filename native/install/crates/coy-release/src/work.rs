@@ -1,0 +1,371 @@
+//! What changes a home: a version comes, is switched to, and the ones before it go.
+use crate::error::writing;
+use crate::net::{Wire, text};
+use crate::room::Room;
+use crate::{Archive, Checker, Error, Home, Proven, Release, Stop, Version, step, unpack};
+use coy_home::{lock, now, rename, sync_folder, write_whole};
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read, Seek as _, SeekFrom, Write as _};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use ureq::http::StatusCode;
+
+/// Somebody else changes the state in a few milliseconds.
+const PATIENCE: Duration = Duration::from_secs(10);
+/// A virus scanner reads all of a new version before it lets anybody rename it, and the core alone has 266 MB.
+const SCANNED: Duration = Duration::from_secs(120);
+/// A proof has 11 KB.
+const PROOF_AT_MOST: u64 = 4 << 20;
+/// An unpacked version is three times as large as its archive, and a little room is left for more.
+const UNPACKED: u64 = 4;
+/// What the folder of a version is called while it is not whole, and when it is on its way out. No version is called like that.
+const NOT_YET: &str = ".new-";
+const GONE: &str = ".gone-";
+
+/// How far it is, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    Downloading { done: u64, of: u64 },
+    Checking { done: u64, of: u64 },
+    Unpacking { done: u64, of: u64 },
+}
+
+/// The right to change a home, which one program at a time has. Starting Coy and saying that it arrived need no such right.
+pub struct Work {
+    home: Home,
+    pub(crate) checker: Checker,
+    pub(crate) wire: Wire,
+    pub(crate) room: Room,
+    _lock: File,
+}
+
+impl Work {
+    /// `Busy` if somebody else has it, who can take as long as a download takes. This waits half a second and no longer: on Linux a process that
+    /// this one is just starting has whatever this one has, until it is the other program.
+    pub fn begin(home: &Home) -> Result<Self, Error> {
+        fs::create_dir_all(home.root()).map_err(writing(home.root()))?;
+        let path = home.root().join("work.lock");
+        let lock =
+            lock(&path, Duration::from_millis(500)).map_err(|error| if error.kind() == ErrorKind::WouldBlock { Error::Busy } else { writing(&path)(error) })?;
+        Ok(Self { home: home.clone(), checker: Checker::new(), wire: Wire::default(), room: Room::default(), _lock: lock })
+    }
+
+    /// Gets a release, checks it, unpacks it, and has it started from the next start on. What was done before is not done again, so this is also
+    /// how to go on after it was stopped or broke off.
+    pub fn take(&self, release: &Release, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error> {
+        let current = self.home.state().unwrap_or_default().current().filter(|current| self.home.has(current));
+        // Another window was faster since the caller asked.
+        if current.is_some_and(|current| current >= release.version) {
+            return Ok(());
+        }
+        if self.home.has(&release.version) {
+            // It ended between the last two steps. The proof is still there, unless somebody has tidied up.
+            let proven = fs::read(self.home.downloads().join(&release.proof.name)).ok().and_then(|proof| self.prove(&proof, &release.version).ok());
+            return self.switch_to(&release.version, proven.map(|proven| proven.made));
+        }
+        let archive = self.download(release, stop, seen)?;
+        let put_in = self.put_in(archive, stop, seen);
+        if put_in == Err(Error::Damaged) {
+            self.clear_downloads(&[]);
+        }
+        put_in
+    }
+
+    /// Downloads a release and compares it with its proof. The proof comes first: nothing is downloaded that would not be taken.
+    pub fn download(&self, release: &Release, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<Archive, Error> {
+        let downloads = self.home.downloads();
+        fs::create_dir_all(&downloads).map_err(writing(&downloads))?;
+        let part = format!("{}.part", release.archive.name);
+        self.clear_downloads(&[&release.proof.name, &part]);
+        let agent = self.wire.agent();
+        stop.ends(&agent)?;
+        // An agent that was shut down says so in many ways, and they all mean that.
+        let stopped = |error| if stop.is_asked() { Error::Stopped } else { error };
+
+        let kept = downloads.join(&release.proof.name);
+        let proven = match fs::read(&kept).ok().and_then(|proof| self.prove(&proof, &release.version).ok()) {
+            Some(proven) => proven,
+            None => {
+                let size = release.proof.size.min(PROOF_AT_MOST);
+                let proof = self.wire.get_whole(&agent, &release.address(&release.proof), size).map_err(stopped)?;
+                let proven = self.prove(&proof, &release.version)?;
+                write_whole(&kept, &proof).map_err(writing(&kept))?;
+                proven
+            }
+        };
+        step("proven");
+
+        let part = downloads.join(part);
+        let size = release.archive.size;
+        let mut file = File::options().read(true).write(true).create(true).truncate(false).open(&part).map_err(writing(&part))?;
+        let fetched = self.fetch(&agent, &release.address(&release.archive), &mut file, &part, size, stop, seen).map_err(stopped);
+        let compared = fetched.and_then(|()| {
+            step("downloaded");
+            Archive::compare(proven, file, stop, &mut |done| seen(Progress::Checking { done, of: size }))
+        });
+        if compared.as_ref().is_err_and(|error| *error == Error::Damaged) {
+            let _ = fs::remove_file(&part);
+        }
+        compared
+    }
+
+    /// Unpacks an archive that was compared with its proof, and has its version started from the next start on. The installer comes in here,
+    /// with the archive that it carries.
+    pub fn put_in(&self, archive: Archive, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error> {
+        let (version, made) = (archive.proven().version.clone(), archive.proven().made);
+        let versions = self.home.versions();
+        fs::create_dir_all(&versions).map_err(writing(&versions))?;
+        let new = versions.join(format!("{NOT_YET}{version}"));
+        remove(&new).map_err(writing(&new))?;
+        fs::create_dir(&new).map_err(writing(&new))?;
+        let unpacked = unpack::unpack(archive, &new, self.room, stop, &mut |done, of| seen(Progress::Unpacking { done, of }));
+        let whole = unpacked.and_then(|()| {
+            if new.join(crate::PROGRAM).is_file() {
+                return Ok(());
+            }
+            log::warn!("the archive of {version} has no {}", crate::PROGRAM);
+            Err(Error::Unfit)
+        });
+        if let Err(error) = whole {
+            let _ = remove(&new);
+            return Err(error);
+        }
+        step("unpacked");
+        let folder = self.home.version(&version);
+        // One that somebody took the program out of is there already.
+        self.set_aside(&folder)?;
+        rename(&new, &folder, SCANNED).map_err(writing(&folder))?;
+        sync_folder(&versions).map_err(writing(&versions))?;
+        step("named");
+        self.switch_to(&version, Some(made))
+    }
+
+    fn switch_to(&self, version: &Version, made: Option<u64>) -> Result<(), Error> {
+        self.change(|state| state.switch_to(version, made))?;
+        step("switched");
+        self.clear_downloads(&[]);
+        Ok(())
+    }
+
+    /// Has the version before started from the next start on, because the person wants it so, and says which that is. The one that is left does
+    /// not come again by itself. `None` if there is no way back any more.
+    pub fn go_back(&self) -> Result<Option<Version>, Error> {
+        self.change(|state| state.go_back(&self.home))
+    }
+
+    /// Takes away what nobody needs: the version before when the current one has worked for a day, those that did not work, and what was left
+    /// when something broke off. Nothing goes that a program still runs from, as the core of an older version does until its turn is over.
+    ///
+    /// Gives back what should be gone and is not. That is no error: the next time tries it again. Once after each start and then every few
+    /// hours is often enough.
+    pub fn tidy(&self) -> Result<Vec<PathBuf>, Error> {
+        let mut left = Vec::new();
+        let state = self.home.state().map_err(writing(self.home.root()))?;
+        let Some(current) = state.current() else { return Ok(left) };
+        for version in self.home.all() {
+            let is_previous = state.previous().as_ref() == Some(&version);
+            // A newer one that has not failed is there because something ended before it was switched to.
+            let waits = version > current && !state.failed().contains(&version);
+            if version == current || waits || is_previous && !state.proved_itself(now()) {
+                continue;
+            }
+            let folder = self.home.version(&version);
+            if in_use(&folder) {
+                log::info!("{} is still in use", folder.display());
+                left.push(folder);
+                continue;
+            }
+            // In this order, because the starter must not find the name of a version whose folder is half gone.
+            if is_previous && !self.change(|state| (state.proved_itself(now())).then(|| state.forget_previous()).is_some())? {
+                continue;
+            }
+            step("forgotten");
+            if self.set_aside(&folder).is_err() {
+                left.push(folder);
+            }
+        }
+        step("set aside");
+        for (path, name) in entries(&self.home.versions()) {
+            if (name.starts_with(NOT_YET) || name.starts_with(GONE))
+                && let Err(error) = remove(&path)
+            {
+                log::info!("{} cannot be deleted yet: {error}", path.display());
+                left.push(path);
+            }
+        }
+        Ok(left)
+    }
+
+    fn prove(&self, proof: &[u8], version: &Version) -> Result<Proven, Error> {
+        self.checker.check_for(proof, version, self.wire.system)
+    }
+
+    fn change<T>(&self, change: impl FnOnce(&mut crate::State) -> T) -> Result<T, Error> {
+        let state = self.home.root().join("state.json");
+        let mut held = self.home.hold(PATIENCE).map_err(writing(&state))?;
+        let changed = change(&mut held.state);
+        held.keep().map_err(writing(&state))?;
+        Ok(changed)
+    }
+
+    /// Gives a folder a name under which nobody looks for it. That is one step, and deleting is many.
+    fn set_aside(&self, folder: &Path) -> Result<(), Error> {
+        if !folder.exists() {
+            return Ok(());
+        }
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        let aside = (0..).map(|number| self.home.versions().join(format!("{GONE}{name}-{number}"))).find(|aside| !aside.exists());
+        rename(folder, &aside.expect("there is always a next number"), PATIENCE).map_err(writing(folder))
+    }
+
+    /// Nothing depends on it, so what cannot be deleted stays until the next time.
+    fn clear_downloads(&self, but: &[&str]) {
+        for (path, _) in entries(&self.home.downloads()).into_iter().filter(|(_, name)| !but.contains(&&**name)) {
+            if let Err(error) = remove(&path) {
+                log::info!("{} cannot be deleted yet: {error}", path.display());
+            }
+        }
+    }
+
+    /// Fills `file` up to `size` bytes from `address`, from where it ends now.
+    #[allow(clippy::too_many_arguments, reason = "it is the inner part of one call")]
+    fn fetch(
+        &self,
+        agent: &ureq::Agent,
+        address: &str,
+        file: &mut File,
+        path: &Path,
+        size: u64,
+        stop: &Stop,
+        seen: &mut dyn FnMut(Progress),
+    ) -> Result<(), Error> {
+        let mut done = file.metadata().map_err(writing(path))?.len();
+        // It is at the wrong place, but it cannot be the beginning of this archive.
+        if done > size {
+            file.set_len(0).map_err(writing(path))?;
+            done = 0;
+        }
+        self.room.is_there(path.parent().unwrap_or(path), size - done + size.saturating_mul(UNPACKED))?;
+        // Each round is one connection. One that brings something is followed by another, however often they break off.
+        while done < size {
+            let begin = done;
+            let range = format!("bytes={begin}-");
+            let headers: &[_] = if begin > 0 { &[("range", range.as_str())] } else { &[] };
+            // Always from the first address: the one that it leads to is good for half an hour.
+            let answer = self.wire.get(agent, address, headers, None)?;
+            let whole = match (answer.status(), text(answer.headers(), "content-range").and_then(content_range)) {
+                (StatusCode::PARTIAL_CONTENT, Some((from, whole))) if from == begin => Some(whole),
+                (StatusCode::OK, _) => {
+                    done = 0;
+                    text(answer.headers(), "content-length").and_then(|length| length.parse().ok())
+                }
+                (StatusCode::RANGE_NOT_SATISFIABLE | StatusCode::PARTIAL_CONTENT, _) if begin > 0 => {
+                    file.set_len(0).map_err(writing(path))?;
+                    done = 0;
+                    continue;
+                }
+                (status, _) => {
+                    log::info!("{address}: {status}");
+                    return Err(Error::Unreachable);
+                }
+            };
+            if whole.is_some_and(|whole| whole != size) {
+                log::warn!("{address} has {whole:?} bytes, and the release says {size}");
+                return Err(Error::Damaged);
+            }
+            file.set_len(done).and_then(|()| file.seek(SeekFrom::Start(done))).map_err(writing(path))?;
+            let from = done;
+            let read = self.receive(answer.into_body().into_reader(), file, path, &mut done, size, stop, seen);
+            // The next round, or the next start of Coy, finds what is here now.
+            file.sync_data().map_err(writing(path))?;
+            read?;
+            if done < size && done - from < self.wire.least {
+                log::info!("{address} brought {} bytes and broke off", done - from);
+                return Err(Error::Unreachable);
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes down what comes, until it ends or breaks off. Which of the two it was, the number of bytes says.
+    #[allow(clippy::too_many_arguments, reason = "it is the inner part of one call")]
+    fn receive(
+        &self,
+        mut from: impl Read,
+        file: &mut File,
+        path: &Path,
+        done: &mut u64,
+        size: u64,
+        stop: &Stop,
+        seen: &mut dyn FnMut(Progress),
+    ) -> Result<(), Error> {
+        let mut buffer = vec![0; 128 * 1024];
+        let (mut since, mut then) = (Instant::now(), *done);
+        loop {
+            stop.check()?;
+            let read = match from.read(&mut buffer) {
+                Ok(0) => return Ok(()),
+                Ok(read) => read as u64,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    log::info!("the download broke off after {done} bytes: {error}");
+                    return Ok(());
+                }
+            };
+            if read > size - *done {
+                log::warn!("{} comes longer than the {size} bytes that the release says", path.display());
+                return Err(Error::Damaged);
+            }
+            self.room.is_still_there(path.parent().unwrap_or(path), *done, read, size - *done - read)?;
+            file.write_all(&buffer[..read as usize]).map_err(writing(path))?;
+            step("in the middle of the download");
+            *done += read;
+            seen(Progress::Downloading { done: *done, of: size });
+            if since.elapsed() >= self.wire.span {
+                if *done - then < self.wire.least {
+                    log::info!("the download brings {} bytes in {:?}", *done - then, self.wire.span);
+                    return Err(Error::Unreachable);
+                }
+                (since, then) = (Instant::now(), *done);
+            }
+        }
+    }
+}
+
+/// `bytes 100-199/200`: where it begins, and how large the whole file is.
+fn content_range(value: &str) -> Option<(u64, u64)> {
+    let (range, whole) = value.strip_prefix("bytes ")?.split_once('/')?;
+    Some((range.split_once('-')?.0.parse().ok()?, whole.parse().ok()?))
+}
+
+/// What is in a folder, or nothing if it is not there.
+fn entries(folder: &Path) -> Vec<(PathBuf, String)> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|entry| (entry.path(), entry.file_name().to_string_lossy().into_owned())).collect()
+}
+
+/// Takes away a file or a folder with all that is in it, and is content if it is not there. No link is followed.
+fn remove(path: &Path) -> std::io::Result<()> {
+    let removed = match fs::symlink_metadata(path) {
+        Ok(found) if found.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(error) => Err(error),
+    };
+    removed.or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) })
+}
+
+/// Whether a program from this folder runs, of whatever version and started by whomever.
+#[cfg(target_os = "linux")]
+fn in_use(folder: &Path) -> bool {
+    entries(Path::new("/proc")).iter().filter_map(|(_, name)| name.parse().ok()).any(|process| coy_home::runs_in(process, folder))
+}
+
+/// Windows lets nobody write to a program or a library while a process has it. That holds for the processes of everybody, also for those that
+/// this one may not look at.
+#[cfg(not(target_os = "linux"))]
+fn in_use(folder: &Path) -> bool {
+    entries(folder).into_iter().any(|(path, _)| {
+        let is = |kind: &str| path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(kind));
+        if path.is_dir() { in_use(&path) } else { (is("exe") || is("dll")) && File::options().write(true).open(&path).is_err() }
+    })
+}
