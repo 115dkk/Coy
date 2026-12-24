@@ -32,3 +32,7 @@ url.workspace = true
 # ANGLE instead of the system's OpenGL: it draws with Direct3D 11, which Windows has without a graphics card too. The system's OpenGL
 # needs a driver, and gave no context on a machine without one. Its two libraries have to lie beside the program.
 servo = { version = "=0.9.0", default-features = false, features = ["no-wgl"] }
+# Servo's threads talk over channels that are made for processes, on Windows named pipes. Windows opens a pipe to the person who made it, and
+# behind the fence the engine has put that name away (docs/adr/0029): it could not open its own. All of Servo is in this one process, so the
+# channels stay in its memory.
+ipc-channel = { version = "0.23", features = ["force-inprocess"] }

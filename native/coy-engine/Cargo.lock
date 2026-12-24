@@ -872,6 +872,7 @@ dependencies = [
  "coy-engine-host",
  "coy-frame-channel",
  "http",
+ "ipc-channel",
  "serde_json",
  "servo",
  "url",
