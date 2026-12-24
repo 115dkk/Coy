@@ -30,8 +30,9 @@ const GRACE: Duration = Duration::from_secs(4);
 /// Runs an engine for the core that wrote its start line to standard input, until the connection to that core ends. Call it on the main
 /// thread, from which the engine is then used, and before anything else: the process goes behind its fence first.
 pub fn serve<E: Engine>(build: impl FnOnce(&Start, Waker) -> Result<E, EngineError>) -> Result<(), String> {
-    let start = Start::read(io::stdin().lock())?;
-    let Confined { folders, fence } = confine(&start.profile).map_err(|error| format!("the engine's folders: {error}"))?;
+    let line = Start::line(io::stdin().lock())?;
+    let start = Start::of(&line)?;
+    let Confined { folders, fence } = confine(&start.profile, line.as_bytes()).map_err(|error| format!("the engine's folders: {error}"))?;
     // One line for the core's log, which goes by the first word.
     match fence {
         Ok(how) => eprintln!("INFO the engine is behind its fence: {how}"),

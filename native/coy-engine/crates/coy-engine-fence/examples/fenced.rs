@@ -2,10 +2,11 @@
 //! whether the fence holds there and whether an engine could work behind it:
 //!
 //! ```text
-//! cargo run -p coy-engine-fence --example fenced [--without] [<folder of its own> [<name of a server of the web>]]
+//! cargo run -p coy-engine-fence --example fenced -- [--without] [<folder of its own> [<name of a server of the web>]]
 //! ```
 //!
-//! `--without` does the same without a fence. Whatever is forbidden has to work then, or the attempt says nothing.
+//! `--without` does the same without a fence. Whatever is forbidden has to work then, or the attempt says nothing. For the tests there are two more:
+//! `--echo` reads a line before it goes behind the fence, says it, and ends with the number that it is; `--stay` says its own number and stays.
 #![allow(clippy::print_stdout, clippy::unwrap_used, reason = "it is there to say something, and may stop with a panic")]
 
 use std::fs::{self, File, OpenOptions};
@@ -15,16 +16,20 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use coy_engine_fence::{Bait, Grounds, Try, enter};
+use coy_engine_fence::{Bait, Grounds, Try, enter_after};
 use serde_json::{Value, json};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
 fn main() {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
-    let without = args.first().is_some_and(|arg| arg == "--without");
-    if without {
+    let mode = args.first().filter(|arg| arg.starts_with("--")).cloned().unwrap_or_default();
+    if !mode.is_empty() {
         args.remove(0);
+    }
+    let mut line = String::new();
+    if mode == "--echo" {
+        io::stdin().read_line(&mut line).unwrap();
     }
     let own = args.first().map_or_else(|| std::env::temp_dir().join("coy-fence-example"), PathBuf::from);
     let server = args.get(1).map_or("example.com", String::as_str);
@@ -37,10 +42,10 @@ fn main() {
         fs::write(read.join("a.txt"), "picked").unwrap();
     }
     let grounds = Grounds { read: vec![read.clone()], write: vec![write.clone()], share: vec![share.clone()] };
-    let (fence, tries) = if without {
+    let (fence, tries) = if mode == "--without" {
         (json!(null), Bait::laid(&grounds).unwrap().tries())
     } else {
-        match enter(&grounds) {
+        match enter_after(&grounds, line.as_bytes()) {
             Ok(fenced) => (json!(fenced.to_string()), fenced.proven()),
             Err(why) => {
                 println!("{}", json!({ "unfenced": why.to_string() }));
@@ -48,6 +53,14 @@ fn main() {
             }
         }
     };
+    if mode == "--echo" {
+        println!("{}", json!({ "line": line }));
+        std::process::exit(line.trim().parse().unwrap());
+    }
+    if mode == "--stay" {
+        println!("{}", json!({ "process": std::process::id() }));
+        thread::sleep(Duration::from_secs(60));
+    }
     let open = given();
     let tries: serde_json::Map<String, Value> = tries.into_iter().map(|Try { what, worked }| (what.into(), json!(worked))).collect();
     let said = json!({
@@ -211,7 +224,26 @@ fn runs_what_it_made() -> io::Result<i32> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn runs_what_it_made() -> io::Result<i32> {
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualAlloc, VirtualProtect};
+    let code: &[u8] = if cfg!(target_arch = "x86_64") { &[0xb8, 42, 0, 0, 0, 0xc3] } else { &[0x40, 0x05, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6] };
+    // SAFETY: as on Linux.
+    unsafe {
+        let page = VirtualAlloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if page.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        page.cast::<u8>().copy_from_nonoverlapping(code.as_ptr(), code.len());
+        let mut before = 0;
+        if VirtualProtect(page, 4096, PAGE_EXECUTE_READ, &raw mut before) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn() -> i32>(page)())
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn runs_what_it_made() -> io::Result<i32> {
     Err(io::Error::other("not tried on this system"))
 }

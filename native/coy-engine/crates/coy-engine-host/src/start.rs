@@ -26,10 +26,18 @@ pub struct Start {
 
 impl Start {
     pub fn read(from: impl BufRead) -> Result<Self, String> {
+        Self::of(&Self::line(from)?)
+    }
+
+    pub(crate) fn line(from: impl BufRead) -> Result<String, String> {
         let mut line = String::new();
         from.take(LONGEST).read_line(&mut line).map_err(|error| format!("standard input: {error}"))?;
+        Ok(line)
+    }
+
+    pub(crate) fn of(line: &str) -> Result<Self, String> {
         // Where and not what: the error's own text may quote the line, and the token with it.
-        serde_json::from_str(&line).map_err(|error| format!("standard input has no start line of the core (column {})", error.column()))
+        serde_json::from_str(line).map_err(|error| format!("standard input has no start line of the core (column {})", error.column()))
     }
 
     /// The core listens on this computer. The token goes nowhere else.

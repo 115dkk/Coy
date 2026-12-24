@@ -3,13 +3,15 @@
 //! tries each thing that it must not be able to do: [`Fenced::proven`].
 //!
 //! - **Linux**: the process closes itself in, with Landlock (which files) and a filter for system calls (everything else). `linux/`.
+//! - **Windows**: a process keeps the rights that it was started with, so the program is started once more with fewer. `windows/`.
 //! - Any other system has no fence, and [`enter`] says so.
 //!
 //! What every engine needs (the system's libraries, fonts, certificates and the name server's address) this crate knows. What is this one's
 //! alone comes in [`Grounds`].
 mod bait;
 #[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
-#[cfg_attr(not(target_os = "linux"), path = "elsewhere.rs")]
+#[cfg_attr(windows, path = "windows/mod.rs")]
+#[cfg_attr(not(any(target_os = "linux", windows)), path = "elsewhere.rs")]
 mod system;
 
 use std::fmt;
@@ -66,14 +68,24 @@ impl std::error::Error for Unfenced {}
 
 /// Goes behind the fence. To be called while the process has one thread, and before it opens anything: what is open stays open, so the fence
 /// closes all but the standard streams.
+///
+/// On Windows the process that the core has started does not come back from this if all goes well. It starts the program once more, behind the fence,
+/// with the same arguments and in the system's folder, and ends with it. In that second process the call returns. If the second one does not get as
+/// far, it is ended, and the first one comes back without a fence.
 pub fn enter(grounds: &Grounds) -> Result<Fenced, Unfenced> {
+    enter_after(grounds, &[])
+}
+
+/// [`enter`] for a program that has read something from its standard input before, and all that it gets: on Windows the second process finds that
+/// there again, and then the end.
+pub fn enter_after(grounds: &Grounds, read: &[u8]) -> Result<Fenced, Unfenced> {
     let unfit = |path: &&PathBuf| !path.is_absolute() || !path.is_dir();
     if let Some(path) = grounds.read.iter().chain(&grounds.write).chain(&grounds.share).find(unfit) {
         return Err(Unfenced(format!("{} is no folder that there is", path.display())));
     }
     system::prepare()?;
     let bait = Bait::laid(grounds).map_err(|error| Unfenced(format!("there is nothing to try the fence with: {error}")))?;
-    system::enter(grounds).map(|how| Fenced { how, bait })
+    system::enter(grounds, &bait, read).map(|how| Fenced { how, bait })
 }
 
 /// [`enter`] for a process that becomes `program` next. That one can be started behind this fence, again and again, and no other can.

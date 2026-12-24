@@ -3,7 +3,7 @@ use std::fs::{self, DirBuilder};
 use std::io;
 use std::path::Path;
 
-use coy_engine_fence::{Fenced, Grounds, enter};
+use coy_engine_fence::{Fenced, Grounds, enter_after};
 use coy_page_link::Folders;
 
 /// What became of it.
@@ -18,7 +18,10 @@ pub struct Confined {
 /// have opened nothing.
 ///
 /// An engine without a fence goes on, since it shows pages of this computer only. Whoever lets it show others has to look at `fence` first.
-pub fn confine(profile: &Path) -> io::Result<Confined> {
+///
+/// `read` is what the program has read from its standard input, and all that it gets there. On Windows this process starts another one that reads it
+/// again, and comes back from here only if that did not work ([`enter_after`]).
+pub fn confine(profile: &Path, read: &[u8]) -> io::Result<Confined> {
     let folders = Folders::beside(profile).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "it is no folder of an engine"))?;
     // Beside cookies. Fontconfig and Mesa put into the first what they work out once. In the caches of the person's lies what other programs
     // run, so an engine may not write there.
@@ -27,11 +30,12 @@ pub fn confine(profile: &Path) -> io::Result<Confined> {
     for folder in [profile, &cache, &temp, &frames, &picked] {
         make_private(folder)?;
     }
-    // One engine at a time has them, so what is there was left by one that was killed: a hundred megabytes for each page that it showed.
+    let grounds = Grounds { read: vec![picked], write: vec![profile.into()], share: vec![frames.clone()] };
+    let fence = enter_after(&grounds, read).map_err(|error| error.to_string()).and_then(|fenced| holds(&fenced));
+    // One engine at a time has them, so what is there was left by one that was killed: a hundred megabytes for each page that it showed. It may have
+    // been in the hands of a page, so this is done with no more rights than that one had.
     empty(&frames);
     empty(&temp);
-    let grounds = Grounds { read: vec![picked], write: vec![profile.into()], share: vec![frames] };
-    let fence = enter(&grounds).map_err(|error| error.to_string()).and_then(|fenced| holds(&fenced));
     if fence.is_ok() {
         // SAFETY: on Linux the fence is there only for a process with one thread, and on Windows any thread may do this.
         unsafe {
@@ -51,8 +55,13 @@ fn holds(fence: &Fenced) -> Result<String, String> {
     if holes.is_empty() { Ok(fence.to_string()) } else { Err(format!("{fence} are there, and it can still {}", holes.join(", "))) }
 }
 
-/// Makes a folder that other users of the computer cannot read.
+/// Makes a folder that other users of the computer cannot read. An engine that was in the hands of a page may have made its own into a way to
+/// another folder, on Windows. That is taken away, and the other folder stays as it is.
 fn make_private(folder: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(folder).is_ok_and(|about| about.is_symlink()) {
+        // Windows has a link to a folder for a folder, and Linux for a file.
+        fs::remove_dir(folder).or_else(|_| fs::remove_file(folder))?;
+    }
     let builder = &mut DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -65,5 +74,23 @@ fn empty(folder: &Path) {
         let path = left.path();
         // On Windows a desktop may still have one, which goes when it lets go.
         let _ = if left.file_type().is_ok_and(|kind| kind.is_dir()) { fs::remove_dir_all(path) } else { fs::remove_file(path) };
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_that_leads_elsewhere_is_made_anew() {
+        let place = std::env::temp_dir().join(format!("coy-engine-confine-{}", std::process::id()));
+        let (theirs, own) = (place.join("theirs"), place.join("own"));
+        make_private(&theirs).unwrap();
+        fs::write(theirs.join("letter"), "").unwrap();
+        std::os::unix::fs::symlink(&theirs, &own).unwrap();
+        make_private(&own).unwrap();
+        empty(&own);
+        assert!(own.symlink_metadata().unwrap().is_dir() && theirs.join("letter").exists());
+        fs::remove_dir_all(place).unwrap();
     }
 }

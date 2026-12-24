@@ -16,7 +16,7 @@ use landlock::{
     RulesetCreatedAttr, RulesetStatus, Scope, make_bitflags,
 };
 
-use crate::{Grounds, Unfenced};
+use crate::{Bait, Grounds, Unfenced};
 pub use lure::Lure;
 
 /// What this was written for and tried with. A kernel with an older one does without what is new in this one, and a newer one changes nothing.
@@ -39,7 +39,7 @@ pub fn temp() -> PathBuf {
     "/tmp".into()
 }
 
-pub fn enter(own: &Grounds) -> Result<String, Unfenced> {
+pub fn enter(own: &Grounds, _: &Bait, _: &[u8]) -> Result<String, Unfenced> {
     fence(own, None)
 }
 

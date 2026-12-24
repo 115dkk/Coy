@@ -1,58 +1,15 @@
 //! The fence around a program of its own (`examples/fenced.rs`), since nobody comes back from behind it.
 #![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
+
+mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::Write;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::Value;
-
-/// A person's folder with the engine's in it, for one test.
-struct Place(PathBuf);
-
-impl Place {
-    fn new() -> Self {
-        static MADE: AtomicU32 = AtomicU32::new(0);
-        let name = format!("coy-fence-test-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
-        let place = Self(std::env::temp_dir().join(name));
-        fs::create_dir_all(place.own()).unwrap();
-        place
-    }
-
-    fn own(&self) -> PathBuf {
-        self.0.join("data")
-    }
-}
-
-impl Drop for Place {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn example(name: &str) -> PathBuf {
-    let name = format!("examples/{name}{}", std::env::consts::EXE_SUFFIX);
-    std::env::current_exe().unwrap().ancestors().map(|folder| folder.join(&name)).find(|path| path.is_file()).expect("cargo test builds the examples")
-}
-
-/// What the program says that `prepare` has not changed.
-fn run(program: &Path, place: &Place, without: bool, prepare: impl FnOnce(&mut Command)) -> Value {
-    let mut command = Command::new(program);
-    command.args(without.then_some("--without")).arg(place.own()).arg("localhost").stdin(Stdio::null());
-    // The person's folder of the test's own: nothing is written into the real one, and nobody's variables name another.
-    command.env("HOME", &place.0).env("USERPROFILE", &place.0).env_remove("XDG_DATA_HOME").env_remove("XDG_CONFIG_HOME");
-    prepare(&mut command);
-    let output = command.output().unwrap();
-    let said = String::from_utf8_lossy(&output.stdout);
-    let errors = String::from_utf8_lossy(&output.stderr);
-    serde_json::from_str(&said).unwrap_or_else(|_| panic!("{}: {said}{errors}", output.status))
-}
-
-fn said(without: bool) -> Value {
-    run(&example("fenced"), &Place::new(), without, |_| {})
-}
+use support::{Place, example, holds, run, said};
 
 #[test]
 fn what_is_forbidden_works_without_the_fence_and_not_behind_it() {
@@ -62,16 +19,14 @@ fn what_is_forbidden_works_without_the_fence_and_not_behind_it() {
     unsafe {
         libc::prctl(libc::PR_SET_PTRACER, libc::PR_SET_PTRACER_ANY)
     };
+    #[cfg(windows)]
+    support::fill_the_clipboard();
     let (without, within) = (said(true), said(false));
-    assert!(within["fence"].is_string(), "{within}");
-    let tries = |said: &Value| said["tries"].as_object().unwrap().clone();
-    let (without, within) = (tries(&without), tries(&within));
-    assert!(without.len() >= 10, "{without:?}");
-    assert!(without.keys().eq(within.keys()), "{without:?} {within:?}");
-    let proves_nothing: Vec<_> = without.iter().filter(|(_, worked)| **worked != true).collect();
+    let tried = without["tries"].as_object().unwrap();
+    assert!(tried.len() >= 10 && tried.keys().eq(within["tries"].as_object().unwrap().keys()), "{without} {within}");
+    let proves_nothing: Vec<_> = tried.iter().filter(|(_, worked)| **worked != true).collect();
     assert!(proves_nothing.is_empty(), "these fail without a fence too: {proves_nothing:?}");
-    let holes: Vec<_> = within.iter().filter(|(_, worked)| **worked != false).collect();
-    assert!(holes.is_empty(), "behind the fence it can still do this: {holes:?}");
+    holds(&within);
 }
 
 #[test]
@@ -87,6 +42,81 @@ fn an_engine_can_work_behind_the_fence() {
     assert_eq!(within["web"]["this computer"]["ok"], "HTTP/1.1 200 OK", "{within}");
     let addresses = within["names"]["localhost"]["ok"].as_array().unwrap();
     assert!(addresses.iter().any(|address| address == "127.0.0.1" || address == "::1"), "{within}");
+}
+
+/// They lie in the person's own folder, and many in Korea have theirs there.
+#[test]
+fn fonts_that_a_person_has_for_themselves_alone_are_read() {
+    let place = Place::new();
+    let folder = place.0.join(if cfg!(windows) { r"Local\Microsoft\Windows\Fonts" } else { ".local/share/fonts" });
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("own.ttf"), "a font").unwrap();
+    let within = run(&example("fenced"), &place, false, |command| {
+        command.env("LOCALAPPDATA", place.0.join("Local"));
+    });
+    holds(&within);
+    let fonts = &within["fonts"][folder.to_str().unwrap()];
+    assert_eq!((&fonts["opened"], &fonts["closed"]), (&1.into(), &0.into()), "{within}");
+    fs::write(folder.join("later.ttf"), "one that is installed later").unwrap();
+    let within = run(&example("fenced"), &place, false, |command| {
+        command.env("LOCALAPPDATA", place.0.join("Local"));
+    });
+    assert_eq!(within["fonts"][folder.to_str().unwrap()]["opened"], 2, "{within}");
+}
+
+/// The core writes one line, which the program reads before it knows its folders. On Windows it is another process that needs it.
+#[test]
+fn what_was_read_before_the_fence_is_there_behind_it_and_the_end_is_passed_on() {
+    let place = Place::new();
+    let mut program = Command::new(example("fenced"));
+    program.arg("--echo").arg(place.own()).env("HOME", &place.0).env("USERPROFILE", &place.0);
+    let mut program = program.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    program.stdin.take().unwrap().write_all(b"7\n").unwrap();
+    let output = program.wait_with_output().unwrap();
+    let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!((&said["line"], output.status.code()), (&"7\n".into(), Some(7)), "{said}");
+}
+
+/// Two starts one after the other, with what the first has left in its folder.
+#[test]
+fn an_engine_finds_what_the_one_before_it_has_written() {
+    let place = Place::new();
+    holds(&run(&example("fenced"), &place, false, |_| {}));
+    let left = place.own().join("profile").join("one");
+    fs::write(&left, "left").unwrap();
+    let within = run(&example("fenced"), &place, false, |_| {});
+    holds(&within);
+    assert!(within["own"]["writes its profile"].get("error").is_none(), "{within}");
+    assert!(!left.exists(), "it was moved away");
+}
+
+/// Coy may be installed for one person alone, where nobody else may read.
+#[cfg(windows)]
+#[test]
+fn a_program_in_the_persons_own_folder_starts_behind_the_fence() {
+    let place = Place::new();
+    let program = place.0.join("fenced.exe");
+    fs::copy(example("fenced"), &program).unwrap();
+    support::close_to_others(&place.0);
+    holds(&run(&program, &place, false, |_| {}));
+}
+
+/// The core ends the process that it has started, and knows of no other.
+#[cfg(windows)]
+#[test]
+fn the_engine_ends_with_the_process_that_the_core_has_started() {
+    use std::io::{BufRead, BufReader};
+    let place = Place::new();
+    let mut program = Command::new(example("fenced"));
+    let mut first = program.arg("--stay").arg(place.own()).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(first.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let second = serde_json::from_str::<Value>(&line).unwrap()["process"].as_u64().unwrap() as u32;
+    assert_ne!(second, first.id(), "{line}");
+    let ended = support::end_of(second);
+    first.kill().unwrap();
+    first.wait().unwrap();
+    assert!(ended.within(std::time::Duration::from_secs(10)), "it goes on");
 }
 
 #[cfg(target_os = "linux")]

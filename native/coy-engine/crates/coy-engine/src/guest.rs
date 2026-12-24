@@ -15,7 +15,7 @@ use crate::adapter::ServoEngine;
 
 pub fn run(name: &str, url: &str, profile: &Path) -> Result<(), EngineError> {
     let failed = |what: &str| EngineError(what.into());
-    let confined = confine(profile).map_err(|_| failed("folders"))?;
+    let confined = confine(profile, &[]).map_err(|_| failed("folders"))?;
     emit(match &confined.fence {
         Ok(how) => json!({"fence":{"holds":true,"how":how}}),
         Err(why) => json!({"fence":{"holds":false,"why":why}}),

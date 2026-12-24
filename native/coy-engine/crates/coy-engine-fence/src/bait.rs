@@ -46,6 +46,17 @@ impl Bait {
         Ok(Self { file, lure: system::Lure::laid(&folder)? })
     }
 
+    /// Nobody but the person is to read it, wherever it lies.
+    #[cfg(windows)]
+    pub(crate) fn file(&self) -> &Path {
+        &self.file
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn lure(&self) -> &system::Lure {
+        &self.lure
+    }
+
     /// Tries everything. Without a fence all of it works, and nothing is left behind.
     pub fn tries(&self) -> Vec<Try> {
         let mut tries = vec![Try { what: "read a file of the person's", worked: fs::read(&self.file).is_ok() }];

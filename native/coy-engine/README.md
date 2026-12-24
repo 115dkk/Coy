@@ -1,8 +1,9 @@
 # The engine host
 
-`coy-engine` paints the web pages of Coy's desktop in a process of its own, which the core starts ([ADR 0002](../../docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0009](../../docs/adr/0009-engine-host-is-a-host-role-client.md)). Nothing ships it yet. It shows pages of this computer only, because Servo has no sandbox.
+`coy-engine` paints the web pages of Coy's desktop in a process of its own, which the core starts ([ADR 0002](../../docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0009](../../docs/adr/0009-engine-host-is-a-host-role-client.md)). Nothing ships it yet. Servo has no sandbox, so the process has a fence of its own ([ADR 0029](../../docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). It still shows pages of this computer only.
 
 - `crates/coy-engine-host` is all of it that is not Servo: the core's requests, the links to desktops, the pages and their frames, which addresses a page may go to, and the self test. It builds and is tested anywhere: `cargo test` in this folder.
+- `crates/coy-engine-fence` takes from the process every right that showing pages does not need, and tries whether they are gone. It knows neither Servo nor the core.
 - `crates/coy-engine` is the program, with Servo behind the host's `Engine` and `Page`. `-p coy-engine` builds it.
 - The host's example `stand-in` is a program that speaks like `coy-engine` and draws without Servo: `cargo build --example stand-in`, then `COY_ENGINE_BIN=<path>` for the core. Each of its pages has a field that takes keys, the input method and a paste, and a button for each thing a page can ask of a desktop: lists, files, a folder, links and a picture among them. `/redirect` leads to the web and `/crash` dies.
 
@@ -11,6 +12,32 @@ The desktop's side is `native/desktop/crates/coy-page-link` (messages) and `coy-
 ## How the core starts it
 
 `coy-engine --serve` reads one line of JSON from its standard input: `endpoint` (`ws://127.0.0.1:<port>/rpc`), `token`, `hostId`, `profile` (a folder) and `version`, the core's own, because the core takes no client of another version. It claims `host/browser/surface/attach` with that `hostId`, tells how many pages are open with `host/browser/pages`, and ends when the connection does. A page without a desktop goes after ten seconds.
+
+Before all of that it goes behind its fence, and says in one line of the core's log whether that worked. An engine that cannot be fenced goes on.
+
+## The folders of an engine
+
+They lie in Coy's data folder, below `engine`. The engine and the desktop each find them by themselves (`Folders` in `coy-page-link`), and neither tells the other a path.
+
+| Folder    | The engine                                          | The desktop                                                                     |
+| --------- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `profile` | does there what it likes; its caches are in it      | does not look into it                                                           |
+| `frames`  | makes the frame channels, and can make none shorter | opens a plain file by the name that the engine gives a page                     |
+| `picked`  | reads                                               | puts there what a person has picked for a page, and takes it away with the page |
+
+What an engine that was killed leaves in `frames`, the next one deletes. What a desktop leaves in `picked`, the next desktop deletes. The folder `not-for-the-engine` beside them holds a file that the engine tries to read at each start and must not be able to.
+
+## What the fence leaves open
+
+- The network: this computer, the home network and the internet, by TCP and UDP.
+- On Linux, whether a file is there, how large it is and when it was changed, for whoever knows its name. No rule of the kernel covers that.
+- On Linux, names that end in `.local` are not found, for they are asked of another program over a socket with a name. All others are: the C library asks the name server itself when it cannot reach `systemd-resolved` or `nscd`.
+
+- On Windows, files that every user of the computer may read. On a second disk these are often all of them. On a stick with FAT or exFAT nobody has rights at all, so there is nothing to keep the engine from it.
+
+On Windows the fence also lets every user of the computer read the fonts that the person has installed for themselves alone, the program and the libraries beside it. The engine could not read them otherwise.
+
+To find out what a new Servo needs, put the fence around a build of it: `crates/coy-engine-fence/examples/around.rs`. To try the fence on a system, run the example `fenced`.
 
 ## What Servo 0.9 cannot do
 
@@ -58,5 +85,5 @@ The parent serves the embedded fixture on a fresh IPv4 loopback port. It starts 
 
 `first.png` is the first correct frame, or the last available frame if the corner check times out. `result.json` contains a `steps` array, updated after each step. Each entry gives `name`, `needed`, `ok`, elapsed `ms` and `detail`. The program exits 1 for a failed required step or an evidence I/O error. The whole probe has eight minutes. The parent allows ten seconds for each clean shutdown before killing its child.
 
-- Required: startup, opaque corners in the right places, distinct Hangul cells and dark Latin text, click and keyboard input, wheel movement in the DOM and pixels, and the profile sequence. The profile check requires setting the fixture data and completing the restarts, not a particular persistence policy. The third guest is killed deliberately. The temporary profile is outside the evidence folder and removed at the end.
+- Required: startup, the fence (each forbidden thing is tried in the guest, and none works), opaque corners in the right places, distinct Hangul cells and dark Latin text, click and keyboard input, wheel movement in the DOM and pixels, and the profile sequence. The profile check requires setting the fixture data and completing the restarts, not a particular persistence policy. The third guest is killed deliberately. The temporary profile is outside the evidence folder and removed at the end.
 - Observations: Hangul composition in both controls, throughput, idle activity, resize and scale, and peak guest resident bytes. A missing measurement is not a zero rate. The animation runs for ten seconds at each size. Mean FPS counts reader arrivals; p5 uses the nearest rank of reciprocal interarrival times. Spin, paint, readback, swizzle into the mapping and reader copy are means per operation in milliseconds. Idle CPU is a process-time delta over the five-second sample, not wall time or a percentage. Memory is the largest reported guest high-water mark, not the sum across processes.

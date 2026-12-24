@@ -1,13 +1,13 @@
 //! A system for which nobody has built a fence.
 use std::path::{Path, PathBuf};
 
-use crate::{Grounds, Try, Unfenced};
+use crate::{Bait, Grounds, Try, Unfenced};
 
 pub fn prepare() -> Result<(), Unfenced> {
     Err(Unfenced(format!("there is no fence for {}", std::env::consts::OS)))
 }
 
-pub fn enter(_: &Grounds) -> Result<String, Unfenced> {
+pub fn enter(_: &Grounds, _: &Bait, _: &[u8]) -> Result<String, Unfenced> {
     prepare().map(|()| String::new())
 }
 
