@@ -4,6 +4,7 @@
 //! Coy checks its GitHub releases and caches the result in `update-check-cache.json` for 24 h.
 //! [`ManualInstaller`] leaves installation to the person who downloads the archive.
 //! `update/desktop/command` forwards a command to a host that declared the updater capability.
+//! A desktop that starts the core looks for new versions itself ([`desktop_looks`]).
 
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -51,6 +52,14 @@ use mixdog_core_base::support::wrong_method;
 const DOMAIN: &str = "update";
 const CACHE_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 const CACHE_FILE: &str = "update-check-cache.json";
+
+/// Set by a desktop for the core that it starts (`LOOKS_FOR_UPDATES` in its `connection.rs`): it looks for new versions itself, as the person has
+/// chosen there, so the core does not ask GitHub at its start as well. Whoever asks for it in the terminal still gets an answer.
+const DESKTOP_LOOKS: &str = "COY_DESKTOP_LOOKS_FOR_UPDATES";
+
+pub fn desktop_looks(env: impl Fn(&str) -> Option<String>) -> bool {
+    env(DESKTOP_LOOKS).as_deref() == Some("1")
+}
 
 pub(super) fn manual_update_message(newer: Option<&str>) -> String {
     let name = mixdog_brand::PRODUCT_NAME;
