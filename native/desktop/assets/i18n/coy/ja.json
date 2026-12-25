@@ -55,6 +55,7 @@
   "Agents at once": "同時に作業するエージェント数",
   "Agents per run": "実行1回あたりのエージェント数",
   "Agents, workflows, skills and plugins": "エージェント、ワークフロー、スキル、プラグイン",
+  "Allot plugin": "プラグインを割り当て",
   "All categories": "すべてのカテゴリー",
   "All files": "すべてのファイル",
   "All phones were removed. Connect them again now.": "すべてのスマートフォンを削除しました。もう一度接続してください。",
