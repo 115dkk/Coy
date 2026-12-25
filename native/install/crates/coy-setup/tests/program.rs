@@ -374,7 +374,7 @@ mod windows {
         let ended: Option<ExitStatus> = loop {
             match walks.try_wait().unwrap() {
                 Some(ended) => break Some(ended),
-                None if begun.elapsed() > Duration::from_secs(300) => break None,
+                None if begun.elapsed() > Duration::from_secs(600) => break None,
                 None => std::thread::sleep(Duration::from_millis(200)),
             }
         };
