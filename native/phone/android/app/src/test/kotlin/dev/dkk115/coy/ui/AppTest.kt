@@ -247,7 +247,9 @@ class AppTest {
         until("the line") { shows("Steps done: 1 of 3, Write") }
         rule.onNodeWithText("Steps done: 1 of 3, Write").performClick()
         settle()
-        for (words in listOf("One", "Two", "Publish", "Move", "Dropped step", "Steps done: 1")) rule.onNodeWithText(words, useUnmergedTree = true).assertExists()
+        for (words in listOf("One", "Two", "Publish", "Move", "Dropped step", "Steps done: 1")) {
+            rule.onNodeWithText(words, useUnmergedTree = true).assertExists()
+        }
         tell { rows("a", state = state()) }
         until("the end of the list") { !shows("Publish") && !shows("Steps done: 1") }
     }

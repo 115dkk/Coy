@@ -92,7 +92,7 @@ internal fun ProgressLine(progress: Progress, there: Boolean, typing: Boolean, o
     val rests = Fact(text(R.string.todo_stopped), colors.muted, weight = FontWeight.SemiBold).takeIf { stopped }
     val words = if (finished) text(R.string.todo_all_done) else progress.far.inHand.orEmpty()
     val phrase = LocalResources.current.listed(listOfNotNull(figure.heard, rests?.words, words.ifEmpty { null }))
-    Pressable(onClick, modifier.fillMaxWidth().semantics { role = Role.Button }, InnerShape, says = text(R.string.todo)) {
+    Pressable(onClick, modifier.fillMaxWidth().semantics { role = Role.Button }, InnerShape, says = text(R.string.show_more)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -104,16 +104,19 @@ internal fun ProgressLine(progress: Progress, there: Boolean, typing: Boolean, o
         ) {
             ProgressMark(progress, there, 16.dp)
             val lines = if (large && !typing) 2 else 1
-            FactsAndText(
-                // Beside a large text there is no room at the end of the line.
-                listOfNotNull(figure, rests.takeIf { large }),
-                words,
-                Modifier.weight(1f),
-                color = if (stopped || finished || !there) colors.muted else colors.text,
-                style = Type.body.copy(fontFeatureSettings = "tnum"),
-                lines = lines,
-                atLeast = lines,
-            )
+            val style = Type.body.copy(fontFeatureSettings = "tnum")
+            Box(Modifier.weight(1f), Alignment.CenterStart) {
+                // It holds the room for all the lines, however few the words need.
+                Text("", style = style, minLines = lines)
+                FactsAndText(
+                    // Beside a large text there is no room at the end of the line.
+                    listOfNotNull(figure, rests.takeIf { large }),
+                    words,
+                    color = if (stopped || finished || !there) colors.muted else colors.text,
+                    style = style,
+                    lines = lines,
+                )
+            }
             if (rests != null && !large) Text(rests.words, color = rests.ink, style = Type.label)
             Glyph(Icons.Unfold, Modifier.rotate(180f), 17.dp, colors.muted)
         }

@@ -118,14 +118,12 @@ fun FactsAndText(
     color: Color = Color.Unspecified,
     style: TextStyle = LocalTextStyle.current,
     lines: Int = Int.MAX_VALUE,
-    /** So many lines have their room, also while nothing stands in the last of them. */
-    atLeast: Int = 1,
 ) {
     if (said.isEmpty()) return Facts(facts, modifier, color, style, lines)
     val gap = gap(style)
     val all = facts + Fact(said)
     val text = remember(all, gap) { all.running(gap) }
-    Text(text, modifier.heardAs(all), color = color, style = style, minLines = atLeast, maxLines = lines, overflow = TextOverflow.Ellipsis)
+    Text(text, modifier.heardAs(all), color = color, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

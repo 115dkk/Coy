@@ -422,7 +422,8 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val ask = talk.asks.firstOrNull()
-        val progress = talk.conversation?.about?.progress
+        // A request takes the room that a large text leaves, and comes first.
+        val progress = talk.conversation?.about?.progress?.takeIf { ask == null || !largeText }
         // While the person types there is room for one line, and the ring says that it works.
         if (ask == null && talk.working && !(typing && progress != null)) WorkLine(talk)
         val waiting = talk.conversation?.about?.waiting.orEmpty()
@@ -431,10 +432,7 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
             if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
         }
         talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
-        // A request takes the room that a large text or the keyboard leaves, and comes first.
-        if (progress != null && (ask == null || !(typing || largeText))) {
-            ProgressLine(progress, talk.computer?.there == true, typing, onProgress, Modifier.widthIn(max = FOOT))
-        }
+        if (progress != null) ProgressLine(progress, talk.computer?.there == true, typing, onProgress, Modifier.widthIn(max = FOOT))
         Composer(
             field,
             text(R.string.message_hint),

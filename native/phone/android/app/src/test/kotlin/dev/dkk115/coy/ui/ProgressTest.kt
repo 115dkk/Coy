@@ -126,7 +126,10 @@ class ProgressTest {
     fun `the line is one phrase, and says nothing by itself`() {
         open()
         assertEquals("Steps done: 2 of 30, Step number 2", said())
-        assertNull(rule.onNode(line).fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion))
+        val node = rule.onNode(line).fetchSemanticsNode()
+        assertNull(node.config.getOrNull(SemanticsProperties.LiveRegion))
+        assertNull("nothing is said in place of it", node.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertEquals("Show more", node.config[SemanticsActions.OnClick].label)
         tell(progress(2, Pace.Stopped))
         assertEquals("Steps done: 2 of 30, Stopped, Step number 2", said())
         tell(progress(30))
@@ -152,9 +155,10 @@ class ProgressTest {
             val line = rule.onNode(line).fetchSemanticsNode().boundsInRoot
             assertTrue("the field is in sight", line.bottom <= top && top < rule.activity.window.decorView.height - high)
             val long = "A step whose words are so many that they never find room on one line of a phone"
-            for (next in listOf(progress(3), progress(12), progress(12, words = long), progress(12, words = null))) {
+            val changes = listOf(progress(3), progress(12), progress(12, words = long), progress(12, words = null))
+            for (next in changes + Pace.entries.map { progress(12, it, long) } + progress(30)) {
                 tell(next)
-                assertEquals("$high, ${next.far}", top, fieldTop())
+                assertEquals("$high, ${next.pace}, ${next.far}", top to line, fieldTop() to rule.onNode(this.line).fetchSemanticsNode().boundsInRoot)
             }
             tell(progress(2))
         }
