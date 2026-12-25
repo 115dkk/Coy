@@ -1,4 +1,5 @@
 {
   "stage": "preview",
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "androidSigner": "08915bce4464db1164cf813648542be65b5dce13686d27d5d32522d55fd312b2"
 }
