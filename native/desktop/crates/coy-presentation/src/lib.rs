@@ -6,6 +6,7 @@
 mod changes;
 mod context_edit;
 mod diff;
+mod goal;
 mod jobs;
 pub mod limits;
 pub mod listing;
@@ -42,6 +43,7 @@ use tokio::sync::broadcast::error::RecvError;
 pub use changes::{ChangeReceiver, ChangeSet};
 pub use context_edit::{ContextEdit, TakenOut};
 pub use diff::{DiffFile, DiffScope};
+pub use goal::{GoalState, SessionGoal};
 pub use jobs::{Agent, Job, JobState};
 use rows::Transcript;
 pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard, ToolFile};
@@ -77,6 +79,7 @@ struct State {
     contexts: HashMap<String, ContextUse>,
     chosen_windows: HashMap<String, i64>,
     caches: HashMap<String, CacheStatus>,
+    goals: HashMap<String, SessionGoal>,
     handed_back: HashMap<String, Vec<HandedBack>>,
     undos: HashMap<String, Arc<PendingUndoState>>,
     /// By the session that conducts them. A session need not be open for that: one of its agents may be.
@@ -130,6 +133,18 @@ impl State {
         match cache {
             Some(cache) => self.caches.insert(thread_id.into(), cache),
             None => self.caches.remove(thread_id),
+        };
+        true
+    }
+
+    /// Whether what the thread works towards, or how that stands, has changed.
+    fn set_goal(&mut self, thread_id: &str, goal: Option<SessionGoal>) -> bool {
+        if self.goals.get(thread_id) == goal.as_ref() {
+            return false;
+        }
+        match goal {
+            Some(goal) => self.goals.insert(thread_id.into(), goal),
+            None => self.goals.remove(thread_id),
         };
         true
     }
@@ -268,6 +283,11 @@ impl PresentationModel {
     /// `None` for an older core, and while nothing was sent. A change of it comes as `lanes_changed`.
     pub fn cache(&self, thread_id: &str) -> Option<CacheStatus> {
         self.state().caches.get(thread_id).cloned()
+    }
+
+    /// What an open thread works towards; a change of it comes as `lanes_changed`.
+    pub fn goal(&self, thread_id: &str) -> Option<SessionGoal> {
+        self.state().goals.get(thread_id).cloned()
     }
 
     /// Whether ultracode is on in an open thread, `None` for one that cannot have it; a change of it comes as `lanes_changed`.
@@ -570,6 +590,7 @@ impl ThreadObserver for PresentationModel {
         change.lanes_changed |= state.set_queue(thread_id, Queued::read(&params["state"]["queued"]));
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
         change.lanes_changed |= state.set_cache(thread_id, sessions::read_cache(&params["state"]["context"]));
+        change.lanes_changed |= state.set_goal(thread_id, SessionGoal::read(&params["state"]["goal"]));
         change.lanes_changed |= state.hand_back(thread_id, &params["state"]["promptRestore"]);
         change.lanes_changed |= state.set_undo(thread_id, &params["state"]["pendingUndo"]);
         change.lanes_changed |= state.set_ultracode(thread_id, params["state"]["ultracode"].as_bool());
@@ -618,6 +639,12 @@ impl ThreadObserver for PresentationModel {
         if method == "thread/queue/changed" {
             change.lanes_changed |= state.set_queue(thread_id, Queued::read(&p["queued"]));
         }
+        if method == "thread/goal/updated" {
+            change.lanes_changed |= state.set_goal(thread_id, SessionGoal::read(&p["value"]));
+        }
+        if method == "thread/goal/cleared" {
+            change.lanes_changed |= state.set_goal(thread_id, None);
+        }
         if method == "thread/promptRestore" {
             change.lanes_changed |= state.hand_back(thread_id, &p["value"]);
         }
@@ -662,6 +689,7 @@ impl ThreadObserver for PresentationModel {
         state.contexts.remove(thread_id);
         state.chosen_windows.remove(thread_id);
         state.caches.remove(thread_id);
+        state.goals.remove(thread_id);
         state.handed_back.remove(thread_id);
         state.undos.remove(thread_id);
         state.runs.remove(thread_id);

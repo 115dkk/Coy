@@ -68,6 +68,11 @@ impl SessionIndex {
         self.top_level(true)
     }
 
+    /// The sessions in which an agent lives, as that of an automation does, in no order.
+    pub fn of_agents(&self) -> impl Iterator<Item = &ThreadSummary> {
+        self.threads.values().filter(|thread| thread.agent_home.is_some())
+    }
+
     pub fn is_archived(&self, id: &str) -> bool {
         self.get(id).is_some_and(|thread| thread.archived == Some(true))
     }
