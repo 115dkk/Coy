@@ -59,14 +59,14 @@ pub(crate) fn to_the_front(_: u32) {}
 
 /// Ends another process without asking it. The caller knows that `process` still is the one that is meant.
 #[cfg(unix)]
-pub(crate) fn end_other(process: u32) -> io::Result<()> {
+pub fn end_other(process: u32) -> io::Result<()> {
     let process = libc::pid_t::try_from(process).ok().filter(|process| *process > 0).ok_or(io::ErrorKind::InvalidInput)?;
     // SAFETY: the call takes two numbers, and the first names one process and no group.
     if unsafe { libc::kill(process, libc::SIGKILL) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 #[cfg(windows)]
-pub(crate) fn end_other(process: u32) -> io::Result<()> {
+pub fn end_other(process: u32) -> io::Result<()> {
     use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
     // SAFETY: the call takes no pointer.

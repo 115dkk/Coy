@@ -49,6 +49,8 @@ pub enum Heard {
     Can(bool),
     /// With what the desktop has given for the right to come to the front, if it did.
     Act(Act, Option<String>),
+    /// Somebody asks the program to end, as the setup does that takes it away. Windows has no other way to ask one that has no window.
+    Ends,
 }
 
 type Hears = Box<dyn Fn(Heard) + Send + Sync>;

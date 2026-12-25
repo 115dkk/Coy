@@ -213,8 +213,8 @@ mod in_explorer {
     use std::ptr::null;
 
     use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::UI::Shell::{NIF_TIP, NIM_ADD, NIM_DELETE, NIN_SELECT, NOTIFYICONDATAW, Shell_NotifyIconW};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindow, RegisterWindowMessageW, SendMessageW, WM_APP};
+    use windows_sys::Win32::UI::Shell::{NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_SELECT, NOTIFYICONDATAW, Shell_NotifyIconW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindow, RegisterWindowMessageW, SendMessageW, WM_APP, WM_CLOSE};
 
     use super::{PATIENCE, Program};
 
@@ -245,10 +245,11 @@ mod in_explorer {
         let begun = std::time::Instant::now();
         let icon = window("Coy.Tray");
         assert!(!icon.is_null());
-        while notify(NIM_ADD, icon) {
-            assert!(notify(NIM_DELETE, icon) && begun.elapsed() < PATIENCE, "the icon is put up");
+        while !notify(NIM_MODIFY, icon) {
+            assert!(begun.elapsed() < PATIENCE, "the icon is put up");
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
+        assert!(!notify(NIM_ADD, icon), "it is there");
         // Explorer says that it has begun anew, although it knows the icon.
         let created: Vec<u16> = "TaskbarCreated".encode_utf16().chain([0]).collect();
         unsafe { SendMessageW(icon, RegisterWindowMessageW(created.as_ptr()), 0, 0) };
@@ -261,14 +262,16 @@ mod in_explorer {
 
         unsafe { SendMessageW(icon, WM_APP + 1, 0, NIN_SELECT as isize) };
         program.hears("Act(Open, None)");
+        // As the setup asks a Coy to end that has no window.
+        unsafe { SendMessageW(icon, WM_CLOSE, 0, 0) };
+        program.hears("Ends");
 
         program.tell("none");
         let begun = std::time::Instant::now();
-        while !notify(NIM_ADD, icon) {
+        while notify(NIM_MODIFY, icon) {
             assert!(begun.elapsed() < PATIENCE, "the icon is taken away");
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        assert!(notify(NIM_DELETE, icon));
         program.end();
         assert_eq!(unsafe { IsWindow(icon) }, 0, "nothing of it is left");
     }

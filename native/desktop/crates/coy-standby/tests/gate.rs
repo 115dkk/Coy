@@ -239,6 +239,48 @@ fn the_next_version_gets_in_while_the_old_program_still_ends() {
 
 /// The window of the version before was closed while a task runs, and the person clicks twice after an update. Each start becomes that version
 /// by itself, and they must not keep each other from it.
+/// Coy waits in the tray while the next version is ready.
+fn waits_and_gives_way(does: &str) -> Trial {
+    let mut trial = Trial::installed(&["0.1.0"]);
+    trial.does(&format!("arrives-0.1.0 restarts gives-way hurries {does}"));
+    trial.start(&["--tray"]);
+    trial.until_noted("up 0.1.0", 1);
+    trial.until("it has arrived", |trial| trial.state().arrived().is_some());
+    let home = trial.home.clone().unwrap();
+    std::fs::create_dir_all(home.version(&v("0.2.0"))).unwrap();
+    {
+        let _one = ONE_AT_A_TIME.lock();
+        std::fs::copy(stand_in(), home.program(&v("0.2.0"))).unwrap();
+    }
+    switch(&home, &v("0.2.0"));
+    trial.says("restart");
+    trial
+}
+
+#[test]
+fn a_coy_that_waits_becomes_the_next_version() {
+    let mut trial = waits_and_gives_way("arrives-0.2.0");
+    trial.until_noted("ends", 1);
+    trial.until_one_runs();
+    assert_eq!((trial.count("starts 0.2.0 --tray"), trial.count("up 0.2.0"), trial.count("took --tray")), (1, 1, 1), "{:#?}", trial.notes());
+    assert_eq!((trial.state().current(), trial.state().failed()), (Some(v("0.2.0")), Vec::new()));
+    // It has all the time that it wants: nobody needs a window of it.
+    std::thread::sleep(Duration::from_secs(8));
+    trial.until_one_runs();
+}
+
+#[test]
+fn a_version_that_does_not_start_is_tried_once_by_a_coy_that_waits() {
+    for fails in ["breaks-0.2.0", "hangs-0.2.0"] {
+        let mut trial = waits_and_gives_way(fails);
+        trial.until_noted("up 0.1.0", 2);
+        trial.until_noted("ends", 1);
+        trial.until_one_runs();
+        assert_eq!((trial.count("starts 0.2.0 --tray"), trial.count("starts 0.1.0 --fell-back-from|0.2.0|--tray")), (1, 1), "{:#?}", trial.notes());
+        assert_eq!((trial.state().current(), trial.state().failed()), (Some(v("0.1.0")), vec![v("0.2.0")]), "and it is not tried again");
+    }
+}
+
 #[test]
 fn starts_that_become_another_version_come_to_an_end() {
     let mut trial = Trial::installed(&["0.1.0", "0.2.0"]);

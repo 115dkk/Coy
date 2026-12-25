@@ -9,11 +9,12 @@
 use std::fs::File;
 use std::io::{self, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::Duration;
 
-use coy_home::{Home, Version};
+use coy_home::{FELL_BACK, Home, Version, WAITS};
 
 use crate::door::{Door, Hears, Visit};
 use crate::place::{Call, Line, Listener, Place, process_of};
@@ -27,6 +28,9 @@ const SILENT_LOCK: &str = "desktop.silent.lock";
 const AGAIN: Duration = Duration::from_millis(20);
 /// A virus scanner may have a file for a moment, and another start the state of the home.
 const A_MOMENT: Duration = Duration::from_secs(1);
+/// So often a Coy that has given way looks whether the next one is there, and so long nobody may be seen before it takes that for failed.
+const LOOKS: Duration = Duration::from_millis(200);
+const NOBODY: Duration = Duration::from_secs(30);
 
 /// What a start has become.
 pub enum Entered {
@@ -129,6 +133,66 @@ impl Gate {
             error = become_program(&program, &given.arguments);
         }
         error
+    }
+
+    /// The Coy of this home that waits without a window gives way to the version that the home names now, which is to wait as well. Nobody sees
+    /// whether that one starts, so this process stays until it does. If it does not, the home goes back to the version before, once, and that one
+    /// waits again.
+    pub fn give_way(&self, door: Door) {
+        let Some((home, _)) = &self.around else { return };
+        let next = named(self.around.as_ref());
+        drop(door);
+        let start = |before: &[&str]| {
+            let start = |program: &PathBuf| Command::new(program).args(before).arg(WAITS).spawn();
+            let started = programs(home).iter().map(start).find_map(Result::ok);
+            if started.is_none() {
+                log::error!("standby: Coy could not be started again");
+            }
+            started
+        };
+        if start(&[]).is_some_and(|started| self.is_followed(started)) {
+            return;
+        }
+        let went_back = home.hold(A_MOMENT * 10).and_then(|mut held| {
+            // Somebody may have started Coy since, and the starter have seen to it.
+            let is_still = held.state.current() == next;
+            let before = if is_still { held.state.go_back(home) } else { None };
+            held.keep().map(|()| before)
+        });
+        match (went_back, next) {
+            (Ok(Some(before)), Some(next)) => {
+                log::warn!("standby: {next} did not start, so {before} waits again");
+                start(&[FELL_BACK, &next.to_string()]);
+            }
+            (went_back, _) => {
+                log::warn!("standby: the next version did not start, and there is no way back: {went_back:?}");
+                start(&[]);
+            }
+        }
+    }
+
+    /// Whether another Coy comes up after this one. It is asked as a later start would, which wants no window.
+    fn is_followed(&self, mut started: Child) -> bool {
+        let place = Place::of(&self.folder);
+        let given = Given { arguments: vec![WAITS.into()], token: None };
+        let (mut nobody, mut patience) = (Duration::ZERO, NOBODY);
+        while nobody < patience {
+            match place.call() {
+                Call::Answered(line) => match self.talk(line, &given, &mut Notes::begin(None)) {
+                    Talk::Taken | Talk::Silent(..) => return true,
+                    // Somebody was there and has ended. Another one may take their place at once.
+                    Talk::Gone { .. } => (nobody, patience) = (Duration::ZERO, A_MOMENT),
+                },
+                Call::Nobody if matches!(self.lock(LOCK), Ok(Some(_)) | Err(_)) => nobody += LOOKS,
+                Call::Nobody | Call::Busy => nobody = Duration::ZERO,
+            }
+            // On Linux the starter becomes the version itself. On Windows it ends as soon as it has started that.
+            if cfg!(unix) && started.try_wait().is_ok_and(|ended| ended.is_some()) {
+                patience = A_MOMENT;
+            }
+            std::thread::sleep(LOOKS);
+        }
+        false
     }
 
     /// `None` if somebody else has it, and an error where there are no locks.

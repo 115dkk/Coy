@@ -8,6 +8,8 @@
 //! - `mute`: it takes over from nobody, as a window that stands still.
 //! - `joins`: it becomes version 0.1.0, as when the core of that one still works for somebody.
 //! - `restarts`: it ends as soon as there is a file `restart`, and starts Coy again.
+//! - `gives-way`: it does that as one that waits in the tray, and stays until the next one is there.
+//! - `breaks`: it ends before anybody can reach it, every time.
 //! - `hurries`: what it waits for has to come within a few seconds. On a computer that is busy, that says something only of one that hangs or is
 //!   mute.
 //! - `asks`: where one does not answer, it asks for a while and then lets it be. Otherwise it ends that one and starts Coy again.
@@ -146,6 +148,9 @@ impl StandsIn {
             stays.arg("--stays").stderr(Stdio::null()).spawn().expect("it can be started");
             std::process::exit(1);
         }
+        if self.does("breaks") {
+            std::process::exit(1);
+        }
         if self.does("hangs") {
             std::thread::sleep(Duration::from_secs(60));
         }
@@ -161,6 +166,10 @@ impl StandsIn {
         while !self.beside("end").exists() && Instant::now() < until {
             if self.does("restarts") && self.beside("restart").exists() {
                 let _ = std::fs::remove_file(self.beside("restart"));
+                if self.does("gives-way") {
+                    gate.give_way(door);
+                    return self.note("ends");
+                }
                 drop(door);
                 let (home, _) = around.expect("only an installed one is started again");
                 Command::new(&coy_standby::programs(&home)[0]).arg("--again").spawn().expect("it can be started");
