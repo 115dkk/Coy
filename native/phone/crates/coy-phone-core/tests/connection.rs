@@ -484,6 +484,14 @@ async fn the_steps_go_on_with_the_conversation_and_are_said_to_have_stopped_afte
     let (_net, phone, mut app, core) = reading().await;
     assert_eq!(app.state.steps, None);
     core.tell("a", 2, "thread/status/changed", active(true));
+    core.tell(
+        "app",
+        1,
+        "thread/summary/updated",
+        json!({ "thread": summary("a", 2, json!({ "working": true, "title": "a2", "todo": { "completed": 1, "total": 2 } })) }),
+    );
+    app.until("its summary", |app| app.sessions == ["a2"]).await;
+    assert_eq!(far(&phone), [Some((1, 2))], "it is open, and its own list has not come yet");
     core.tell("a", 3, "thread/todo/updated", json!({ "value": todo(&[("one", "completed"), ("two", "in_progress"), ("three", "pending")]) }));
     app.until("the steps", |app| app.state.steps.is_some()).await;
     let now = app.state.steps.clone().unwrap();
