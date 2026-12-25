@@ -18,6 +18,7 @@ pub mod commands;
 pub mod composer;
 pub mod confirm;
 pub mod connection;
+pub mod context_settings;
 pub mod context_size;
 pub mod copy_button;
 pub mod drafts;

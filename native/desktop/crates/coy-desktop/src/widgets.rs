@@ -158,6 +158,21 @@ pub fn setting(title: SharedString, help: Option<SharedString>, control: impl In
         .into_any_element()
 }
 
+/// A setting whose control goes under its title where the page is too narrow for both.
+pub fn wrapping_setting(title: SharedString, help: SharedString, control: impl IntoElement, last: bool, app: &AppTheme) -> AnyElement {
+    let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title);
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .py(px(14.))
+        .gap_x(px(24.))
+        .gap_y(px(8.))
+        .when(!last, |row| row.border_b_1().border_color(app.border_muted))
+        .child(v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title).child(muted(help, app)))
+        .child(div().flex_none().max_w_full().child(control))
+        .into_any_element()
+}
+
 /// A bar as wide as its place, of which `percent` is filled.
 pub fn bar(percent: f64, height: Pixels, ink: Hsla, ground: Hsla) -> Div {
     let filled = relative(percent.clamp(0., 100.) as f32 / 100.);

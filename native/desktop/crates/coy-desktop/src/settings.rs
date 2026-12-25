@@ -288,6 +288,9 @@ impl SettingsView {
         if let Some(panel) = &self.ultracode {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
+        if let Some(panel) = &self.general {
+            panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
+        }
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
         }
@@ -351,6 +354,17 @@ impl SettingsView {
         let (models, names) = self.models.clone();
         panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
         self.agents.insert(panel).clone()
+    }
+
+    fn general(&mut self, cx: &mut Context<Self>) -> Entity<GeneralPanel> {
+        if let Some(panel) = &self.general {
+            return panel.clone();
+        }
+        let core = self.core.clone();
+        let panel = cx.new(|cx| GeneralPanel::new(core, cx));
+        let (models, names) = self.models.clone();
+        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
+        self.general.insert(panel).clone()
     }
 
     fn phone(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<PhonePanel> {
@@ -535,10 +549,7 @@ impl Render for SettingsView {
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let body: AnyElement = match self.category {
-            Category::General => {
-                let core = self.core.clone();
-                self.general.get_or_insert_with(|| cx.new(|cx| GeneralPanel::new(core, cx))).clone().into_any_element()
-            }
+            Category::General => self.general(cx).into_any_element(),
             Category::Providers => self.providers.clone().into_any_element(),
             Category::Usage => self.usage.get_or_insert_with(|| cx.new(UsagePanel::new)).clone().into_any_element(),
             Category::Layers => self.layers(cx).into_any_element(),

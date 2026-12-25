@@ -26,6 +26,7 @@ use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::context_settings;
 use crate::drafts::{Drafts, Owner};
 use crate::fonts::{self, CodeText};
 use crate::import_gate::{self, Gate};
@@ -63,7 +64,7 @@ mod update_mark;
 mod was_open;
 
 /// The sections of the core's configuration that a page of Settings shows.
-const SHOWN_IN_SETTINGS: [&str; 4] = [auto_mode::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION];
+const SHOWN_IN_SETTINGS: [&str; 5] = [auto_mode::SECTION, context_settings::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION];
 
 struct Tab {
     /// The session, once the tab has one; a new task's tab has none until its first prompt starts it.
@@ -371,6 +372,8 @@ impl Shell {
                     Some(_) => false,
                     None => true,
                 };
+                let sizes =
+                    matches!(&change, Some(StoreChange::Section { section: SectionName::Config, key }) if key.as_deref() == Some(context_settings::SECTION));
                 let quotas = match &change {
                     Some(StoreChange::Section { section: SectionName::Usage, key }) => key.as_deref() == Some(limits::DASHBOARD),
                     Some(_) => false,
@@ -389,6 +392,10 @@ impl Shell {
                     }
                     if quotas {
                         Quotas::shared(cx).update(cx, |quotas, cx| quotas.told(cx));
+                    }
+                    if sizes {
+                        // Every model may have another default size now.
+                        shell.read_models(cx);
                     }
                     if onboarding {
                         shell.check_onboarding(window, cx);
