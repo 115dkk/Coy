@@ -22,7 +22,7 @@ What a pre-release holds:
 
 What is not there yet:
 
-- **The web in the page tab** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). The tab shows pages of your own computer, with Servo in a fenced process of its own ([ADR 0029](docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). Coy uses no WebKit or Blink. The web follows, with a Gecko engine for the sites that Servo cannot handle yet. Until then `web_fetch` cannot read pages that only a browser can render, and Office documents cannot be authored from HTML.
+- **The web in the page tab** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). The tab shows pages of your own computer, with Servo in a fenced process of its own ([ADR 0029](docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). Coy uses no WebKit or Blink. The web is on trial: a switch in Settings, General opens websites in the tab, and some do not work yet. A Gecko engine for the sites that Servo cannot handle follows. Until then `web_fetch` cannot read pages that only a browser can render, and Office documents cannot be authored from HTML.
 - **The Android app in a release** ([docs/phone.md](docs/phone.md)). It goes on with your conversations over the same network and passes files both ways, but no release has it yet.
 - **Harness profiles per model** ([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)), chosen by measuring on Terminal-Bench.
 - macOS and iOS are not planned.
