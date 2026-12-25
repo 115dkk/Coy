@@ -24,7 +24,7 @@ Auto mode is off by default. Turn it on in the app under **Settings → Auto mod
 }
 ```
 
-The judge makes a separate model request for each eligible call. **Its provider can differ from the conversation’s provider and receives the call’s arguments; with two judges, so does the first judge’s provider.** They also receive your rules, the tool name, the working directory and up to three recent messages you typed (2,000 characters each). Provider, model and effort default to `null`. A judge’s timeout covers both reading recent messages, when it is the first to need them, and its answer.
+The judge makes a separate model request for each eligible call. **Its provider can differ from the conversation’s provider and receives the call’s arguments; with two judges, so does the first judge’s provider.** They also receive your rules, the tool name, the working directory and up to three recent messages you typed (2,000 characters each). When a call offers files to your phone (`send_to_phone`), they are told that the files leave the computer, with each one's path, its size and whether it can hold credentials. Provider, model and effort default to `null`. A judge’s timeout covers both reading recent messages, when it is the first to need them, and its answer.
 
 ## One judge or two
 
@@ -71,7 +71,7 @@ The judge says why it denies a call: the main reason, the details and the rule. 
 
 You see the reasons on the call’s card, and the agent reads them too. After a soft denial Coy tells the agent that it may ask you for the action by name; after a hard one, that it must not retry or reach the same result another way.
 
-An allow can answer a bot’s approval card once for an action whose permission can be remembered. The audit records `auto-mode`, but no permission is saved. **The judge never answers a payment, a permanent delete or a question asked by a `PreToolUse` hook.** Hook denials, run restrictions and separate connector approvals still apply.
+An allow can answer a bot’s approval card once for an action whose permission can be remembered. The audit records `auto-mode`, but no permission is saved. **The judge never answers a payment, a permanent delete, a question asked by a `PreToolUse` hook, or the question whether a file that can hold credentials may go to your phone.** Hook denials, run restrictions and separate connector approvals still apply.
 
 ## Which calls skip the judge
 
