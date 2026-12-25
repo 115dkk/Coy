@@ -267,7 +267,7 @@ mod tests {
     use crate::strings::tests::untranslated;
 
     fn limit(label: &str, models: &str, resets_at: Option<i64>) -> Limit {
-        Limit { label: label.into(), models: models.into(), used: None, resets_at }
+        Limit { label: label.into(), models: models.into(), counts: None, leaves_out: Vec::new(), used: None, resets_at }
     }
 
     #[test]

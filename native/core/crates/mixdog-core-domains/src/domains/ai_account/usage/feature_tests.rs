@@ -68,6 +68,13 @@ fn quota_windows_are_labelled_by_their_key_or_position_and_carry_the_figures_the
     assert_eq!(field_f64(&listed[0], "remainingUsd"), Some(3.0));
     assert_eq!((listed[1]["source"].as_str(), field_f64(&listed[1], "usedUsd")), (Some("own"), Some(1.0)));
     assert!(normalise_windows(None, "src").is_empty());
+    // Coy: the models that a window counts go along, and one that counts none says so.
+    let scoped = normalise_windows(
+        Some(&json!([{ "label": "Basic", "models": ["auto"] }, { "label": "7D", "except": ["argon"] }, { "label": "S", "models": [] }])),
+        "src",
+    );
+    assert_eq!((&scoped[0]["models"], scoped[0].get("except")), (&json!(["auto"]), None));
+    assert_eq!((&scoped[1]["except"], &scoped[2]["models"]), (&json!(["argon"]), &json!([])));
 }
 
 #[test]
