@@ -16,8 +16,8 @@ Coy decides by names and roles who gets what, and the person can change it.
 
 1. **The unit is the plugin.** Its skills and its MCP servers go to the same agents. One plugin can go to several. A plugin that brings agents
    of its own always belongs to those.
-2. **No entry means everybody**, as it was. `agent.pluginAgents` in the configuration names for a plugin the agents that have it, who decided it
-   (`coy` or `person`), and what it was decided from. An older Coy passes over it (docs/adr/0032). The project scopes (`extensionScopes`) stay,
+2. **No entry means everybody**, as it was. `extensionAgents.plugins`, beside `extensionScopes` in the configuration, names for a plugin the agents
+   that have it, who decided it (`coy` or `person`), and what it was decided from. An older Coy passes over it (docs/adr/0032). The project scopes (`extensionScopes`) stay,
    and both have to agree: a plugin is there if it is meant for this folder and for this agent.
 3. **Hooks are not part of it.** They are rules, and a rule that holds for some agents only is a hole. They run for every agent for as long as
    the plugin is on.
