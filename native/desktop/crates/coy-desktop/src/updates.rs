@@ -41,7 +41,7 @@ pub enum WaitsFor {
 }
 
 /// What a page asks of the window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdatesEvent {
     /// To start Coy again, once nothing is in the way.
     Restart,
@@ -49,6 +49,8 @@ pub enum UpdatesEvent {
     RestartLater,
     /// Not to do so after all.
     Stay,
+    /// A later start, which this program has taken over, was of the version before, because this one did not start.
+    FellBack(coy_release::Version),
 }
 
 pub struct Updates {

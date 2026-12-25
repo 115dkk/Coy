@@ -3,6 +3,7 @@
 //! (`thread/search`); its message is read for when that was, and to show it where the conversation does not reach back to it.
 //! `shell/session_panel.rs` draws what was found and goes there.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::component::text::{RangeHighlight, TextViewState};
@@ -21,6 +22,7 @@ use crate::shell::Shell;
 use crate::strings::{self, I18n, t};
 use crate::theme::AppTheme;
 use crate::transcript::markdown_text;
+use crate::windows;
 use crate::workbench::side::reachable;
 
 /// A message in which it was said.
@@ -89,14 +91,17 @@ pub struct SessionSearch {
     _typing: Option<Subscription>,
 }
 
-struct Kept(Entity<SessionSearch>);
+/// By the window that each belongs to.
+#[derive(Default)]
+struct Kept(HashMap<Option<WindowId>, Entity<SessionSearch>>);
 
 impl Global for Kept {}
 
 impl SessionSearch {
     /// The one of the window.
     pub fn of(cx: &mut App) -> Entity<SessionSearch> {
-        if let Some(Kept(search)) = cx.try_global::<Kept>() {
+        let window = windows::in_hand(cx);
+        if let Some(search) = cx.default_global::<Kept>().0.get(&window) {
             return search.clone();
         }
         let search = cx.new(|_| SessionSearch {
@@ -112,7 +117,10 @@ impl SessionSearch {
             passages: ScrollHandle::new(),
             _typing: None,
         });
-        cx.set_global(Kept(search.clone()));
+        let open: Vec<_> = windows::all(cx).into_iter().map(|(window, _)| Some(window.window_id())).collect();
+        let kept = &mut cx.global_mut::<Kept>().0;
+        kept.retain(|window, _| open.contains(window));
+        kept.insert(window, search.clone());
         search
     }
 

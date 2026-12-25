@@ -1,6 +1,6 @@
 //! The small mark above Settings that is there when something is to be done about a newer version of Coy, and what the person can do from it:
 //! have Coy started again, now or when nothing is in the way, and before that have the version put in where all accounts share Coy. What is
-//! known of the versions is in `updates.rs`.
+//! known of the versions is in `updates.rs`, and how the program ends for one in `leaving.rs`.
 
 use std::time::Duration;
 
@@ -9,14 +9,11 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::popover::Popover;
 
 use super::*;
+use crate::leaving;
 use crate::updates::state::Mark;
 use crate::updates::{Updates, UpdatesEvent, WaitsFor, page_of, start, words};
 use crate::widgets::{self, Look};
 
-/// How often it is looked whether the restart that the person wants can come.
-const LOOKS: Duration = Duration::from_secs(2);
-/// So often in a row nothing may be in the way before it comes: between two prompts that wait in a queue there is a moment without work.
-const CALM: u32 = 2;
 /// Whoever has pressed a key a moment ago is still writing.
 const WRITES: Duration = Duration::from_secs(5);
 
@@ -28,39 +25,27 @@ pub(super) struct UpdateMark {
     asked: bool,
     /// The last key in a message field.
     pub(super) typed: Option<Instant>,
-    /// Looks whether the restart can come, for as long as the person wants it.
-    waiting: Option<Task<()>>,
     /// The version that did not start, until the person has closed the line about it.
     pub(super) fell_back: Option<SharedString>,
 }
 
 impl UpdateMark {
-    pub(super) fn new(window: &Window, cx: &mut Context<Shell>) -> (Self, [Subscription; 2]) {
+    pub(super) fn new(cx: &mut Context<Shell>) -> (Self, [Subscription; 2]) {
         let updates = Updates::of(cx);
         let subscriptions = [
             cx.observe(&updates, |shell, _, cx| {
                 shell.look_at_the_mark(cx);
                 cx.notify();
             }),
-            cx.subscribe_in(&updates, window, |shell, _, event: &UpdatesEvent, window, cx| match event {
-                UpdatesEvent::Restart => shell.restart(None, window, cx),
-                UpdatesEvent::RestartLater => shell.restart(shell.writes(), window, cx),
-                UpdatesEvent::Stay => shell.stay(cx),
+            cx.subscribe(&updates, |shell, _, event: &UpdatesEvent, cx| {
+                if let UpdatesEvent::FellBack(version) = event {
+                    shell.update.fell_back = Some(version.to_string().into());
+                    cx.notify();
+                }
             }),
         ];
         let fell_back = start::here().and_then(|here| here.fell_back_from.as_ref()).map(|version| version.to_string().into());
-        (UpdateMark { updates, shown: None, open: false, asked: false, typed: None, waiting: None, fell_back }, subscriptions)
-    }
-}
-
-impl UpdateMark {
-    /// Tells how the start of this version goes.
-    pub(super) fn link(&self, status: &LinkStatus, cx: &mut App) {
-        self.updates.update(cx, |updates, _| updates.link(status));
-    }
-
-    pub(super) fn asks_first(&self, cx: &App) {
-        self.updates.read(cx).asks_first();
+        (UpdateMark { updates, shown: None, open: false, asked: false, typed: None, fell_back }, subscriptions)
     }
 }
 
@@ -73,7 +58,7 @@ impl Shell {
             self.update.open &= mark.is_some();
             self.update.asked &= mark.is_some();
             self.update.shown = mark;
-            self.note_what_is_in_the_way(cx);
+            cx.defer(leaving::note_what_is_in_the_way);
         }
     }
 
@@ -81,104 +66,18 @@ impl Shell {
     fn open_beside_the_mark(&mut self, open: bool, cx: &mut Context<Self>) {
         (self.update.open, self.update.asked) = (open, false);
         self.look_at_the_mark(cx);
-        self.note_what_is_in_the_way(cx);
+        cx.defer(leaving::note_what_is_in_the_way);
         cx.notify();
     }
 
     /// Whether the person is in the middle of a sentence.
-    fn writes(&self) -> Option<WaitsFor> {
-        self.update.typed.is_some_and(|at| at.elapsed() < WRITES).then_some(WaitsFor::Keys)
+    pub fn is_written_in(&self) -> bool {
+        self.update.typed.is_some_and(|at| at.elapsed() < WRITES)
     }
 
-    /// What has to end before Coy starts again. A restart never cuts off a turn, in whichever tab or client it runs, and asks no question away.
-    fn in_the_way(&self) -> Option<WaitsFor> {
-        let Some(core) = self.core.as_ref().filter(|_| self.state.status == LinkStatus::Ready) else {
-            // A core that has ended works on nothing. One that cannot be heard may.
-            return (!self.state.status.ended()).then_some(WaitsFor::Core);
-        };
-        if !core.model.approvals().is_empty() {
-            return Some(WaitsFor::Answer);
-        }
-        // Before the sessions are known, nobody can say whether one works.
-        if self.listing == Listing::Reading {
-            return Some(WaitsFor::Core);
-        }
-        if self.sessions.working() || self.tabs.iter().any(|tab| tab.first.is_some()) {
-            return Some(WaitsFor::Tasks);
-        }
-        // The core goes on for as long as one of them runs, and with it this version.
-        let commands = core.section(SectionName::HostShellJobs, None);
-        if commands.is_some_and(|section| section["jobs"].as_array().is_some_and(|jobs| !jobs.is_empty())) {
-            return Some(WaitsFor::Commands);
-        }
-        start::others_are_open().then_some(WaitsFor::Windows)
-    }
-
-    /// Tells the mark and About what a restart would wait for, if one can be asked for: into a version that is ready, or back to the one before.
-    pub(super) fn note_what_is_in_the_way(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.update.shown, Some(Mark::Ready(_))) && self.update.updates.read(cx).seen().previous.is_none() {
-            return;
-        }
-        let in_the_way = self.in_the_way();
-        self.say_what_is_in_the_way(in_the_way, cx);
-    }
-
-    fn say_what_is_in_the_way(&self, in_the_way: Option<WaitsFor>, cx: &mut Context<Self>) {
-        if self.update.updates.read(cx).in_the_way != in_the_way {
-            self.update.updates.update(cx, |updates, cx| {
-                updates.in_the_way = in_the_way;
-                cx.notify();
-            });
-        }
-    }
-
-    fn wait(&mut self, waits: bool, cx: &mut Context<Self>) {
-        self.update.updates.update(cx, |updates, cx| {
-            updates.waits = waits;
-            cx.notify();
-        });
-    }
-
-    /// Starts Coy again, at once or as soon as nothing is in the way. `also` is something else that is.
-    fn restart(&mut self, also: Option<WaitsFor>, window: &mut Window, cx: &mut Context<Self>) {
-        let in_the_way = self.in_the_way().or(also);
-        if in_the_way.is_none() {
-            return self.start_again(window, cx);
-        }
-        self.say_what_is_in_the_way(in_the_way, cx);
-        self.wait(true, cx);
-        self.update.waiting = Some(cx.spawn_in(window, async move |this, cx| {
-            let mut calm = 0;
-            loop {
-                cx.background_executor().timer(LOOKS).await;
-                let looked = this.update_in(cx, |shell, window, cx| {
-                    let in_the_way = shell.in_the_way().or(shell.writes());
-                    shell.say_what_is_in_the_way(in_the_way, cx);
-                    calm = if in_the_way.is_none() { calm + 1 } else { 0 };
-                    if calm >= CALM {
-                        shell.start_again(window, cx);
-                    }
-                });
-                if looked.is_err() || calm >= CALM {
-                    break;
-                }
-            }
-        }));
-    }
-
-    /// The person does not want the restart any more.
-    fn stay(&mut self, cx: &mut Context<Self>) {
-        self.update.waiting = None;
-        self.wait(false, cx);
-    }
-
-    /// Closes the window as the person would, and has Coy started once it is closed. When a file is not saved and the person thinks better of it,
-    /// nothing is left of this.
-    fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.update.open = false;
-        self.wait(false, cx);
-        // This window is being drawn or changed at the moment.
-        window.defer(cx, |window, cx| workbench::close_window_and(window, cx, start::start_again));
+    /// Whether a task is on its way that the core does not know yet.
+    pub fn starts_a_task(&self) -> bool {
+        self.tabs.iter().any(|tab| tab.first.is_some())
     }
 
     pub(super) fn update_mark(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -227,8 +126,16 @@ impl Shell {
             Mark::WithoutRights(_) | Mark::Again(_) => {
                 button(cx, "Close", Look::Plain).on_click(cx.listener(|this, _, _, cx| this.open_beside_the_mark(false, cx)))
             }
-            Mark::Ready(_) if waits => button(cx, "Cancel", Look::Plain).on_click(cx.listener(|this, _, _, cx| this.stay(cx))),
-            Mark::Ready(_) => button(cx, words::restart(in_the_way), Look::Primary).on_click(cx.listener(|this, _, window, cx| this.restart(None, window, cx))),
+            Mark::Ready(_) => {
+                let (label, look, wish) = match waits {
+                    true => ("Cancel", Look::Plain, UpdatesEvent::Stay),
+                    false => (words::restart(in_the_way), Look::Primary, UpdatesEvent::Restart),
+                };
+                button(cx, label, look).on_click(cx.listener(move |this, _, _, cx| {
+                    this.update.open &= wish == UpdatesEvent::Stay;
+                    this.update.updates.update(cx, |_, cx| cx.emit(wish.clone()));
+                }))
+            }
             Mark::Offered(_) => button(cx, "Download now", Look::Primary).on_click(move |_, _, cx| updates.update(cx, |updates, cx| updates.take(cx))),
             Mark::ByHand(_) | Mark::Unproven(_) => {
                 let page = page.clone();

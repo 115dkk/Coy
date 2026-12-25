@@ -1,6 +1,7 @@
 //! The window (App.tsx, ActivityRail.tsx and the shell's CSS layers): the title bar, the 48px activity rail, the
 //! Sessions panel (`shell/session_panel.rs`), and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
-//! What stands beside them, the views of the side panel and the work pane, is the workbench's (`workbench/mod.rs`).
+//! What stands beside them, the views of the side panel and the work pane, is the workbench's (`workbench/mod.rs`). There can be several windows
+//! (`windows.rs`), and what they share, the link to the core first of all, is the program's (`program.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -9,7 +10,7 @@ use std::time::Instant;
 
 use coy_i18n::Arg;
 use coy_presentation::listing::{self, SessionIndex};
-use coy_presentation::{Approval, ApprovalKind, Lane, mirror};
+use coy_presentation::{Approval, ApprovalKind, Lane, mirror::Batch};
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
@@ -18,28 +19,25 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::{ClientError, engine::Client};
 use mixdog_protocol::{ThreadSummary, ToolApprovalDecision};
-use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
-use crate::attachments::{self, Prompt, Thumbnails};
+use crate::attachments::{self, Prompt};
 use crate::auto_mode;
 use crate::automations::AutomationsView;
-use crate::awake::{Awake, Work};
 use crate::command_rules;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
-use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::connection::{Begin, Core, DEVICE, LinkState, LinkStatus};
 use crate::context_settings;
 use crate::drafts::{Drafts, Owner};
 use crate::fonts::{self, CodeText};
-use crate::import_gate::{self, Gate};
-use crate::import_view::{ImportEvent, ImportView};
+use crate::import_view::ImportView;
 use crate::last_window::{LastWindow, Stood};
-use crate::limits::{self, Quotas};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::notices;
-use crate::notifications::{self, Shown};
+use crate::notifications;
 use crate::outbox::Outbox;
 use crate::prefs::Prefs;
+use crate::program::{Listing, Program, Told};
 use crate::project::{self, Chosen, Folders, Place, Start};
 use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
@@ -51,6 +49,7 @@ use crate::task_folder::{chip, rules::works_in};
 use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptEvent, TranscriptView};
 use crate::ultracode_settings;
+use crate::windows;
 use crate::wizard::{WizardEvent, WizardView};
 use crate::workbench::side::{BAND, band_button};
 use crate::workbench::{self, DraggedFile, ForPrompt, Side, Workbench};
@@ -117,14 +116,6 @@ enum First {
     Goes,
 }
 
-/// Whether the core's sessions are known: they say where the last task worked.
-#[derive(PartialEq, Eq)]
-enum Listing {
-    Reading,
-    Read,
-    Failed,
-}
-
 /// What the main area shows: the sessions with their tabs, the automations, or Settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -134,12 +125,13 @@ pub enum Page {
 }
 
 pub struct Shell {
+    window: WindowId,
+    program: Entity<Program>,
     /// The side panel and the work pane around the conversation.
     bench: Entity<Workbench>,
-    /// The runtime of the current link; Retry drops it with its tasks and starts another.
-    link: Option<Link>,
-    /// The tasks that follow the current link: its events, the model's change sets, the section store.
-    link_tasks: Vec<Task<()>>,
+    /// Follows the sections of the core at hand.
+    _sections: Option<Task<()>>,
+    /// The program's.
     core: Option<Core>,
     state: LinkState,
     /// The import offer, shown before any core starts (ADR 0016); `None` once it is answered or not needed.
@@ -193,10 +185,11 @@ pub struct Shell {
     mode: coy_theme::Mode,
     /// The window is the one the person works in.
     in_front: bool,
-    awake: Awake,
     update: update_mark::UpdateMark,
     /// The sessions of the tabs that the last window had, with their titles, until each was opened.
     came_back: HashMap<String, String>,
+    /// The person has asked for this session from outside, and it is shown once it is known which there are.
+    wanted: Option<String>,
     /// Where the window stands.
     stood: Option<Stood>,
     _tasks: Vec<Task<()>>,
@@ -216,45 +209,45 @@ impl Shell {
         });
         let front = cx.observe_window_activation(window, |this, window, cx| {
             this.in_front = window.is_window_active();
+            if this.in_front {
+                windows::is_in_front(this.window, cx);
+            }
             this.bench.update(cx, |bench, cx| bench.set_window_front(this.in_front, cx));
             this.look_at_task_folders(window, cx);
             cx.notify();
         });
-        cx.set_global(task_folders::Desk(cx.weak_entity()));
-        let (this, handle) = (cx.weak_entity(), window.window_handle());
-        cx.on_system_notification_response(move |response, cx| {
-            let _ = handle.update(cx, |_, window, cx| this.update(cx, |shell, cx| shell.answer_notification(&response.tag, window, cx)));
-        });
+        windows::opened(window, cx.weak_entity(), cx);
+        let program = Program::of(cx);
         // What was begun last goes on where it was to work.
         let place = project::started_in().or_else(|| cx.default_global::<Drafts>().last_place());
         let bench = cx.new(|cx| Workbench::new(window, cx));
         let mut subscriptions = Self::follow_bench(&bench, window, cx);
-        let (update, follows) = update_mark::UpdateMark::new(window, cx);
+        let (update, follows) = update_mark::UpdateMark::new(cx);
         subscriptions.extend(follows);
         let (automations, follows) = Self::follow_automations(window, cx);
         subscriptions.extend(follows);
         subscriptions.extend([
             appearance,
             front,
+            cx.subscribe_in(&program, window, |shell, _, told: &Told, window, cx| shell.hear(told, window, cx)),
             cx.observe_self(Self::tell_screen),
-            cx.observe_self(Self::keep_awake),
-            cx.observe_self(Self::note_what_is_in_the_way),
             cx.observe_window_bounds(window, |shell, window, _| shell.stood = Some(window.inner_window_bounds().into())),
-            cx.observe_global::<crate::prefs::Prefs>(Self::keep_awake),
-            // The program ends with its window, or with the person's session on this computer.
-            cx.on_release(Self::keep_prompts),
+            cx.on_release(Self::go),
+            // With the person's session on this computer the program ends at once.
             cx.on_app_quit(|shell, cx| {
                 shell.keep_prompts(cx);
                 std::future::ready(())
             }),
         ]);
+        let (state, gate) = (program.read(cx).state().clone(), program.read(cx).import().cloned());
         let mut shell = Shell {
+            window: window.window_handle().window_id(),
+            program,
             bench,
-            link: None,
-            link_tasks: Vec::new(),
+            _sections: None,
             core: None,
-            state: LinkState::default(),
-            gate: None,
+            state,
+            gate,
             page: Page::Sessions,
             settings: None,
             automations,
@@ -286,63 +279,26 @@ impl Shell {
             notice: None,
             mode,
             in_front: window.is_window_active(),
-            awake: Awake::default(),
             update,
             came_back: HashMap::new(),
+            wanted: None,
             stood: last.stood,
             _tasks: Vec::new(),
             _subscriptions: subscriptions,
         };
         shell.open_as_it_was(last, window, cx);
-        match import_gate_of(cx) {
-            Gate::Start => shell.start_link(Begin::Connect, window, cx),
-            gate => {
-                shell.update.asks_first(cx);
-                let view = cx.new(|_| ImportView::new(gate));
-                let answered = cx.subscribe_in(&view, window, |this, _, event: &ImportEvent, window, cx| match event {
-                    ImportEvent::Start => {
-                        this.gate = None;
-                        this.start_link(Begin::Connect, window, cx);
-                        cx.notify();
-                    }
-                });
-                shell._subscriptions.push(answered);
-                shell.gate = Some(view);
-            }
-        }
+        // A window that is opened later finds the core there.
+        shell.has_core(window, cx);
         shell.sync_composers(cx);
         shell
     }
 
-    /// The start path: find or start the core, connect, attach the model.
-    fn start_link(&mut self, begin: Begin, window: &mut Window, cx: &mut Context<Self>) {
-        match Link::start(begin, cx.global::<I18n>().0.locale().tag()) {
-            Ok((link, events)) => {
-                self.link = Some(link);
-                self.link_tasks.push(Self::follow_link(events, self.state.generation(), window, cx));
-            }
-            Err(error) => {
-                self.state.on_status(self.state.generation(), LinkStatus::Closed { reason: error.to_string(), own_core: false });
-                self.update.link(&self.state.status, cx);
-                crate::smoke::observe(&self.state.status);
-            }
-        }
-        self.sync_composers(cx);
-    }
-
-    /// The banner's button: the old link, its client, model and tasks go; the tabs keep their sessions and open them
-    /// again once the new link attaches.
-    fn restart_link(&mut self, begin: Begin, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.begin(begin).is_none() {
-            return;
-        }
-        self.link_tasks.clear();
-        self.link = None;
+    /// The program has given up its link, with its client and its model. The tabs keep their sessions and open them again once the new link attaches.
+    fn lose_core(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._sections = None;
         self.core = None;
         self.bench.update(cx, |bench, cx| bench.set_core(None, window, cx));
         self.automations.update(cx, |view, cx| view.set_core(None, cx));
-        Thumbnails::set_core(None, cx);
-        Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(None, cx));
         for tab in &mut self.tabs {
             tab.transcript = None;
             tab.opened = false;
@@ -361,19 +317,8 @@ impl Shell {
         if let Some(settings) = &self.settings {
             settings.update(cx, |settings, cx| settings.set_core(None, window, cx));
         }
-        self.start_link(begin, window, cx);
+        self.sync_composers(cx);
         self.sync_runs(cx);
-        cx.notify();
-    }
-
-    fn follow_link(mut events: UnboundedReceiver<LinkEvent>, generation: u64, window: &Window, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn_in(window, async move |this, cx| {
-            while let Some(event) = events.recv().await {
-                if this.update_in(cx, |shell, window, cx| shell.on_link(generation, event, window, cx)).is_err() {
-                    break;
-                }
-            }
-        })
     }
 
     /// `account/updated` and the onboarding status reach the client's section store, not its notifications: the
@@ -405,24 +350,12 @@ impl Shell {
                 };
                 let sizes =
                     matches!(&change, Some(StoreChange::Section { section: SectionName::Config, key }) if key.as_deref() == Some(context_settings::SECTION));
-                let quotas = match &change {
-                    Some(StoreChange::Section { section: SectionName::Usage, key }) => key.as_deref() == Some(limits::DASHBOARD),
-                    Some(_) => false,
-                    None => true,
-                };
-                let commands = matches!(&change, None | Some(StoreChange::Section { section: SectionName::HostShellJobs, .. }));
-                if !accounts && !onboarding && !config && !commands && !quotas {
+                if !accounts && !onboarding && !config {
                     continue;
                 }
                 let updated = this.update_in(cx, |shell, window, cx| {
                     if accounts {
                         shell.sections_changed(cx);
-                    }
-                    if commands {
-                        shell.keep_awake(cx);
-                    }
-                    if quotas {
-                        Quotas::shared(cx).update(cx, |quotas, cx| quotas.told(cx));
                     }
                     if sizes {
                         // Every model may have another default size now.
@@ -471,7 +404,9 @@ impl Shell {
     /// The first-run wizard opens when the core says onboarding is not complete (`config` section, key `onboarding`).
     fn check_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
-        if self.wizard.is_some() || self.wizard_done {
+        // One window is enough to begin with.
+        let elsewhere = windows::all(cx).into_iter().filter(|(window, _)| window.window_id() != self.window).any(|(_, shell)| shell.read(cx).wizard.is_some());
+        if self.wizard.is_some() || self.wizard_done || elsewhere {
             return;
         }
         let incomplete =
@@ -526,77 +461,37 @@ impl Shell {
         }
     }
 
-    fn on_link(&mut self, generation: u64, event: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if generation != self.state.generation() {
-            return;
-        }
-        match event {
-            LinkEvent::Status(status) => {
-                if self.state.on_status(generation, status) {
-                    self.update.link(&self.state.status, cx);
-                }
-                crate::smoke::observe(&self.state.status);
+    /// What the program says, which has the link.
+    fn hear(&mut self, told: &Told, window: &mut Window, cx: &mut Context<Self>) {
+        match told {
+            Told::Status => {
+                self.state = self.program.read(cx).state().clone();
                 self.sync_composers(cx);
                 self.sync_runs(cx);
             }
-            LinkEvent::Attached(Attachment { core, changes }) => {
-                self.core = Some(core.clone());
-                self.bench.update(cx, |bench, cx| bench.set_core(Some(core.clone()), window, cx));
-                self.automations.update(cx, |view, cx| view.set_core(Some(core.clone()), cx));
-                Thumbnails::set_core(Some(core.clone()), cx);
-                Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(Some(core.clone()), cx));
-                self.link_tasks.push(Self::follow_changes(changes, window, cx));
-                self.link_tasks.push(Self::follow_sections(&core, window, cx));
+            Told::Attached => self.has_core(window, cx),
+            Told::Detached => self.lose_core(window, cx),
+            Told::Imported => self.gate = None,
+            Told::App(notification) if notification.method.starts_with("reach/") => {
                 if let Some(settings) = &self.settings {
-                    let core = core.clone();
-                    settings.update(cx, |settings, cx| settings.set_core(Some(core), window, cx));
-                }
-                self.check_onboarding(window, cx);
-                self.relist(window, cx);
-                self.list_files();
-                self.read_providers();
-                self.read_default_route(cx);
-                // The composer shows what the model in use offers.
-                self.read_models(cx);
-                // Tabs that kept a session across Retry get their transcript back and open their threads again.
-                for tab in &mut self.tabs {
-                    if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
-                        tab.transcript = Some(Self::make_transcript(thread, &core, window, cx));
-                    }
-                }
-                for thread in self.tabs.iter().filter_map(|tab| tab.thread_id.clone()).collect::<Vec<_>>() {
-                    self.open_thread(thread, window, cx);
+                    settings.update(cx, |settings, cx| settings.told(notification, window, cx));
                 }
             }
-            LinkEvent::App(notification) if notification.method == SHOW_NOTIFICATION => {
-                if let Some(shown) = notification.params.as_ref().and_then(Shown::read) {
-                    self.show_notification(shown, window, cx);
-                }
-            }
-            // The model has it and hands it to the cards that show the file. Its steps come several times a second, and nothing else of the
-            // window goes by them.
-            LinkEvent::App(notification) if notification.method == "files/changed" => return,
-            LinkEvent::App(notification) if notification.method.starts_with("reach/") => {
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.told(&notification, window, cx));
-                }
-            }
-            LinkEvent::App(notification) => {
+            Told::App(notification) => {
                 if notification.method == "thread/deleted"
                     && let Some(thread) = notification.params.as_ref().and_then(|params| params["threadId"].as_str())
                 {
                     self.forget_prompt(thread, cx);
                 }
                 let folders = self.folders_of_tabs();
-                if self.sessions.apply(&notification) {
+                if self.sessions.apply(notification) {
                     if self.folders_of_tabs() != folders {
                         self.sync_composers(cx);
                     }
                     cx.notify();
                 }
             }
-            LinkEvent::Relist => {
-                self.relist(window, cx);
+            Told::Relist => {
                 if let Some(settings) = &self.settings {
                     settings.update(cx, |settings, cx| settings.reread(window, cx));
                 }
@@ -604,29 +499,66 @@ impl Shell {
                 self.list_files();
                 self.automations.update(cx, |view, cx| view.reread(cx));
             }
+            Told::Listed(listed) => self.listed(listed.clone(), window, cx),
+            Told::Changed(batch) => self.apply_batch(batch, window, cx),
         }
-        cx.notify();
-    }
-
-    /// What the core tells goes to the person through the system, a session's newest in the place of its last, and marks the
-    /// window's button in the taskbar. The core words a test, which is of no session, in English.
-    fn show_notification(&self, mut shown: Shown, window: &Window, cx: &mut Context<Self>) {
-        if shown.thread.is_empty() {
-            shown.body = t(cx, &shown.body).to_string();
-        }
-        cx.show_system_notification(SystemNotification { tag: shown.thread.into(), title: shown.title.into(), body: shown.body.into(), actions: Vec::new() });
-        if self.core.as_ref().is_some_and(|core| notifications::preferences(core).taskbar_flash) {
-            window.request_attention();
+        // What has changed in the model is looked at piece by piece.
+        if !matches!(told, Told::Changed(_)) {
+            cx.notify();
         }
     }
 
-    /// The person clicked a notification: its session comes to the front.
-    fn answer_notification(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
-        window.activate_window();
-        if self.sessions.get(thread).is_some() {
-            self.show_session(thread.to_owned(), window, cx);
+    /// Takes over the program's core, if there is one.
+    fn has_core(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.program.read(cx).core().cloned() else { return };
+        self.core = Some(core.clone());
+        self.bench.update(cx, |bench, cx| bench.set_core(Some(core.clone()), window, cx));
+        self.automations.update(cx, |view, cx| view.set_core(Some(core.clone()), cx));
+        self._sections = Some(Self::follow_sections(&core, window, cx));
+        if let Some(settings) = &self.settings {
+            let core = core.clone();
+            settings.update(cx, |settings, cx| settings.set_core(Some(core), window, cx));
+        }
+        self.check_onboarding(window, cx);
+        // Beside another window the sessions are known already, and are read once more for this one.
+        if self.program.read(cx).listing() != Listing::Reading {
+            self.relist(cx);
+        }
+        self.list_files();
+        self.read_providers();
+        self.read_default_route(cx);
+        // The composer shows what the model in use offers.
+        self.read_models(cx);
+        // Tabs that kept a session across Retry get their transcript back and open their threads again.
+        for tab in &mut self.tabs {
+            if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
+                tab.transcript = Some(Self::make_transcript(thread, &core, window, cx));
+            }
+        }
+        for thread in self.tabs.iter().filter_map(|tab| tab.thread_id.clone()).collect::<Vec<_>>() {
+            self.open_thread(thread, window, cx);
+        }
+    }
+
+    /// The person has asked for a session from outside, as by its notification. If it is not known yet which there are, it is shown as soon as that is.
+    pub fn come_to(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sessions.get(&thread).is_some() {
+            self.show_session(thread, window, cx);
             self.show_conversation(window, cx);
+        } else if self.listing == Listing::Reading {
+            self.wanted = Some(thread);
         }
+    }
+
+    /// The person wants a new task from outside.
+    pub fn begin_a_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_task(window, cx);
+        self.show_conversation(window, cx);
+    }
+
+    /// Whether a tab has this session.
+    pub fn has_session(&self, thread: &str) -> bool {
+        self.tabs.iter().any(|tab| tab.thread_id.as_deref() == Some(thread))
     }
 
     /// The session the person is looking at: the open one, while the window is in front and shows it.
@@ -635,43 +567,14 @@ impl Shell {
         self.tabs.get(self.active).filter(|_| shown)?.thread_id.as_ref()
     }
 
-    /// Tells the core which session that is. A notification of it has been seen.
+    /// Tells the program which session that is, and it the core.
     fn tell_screen(&mut self, cx: &mut Context<Self>) {
         let on_screen: Vec<String> = self.on_screen(cx).cloned().into_iter().collect();
-        if self.core.as_ref().is_some_and(|core| core.look_at(&on_screen)) {
-            for thread in &on_screen {
-                cx.dismiss_system_notification(thread).detach();
-            }
-        }
+        let window = self.window;
+        self.program.update(cx, |program, cx| program.looks_at(window, on_screen, cx));
     }
 
-    /// Has the computer stay awake while the core works. A core that cannot be heard cannot say that its work ended.
-    fn keep_awake(&mut self, cx: &mut Context<Self>) {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
-        let work = match self.core.as_ref().filter(|_| self.state.status == LinkStatus::Ready && !Prefs::get(cx).sleep_while_working) {
-            Some(core) => Work::of(self.sessions.working(), core.section(SectionName::HostShellJobs, None).as_ref(), now),
-            None => Work::None,
-        };
-        self.awake.set(work, now, cx);
-    }
-
-    /// The bridge's foreground half: each wakeup drains what is queued, merges it, and updates the entities it names.
-    fn follow_changes(mut changes: coy_presentation::ChangeReceiver, window: &Window, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn_in(window, async move |this, cx| {
-            while let Some(first) = changes.recv().await {
-                let mut queued = vec![first];
-                while let Some(more) = changes.try_recv() {
-                    queued.push(more);
-                }
-                let batch = mirror::coalesce(queued);
-                if this.update_in(cx, |shell, window, cx| shell.apply_batch(batch, window, cx)).is_err() {
-                    break;
-                }
-            }
-        })
-    }
-
-    fn apply_batch(&mut self, batch: mirror::Batch, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_batch(&mut self, batch: &Batch, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         for tab in &self.tabs {
             let (Some(thread), Some(transcript)) = (&tab.thread_id, &tab.transcript) else { continue };
@@ -716,32 +619,34 @@ impl Shell {
         }
     }
 
-    fn relist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(core) = self.core.clone() else { return };
+    /// Has the program read the sessions once more. Every window hears of it.
+    fn relist(&mut self, cx: &mut Context<Self>) {
         if self.listing == Listing::Failed {
             self.listing = Listing::Reading;
         }
-        let listing = core.spawn(Core::list_threads(core.client.clone()));
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(listed) = listing.await else { return };
-            let _ = this.update_in(cx, |shell, window, cx| match listed {
-                Ok(threads) => {
-                    shell.sessions.replace(threads);
-                    shell.listing = Listing::Read;
-                    shell.check_folders(window, cx);
+        self.program.update(cx, Program::list);
+    }
+
+    fn listed(&mut self, listed: Result<Rc<Vec<ThreadSummary>>, Rc<ClientError>>, window: &mut Window, cx: &mut Context<Self>) {
+        match listed {
+            Ok(threads) => {
+                self.sessions.replace(threads.to_vec());
+                self.listing = Listing::Read;
+                self.check_folders(window, cx);
+                if let Some(thread) = self.wanted.take() {
+                    self.come_to(thread, window, cx);
                 }
-                Err(error) if shell.listing == Listing::Reading => {
-                    shell.listing = Listing::Failed;
-                    shell.stop_waiting(error, window, cx);
-                }
-                Err(error) => log::warn!("thread/list: {error}"),
-            });
-        })
-        .detach();
+            }
+            Err(error) if self.listing == Listing::Reading => {
+                self.listing = Listing::Failed;
+                self.stop_waiting(&error, window, cx);
+            }
+            Err(_) => {}
+        }
     }
 
     /// Without the sessions nothing says where a new task works: the first prompts that wait for it go back to their fields.
-    fn stop_waiting(&mut self, error: ClientError, window: &mut Window, cx: &mut Context<Self>) {
+    fn stop_waiting(&mut self, error: &ClientError, window: &mut Window, cx: &mut Context<Self>) {
         let mut waited = false;
         for tab in self.tabs.iter_mut().filter(|tab| tab.place.place.is_none()) {
             if let Some(First::Waits(prompt)) = tab.first.take_if(|first| matches!(first, First::Waits(_))) {
@@ -750,10 +655,10 @@ impl Shell {
             }
         }
         if waited {
-            self.report(Some(Err(error)), cx);
-        } else {
-            log::warn!("thread/list: {error}");
+            self.notice = Some(SharedString::from(crate::account::error_text(error)));
+            cx.notify();
         }
+        log::warn!("thread/list: {error}");
     }
 
     /// Looks whether the folders are still there that the sessions and the new tasks work in.
@@ -1136,6 +1041,9 @@ impl Shell {
         if self.sessions.is_archived(&thread) {
             return self.reopen_session(thread, window, cx);
         }
+        if self.is_elsewhere(&thread, cx) {
+            return;
+        }
         self.bench.update(cx, |bench, _| bench.come_back());
         if let Some(index) = self.tabs.iter().position(|tab| tab.thread_id.as_deref() == Some(thread.as_str())) {
             self.active = index;
@@ -1157,11 +1065,24 @@ impl Shell {
         cx.notify();
     }
 
+    /// Whether another window has this session. Then the person is there now.
+    fn is_elsewhere(&self, thread: &str, cx: &mut Context<Self>) -> bool {
+        let elsewhere = windows::with_session(thread, Some(cx.entity_id()), cx).is_some();
+        if elsewhere {
+            let thread = thread.to_owned();
+            cx.defer(move |cx| windows::show_session(&thread, None, cx));
+        }
+        elsewhere
+    }
+
     /// Shows the session that a sub-agent works in. No list has it, and the core may have removed it since: it gets a tab once it
     /// is known to be there.
     fn show_agents_session(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.iter().any(|tab| tab.thread_id.as_ref() == Some(&thread)) {
+        if self.has_session(&thread) {
             return self.show_session(thread, window, cx);
+        }
+        if self.is_elsewhere(&thread, cx) {
+            return;
         }
         let Some(core) = self.core.clone() else { return };
         let (model, session) = (core.model.clone(), thread.clone());
@@ -1282,7 +1203,7 @@ impl Shell {
         // It may have gone since it was last looked at.
         let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
         if tab.place.place.is_none() && self.listing == Listing::Failed {
-            self.relist(window, cx);
+            self.relist(cx);
         }
         self.ask_folders(folder.into_iter().collect(), window, cx);
     }
@@ -1799,7 +1720,7 @@ impl Shell {
                 (true, t_with(cx, "Reconnecting (attempt {{attempt}})", &[("attempt", coy_i18n::Arg::Int(attempt))]), Some(t(cx, "Trying now…")))
             }
             LinkStatus::Closed { reason, .. } => (false, t(cx, "Connection lost"), Some(SharedString::from(reason.clone()))),
-            LinkStatus::Exited { exit } => {
+            LinkStatus::Exited { exit, .. } => {
                 (false, t(cx, "Connection lost"), Some(t_with(cx, "The core stopped: {{reason}}", &[("reason", coy_i18n::Arg::Str(exit))])))
             }
             LinkStatus::OtherVersion { app: ours, core } => {
@@ -1839,7 +1760,7 @@ impl Shell {
                     Begin::Replace | Begin::Connect => button.bg(app.accent_bg).text_color(app.accent_fg).hover(|style| style.bg(app.accent_bg_hover)),
                 })
                 .child(t(cx, label))
-                .on_click(cx.listener(move |this, _, window, cx| this.restart_link(begin, window, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.program.update(cx, |program, cx| program.connect_anew(begin, cx))))
                 .into_any_element()
         });
         Some(banner_pill(app, spinning, title, detail, action))
@@ -2041,21 +1962,6 @@ fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Opti
 
 /// What the desktop does before it starts or finds a core: Coy's and Mixdog's folders as the core finds them, and the
 /// person's earlier Not now (`desktop.json` in Coy's home).
-fn import_gate_of(cx: &App) -> Gate {
-    let Some(folders) = import_gate::Folders::from_process() else { return Gate::Start };
-    let data = match import_gate::coy_data_state(&folders) {
-        Ok(data) => data,
-        Err(error) => {
-            log::warn!("import: reading {} failed: {error}", folders.coy_data.display());
-            return Gate::Start;
-        }
-    };
-    let mixdog = folders.mixdog_home.as_deref().is_some_and(import_gate::mixdog_present);
-    let gate = import_gate::gate(&data, mixdog, Prefs::get(cx).mixdog_import_declined);
-    log::info!("import: coy data {data:?}, mixdog {mixdog}, gate {gate:?}");
-    gate
-}
-
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();

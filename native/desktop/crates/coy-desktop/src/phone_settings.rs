@@ -524,7 +524,7 @@ impl PhonePanel {
             .checked(on)
             .disabled(self.core.is_none())
             .on_click(cx.listener(|this, on: &bool, window, cx| this.change(window, cx, |page| page.allow(*on))));
-        let price = t(cx, "While this is on, Coy keeps running after its window is closed.");
+        let price = t(cx, "Your phone can connect to this computer only while Coy is open or waits in the tray.");
         let access = widgets::card(vec![widgets::setting(t(cx, "Let phones connect"), Some(price), switch, true, app)], app);
 
         let count = self.page.phones().len();

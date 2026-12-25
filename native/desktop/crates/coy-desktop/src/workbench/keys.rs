@@ -110,6 +110,7 @@ const CLOSE: &str = "Close tab";
 pub const TABLE: &[Shortcut] = &[
     Shortcut { label: "Go to File…", keys: "ctrl-p", holds: Holds::NotInTerminal, does: Does::Run(crate::quick_open::open) },
     Shortcut { label: crate::quick_open::COMMANDS, keys: "ctrl-shift-p", holds: Holds::Everywhere, does: Does::Run(crate::quick_open::open_commands) },
+    Shortcut { label: "New window", keys: "ctrl-shift-n", holds: Holds::Everywhere, does: Does::Run(|_, cx| crate::windows::open_another(cx)) },
     Shortcut { label: "Show files", keys: "ctrl-shift-e", holds: Holds::Everywhere, does: Does::Run(|window, cx| super::show_side(Side::Files, window, cx)) },
     Shortcut {
         label: "Search files",

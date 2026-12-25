@@ -41,8 +41,8 @@ impl Prefs {
         cx.global_mut::<Prefs>().change(change);
     }
 
-    /// Another window of Coy, which is a program of its own, may have written the file since. What it wrote stays, such as the message of a commit
-    /// that was not made yet: only what is changed here is another one.
+    /// All windows have the same value. Another program may have written the file since, as a version of Coy from before all windows were of one.
+    /// What it wrote stays, such as the message of a commit that was not made yet: only what is changed here is another one.
     fn change(&mut self, change: impl FnOnce(&mut DesktopPrefs)) {
         if let Some(there) = self.path.as_deref().filter(|_| !self.unwritten).and_then(DesktopPrefs::read) {
             self.value = there;
@@ -65,16 +65,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn two_windows_do_not_write_over_what_the_other_one_kept() {
+    fn two_programs_do_not_write_over_what_the_other_one_kept() {
         let folder = tempfile::tempdir().unwrap();
-        let window = || Prefs { path: Some(folder.path().join("desktop.json")), value: DesktopPrefs::default(), unwritten: false };
-        let (mut one, mut second) = (window(), window());
+        let program = || Prefs { path: Some(folder.path().join("desktop.json")), value: DesktopPrefs::default(), unwritten: false };
+        let (mut one, mut second) = (program(), program());
         one.change(|prefs| drop(prefs.workbench.commit_messages.insert("/w".into(), "half a message".into())));
         one.change(|prefs| prefs.note_prompt_back("restore-1".into()));
         second.change(|prefs| prefs.workbench.side_width = Some(300.));
         let kept = DesktopPrefs::load(second.path.as_ref().unwrap());
         assert_eq!((kept.workbench.commit_messages["/w"].as_str(), &kept.prompts_back[..]), ("half a message", &["restore-1".to_owned()][..]));
-        // The commit is made, and its message does not come back with the next change of the other window.
+        // The commit is made, and its message does not come back with the next change of the other program.
         one.change(|prefs| drop(prefs.workbench.commit_messages.remove("/w")));
         second.change(|prefs| prefs.workbench.side_width = Some(310.));
         let kept = DesktopPrefs::load(second.path.as_ref().unwrap());

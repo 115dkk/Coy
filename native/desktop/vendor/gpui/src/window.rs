@@ -7663,6 +7663,13 @@ impl Window {
         self.platform_window.activate();
     }
 
+    /// Coy: [`Window::activate_window`] for a person who has started the program once more, and got this window for it. `token` is
+    /// `XDG_ACTIVATION_TOKEN` or `DESKTOP_STARTUP_ID` of that start. A desktop on Linux that lets nobody take the focus lets this
+    /// window have it. The other systems pass it over.
+    pub fn activate_window_by(&self, token: &str) {
+        self.platform_window.activate_by(token);
+    }
+
     /// Requests that the operating system draw attention to this window.
     pub fn request_attention(&self) {
         self.platform_window.request_attention();

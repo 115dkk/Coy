@@ -12,17 +12,9 @@ use crate::task_folder::refusal::Refusal;
 use crate::task_folder::rules::{Holds, Own, Wanted};
 use crate::widgets::{self, Look};
 
-pub(super) struct Desk(pub(super) WeakEntity<Shell>);
-
-impl Global for Desk {}
-
-fn shell(cx: &App) -> Option<Entity<Shell>> {
-    cx.try_global::<Desk>()?.0.upgrade()
-}
-
 fn later(window: &mut Window, cx: &mut App, act: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static) {
     window.defer(cx, move |window, cx| {
-        if let Some(shell) = shell(cx) {
+        if let Some(shell) = windows::shell(cx) {
             shell.update(cx, |shell, cx| act(shell, window, cx));
         }
     });
@@ -54,8 +46,9 @@ pub fn go_on_with(project: String, branch: String, window: &mut Window, cx: &mut
 
 /// The new tasks that are open already begin as the settings say now, too.
 pub fn folder_settings_changed(cx: &mut App) {
-    let Some(shell) = shell(cx) else { return };
-    let choices: Vec<_> = shell.read(cx).tabs.iter().map(|tab| tab.composer.read(cx).folder_choice().clone()).collect();
+    let shells = windows::all(cx).into_iter().map(|(_, shell)| shell);
+    let choices: Vec<_> =
+        shells.flat_map(|shell| shell.read(cx).tabs.iter().map(|tab| tab.composer.read(cx).folder_choice().clone()).collect::<Vec<_>>()).collect();
     for choice in choices {
         choice.update(cx, |choice, cx| choice.read_again(cx));
     }
@@ -68,7 +61,7 @@ pub fn look_at_project(project: String, window: &mut Window, cx: &mut App) {
 
 /// The session that works in the folder of this name.
 pub fn session_in(entry: &str, cx: &App) -> Option<String> {
-    let shell = shell(cx)?;
+    let shell = windows::shell(cx)?;
     let shell = shell.read(cx);
     let works = |thread: &&ThreadSummary| Own::of(thread).is_some_and(|own| own.entry == entry);
     shell.sessions.listed().into_iter().chain(shell.sessions.archived()).find(works).map(|thread| thread.id.0.clone())
@@ -77,12 +70,12 @@ pub fn session_in(entry: &str, cx: &App) -> Option<String> {
 /// What the person sees as its title.
 pub fn title_of_folder(entry: &str, cx: &App) -> Option<String> {
     let thread = session_in(entry, cx)?;
-    shell(cx)?.read(cx).title_known(&thread)
+    windows::shell(cx)?.read(cx).title_known(&thread)
 }
 
 /// The owner of a folder, when the folder can be deleted by way of its session: it works there, or has gone back to the project.
 pub fn worker_of(owner: &str, entry: &str, cx: &App) -> Option<Worker> {
-    let shell = shell(cx)?;
+    let shell = windows::shell(cx)?;
     let workspace = shell.read(cx).sessions.get(owner)?.workspace.clone()?;
     let there = workspace["worktreeId"].as_str().is_none_or(|own| own == entry);
     let branch = workspace["branch"].as_str().filter(|_| there)?;

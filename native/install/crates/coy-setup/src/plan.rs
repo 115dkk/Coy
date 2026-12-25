@@ -1,6 +1,6 @@
 //! Everything that an installed Coy has besides its versions, as plain data. What installs makes all of it, and what removes takes away the
 //! same: there is one list.
-use coy_home::{Home, SETUP, STARTER, Version};
+use coy_home::{Home, SETUP, STARTER, SignIn, Version};
 use std::path::{Path, PathBuf};
 
 /// The id that the desktop gives its windows (`coy-desktop`, main.rs). A shortcut with the same one has its windows and a pinned icon be one.
@@ -29,6 +29,8 @@ pub struct Places {
     pub notifications: Option<String>,
     /// What else Coy may have put on this computer while it ran.
     pub leftovers: Vec<PathBuf>,
+    /// What starts Coy when the person signs in, if they have switched that on.
+    pub sign_in: Option<SignIn>,
     /// The person's own part of a Coy that all accounts share (coy-home).
     pub part: Option<PathBuf>,
     /// Conversations, settings, and what was made in tasks that work in no project.

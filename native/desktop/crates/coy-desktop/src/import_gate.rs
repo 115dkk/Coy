@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::automations::row::{Awaited, awaited_leniently};
 use crate::fonts::FontPrefs;
 use crate::last_window::LastWindow;
+use crate::standby::WhenClosed;
 use crate::updates::state::UpdatePrefs;
 use crate::workbench::BenchPrefs;
 
@@ -209,6 +210,15 @@ pub struct DesktopPrefs {
     /// The window that was closed last, for the next one that opens.
     #[serde(deserialize_with = "LastWindow::leniently", skip_serializing_if = "Option::is_none")]
     pub last_window: Option<LastWindow>,
+    /// Those that closed together with it, because the program ended. Written only when there are some.
+    #[serde(deserialize_with = "LastWindow::all_leniently", skip_serializing_if = "Vec::is_empty")]
+    pub windows_beside: Vec<LastWindow>,
+    /// What closing the last window does. `None` until the person has said so.
+    #[serde(deserialize_with = "WhenClosed::leniently", skip_serializing_if = "Option::is_none")]
+    pub when_closed: Option<WhenClosed>,
+    /// What the person was told of that needs a Coy that is open, when they quit (`leaving.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub told_at_quit: Vec<String>,
     /// When each automation was to run next as this desktop last saw it, by their names: the core does not note a time at which it did not
     /// run. Written only when there are some.
     #[serde(deserialize_with = "awaited_leniently", skip_serializing_if = "BTreeMap::is_empty")]

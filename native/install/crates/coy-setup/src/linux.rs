@@ -2,7 +2,7 @@
 use crate::plan::{Entry, IDENTITY, Places, Shortcut};
 use crate::system::{Program, System};
 use crate::words;
-use coy_home::Home;
+use coy_home::{Home, SignIn};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, ErrorKind, IsTerminal as _};
@@ -35,6 +35,7 @@ impl Places {
             entry: None,
             notifications: None,
             leftovers: vec![share.join(EXTENSION)],
+            sign_in: SignIn::usual("Coy", IDENTITY),
             part: home.part().map(Path::to_owned),
             data: Self::data_of(&person),
             person,
@@ -50,6 +51,7 @@ impl Places {
             entry: None,
             notifications: None,
             leftovers: Vec::new(),
+            sign_in: None,
             part: None,
             data: None,
             person: "/".into(),
@@ -203,25 +205,9 @@ fn desktop_entry(shortcut: &Shortcut) -> io::Result<String> {
         "[Desktop Entry]\nType=Application\nName=Coy\nComment={}\n{kinds}Exec={}\nIcon={}\nTerminal=false\nCategories=Development;\n\
          StartupNotify=true\nStartupWMClass={IDENTITY}\n",
         words::ALL[0].kind,
-        quoted(&text(&shortcut.leads_to)?),
+        coy_home::exec(&text(&shortcut.leads_to)?),
         text(&shortcut.icon)?.replace('\\', r"\\"),
     ))
-}
-
-/// A path as `Exec` has it: in quotation marks, with a backslash before what means something there. All of that is a string once more, in which a
-/// backslash is written twice. And a percent sign, which begins a place for a file, is doubled.
-fn quoted(path: &str) -> String {
-    let mut quoted = String::from("\"");
-    for letter in path.chars() {
-        match letter {
-            '\\' => quoted.push_str(r"\\\\"),
-            '"' | '`' | '$' => quoted.extend(['\\', '\\', letter]),
-            '%' => quoted.push_str("%%"),
-            _ => quoted.push(letter),
-        }
-    }
-    quoted.push('"');
-    quoted
 }
 
 impl Places {
@@ -238,8 +224,8 @@ mod tests {
 
     #[test]
     fn a_path_means_nothing_else_in_the_entry() {
-        assert_eq!(quoted("/home/한 글/coy/Coy"), "\"/home/한 글/coy/Coy\"");
-        assert_eq!(quoted(r#"/a%f"b"/$c`d`\e"#), r#""/a%%f\\"b\\"/\\$c\\`d\\`\\\\e""#);
+        assert_eq!(coy_home::exec("/home/한 글/coy/Coy"), "\"/home/한 글/coy/Coy\"");
+        assert_eq!(coy_home::exec(r#"/a%f"b"/$c`d`\e"#), r#""/a%%f\\"b\\"/\\$c\\`d\\`\\\\e""#);
         let shortcut = |name: &str| Shortcut {
             path: "/x.desktop".into(),
             leads_to: Path::new(name).join("Coy"),

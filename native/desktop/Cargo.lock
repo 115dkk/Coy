@@ -1388,6 +1388,7 @@ dependencies = [
  "coy-page-link",
  "coy-presentation",
  "coy-release",
+ "coy-standby",
  "coy-terminal",
  "coy-theme",
  "futures-core",
@@ -1528,6 +1529,21 @@ dependencies = [
  "gpui-kit",
  "log",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "coy-standby"
+version = "0.0.0"
+dependencies = [
+ "async-channel",
+ "coy-home",
+ "futures-util",
+ "libc",
+ "log",
+ "serde_json",
+ "tempfile",
+ "windows-sys 0.61.2",
+ "zbus 5.19.0",
 ]
 
 [[package]]

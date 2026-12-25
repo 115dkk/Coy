@@ -35,6 +35,7 @@ pub type More = Rc<dyn Fn(&mut App) -> AnyElement>;
 /// A question with more than one way to go ahead.
 pub struct Choice {
     pub title: SharedString,
+    /// Empty where all is said by `more`.
     pub about: SharedString,
     pub more: Option<More>,
     /// What each button says, and how it looks.
@@ -43,6 +44,15 @@ pub struct Choice {
 
 /// Asks, and runs `act` with the place of the way that the person has pressed.
 pub fn ask_which(choice: Choice, window: &mut Window, cx: &mut App, act: impl FnOnce(usize, &mut Window, &mut App) + 'static) {
+    ask_for(choice, window, cx, move |way, window, cx| {
+        if let Some(way) = way {
+            act(way, window, cx);
+        }
+    });
+}
+
+/// The same, and `act` hears as well when the person goes no way.
+pub fn ask_for(choice: Choice, window: &mut Window, cx: &mut App, act: impl FnOnce(Option<usize>, &mut Window, &mut App) + 'static) {
     let cancel = t(cx, "Cancel");
     // The first answer takes it: the buttons are still there while the dialog fades out.
     let act = Rc::new(Cell::new(Some(act)));
@@ -52,9 +62,7 @@ pub fn ask_which(choice: Choice, window: &mut Window, cx: &mut App, act: impl Fn
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 let Some(act) = act.take() else { return };
                 window.close_dialog(cx);
-                if let Some(way) = way {
-                    act(way, window, cx);
-                }
+                act(way, window, cx);
             }
         };
         // The focus starts on the first of them.
@@ -62,9 +70,9 @@ pub fn ask_which(choice: Choice, window: &mut Window, cx: &mut App, act: impl Fn
         let ways = ways.map(|(at, (label, look))| Button::new(("confirm", at)).label(label.clone()).with_variant(*look).on_click(press(Some(at))));
         let buttons = DialogFooter::new().child(Button::new("cancel").label(cancel.clone()).on_click(press(None))).children(ways);
         let act = act.clone();
+        let alert = alert.title(choice.title.clone());
+        let alert = if choice.about.is_empty() { alert } else { alert.description(choice.about.clone()) };
         alert
-            .title(choice.title.clone())
-            .description(choice.about.clone())
             .children(choice.more.as_ref().map(|more| more(cx)))
             .footer(buttons)
             // The dialog takes Enter before the buttons see it. It goes on to the one with the focus.
@@ -72,8 +80,10 @@ pub fn ask_which(choice: Choice, window: &mut Window, cx: &mut App, act: impl Fn
                 cx.propagate();
                 false
             })
-            .on_cancel(move |_, _, _| {
-                act.take();
+            .on_cancel(move |_, window, cx| {
+                if let Some(act) = act.take() {
+                    act(None, window, cx);
+                }
                 true
             })
     });

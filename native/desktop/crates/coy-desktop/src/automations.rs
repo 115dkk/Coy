@@ -1,6 +1,6 @@
 //! Automations: tasks that begin by themselves at a time. The page lists them, says when each runs next and how the last run ended, and has the
-//! form to write one. The core runs them (`mixdog-services`, `scheduler`), only while it runs itself: without a window of Coy it ends after a few
-//! seconds, whatever is due.
+//! form to write one. The core runs them (`mixdog-services`, `scheduler`), only while it runs itself: without a Coy that is open or waits in the tray it
+//! ends after a few seconds, whatever is due.
 
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;

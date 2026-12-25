@@ -557,7 +557,7 @@ impl AutomationsView {
 }
 
 /// What has to be so for an automation to run.
-pub(super) const NEEDS: &str = "It runs only while Coy is open and the computer is awake. The window can be minimized.";
+pub(super) const NEEDS: &str = "It runs only while Coy is open or waits in the tray, and the computer is awake.";
 
 pub(super) fn icon(name: IconName, ink: Hsla) -> Icon {
     Icon::new(name).size(px(13.)).flex_none().text_color(ink)
