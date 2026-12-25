@@ -233,6 +233,10 @@ async function live({ ask, call, open, say, version }, workspace) {
       { payload: { name: 'Reviewer', description: 'Reads diffs', body: 'Read the diff.', kind: 'agent' } },
     ],
     ['mcp/addMcpServer', { input: { name: 'files', command: 'node', args: ['server.mjs'], enabled: false } }],
+    [
+      'skills/addSkill',
+      { input: { name: 'release-notes', description: 'Writes notes', whenToUse: '', instructions: 'Name it.' } },
+    ],
   ];
   for (const [method, params] of sets) {
     const { error } = await ask(method, params);
@@ -252,6 +256,9 @@ async function live({ ask, call, open, say, version }, workspace) {
     if (archived) await call('thread/archive', { threadId: thread.id });
     threads.push(thread.id);
   }
+  const intoThreadId = `sess_${randomUUID()}`;
+  await call('thread/fork', { threadId: threads[0], intoThreadId });
+  threads.push(intoThreadId);
   return threads;
 }
 
@@ -326,7 +333,7 @@ async function check(older) {
     });
     // The first conversation has grown meanwhile, and stands first in every list.
     delete back.seen['conversation 0'];
-    for (const index of [0, 2]) delete again[`conversation ${index}`];
+    for (const index of [0, 2, 3]) delete again[`conversation ${index}`];
     compare(`Back in ${made.version}`, back.seen);
     const texts = (items) =>
       items.filter(({ type }) => /Message$/.test(type)).map(({ text, content }) => text ?? content);
