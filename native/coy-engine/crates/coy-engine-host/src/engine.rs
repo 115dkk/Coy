@@ -9,7 +9,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use coy_frame_channel::{FrameWriter, InputEvent};
-use coy_page_link::{Choice, Dialog, DialogKind, Edit, Facts, Files, Menu, Place, Shows, ToDesktop};
+use coy_page_link::{Choice, Dialog, DialogKind, Edit, Facts, Files, Menu, Place, Shows, Side, ToDesktop, side};
 use url::Url;
 
 use crate::host::Wake;
@@ -173,10 +173,12 @@ impl Tell {
         false
     }
 
-    /// The page wants a new window for an address.
+    /// The page wants a new window for an address. The desktop makes a tab, and has the engine show it that the address belongs to.
     pub fn open(&self, url: &Url) {
-        if self.may_load(url) {
-            self.say(ToDesktop::Open { url: url.to_string() });
+        match side(url) {
+            Side::Here | Side::Web => self.say(ToDesktop::Open { url: url.to_string() }),
+            Side::Browser => self.say(ToDesktop::Elsewhere { url: url.to_string() }),
+            Side::Nowhere => {}
         }
     }
 
@@ -331,7 +333,7 @@ mod tests {
         let expected = [
             ToDesktop::Elsewhere { url: "https://example.com/".into() },
             ToDesktop::Open { url: "http://127.0.0.1/b".into() },
-            ToDesktop::Elsewhere { url: "https://example.com/c".into() },
+            ToDesktop::Open { url: "https://example.com/c".into() },
         ];
         assert_eq!(tell.take(), (None, expected.to_vec()));
     }
@@ -347,8 +349,12 @@ mod tests {
         }
         assert!(!tell.may_load(&url("file:///etc/passwd")));
         assert_eq!(tell.take(), (None, vec![]));
-        tell.open(&url("https://example.com/tab"));
-        assert_eq!(tell.take().1, [ToDesktop::Open { url: "https://example.com/tab".into() }]);
+        for tab in ["https://example.com/tab", "http://localhost:3000/tab"] {
+            tell.open(&url(tab));
+            assert_eq!(tell.take().1, [ToDesktop::Open { url: tab.into() }], "and the page stays where it is");
+        }
+        tell.open(&url("http://192.168.0.1/"));
+        assert_eq!(tell.take().1, [ToDesktop::Elsewhere { url: "http://192.168.0.1/".into() }]);
     }
 
     #[test]

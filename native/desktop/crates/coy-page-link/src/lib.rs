@@ -8,8 +8,7 @@
 //! not the key for it.
 //!
 //! There are two engines ([`Shows`]), one for pages of this computer and one for the web, and [`Shows::place`] decides which addresses each may
-//! load. Whoever opens an address that came as [`ToDesktop::Elsewhere`] asks [`side`] whose it is. A desktop that knows the engine of this
-//! computer alone asks [`place`]: only [`Place::Elsewhere`] is for the person's browser.
+//! load. Whoever opens an address that came as [`ToDesktop::Elsewhere`] asks [`side`] whose it is.
 //!
 //! Neither tells the other where the frames and the files that were picked lie: each finds the [`Folders`] by itself.
 mod address;

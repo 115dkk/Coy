@@ -9,11 +9,6 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[features]
-# For a trial by hand of a desktop that knows the engine of this computer alone, never for a release: that engine is taken for one that shows
-# every http address. The engine itself needs no such thing, for it is told what it shows (docs/adr/0030).
-the-web = []
-
 # The engine's workspace (../../../coy-engine) builds this crate too: nothing here may ask for a version Servo pins otherwise.
 [dependencies]
 coy-engine-reach = { path = "../../../coy-engine/crates/coy-engine-reach" }

@@ -595,25 +595,25 @@ test('the release builds neither restore nor save a cache', () => {
   }
 });
 
-// Servo has no sandbox for what a page does, so a release's page tab opens pages of this computer only (ADR 0009). The feature that lets
-// the web in is for a trial by hand.
+// A release's page tab opens pages of this computer only until the trial of ADR 0030 has passed. For a trial by hand the desktop is told
+// otherwise when it starts, and no release tells itself. The feature is the engine's alone, for its own trial.
 test('no release opens the web in its page tab', () => {
   const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
-  assert.doesNotMatch(read('.github/workflows/release.yml'), /the-web|the_web/);
+  assert.doesNotMatch(read('.github/workflows/release.yml'), /the-web|the_web|COY_WEB_IN_TAB/);
   assert.match(read('.github/workflows/servo-spike.yml'), /inputs\.the_web && 'the-web' \|\| ''/);
   const steps = Object.values(release.jobs).flatMap((job) => job.steps ?? []);
   const engines = steps.filter((step) => step.uses === './.github/actions/build-engine');
   assert.ok(engines.length > 0);
   for (const step of engines) assert.equal(step.with.features, undefined);
-  for (const crate of [
-    'native/desktop/crates/coy-page-link',
-    'native/desktop/crates/coy-desktop',
-    'native/coy-engine/crates/coy-engine',
-  ]) {
-    const manifest = read(`${crate}/Cargo.toml`);
-    assert.match(manifest, /^the-web = \[/m, crate);
-    assert.doesNotMatch(manifest, /^default = /m, crate);
+  for (const crate of ['native/desktop/crates/coy-page-link', 'native/desktop/crates/coy-desktop']) {
+    assert.doesNotMatch(read(`${crate}/Cargo.toml`), /the-web|^default = /m, crate);
   }
+  const leads = read('native/desktop/crates/coy-desktop/src/workbench/page/leads.rs');
+  assert.match(
+    leads,
+    /pub fn web_is_open\(\) -> bool \{[^}]*var_os\("COY_WEB_IN_TAB"\)\.is_some_and\(\|value\| value == "1"\)/
+  );
+  assert.doesNotMatch(read('native/coy-engine/crates/coy-engine/Cargo.toml'), /^default = /m);
   // The core tells an engine what it shows (ADR 0030). What it is built with has no say in that: the feature brings the program's `--trial`.
   assert.match(read('native/coy-engine/crates/coy-engine/Cargo.toml'), /^the-web = \[\]$/m);
   assert.doesNotMatch(read('native/coy-engine/crates/coy-engine-host/Cargo.toml'), /the-web/);

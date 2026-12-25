@@ -4,11 +4,12 @@
 //! Coy's. What the menu does is Coy's too, but for what changes or reads the text of the page. A paste goes the way of every paste, and what is
 //! copied comes back as everything that a page copies.
 
-use coy_page_link::{Edit, Menu, Place, ToEngine, place};
+use coy_page_link::{Edit, Menu, Side, ToEngine, side};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::*;
 use url::Url;
 
+use super::leads::{engine_of, web_is_open};
 use super::{PageDocument, start};
 use crate::strings::t;
 
@@ -28,9 +29,9 @@ pub(super) struct Offer {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Act {
-    /// Opens a page of this computer in a tab of its own.
+    /// Opens an address in a tab of its own.
     Open(Url),
-    /// Opens an address of the web in the person's browser.
+    /// Opens it in the person's browser.
     Browse(Url),
     CopyAddress(String),
     Edit(Edit),
@@ -47,19 +48,17 @@ struct Item {
 }
 
 /// What fits the place, in groups. What could do nothing there is left out; where text is written the four have their places, and what does
-/// nothing at the moment is faint.
-fn items(menu: &Menu, back: bool, forward: bool) -> Vec<Vec<Item>> {
+/// nothing at the moment is faint. `open`: whether the web opens in a tab. The person is signed in in their browser, so that stays beside it.
+fn items(menu: &Menu, back: bool, forward: bool, open: bool) -> Vec<Vec<Item>> {
     let item = |label, act| Item { label, act, enabled: true };
     let edit = |label, edit| Item { label, act: Act::Edit(edit), enabled: menu.edits.contains(&edit) };
     // Such an address leads nowhere from outside of the page.
     let leads = |address: &&String| !["javascript:", "blob:"].iter().any(|scheme| address.starts_with(scheme));
     let link = menu.link.iter().filter(leads).flat_map(|link| {
-        let open = Url::parse(link).ok().and_then(|url| match place(&url) {
-            Place::Here => Some(item("Open in a new page", Act::Open(url))),
-            Place::Elsewhere => Some(item("Open in browser", Act::Browse(url))),
-            Place::Nowhere => None,
-        });
-        open.into_iter().chain([item("Copy link", Act::CopyAddress(link.clone()))])
+        let url = Url::parse(link).ok();
+        let tab = url.clone().filter(|url| engine_of(url, open).is_some()).map(|url| item("Open in a new page", Act::Open(url)));
+        let browser = url.filter(|url| matches!(side(url), Side::Web | Side::Browser)).map(|url| item("Open in browser", Act::Browse(url)));
+        tab.into_iter().chain(browser).chain([item("Copy link", Act::CopyAddress(link.clone()))])
     });
     let picture = menu.picture.iter().filter(leads).map(|picture| item("Copy image address", Act::CopyAddress(picture.clone())));
     let mut groups = vec![link.collect::<Vec<_>>(), picture.collect()];
@@ -90,7 +89,7 @@ impl PageDocument {
             return self.say(ToEngine::Leave { id: menu.id });
         }
         let (this, focus) = (cx.weak_entity(), self.focus.clone());
-        let groups = items(&menu, self.can_go_back(), self.facts.forward);
+        let groups = items(&menu, self.can_travel(true), self.can_travel(false), web_is_open());
         let shown = PopupMenu::build(window, cx, |mut shown, _, cx| {
             shown = shown.action_context(focus);
             for (at, group) in groups.into_iter().enumerate() {
@@ -174,9 +173,9 @@ mod tests {
 
     use super::*;
 
-    fn labels(menu: &Menu) -> Vec<Vec<String>> {
+    fn labels(menu: &Menu, open: bool) -> Vec<Vec<String>> {
         let label = |item: Item| if item.enabled { item.label.to_owned() } else { format!("({})", item.label) };
-        items(menu, true, false).into_iter().map(|group| group.into_iter().map(label).collect()).collect()
+        items(menu, true, false, open).into_iter().map(|group| group.into_iter().map(label).collect()).collect()
     }
 
     #[test]
@@ -201,7 +200,15 @@ mod tests {
             (Menu { edits: vec![Edit::Copy], ..link("http://localhost/") }, vec![vec!["Open in a new page", "Copy link"], vec!["Copy"]]),
             (Menu { picture: Some("blob:http://localhost/1".into()), ..edits(&[]) }, vec![vec!["Back", "(Forward)", "Reload"]]),
         ] {
-            assert_eq!(labels(&menu), expected, "{menu:?}");
+            assert_eq!(labels(&menu, false), expected, "{menu:?}");
         }
+    }
+
+    #[test]
+    fn a_link_to_the_web_opens_in_a_tab_too_once_the_web_is_open() {
+        let link = |link: &str| labels(&Menu { link: Some(link.into()), ..Menu::default() }, true).remove(0);
+        assert_eq!(link("https://example.com/"), ["Open in a new page", "Open in browser", "Copy link"]);
+        assert_eq!(link("http://localhost:3000/"), ["Open in a new page", "Copy link"]);
+        assert_eq!(link("http://192.168.0.1/"), ["Open in browser", "Copy link"]);
     }
 }
