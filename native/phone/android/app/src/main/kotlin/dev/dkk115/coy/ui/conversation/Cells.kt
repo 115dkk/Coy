@@ -55,6 +55,8 @@ import dev.dkk115.coy.model.ToolState
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
+import dev.dkk115.coy.ui.parts.Fact
+import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.InnerShape
@@ -97,7 +99,7 @@ fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, mo
         is Cell.End -> End(cell, modifier)
         is Cell.Break -> Break(cell.content, modifier)
         is Cell.Notice -> Notice(cell.notice, modifier)
-        is Cell.Line -> Text(cell.text, modifier.fillMaxWidth(), color = Coy.colors.muted, style = Type.meta)
+        is Cell.Line -> Facts(cell.facts.map { Fact(it) }, modifier.fillMaxWidth(), color = Coy.colors.muted, style = Type.meta)
         is Cell.Sent -> Unit
     }
 }

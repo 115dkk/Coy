@@ -62,8 +62,8 @@ pub enum RowContent {
     Forked,
     /// What the core tells the person. `code` and `params` say it for an app that has words of its own for it.
     Notice { tone: NoticeTone, text: String, code: Option<String>, params: std::collections::HashMap<String, String> },
-    /// Anything else, as one quiet line.
-    Line { text: String },
+    /// Anything else, as one quiet line of facts.
+    Line { facts: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -133,6 +133,23 @@ fn filled(text: &str) -> Option<String> {
     Some(text.trim()).filter(|text| !text.is_empty()).map(str::to_owned)
 }
 
+/// Between two facts in a line that the core has written.
+const WIRE: &str = " \u{b7} ";
+
+/// The facts of a line that the core has written, by the rule of the desktop's `facts_of`: what stands in quotes is one of them, and a quote that
+/// never ends keeps the rest together.
+fn facts_of(line: &str) -> Vec<String> {
+    let (mut facts, mut from) = (Vec::new(), 0);
+    for (at, _) in line.match_indices(WIRE) {
+        if line[from..at].matches('"').count().is_multiple_of(2) {
+            facts.extend(filled(&line[from..at]));
+            from = at + WIRE.len();
+        }
+    }
+    facts.extend(filled(&line[from..]));
+    facts
+}
+
 impl RowItem {
     /// `phone`: what the core knows this phone by.
     pub(crate) fn of(row: &Row, phone: &str) -> Self {
@@ -175,16 +192,16 @@ impl RowContent {
             Row::ContextCompaction { status, .. } => {
                 Self::Compacted { running, failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed) }
             }
-            Row::ContextEdit { edit, .. } => Self::Line { text: edit.line() },
+            Row::ContextEdit { edit, .. } => Self::Line { facts: facts_of(&edit.line()) },
             Row::StatusRow { change: Some(SessionChange::Model(model)), .. } => Self::ModelChanged { model: model.clone() },
             Row::StatusRow { change: Some(SessionChange::Inherited), .. } => Self::Forked,
             Row::Notice { notice, .. } => Self::notice(notice),
             Row::StatusRow { kind, .. } => {
-                let said = [&row.meta().label, &row.meta().detail].into_iter().flatten().filter_map(|text| filled(text));
-                let said: Vec<String> = said.collect();
-                Self::Line { text: if said.is_empty() { kind.clone() } else { said.join(" \u{b7} ") } }
+                let facts: Vec<String> = [&row.meta().label, &row.meta().detail].into_iter().flatten().flat_map(|text| facts_of(text)).collect();
+                Self::Line { facts: if facts.is_empty() { vec![kind.clone()] } else { facts } }
             }
-            Row::RoomRow { text, .. } => Self::Line { text: text.clone() },
+            // What somebody wrote there is theirs, with every dot in it.
+            Row::RoomRow { text, .. } => Self::Line { facts: vec![text.clone()] },
         }
     }
 
