@@ -92,10 +92,11 @@ fn route(params: Option<&Value>, nullable: bool) -> Checked {
     }
 }
 
-/// Agent writes carry an on/off flag beside the model selection, never inside a fallback.
+/// Agent writes carry an on/off flag beside the model selection, never inside a fallback. A null takes an agent's own model away (Coy).
 fn route_write(params: Option<&Value>) -> Checked {
-    let Some(Value::Object(object)) = field(params, "route") else { return route(params, false) };
-    let agent_disabled = field(params, "agentId").and_then(Value::as_str).is_some_and(|id| !js_trim(id).is_empty()) && object.contains_key("disabled");
+    let agent = field(params, "agentId").and_then(Value::as_str).is_some_and(|id| !js_trim(id).is_empty());
+    let Some(Value::Object(object)) = field(params, "route") else { return route(params, agent) };
+    let agent_disabled = agent && object.contains_key("disabled");
     if !agent_disabled && !ROUTE_WRITE_OPTION_KEYS.iter().any(|key| object.contains_key(*key)) {
         return route(params, false);
     }
@@ -333,6 +334,14 @@ mod tests {
         assert_eq!(verdict("thread/continueInModel", &other), refuse("/route", "model selection contains an unsupported field."));
         let nested = json!({ "route": { "provider": "p", "model": "m", "keepMainModel": false, "fallbacks": [{ "provider": "q", "model": "n", "keepMainModel": false }] } });
         assert_eq!(verdict("route/set", &nested), refuse("/route/fallbacks/0", "model selection contains an unsupported field."));
+    }
+
+    #[test]
+    fn only_an_agents_route_can_be_taken_away() {
+        assert_eq!(verdict("route/set", &json!({ "agentId": "watcher", "route": null })), Ok(()));
+        for params in [json!({ "route": null }), json!({ "threadId": "t", "route": null }), json!({ "agentId": " ", "route": null })] {
+            assert_eq!(verdict("route/set", &params), refuse("/route", "model selection is invalid."), "{params}");
+        }
     }
 
     #[test]

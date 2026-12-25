@@ -281,7 +281,8 @@ crate::client_request_definitions! {
         mutation: op(Channel),
         origins: [Local, Ssh],
     },
-    /// One route write for a thread, an agent or the default (R15). `route` is a `ModelSelection` or today's route value.
+    /// One route write for a thread, an agent or the default (R15). `route` is a `ModelSelection` or today's route value; for an
+    /// agent also null, which takes its own model and the fallbacks behind it away and leaves its switch as it is.
     RouteSet => "route/set" {
         params: RouteSetParams,
         result: JsonValue,
