@@ -41,7 +41,7 @@ The two lists read a rule differently, each toward the safe side.
 | `git push * main`   | `git push origin main`                         | `git push -u origin main`                                                          |
 | `./scripts/*`       | `./scripts/check.sh`, no other folder          | a program of any name in `./scripts/`                                              |
 
-- **Allowed**: the command begins with the rule's words. What follows may be anything, so `find` also allows `find . -delete`. If a rule names a folder, only the program in that folder is meant.
+- **Allowed**: the command begins with the rule's words. What follows may be anything: `find` also allows `find . -delete`, and `bash` allows `bash any-script.sh`. If a rule names a folder, only the program in that folder is meant.
 - **Forbidden**: the program and its subcommands in this order, with options between them passed over, and the rule's options anywhere. Options count joined or apart. For `rm`, `git`, `npm` and a few others, short and long names are the same option. `git push main` does not cover `git push origin main`: write `git push * main`.
 
 On Windows capital letters make no difference, and PowerShell's short names count as what they stand for: `rm`, `del` and `ri` are `Remove-Item`. One thing is stricter there: `git branch -d` on the allowed list does not allow `git branch -D`.
@@ -79,7 +79,7 @@ The forbidden list searches the same line as well as it can.
 - Coy refuses by itself what would wipe a disk or runs a script straight from the Internet, also when it is allowed here.
 - On a bot's approval card the allowed list answers for you, also for an action whose permission cannot be remembered. `gh` on the list allows `gh repo delete`.
 
-In a tab of the side terminal only the forbidden list counts, because the line goes to whatever runs in that tab. Hooks, MCP servers and other programs that Coy starts by itself are not looked at.
+In a tab of the side terminal only the forbidden list counts, because the line goes to whatever runs in that tab. Hooks, MCP servers and other programs that Coy starts by itself are not looked at. If another agent program (ACP) asks Coy about a command, the lists answer as they do for Coy’s own shell; what such a program runs without asking they never see.
 
 ## What the agent reads
 
@@ -94,6 +94,6 @@ Without a message the last line is: `Do not run it in another form or reach the 
 
 ## Who can change the lists
 
-You, in your own settings. A repository or a plugin cannot bring a list along, a paired phone cannot write one, and the `setup` tool of the agents has no action for it. The agents’ file tools refuse to write `mixdog-config.json`. A shell command can still write every file that you can write, so put a rule on the forbidden list only against slips.
+You, in your own settings. A repository or a plugin cannot bring a list along, a paired phone cannot write one, and the `setup` tool of the agents has no action for it. The agents’ file tools (`write`, `edit` and `apply_patch`) refuse to write `mixdog-config.json`. A shell command can still write every file that you can write, and so can a tool that saves a file where it is told: the lists hold against slips, not against intent.
 
 If the settings file is damaged or gone, nothing is allowed by the list, and what was forbidden stays forbidden until Coy ends.
