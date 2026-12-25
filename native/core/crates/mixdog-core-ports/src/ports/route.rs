@@ -950,8 +950,8 @@ mod tests {
     #[tokio::test]
     async fn what_is_tuned_in_a_lent_turn_is_the_sessions_own_model_from_the_next_turn_on() {
         let home = obj(json!({ "provider": "anthropic", "model": "claude-x", "effort": "low" }));
-        let mut hop = mixdog_store::schema::record::HeaderChange::default();
-        hop.set = obj(json!({ "provider": "local", "model": "fixture", "effort": "medium" }));
+        let set = obj(json!({ "provider": "local", "model": "fixture", "effort": "medium" }));
+        let mut hop = mixdog_store::schema::record::HeaderChange { set, ..Default::default() };
         mixdog_agent::lent_turn::header::lend(&home, &mut hop, "turn", 1);
         let mut lent = home.clone();
         lent.extend(hop.set);

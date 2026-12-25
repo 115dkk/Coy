@@ -3,6 +3,7 @@
 use super::super::testing::awaiting;
 use super::*;
 
+use mixdog_agent::agent_tool::flow::seams::TurnResult;
 use mixdog_agent::lent_turn::header::{KEY, lend, own};
 use mixdog_agent::lent_turn::{Stop, tell};
 use mixdog_agent::response::Termination;
@@ -130,9 +131,7 @@ async fn a_turn_that_ends_with_both_reasons_is_not_told_a_third_time() {
                 for line in told {
                     run.port.coded_notice(line.message, mixdog_agent::env::Tone::Warn, line.notice).await.expect("told");
                 }
-                let mut result = mixdog_agent::agent_tool::flow::seams::TurnResult::default();
-                result.termination = Some(Termination::Refusal);
-                RunOutcome::Completed(Box::new(result))
+                RunOutcome::Completed(Box::new(TurnResult { termination: Some(Termination::Refusal), ..TurnResult::default() }))
             })
         }));
         let directory = SessionDirectory::new(rig.deps_on(rig.store.clone()));
