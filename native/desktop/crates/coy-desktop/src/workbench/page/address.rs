@@ -67,6 +67,14 @@ fn readable(text: &str) -> String {
     out + rest
 }
 
+/// Where in an address, as [`shown`], stands whose page it is: the host with its port.
+pub fn whose(url: &str, shown: &str) -> Option<Range<usize>> {
+    let host = host(url)?;
+    let start = shown.find("://").map_or(0, |at| at + 3);
+    // An address without a scheme may have one further on, in what is asked for.
+    [0, start].into_iter().find(|start| shown[*start..].starts_with(&host)).map(|start| start..start + host.len())
+}
+
 /// `localhost:3000`: who the page is when it has no title, and who asks when it asks something.
 pub fn host(url: &str) -> Option<String> {
     let url = Url::parse(url).ok()?;
@@ -166,6 +174,19 @@ mod tests {
             assert_eq!((short(url, true).as_str(), short(url, false).as_str()), (expected, expected), "as it always was");
         }
         assert_eq!((short("https://example.com/", false).as_str(), short("http://example.com/", false).as_str()), ("https://example.com", "example.com"));
+    }
+
+    #[test]
+    fn whose_a_page_is_stands_out() {
+        let whose = |url: &str| {
+            let shown = short(url, true);
+            whose(url, &shown).map(|range| shown[range].to_owned())
+        };
+        assert_eq!(whose("https://example.com/a?to=https://example.org/").as_deref(), Some("example.com"));
+        assert_eq!(whose("http://example.com:8080/a").as_deref(), Some("example.com:8080"));
+        assert_eq!(whose("http://localhost:3000/a").as_deref(), Some("localhost:3000"));
+        assert_eq!(whose("https://http.example.com/http://").as_deref(), Some("http.example.com"));
+        assert_eq!(whose("about:blank"), None);
     }
 
     #[test]

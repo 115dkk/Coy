@@ -11,7 +11,7 @@
 //! - `sheet.rs` is the page as an element, `input.rs` what a person does in it, `dialog.rs` what a script of it asks.
 //! - `choice.rs` is the list of a `<select>`, `files.rs` the files that a page wants, `menu.rs` the menu of the right button.
 //! - `picked.rs` brings files to where the engine can read them.
-//! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one.
+//! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one. `field.rs` is the field that has them.
 //! - `leads.rs` says which engine shows an address, and what becomes of one that a page's own engine does not show. `stations.rs` has the way
 //!   back over a change of engines, `known.rs` the sites that do not work here.
 //!
@@ -21,6 +21,7 @@
 mod address;
 mod choice;
 mod dialog;
+mod field;
 mod files;
 mod input;
 mod known;
@@ -42,7 +43,7 @@ use base64::Engine as _;
 use coy_i18n::Arg;
 use coy_page_link::{Facts, Folders, Shows, ToDesktop, ToEngine, Typed, address_typed, at_home};
 use futures_core::Stream;
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -334,7 +335,11 @@ impl PageDocument {
         let _hears = [
             cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { .. } => this.typed(window, cx),
-                InputEvent::Blur => this.show_address(window, cx),
+                InputEvent::Blur => {
+                    this.show_address(window, cx);
+                    cx.notify();
+                }
+                InputEvent::Focus => cx.notify(),
                 _ => {}
             }),
             cx.on_focus(&focus, window, Self::tell_keys),
@@ -1035,7 +1040,7 @@ impl PageDocument {
 
     // How it is drawn.
 
-    fn bar(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+    fn bar(&self, app: &AppTheme, window: &Window, cx: &mut Context<Self>) -> Div {
         let button = |id: &'static str, icon: Icon, label: &str, enabled: bool, act: fn(&mut Self, &mut Window, &mut Context<Self>), cx: &mut Context<Self>| {
             if !enabled {
                 let faint = div().size(px(28.)).flex_none().flex().items_center().justify_center().text_color(app.icon_muted).opacity(0.4);
@@ -1052,33 +1057,6 @@ impl PageDocument {
         } else {
             button("reload", Icon::new(gpui_kit::assets::IconName::RotateCw), "Reload", known, Self::load, cx)
         };
-        let field = div()
-            .id("address")
-            .flex_1()
-            .min_w(px(80.))
-            .h(px(28.))
-            .mx(px(4.))
-            .rounded(app.radius_md)
-            .bg(app.bg_base)
-            .border_1()
-            .border_color(app.border_muted)
-            // The first click takes the whole address, and the next one a place in it.
-            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                if event.button == MouseButton::Left && !this.field.focus_handle(cx).is_focused(window) {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    this.type_address(window, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                // From a new tab there is nowhere to go back to.
-                if this.url.is_some() {
-                    this.line = this.line.take().filter(|line| !matches!(line, Line::NoAddress | Line::Elsewhere(_)));
-                    this.focus_handle(cx).focus(window, cx);
-                    cx.notify();
-                }
-            }))
-            .child(Input::new(&self.field).aria_label(t(cx, "Address")).appearance(false).bordered(false).h(px(26.)).text_size(app.font_ui));
         h_flex()
             .h(px(BAR))
             .w_full()
@@ -1088,7 +1066,7 @@ impl PageDocument {
             .child(button("back", Icon::new(IconName::ArrowLeft), "Back", self.can_travel(true), |this, window, cx| this.travel(true, window, cx), cx))
             .child(button("forward", Icon::new(IconName::ArrowRight), "Forward", self.can_travel(false), |this, window, cx| this.travel(false, window, cx), cx))
             .child(load)
-            .child(field)
+            .child(self.address_field(app, window, cx))
             .child(button("browser", Icon::new(IconName::ExternalLink), "Open in browser", known, |this, _, cx| this.browse(cx), cx))
     }
 
@@ -1370,7 +1348,7 @@ impl Document for PageDocument {
 }
 
 impl Render for PageDocument {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let slow = (self.state == State::Comes { slow: true }).then(|| {
             let words = h_flex().gap(px(8.)).text_size(app.font_ui).text_color(app.text_muted);
@@ -1401,7 +1379,7 @@ impl Render for PageDocument {
             .on_action(cx.listener(|this, _: &Reload, window, cx| this.load(window, cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.travel(true, window, cx)))
             .on_action(cx.listener(|this, _: &Forward, window, cx| this.travel(false, window, cx)))
-            .child(self.bar(&app, cx))
+            .child(self.bar(&app, window, cx))
             .children(self.below_the_bar(&app, cx))
             .child(
                 div()
