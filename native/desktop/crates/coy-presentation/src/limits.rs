@@ -16,8 +16,12 @@ const MONTH_PAST_THE_PLAN: &str = "EXTRA";
 pub struct Limit {
     /// As the provider names it: `5H`, `7D`, `weekly`. A limit for some models may carry them in it: `7D Fable`.
     pub label: String,
-    /// The models it is for; empty for all.
+    /// The models it is for, as a person reads them; empty for all, or where the label says it.
     pub models: String,
+    /// The models that it counts, by names in their ids, where the core tells them. None at all: it stops no request.
+    pub counts: Option<Vec<String>>,
+    /// Those that it leaves out.
+    pub leaves_out: Vec<String>,
     /// Percent. `None`: the provider names the limit and not its use.
     pub used: Option<f64>,
     pub resets_at: Option<i64>,
@@ -99,7 +103,15 @@ fn is_named(model: &str, name: &str) -> bool {
 impl Limit {
     fn read(value: &Value) -> Limit {
         let text = |key: &str| value[key].as_str().unwrap_or_default().trim().to_owned();
-        Limit { label: text("label"), models: text("group"), used: value["usedPct"].as_f64(), resets_at: moment(&value["resetAt"]) }
+        let names = |key: &str| Some(value[key].as_array()?.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>());
+        Limit {
+            label: text("label"),
+            models: text("group"),
+            counts: names("models"),
+            leaves_out: names("except").unwrap_or_default(),
+            used: value["usedPct"].as_f64(),
+            resets_at: moment(&value["resetAt"]),
+        }
     }
 
     /// How long it runs, in the provider's words, and the models that its label names behind that.
@@ -107,8 +119,13 @@ impl Limit {
         self.label.split_once(' ').filter(|(span, _)| span.starts_with(|c: char| c.is_ascii_digit())).unwrap_or((&self.label, ""))
     }
 
-    /// Whether it is for some models, of which `model` is one; `None` for a limit for all.
+    /// Whether it is for some models, of which `model` is one; `None` for a limit for all. The core's names go before the label's, which are
+    /// for a person.
     fn is_for(&self, model: &str) -> Option<bool> {
+        let named_in = |names: &[String]| names.iter().any(|name| is_named(model, name));
+        if self.counts.is_some() || !self.leaves_out.is_empty() {
+            return Some(self.counts.as_deref().is_none_or(named_in) && !named_in(&self.leaves_out));
+        }
         let (_, named) = self.parts();
         let names = if named.is_empty() { &self.models } else { named };
         (!names.is_empty()).then(|| names.split('/').any(|name| is_named(model, name)))
@@ -172,8 +189,8 @@ impl Limits {
     }
 
     /// The limits that a request to `model` counts for. A family's own week at Anthropic counts beside the ones for every model. Elsewhere
-    /// a model that is named in limits draws on those alone. A row does not say which models a limit leaves out, so this is the rule of
-    /// `accounts::policy` as far as the names tell it.
+    /// a model that is named in limits draws on those alone: the core says of the others that they leave it out, and an older one says it by
+    /// the labels only.
     fn binding(&self, model: &str) -> Vec<&Limit> {
         let known = self.limits.iter().filter(|limit| limit.label != MONTH_PAST_THE_PLAN);
         let binding: Vec<&Limit> = known.filter(|limit| limit.is_for(model) != Some(false)).collect();
@@ -259,9 +276,31 @@ mod tests {
         assert_eq!(told("grok-oauth", &[("W", "")], "grok-5"), ["W"]);
     }
 
+    /// As `usage_cursor`, `usage_antigravity` and `usage_normalize` name them.
+    #[test]
+    fn the_models_that_the_core_names_go_before_the_label() {
+        let told = |id: &str, windows: Value, model: &str| -> Vec<String> {
+            row(json!({ "id": id, "windows": windows })).unwrap().left(model).limits.iter().map(|(limit, _)| limit.label.clone()).collect()
+        };
+        let pool = ["auto", "default", "composer", "grok"];
+        let cursor = json!([{ "label": "Basic", "usedPct": 1, "models": pool }, { "label": "API", "usedPct": 1, "except": pool }]);
+        assert_eq!(told("cursor-oauth", cursor.clone(), "composer-2"), ["Basic"]);
+        assert_eq!(told("cursor-oauth", cursor, "claude-opus-5-5"), ["API"]);
+        let gemini = json!([{ "label": "7D", "group": "Gemini", "usedPct": 1, "models": ["gemini"], "except": ["argon"] },
+            { "label": "7D Argon", "usedPct": 1, "models": ["argon"] }]);
+        assert_eq!(told("antigravity-oauth", gemini.clone(), "gemini-3.8-flash"), ["7D"]);
+        assert_eq!(told("antigravity-oauth", gemini, "gemini-argon-1"), ["7D Argon"]);
+        let openai =
+            json!([{ "label": "5H", "usedPct": 1, "except": ["gpt-6-spark"] }, { "label": "5H GPT-6-Spark", "usedPct": 1, "models": ["gpt-6-spark"] }]);
+        assert_eq!(told("openai-oauth", openai.clone(), "gpt-6-spark"), ["5H GPT-6-Spark"]);
+        assert_eq!(told("openai-oauth", openai, "gpt-6.3-astra"), ["5H"]);
+        let anthropic = json!([{ "label": "5H", "usedPct": 1 }, { "label": "7D Fable", "usedPct": 1 }, { "label": "7D Design", "usedPct": 1, "models": [] }]);
+        assert_eq!(told("anthropic-oauth", anthropic, "claude-fable-5-2"), ["5H", "7D Fable"], "a surface's own week stops no request");
+    }
+
     #[test]
     fn a_family_is_a_part_of_the_name_and_not_of_a_word() {
-        let limit = |label: &str| Limit { label: label.into(), models: String::new(), used: None, resets_at: None };
+        let limit = |label: &str| Limit::read(&json!({ "label": label }));
         assert_eq!([limit("7D Fable").is_for("anthropic/claude-fable-5"), limit("7D Fable").is_for("fabled-1")], [Some(true), Some(false)]);
         assert_eq!([limit("7D").is_for("fabled-1"), limit("GEMINI PRO").is_for("fabled-1")], [None, None], "no time stands before it");
     }
