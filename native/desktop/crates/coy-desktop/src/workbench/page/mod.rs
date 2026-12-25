@@ -65,6 +65,7 @@ pub use address::{in_code, in_output};
 use choice::List;
 use dialog::Asked;
 use known::{Lacks, Site};
+pub use leads::open_the_web;
 use leads::{Changes, Hand, Leads, engine_of, web_is_open};
 use link::{Engine, NoPage, Order, Picture, Pipe, Stay, Told, Wanted, Way};
 use menu::Offer;

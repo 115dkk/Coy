@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-24). The web stays closed until the trial at the end of this page has passed
+status: accepted (2026-12-24). The web stays closed until the trial at the end of this page has passed, but for whoever switches it on
 ---
 
 # The web gets an engine of its own
@@ -34,7 +34,7 @@ On Windows the system connects as well. Asked to judge a certificate, it fetches
 
 ## Found in the second step, the desktop (2026-12-25)
 
-- **The desktop opens the web when it is started with `COY_WEB_IN_TAB=1`**, for the trial. Without that the tab behaves as before, words included. One function says so (`web_is_open` in `workbench/page/leads.rs`), and it alone changes once the trial has passed. The feature `the-web` of the desktop and of the page link is gone.
+- **The desktop opens the web when it is started with `COY_WEB_IN_TAB=1`**, for the trial. Without that the tab behaves as before, words included. One function says so (`web_is_open` in `workbench/page/leads.rs`), and it alone changes once the trial has passed. Since the third step a switch in Settings, General, does the same ("Open websites in page tabs", off at first and marked as a trial), so that people can try their own sites on their own networks. The feature `the-web` of the desktop and of the page link is gone.
 - **Pages are kept at the core by the connection they were asked for on**, and the client comes back by itself after its connection was lost. So each page is asked for again then, by its name and with its engine. This held for pages of this computer before there was a second engine.
 - **Whoever is signed in already does nothing on the page that signs them in.** It sends them back at once, and nobody has clicked in it. So what the person did up to ten seconds before counts as well, but only for the server on this computer that they came from. For any other address of this computer the page of the web has to be clicked or typed in.
 - **A page that leads on by itself is no station.** Going back to it would lead on again. That is a page that nobody has touched and that has nothing to go back to within its engine.
