@@ -65,6 +65,11 @@ impl ModelResponse {
     pub fn history_text(&self) -> &str {
         self.history_content.as_deref().unwrap_or(&self.content)
     }
+
+    /// What the provider's safeguard took the request for, when it refused and says so (`cyber`).
+    pub fn refusal_category(&self) -> Option<String> {
+        self.provider_metadata.as_ref()?.get("refusalCategory")?.as_str().map(str::to_owned)
+    }
 }
 
 /// Folds stream events into a [`ModelResponse`]. Deltas are hints; the folded

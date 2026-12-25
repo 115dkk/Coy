@@ -138,6 +138,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">请向提供商核对账单，然后重试。</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">请检查登录状态或 API 密钥，然后重试。</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">请选择其他模型，或在“提供商”中检查模型和端点。</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude 的安全防护将此请求判断为网络安全工作，并中断了回答。请调整消息，或换用其他模型继续。加入 Anthropic 的 Cyber Verification Program 的账号较少被拦截。</string>
     <string name="core_code_structure">查看代码结构</string>
     <string name="core_compact_session">压缩会话</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">请压缩对话或开始新的对话。</string>

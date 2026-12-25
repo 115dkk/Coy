@@ -2212,6 +2212,7 @@ fn outcome(provider: &str, end: TurnEnd, transcript: Option<&TurnTranscript>) ->
                 content: text,
                 report_content: None,
                 termination,
+                refusal: None,
                 iterations: 1,
                 tool_calls_total: tool_calls,
                 stop_reason,

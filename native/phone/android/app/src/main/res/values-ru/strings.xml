@@ -144,6 +144,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Проверьте баланс и платёжные данные у провайдера и повторите попытку.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Проверьте данные входа или API-ключ и повторите попытку.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Выберите другую модель или проверьте модель и эндпоинт в разделе «Провайдеры».</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Защита Claude приняла запрос за работу в области кибербезопасности и остановила ответ. Измените сообщение или продолжите с другой моделью. Аккаунты в программе Cyber Verification Program компании Anthropic блокируются реже.</string>
     <string name="core_code_structure">Структура кода</string>
     <string name="core_compact_session">Сжать сессию</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Сожмите беседу или начните новую.</string>

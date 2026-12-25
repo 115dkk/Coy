@@ -357,6 +357,7 @@
   "Claude Code does not say where it comes from, so it cannot be added here.": "Claude Code không cho biết nguồn của mục này nên không thể thêm vào đây.",
   "Claude Code on this computer also has {{marketplaces}} and {{plugins}}.": "Trên máy này, Claude Code còn có {{marketplaces}} và {{plugins}} mà Coy chưa có.",
   "Claude Code on this computer also has {{what}}.": "Trên máy này, Claude Code còn có {{what}} mà Coy chưa có.",
+  "Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.": "Cơ chế bảo vệ của Claude cho rằng đây là công việc an ninh mạng nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác. Tài khoản trong Cyber Verification Program của Anthropic ít bị chặn hơn.",
   "Connect a phone": "Kết nối điện thoại",
   "Connect a phone, or remove one": "Kết nối hoặc gỡ điện thoại",
   "Connect another phone": "Kết nối thêm điện thoại",

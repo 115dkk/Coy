@@ -357,6 +357,7 @@
   "Claude Code does not say where it comes from, so it cannot be added here.": "Claude Code に入手元の情報がないため、ここには追加できません。",
   "Claude Code on this computer also has {{marketplaces}} and {{plugins}}.": "このコンピューターの Claude Code には、Coy にまだない{{marketplaces}}と{{plugins}}があります。",
   "Claude Code on this computer also has {{what}}.": "このコンピューターの Claude Code には、Coy にまだない{{what}}があります。",
+  "Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.": "Claude の安全対策が、この依頼をサイバーセキュリティの作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。Anthropic の Cyber Verification Program で承認されたアカウントでは、中断されにくくなります。",
   "Connect a phone": "スマートフォンを接続",
   "Connect a phone, or remove one": "スマートフォンの接続や削除",
   "Connect another phone": "別のスマートフォンを接続",

@@ -357,6 +357,7 @@
   "Claude Code does not say where it comes from, so it cannot be added here.": "Claude Code non ne indica la provenienza, quindi non è possibile aggiungerlo qui.",
   "Claude Code on this computer also has {{marketplaces}} and {{plugins}}.": "Su questo computer, Claude Code contiene elementi che non sono ancora in Coy: {{marketplaces}} e {{plugins}}.",
   "Claude Code on this computer also has {{what}}.": "Su questo computer, Claude Code contiene elementi che non sono ancora in Coy: {{what}}.",
+  "Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.": "Le protezioni di Claude hanno interpretato la richiesta come un lavoro di cybersicurezza e hanno interrotto la risposta. Riformula il messaggio o continua con un altro modello. Gli account nel Cyber Verification Program di Anthropic vengono bloccati meno spesso.",
   "Connect a phone": "Collega un telefono",
   "Connect a phone, or remove one": "Collega o rimuovi un telefono",
   "Connect another phone": "Collega un altro telefono",

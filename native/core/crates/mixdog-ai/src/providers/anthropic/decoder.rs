@@ -295,6 +295,8 @@ pub(crate) struct AnthropicDecoder {
     skipped: HashSet<u64>,
     /// The server-side fallbacks the stream reported (`turn.fallbackEvents`), as `parseAnthropicFallbackBlock` records them.
     fallbacks: Vec<Value>,
+    /// What the safeguard that ended the turn took it for ([`refusal_category`]).
+    refusal: Option<String>,
     /// `turn.hasThinkingContent`: a thinking delta or a redacted thinking block streamed.
     has_thinking: bool,
     /// `turn.contentBlockTypes`: the delta types and `fallback`, first-seen order.
@@ -400,6 +402,25 @@ pub(super) fn stop_reason(raw: Option<&str>) -> Option<StopReason> {
     })
 }
 
+/// What the safeguard that refused took the request for: `cyber`, `bio` and others that Anthropic adds as it likes. `None` for any other end, and
+/// where it names nothing.
+pub(super) fn refusal_category(message: &Value) -> Option<String> {
+    let details = message.get("stop_details").filter(|_| message["stop_reason"] == "refusal")?;
+    details.get("category")?.as_str().map(mixdog_js::js_trim).filter(|category| !category.is_empty()).map(str::to_owned)
+}
+
+/// What the turn's message keeps of the fallbacks and of a refusal.
+pub(super) fn metadata(fallbacks: &[Value], refusal: Option<&str>) -> Option<StreamEvent> {
+    let mut kept = serde_json::Map::new();
+    if !fallbacks.is_empty() {
+        kept.insert("anthropicFallbacks".to_owned(), json!(fallbacks));
+    }
+    if let Some(category) = refusal {
+        kept.insert("refusalCategory".to_owned(), json!(category));
+    }
+    (!kept.is_empty()).then(|| StreamEvent::ProviderMetadata(Value::Object(kept)))
+}
+
 /// `parseAnthropicFallbackBlock` (anthropic-server-fallback.mjs:26-40): a `fallback` block's record
 /// (`{ trigger, originalModel, fallbackModel, category? }`) and the model it hands the turn to; `None` for a block
 /// that names no source or target model.
@@ -442,6 +463,7 @@ impl AnthropicDecoder {
             leaked_dispatched: 0,
             skipped: HashSet::new(),
             fallbacks: Vec::new(),
+            refusal: None,
             has_thinking: false,
             block_types: Vec::new(),
             output_started: false,
@@ -593,9 +615,7 @@ impl AnthropicDecoder {
         }
         out.push(StreamEvent::Usage(self.usage.usage()));
         // `anthropicFallbackProviderMetadata(turn.fallbackEvents)` (turn-outcome.mjs:158).
-        if !self.fallbacks.is_empty() {
-            out.push(StreamEvent::ProviderMetadata(json!({ "anthropicFallbacks": self.fallbacks })));
-        }
+        out.extend(metadata(&self.fallbacks, self.refusal.as_deref()));
         // `hasThinkingContent` / `contentBlockTypes` (turn-outcome.mjs:143-144).
         out.push(StreamEvent::ContentSummary { has_thinking: self.has_thinking, block_types: self.block_types.clone() });
         out.push(StreamEvent::Completed { pricing_model: None, request_ms: None, stop: stop_reason(self.stop.as_deref()) });
@@ -987,6 +1007,7 @@ impl AnthropicDecoder {
         let stop = delta.and_then(|d| d.get("stop_reason")).and_then(Value::as_str).filter(|s| !s.is_empty());
         if let Some(stop) = stop {
             self.stop = Some(stop.to_owned());
+            self.refusal = delta.and_then(refusal_category);
         }
         if event["usage"]["iterations"].as_array().is_some_and(|all| all.iter().any(|it| it["type"] == "fallback_message")) {
             self.receipt.fallback_iteration = true;
@@ -1153,6 +1174,23 @@ mod tests {
         assert_eq!(calls, [("call_a", json!({ "key": "opening" })), ("call_b", json!({ "key": "streamed" }))]);
         assert!(events.iter().any(|event| matches!(event, StreamEvent::ReasoningReplay(replay)
             if replay.items[0]["input"] == json!({"key": "opening"}) && replay.items[1]["input"] == json!({"key": "streamed"}))));
+    }
+
+    /// The frame is that of Anthropic's documentation.
+    #[test]
+    fn a_refusal_says_what_the_safeguard_took_the_request_for() {
+        let kept = |delta: Value| {
+            let events = decode(&[message_start(), json!({ "type": "message_delta", "delta": delta }), json!({ "type": "message_stop" })]).unwrap();
+            events.into_iter().find_map(|event| if let StreamEvent::ProviderMetadata(kept) = event { Some(kept) } else { None })
+        };
+        let details = |category: Value| json!({ "type": "refusal", "category": category, "explanation": "This request was declined." });
+        let refused = |category| json!({ "stop_reason": "refusal", "stop_sequence": null, "stop_details": details(category) });
+        assert_eq!(kept(refused(json!("cyber"))), Some(json!({ "refusalCategory": "cyber" })));
+        assert_eq!(kept(refused(Value::Null)), None, "it names nothing");
+        assert_eq!(kept(json!({ "stop_reason": "refusal" })), None);
+        assert_eq!(kept(json!({ "stop_reason": "end_turn", "stop_details": details(json!("cyber")) })), None);
+        let whole = json!({ "stop_reason": "refusal", "stop_details": details(json!("cyber")) });
+        assert_eq!(refusal_category(&whole).as_deref(), Some("cyber"), "an answer in one piece has it at the same place");
     }
 
     /// `event?.error` is JavaScript truthiness: an explicit `"error": null` on a normal event is not an error frame.

@@ -357,6 +357,7 @@
   "Claude Code does not say where it comes from, so it cannot be added here.": "Claude Code 未提供来源信息，因此无法在此添加。",
   "Claude Code on this computer also has {{marketplaces}} and {{plugins}}.": "这台电脑上的 Claude Code 中还有 {{marketplaces}}和 {{plugins}}，尚未添加到 Coy。",
   "Claude Code on this computer also has {{what}}.": "这台电脑上的 Claude Code 中还有 {{what}}，尚未添加到 Coy。",
+  "Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.": "Claude 的安全防护将此请求判断为网络安全工作，并中断了回答。请调整消息，或换用其他模型继续。加入 Anthropic 的 Cyber Verification Program 的账号较少被拦截。",
   "Connect a phone": "连接手机",
   "Connect a phone, or remove one": "连接或移除手机",
   "Connect another phone": "连接另一部手机",

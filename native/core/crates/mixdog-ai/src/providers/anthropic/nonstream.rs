@@ -9,6 +9,8 @@ use super::decoder::NATIVE_CALL_TYPES;
 use super::decoder::NATIVE_RESULT_TYPES;
 use super::decoder::UsageAcc;
 use super::decoder::fallback_record;
+use super::decoder::metadata;
+use super::decoder::refusal_category;
 use super::decoder::stop_reason;
 use super::decoder::update_shows;
 use super::replay_blocks;
@@ -102,10 +104,8 @@ pub(super) fn events(owner: &ProviderId, requested: &str, message: &Value, relay
     let mut usage = UsageAcc::default();
     usage.update(message.get("usage").unwrap_or(&Value::Null));
     out.push(StreamEvent::Usage(usage.usage()));
-    if !fallbacks.is_empty() {
-        let records: Vec<Value> = fallbacks.into_iter().map(|(record, _)| record).collect();
-        out.push(StreamEvent::ProviderMetadata(json!({ "anthropicFallbacks": records })));
-    }
+    let records: Vec<Value> = fallbacks.into_iter().map(|(record, _)| record).collect();
+    out.extend(metadata(&records, refusal_category(message).as_deref()));
     out.push(StreamEvent::ContentSummary {
         has_thinking: blocks.iter().any(replay_blocks::is_thinking),
         block_types: blocks.iter().map(kind).filter(|k| !k.is_empty()).collect(),

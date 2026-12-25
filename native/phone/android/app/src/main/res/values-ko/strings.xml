@@ -138,6 +138,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">프로바이더의 결제 정보를 확인하고 다시 시도해 주세요.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">로그인 상태나 API 키를 확인하고 다시 시도해 주세요.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">다른 모델을 선택하거나 프로바이더 설정에서 모델과 엔드포인트를 확인해 주세요.</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude의 안전장치가 이 요청을 사이버 보안 작업으로 판단해 답변을 중단했습니다. 메시지를 다르게 작성하거나 다른 모델로 계속하세요. Anthropic의 Cyber Verification Program 승인을 받은 계정은 덜 차단됩니다.</string>
     <string name="core_code_structure">코드 구조 확인</string>
     <string name="core_compact_session">세션 압축</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">대화를 압축하거나 새 대화를 시작해 주세요.</string>

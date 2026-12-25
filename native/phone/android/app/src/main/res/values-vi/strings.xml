@@ -138,6 +138,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Kiểm tra thanh toán với nhà cung cấp rồi thử lại.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Kiểm tra thông tin đăng nhập hoặc khóa API rồi thử lại.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Chọn mô hình khác hoặc kiểm tra mô hình và điểm cuối trong Nhà cung cấp.</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Cơ chế bảo vệ của Claude cho rằng đây là công việc an ninh mạng nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác. Tài khoản trong Cyber Verification Program của Anthropic ít bị chặn hơn.</string>
     <string name="core_code_structure">Cấu trúc mã</string>
     <string name="core_compact_session">Nén phiên</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Nén cuộc trò chuyện hoặc bắt đầu cuộc trò chuyện mới.</string>

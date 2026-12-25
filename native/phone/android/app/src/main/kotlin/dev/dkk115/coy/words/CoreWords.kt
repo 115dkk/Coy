@@ -199,6 +199,7 @@ internal val PHRASES: List<Phrase> =
         Phrase("auto-mode-first-judge-failed", emptyMap(), listOf("tool", "cause"), R.string.core_the_first_judge_gave_no_verdict_on_tool_so),
         Phrase("auto-mode-judge-failed", emptyMap(), listOf("tool", "cause"), R.string.core_the_judge_gave_no_verdict_on_tool_so_the),
         Phrase("allow-not-saved", emptyMap(), emptyList(), R.string.core_allowed_this_once_the_setting_could_not_be_saved),
+        Phrase("safety-refusal", mapOf("category" to "cyber"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_cybersecurity_work_and),
         Phrase("safety-refusal", emptyMap(), emptyList(), R.string.core_the_model_refused_to_respond_safety_refusal_retry_or),
         Phrase("stop-hook-cannot-continue", emptyMap(), emptyList(), R.string.core_a_stop_hook_asked_to_continue_but_the_turn),
         Phrase("stop-hook-limit-reached", emptyMap(), listOf("limit"), R.string.core_stop_hook_continuation_limit_limit_reached_ending_turn),

@@ -142,6 +142,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Vérifiez votre facturation auprès du fournisseur, puis réessayez.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Vérifiez votre connexion ou votre clé API, puis réessayez.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Choisissez un autre modèle ou vérifiez le modèle et le point de terminaison dans Fournisseurs.</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Les protections de Claude ont pris ceci pour un travail de cybersécurité et ont interrompu la réponse. Reformulez le message ou continuez avec un autre modèle. Les comptes du Cyber Verification Program d’Anthropic sont moins souvent bloqués.</string>
     <string name="core_code_structure">Structure du code</string>
     <string name="core_compact_session">Compacter la session</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Compactez la conversation ou commencez-en une nouvelle.</string>

@@ -357,6 +357,7 @@
   "Claude Code does not say where it comes from, so it cannot be added here.": "Claude Code에 이 마켓플레이스의 주소가 없어 추가할 수 없습니다.",
   "Claude Code on this computer also has {{marketplaces}} and {{plugins}}.": "이 컴퓨터의 Claude Code에 {{marketplaces}}와 {{plugins}}가 더 있습니다.",
   "Claude Code on this computer also has {{what}}.": "이 컴퓨터의 Claude Code에 {{what}}가 더 있습니다.",
+  "Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.": "Claude의 안전장치가 이 요청을 사이버 보안 작업으로 판단해 답변을 중단했습니다. 메시지를 다르게 작성하거나 다른 모델로 계속하세요. Anthropic의 Cyber Verification Program 승인을 받은 계정은 덜 차단됩니다.",
   "Connect a phone": "휴대폰 연결하기",
   "Connect a phone, or remove one": "휴대폰 연결 및 제거",
   "Connect another phone": "휴대폰 더 연결하기",

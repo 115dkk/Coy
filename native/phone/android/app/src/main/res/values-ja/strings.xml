@@ -138,6 +138,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">プロバイダーで請求状況を確認してから、もう一度お試しください。</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">サインインまたは API キーを確認して、もう一度お試しください。</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">別のモデルを選択するか、「プロバイダー」でモデルとエンドポイントを確認してください。</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude の安全対策が、この依頼をサイバーセキュリティの作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。Anthropic の Cyber Verification Program で承認されたアカウントでは、中断されにくくなります。</string>
     <string name="core_code_structure">コード構造の確認</string>
     <string name="core_compact_session">セッションを圧縮</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">会話を圧縮するか、新しい会話を始めてください。</string>
