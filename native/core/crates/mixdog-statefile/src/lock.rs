@@ -29,6 +29,7 @@ use mixdog_fsio::Unlaned;
 use mixdog_fsio::WriteProof;
 
 use crate::access::Access;
+use crate::publish::permission_refused;
 use crate::publish::rename_retryable;
 
 /// `DEFAULT_LOCK_TIMEOUT_MS`, or `COY_LOCK_TIMEOUT_MS` when that is a number of at least 0.
@@ -315,12 +316,20 @@ fn create_exclusive(proof: &impl WriteProof, path: &Path, data: &str, access: Ac
 
 /// `publishLock`: `owner`'s record (stamped `now_ns`) is staged privately, hard-linked to the lock path, and the staged
 /// name removed whether or not the link won. The link shares the staged file's access.
-fn publish_lock(proof: &impl WriteProof, lock: &Path, owner: &LockOwner, now_ns: i128, access: Access) -> io::Result<()> {
+fn publish_lock(proof: &impl WriteProof, lock: &Path, owner: &LockOwner, now_ns: i128, access: Access) -> Result<(), Unpublished> {
     let staged = PathBuf::from(format!("{}.{}.{}.tmp", lock.display(), owner.pid, hex16()));
     let record = format!("{} {} {}\n", owner.pid, now_ns.div_euclid(1_000_000), owner.token);
-    let linked = create_exclusive(proof, &staged, &record, access).and_then(|()| mixdog_fsio::hard_link(proof, &staged, lock));
+    let staging = create_exclusive(proof, &staged, &record, access).map_err(Unpublished::NotStaged);
+    let linked = staging.and_then(|()| mixdog_fsio::hard_link(proof, &staged, lock).map_err(Unpublished::NotLinked));
     let _ = mixdog_fsio::remove_file(proof, &staged);
     linked
+}
+
+/// The step at which [`publish_lock`] failed.
+enum Unpublished {
+    /// Nobody holds a name that was made up a moment ago: a folder that refuses a new file under one is no lock to wait for (Coy).
+    NotStaged(io::Error),
+    NotLinked(io::Error),
 }
 
 /// Identity of a file across renames: the volume and file index (device and inode on Unix).
@@ -625,7 +634,8 @@ fn try_take(proof: &impl WriteProof, lock: &Path, opts: &LockOpts, owner: &LockO
     loop {
         match publish_lock(proof, lock, owner, now_ns, access) {
             Ok(()) => return Ok(Attempt::Taken),
-            Err(error) if !rename_retryable(&error) => return Err(LockError::Io(error)),
+            Err(Unpublished::NotStaged(error)) if permission_refused(&error) => return Err(LockError::Io(error)),
+            Err(Unpublished::NotStaged(error) | Unpublished::NotLinked(error)) if !rename_retryable(&error) => return Err(LockError::Io(error)),
             Err(_) => {}
         }
         if !try_reclaim(proof, lock, opts, now_ns) {

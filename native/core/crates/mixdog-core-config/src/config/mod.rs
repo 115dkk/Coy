@@ -517,7 +517,22 @@ fn write_file(lane: &InLane<DurabilityIo>, path: &Path, doc: &Doc) -> Result<(),
     let mut doc = doc.clone();
     quota::make_keys_agree(&mut doc);
     let bytes = mixdog_statefile::json_bytes(&Value::Object(doc), &opts);
-    mixdog_statefile::write_file_stepped(lane, path, &bytes, &opts).map(|_| ()).map_err(ConfigError::Publish)
+    mixdog_statefile::write_file_stepped(lane, path, &bytes, &opts).map(|_| ()).map_err(|failure| ConfigError::Publish(told_apart(lane, failure)))
+}
+
+/// Coy: Windows refuses to replace a file that another program holds in the words for one that nobody may replace. The folder has taken
+/// the new file already, so the rights are there, unless the old one is marked read-only.
+fn told_apart(lane: &InLane<DurabilityIo>, mut failure: mixdog_statefile::PublishFailure) -> mixdog_statefile::PublishFailure {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    if cfg!(windows)
+        && failure.error.raw_os_error() == Some(ACCESS_DENIED)
+        && let mixdog_statefile::Step::Rename(_, file) = &failure.step
+        && mixdog_statefile::metadata(lane, file).is_ok_and(|file| !file.permissions().readonly())
+    {
+        failure.error = std::io::Error::from_raw_os_error(SHARING_VIOLATION);
+    }
+    failure
 }
 
 #[cfg(test)]

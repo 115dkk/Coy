@@ -20,6 +20,52 @@ fn a_setter_error_answers_its_message() {
     }
 }
 
+/// A config that cannot be written says which of the things that a person can do something about it is, and the system's words for it.
+#[test]
+fn a_write_that_fails_on_the_disk_has_a_code_for_its_cause() {
+    // EACCES, EPERM and EROFS, ENOSPC, EBUSY and ETXTBSY, EIO.
+    #[cfg(unix)]
+    let causes = [("configNoAccess", vec![13, 1, 30]), ("configDiskFull", vec![28]), ("configInUse", vec![16, 26]), ("configFailed", vec![5])];
+    // ACCESS_DENIED and WRITE_PROTECT, HANDLE_DISK_FULL and DISK_FULL, SHARING_VIOLATION and LOCK_VIOLATION, IO_DEVICE.
+    #[cfg(windows)]
+    let causes = [("configNoAccess", vec![5, 19]), ("configDiskFull", vec![39, 112]), ("configInUse", vec![32, 33]), ("configFailed", vec![1117])];
+    for (wanted, errors) in causes {
+        for errno in errors {
+            let error = || std::io::Error::from_raw_os_error(errno);
+            let step = mixdog_statefile::Step::Write;
+            for error in [ConfigError::Io(error()), ConfigError::Publish(mixdog_statefile::PublishFailure { step, error: error() })] {
+                let text = error.to_string();
+                match core_error(error) {
+                    CoreError::DomainError { code: Some(code), message: Some(message), .. } => assert_eq!((&*code, &*message), (wanted, text.as_str())),
+                    other => panic!("{errno}: {other:?}"),
+                }
+            }
+        }
+    }
+}
+
+/// Another process that is at the file is waited for, and then told of.
+#[tokio::test]
+async fn a_write_beside_another_process_that_keeps_the_lock_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mixdog-config.json");
+    let tokens = mixdog_rt::testing::tokens();
+    let lanes = ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+    let (config, _) = Config::open(&file, Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
+    // This process lives, and the name after its number is not the one it goes by.
+    std::fs::write(mixdog_statefile::lock_path(&file), format!("{} 1 another\n", std::process::id())).unwrap();
+    let edit = json!({ "path": "quotaAutoResume", "value": false });
+    match value_write(&config, &edit, false).await {
+        Err(CoreError::DomainError { code: Some(code), message: Some(message), .. }) => {
+            assert_eq!(&*code, "configInUse");
+            assert!(message.contains("atomic lock timeout"), "{message}");
+        }
+        other => panic!("{other:?}"),
+    }
+    std::fs::remove_file(mixdog_statefile::lock_path(&file)).unwrap();
+    value_write(&config, &edit, false).await.expect("written once it is free");
+}
+
 /// `setProfile(input)`: the wire carries the object as the `input` param next to `opId`, and the
 /// answer and a later `getProfile` show what it set.
 #[tokio::test]
