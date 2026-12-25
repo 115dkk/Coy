@@ -9,17 +9,22 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.MainActivity
+import dev.dkk115.coy.core.AmountKind
 import dev.dkk115.coy.core.Answer
+import dev.dkk115.coy.core.ContextSize
+import dev.dkk115.coy.core.ContextUse
 import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.add
 import dev.dkk115.coy.core.FakeCore.Companion.person
@@ -29,7 +34,11 @@ import dev.dkk115.coy.core.FakeCore.Companion.row
 import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
 import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.FakeCore.Companion.state
+import dev.dkk115.coy.core.PhoneFailure
 import dev.dkk115.coy.core.PhoneUpdate
+import dev.dkk115.coy.core.Plan
+import dev.dkk115.coy.core.PlanAmount
+import dev.dkk115.coy.core.PlanLimit
 import dev.dkk115.coy.core.Question
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
@@ -150,6 +159,7 @@ class AppTest {
         rule.onNodeWithText("Allow for this conversation").performClick()
         settle()
         assertEquals(listOf("r" to Answer.AllowAlways), core.answers)
+    }
 
     @Test
     fun `what is asked about stands under the name of who gets it, and of the tool that nobody knows`() {
@@ -219,6 +229,107 @@ class AppTest {
         tell { rows("a", rowsAt(2, 0, person("3", "Go on 계속", names.last()))) }
         until("its own row") { !shows("Sending") }
         assertEquals("it is shown once", 1, rule.onAllNodesWithText("Go on 계속").fetchSemanticsNodes().size)
+    }
+
+    private val plan =
+        Plan(
+            listOf(PlanLimit(5 * 3_600_000, "", emptyList(), 62u, false, null), PlanLimit(168 * 3_600_000, "", listOf("Fable"), 7u, true, null)),
+            listOf(PlanAmount(AmountKind.CREDITS, "\$12.50")),
+            System.currentTimeMillis(),
+        )
+
+    private fun use(chosen: String = "500k") = ContextUse(
+        "310k",
+        "500k",
+        62u,
+        false,
+        listOf(200_000L to "200k", 500_000L to "500k", 1_000_000L to "1M").map { (tokens, said) ->
+            ContextSize(tokens, said, byDefault = said == "500k", chosen = said == chosen, tight = said == "200k")
+        },
+        "1M".takeIf { chosen == "1M" },
+        byPlan = true,
+        compacts = true,
+    )
+
+    /** Opens a conversation that uses this. */
+    private fun uses(use: ContextUse?, plan: Plan?, working: Boolean = false) {
+        tell { sessions(add(0, session("a", "Release"))) }
+        rule.onNodeWithText("Release").performClick()
+        settle()
+        tell { rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state(working, use = use, plan = plan)) }
+        until("the answer") { shows("Hello there") }
+    }
+
+    private fun asked(what: String) = core.asked.count { it == what }
+
+    @Test
+    fun `a limit that is nearly used up is seen at the ring, and the sheet says what is left`() {
+        uses(use(), plan)
+        assertEquals("nobody has looked", 0, asked("plan a") + asked("sizes a"))
+        rule.onNodeWithContentDescription("Context 62% used. Nearly used up: 7d\u00a0\u00b7 Fable (7% left)").performClick()
+        settle()
+        assertEquals(listOf(1, 1), listOf("plan a", "sizes a").map(::asked))
+        for (words in listOf("310k / 500k", "62% left", "\$12.50 left")) rule.onNodeWithText(words, useUnmergedTree = true).assertIsDisplayed()
+        core.onPlan = { throw PhoneFailure.Refused(null, "busy") }
+        rule.onNodeWithContentDescription("Refresh usage").performClick()
+        settle()
+        assertEquals("the provider is asked when the person wants it", 1, asked("plan a anew"))
+        rule.onNodeWithText("Couldn't load usage.").assertExists()
+    }
+
+    @Test
+    fun `where nothing is known of a plan the sheet has the context alone, and without that there is no ring`() {
+        uses(use(), null)
+        rule.onNodeWithContentDescription("Context 62% used").performClick()
+        settle()
+        rule.onNodeWithText("310k / 500k", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(!shows("Usage limits") && !shows("Credits"))
+        tell { rows("a", state = state()) }
+        until("nothing to tell") { rule.onAllNodesWithContentDescription("Context", substring = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `a size without room for the conversation is chosen only after the warning`() {
+        uses(use(), plan)
+        rule.onNodeWithContentDescription("Context 62% used", substring = true).performClick()
+        settle()
+        val open = {
+            rule.onNodeWithText("310k / 500k").performClick()
+            settle()
+        }
+        open()
+        rule.onNodeWithText("200k").performClick()
+        settle()
+        assertTrue("it is said what that costs", shows("With your next message, a summary takes its place."))
+        assertTrue(core.asked.none { it.startsWith("size a") })
+        rule.onNodeWithText("Cancel").performClick()
+        settle()
+        assertTrue(!shows("a summary takes its place") && shows("It counts from your next message."))
+        rule.onNodeWithText("200k").performClick()
+        settle()
+        pause(1_000)
+        rule.onNodeWithText("Use 200k").performScrollTo().performClick()
+        settle()
+        assertEquals(1, asked("size a 200000"))
+        open()
+        core.onSize = { throw PhoneFailure.Refused(null, "no") }
+        rule.onNodeWithText("1M").performClick()
+        settle()
+        assertEquals("one with room is taken at once", 1, asked("size a 1000000"))
+        assertTrue(shows("The size couldn’t be changed."))
+        tell { rows("a", state = state(use = use(chosen = "1M"), plan = plan)) }
+        until("the next size") { shows("From your next message on: 1M") }
+    }
+
+    @Test
+    fun `what is left is asked for when a turn ends, and not when a conversation is opened`() {
+        uses(use(), plan, working = true)
+        assertEquals(0, asked("plan a"))
+        tell { rows("a", state = state(working = false, use = use(), plan = plan)) }
+        until("the question") { asked("plan a") == 1 }
+        tell { rows("a", rowsAt(1, 0, reply("2", "And more")), state = state(working = false, use = use(), plan = plan)) }
+        settle()
+        assertEquals(1, asked("plan a"))
     }
 
     @Test

@@ -56,6 +56,9 @@ import dev.dkk115.coy.ui.conversation.Plus
 import dev.dkk115.coy.ui.conversation.StepSheet
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
+import dev.dkk115.coy.ui.conversation.UsageActions
+import dev.dkk115.coy.ui.conversation.UsageAsked
+import dev.dkk115.coy.ui.conversation.UsageDetail
 import dev.dkk115.coy.ui.files.FilesActions
 import dev.dkk115.coy.ui.files.FilesScreen
 import dev.dkk115.coy.ui.files.FilesTrouble
@@ -239,6 +242,13 @@ class Pictures(private val name: String, private val held: Held) {
             Open(shown, wide) { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide })) }
         }
 
+        /** The sheet of what the conversation uses, over it. [tight]: the size that the person is being warned of. */
+        private fun usage(sized: Boolean = false, tight: Long? = null, asked: UsageAsked = UsageAsked(), state: Shown.() -> Talk): Screen = { shown, wide ->
+            val talk = remember { shown.state() }
+            Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
+            Sheet { UsageDetail(talk.conversation?.about?.use, talk.conversation?.about?.plan, asked, UsageActions(), sized = sized, tight = tight) }
+        }
+
         private fun request(open: Boolean = true, state: Shown.() -> Ask): Screen = { shown, wide ->
             val fields = remember { List(3) { TextFieldState() } }
             val ask = remember { shown.state() }
@@ -268,6 +278,12 @@ class Pictures(private val name: String, private val held: Held) {
         @Composable
         private fun Over(content: @Composable () -> Unit) {
             Box(Modifier.fillMaxSize().background(Color(0xFF6E7F8D)))
+            Sheet(content)
+        }
+
+        @OptIn(ExperimentalMaterial3Api::class)
+        @Composable
+        private fun Sheet(content: @Composable () -> Unit) {
             ModalBottomSheet(
                 {},
                 sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
@@ -377,6 +393,7 @@ class Pictures(private val name: String, private val held: Held) {
                     },
                 "talk-piece-lost" to talk { talkPieceLost() },
                 "talk-named" to talk { talkNamed() },
+                "talk-low" to talk { talkLow() },
                 "sent-moving" to talk { sentMoving() },
                 "sent-asked" to talk { sentAsked() },
                 "sent-held" to talk { sentHeld() },
@@ -385,6 +402,17 @@ class Pictures(private val name: String, private val held: Held) {
                 "sent-many" to talk { sentMany() },
                 "sent-trouble" to talk { sentMoving().copy(trouble = FilesTrouble.NoApp) },
                 "request-secret" to request { requestSecret() },
+                "usage-plan" to usage { talkPlan() },
+                "usage-low" to usage { talkLow() },
+                "usage-key" to usage { talkKey() },
+                "usage-local" to usage { talkLocal() },
+                "usage-sizes" to usage(sized = true) { talkPlan() },
+                "usage-tight" to usage(sized = true, tight = 200_000) { talkPlan() },
+                "usage-asking" to
+                    usage(
+                        asked = UsageAsked(asking = true),
+                    ) { talkPlan().run { copy(conversation = conversation!!.let { it.copy(about = it.about!!.copy(plan = null)) }) } },
+                "usage-unread" to usage(asked = UsageAsked(unread = true)) { talkLow() },
                 "send" to sending { share() },
                 "send-typed" to sending({ shareWords }) { share(metered = true) },
                 "send-many" to sending { share(count = 24, downloads = true, metered = true) },

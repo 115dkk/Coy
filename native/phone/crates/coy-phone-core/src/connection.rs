@@ -6,18 +6,20 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::PromptFile;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use coy_presentation::limits::{self, Ask};
+use coy_presentation::models::{self, ModelChoice as Choice};
 use coy_presentation::{HandedBack, NullReducer, PresentationModel};
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
 use mixdog_app_server_client::engine::{Client, ladder_delay};
 use mixdog_app_server_client::{
     CallOptions, ClientError, ClientEvent, ClientInfo, Clock, ConnectOptions, ConnectionStatus, Connector, DEFAULT_LADDER, InitializeCapabilities, Json,
-    ProtocolClient, ProtocolClientExt, ReplyAddress, ServerRequest, ServerRequestAnswer, Target, connect, options::SystemClock,
+    ProtocolClient, ProtocolClientExt, ReplyAddress, ServerRequest, ServerRequestAnswer, StoreChange, Target, connect, options::SystemClock,
 };
-use mixdog_protocol::{ApprovalResolution, ConnectionKind, ThreadSummary};
+use mixdog_protocol::{ApprovalResolution, ConnectionKind, SectionName, ThreadSummary};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::runtime::Handle;
-use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
@@ -25,6 +27,7 @@ use crate::reach::{Hosts, PinnedConnector, Signer, StoreError};
 use crate::requests::Asked;
 use crate::sessions::{PAGE, SessionList, shown};
 use crate::updates::{ConversationState, Updates};
+use crate::usage::Known;
 use crate::{Answer, Closed, LinkState, PhoneError, Request, Session, Sessions};
 
 /// Every required call the phone makes of the core. A phone comes as the origin `relay`, to which not every method is open.
@@ -54,9 +57,20 @@ pub(crate) const METHODS: &[&str] = &[
 ];
 
 // A refusal leaves a new task on the host's default route. See the scripted new-task test. A host that knows no files has none to list,
-// and what is asked of it about one fails alone.
+// and what is asked of it about one fails alone. One that does not say what is left at a provider has nothing shown of it, and without its
+// settings the person is warned as if it compacted.
 #[cfg(test)]
-const OPTIONAL_METHODS: &[&str] = &["agent/getLeadHomeRoute", "files/list", "files/offer", "files/answer", "files/pause", "files/resume", "files/cancel"];
+const OPTIONAL_METHODS: &[&str] = &[
+    "agent/getLeadHomeRoute",
+    "files/list",
+    "files/offer",
+    "files/answer",
+    "files/pause",
+    "files/resume",
+    "files/cancel",
+    "usage/getUsageDashboard",
+    "config/getCompactionSettings",
+];
 
 #[cfg(test)]
 const NOTIFICATIONS: &[&str] = &[
@@ -151,6 +165,7 @@ pub(crate) struct Inner {
     open: Mutex<Opened>,
     gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     sent: Mutex<Vec<Sent>>,
+    known: Mutex<Known>,
     pub(crate) runtime: Handle,
 }
 
@@ -268,6 +283,7 @@ impl Connection {
             open: Mutex::default(),
             gates: Mutex::default(),
             sent: Mutex::default(),
+            known: Mutex::default(),
             runtime: Handle::current(),
         });
         let core = options.core.clone();
@@ -469,12 +485,11 @@ impl Connection {
 
     /// The full picker, not the quick list of models already in use.
     pub async fn models(&self) -> Result<Vec<Provider>, PhoneError> {
-        use coy_presentation::models;
         let client = self.inner.client().await?;
         let answer = client.call_raw("model/list", json!({"quick":false}), CallOptions::default()).await?;
         let names =
             client.store().section(mixdog_protocol::SectionName::ProviderSetup, None).map(|setup| models::provider_names(&setup.value)).unwrap_or_default();
-        let choices = models::ModelChoice::list(&answer);
+        let choices = Choice::list(&answer);
         Ok(models::cards(&choices, &names)
             .into_iter()
             .map(|card| {
@@ -494,6 +509,67 @@ impl Connection {
         route["applyToCurrentSession"] = json!(true);
         route["keepMainModel"] = json!(true);
         self.inner.client().await?.call_raw("route/set", json!({"threadId":session,"route":route}), CallOptions::default()).await?;
+        Ok(())
+    }
+
+    /// Asks the core what is left at the provider that an open conversation runs on: for whoever looks, and when a turn has ended. It comes
+    /// with the conversation's state. Unless `anew`, nobody is asked for an answer of the last two minutes, and the core says what it has.
+    /// `anew`: the person wants the provider itself asked.
+    pub async fn ask_plan(&self, session: &str, anew: bool) -> Result<(), PhoneError> {
+        let provider = self.inner.model.route(session).and_then(|route| route.provider);
+        let Some(provider) = provider.filter(|provider| limits::may_tell(provider)) else { return Ok(()) };
+        let ask = if anew {
+            lock(&self.inner.known).is_asked();
+            Ask::Anew(Some(provider))
+        } else if lock(&self.inner.known).asks(&provider) {
+            Ask::Known
+        } else {
+            return Ok(());
+        };
+        let params = json!({ "options": ask.options() });
+        let answer = async { Ok::<_, PhoneError>(self.inner.client().await?.call_raw("usage/getUsageDashboard", params, CallOptions::default()).await?) };
+        let dashboard = answer.await.inspect_err(|_| lock(&self.inner.known).is_unanswered())?;
+        lock(&self.inner.known).settle(&dashboard);
+        self.inner.touched.notify_one();
+        Ok(())
+    }
+
+    /// Reads which sizes the context of an open conversation can have, and what becomes of one that has no room. Both come with its state.
+    pub async fn read_sizes(&self, session: &str) -> Result<(), PhoneError> {
+        let Some(route) = self.inner.model.route(session) else { return Ok(()) };
+        let client = self.inner.client().await?;
+        let read = async |quick: bool| client.call_raw("model/list", json!({ "quick": quick }), CallOptions::default()).await.map(|all| Choice::list(&all));
+        let is_there =
+            |models: &[Choice]| models.iter().any(|known| Some(&known.provider) == route.provider.as_ref() && Some(&known.id) == route.model.as_ref());
+        // The quick answer has every model once the core has loaded them.
+        let models = match read(true).await? {
+            models if is_there(&models) => models,
+            _ => read(false).await?,
+        };
+        let settings = client.call_raw("config/getCompactionSettings", json!({}), CallOptions::default()).await;
+        {
+            let mut known = lock(&self.inner.known);
+            known.read_models(models);
+            known.read_compaction(settings.as_ref().ok());
+        }
+        self.inner.touched.notify_one();
+        Ok(())
+    }
+
+    /// Has the conversation go on with a context of `tokens` from its next message on. The core remembers it for the model too, but for its
+    /// main one, whose settings a phone cannot write. The model's default is what it has by itself.
+    pub async fn set_context_size(&self, session: &str, tokens: i64) -> Result<(), PhoneError> {
+        let route = self.inner.model.route(session).unwrap_or_default();
+        let (Some(provider), Some(model)) = (route.provider, route.model) else {
+            return Err(PhoneError::Refused { code: Some("noRoute".into()), message: "The session has no model yet.".into() });
+        };
+        // All that was chosen for the model goes with it: what is not named, the core would take from another session's choice.
+        let mut route = json!({ "provider": provider, "model": model, "modelParameters": route.parameters, "contextTokens": tokens,
+            "effort": route.effort, "applyToCurrentSession": true, "keepMainModel": true });
+        if route["effort"].is_null() {
+            route.as_object_mut().expect("it was made as one").remove("effort");
+        }
+        self.inner.client().await?.call_raw("route/set", json!({ "threadId": session, "route": route }), CallOptions::default()).await?;
         Ok(())
     }
 
@@ -735,13 +811,16 @@ impl Inner {
 
     pub fn state_of(&self, session: &str) -> Option<ConversationState> {
         let lane = self.model.lanes().into_iter().find(|lane| lane.thread_id == session)?;
+        let (route, chosen) = (self.model.route(session), self.model.chosen_window(session));
+        let known = lock(&self.known);
         Some(ConversationState {
             title: lane.title,
             working: lane.working,
             activity: self.model.activity(session),
             queued: self.model.queued(session),
-            route: self.model.route(session),
-            context: self.model.context(session),
+            context: self.model.context(session).map(|used| known.context(route.as_ref(), used, chosen)),
+            plan: route.as_ref().and_then(|route| known.plan(route)),
+            route,
             ultracode: self.model.ultracode(session),
             runs: self.running(session),
         })
@@ -855,6 +934,14 @@ impl Inner {
         news
     }
 
+    /// What the core has sent by itself of the limits at the providers.
+    fn read_limits(&self, client: &Client) {
+        if let Some(entry) = client.store().section(SectionName::Usage, Some(limits::DASHBOARD)) {
+            lock(&self.known).settle(&entry.value);
+            self.touched.notify_one();
+        }
+    }
+
     pub fn given_back(&self, session: &str) -> Vec<String> {
         let mine = |back: &HandedBack| self.comes_back(&back.ids, false) && !back.text.trim().is_empty();
         self.model.take_handed_back(session).into_iter().filter(mine).map(|back| back.text).collect()
@@ -937,7 +1024,7 @@ async fn first_connection(inner: &Inner, options: &ConnectionOptions) -> Option<
 async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
     let Some(client) = first_connection(&inner, &options).await else { return };
     let client = Arc::new(client);
-    let mut events = client.events();
+    let (mut events, mut sections) = (client.events(), client.store().subscribe());
     // The core asks right after the greeting, so some of it may have come before anybody listened.
     lock(&inner.asked).anew();
     for (request, _) in client.pending_replies() {
@@ -958,6 +1045,13 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
             // What the core said before it answered comes first.
             biased;
             event = events.recv() => event,
+            // It ends with the client, and so do the events.
+            Ok(change) = told_of_limits(&mut sections) => {
+                if change {
+                    inner.read_limits(&client);
+                }
+                continue;
+            }
             answered = async { reading.as_mut().expect("guarded").await }, if reading.is_some() => {
                 reading = None;
                 // Any answer will do, a refusal too: everything that was asked before came ahead of it.
@@ -1011,6 +1105,17 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
         }
     }
     abandon(reading);
+}
+
+/// Waits for the next change of what the client keeps, and answers whether the limits at the providers may be others by it.
+async fn told_of_limits(changes: &mut broadcast::Receiver<StoreChange>) -> Result<bool, RecvError> {
+    match changes.recv().await {
+        Ok(StoreChange::Section { section: SectionName::Usage, key }) => Ok(key.as_deref() == Some(limits::DASHBOARD)),
+        Ok(_) => Ok(false),
+        // One of those that were missed may have been it.
+        Err(RecvError::Lagged(_)) => Ok(true),
+        Err(closed) => Err(closed),
+    }
 }
 
 fn abandon(reading: Option<JoinHandle<Result<(), PhoneError>>>) {

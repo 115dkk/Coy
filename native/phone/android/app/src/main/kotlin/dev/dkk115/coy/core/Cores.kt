@@ -1,5 +1,6 @@
 package dev.dkk115.coy.core
 
+import dev.dkk115.coy.model.About
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Conversation
@@ -631,6 +632,18 @@ class Cores(
 
     /** Stops the running turn. The answer is a message that nothing had come of yet. */
     suspend fun stop(ref: SessionRef): String? = asking { connection(ref.computer).stop(ref.session) }
+
+    /**
+     * Asks what is left at the provider that a followed conversation runs on; it comes with what is told [About] it. The library asks the
+     * computer at most every two minutes. [anew]: the person wants to know it from the provider, now.
+     */
+    suspend fun askPlan(ref: SessionRef, anew: Boolean = false) = asking { connection(ref.computer).askPlan(ref.session, anew) }
+
+    /** Reads which sizes the context of a followed conversation can have. They come the same way. */
+    suspend fun readSizes(ref: SessionRef) = asking { connection(ref.computer).readSizes(ref.session) }
+
+    /** Has a conversation go on with a context of [tokens] from its next message on. */
+    suspend fun setContextSize(ref: SessionRef, tokens: Long) = asking { connection(ref.computer).setContextSize(ref.session, tokens) }
 
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
 

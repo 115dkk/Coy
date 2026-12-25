@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use coy_phone_core::{
-    Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, CoreRef, Edit, LinkState, Message, NewTask, PhoneError, QuestionAnswer,
-    RequestKind, Row, Target, TransportHalves, Update, Updates,
+    AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Edit, LinkState, Message, NewTask,
+    PhoneError, QuestionAnswer, RequestKind, Row, Target, TransportHalves, Update, Updates,
 };
 use mixdog_app_server_client::mock::{MockConn, MockNetwork};
 use serde_json::{Value, json};
@@ -161,6 +161,7 @@ struct App {
     link: Option<LinkState>,
     back: Vec<String>,
     ended: Vec<String>,
+    state: ConversationState,
 }
 
 fn edit<T, U>(list: &mut Vec<U>, edits: Vec<Edit<T>>, show: impl Fn(T) -> U) {
@@ -174,7 +175,17 @@ fn edit<T, U>(list: &mut Vec<U>, edits: Vec<Edit<T>>, show: impl Fn(T) -> U) {
 
 impl App {
     fn new(updates: Updates) -> Self {
-        App { updates, sessions: vec![], more: false, rows: vec![], requests: vec![], link: None, back: vec![], ended: vec![] }
+        App {
+            updates,
+            sessions: vec![],
+            more: false,
+            rows: vec![],
+            requests: vec![],
+            link: None,
+            back: vec![],
+            ended: vec![],
+            state: ConversationState::default(),
+        }
     }
 
     /// Takes in one update; false at the end.
@@ -186,7 +197,10 @@ impl App {
                 edit(&mut self.sessions, edits, |session| session.title);
             }
             Some(Update::Requests(requests)) => self.requests = requests,
-            Some(Update::Conversation { edits, .. }) => edit(&mut self.rows, edits, |row| row),
+            Some(Update::Conversation { edits, state, .. }) => {
+                edit(&mut self.rows, edits, |row| row);
+                self.state = state.map_or_else(|| std::mem::take(&mut self.state), |state| *state);
+            }
             Some(Update::ConversationEnded { session }) => self.ended.push(session),
             Some(Update::GivenBack { text, .. }) => self.back.push(text),
             None => return false,
@@ -1057,4 +1071,150 @@ async fn an_edit_shows_only_the_lines_the_request_carries() {
     assert_eq!(change(3).hunks[0].lines.len(), 2000);
     assert!(change(3).cut);
     assert!(!change(4).cut);
+}
+
+/// The conversation runs on this model from now on. `window`: the size that its context has with the next message.
+fn runs_on(core: &Core, seq: u64, provider: &str, model: &str, window: i64) {
+    let route = json!({"provider":provider,"model":model,"effort":"high","modelParameters":{"daybreak":"on"},"selectedContextWindow":window});
+    core.tell("a", seq, "thread/route/updated", json!({"threadId":"a","value":route}));
+}
+
+/// The dashboard as the core puts it together `at` (epoch ms), of which so much is used.
+fn dashboard(at: i64, used: i64) -> Value {
+    json!({"checkedAt":at,"rows":[{"id":"anthropic-oauth","label":"Anthropic","authenticated":true,"updatedAt":at,"useCredits":true,
+        "credits":{"unit":"usd","balance":12.5,"currency":"USD"},
+        "windows":[{"label":"5H","usedPct":used,"resetAt":at+60_000},{"label":"7D Opus","usedPct":99},{"label":"7D Fable","usedPct":71}]}]})
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+#[tokio::test]
+async fn what_is_left_at_the_provider_is_asked_for_seldom_and_told_with_the_conversation() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    let ask = |anew: bool| {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.ask_plan("a", anew).await })
+    };
+    soon("a conversation without a model asks nobody", ask(true)).await.unwrap().unwrap();
+    runs_on(&core, 2, "mixdog-local", "qwen", 32_000);
+    app.until("the local model", |app| app.state.route.is_some()).await;
+    soon("nor does one that runs on the computer", ask(true)).await.unwrap().unwrap();
+
+    runs_on(&core, 3, "anthropic-oauth", "claude-fable-5-2", 500_000);
+    app.until("the plan's model", |app| app.state.route.as_ref().unwrap().provider.as_deref() == Some("anthropic-oauth")).await;
+    assert_eq!(app.state.plan, None);
+    let asking = ask(false);
+    let call = core.asked("usage/getUsageDashboard").await;
+    core.refuse(&call, json!({ "reason": "forbidden" }));
+    assert!(soon("the refusal", asking).await.unwrap().is_err());
+    // A question without an answer does not count.
+    let asking = ask(false);
+    let call = core.asked("usage/getUsageDashboard").await;
+    assert_eq!(call["params"], json!({"options":{"refresh":false}}), "no provider is asked for it");
+    core.answer(&call, dashboard(now(), 95));
+    soon("the answer", asking).await.unwrap().unwrap();
+    app.until("what is left", |app| app.state.plan.is_some()).await;
+    let plan = app.state.plan.clone().unwrap();
+    let limits: Vec<_> = plan.limits.iter().map(|limit| (limit.span, limit.models.join(" "), limit.left, limit.is_nearly_used_up)).collect();
+    assert_eq!(limits, [(Some(5 * 3_600_000), String::new(), 5, true), (Some(7 * 24 * 3_600_000), "Fable".into(), 29, false)], "and nothing of Opus");
+    assert_eq!((plan.amounts[0].kind, plan.amounts[0].left.as_deref(), plan.amounts.len()), (AmountKind::Credits, Some("$12.50"), 1));
+
+    // The core has said it a moment ago. The person may want to know it from the provider all the same.
+    soon("no question", ask(false)).await.unwrap().unwrap();
+    let asking = ask(true);
+    let call = core.asked("usage/getUsageDashboard").await;
+    assert_eq!(call["params"]["options"], json!({"refresh":true,"refreshSetup":false,"refreshProviders":["anthropic-oauth"]}));
+    core.refuse(&call, json!({"reason":"unknown"}));
+    assert!(matches!(soon("the refusal", asking).await.unwrap(), Err(PhoneError::Refused { .. })));
+
+    // It goes on telling by itself, and what it put together before that undoes nothing.
+    let section = |revision: u64, value: Value| json!({"sections":[{"section":"usage","key":"dashboard","revision":revision,"value":value}]});
+    core.tell("app", 1, "app/snapshot", section(1, dashboard(now(), 40)));
+    app.until("the news", |app| app.state.plan.as_ref().unwrap().limits[0].left == 60).await;
+    core.tell("app", 2, "app/snapshot", section(2, dashboard(now() - 3_600_000, 10)));
+    core.tell("a", 4, "thread/name/updated", json!({"title":"later"}));
+    app.until("the news after that", |app| app.state.title == "later").await;
+    assert_eq!(app.state.plan.as_ref().unwrap().limits[0].left, 60);
+}
+
+#[tokio::test]
+async fn the_size_of_the_context_is_chosen_for_the_conversation() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    runs_on(&core, 2, "anthropic-oauth", "claude-opus-5-6", 500_000);
+    let stats = json!({"stats":{"currentContextTokens":310_000},"displayContextWindow":500_000,"rawContextWindow":500_000});
+    core.tell("a", 3, "thread/context/updated", json!({"threadId":"a","value":stats}));
+    app.until("the use", |app| app.state.context.is_some()).await;
+    let context = app.state.context.clone().unwrap();
+    assert_eq!((context.used.percent(), context.sizes.len(), context.is_by_plan, context.compacts), (62, 0, true, None), "nobody has asked for the sizes");
+
+    let reading = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.read_sizes("a").await }
+    });
+    // A core that has only begun to load its models knows a few of them.
+    let quick = core.asked("model/list").await;
+    assert_eq!(quick["params"], json!({"quick":true}));
+    core.answer(&quick, json!([{"provider":"p","id":"one"}]));
+    let whole = core.asked("model/list").await;
+    assert_eq!(whole["params"], json!({"quick":false}));
+    core.answer(&whole, json!([{"provider":"anthropic-oauth","id":"claude-opus-5-6","contextWindow":500_000,"maxContextWindow":1_000_000}]));
+    let settings = core.asked("config/getCompactionSettings").await;
+    core.answer(&settings, json!({"auto":false}));
+    soon("the sizes", reading).await.unwrap().unwrap();
+    app.until("the sizes", |app| !app.state.context.as_ref().unwrap().sizes.is_empty()).await;
+    let context = app.state.context.clone().unwrap();
+    let sizes: Vec<_> = context.sizes.iter().map(|size| (size.tokens / 1_000, size.is_default, size.is_chosen, size.is_tight)).collect();
+    assert_eq!(
+        sizes,
+        [(200, false, false, true), (300, false, false, true), (500, true, true, false), (750, false, false, false), (1_000, false, false, false)]
+    );
+    assert_eq!((context.compacts, context.next), (Some(false), None));
+
+    let setting = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.set_context_size("a", 1_000_000).await }
+    });
+    let call = core.asked("route/set").await;
+    let route = json!({"provider":"anthropic-oauth","model":"claude-opus-5-6","effort":"high","modelParameters":{"daybreak":"on"},"contextTokens":1_000_000,
+        "applyToCurrentSession":true,"keepMainModel":true});
+    assert_eq!((&call["params"]["threadId"], &call["params"]["route"]), (&json!("a"), &route));
+    core.answer(&call, json!({}));
+    soon("the choice", setting).await.unwrap().unwrap();
+    runs_on(&core, 4, "anthropic-oauth", "claude-opus-5-6", 1_000_000);
+    app.until("the next size", |app| app.state.context.as_ref().unwrap().next == Some(1_000_000)).await;
+}
+
+/// How far a file is changes a few times a second, and the list of files says it.
+#[tokio::test]
+async fn a_file_that_moves_does_not_send_its_card_again() {
+    let (_net, _phone, mut app, core) = reading().await;
+    let id = "0123456789abcdef0123456789abcdef";
+    let call = |meta: Value| json!({"type":"toolCall","id":"c","name":"send_to_phone","input":{"paths":["app.apk"]},"meta":{"status":"completed"},"run":{"toolMeta":meta,"result":"Offered"}});
+    core.tell(
+        "a",
+        2,
+        "item/started",
+        json!({"item":{"type":"toolCall","id":"c","name":"send_to_phone","input":{"paths":["app.apk"]},"meta":{"status":"inProgress"},"run":{"startedAt":5}}}),
+    );
+    app.until("the call", |app| app.rows.len() == 2).await;
+    assert!(app.rows[1].sent().is_none());
+    let meta = json!({"code":"send-to-phone","missing":[],"phone":"one","phoneName":"Pixel","files":[{"name":"app.apk","transfer":id,"size":100}]});
+    core.tell("a", 3, "item/completed", json!({"item":call(meta)}));
+    app.until("the card", |app| app.rows[1].sent().is_some()).await;
+    for held in 1..=3 {
+        let transfer = json!({"id":id,"phone":"one","way":"toPhone","name":"app.apk","size":100,"from":{"kind":"agent","session":"a"},"state":"moving","held":held,
+            "stamp":"s","at":1,"changedAt":1});
+        core.conn.server_send(&json!({"method":"files/changed","params":{"transfer":transfer}}));
+    }
+    core.tell("a", 4, "thread/name/updated", json!({"title":"later"}));
+    loop {
+        if let Some(Update::Conversation { edits, state, .. }) = soon("what is told after that", app.updates.next()).await {
+            assert!(edits.is_empty(), "{edits:?}");
+            if state.is_some_and(|state| state.title == "later") {
+                break;
+            }
+        }
+    }
 }

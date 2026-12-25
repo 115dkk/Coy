@@ -279,3 +279,14 @@ fn a_card_of_files_says_whether_they_are_for_this_phone_and_why_one_was_kept_bac
         assert_eq!(content, RowContent::Sent { here, phone: Some("Pixel".into()), files: files.clone() });
     }
 }
+
+#[test]
+fn numbers_of_tokens_come_as_they_are_written() {
+    use coy_phone_core as core;
+    use coy_phone_core::presentation::ContextUse as Used;
+    let used = Used { used: 310_000, window: 380_000, size: 400_000 };
+    let sizes = vec![core::ContextSize { tokens: 1_000_000, is_default: true, is_chosen: false, is_tight: false }];
+    let context = ContextUse::from(core::Context { used, sizes, next: Some(272_000), is_by_plan: true, compacts: None });
+    assert_eq!([&context.used, &context.window, &context.sizes[0].said, context.next.as_ref().unwrap()], ["310k", "380k", "1M", "272k"]);
+    assert!(context.nearly_full && context.compacts, "until it is known the person is warned of the summary");
+}

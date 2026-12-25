@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use coy_phone_core as core;
+use coy_phone_core::presentation::reading::short_tokens;
 
 use crate::rows::RowItem;
 
@@ -152,11 +153,132 @@ pub struct ConversationState {
     pub provider: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
-    /// How full the model's context is, of a hundred.
-    pub context_percent: Option<u32>,
+    /// How full the model's context is. None before the first reply.
+    pub context: Option<ContextUse>,
+    /// What is left at the provider. None for a model that runs on the core's device, and where the provider tells nothing.
+    pub plan: Option<Plan>,
     /// None when the session cannot have ultracode.
     pub ultracode: Option<bool>,
     pub runs: Vec<Run>,
+}
+
+/// Numbers of tokens come as they are written, `310k`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ContextUse {
+    pub used: String,
+    /// So many can be used.
+    pub window: String,
+    /// Of a hundred.
+    pub percent: u32,
+    pub nearly_full: bool,
+    /// The sizes that it can have, from the smallest. Empty until [`CoreConnection::read_sizes`](crate::CoreConnection::read_sizes) was asked,
+    /// and where there is nothing to choose.
+    pub sizes: Vec<ContextSize>,
+    /// The size from the next message on, where that is another one.
+    pub next: Option<String>,
+    /// A larger context uses up more of a plan. Else it costs more.
+    pub by_plan: bool,
+    /// The core puts a summary in the place of a conversation that has no room.
+    pub compacts: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ContextSize {
+    pub tokens: i64,
+    pub said: String,
+    /// The model has it by itself.
+    pub by_default: bool,
+    /// The next message goes with it.
+    pub chosen: bool,
+    /// The conversation has no room in it.
+    pub tight: bool,
+}
+
+/// What is left at the provider for whoever goes on with this conversation.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Plan {
+    /// Those that a message to the model counts for.
+    pub limits: Vec<PlanLimit>,
+    /// In the order in which they are shown.
+    pub amounts: Vec<PlanAmount>,
+    /// When the provider said so (epoch ms).
+    pub updated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanLimit {
+    /// How long it runs, in milliseconds. None where the provider has a word of its own for that: `label`.
+    pub span: Option<i64>,
+    pub label: String,
+    /// The models it is for; none for all of them.
+    pub models: Vec<String>,
+    /// In percent.
+    pub left: u32,
+    pub nearly_used_up: bool,
+    /// When it starts anew (epoch ms).
+    pub resets_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanAmount {
+    pub kind: AmountKind,
+    /// As it is written, `$12.50` or `8,938`. None: there is no end to it.
+    pub left: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AmountKind {
+    /// What somebody has paid in.
+    Balance,
+    /// What a plan still has in money.
+    Remaining,
+    Credits,
+}
+
+impl From<core::Context> for ContextUse {
+    fn from(context: core::Context) -> Self {
+        let core::Context { used, sizes, next, is_by_plan, compacts } = context;
+        let size = |size: core::ContextSize| ContextSize {
+            tokens: size.tokens,
+            said: short_tokens(size.tokens),
+            by_default: size.is_default,
+            chosen: size.is_chosen,
+            tight: size.is_tight,
+        };
+        Self {
+            used: short_tokens(used.used),
+            window: short_tokens(used.window),
+            percent: u32::try_from(used.percent()).unwrap_or(0),
+            nearly_full: used.is_nearly_full(),
+            sizes: sizes.into_iter().map(size).collect(),
+            next: next.map(short_tokens),
+            by_plan: is_by_plan,
+            // Until somebody has said otherwise the person is warned of the loss.
+            compacts: compacts != Some(false),
+        }
+    }
+}
+
+impl From<core::Plan> for Plan {
+    fn from(plan: core::Plan) -> Self {
+        let limit = |limit: core::PlanLimit| PlanLimit {
+            span: limit.span.and_then(|span| i64::try_from(span).ok()),
+            label: limit.label,
+            models: limit.models,
+            left: u32::try_from(limit.left).unwrap_or(0),
+            nearly_used_up: limit.is_nearly_used_up,
+            resets_at: limit.resets_at,
+        };
+        let amount = |amount: core::PlanAmount| PlanAmount {
+            kind: match amount.kind {
+                core::AmountKind::Balance => AmountKind::Balance,
+                core::AmountKind::Remaining => AmountKind::Remaining,
+                core::AmountKind::Credits => AmountKind::Credits,
+            },
+            left: amount.left,
+        };
+        Self { limits: plan.limits.into_iter().map(limit).collect(), amounts: plan.amounts.into_iter().map(amount).collect(), updated_at: plan.updated_at }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -550,7 +672,8 @@ impl From<Box<core::ConversationState>> for ConversationState {
             effort,
             ultracode: state.ultracode,
             runs: state.runs.into_iter().map(Into::into).collect(),
-            context_percent: state.context.map(|context| u32::try_from(context.percent()).unwrap_or(0)),
+            context: state.context.map(Into::into),
+            plan: state.plan.map(Into::into),
         }
     }
 }

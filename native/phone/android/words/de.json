@@ -41,6 +41,8 @@
   "connect_computer": "Computer verbinden",
   "connection_failed": "Keine Verbindung zu {{computer}} möglich",
   "connection_failed_why": "Prüfen Sie, ob Coy auf dem Computer läuft. Verbinden Sie sich dann erneut.",
+  "context_counts": "Gilt ab Ihrer nächsten Nachricht.",
+  "context_unset": "Die Größe konnte nicht geändert werden. Versuchen Sie es erneut.",
   "conversation_forked": "Aus einer anderen Unterhaltung kopiert",
   "conversation_gone": "Diese Unterhaltung wurde auf dem Computer archiviert oder gelöscht",
   "conversation_refused": "Die Unterhaltung konnte nicht geöffnet werden",

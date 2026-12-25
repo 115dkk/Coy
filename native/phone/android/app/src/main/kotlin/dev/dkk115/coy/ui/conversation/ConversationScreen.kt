@@ -134,6 +134,7 @@ data class Talk(
     val sent: SentShown = SentShown(),
     /** One of them could not be opened. */
     val trouble: FilesTrouble? = null,
+    val usage: UsageAsked = UsageAsked(),
 ) {
     val working: Boolean get() = conversation?.about?.working == true
 }
@@ -158,6 +159,7 @@ data class TalkActions(
     val withoutFiles: (String) -> Unit = {},
     /** What can be done with the files that agents have sent. */
     val sent: FilesActions = FilesActions(),
+    val usage: UsageActions = UsageActions(),
 )
 
 /**
@@ -200,6 +202,8 @@ fun ConversationScreen(
 ) {
     val colors = Coy.colors
     var step by remember { mutableStateOf<Row?>(null) }
+    var uses by remember { mutableStateOf(false) }
+    val about = talk.conversation?.about
     val send = {
         following.follows = true
         actions.send()
@@ -222,6 +226,13 @@ fun ConversationScreen(
                 } else if (place.isNotEmpty()) {
                     Text(place, color = colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            },
+            end = {
+                val look = {
+                    uses = true
+                    actions.usage.look()
+                }
+                UsageRing(about?.use, about?.plan, look)
             },
         )
         Hairline()
@@ -266,6 +277,7 @@ fun ConversationScreen(
         val now = remember(talk.cells, opened) { talk.cells.firstRow(opened.id) ?: opened }
         StepSheet(now, onClose = { step = null })
     }
+    if (uses) UsageSheet(about?.use, about?.plan, talk.usage, actions.usage) { uses = false }
 }
 
 private fun List<Cell>.firstRow(id: String): Row? = firstNotNullOfOrNull { cell ->

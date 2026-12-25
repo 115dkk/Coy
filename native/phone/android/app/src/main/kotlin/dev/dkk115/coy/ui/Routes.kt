@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,8 @@ import dev.dkk115.coy.ui.conversation.SentShown
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
+import dev.dkk115.coy.ui.conversation.UsageActions
+import dev.dkk115.coy.ui.conversation.UsageAsked
 import dev.dkk115.coy.ui.conversation.sentShown
 import dev.dkk115.coy.ui.files.fileActions
 import dev.dkk115.coy.ui.files.rememberOpenings
@@ -151,6 +154,41 @@ private fun spoken(ref: SessionRef, passing: Passing, pieces: Map<SessionRef, Li
     return SpokenFiles(pieces[ref].orEmpty().map(::shown), waiting.associate { it.id to state(it) }, passing.net == Net.Metered)
 }
 
+/** Asks about what a conversation uses, and knows how that goes. */
+@Stable
+private class UsageLook(private val app: CoyApp, private val ref: SessionRef) {
+    var asked by mutableStateOf(UsageAsked())
+        private set
+
+    /** What the core has is enough for whoever looks. [anew]: the person wants to hear it from the provider. */
+    fun ask(anew: Boolean) {
+        if (asked.asking) return
+        asked = asked.copy(asking = true, unread = false)
+        app.scope.launch {
+            val failed = refused { app.cores.askPlan(ref, anew) }
+            asked = asked.copy(asking = false, unread = failed && anew)
+        }
+    }
+
+    fun sizes() {
+        asked = asked.copy(unset = false)
+        // Without them there is nothing to choose, and all else is there.
+        app.asking { app.cores.readSizes(ref) }
+    }
+
+    fun size(tokens: Long) {
+        asked = asked.copy(unset = false)
+        app.scope.launch { asked = asked.copy(unset = refused { app.cores.setContextSize(ref, tokens) }) }
+    }
+
+    private suspend fun refused(call: suspend () -> Unit): Boolean = try {
+        call()
+        false
+    } catch (_: RefusedException) {
+        true
+    }
+}
+
 @Composable
 internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boolean) {
     DisposableEffect(ref) {
@@ -172,6 +210,14 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val fates by app.cores.fates.collectAsStateWithLifecycle()
     val outgoing by app.outbox.all.collectAsStateWithLifecycle()
     val conversation = shown?.first
+    val look = remember(ref) { UsageLook(app, ref) }
+    // A turn uses something up, and whoever sent it may want to know before the next. The library asks at most every two minutes.
+    var worked by remember(ref) { mutableStateOf(false) }
+    val works = conversation?.about?.working
+    LaunchedEffect(ref, works) {
+        if (works == false && worked) look.ask(anew = false)
+        worked = works == true
+    }
     val openings = rememberOpenings()
     LaunchedEffect(conversation) { conversation?.let(app.outbox::saw) }
     val computer = computers.find { it.id == ref.computer }
@@ -194,6 +240,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             states = spoken.states,
             sent = spoken.sent,
             trouble = openings.trouble,
+            usage = look.asked,
             asks =
                 remember(
                     computer?.answerable,
@@ -209,7 +256,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             if (picked.isNotEmpty()) app.send(Destination(ref.computer, ref), picked, emptyMap(), "", share = false, pickedMetered)
         }
     val actions =
-        remember(app, places, ref, back, openings) {
+        remember(app, places, ref, back, openings, look) {
             TalkActions(
                 back = places::back.takeIf { back },
                 send = { app.outbox.send(ref, field.take().trim(), app.pieces.drop(ref)) },
@@ -239,6 +286,15 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                     app.outbox.withoutFiles(id) { it.state(all.files[ref.computer], all.ready.keys) is PieceState.Lost }
                 },
                 sent = fileActions(app, openings),
+                usage =
+                    UsageActions(
+                        look = {
+                            look.ask(anew = false)
+                            look.sizes()
+                        },
+                        ask = { look.ask(anew = true) },
+                        size = look::size,
+                    ),
             )
         }
     ConversationScreen(talk, field, actions)

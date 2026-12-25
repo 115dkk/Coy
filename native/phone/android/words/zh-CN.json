@@ -40,6 +40,8 @@
   "connect_computer": "连接电脑",
   "connection_failed": "无法连接到 {{computer}}",
   "connection_failed_why": "请确认电脑上的 Coy 正在运行，然后重新连接。",
+  "context_counts": "从你的下一条消息开始生效。",
+  "context_unset": "无法更改大小。请重试。",
   "conversation_forked": "复制自另一个对话",
   "conversation_gone": "此对话已在电脑上归档或删除",
   "conversation_refused": "无法打开对话",

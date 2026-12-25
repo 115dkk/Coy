@@ -4,11 +4,11 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use coy_presentation::mirror::{Batch, Mirror, RowOp, coalesce, edits};
-use coy_presentation::{Activity, ChangeReceiver, ContextUse, Queued, Route, Row};
+use coy_presentation::{Activity, ChangeReceiver, Queued, Route, Row};
 use tokio::sync::watch;
 
 use crate::connection::Inner;
-use crate::{LinkState, Request, Session};
+use crate::{Context, LinkState, Plan, Request, Session};
 use coy_presentation::{Progress, RunState};
 
 /// One edit of a list, to be made in the order they come.
@@ -60,7 +60,10 @@ pub struct ConversationState {
     pub queued: Vec<Queued>,
     /// The model that the next turn runs on.
     pub route: Option<Route>,
-    pub context: Option<ContextUse>,
+    /// `None` before the first reply.
+    pub context: Option<Context>,
+    /// What is left at the provider of the route.
+    pub plan: Option<Plan>,
     /// None when the session cannot have ultracode.
     pub ultracode: Option<bool>,
     pub runs: Vec<Run>,

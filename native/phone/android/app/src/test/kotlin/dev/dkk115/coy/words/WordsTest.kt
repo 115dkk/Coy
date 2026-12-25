@@ -6,6 +6,9 @@ import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Doing
 import dev.dkk115.coy.model.Failure
+import dev.dkk115.coy.model.Plan
+import dev.dkk115.coy.model.PlanAmount
+import dev.dkk115.coy.model.PlanLimit
 import dev.dkk115.coy.model.Request
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
@@ -18,6 +21,7 @@ import dev.dkk115.coy.ui.parts.why
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -160,6 +164,31 @@ class WordsTest {
         // The core cannot look at its files when it ends, which is over by the time that somebody reads it.
         for (code in codes - "stopping") assertNotEquals(code, en.keptWords("another"), en.keptWords(code))
     }
+
+    @Test
+    fun `what is left at a provider is said as the desktop says it`() {
+        val ko = words("ko-rKR")
+        val now = 1_000_000_000_000L
+        val hour = 3_600_000L
+        val week = PlanLimit(168 * hour, "", listOf("Fable"), 7, nearlyUsedUp = true, resetsAt = now + 76 * hour)
+        val month = PlanLimit(null, "MONTH", emptyList(), 100, resetsAt = now)
+        assertEquals(listOf("7일\u00a0\u00b7 Fable", "MONTH"), listOf(week, month).map(ko::limitName))
+        val said = listOf(ko.leftWords(week), ko.resetWords(week, now), ko.resetWords(month, now))
+        assertEquals(listOf("7% 남음", "3일 4시간 뒤 초기화", "초기화 예정"), said)
+        val amounts = listOf(PlanAmount.Kind.Credits to "\$12.50", PlanAmount.Kind.Credits to null, PlanAmount.Kind.Balance to "\$8.42")
+        assertEquals(
+            listOf("크레딧: \$12.50 남음", "크레딧: 무제한", "잔액: \$8.42"),
+            amounts.map { (kind, left) ->
+                PlanAmount(kind, left).let { "${ko.amountName(it)}: ${ko.amountWords(it)}" }
+            },
+        )
+        val plan = Plan(listOf(week), emptyList(), at = now - 47 * 60_000L)
+        assertEquals(listOf("47분 전 업데이트됨", null), listOf(ko.ageWords(plan, now), ko.ageWords(plan.copy(at = now - 60_000L), now)))
+        assertEquals("거의 다 쓴 한도: 7일\u00a0\u00b7 Fable (7% 남음)", ko.warningWords(plan, now))
+        assertNull(ko.warningWords(null, now))
+    }
+
+    @Test
     fun `times are short, and a day is told once it matters`() {
         val now = ZonedDateTime.of(2026, 12, 23, 14, 30, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
         val ko = words("ko-rKR")

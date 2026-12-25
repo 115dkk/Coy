@@ -18,6 +18,9 @@ class FakeCore {
     var onOpen: suspend (String) -> Unit = {}
     var onNetwork: () -> Unit = {}
 
+    var onPlan: suspend () -> Unit = {}
+    var onSize: suspend (Long) -> Unit = {}
+
     /** The files of each connection, the last one's at the end. */
     val files = ArrayList<FakeFiles>()
 
@@ -102,6 +105,20 @@ class FakeCore {
 
         override suspend fun setModel(session: String, choice: ModelChoice) = Unit
 
+        override suspend fun askPlan(session: String, anew: Boolean) {
+            asked += if (anew) "plan $session anew" else "plan $session"
+            onPlan()
+        }
+
+        override suspend fun readSizes(session: String) {
+            asked += "sizes $session"
+        }
+
+        override suspend fun setContextSize(session: String, tokens: Long) {
+            asked += "size $session $tokens"
+            onSize(tokens)
+        }
+
         override suspend fun setUltracode(session: String, on: Boolean) = Unit
 
         override suspend fun stopRun(session: String, runId: String) = Unit
@@ -164,8 +181,8 @@ class FakeCore {
             told: Boolean = true,
         ) = FileItem(id, if (comes) FileWay.TO_PHONE else FileWay.TO_COMPUTER, name, size, agent, note, session, state, why, told, held, place, at, changedAt)
 
-        fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList()) =
-            ConversationState("A title", working, null, waiting, null, null, null, null, null, emptyList())
+        fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList(), use: ContextUse? = null, plan: Plan? = null) =
+            ConversationState("A title", working, null, waiting, null, null, null, use, plan, null, emptyList())
     }
 }
 

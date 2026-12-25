@@ -40,6 +40,8 @@
   "connect_computer": "連接電腦",
   "connection_failed": "無法連線至 {{computer}}",
   "connection_failed_why": "請確認電腦上的 Coy 正在執行，然後重新連線。",
+  "context_counts": "從你的下一則訊息開始生效。",
+  "context_unset": "無法變更大小。請再試一次。",
   "conversation_forked": "複製自另一段對話",
   "conversation_gone": "這段對話已在電腦上封存或刪除",
   "conversation_refused": "無法開啟對話",

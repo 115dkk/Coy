@@ -41,6 +41,8 @@
   "connect_computer": "Connect a computer",
   "connection_failed": "Can’t connect to {{computer}}",
   "connection_failed_why": "Check that Coy is running on the computer, then connect again.",
+  "context_counts": "It counts from your next message.",
+  "context_unset": "The size couldn’t be changed. Try again.",
   "conversation_forked": "Copied from another conversation",
   "conversation_gone": "This conversation was archived or deleted on the computer",
   "conversation_refused": "The conversation could not be opened",

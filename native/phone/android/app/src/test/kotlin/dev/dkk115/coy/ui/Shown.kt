@@ -1,9 +1,12 @@
 package dev.dkk115.coy.ui
 
+import dev.dkk115.coy.core.AmountKind
 import dev.dkk115.coy.core.Attachment
 import dev.dkk115.coy.core.Change
 import dev.dkk115.coy.core.ChangeLine
 import dev.dkk115.coy.core.Closing
+import dev.dkk115.coy.core.ContextSize
+import dev.dkk115.coy.core.ContextUse
 import dev.dkk115.coy.core.ConversationState
 import dev.dkk115.coy.core.CoreInfo
 import dev.dkk115.coy.core.CoreOnly
@@ -27,6 +30,9 @@ import dev.dkk115.coy.core.NoticeTone
 import dev.dkk115.coy.core.Paired
 import dev.dkk115.coy.core.PhoneKey
 import dev.dkk115.coy.core.PhoneUpdate
+import dev.dkk115.coy.core.Plan
+import dev.dkk115.coy.core.PlanAmount
+import dev.dkk115.coy.core.PlanLimit
 import dev.dkk115.coy.core.Question
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
@@ -569,7 +575,59 @@ class Shown(private val korean: Boolean) {
         RowItem(id, NOW - 2 * MINUTE, RowContent.TurnEnd(ending, ms.toULong(), null, files.toUInt(), failure))
 
     private fun state(working: Boolean, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList()) =
-        ConversationState(sessions[0].title, working, doing, waiting, null, "Claude Opus 5.6", null, 34u, null, emptyList())
+        ConversationState(sessions[0].title, working, doing, waiting, "anthropic-oauth", "claude-opus-5-6", "high", use, plan, null, emptyList())
+
+    // What a conversation uses, as the library tells it.
+
+    private var use: ContextUse? = ContextUse("68k", "200k", 34u, false, emptyList(), null, byPlan = true, compacts = true)
+
+    private fun limit(hours: Long, left: Int, minutes: Long, vararg models: String) =
+        PlanLimit(hours * 60 * MINUTE, "", models.toList(), left.toUInt(), nearlyUsedUp = left <= 10, resetsAt = NOW + minutes * MINUTE)
+
+    private var plan: Plan? =
+        Plan(
+            listOf(limit(5, 62, 134), limit(168, 45, 76 * 60), limit(168, 29, 76 * 60, "Fable")),
+            listOf(PlanAmount(AmountKind.CREDITS, "\$12.50")),
+            NOW - MINUTE,
+        )
+
+    private fun size(tokens: Long, said: String, tight: Boolean = false, chosen: Boolean = false) =
+        ContextSize(tokens, said, byDefault = tokens == 500_000L, chosen, tight)
+
+    private val sizes =
+        listOf(
+            size(200_000, "200k", tight = true),
+            size(300_000, "300k", tight = true),
+            size(500_000, "500k", chosen = true),
+            size(750_000, "750k"),
+            size(1_000_000, "1M"),
+        )
+
+    /** A plan with everything that it can have. */
+    fun talkPlan(): Talk {
+        use = ContextUse("310k", "500k", 62u, false, sizes, null, byPlan = true, compacts = true)
+        return talkDone()
+    }
+
+    /** One that is nearly used up, as it was heard some time ago, with a larger context from the next message on. */
+    fun talkLow(): Talk {
+        use = ContextUse("172k", "200k", 86u, nearlyFull = true, sizes.map { it.copy(chosen = it.said == "1M") }, "1M", byPlan = true, compacts = true)
+        val limits = listOf(limit(5, 7, 41), limit(168, 36, 76 * 60), limit(168, 0, 76 * 60, "Fable"))
+        plan = Plan(limits, listOf(PlanAmount(AmountKind.CREDITS, null)), NOW - 47 * MINUTE)
+        return talkDone()
+    }
+
+    fun talkKey(): Talk {
+        use = ContextUse("41k", "256k", 16u, false, emptyList(), null, false, true)
+        plan = Plan(emptyList(), listOf(PlanAmount(AmountKind.BALANCE, "\$8.42")), NOW)
+        return talkDone()
+    }
+
+    fun talkLocal(): Talk {
+        use = ContextUse("9k", "32k", 28u, false, emptyList(), null, false, true)
+        plan = null
+        return talkDone()
+    }
 
     private val build = "coy-0.3.22-arm64-v8a.apk"
     private val symbols = say("디버그 기호.zip", "Debugsymbole.zip")
