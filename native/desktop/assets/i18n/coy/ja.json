@@ -558,6 +558,7 @@
   "Skip setup?": "セットアップをスキップしますか？",
   "Small letters a to z, digits and hyphens, at most 64.": "英小文字（a～z）、数字、ハイフンのみで、64文字以内にしてください。",
   "Some attachments could not be brought back. Attach them again.": "一部の添付ファイルを復元できませんでした。もう一度添付してください。",
+  "Spent this month: {{spent}} of {{limit}}": "今月の使用額: {{spent}} / 上限 {{limit}}",
   "Split down": "下に分割",
   "Split right": "右に分割",
   "Stage this part": "この部分をステージング",

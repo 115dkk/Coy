@@ -558,6 +558,7 @@
   "Skip setup?": "Einrichtung überspringen?",
   "Small letters a to z, digits and hyphens, at most 64.": "Maximal 64 Zeichen: Kleinbuchstaben von a bis z, Ziffern und Bindestriche.",
   "Some attachments could not be brought back. Attach them again.": "Einige Anhänge konnten nicht wiederhergestellt werden. Bitte hängen Sie sie erneut an.",
+  "Spent this month: {{spent}} of {{limit}}": "Diesen Monat ausgegeben: {{spent}} von {{limit}}",
   "Split down": "Nach unten teilen",
   "Split right": "Nach rechts teilen",
   "Stage this part": "Diesen Abschnitt vormerken",

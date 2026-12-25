@@ -558,6 +558,7 @@
   "Skip setup?": "Pular a configuração?",
   "Small letters a to z, digits and hyphens, at most 64.": "Até 64 caracteres: letras minúsculas de a a z, dígitos e hífens.",
   "Some attachments could not be brought back. Attach them again.": "Não foi possível recuperar alguns anexos. Anexe-os novamente.",
+  "Spent this month: {{spent}} of {{limit}}": "Gasto neste mês: {{spent}} de {{limit}}",
   "Split down": "Dividir para baixo",
   "Split right": "Dividir à direita",
   "Stage this part": "Preparar esta parte",

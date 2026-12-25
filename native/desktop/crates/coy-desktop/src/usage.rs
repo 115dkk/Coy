@@ -38,7 +38,10 @@ struct Window {
 /// What an account may spend past its limits.
 #[derive(Clone, Debug, PartialEq)]
 struct Credits {
+    /// What the account holds.
     left: String,
+    /// How much of a month's limit is spent, and the limit. An account that holds nothing can have one, too.
+    month: Option<(String, String)>,
     /// Requests go on with them once a limit is reached.
     on: bool,
 }
@@ -69,14 +72,16 @@ impl Window {
 
     /// How long the limit runs, and the models it is for when it is not for all of the provider's.
     fn name(&self, strings: &Strings) -> String {
-        let label = self.label.to_ascii_lowercase();
+        // A limit for some models may carry them in its label: `7D Fable`.
+        let (span, named) = self.label.split_once(' ').filter(|(span, _)| span.starts_with(|c: char| c.is_ascii_digit())).unwrap_or((&self.label, ""));
+        let label = span.to_ascii_lowercase();
         let count = |unit: char| label.strip_suffix(unit).and_then(|count| count.parse::<u64>().ok());
         let hours = match label.as_str() {
             "w" | "wk" | "week" | "weekly" => Some(7 * 24),
             _ => count('h').or_else(|| count('d').map(|days| days * 24)),
         };
-        let span = hours.map_or_else(|| self.label.clone(), |hours| elapsed(strings, hours * 3_600_000));
-        [span, self.models.clone()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
+        let span = hours.map_or_else(|| span.to_owned(), |hours| elapsed(strings, hours * 3_600_000));
+        [span, named.to_owned(), self.models.clone()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
     }
 
     /// When it starts anew: whole minutes, or whole hours from a day on.
@@ -92,18 +97,38 @@ impl Window {
 }
 
 impl Credits {
-    /// What is left is a whole count, or dollars, or a dash when the provider does not say. Credits that are allowed are read
+    /// What is left is a whole count, or money, or a dash when the provider does not say. Credits that are allowed are read
     /// even when the provider names none, so that they can be disallowed.
     fn read(row: &Value, strings: &Strings) -> Option<Credits> {
         let credits = &row["credits"];
         let on = row["useCredits"] == true;
+        let sum = |amount: f64| money(amount, credits["currency"].as_str());
         let left = match credits["balance"].as_f64() {
             _ if credits["unlimited"] == true => strings.t("Unlimited").into_owned(),
-            Some(left) if credits["unit"] == "usd" => format!("${left:.2}"),
+            Some(left) if credits["unit"] == "usd" => sum(left),
             Some(left) => grouped(left.max(0.0).round() as u64),
             None => "—".to_owned(),
         };
-        (on || credits.is_object()).then_some(Credits { left, on })
+        let month = credits["spent"].as_f64().zip(credits["monthlyLimit"].as_f64()).map(|(spent, limit)| (sum(spent), sum(limit)));
+        (on || credits.is_object()).then_some(Credits { left, month, on })
+    }
+
+    fn about(&self, strings: &Strings) -> String {
+        let left = [("left", Arg::Str(self.left.as_str()))];
+        let left = strings.t_with("Once a limit is reached, requests go on with your credits. Left: {{left}}", &left);
+        let month = self.month.as_ref().map(|(spent, limit)| {
+            let of = [("spent", Arg::Str(spent.as_str())), ("limit", Arg::Str(limit.as_str()))];
+            strings.t_with("Spent this month: {{spent}} of {{limit}}", &of)
+        });
+        [Some(left), month].into_iter().flatten().collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// An amount of money, in dollars when nobody says otherwise.
+fn money(amount: f64, currency: Option<&str>) -> String {
+    match currency {
+        None | Some("USD") => format!("${amount:.2}"),
+        Some(currency) => format!("{amount:.2} {currency}"),
     }
 }
 
@@ -121,8 +146,9 @@ impl Limits {
             return None;
         }
         let windows: Vec<Window> = row["windows"].as_array().into_iter().flatten().map(Window::read).collect();
-        let remaining_usd = row["remainingUsd"].as_f64();
         let credits = Credits::read(row, strings);
+        // With credits, that is what they come to, and they say it.
+        let remaining_usd = row["remainingUsd"].as_f64().filter(|_| credits.is_none());
         let reports = !windows.is_empty() || remaining_usd.is_some() || credits.is_some();
         let id = row["id"].as_str()?.to_owned();
         let provider = provider_label(&id, row);
@@ -258,8 +284,8 @@ impl UsagePanel {
             let switch = Switch::new(SharedString::from(format!("credits-{provider}")))
                 .checked(credits.on)
                 .on_click(cx.listener(move |this, on: &bool, _, cx| this.use_credits(provider.clone(), *on, cx)));
-            let about = t_with(cx, "Once a limit is reached, requests go on with your credits. Left: {{left}}", &[("left", Arg::Str(&credits.left))]);
-            widgets::setting(t(cx, "Use credits"), Some(about), switch, true, app)
+            let about = credits.about(&cx.global::<I18n>().0);
+            widgets::setting(t(cx, "Use credits"), Some(about.into()), switch, true, app)
         });
         let strings = &cx.global::<I18n>().0;
         let count = limits.windows.len();
@@ -323,7 +349,7 @@ mod tests {
         let paid = row(json!({ "remainingUsd": 3.0 })).unwrap();
         assert_eq!((paid.provider.as_str(), paid.remaining_usd, paid.updated_at), ("OpenAI OAuth", Some(3.0), Some(1_790_000_000_000)));
         assert_eq!(row(json!({ "credits": null, "useCredits": false })), None);
-        assert_eq!(row(json!({ "credits": null, "useCredits": true })).unwrap().credits, Some(Credits { left: "—".into(), on: true }));
+        assert_eq!(row(json!({ "credits": null, "useCredits": true })).unwrap().credits, Some(Credits { left: "—".into(), month: None, on: true }));
         let left =
             |balance: serde_json::Value| row(json!({ "credits": balance, "useCredits": true })).and_then(|limits| limits.credits).map(|credits| credits.left);
         assert_eq!(left(json!({ "unit": "credits", "balance": 8937.64 })).as_deref(), Some("8,938"));
@@ -332,7 +358,7 @@ mod tests {
         assert_eq!(left(json!({ "unit": "credits", "balance": null })).as_deref(), Some("—"));
         assert_eq!([0, 999, 1_000, 1_234_567].map(grouped), ["0", "999", "1,000", "1,234,567"]);
         let kept = row(json!({ "credits": { "balance": 1 } })).unwrap();
-        assert_eq!(kept.credits, Some(Credits { left: "1".into(), on: false }), "not unless the person says so");
+        assert_eq!(kept.credits, Some(Credits { left: "1".into(), month: None, on: false }), "not unless the person says so");
         let limited =
             row(json!({ "windows": [{ "label": "5h", "usedPct": 41.6, "resetAt": 1_790_000_000_000_i64 }, { "label": "weekly", "group": "Opus" }] })).unwrap();
         assert_eq!((limited.windows[0].used, limited.windows[0].resets_at), (Some(41.6), Some(1_790_000_000_000)));
@@ -341,6 +367,26 @@ mod tests {
         assert_eq!(limited.windows.iter().map(|window| window.name(&ko)).collect::<Vec<_>>(), ["5시간", "7일 · Opus"]);
         let named = |label: &str| Window { label: label.into(), models: String::new(), used: None, resets_at: None }.name(&ko);
         assert_eq!(["7D", "24H", "MONTH", "FLSH"].map(named), ["7일", "1일", "MONTH", "FLSH"]);
+        assert_eq!(["7D Fable", "7D Claude code", "GEMINI PRO"].map(named), ["7일 · Fable", "7일 · Claude code", "GEMINI PRO"]);
+    }
+
+    /// Anthropic's account may have a limit of 150 dollars a month past its plan and hold nothing.
+    #[test]
+    fn a_monthly_limit_is_not_told_as_what_is_left() {
+        let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
+        let row = |credits: serde_json::Value, strings: &Strings| {
+            let row = json!({ "id": "anthropic-oauth", "authenticated": true, "windows": [], "remainingUsd": credits["balance"], "credits": credits });
+            let limits = Limits::read(&row, strings).unwrap();
+            assert_eq!(limits.remaining_usd, None, "the credits say it");
+            limits.credits.unwrap().about(strings)
+        };
+        let nothing = json!({ "unit": "usd", "balance": 0, "monthlyLimit": 150, "spent": 0, "currency": "USD" });
+        let about = row(nothing.clone(), &en);
+        assert!(about.ends_with("Left: $0.00\nSpent this month: $0.00 of $150.00"), "{about}");
+        assert_ne!(row(nothing, &ko).lines().last(), about.lines().last());
+        let unknown = row(json!({ "unit": "usd", "balance": null, "monthlyLimit": 150, "spent": 2.5, "currency": "EUR" }), &en);
+        assert!(unknown.ends_with("Left: —\nSpent this month: 2.50 EUR of 150.00 EUR"), "{unknown}");
+        assert_eq!(row(json!({ "unit": "usd", "balance": 5 }), &en).lines().count(), 1);
     }
 
     #[test]
@@ -368,6 +414,7 @@ mod tests {
             "Use credits",
             "Unlimited",
             "Once a limit is reached, requests go on with your credits. Left: {{left}}",
+            "Spent this month: {{spent}} of {{limit}}",
             "updated {{time}} ago",
         ] {
             assert_ne!(ko.t(text), text);

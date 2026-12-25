@@ -100,7 +100,7 @@ fn usage_reading_cases() -> [(&'static str, &'static str, &'static str, Option<&
             "anthropic",
             r#"{"five_hour":{"utilization":12.5,"resets_at":"2030-01-02T03:04:05.123Z"},"seven_day":{"utilization":80,"resets_at":"2030-01-09T00:00:00Z"},"seven_day_opus":{"utilization":100,"resets_at":"2030-01-09T00:00:00Z"},"seven_day_oauth_apps":null,"extra_usage":{"is_enabled":true,"monthly_limit":5000,"used_credits":1250,"utilization":25,"currency":"EUR"}}"#,
             Some(
-                r#"{"provider":"anthropic-oauth","source":"anthropic-oauth","quotaWindows":[{"label":"5H","source":"anthropic-oauth","usedPct":12.5,"resetAt":1893553445123},{"label":"7D","source":"anthropic-oauth","usedPct":80,"resetAt":1894147200000},{"label":"7D Opus","source":"anthropic-oauth","usedPct":100,"resetAt":1894147200000},{"label":"EXTRA","source":"anthropic-oauth-extra","usedPct":25,"limitUsd":50,"usedUsd":12.5,"remainingUsd":37.5,"models":[]}],"balance":{"source":"anthropic-oauth-extra","period":"monthly","budgetUsd":50,"spentUsd":12.5,"remainingUsd":37.5,"currency":"EUR"},"rawKeys":["extra_usage","five_hour","seven_day","seven_day_oauth_apps","seven_day_opus"]}"#,
+                r#"{"provider":"anthropic-oauth","source":"anthropic-oauth","quotaWindows":[{"label":"5H","source":"anthropic-oauth","usedPct":12.5,"resetAt":1893553445123},{"label":"7D","source":"anthropic-oauth","usedPct":80,"resetAt":1894147200000},{"label":"7D Opus","source":"anthropic-oauth","usedPct":100,"resetAt":1894147200000},{"label":"EXTRA","source":"anthropic-oauth-extra","usedPct":25,"limitUsd":50,"usedUsd":12.5,"remainingUsd":37.5,"models":[]}],"balance":{"source":"anthropic-oauth-extra","period":"monthly","budgetUsd":50,"spentUsd":12.5,"hasCredits":true,"currency":"EUR"},"rawKeys":["extra_usage","five_hour","seven_day","seven_day_oauth_apps","seven_day_opus"]}"#,
             ),
         ),
         (
@@ -108,7 +108,7 @@ fn usage_reading_cases() -> [(&'static str, &'static str, &'static str, Option<&
             "anthropic",
             r#"{"limits":[{"kind":"session","percent":33,"resets_at":"2030-01-02T03:04:05Z"},{"kind":"weekly_all","percent":44,"resets_at":"2030-01-09T00:00:00Z"},{"group":"monthly","percent":1},{"kind":"weekly_x","percent":66,"scope":{"model":{"display_name":"Fable","id":"fable"}},"resets_at":"2030-01-09T00:00:00Z"}],"spend":{"used":{"amount_minor":1234,"exponent":2,"currency":"USD"},"cap":{"credits":{"amount_minor":5000,"exponent":2}}}}"#,
             Some(
-                r#"{"provider":"anthropic-oauth","source":"anthropic-oauth","quotaWindows":[{"label":"5H","source":"anthropic-oauth","usedPct":33,"resetAt":1893553445000},{"label":"7D","source":"anthropic-oauth","usedPct":44,"resetAt":1894147200000},{"label":"MONTHLY","source":"anthropic-oauth","usedPct":1},{"label":"7D Fable","source":"anthropic-oauth","usedPct":66,"resetAt":1894147200000}],"balance":{"source":"anthropic-oauth-spend","remainingUsd":37.66,"spentUsd":12.34,"currency":"USD"},"rawKeys":["limits","spend"]}"#,
+                r#"{"provider":"anthropic-oauth","source":"anthropic-oauth","quotaWindows":[{"label":"5H","source":"anthropic-oauth","usedPct":33,"resetAt":1893553445000},{"label":"7D","source":"anthropic-oauth","usedPct":44,"resetAt":1894147200000},{"label":"MONTHLY","source":"anthropic-oauth","usedPct":1},{"label":"7D Fable","source":"anthropic-oauth","usedPct":66,"resetAt":1894147200000}],"balance":{"source":"anthropic-oauth-spend","period":"monthly","budgetUsd":50,"spentUsd":12.34,"hasCredits":true,"currency":"USD"},"rawKeys":["limits","spend"]}"#,
             ),
         ),
         (
@@ -124,7 +124,7 @@ fn usage_reading_cases() -> [(&'static str, &'static str, &'static str, Option<&
             "anthropic",
             r#"{"five_hour":{"utilization":1},"spend":{"limit":{"amount_minor":10000,"currency":"GBP"},"used":{"amount_minor":2500}}}"#,
             Some(
-                r#"{"provider":"anthropic-oauth","source":"anthropic-oauth","quotaWindows":[{"label":"5H","source":"anthropic-oauth","usedPct":1}],"balance":{"source":"anthropic-oauth-spend","remainingUsd":75,"spentUsd":25,"currency":"GBP"},"rawKeys":["five_hour","spend"]}"#,
+                r#"{"provider":"anthropic-oauth","source":"anthropic-oauth","quotaWindows":[{"label":"5H","source":"anthropic-oauth","usedPct":1}],"balance":{"source":"anthropic-oauth-spend","period":"monthly","budgetUsd":100,"spentUsd":25,"hasCredits":true,"currency":"GBP"},"rawKeys":["five_hour","spend"]}"#,
             ),
         ),
         (

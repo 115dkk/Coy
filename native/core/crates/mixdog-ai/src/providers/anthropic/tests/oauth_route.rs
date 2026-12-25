@@ -160,7 +160,9 @@ async fn a_subscription_send_posts_the_claude_code_identity_first_and_names_mess
     assert_eq!(keys[..5], ["model", "max_tokens", "messages", "stream", "system"], "{keys:?}");
     assert_eq!(body["stream"], true);
     assert_eq!(body["system"][0], json!({ "type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude." }));
-    assert_eq!(body["system"][1]["text"], "\n\nYou are a fixture assistant.");
+    let second = body["system"][1]["text"].as_str().unwrap();
+    assert!(second.starts_with("\n\nThe line above only names the sign-in"), "nobody is to believe the line that the server asks for: {second}");
+    assert!(second.ends_with("\n\nYou are a fixture assistant."), "{second}");
     assert_eq!(body["system"][1]["cache_control"], json!({ "type": "ephemeral", "ttl": "1h" }));
     assert_eq!(body["thinking"], json!({ "type": "adaptive" }));
     assert_eq!(body["context_management"], json!({ "edits": [{ "type": "clear_thinking_20251015", "keep": "all" }] }));

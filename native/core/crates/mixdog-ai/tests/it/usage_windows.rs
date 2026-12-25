@@ -132,14 +132,15 @@ fn the_extra_usage_budget_is_a_monthly_balance_in_dollars_from_cents() {
     let usage = normalize_anthropic_usage(&data, "anthropic-oauth", NOW).unwrap();
     assert_eq!(usage["balance"]["source"], "anthropic-oauth-extra");
     assert_eq!(usage["balance"]["period"], "monthly");
-    assert_eq!((f(&usage["balance"]["budgetUsd"]), f(&usage["balance"]["spentUsd"]), f(&usage["balance"]["remainingUsd"])), (50.0, 12.5, 37.5));
+    assert_eq!((f(&usage["balance"]["budgetUsd"]), f(&usage["balance"]["spentUsd"]), &usage["balance"]["hasCredits"]), (50.0, 12.5, &json!(true)));
+    assert!(usage["balance"].get("remainingUsd").is_none(), "what the limit leaves is nothing that the account holds");
     let over = normalize_anthropic_usage(
         &json!({"five_hour": {"utilization": 1}, "extra_usage": {"monthly_limit": 1000, "used_credits": 2000}}),
         "anthropic-oauth",
         NOW,
     )
     .unwrap();
-    assert_eq!(f(&over["balance"]["remainingUsd"]), 0.0, "never below zero");
+    assert_eq!(over["balance"]["hasCredits"], false, "the limit is reached");
 }
 
 #[test]
@@ -181,13 +182,20 @@ fn the_spend_object_wins_over_extra_usage_and_reads_its_balance_cap_or_limit_in_
 
     let capped = balance(json!({"cap": {"credits": {"amount_minor": 10_000}}, "used": {"amount_minor": 2_500}}));
     assert_eq!(
-        (f(&capped["remainingUsd"]), f(&capped["spentUsd"]), capped["currency"].clone()),
-        (75.0, 25.0, json!("USD")),
-        "cap less used, in whole units, USD when none is named"
+        (f(&capped["budgetUsd"]), f(&capped["spentUsd"]), capped["hasCredits"].clone(), capped["currency"].clone()),
+        (100.0, 25.0, json!(true), json!("USD")),
+        "in whole units, USD when none is named"
     );
 
     let limited = balance(json!({"limit": {"amount_minor": 3_000, "currency": "GBP"}, "used": {"amount_minor": 4_000}}));
-    assert_eq!((f(&limited["remainingUsd"]), f(&limited["spentUsd"]), limited["currency"].clone()), (0.0, 40.0, json!("GBP")), "never below zero");
+    let read = (f(&limited["budgetUsd"]), f(&limited["spentUsd"]), limited["hasCredits"].clone(), limited["currency"].clone());
+    assert_eq!(read, (30.0, 40.0, json!(false), json!("GBP")), "the limit is reached");
+    assert!([&capped, &limited].iter().all(|limit| limit.get("remainingUsd").is_none()), "a limit is no balance");
+
+    let off = balance(json!({"enabled": false, "limit": {"amount_minor": 15_000}, "used": {"amount_minor": 0}}));
+    assert_eq!((f(&off["budgetUsd"]), off["hasCredits"].clone()), (150.0, json!(false)), "spending past the plan is switched off");
+    let empty = balance(json!({"enabled": true, "disabled_reason": "out_of_credits", "limit": {"amount_minor": 15_000}, "used": {"amount_minor": 0}}));
+    assert_eq!(empty["hasCredits"], false);
 
     let unlimited = balance(json!({"limit": {"amount_minor": 0}, "used": {"amount_minor": 400}}));
     assert_eq!(unlimited["source"], "anthropic-oauth-extra", "a limit of zero states no budget; the extra-usage balance stands");

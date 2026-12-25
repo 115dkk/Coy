@@ -558,6 +558,7 @@
   "Skip setup?": "略過設定？",
   "Small letters a to z, digits and hyphens, at most 64.": "只能使用小寫英文字母（a 到 z）、數字和連字號，最多 64 個字元。",
   "Some attachments could not be brought back. Attach them again.": "部分附件無法復原，請重新附加。",
+  "Spent this month: {{spent}} of {{limit}}": "本月已使用：{{spent}}，上限 {{limit}}",
   "Split down": "向下分割",
   "Split right": "向右分割",
   "Stage this part": "暫存這部分的變更",
