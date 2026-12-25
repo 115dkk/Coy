@@ -3,8 +3,10 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 use mixdog_app_server_client::Json;
+use mixdog_protocol::command_rules::CommandRuleHit;
 use mixdog_protocol::{
-    AutoModeVerdict, CompactionStatus, ItemMeta, ItemStatus, MaybeBlob, RoomLine, ThreadItem, TurnEndChanges, TurnEndStatus, UserRowDetails,
+    AutoModeVerdict, COMMAND_RULE_META, CompactionStatus, ItemMeta, ItemStatus, MaybeBlob, RoomLine, ThreadItem, ToolMeta, TurnEndChanges, TurnEndStatus,
+    UserRowDetails,
 };
 use mixdog_view_model::card_model::{card_input::CardOptions, derive_tool_card_model};
 use mixdog_view_model::errors::error_presentation::describe_error;
@@ -45,6 +47,9 @@ pub struct ToolCard {
     /// The files that the call has sent to a phone.
     #[serde(skip)]
     pub sent: Option<Box<SentCard>>,
+    /// The rule of the person's list that forbade the command, so that it did not run (ADR 0031).
+    #[serde(skip)]
+    pub forbidden: Option<Box<CommandRuleHit>>,
     /// The one file that the call reads or changes.
     #[serde(skip)]
     pub file: Option<ToolFile>,
@@ -288,6 +293,12 @@ fn summary_is_prose(tool: &str, input: &Json) -> bool {
     }
 }
 
+/// Why the person's list let the call not run.
+fn forbidden(meta: &ToolMeta) -> Option<CommandRuleHit> {
+    let rule = meta.rule.clone().filter(|_| meta.code == COMMAND_RULE_META)?;
+    Some(CommandRuleHit { rule, message: meta.message.clone() })
+}
+
 /// The file that an edit names. The model lists the arguments of an edit as they came (`file_path=a.txt`).
 fn edited_file(tool: &str, input: &Json) -> Option<String> {
     let path = ["file_path", "path"].iter().find_map(|key| input[*key].as_str()).filter(|path| !path.trim().is_empty())?;
@@ -387,6 +398,7 @@ impl Row {
                 } else if card.aggregate {
                     card.detail_line = mixdog_view_model::card_model::prefix_elapsed(&card.detail_line, model["elapsed"].as_str().unwrap_or_default());
                 }
+                card.forbidden = run.tool_meta.as_ref().and_then(forbidden).map(Box::new);
                 let verdict = run.tool_meta.and_then(|meta| meta.verdict);
                 if let Some(shown) = shown {
                     if let Some(summary) = shown.summary {

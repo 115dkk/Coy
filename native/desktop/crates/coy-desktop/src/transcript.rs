@@ -277,6 +277,8 @@ pub enum TranscriptEvent {
     FileAct { transfer: String, act: FileAct },
     /// The settings of the phones are asked for, where one of them keeps files from being sent.
     ShowPhones,
+    /// The rule of the person's list is asked for that has blocked a command.
+    ShowCommandRule(String),
 }
 
 impl EventEmitter<TranscriptEvent> for TranscriptView {}
@@ -567,7 +569,7 @@ impl RowView {
             // Only a rendered running row schedules its next refresh. Replacing the row drops the task.
             self.tick(cx);
             card.running_elapsed(now_ms()).map(|text| tool_words::outcome(&strings, name, &text))
-        } else if verdict.is_some() {
+        } else if verdict.is_some() || card.forbidden.is_some() {
             // The band under the header says the rest; the text of the denial is the agent's.
             Some(strings.t("Blocked").into_owned())
         } else {
@@ -629,6 +631,12 @@ impl RowView {
                 )
             })
             .children(verdict.as_ref().map(|verdict| crate::verdict::band(verdict, app, cx)))
+            .children(card.forbidden.as_ref().map(|hit| {
+                let rule = hit.rule.clone();
+                let show = crate::widgets::button("show-rule", t(cx, "Show rule"), Look::Plain, true, app)
+                    .on_click(cx.listener(move |this, _, _, cx| this.emit(TranscriptEvent::ShowCommandRule(rule.clone()), cx)));
+                crate::verdict::rule_band(hit, show, app, cx)
+            }))
             .into_any_element()
     }
 

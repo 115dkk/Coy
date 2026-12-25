@@ -2,7 +2,9 @@
 
 Two lists decide about shell commands before anything else does: commands that **always run** and commands that **never run**. They hold in every mode, whether auto mode is on or off, for conversations, their agents, ultracode runs and automations. No model is asked, so they cost nothing and give the same answer each time. [ADR 0031](adr/0031-the-persons-command-lists-decide-first.md) has the decisions.
 
-The lists are the top-level `commandRules` section of `mixdog-config.json`. Both start empty; the entries below are examples.
+Write them in the app under **Settings → Command permissions** (`/permissions` in the message field). For each forbidden command the page shows the whole text that the agent will read, and a field there tells what the lists make of a line, without running it. The card of a blocked call names the rule and leads to it.
+
+The lists are the top-level `commandRules` section of `mixdog-config.json`, which you can edit instead. Both start empty; the entries below are examples.
 
 ```json
 {
