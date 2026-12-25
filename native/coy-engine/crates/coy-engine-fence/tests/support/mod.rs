@@ -69,28 +69,47 @@ mod of_windows {
     use std::path::Path;
     use std::process::Command;
     use std::ptr::{null, null_mut};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
     use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
     use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE};
 
     /// Puts a word where the program will look for one.
+    ///
+    /// It needs a window of its own: without one, `EmptyClipboard` leaves the clipboard to nobody, and then `SetClipboardData` may fail,
+    /// as its documentation says. Other programs open the clipboard as well, so it is tried for some seconds.
     pub fn fill_the_clipboard() {
         const CF_UNICODETEXT: u32 = 13;
         let word: Vec<u16> = "secret\0".encode_utf16().collect();
-        // SAFETY: the memory is as long as the word, and belongs to the clipboard once it has taken it.
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: the memory is as long as the word, and belongs to the clipboard once it has taken it. The class is the system's, its name
+        // ends with a zero, and the window is this thread's and goes before the function ends.
         unsafe {
             let memory = GlobalAlloc(GMEM_MOVEABLE, size_of_val(word.as_slice()));
             let place = GlobalLock(memory).cast::<u16>();
             place.copy_from_nonoverlapping(word.as_ptr(), word.len());
             GlobalUnlock(memory);
-            // Without a window it belongs to nobody, and `EmptyClipboard` makes it the caller's.
-            assert!(OpenClipboard(null_mut()) != 0 && EmptyClipboard() != 0, "{}", std::io::Error::last_os_error());
-            assert!(!SetClipboardData(CF_UNICODETEXT, memory).is_null(), "{}", std::io::Error::last_os_error());
-            CloseClipboard();
+            let window = CreateWindowExW(0, class.as_ptr(), null(), 0, 0, 0, 0, 0, HWND_MESSAGE, null_mut(), null_mut(), null());
+            assert!(!window.is_null(), "{}", std::io::Error::last_os_error());
+            let until = Instant::now() + Duration::from_secs(10);
+            loop {
+                let opened = OpenClipboard(window) != 0;
+                let filled = opened && EmptyClipboard() != 0 && !SetClipboardData(CF_UNICODETEXT, memory).is_null();
+                let error = std::io::Error::last_os_error();
+                if opened {
+                    CloseClipboard();
+                }
+                if filled {
+                    break;
+                }
+                assert!(Instant::now() < until, "{error}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            DestroyWindow(window);
         }
     }
 

@@ -102,12 +102,18 @@ fn reads_settings() -> bool {
     unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, name.as_ptr(), 0, KEY_READ, &raw mut opened) == 0 && RegCloseKey(opened) == 0 }
 }
 
-/// Whether anything lies there that it could have. An empty clipboard and one that is out of reach look the same.
+/// Whether anything lies there that it could have. An empty clipboard and one that is out of reach look the same. Another program may have
+/// it open at the moment, so it is tried for a fifth of a second.
 fn reads_clipboard() -> bool {
     // SAFETY: no window has to own the clipboard while it is open, and what lies there is neither kept nor looked at.
     unsafe {
-        if OpenClipboard(null_mut()) == 0 {
-            return false;
+        let mut tries = 10;
+        while OpenClipboard(null_mut()) == 0 {
+            tries -= 1;
+            if tries == 0 {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let kind = if CountClipboardFormats() > 0 { EnumClipboardFormats(0) } else { 0 };
         let has = kind != 0 && !GetClipboardData(kind).is_null();
