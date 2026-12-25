@@ -1,20 +1,22 @@
 //! The list of sessions: every session `thread/list` names, kept current from the app feed's thread events, newest first,
 //! with the waiting marks its summary, its open lane and the pending approvals give it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
-use mixdog_app_server_client::RpcNotification;
+use mixdog_app_server_client::{Json, RpcNotification};
 use mixdog_protocol::{ThreadActiveFlag, ThreadStatus, ThreadSummary};
 use serde::Deserialize;
 
-use crate::{Approval, ApprovalKind, Lane};
+use crate::{Approval, ApprovalKind, HowFar, Lane};
 
 #[derive(Default)]
 pub struct SessionIndex {
     threads: IndexMap<String, ThreadSummary>,
     /// Those that left the list and are still there. The core tells of them once more when their last turn comes to its end.
     unlisted: HashSet<String>,
+    /// How far those are that keep a list of steps.
+    how_far: HashMap<String, HowFar>,
 }
 
 impl SessionIndex {
@@ -22,6 +24,7 @@ impl SessionIndex {
     pub fn replace(&mut self, threads: Vec<ThreadSummary>) {
         self.threads = threads.into_iter().map(|thread| (thread.id.0.clone(), thread)).collect();
         self.unlisted.clear();
+        self.how_far.clear();
     }
 
     pub fn upsert(&mut self, summary: ThreadSummary) {
@@ -30,6 +33,23 @@ impl SessionIndex {
 
     pub fn get(&self, id: &str) -> Option<&ThreadSummary> {
         self.threads.get(id)
+    }
+
+    /// Takes over what the summary of a session says of its steps; true when that is something else than before. The summary is read as the core
+    /// sent it, for a core that says nothing of them is read as well.
+    pub fn tell_how_far(&mut self, id: &str, summary: &Json) -> bool {
+        let told = HowFar::read(&summary["todo"]);
+        let changed = self.how_far.get(id) != told.as_ref();
+        match told {
+            Some(told) => self.how_far.insert(id.to_owned(), told),
+            None => self.how_far.remove(id),
+        };
+        changed
+    }
+
+    /// How far a session is with its steps, as its summary last said it.
+    pub fn how_far(&self, id: &str) -> Option<&HowFar> {
+        self.how_far.get(id)
     }
 
     /// Follows one app-feed notification; true when the list changed.
@@ -42,9 +62,10 @@ impl SessionIndex {
                 Ok(summary) if method == "thread/summary/updated" && self.unlisted.contains(summary.id.as_str()) => false,
                 Ok(summary) => {
                     self.unlisted.remove(summary.id.as_str());
+                    let went_on = self.tell_how_far(summary.id.as_str(), &params["thread"]);
                     let changed = self.threads.get(summary.id.as_str()) != Some(&summary);
                     self.upsert(summary);
-                    changed
+                    changed || went_on
                 }
                 Err(_) => false,
             },
@@ -52,6 +73,7 @@ impl SessionIndex {
                 if method == "thread/unlisted" {
                     self.unlisted.insert(id.to_owned());
                 }
+                self.how_far.remove(id);
                 self.threads.shift_remove(id).is_some()
             }),
             "thread/archived" | "thread/unarchived" => {
@@ -181,6 +203,27 @@ mod tests {
         let ids: Vec<&str> = index.listed().iter().map(|thread| thread.id.as_str()).collect();
         assert_eq!(ids, ["touched", "new", "old"]);
         assert_eq!(index.archived().iter().map(|thread| thread.id.as_str()).collect::<Vec<_>>(), ["archived"]);
+    }
+
+    #[test]
+    fn a_summary_says_how_far_its_session_is() {
+        let mut index = SessionIndex::default();
+        let told = |todo: serde_json::Value| {
+            let mut thread = serde_json::to_value(summary("a", 1, json!({}))).unwrap();
+            thread["todo"] = todo;
+            notification("thread/summary/updated", json!({ "thread": thread }))
+        };
+        let count = |index: &SessionIndex| index.how_far("a").map(|far| (far.count.done, far.count.of));
+        assert!(index.apply(&told(json!(null))));
+        assert_eq!(count(&index), None);
+        assert!(index.apply(&told(json!({ "completed": 3, "total": 8 }))), "nothing else has changed");
+        assert_eq!(count(&index), Some((3, 8)));
+        assert!(!index.apply(&told(json!({ "completed": 3, "total": 8 }))));
+        assert!(index.apply(&notification("thread/summary/updated", json!({ "thread": summary("a", 1, json!({})) }))), "the list is gone");
+        assert_eq!(count(&index), None);
+        index.apply(&told(json!({ "completed": 3, "total": 8 })));
+        index.apply(&notification("thread/deleted", json!({ "threadId": "a" })));
+        assert_eq!(count(&index), None);
     }
 
     #[test]
