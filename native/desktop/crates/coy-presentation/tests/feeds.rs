@@ -619,6 +619,10 @@ async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted()
     peer.send("t", 3, "thread/context/updated", context(json!(64_000)));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.context("t").map(|it| it.percent()), Some(50), "the provider's own count comes first");
+    let use_of = peer.model.context("t").unwrap();
+    assert_eq!([64_001, 64_000].map(|size| use_of.exceeds(size)), [false, true]);
+    let part = coy_presentation::ContextUse { used: 95_000, window: 190_000, size: 200_000 };
+    assert_eq!([100_001, 100_000].map(|size| part.exceeds(size)), [false, true], "of 100k, too, the model keeps a twentieth to itself");
 
     // The person's own compaction is no turn, and it is shown like the one inside a turn.
     let runtime = |status: Json| json!({"threadId":"t","value":{"busy":false,"spinner":null,"commandBusy":true,"commandStatus":status}});
@@ -628,6 +632,22 @@ async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted()
     peer.send("t", 5, "thread/runtime/updated", runtime(Json::Null));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.activity("t"), None);
+}
+
+/// The core takes another size with the next turn, and says at once which one that will be.
+#[tokio::test]
+async fn an_open_session_says_which_size_of_the_context_it_goes_on_with() {
+    let mut peer = Peer::open().await;
+    let route = |window: Json| json!({"provider":"p","model":"m","selectedContextWindow":window});
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"route":route(json!(500_000))},"items":[]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.chosen_window("t"), Some(500_000));
+    peer.send("t", 2, "thread/route/updated", json!({"threadId":"t","value":route(json!(1_000_000))}));
+    assert!(peer.change().await.lanes_changed, "though its provider and its model are the same");
+    assert_eq!(peer.model.chosen_window("t"), Some(1_000_000));
+    peer.send("t", 3, "thread/route/updated", json!({"threadId":"t","value":route(Json::Null)}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.chosen_window("t"), None);
 }
 
 #[tokio::test]

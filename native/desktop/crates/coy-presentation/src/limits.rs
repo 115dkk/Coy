@@ -1,0 +1,312 @@
+//! What the providers report of an account's limits, credits and balance (`usage/getUsageDashboard`, and the `usage` section's
+//! `dashboard`, which the core sends by itself), and which part of it is about the model that a conversation runs on.
+
+use serde_json::Value;
+
+use crate::models::provider_label;
+
+/// With so little left, in percent, a limit is nearly used up.
+pub const NEARLY_USED_UP: i64 = 10;
+
+/// A limit of a month past the plan. What an account has in credits says it, and it is none that a request runs into by itself.
+const MONTH_PAST_THE_PLAN: &str = "EXTRA";
+
+/// A limit: the share that is used of what may be used until a time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Limit {
+    /// As the provider names it: `5H`, `7D`, `weekly`. A limit for some models may carry them in it: `7D Fable`.
+    pub label: String,
+    /// The models it is for; empty for all.
+    pub models: String,
+    /// Percent. `None`: the provider names the limit and not its use.
+    pub used: Option<f64>,
+    pub resets_at: Option<i64>,
+}
+
+/// What an account may spend past its limits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Credits {
+    /// What the account holds; `None` when the provider does not say.
+    pub left: Option<Holds>,
+    /// How much of a month's limit is spent, and the limit. An account that holds nothing can have one, too.
+    pub month: Option<(f64, f64)>,
+    /// Of the amounts of money; dollars when nobody says otherwise.
+    pub currency: Option<String>,
+    /// Requests go on with them once a limit is reached.
+    pub on: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Holds {
+    Unlimited,
+    /// So many credits.
+    Count(u64),
+    Money(f64),
+}
+
+/// What one provider reports for the account in use.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Limits {
+    pub id: String,
+    /// The provider's name.
+    pub provider: String,
+    pub limits: Vec<Limit>,
+    /// What is left to spend, of a provider that is paid by use.
+    pub remaining_usd: Option<f64>,
+    pub credits: Option<Credits>,
+    pub updated_at: Option<i64>,
+}
+
+/// What a person who works with one model can still use.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Left<'a> {
+    /// Each limit that a request to the model counts for, and what is left of it, in percent as a person reads it.
+    pub limits: Vec<(&'a Limit, i64)>,
+    pub credits: Option<Holds>,
+    pub currency: Option<&'a str>,
+    pub balance: Option<f64>,
+}
+
+impl Left<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.limits.is_empty() && self.credits.is_none() && self.balance.is_none()
+    }
+
+    /// The limits that are nearly used up.
+    pub fn nearly_used_up(&self) -> impl Iterator<Item = (&Limit, i64)> {
+        self.limits.iter().filter(|(_, left)| *left <= NEARLY_USED_UP).map(|(limit, left)| (*limit, *left))
+    }
+}
+
+/// Epoch milliseconds: some providers give seconds.
+pub fn moment(value: &Value) -> Option<i64> {
+    let at = value.as_f64().filter(|at| *at > 0.0)?;
+    Some(if at < 1e12 { at * 1000.0 } else { at } as i64)
+}
+
+/// Whether the model's id has `name` as a part of its own, as the core reads it (`accounts::policy::names_model`): `claude-fable-5` is a
+/// Fable, and `fabled-1` is none.
+fn is_named(model: &str, name: &str) -> bool {
+    let between = |c: char| matches!(c, '-' | '_' | '/' | '.' | '@');
+    let (model, name) = (model.to_lowercase(), name.trim().to_lowercase());
+    !name.is_empty()
+        && model.match_indices(&name).any(|(at, _)| {
+            let (before, after) = (model[..at].chars().next_back(), model[at + name.len()..].chars().next());
+            before.is_none_or(between) && after.is_none_or(between)
+        })
+}
+
+impl Limit {
+    fn read(value: &Value) -> Limit {
+        let text = |key: &str| value[key].as_str().unwrap_or_default().trim().to_owned();
+        Limit { label: text("label"), models: text("group"), used: value["usedPct"].as_f64(), resets_at: moment(&value["resetAt"]) }
+    }
+
+    /// How long it runs, in the provider's words, and the models that its label names behind that.
+    pub fn parts(&self) -> (&str, &str) {
+        self.label.split_once(' ').filter(|(span, _)| span.starts_with(|c: char| c.is_ascii_digit())).unwrap_or((&self.label, ""))
+    }
+
+    /// Whether it is for some models, of which `model` is one; `None` for a limit for all.
+    fn is_for(&self, model: &str) -> Option<bool> {
+        let (_, named) = self.parts();
+        let names = if named.is_empty() { &self.models } else { named };
+        (!names.is_empty()).then(|| names.split('/').any(|name| is_named(model, name)))
+    }
+}
+
+impl Credits {
+    /// Credits that are allowed are read even when the provider names none, so that they can be disallowed.
+    fn read(row: &Value) -> Option<Credits> {
+        let credits = &row["credits"];
+        let on = row["useCredits"] == true;
+        let left = match credits["balance"].as_f64() {
+            _ if credits["unlimited"] == true => Some(Holds::Unlimited),
+            Some(left) if credits["unit"] == "usd" => Some(Holds::Money(left)),
+            left => left.map(|left| Holds::Count(left.max(0.0).round() as u64)),
+        };
+        let month = credits["spent"].as_f64().zip(credits["monthlyLimit"].as_f64());
+        let currency = credits["currency"].as_str().map(str::to_owned);
+        (on || credits.is_object()).then_some(Credits { left, month, currency, on })
+    }
+
+    /// What the account holds, where that matters to somebody who works: it holds something, or requests may go on with it.
+    fn of_use(&self) -> Option<Holds> {
+        self.left.filter(|left| self.on || !matches!(left, Holds::Count(0)) && !matches!(left, Holds::Money(left) if *left <= 0.0))
+    }
+}
+
+impl Limits {
+    /// A provider that the person has signed in to or given a key, when it reports anything.
+    pub fn read(row: &Value) -> Option<Limits> {
+        if row["authenticated"] != true {
+            return None;
+        }
+        let limits: Vec<Limit> = row["windows"].as_array().into_iter().flatten().map(Limit::read).collect();
+        let credits = Credits::read(row);
+        // With credits, that is what they come to, and they say it.
+        let remaining_usd = row["remainingUsd"].as_f64().filter(|_| credits.is_none());
+        let reports = !limits.is_empty() || remaining_usd.is_some() || credits.is_some();
+        let id = row["id"].as_str()?.to_owned();
+        let provider = provider_label(&id, row);
+        reports.then(|| Limits { id, provider, limits, remaining_usd, credits, updated_at: moment(&row["updatedAt"]) })
+    }
+
+    /// The providers of a dashboard that report something.
+    pub fn list(dashboard: &Value) -> Vec<Limits> {
+        dashboard["rows"].as_array().into_iter().flatten().filter_map(Limits::read).collect()
+    }
+
+    /// What is known after `dashboard` was told. The core answers a question with the one that it put together last, which may be hours old,
+    /// while it goes on sending newer ones by itself. So what was measured after that one was put together stays.
+    pub fn settle(known: &[Limits], dashboard: &Value) -> Vec<Limits> {
+        let checked_at = moment(&dashboard["checkedAt"]);
+        let mut settled = Limits::list(dashboard);
+        for (at, newer) in known.iter().enumerate().filter(|(_, limits)| checked_at.is_some() && limits.updated_at > checked_at) {
+            match settled.iter_mut().find(|limits| limits.id == newer.id) {
+                Some(older) => *older = newer.clone(),
+                None => settled.insert(at.min(settled.len()), newer.clone()),
+            }
+        }
+        settled
+    }
+
+    /// The limits that a request to `model` counts for. A family's own week at Anthropic counts beside the ones for every model. Elsewhere
+    /// a model that is named in limits draws on those alone. A row does not say which models a limit leaves out, so this is the rule of
+    /// `accounts::policy` as far as the names tell it.
+    fn binding(&self, model: &str) -> Vec<&Limit> {
+        let known = self.limits.iter().filter(|limit| limit.label != MONTH_PAST_THE_PLAN);
+        let binding: Vec<&Limit> = known.filter(|limit| limit.is_for(model) != Some(false)).collect();
+        let of_its_own = |limit: &Limit| !limit.parts().1.is_empty();
+        if self.id.starts_with("anthropic") || !binding.iter().any(|limit| of_its_own(limit)) {
+            return binding;
+        }
+        binding.into_iter().filter(|limit| of_its_own(limit)).collect()
+    }
+
+    /// What is left for somebody who works with `model`.
+    pub fn left(&self, model: &str) -> Left<'_> {
+        let left = |used: f64| 100 - used.clamp(0.0, 100.0).round() as i64;
+        Left {
+            limits: self.binding(model).into_iter().filter_map(|limit| Some((limit, left(limit.used?)))).collect(),
+            credits: self.credits.as_ref().and_then(Credits::of_use),
+            currency: self.credits.as_ref().and_then(|credits| credits.currency.as_deref()),
+            balance: self.remaining_usd,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{Credits, Holds, Limit, Limits, moment};
+
+    fn row(fields: Value) -> Option<Limits> {
+        let mut row =
+            json!({ "id": "openai-oauth", "label": "OpenAI OAuth", "authenticated": true, "windows": [], "remainingUsd": null, "updatedAt": 1_790_000_000 });
+        row.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        Limits::read(&row)
+    }
+
+    #[test]
+    fn a_provider_that_reports_nothing_is_not_listed() {
+        assert_eq!(row(json!({})), None);
+        assert_eq!(row(json!({ "authenticated": false, "remainingUsd": 3.0 })), None);
+        let paid = row(json!({ "remainingUsd": 3.0 })).unwrap();
+        assert_eq!((paid.provider.as_str(), paid.remaining_usd, paid.updated_at), ("OpenAI OAuth", Some(3.0), Some(1_790_000_000_000)));
+        assert_eq!(row(json!({ "credits": null, "useCredits": false })), None);
+        let allowed = Credits { left: None, month: None, currency: None, on: true };
+        assert_eq!(row(json!({ "credits": null, "useCredits": true })).unwrap().credits, Some(allowed.clone()));
+        let kept = row(json!({ "credits": { "balance": 1 } })).unwrap();
+        assert_eq!(kept.credits, Some(Credits { left: Some(Holds::Count(1)), on: false, ..allowed }), "not unless the person says so");
+        let limited =
+            row(json!({ "windows": [{ "label": "5h", "usedPct": 41.6, "resetAt": 1_790_000_000_000_i64 }, { "label": "weekly", "group": "Opus" }] })).unwrap();
+        assert_eq!((limited.limits[0].used, limited.limits[0].resets_at), (Some(41.6), Some(1_790_000_000_000)));
+        assert_eq!((limited.limits[1].used, limited.limits[1].resets_at), (None, None));
+        assert_eq!(moment(&json!(0)), None);
+    }
+
+    #[test]
+    fn what_an_account_holds_is_a_count_or_money_or_unknown() {
+        let left = |credits: Value| row(json!({ "credits": credits, "useCredits": true })).unwrap().credits.unwrap().left;
+        assert_eq!(left(json!({ "unit": "credits", "balance": 8937.64 })), Some(Holds::Count(8_938)));
+        assert_eq!(left(json!({ "unit": "usd", "balance": 12.5, "monthlyLimit": 50 })), Some(Holds::Money(12.5)));
+        assert_eq!(left(json!({ "unlimited": true })), Some(Holds::Unlimited));
+        assert_eq!(left(json!({ "unit": "credits", "balance": null })), None);
+    }
+
+    /// The labels are those that the core gives (`usage_normalize`, `usage_antigravity`, `usage_cursor`).
+    #[test]
+    fn only_the_limits_that_a_request_counts_for_are_told() {
+        let told = |id: &str, limits: &[(&str, &str)], model: &str| -> Vec<String> {
+            let windows: Vec<Value> = limits.iter().map(|(label, group)| json!({ "label": label, "group": group, "usedPct": 10 })).collect();
+            let limits = row(json!({ "id": id, "windows": windows })).unwrap();
+            limits.left(model).limits.iter().map(|(limit, _)| format!("{} {}", limit.label, limit.models).trim().to_owned()).collect()
+        };
+        let anthropic = [("5H", ""), ("7D", ""), ("7D Opus", ""), ("7D Fable", ""), ("7D Mythos", ""), ("7D Claude code", ""), ("EXTRA", "")];
+        assert_eq!(told("anthropic-oauth", &anthropic, "claude-fable-5-2"), ["5H", "7D", "7D Fable"]);
+        assert_eq!(told("anthropic-oauth", &anthropic, "claude-mythos-5"), ["5H", "7D", "7D Mythos"]);
+        assert_eq!(told("anthropic-oauth", &anthropic, "claude-haiku-5-5"), ["5H", "7D"], "a family without a limit of its own");
+        let openai = [("5H", ""), ("7D", ""), ("5H GPT-6-Spark", ""), ("7D GPT-6-Spark", "")];
+        assert_eq!(told("openai-oauth", &openai, "gpt-6.3-astra"), ["5H", "7D"]);
+        assert_eq!(told("openai-oauth", &openai, "gpt-6-spark"), ["5H GPT-6-Spark", "7D GPT-6-Spark"], "counted apart from the plan's own");
+        let antigravity = [("5H", "Gemini"), ("7D", "Gemini"), ("7D Argon", ""), ("5H Claude/GPT", ""), ("7D Claude/GPT", "")];
+        assert_eq!(told("antigravity-oauth", &antigravity, "gemini-3.8-flash"), ["5H Gemini", "7D Gemini"]);
+        assert_eq!(told("antigravity-oauth", &antigravity, "gemini-argon-1"), ["7D Argon"]);
+        assert_eq!(told("antigravity-oauth", &antigravity, "claude-opus-5-5"), ["5H Claude/GPT", "7D Claude/GPT"]);
+        assert_eq!(told("cursor-oauth", &[("Basic", ""), ("API", "")], "composer-2"), ["Basic", "API"], "a row does not say which of them");
+        assert_eq!(told("grok-oauth", &[("W", "")], "grok-5"), ["W"]);
+    }
+
+    #[test]
+    fn a_family_is_a_part_of_the_name_and_not_of_a_word() {
+        let limit = |label: &str| Limit { label: label.into(), models: String::new(), used: None, resets_at: None };
+        assert_eq!([limit("7D Fable").is_for("anthropic/claude-fable-5"), limit("7D Fable").is_for("fabled-1")], [Some(true), Some(false)]);
+        assert_eq!([limit("7D").is_for("fabled-1"), limit("GEMINI PRO").is_for("fabled-1")], [None, None], "no time stands before it");
+    }
+
+    #[test]
+    fn what_is_left_is_the_rest_of_what_the_page_calls_used() {
+        let windows =
+            json!([{ "label": "5H", "usedPct": 38.4 }, { "label": "7D", "usedPct": 89.4 }, { "label": "7D Fable", "usedPct": 140 }, { "label": "M" }]);
+        let limits = row(json!({ "id": "anthropic-oauth", "windows": windows })).unwrap();
+        let left = limits.left("claude-fable-5");
+        assert_eq!(left.limits.iter().map(|(_, left)| *left).collect::<Vec<_>>(), [62, 11, 0], "a limit whose use is not known says nothing");
+        assert_eq!(left.nearly_used_up().map(|(limit, left)| (limit.label.as_str(), left)).collect::<Vec<_>>(), [("7D Fable", 0)]);
+        assert!(limits.left("claude-opus-5").nearly_used_up().next().is_none(), "another family's limit is not this model's");
+    }
+
+    #[test]
+    fn credits_are_told_of_where_there_are_some_or_they_may_be_used() {
+        let left = |credits: Value, on: bool| row(json!({ "credits": credits, "useCredits": on })).unwrap().left("m").credits;
+        let nothing = json!({ "unit": "usd", "balance": 0, "monthlyLimit": 150, "spent": 0 });
+        assert_eq!([left(nothing.clone(), false), left(nothing, true)], [None, Some(Holds::Money(0.0))]);
+        assert_eq!(left(json!({ "unit": "credits", "balance": 12 }), false), Some(Holds::Count(12)));
+        assert_eq!(left(json!({ "unit": "usd", "balance": null, "monthlyLimit": 150 }), true), None, "nobody says it, and a limit is no balance");
+        assert!(row(json!({ "credits": { "unit": "credits", "balance": 0 } })).unwrap().left("m").is_empty());
+    }
+
+    #[test]
+    fn a_key_has_a_balance_where_its_provider_tells_one() {
+        let paid = row(json!({ "id": "deepseek", "remainingUsd": 12.5 })).unwrap();
+        assert_eq!((paid.left("deepseek-v4").balance, paid.left("deepseek-v4").limits.len()), (Some(12.5), 0));
+        assert_eq!(row(json!({ "id": "openai", "usedUsd": 3.0 })), None, "what was spent is not what is left");
+    }
+
+    #[test]
+    fn an_answer_that_was_put_together_before_does_not_undo_what_was_told_since() {
+        let row = |id: &str, used: i64, at: i64| json!({ "id": id, "authenticated": true, "windows": [{ "label": "5H", "usedPct": used }], "updatedAt": at });
+        let dashboard = |at: i64, rows: Value| json!({ "checkedAt": at, "rows": rows });
+        let used = |limits: &[Limits]| limits.iter().map(|limits| (limits.id.clone(), limits.limits[0].used.unwrap() as i64)).collect::<Vec<_>>();
+        let hour = 3_600_000;
+        let now = 1_790_000_000_000;
+        let known = Limits::settle(&[], &dashboard(now, json!([row("a", 80, now), row("b", 5, now - 3 * hour)])));
+        assert_eq!(used(&known), [("a".into(), 80), ("b".into(), 5)]);
+        // It was offline when the core put this one together, and `a` had nothing to say.
+        let older = Limits::settle(&known, &dashboard(now - hour, json!([row("b", 6, now - hour)])));
+        assert_eq!(used(&older), [("a".into(), 80), ("b".into(), 6)]);
+        let newer = Limits::settle(&known, &dashboard(now + hour, json!([row("b", 7, now + hour)])));
+        assert_eq!(used(&newer), [("b".into(), 7)], "the person has signed out of `a`");
+    }
+}
