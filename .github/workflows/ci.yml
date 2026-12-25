@@ -1040,12 +1040,15 @@ jobs:
           retention-days: 1
       # The whole folder was kept until 2026-12-25: 3.8 GB on Windows, which grew with every change of the lockfile and pushed the caches of
       # the other jobs out of the 10 GB that a repository has. The core's tests on Windows then compiled everything anew, for 48 minutes.
+      # No pull request comes here, so a fault costs the entry and not the run of main.
       - name: Keep only the third-party dependencies in the cache
+        id: prune
         if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        continue-on-error: true
         working-directory: .
         run: node scripts/ci/prune-core-target.mjs --target native/desktop/target --profile debug --lockfile native/desktop/Cargo.lock
       - name: Keep the compiled dependencies
-        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        if: steps.prune.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
