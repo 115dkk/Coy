@@ -801,6 +801,7 @@ impl PageDocument {
             }
             ToDesktop::Caret { x, y, width, height } => self.take_text_at(Some(Bounds::new(point(px(x), px(y)), size(px(width), px(height)))), window, cx),
             ToDesktop::CaretGone => self.take_text_at(None, window, cx),
+            ToDesktop::Extent(_) => {}
             // Both ends judge an address, so that neither has to be believed.
             ToDesktop::Open { url } => {
                 let Ok(url) = Url::parse(&url) else { return };

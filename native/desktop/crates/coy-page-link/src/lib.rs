@@ -22,5 +22,5 @@ pub use address::{Place, Shows, Side, Typed, address_typed, at_home, place, side
 pub use client::{Incoming, PageClient};
 pub use folders::Folders;
 pub use link::{End, LONGEST_LINE, SendError};
-pub use message::{Choice, Dialog, DialogKind, Edit, Facts, Files, Menu, Missing, Row, ToDesktop, ToEngine, Why};
+pub use message::{Choice, Dialog, DialogKind, Edit, Extent, Facts, Files, Menu, Missing, Row, ToDesktop, ToEngine, Why};
 pub use server::{Heard, PageServer};

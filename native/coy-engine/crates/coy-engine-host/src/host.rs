@@ -1,5 +1,6 @@
 //! The main loop, and the pages with their links and frames.
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
@@ -49,6 +50,9 @@ const HEARD: Duration = Duration::from_millis(16);
 
 /// How long after a page that nobody may see was left it may still be heard. It is not gone at once, and nothing tells whose title a title is.
 const ECHO: Duration = Duration::from_secs(2);
+
+/// The sizes that a page can be shown at, in percent.
+const SIZES: RangeInclusive<u16> = 25..=500;
 
 /// `about:blank`, where a page goes that has nowhere to go back to.
 const NOWHERE: &str = "about:blank";
@@ -107,6 +111,7 @@ struct Held<P> {
     facts: Facts,
     cursor: Option<ToDesktop>,
     caret: Option<ToDesktop>,
+    extent: Option<ToDesktop>,
     dialogs: Vec<Dialog>,
     /// The choices, files and menus that are open on the desktop, by their numbers. They are for the person who has just pressed something, so
     /// one that comes back is not told of them again.
@@ -279,6 +284,7 @@ impl<E: Engine> Host<E> {
             facts,
             cursor: None,
             caret: None,
+            extent: None,
             dialogs: Vec::new(),
             open: Vec::new(),
             missed: None,
@@ -340,7 +346,7 @@ impl<P: Page> Held<P> {
         let (max_width, max_height) = limits.frame;
         self.say(&ToDesktop::Ready { page_id: id.into(), frames: self.name.clone(), max_width, max_height });
         self.say(&ToDesktop::Facts(self.facts.clone()));
-        let known = [self.cursor.clone(), self.caret.clone(), self.missed.take()].into_iter().flatten();
+        let known = [self.cursor.clone(), self.caret.clone(), self.extent.clone(), self.missed.take()].into_iter().flatten();
         for message in known.chain(self.dialogs.clone().into_iter().map(ToDesktop::Dialog)) {
             self.say(&message);
         }
@@ -403,6 +409,12 @@ impl<P: Page> Held<P> {
                     self.page.leave(id);
                 }
             }
+            ToEngine::ScrollTo { x, y } => {
+                if x.is_finite() && y.is_finite() && self.astray.is_none() {
+                    self.page.scroll_to(x.max(0.), y.max(0.));
+                }
+            }
+            ToEngine::Zoom { percent } => self.page.zoom(percent.clamp(*SIZES.start(), *SIZES.end())),
             // Not for the page.
             ToEngine::Input { .. } | ToEngine::Close | ToEngine::Hello { .. } | ToEngine::Unknown => {}
         }
@@ -496,6 +508,7 @@ impl<P: Page> Held<P> {
                     ToDesktop::Cursor { .. } => self.cursor = Some(message.clone()),
                     ToDesktop::Caret { .. } => self.caret = Some(message.clone()),
                     ToDesktop::CaretGone => self.caret = None,
+                    ToDesktop::Extent(_) => self.extent = Some(message.clone()),
                     ToDesktop::Dialog(dialog) => self.dialogs.push(dialog.clone()),
                     ToDesktop::DialogGone { id } => {
                         self.dialogs.retain(|dialog| dialog.id != *id);
