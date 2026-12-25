@@ -298,6 +298,7 @@ pub fn told(told: &Told, app: &AppTheme) -> Div {
     });
     // In a narrow window it goes on in a second line: it does not go under the buttons.
     let line = div().min_w_0().text_color(app.text).child(told.line.clone());
+    let why = told.why.clone().map(|why| div().pb(px(if told.about.is_empty() { 4. } else { 2. })).text_color(app.text_muted).child(why));
     h_flex()
         .w_full()
         .items_start()
@@ -305,7 +306,7 @@ pub fn told(told: &Told, app: &AppTheme) -> Div {
         .text_size(app.font_meta)
         .line_height(app.line_meta)
         .child(div().h(px(24.)).flex().items_center().flex_none().child(Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning)))
-        .child(v_flex().flex_1().min_w_0().child(div().min_h(px(24.)).flex().items_center().child(line)).children(
+        .child(v_flex().flex_1().min_w_0().child(div().min_h(px(24.)).flex().items_center().child(line)).children(why).children(
             (!told.about.is_empty()).then(|| v_flex().id("about").w_full().max_h(px(120.)).overflow_y_scroll().gap(px(2.)).pb(px(4.)).children(about)),
         ))
 }
