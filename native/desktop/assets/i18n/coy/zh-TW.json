@@ -108,7 +108,7 @@
   "After “Forbidden:” comes the command that was blocked.": "「Forbidden:」後面是實際遭封鎖的命令。",
   "Enter saves and begins the next one. Esc cancels.": "按 Enter 儲存並繼續寫下一個，按 Esc 取消。",
   "Taken off the list": "已從清單中移除",
-  "{{total}} commands added": "已加入 {{total}} 個命令",
+  "Commands added: {{total}}": "已加入 {{total}} 個命令",
   "This entry of the settings file is no command, so it has no effect.": "設定檔中的這個項目不是命令，因此不會生效。",
   "A quote in it is not closed, so the rule has no effect.": "引號沒有關閉，因此這條規則不會生效。",
   "A rule is a single command. With &&, |, > or brackets in it, it has no effect.": "一條規則只能寫一個命令。包含 &&、|、> 或括號時不會生效。",

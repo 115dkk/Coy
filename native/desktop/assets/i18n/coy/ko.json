@@ -108,7 +108,7 @@
   "After “Forbidden:” comes the command that was blocked.": "‘Forbidden:’ 뒤에는 실제로 차단된 명령어가 들어갑니다.",
   "Enter saves and begins the next one. Esc cancels.": "Enter를 누르면 저장하고 다음 명령어로 넘어갑니다. Esc를 누르면 취소합니다.",
   "Taken off the list": "목록에서 제거됨",
-  "{{total}} commands added": "명령어 {{total}}개 추가됨",
+  "Commands added: {{total}}": "명령어 {{total}}개 추가됨",
   "This entry of the settings file is no command, so it has no effect.": "설정 파일의 이 항목은 명령어가 아니어서 적용되지 않습니다.",
   "A quote in it is not closed, so the rule has no effect.": "따옴표가 닫히지 않아 이 규칙은 적용되지 않습니다.",
   "A rule is a single command. With &&, |, > or brackets in it, it has no effect.": "규칙 하나에는 명령어 하나만 쓰세요. &&, |, >, 괄호가 들어 있으면 적용되지 않습니다.",

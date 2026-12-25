@@ -108,7 +108,7 @@
   "After “Forbidden:” comes the command that was blocked.": "「Forbidden:」の後には、実際にブロックされたコマンドが入ります。",
   "Enter saves and begins the next one. Esc cancels.": "Enter で保存して次のコマンドに進みます。Esc でキャンセルします。",
   "Taken off the list": "リストから削除済み",
-  "{{total}} commands added": "{{total}} 件のコマンドを追加しました",
+  "Commands added: {{total}}": "{{total}} 件のコマンドを追加しました",
   "This entry of the settings file is no command, so it has no effect.": "設定ファイルのこの項目はコマンドではないため、適用されません。",
   "A quote in it is not closed, so the rule has no effect.": "引用符が閉じていないため、このルールは適用されません。",
   "A rule is a single command. With &&, |, > or brackets in it, it has no effect.": "1 つのルールに書けるコマンドは 1 つです。&&、|、>、かっこが含まれていると適用されません。",

@@ -325,7 +325,7 @@ impl CommandRulesPanel {
     fn undo_line(&self, undo: &Undo, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let says = match &undo.gone {
             Some(_) => t(cx, "Taken off the list"),
-            None => t_with(cx, "{{total}} commands added", &[("total", Arg::Int(undo.back.out.len() as i64))]),
+            None => t_with(cx, "Commands added: {{total}}", &[("total", Arg::Int(undo.back.out.len() as i64))]),
         };
         let command = undo.gone.clone().map(|command| code(command.into(), app, cx).flex_1().truncate().text_color(app.text_muted).line_through());
         h_flex()

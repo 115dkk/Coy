@@ -108,7 +108,7 @@
   "After “Forbidden:” comes the command that was blocked.": "Después de «Forbidden:» aparece el comando que se bloqueó.",
   "Enter saves and begins the next one. Esc cancels.": "Enter guarda y empieza el siguiente. Esc cancela.",
   "Taken off the list": "Quitado de la lista",
-  "{{total}} commands added": "{{total}} comandos añadidos",
+  "Commands added: {{total}}": "Comandos añadidos: {{total}}",
   "This entry of the settings file is no command, so it has no effect.": "Esta entrada del archivo de configuración no es un comando, así que no tiene efecto.",
   "A quote in it is not closed, so the rule has no effect.": "Hay una comilla sin cerrar, así que la regla no tiene efecto.",
   "A rule is a single command. With &&, |, > or brackets in it, it has no effect.": "Una regla es un solo comando. Si contiene &&, |, > o paréntesis, no tiene efecto.",

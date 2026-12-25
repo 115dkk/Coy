@@ -108,7 +108,7 @@
   "After “Forbidden:” comes the command that was blocked.": "Sau “Forbidden:” là lệnh đã bị chặn.",
   "Enter saves and begins the next one. Esc cancels.": "Nhấn Enter để lưu và viết lệnh tiếp theo. Nhấn Esc để hủy.",
   "Taken off the list": "Đã bỏ khỏi danh sách",
-  "{{total}} commands added": "Đã thêm {{total}} lệnh",
+  "Commands added: {{total}}": "Đã thêm {{total}} lệnh",
   "This entry of the settings file is no command, so it has no effect.": "Mục này trong tệp cài đặt không phải là lệnh nên không có hiệu lực.",
   "A quote in it is not closed, so the rule has no effect.": "Có dấu ngoặc kép chưa đóng nên quy tắc không có hiệu lực.",
   "A rule is a single command. With &&, |, > or brackets in it, it has no effect.": "Mỗi quy tắc là một lệnh duy nhất. Nếu có &&, |, > hoặc dấu ngoặc đơn, quy tắc không có hiệu lực.",

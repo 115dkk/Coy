@@ -108,7 +108,7 @@
   "After “Forbidden:” comes the command that was blocked.": "После «Forbidden:» стоит команда, которая была заблокирована.",
   "Enter saves and begins the next one. Esc cancels.": "Enter сохраняет и начинает следующую команду. Esc отменяет.",
   "Taken off the list": "Убрано из списка",
-  "{{total}} commands added": "Добавлено команд: {{total}}",
+  "Commands added: {{total}}": "Добавлено команд: {{total}}",
   "This entry of the settings file is no command, so it has no effect.": "Эта запись в файле настроек не является командой и не действует.",
   "A quote in it is not closed, so the rule has no effect.": "Кавычка не закрыта, поэтому правило не действует.",
   "A rule is a single command. With &&, |, > or brackets in it, it has no effect.": "Правило состоит из одной команды. Если в нём есть &&, |, > или скобки, оно не действует.",
