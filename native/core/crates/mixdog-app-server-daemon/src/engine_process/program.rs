@@ -232,6 +232,8 @@ fn read_line(from: &mut impl BufRead, secret: &str) -> io::Result<Option<String>
 
 #[cfg(test)]
 mod tests {
+    use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine;
+
     use super::*;
 
     const SECRET: &str = "0123456789abcdef";
@@ -309,6 +311,7 @@ mod tests {
             host_id: text("engine-1"),
             profile: text("/data/engine/profile"),
             version: text("1.0.0"),
+            shows: BrowserSurfaceEngine::Web,
         }
     }
 
@@ -317,7 +320,7 @@ mod tests {
         let given = serde_json::to_string(&line()).unwrap();
         assert_eq!(
             given,
-            r#"{"endpoint":"ws://127.0.0.1:1/rpc","token":"0123456789abcdef","hostId":"engine-1","profile":"/data/engine/profile","version":"1.0.0"}"#
+            r#"{"endpoint":"ws://127.0.0.1:1/rpc","token":"0123456789abcdef","hostId":"engine-1","profile":"/data/engine/profile","version":"1.0.0","shows":"web"}"#
         );
         assert!(!format!("{:?}", line()).contains(SECRET));
     }

@@ -27,7 +27,7 @@ One engine behind the engine host's seam: Servo (primary), Firefox over WebDrive
 _Avoid_: backend, driver
 
 **Engine supervisor**:
-The core module that starts `coy-engine` when no connection serves the browser engine and starts it again after a crash.
+The core module that starts `coy-engine` when a desktop wants a page, one for the pages of this computer and one for the web (ADR 0030). It starts each again after a crash and ends it when no desktop has a page of it.
 _Avoid_: launcher, watchdog
 
 **Page agent**:

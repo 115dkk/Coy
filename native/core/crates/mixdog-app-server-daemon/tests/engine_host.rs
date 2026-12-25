@@ -78,6 +78,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 const TOKEN: &str = "engine-host-token";
 const WAIT: Duration = Duration::from_secs(10);
 const ATTACH: &str = "browser/surface/attach";
+const CLOSE: &str = "browser/surface/close";
 const HOST_ATTACH: &str = "host/browser/surface/attach";
 
 /// The mock with the engine's supervisor and the count of the clients that keep a core running.
@@ -179,22 +180,25 @@ impl Launcher for Engines {
     }
 }
 
-/// An engine host: it claims, opens a page for each request, and ends with its connection. `http://localhost/crash` ends it at once.
+/// An engine host: it claims, opens a page for each request, and ends with its connection. `http://localhost/crash` ends it at once. It is
+/// asked for the pages of its own kind alone.
 async fn engine(line: &Value) {
     let mut core = Client::engine(line).await;
     let claimed = core.call("host/claim", json!({ "hostId": line["hostId"], "serves": [HOST_ATTACH] })).await;
     assert_eq!(claimed["result"], json!({}));
+    let (asked_as, called) = if line["shows"] == json!("web") { (json!("web"), "web") } else { (Value::Null, "page") };
     let mut pages = 0;
     while let Some(frame) = core.next().await {
         if frame["method"] != json!(HOST_ATTACH) {
             continue;
         }
+        assert_eq!(frame["params"]["engine"], asked_as);
         if frame["params"]["url"] == json!("http://localhost/crash") {
             return;
         }
         pages += 1;
         core.send(json!({ "method": "host/browser/pages", "params": { "count": pages } })).await;
-        let page = json!({ "pageId": format!("page-{pages}"), "address": "127.0.0.1:4000", "token": format!("one-time-{pages}") });
+        let page = json!({ "pageId": format!("{called}-{pages}"), "address": "127.0.0.1:4000", "token": format!("one-time-{pages}") });
         core.send(json!({ "id": frame["id"], "result": page })).await;
     }
 }
@@ -221,7 +225,7 @@ impl Harness {
         let outgoing = Outgoing::new();
         let engines = Arc::new(Engines::default());
         let door = Arc::new(CoreDoor::new(outgoing.clone()));
-        let engine = EngineSupervisor::new(engines.clone(), door.clone(), PathBuf::from("/data/engine/profile"), &mixdog_rt::CancellationToken::new());
+        let engine = EngineSupervisor::new(engines.clone(), door.clone(), Path::new("/data/engine"), &mixdog_rt::CancellationToken::new());
         engine.look().await;
 
         let core = Arc::new(Core { mock: MockCore::new(&[], MockLimits::default()), engine: engine.clone(), clients });
@@ -392,8 +396,8 @@ async fn eventually(what: &str, holds: impl Fn() -> bool) {
     held.await.unwrap_or_else(|_| panic!("never came: {what}"));
 }
 
-fn denied(answer: &Value) -> bool {
-    answer["error"]["data"]["reason"] == json!("permissionDenied") && answer["error"]["data"]["method"] == json!(ATTACH)
+fn denied(answer: &Value, method: &str) -> bool {
+    answer["error"]["data"]["reason"] == json!("permissionDenied") && answer["error"]["data"]["method"] == json!(method)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -407,8 +411,10 @@ async fn a_desktop_gets_pages_of_one_engine_and_nobody_else_does() {
     let (mut remote, said) = Client::desktop(harness.ssh, &[], json!({})).await;
     assert_eq!(said, not_local);
     let wanted = json!({ "url": "http://localhost:3000/" });
-    assert!(denied(&window.call(ATTACH, wanted.clone()).await));
-    assert!(denied(&remote.call(ATTACH, wanted.clone()).await));
+    for client in [&mut window, &mut remote] {
+        assert!(denied(&client.call(ATTACH, wanted.clone()).await, ATTACH));
+        assert!(denied(&client.call(CLOSE, json!({ "pageId": "page-1" })).await, CLOSE));
+    }
     assert_eq!(harness.starts(), 0, "nobody started it for them");
 
     let first = desktop.call(ATTACH, wanted.clone()).await;
@@ -423,6 +429,38 @@ async fn a_desktop_gets_pages_of_one_engine_and_nobody_else_does() {
     assert_eq!((&data["domain"], &data["code"], &data["message"]), (&json!("browserEngine"), &json!("ended"), &json!("the engine's last words")), "{crashed}");
     assert_eq!(desktop.call(ATTACH, json!({ "url": "http://localhost/" })).await["result"]["pageId"], json!("page-1"));
     assert_eq!(harness.starts(), 2);
+}
+
+/// Both engines run at once, each with a claim of its own, and the end of one leaves the other's pages alone. A desktop says that a page is
+/// gone, also of one that nobody knows.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_web_comes_from_an_engine_of_its_own() {
+    let harness = Harness::start().await;
+    let (mut desktop, _) = Client::desktop(harness.local, &[], json!({})).await;
+    let (here, web) = (json!({ "url": "http://localhost/" }), json!({ "url": "https://example.com/", "engine": "web" }));
+    for (wanted, page) in [(&here, "page-1"), (&web, "web-1"), (&here, "page-2"), (&web, "web-2")] {
+        let answer = desktop.call(ATTACH, wanted.clone()).await;
+        assert_eq!(answer["result"]["pageId"], json!(page), "{answer}");
+    }
+    assert_eq!(harness.starts(), 2);
+    let line = harness.line(2).await;
+    assert_eq!((&line["shows"], &line["profile"]), (&json!("web"), &json!(Path::new("/data/engine").join("web").join("profile"))));
+
+    for page in ["web-1", "web-1", "page-9"] {
+        let answer = desktop.call(CLOSE, json!({ "pageId": page })).await;
+        assert_eq!(answer["result"], json!({}), "{answer}");
+    }
+    let unnamed = desktop.call(CLOSE, json!({})).await;
+    assert_eq!(unnamed["error"]["data"]["reason"], json!("invalidParams"), "{unnamed}");
+    let nowhere = desktop.call(ATTACH, json!({ "url": "http://localhost/", "engine": "there" })).await;
+    assert_eq!(nowhere["error"]["data"]["reason"], json!("invalidParams"), "{nowhere}");
+
+    let crashed = desktop.call(ATTACH, json!({ "url": "http://localhost/crash", "engine": "web" })).await;
+    assert_eq!(crashed["error"]["data"]["code"], json!("ended"), "{crashed}");
+    assert_eq!(desktop.call(ATTACH, here).await["result"]["pageId"], json!("page-3"));
+    assert_eq!(harness.starts(), 2);
+    assert_eq!(desktop.call(ATTACH, web).await["result"]["pageId"], json!("web-1"));
+    assert_eq!(harness.starts(), 3);
 }
 
 /// The engine is there, and to an agent, to the desktop's claim and to the core's own life it is as if it were not.

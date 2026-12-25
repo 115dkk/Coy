@@ -1,10 +1,16 @@
 //! The engine supervisor (ADR 0002, ADR 0009): it starts the engine host (`coy-engine`) when a desktop wants a page, gives the
 //! desktop the way to it (`browser/surface/attach`), and ends the engine when nobody has a page any more.
 //!
+//! There are two engines of the one program, for the pages of this computer and for the web (ADR 0030). What follows holds for each by
+//! itself: neither waits for the other, or is left alone because the other fails.
+//!
 //! One program runs at a time, since its profile folder has one owner. It is told on its standard input where this core listens,
 //! connects with a token that is good for this start and for showing pages alone ([`WayIn`], ADR 0029), and claims with the `hostId` it
 //! was given ([`StartLine`]): that claim is the start's success. All who ask meanwhile wait for the same start. A program that ends by
 //! itself is started again by the next one who asks, but not for a while when it has done so three times in a minute.
+//!
+//! Whether anybody has a page is not the engine's to say alone, since one that a page has taken over could say so for ever. The desktops
+//! say when a page is gone (`browser/surface/close`), and with a desktop's connection go the pages that it has.
 //!
 //! The rules are here. The program and the connections are behind [`Launcher`] and [`Door`], so the rules are tested without either.
 
@@ -12,6 +18,7 @@ mod door;
 mod program;
 
 use std::any::Any;
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,11 +35,14 @@ use mixdog_app_protocol::v1::CapabilityState;
 use mixdog_app_protocol::v1::ENGINE_NOT_INSTALLED;
 use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachParams;
 use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachResult;
+use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceCloseParams;
+use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine;
 use mixdog_app_protocol::v2::browser_surface::HostBrowserPagesParams;
 use mixdog_core_api::CoreError;
 use mixdog_core_api::DomainService;
 use mixdog_core_api::HostError;
 use mixdog_core_api::Reply;
+use mixdog_core_api::call::Caller;
 use mixdog_core_api::call::CoreRequest;
 use mixdog_core_api::host::CLAIMANT_CLOSED;
 use mixdog_core_api::host::NO_CLAIMANT;
@@ -52,6 +62,7 @@ use mixdog_rt::time::sleep_until;
 use mixdog_rt::time::timeout;
 use serde::Serialize;
 use serde_json::Value;
+use serde_json::json;
 use tokio::sync::Notify;
 use tokio::sync::watch;
 
@@ -61,6 +72,7 @@ pub use program::EngineProgram;
 use crate::connection_close::ConnectionOwner;
 
 const ATTACH: &str = "browser/surface/attach";
+const CLOSE: &str = "browser/surface/close";
 const PAGES: &str = "host/browser/pages";
 
 /// `capability` of a refusal, and `domain` of a failure.
@@ -71,7 +83,7 @@ const CLAIM: Duration = Duration::from_secs(20);
 /// From the question for a page to its answer.
 const ANSWER: Duration = Duration::from_secs(20);
 /// How long an engine without a page is kept. Not longer: a script that never ends goes on in Servo after its tab was closed, until the
-/// engine ends. To start it again takes a second or two.
+/// engine ends. To start it again takes a second or two. A desktop that lost its connection has as long to ask for its pages again.
 const IDLE: Duration = Duration::from_secs(20);
 /// How long an engine that lost its connection, or was asked to end, may take to end.
 const LEAVE: Duration = Duration::from_secs(5);
@@ -96,11 +108,13 @@ pub struct StartLine {
     pub profile: String,
     /// This core's version: it refuses a client that states another as its own.
     pub version: String,
+    /// What the engine shows. It judges every address by it.
+    pub shows: BrowserSurfaceEngine,
 }
 
 impl std::fmt::Debug for StartLine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("StartLine").field("endpoint", &self.endpoint).field("host_id", &self.host_id).finish_non_exhaustive()
+        f.debug_struct("StartLine").field("endpoint", &self.endpoint).field("host_id", &self.host_id).field("shows", &self.shows).finish_non_exhaustive()
     }
 }
 
@@ -203,17 +217,23 @@ struct Run {
 struct Usage {
     /// Those who wait for the start or for a page.
     asking: usize,
-    /// What the engine said last of its pages. One that never says keeps its pages for as long as it runs, once it gave one.
+    /// The pages it gave that are not gone for a person, each with the connection of the desktop that asked for it last.
+    held: HashMap<String, ConnectionId>,
+    /// What the engine said last of its pages, if it ever did.
     pages: Option<u32>,
-    gave: bool,
-    /// Since when nobody asks and no page is open, if so.
+    /// Since when it is unused, if it is.
     since: Instant,
 }
 
 impl Usage {
+    /// Nobody asks, and there is no page by the word of the desktops or by the engine's. Either is enough: an engine may say for ever that
+    /// it has one, and a desktop may forget to say that one is gone.
+    fn unused(&self) -> bool {
+        self.asking == 0 && (self.held.is_empty() || self.pages == Some(0))
+    }
+
     fn ends_at(&self) -> Option<Instant> {
-        let empty = self.asking == 0 && self.pages.map_or(!self.gave, |count| count == 0);
-        empty.then(|| self.since + IDLE)
+        self.unused().then(|| self.since + IDLE)
     }
 }
 
@@ -222,15 +242,26 @@ impl Run {
         Arc::new(Self {
             host: HostId::from(format!("engine-{:032x}", rand::random::<u128>())),
             phase: watch::Sender::new(Phase::Starting),
-            usage: Mutex::new(Usage { asking: 0, pages: None, gave: false, since: Instant::now() }),
+            usage: Mutex::new(Usage { asking: 0, held: HashMap::new(), pages: None, since: Instant::now() }),
             used: Notify::new(),
             lost: CancellationToken::new(),
         })
     }
 
     fn change(&self, change: impl FnOnce(&mut Usage)) {
-        change(&mut locked(&self.usage));
+        let mut usage = locked(&self.usage);
+        let before = usage.unused();
+        change(&mut usage);
+        if !before && usage.unused() {
+            usage.since = Instant::now();
+        }
+        drop(usage);
         self.used.notify_one();
+    }
+
+    /// The connection is closed, and nobody has its pages any more.
+    fn forget(&self, connection: ConnectionId) {
+        self.change(|usage| usage.held.retain(|_, holder| *holder != connection));
     }
 
     /// The first phase from now on that `wanted` holds for.
@@ -244,6 +275,18 @@ impl Run {
             Phase::Over(why) => why,
             _ => NoPage::NotServing,
         }
+    }
+
+    /// Nobody joins it from now on. One that has not claimed yet stays as it is, and so does one that has ended meanwhile, which is not to
+    /// look alive again. Called under the lock of [`Inner::join`].
+    fn leaves(&self) {
+        self.phase.send_if_modified(|phase| {
+            let serves = matches!(phase, Phase::Serving(_));
+            if serves {
+                *phase = Phase::Leaving;
+            }
+            serves
+        });
     }
 
     /// Completes when nobody has wanted the engine for [`IDLE`].
@@ -273,10 +316,7 @@ impl Asking {
 
 impl Drop for Asking {
     fn drop(&mut self) {
-        self.0.change(|usage| {
-            usage.asking -= 1;
-            usage.since = Instant::now();
-        });
+        self.0.change(|usage| usage.asking -= 1);
     }
 }
 
@@ -298,16 +338,22 @@ enum End {
     Later(String),
 }
 
+/// What is known of one of the two engines.
 struct Inner {
+    shows: BrowserSurfaceEngine,
     launcher: Arc<dyn Launcher>,
     door: Arc<dyn Door>,
     profile: PathBuf,
     stop: CancellationToken,
     state: Mutex<State>,
-    installed: AtomicBool,
+    /// Of the program, which is the same for both.
+    installed: Arc<AtomicBool>,
 }
 
-pub struct EngineSupervisor(Arc<Inner>);
+pub struct EngineSupervisor {
+    here: Arc<Inner>,
+    web: Arc<Inner>,
+}
 
 /// What the composition holds: the supervisor, and the door `serving::attach` opens for it.
 #[derive(Clone)]
@@ -325,7 +371,7 @@ impl ComposedEngine {
     ) -> Self {
         let door = Arc::new(CoreDoor::new(outgoing.clone()));
         let launcher = Arc::new(EngineProgram::new(native.clone()));
-        let supervisor = EngineSupervisor::new(launcher, door.clone(), data_dir.join("engine").join("profile"), stop);
+        let supervisor = EngineSupervisor::new(launcher, door.clone(), &data_dir.join("engine"), stop);
         supervisor.look().await;
         Self { supervisor, door }
     }
@@ -336,30 +382,50 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl EngineSupervisor {
-    /// `stop`: the core is ending, and the engine ends with it at once.
-    pub fn new(launcher: Arc<dyn Launcher>, door: Arc<dyn Door>, profile: PathBuf, stop: &CancellationToken) -> Arc<Self> {
-        let (state, installed) = (Mutex::default(), AtomicBool::new(false));
-        Arc::new(Self(Arc::new(Inner { launcher, door, profile, stop: stop.child_token(), state, installed })))
+    /// `folder` holds the profiles of both. `stop`: the core is ending, and the engines end with it at once.
+    pub fn new(launcher: Arc<dyn Launcher>, door: Arc<dyn Door>, folder: &Path, stop: &CancellationToken) -> Arc<Self> {
+        let installed = Arc::new(AtomicBool::new(false));
+        let one = |shows, profile| {
+            let (launcher, door, installed) = (launcher.clone(), door.clone(), installed.clone());
+            Arc::new(Inner { shows, launcher, door, profile, stop: stop.child_token(), state: Mutex::default(), installed })
+        };
+        let here = one(BrowserSurfaceEngine::Here, folder.join("profile"));
+        let web = one(BrowserSurfaceEngine::Web, folder.join("web").join("profile"));
+        Arc::new(Self { here, web })
+    }
+
+    /// The runs there are now.
+    fn runs(&self) -> impl Iterator<Item = Arc<Run>> {
+        [&self.here, &self.web].into_iter().filter_map(|engine| locked(&engine.state).current.clone())
+    }
+
+    /// The run whose program has this connection.
+    fn serving(&self, connection: ConnectionId) -> Option<Arc<Run>> {
+        self.runs().find(|run| matches!(*run.phase.borrow(), Phase::Serving(serving) if serving == connection))
     }
 
     /// Looks for the program, for [`Self::capability`].
     pub async fn look(&self) {
-        self.0.find().await;
+        self.here.find().await;
     }
 
-    /// What `initialize` says of the engine: whether the last look found it.
+    /// What `initialize` says of the engines: whether the last look found their program.
     pub fn capability(&self) -> CapabilityState {
-        match self.0.installed.load(Ordering::Relaxed) {
+        match self.here.installed.load(Ordering::Relaxed) {
             true => CapabilityState::Available,
             false => CapabilityState::Unavailable { detail: ENGINE_NOT_INSTALLED.to_owned() },
         }
     }
 
-    /// A page for a desktop, from the engine that runs or from one started for it.
-    pub async fn attach(&self, params: &BrowserSurfaceAttachParams) -> Result<BrowserSurfaceAttachResult, NoPage> {
-        let params = serde_json::to_value(params).map_err(|error| NoPage::Failed(error.to_string()))?;
+    /// A page for the desktop on the connection `from`, from the engine that runs or from one started for it.
+    pub async fn attach(&self, wanted: &BrowserSurfaceAttachParams, from: ConnectionId) -> Result<BrowserSurfaceAttachResult, NoPage> {
+        let engine = match wanted.engine {
+            BrowserSurfaceEngine::Here => &self.here,
+            BrowserSurfaceEngine::Web => &self.web,
+        };
+        let params = serde_json::to_value(wanted).map_err(|error| NoPage::Failed(error.to_string()))?;
         loop {
-            let asking = match self.0.join()? {
+            let asking = match engine.join()? {
                 Joined::Asking(asking) => asking,
                 Joined::Leaving(run) => {
                     run.over().await;
@@ -370,15 +436,23 @@ impl EngineSupervisor {
             if let Phase::Over(why) = run.reached(|phase| !matches!(phase, Phase::Starting)).await {
                 return Err(why);
             }
-            let Ok(answer) = timeout(ANSWER, self.0.door.attach(&run.host, params.clone())).await else {
-                self.0.give_up(run);
+            let Ok(answer) = timeout(ANSWER, engine.door.attach(&run.host, params.clone())).await else {
+                engine.give_up(run);
                 return Err(NoPage::TimedOut);
             };
             match answer {
                 Ok(page) => {
-                    run.change(|usage| usage.gave = true);
                     // The error would quote what it could not read, the token among it.
-                    return serde_json::from_value(page).map_err(|_| NoPage::Failed("The browser engine gave an answer the core cannot read.".to_owned()));
+                    let page: BrowserSurfaceAttachResult =
+                        serde_json::from_value(page).map_err(|_| NoPage::Failed("The browser engine gave an answer the core cannot read.".to_owned()))?;
+                    run.change(|usage| {
+                        // With another page in its answer, the engine says that the one it was asked for again is gone.
+                        if let Some(before) = &wanted.page_id {
+                            usage.held.remove(before);
+                        }
+                        usage.held.insert(page.page_id.clone(), from);
+                    });
+                    return Ok(page);
                 }
                 Err(HostError::Rpc { code: INVALID_PARAMS, message, .. }) => return Err(NoPage::Refused(message)),
                 Err(HostError::Rpc { message, .. }) => return Err(NoPage::Failed(message)),
@@ -398,25 +472,30 @@ impl EngineSupervisor {
 
     /// The engine said how many pages it has open.
     fn pages(&self, from: ConnectionId, count: u32) {
-        if let Some(run) = self.0.serving(from) {
+        if let Some(run) = self.serving(from) {
+            run.change(|usage| usage.pages = Some(count));
+        }
+    }
+
+    /// A desktop said that the page is gone. Not only the one that has it may: its connection may be another by now, and nobody knows the
+    /// name of a page that they were not given.
+    fn close(&self, page: &str) {
+        for run in self.runs() {
             run.change(|usage| {
-                if count == 0 && usage.pages != Some(0) {
-                    usage.since = Instant::now();
-                }
-                usage.pages = Some(count);
+                usage.held.remove(page);
             });
         }
     }
 
-    /// Ends the engine with the core. Returns when it is gone, and after [`STOP`] at the latest.
-    pub async fn stop(&self) {
-        self.0.stop.cancel();
-        let current = locked(&self.0.state).current.clone();
-        if let Some(run) = current
-            && timeout(STOP, run.over()).await.is_err()
-        {
-            tracing::warn!("the browser engine was killed at the core's end and is not gone yet");
+    fn forget(&self, connection: ConnectionId) {
+        for run in self.runs() {
+            run.forget(connection);
         }
+    }
+
+    /// Ends the engines with the core. Returns when they are gone, and after [`STOP`] at the latest.
+    pub async fn stop(&self) {
+        tokio::join!(self.here.end(), self.web.end());
     }
 }
 
@@ -426,6 +505,16 @@ enum Joined {
 }
 
 impl Inner {
+    async fn end(&self) {
+        self.stop.cancel();
+        let current = locked(&self.state).current.clone();
+        if let Some(run) = current
+            && timeout(STOP, run.over()).await.is_err()
+        {
+            tracing::warn!("the browser engine was killed at the core's end and is not gone yet");
+        }
+    }
+
     async fn find(&self) -> Option<PathBuf> {
         let program = self.launcher.find().await;
         self.installed.store(program.is_some(), Ordering::Relaxed);
@@ -483,7 +572,8 @@ impl Inner {
         // `_held` goes with this run, on every way out of it.
         let Some(WayIn { endpoint, token, held: _held }) = self.door.way_in(&run.host) else { return End::Wanted(NoPage::NotServing) };
         let profile = self.profile.to_string_lossy().into_owned();
-        let line = StartLine { endpoint, token, host_id: run.host.as_str().to_owned(), profile, version: mixdog_rt::app_version().to_owned() };
+        let line =
+            StartLine { endpoint, token, host_id: run.host.as_str().to_owned(), profile, version: mixdog_rt::app_version().to_owned(), shows: self.shows };
         // Not given up by a stop: a start that is dropped halfway is killed by nobody but the system.
         let mut program = match self.launcher.start(&program, line).await {
             Ok(program) => program,
@@ -508,41 +598,32 @@ impl Inner {
                 () = self.stop.cancelled() => return killed(&mut *program).await,
                 words = program.ended() => return End::Later(words),
                 () = run.lost.cancelled() => return End::Later(self.gone(&mut *program).await),
-                () = run.unused() => {
-                    if self.leaves(run) {
-                        self.door.close(connection);
-                        self.gone(&mut *program).await;
-                        return End::Wanted(NoPage::NotServing);
-                    }
+                _ = run.reached(|phase| matches!(phase, Phase::Leaving)) => {
+                    self.door.close(connection);
+                    self.gone(&mut *program).await;
+                    return End::Wanted(NoPage::NotServing);
                 }
+                () = run.unused() => self.dismiss(run),
             }
         }
     }
 
-    /// Whether the unused engine leaves now. Decided under the lock that [`Self::join`] takes: one who asks at this moment has it
+    /// The unused engine leaves now, if it still is. Decided under the lock that [`Self::join`] takes: one who asks at this moment has it
     /// either before the decision, or waits for the next.
-    fn leaves(&self, run: &Run) -> bool {
+    fn dismiss(&self, run: &Run) {
         let _state = locked(&self.state);
-        let unused = locked(&run.usage).ends_at().is_some_and(|at| at <= Instant::now());
-        if unused {
-            run.phase.send_replace(Phase::Leaving);
+        if locked(&run.usage).ends_at().is_some_and(|at| at <= Instant::now()) {
+            run.leaves();
         }
-        unused
     }
 
     /// The engine does not answer, though its connection lives: it is ended, and the next who asks gets another. Its other pages go with
     /// it. They stand still as well, for all of them are painted by the thread that is held up.
     fn give_up(&self, run: &Run) {
         let _state = locked(&self.state);
-        // Several may have waited for the same answer, and one that has ended meanwhile is not to look alive again.
-        run.phase.send_if_modified(|phase| {
-            let serves = matches!(phase, Phase::Serving(_));
-            if serves {
-                *phase = Phase::Leaving;
-            }
-            serves
-        });
+        // First, or it would count as one that was sent away and not as one that failed.
         run.lost.cancel();
+        run.leaves();
     }
 
     /// Waits for the end of a program that has no connection any more, and kills it when it does not come.
@@ -555,12 +636,6 @@ impl Inner {
         program.kill();
         timeout(LEAVE, program.ended()).await.unwrap_or_default()
     }
-
-    fn serving(&self, connection: ConnectionId) -> Option<Arc<Run>> {
-        let run = locked(&self.state).current.clone()?;
-        let serves = matches!(*run.phase.borrow(), Phase::Serving(serving) if serving == connection);
-        serves.then_some(run)
-    }
 }
 
 async fn killed(program: &mut dyn Started) -> End {
@@ -572,25 +647,37 @@ async fn killed(program: &mut dyn Started) -> End {
 #[async_trait]
 impl DomainService for EngineSupervisor {
     fn methods(&self) -> &'static [&'static str] {
-        &[ATTACH, PAGES]
+        &[ATTACH, CLOSE, PAGES]
     }
 
     async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
-        if req.method.as_str() != ATTACH {
-            return Err(wrong_method("browser/surface", req.method.as_str()));
+        let method = req.method.as_str();
+        if ![ATTACH, CLOSE].contains(&method) {
+            return Err(wrong_method("browser/surface", method));
         }
         // The method table refuses these already, and this is the second line: the answer opens a page to whoever has it.
-        if req.ctx.origin != Origin::Local || req.ctx.window.is_some() {
-            return Err(CoreError::PermissionDenied { method: ATTACH.into(), origin: req.ctx.origin });
+        let from = match req.ctx.caller {
+            Caller::Connection(from) if req.ctx.origin == Origin::Local && req.ctx.window.is_none() => from,
+            _ => return Err(CoreError::PermissionDenied { method: method.into(), origin: req.ctx.origin }),
+        };
+        if method == CLOSE {
+            let BrowserSurfaceCloseParams { page_id } = decode(&req)?;
+            self.close(&page_id);
+            return Ok(Reply::Value(json!({})));
         }
         let params: BrowserSurfaceAttachParams = decode(&req)?;
         if params.url.trim().is_empty() {
             return Err(invalid("url", "an address"));
         }
         let page = tokio::select! {
-            page = self.attach(&params) => page?,
+            page = self.attach(&params, from) => page?,
             () = req.ctx.cancel.cancelled() => return Err(CoreError::ConnectionClosed),
         };
+        // It closed while the page came. Its end may have been told before the page was noted, and is told once.
+        if req.ctx.cancel.is_cancelled() {
+            self.forget(from);
+            return Err(CoreError::ConnectionClosed);
+        }
         serde_json::to_value(page).map(Reply::Value).map_err(|_| invalid("result", "a page"))
     }
 
@@ -607,9 +694,10 @@ impl DomainService for EngineSupervisor {
 
 impl ConnectionOwner for EngineSupervisor {
     fn connection_closed(&self, connection: ConnectionId) {
-        if let Some(run) = self.0.serving(connection) {
+        if let Some(run) = self.serving(connection) {
             run.lost.cancel();
         }
+        self.forget(connection);
     }
 }
 
