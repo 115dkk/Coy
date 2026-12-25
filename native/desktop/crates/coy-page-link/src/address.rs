@@ -96,8 +96,6 @@ impl Shows {
             _ if is_empty_page(url) => Place::Here,
             (Side::Nowhere, _) => Place::Nowhere,
             (Side::Here, Self::Here) | (Side::Web, Self::Web) => Place::Here,
-            // A trial by hand of a desktop that knows one engine alone.
-            _ if cfg!(feature = "the-web") && self == Self::Here && url.username().is_empty() && url.password().is_none() => Place::Here,
             _ => Place::Elsewhere,
         }
     }
