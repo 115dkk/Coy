@@ -73,13 +73,30 @@ Start a prompt with `/demo:db:migrate "feature one" main`, `$demo:db:migrate "fe
 
 `agents/review/check.md` becomes `demo:review:check`. Frontmatter `name` replaces the last segment. An explicitly listed file omits its parent folders. The head can use `agent` with `{"action":"spawn","agent":"demo:review:check","prompt":"Review the change"}`. A bare `check` works only when unambiguous; a local definition wins. The head sees the description, not the worker's instructions. Each plugin list in the prompt has a 16 KiB budget and the same short selection text as skills.
 
-Coy intersects `tools` with the parent's tools, removes `disallowedTools` and applies the worker's own restrictions. Unknown Claude tool names give no tools. On Anthropic routes `inherit` uses the parent's model, and `opus`, `sonnet`, `haiku` or `fable` can select a listed model on that provider. Otherwise Coy uses normal worker routing. Agent `skills`, `hooks`, `mcpServers` and `permissionMode` are ignored. Disabling or removing the plugin withdraws it from new selections and spawns, not from a worker already running.
+Coy intersects `tools` with the parent's tools and those of the plugin's own servers, removes `disallowedTools` and applies the worker's own restrictions. Unknown Claude tool names give no tools. On Anthropic routes `inherit` uses the parent's model, and `opus`, `sonnet`, `haiku` or `fable` can select a listed model on that provider. Otherwise Coy uses normal worker routing. Agent `skills`, `hooks`, `mcpServers` and `permissionMode` are ignored. Disabling or removing the plugin withdraws it from new selections and spawns, not from a worker already running.
 
 ### Show components in a client
 
 - `plugins/pluginsStatus` adds optional `commandCount` and `agentCount` beside `skillCount`. They count files, not active rows: a shadowed command still counts. An older core can omit them.
 - `skills/skillsStatus` includes commands with `source: "plugin"`, the registry ID in `owner.id`, `editable: false`, `argumentHint` and `userInvocable`. Use `name` for invocation and the full `key` for `skills/setSkillEnabled`. `skills/skillContent` accepts either and returns the unexpanded body.
 - The `agents` section and setup's agent list include `id`, `description`, `plugin` (registry ID), `locked: true` and `editable: false`. The prefix of `id` is the plugin's name. `agent/getAgentDefinition` reads the instructions by that ID.
+
+## Who has a plugin
+
+Everybody has a plugin until something else is said. An allotment ([ADR 0035](adr/0035-each-agent-has-its-own-plugins.md)) names the agents that have it, with its skills and its MCP servers: `lead` is the head and Mixy, the other IDs are those of the `agents` section. A bot has what it is named for and what `lead` has. A plugin's own agents always have it, and its hooks run for everybody. Both have to agree, the allotment and the projects of `config/setExtensionScope`.
+
+- The head's list of agents names after each one the plugins that it has and the head has not. When the head calls a skill of theirs, the answer names them.
+- `/name`, `$name` or the `Skill:` header, typed by the person, loads the skill whoever has it. The tools of the plugin's servers come with it, for the rest of the conversation.
+- With delegation off (Solo), or without an agent to give work to, the head has every plugin. A conversation that is switched to Solo gets them, and goes without them again when it is switched back.
+- A change holds for new conversations and for agents started from then on. One that runs keeps its list of skills and its tools, and so its prompt cache.
+
+When a plugin is installed, Coy asks the model of the background work (Maintainer, else Main) who needs it, from the names and descriptions of its skills and servers and the roles of the agents. It asks again when an update brings other skills or servers, or when an agent is added. The installation does not wait for the answer. What a person has decided is never asked about, and neither is a plugin that was there before, until someone sends `plugins/allotAgents`. By itself Coy asks only while Maintainer is on, as with the titles of sessions; a new installation has it off, and the row then says so in `agentsError`. `plugins/allotAgents` is answered either way, by Maintainer's model or Main's.
+
+For a client:
+
+- `config/setExtensionAgents` takes `plugin` and `agents`: a list of IDs, `[]` for nobody, `null` for everybody. It answers like `plugins/pluginsStatus`.
+- Each row of `plugins/pluginsStatus` has `agents` (`null`: everybody) and `agentsBy` (`coy`, `person` or `null`). `agentsAsking: true` is there while Coy asks, and `agentsError` with the reason when the last question failed; everybody, or whoever had it before, has it then.
+- `plugins/allotAgents` takes `apply` and, for some plugins only, `plugins`. It waits for the model, up to three minutes. The answer has `applied` and a row for each plugin that is on and has skills or servers: `plugin`, `title`, `agents` and `agentsBy` as they are, `proposed` as they would be, `changes`, `why`, `kept` (a person decided it, and it stays) and `undecided` (the answer named nobody for it, and it stays). `apply: true` after `apply: false` takes over what was shown without another question, as long as the plugins and the agents are the same.
 
 ## Check for updates
 
