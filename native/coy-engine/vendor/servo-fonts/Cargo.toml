@@ -43,13 +43,7 @@ path = "lib.rs"
 test = true
 doctest = false
 
-[[test]]
-name = "font_context"
-path = "tests/font_context.rs"
-
-[[test]]
-name = "font_template"
-path = "tests/font_template.rs"
+# Coy: the release's tests are left out, with 14 MB of fonts that they read. Coy's own is in platform/windows/font_list.rs.
 
 [dependencies.app_units]
 version = "0.7"

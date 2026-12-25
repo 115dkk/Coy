@@ -244,6 +244,15 @@ impl SystemFontService {
         // TODO(Issue #188): look up localized font family names if canonical name not found
         // look up canonical name
         let family_name = self.family_name_for_single_font_family(family);
+        // Coy: Windows knows a family by its name in each language, and the list has the one in the system's.
+        #[cfg(target_os = "windows")]
+        if !self.local_families.families.contains_key(&family_name) &&
+            crate::platform::font_list::has_family(&family_name)
+        {
+            self.local_families
+                .families
+                .insert(family_name.clone(), Default::default());
+        }
         self.local_families
             .families
             .get_mut(&family_name)

@@ -28,6 +28,16 @@ where
     }
 }
 
+/// Coy: whether the system has a family of this name in any language. [`for_each_available_family`] names each family once, in the language of
+/// the system. So a Korean Windows has "맑은 고딕" there, and nobody found it as "Malgun Gothic", as which it is asked for when a page's own
+/// fonts lack a letter ([`fallback_font_families`]).
+pub(crate) fn has_family(family_name: &str) -> bool {
+    matches!(
+        FontCollection::system().font_family_by_name(family_name),
+        Ok(Some(_))
+    )
+}
+
 pub(crate) fn for_each_variation<F>(family_name: &str, mut callback: F)
 where
     F: FnMut(FontTemplate),
@@ -350,4 +360,33 @@ pub(crate) fn default_system_generic_font_family(
         GenericFontFamily::SystemUi => "Segoe UI",
     }
     .into()
+}
+
+/// Coy: which language the system has decides which of its names a family is listed by, and a page or the list of fallbacks may have another.
+#[cfg(test)]
+mod tests {
+    use super::{for_each_variation, has_family};
+
+    #[test]
+    fn a_family_is_found_by_its_name_in_any_language() {
+        let named = [
+            ("Malgun Gothic", "맑은 고딕"),
+            ("Yu Gothic", "游ゴシック"),
+            ("Microsoft YaHei", "微软雅黑"),
+        ];
+        let mut found = 0;
+        for (english, own) in named.into_iter().filter(|(english, _)| has_family(english)) {
+            assert!(has_family(own), "{english} as {own}");
+            let count = |name: &str| {
+                let mut count = 0;
+                for_each_variation(name, |_| count += 1);
+                count
+            };
+            assert!(count(english) > 0);
+            assert_eq!(count(english), count(&own.to_lowercase()), "{english}");
+            found += 1;
+        }
+        assert!(found > 0, "Windows brings at least one of them");
+        assert!(!has_family("No Such Family 맑은"));
+    }
 }
