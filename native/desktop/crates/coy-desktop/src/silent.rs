@@ -1,5 +1,6 @@
 //! The Coy that runs does not answer (docs/adr/0033, decision 2). A start that finds it so is no second Coy: it is this small window, which says
-//! what is the matter and can end the other one. It goes by itself when that answers after all, or is gone.
+//! what is the matter and can end the other one. If nobody knows which program has the lock, it says how the person can end that. It goes by itself
+//! when the other one answers after all, or is gone.
 
 #![allow(clippy::disallowed_methods, reason = "nothing else is done by this program, and what waits has a thread of its own")]
 
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use coy_i18n::Arg;
 use coy_standby::{Look, Silent};
 use gpui_kit::component::{TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -16,7 +18,7 @@ use gpui_kit::*;
 
 use crate::assets::CoyAssets;
 use crate::prefs::Prefs;
-use crate::strings::{self, t};
+use crate::strings::{self, t, t_with};
 use crate::theme::{self, AppTheme};
 use crate::widgets::{self, Look as Shape};
 use crate::{APP_ID, fonts};
@@ -152,13 +154,21 @@ impl Question {
 impl Render for Question {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
-        let head = div().text_size(app.font_body).font_weight(fonts::TITLE).child(t(cx, "Coy is not responding"));
-        let about = t(cx, "You can end it and start Coy again. Running tasks go on, but changes to files that you have not saved are lost.");
+        let known = self.other.can_be_ended();
+        let title = if known { t(cx, "Coy is not responding") } else { t(cx, "Coy is already running") };
+        let head = div().text_size(app.font_body).font_weight(fonts::TITLE).child(title);
+        let about = if known {
+            t(cx, "You can end it and start Coy again. Running tasks go on, but changes to files that you have not saved are lost.")
+        } else {
+            let program = [("program", Arg::Str(coy_release::PROGRAM))];
+            t_with(cx, "It cannot be reached. End the process {{program}} in the task manager of your system, and Coy starts again.", &program)
+        };
         let about = match &self.error {
             None => div().text_color(app.text_soft).child(about),
             Some(error) => widgets::error_notice(t(cx, "Coy could not be ended."), Some(error.clone()), &app),
         };
-        let leave = widgets::button("leave", t(cx, "Cancel"), Shape::Plain, true, &app).track_focus(&self.cancel);
+        let leave = if known { t(cx, "Cancel") } else { t(cx, "Close") };
+        let leave = widgets::button("leave", leave, Shape::Plain, true, &app).track_focus(&self.cancel);
         let leave = leave.on_click(cx.listener(|this, _, window, _| this.goes(Choice::Leave, window)));
         let end = widgets::button("end", t(cx, "End and restart"), Shape::Primary, self.ends.is_none(), &app);
         let end = end.when(self.ends.is_none(), |end| end.on_click(cx.listener(|this, _, _, cx| this.end(cx))));
@@ -185,7 +195,7 @@ impl Render for Question {
                     .child(head)
                     .child(about)
                     .child(div().flex_1())
-                    .child(h_flex().w_full().gap(px(8.)).justify_end().child(leave).child(end)),
+                    .child(h_flex().w_full().gap(px(8.)).justify_end().child(leave).children(known.then_some(end))),
             )
     }
 }

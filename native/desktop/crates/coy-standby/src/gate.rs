@@ -27,8 +27,6 @@ const SILENT_LOCK: &str = "desktop.silent.lock";
 const AGAIN: Duration = Duration::from_millis(20);
 /// A virus scanner may have a file for a moment, and another start the state of the home.
 const A_MOMENT: Duration = Duration::from_secs(1);
-/// Whoever does not end by themselves when they are stuck has this much longer.
-const LONGER: Duration = Duration::from_secs(60);
 
 /// What a start has become.
 pub enum Entered {
@@ -36,10 +34,8 @@ pub enum Entered {
     First(Door),
     /// Another one has taken over, and this program is not needed any more.
     HandedOver,
-    /// Another one is there and does not answer.
+    /// Another one is there and does not answer, or has the lock and cannot be reached.
     Silent(Silent),
-    /// Somebody has the lock and cannot be reached, for longer than any start may take.
-    Unreachable,
 }
 
 /// The way in, for one start.
@@ -50,6 +46,8 @@ pub struct Gate {
     /// A start that is not up after this ends by itself, not counting the time that the computer sleeps. It is more than a hundred times what a
     /// start takes, because a virus scanner may read the whole program first, from a slow disk that is busy with other things.
     pub stuck_after: Duration,
+    /// Somebody may have the lock for this long and not be reached. That is longer than a start can take that ends by itself.
+    pub reached_within: Duration,
     /// So long one that is up may take to answer. A window that stands still for this long is no longer busy for a moment.
     pub answers_within: Duration,
     knows_no_locks: bool,
@@ -58,8 +56,8 @@ pub struct Gate {
 impl Gate {
     /// `folder` is where the core says how it is reached, and `around` where this Coy lies and which version it is, if it is an installed one.
     pub fn of(folder: impl Into<PathBuf>, around: Option<(Home, Version)>) -> Self {
-        let (stuck_after, answers_within) = (Duration::from_secs(180), Duration::from_secs(10));
-        Self { folder: folder.into(), around, stuck_after, answers_within, knows_no_locks: false }
+        let [stuck_after, reached_within, answers_within] = [180, 240, 10].map(Duration::from_secs);
+        Self { folder: folder.into(), around, stuck_after, reached_within, answers_within, knows_no_locks: false }
     }
 
     /// As in a folder whose file system knows no locks, for a trial.
@@ -76,17 +74,17 @@ impl Gate {
         let place = Place::of(&self.folder);
         let mut notes = Notes::begin(self.around.as_ref());
         let (mut died, mut starts_over) = (false, self.around.as_ref().is_some_and(|(home, _)| !programs(home).is_empty()));
-        let mut patience = self.longest();
+        let mut patience = self.reached_within;
         loop {
             let lock = self.lock(LOCK);
             let mine = match place.call() {
                 // Whoever answers is there, whoever has the lock.
                 Call::Answered(line) => match self.talk(line, given, &mut notes) {
                     Talk::Taken => return Entered::HandedOver,
-                    Talk::Silent(line) => return self.silent(line),
+                    Talk::Silent(line, process) => return self.silent(Some(line), process),
                     Talk::Gone { without_a_word } => {
                         died = without_a_word;
-                        patience = self.longest();
+                        patience = self.reached_within;
                         None
                     }
                 },
@@ -110,7 +108,7 @@ impl Gate {
                 }
                 None if patience.is_zero() => {
                     notes.says_nothing();
-                    return Entered::Unreachable;
+                    return self.silent(None, None);
                 }
                 None => {
                     std::thread::sleep(AGAIN);
@@ -131,11 +129,6 @@ impl Gate {
             error = become_program(&program, &given.arguments);
         }
         error
-    }
-
-    /// Longer than a start can take that ends by itself.
-    fn longest(&self) -> Duration {
-        self.stuck_after + LONGER
     }
 
     /// `None` if somebody else has it, and an error where there are no locks.
@@ -176,11 +169,11 @@ impl Gate {
             let word = match wait(&words, patience) {
                 Ok(word) => word,
                 Err(RecvTimeoutError::Disconnected) => return Talk::Gone { without_a_word: matches!(last, Some(Word::Starting | Word::Open)) },
-                Err(RecvTimeoutError::Timeout) => return Talk::Silent(Silent { words, process, _alone: None }),
+                Err(RecvTimeoutError::Timeout) => return Talk::Silent(words, process),
             };
             patience = match word {
                 Word::Taken => return Talk::Taken,
-                Word::Starting => self.longest(),
+                Word::Starting => self.reached_within,
                 // From here on it has what it needs to answer, or to be gone.
                 Word::Open | Word::Ending => self.answers_within,
             };
@@ -189,10 +182,10 @@ impl Gate {
     }
 
     /// Ten starts that get no answer are not ten questions. The first one asks, and the others are not needed.
-    fn silent(&self, silent: Silent) -> Entered {
+    fn silent(&self, words: Option<Receiver<Word>>, process: Option<u32>) -> Entered {
         match self.lock(SILENT_LOCK) {
             Ok(None) => Entered::HandedOver,
-            alone => Entered::Silent(Silent { _alone: alone.ok().flatten(), ..silent }),
+            alone => Entered::Silent(Silent { words, process, gate: self.clone(), _alone: alone.ok().flatten() }),
         }
     }
 }
@@ -203,7 +196,7 @@ enum Talk {
     Gone {
         without_a_word: bool,
     },
-    Silent(Silent),
+    Silent(Receiver<Word>, Option<u32>),
 }
 
 /// Opens the door if nobody else can have it. `None` means that somebody does.
@@ -273,8 +266,10 @@ fn named(around: Option<&(Home, Version)>) -> Option<Version> {
 
 /// A Coy that is there and does not answer. As long as this is there, no other start asks the person about it.
 pub struct Silent {
-    words: Receiver<Word>,
+    /// `None` for one that nobody can call.
+    words: Option<Receiver<Word>>,
     process: Option<u32>,
+    gate: Gate,
     _alone: Option<File>,
 }
 
@@ -289,9 +284,18 @@ pub enum Look {
 }
 
 impl Silent {
+    /// Whether it is known which program that is.
+    pub fn can_be_ended(&self) -> bool {
+        self.process.is_some()
+    }
+
     pub fn look(&self) -> Look {
+        let Some(words) = &self.words else {
+            // Nobody else says that it is gone.
+            return if let Ok(Some(_)) = self.gate.lock(LOCK) { Look::Gone } else { Look::Silent };
+        };
         loop {
-            match self.words.try_recv() {
+            match words.try_recv() {
                 Ok(Word::Taken) => return Look::Taken,
                 Ok(_) => {}
                 Err(TryRecvError::Empty) => return Look::Silent,

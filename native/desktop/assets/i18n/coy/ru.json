@@ -561,6 +561,7 @@
   "It answers one question, and its provider receives the call's arguments. When it cannot answer, the second judge decides.": "Отвечает на один вопрос, и его провайдер получает аргументы вызова. Если ответить не может, решает второй судья.",
   "It blocks these unless your messages clearly asked for them.": "Модель блокирует эти вызовы, если вы прямо не попросили о них в сообщениях.",
   "It blocks these whatever the conversation says.": "Модель блокирует эти вызовы независимо от содержания беседы.",
+  "It cannot be reached. End the process {{program}} in the task manager of your system, and Coy starts again.": "Не удаётся связаться с Coy. Завершите процесс {{program}} в диспетчере задач системы, и Coy запустится снова.",
   "It counts from your next message, and for new conversations with this model.": "Действует со следующего сообщения и для новых бесед с этой моделью.",
   "It did not answer in time.": "Он не ответил вовремя.",
   "It goes on and off with a built-in feature.": "Навык включается и отключается вместе со встроенной функцией.",

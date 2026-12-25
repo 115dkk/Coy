@@ -117,10 +117,6 @@ pub fn go_in(here: &Here) -> UnboundedReceiver<Visit> {
         let door = match gate.enter(&given, move |visit| drop(to.send(visit))) {
             Entered::First(door) => door,
             Entered::HandedOver => std::process::exit(0),
-            Entered::Unreachable => {
-                eprintln!("coy-desktop: Coy is there already and cannot be reached. End it, and start Coy again.");
-                std::process::exit(1)
-            }
             Entered::Silent(other) => {
                 if silent::ask(other) == silent::Choice::Leave {
                     std::process::exit(0)

@@ -4,6 +4,7 @@
 //! - `hangs`: it never gets as far as a window. `slow`: it takes three seconds.
 //! - `dies`: it ends before anybody can reach it, and leaves a program behind that lives on, as the core does.
 //! - `arrives`: its version works, as when the core has taken it.
+//! - `locks`: it has the lock and never opens the door, as one that stands still before it gets that far.
 //! - `mute`: it takes over from nobody, as a window that stands still.
 //! - `joins`: it becomes version 0.1.0, as when the core of that one still works for somebody.
 //! - `restarts`: it ends as soon as there is a file `restart`, and starts Coy again.
@@ -89,16 +90,32 @@ impl StandsIn {
         self.note(&format!("starts {name} {}", words(&given)));
         let mut gate = Gate::of(&self.runtime, around.clone());
         if self.does("hurries") {
-            (gate.stuck_after, gate.answers_within) = (Duration::from_secs(6), Duration::from_secs(2));
+            [gate.stuck_after, gate.reached_within, gate.answers_within] = [6, 8, 2].map(Duration::from_secs);
         }
         if std::env::var_os("COY_STAND_IN_NO_LOCKS").is_some() {
             gate = gate.without_locks();
+        }
+        if self.does("locks") {
+            let _ = std::fs::remove_file(self.beside("does"));
+            std::fs::create_dir_all(&self.runtime).expect("the folder can be made");
+            let _lock = coy_home::lock(&self.runtime.join("desktop.lock"), PATIENCE).expect("nobody else has it");
+            self.note("locks");
+            while !self.beside("lets go").exists() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            return;
         }
         let (to, visits) = channel();
         let door = match gate.enter(&given, move |visit| drop(to.send(visit))) {
             Entered::First(door) => door,
             Entered::HandedOver => return self.note("handed over"),
-            Entered::Unreachable => return self.note("unreachable"),
+            Entered::Silent(silent) if !silent.can_be_ended() => {
+                self.note("unreachable");
+                while silent.look() != Look::Gone {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                panic!("{}", gate.start_over(&given));
+            }
             Entered::Silent(silent) => {
                 self.note("silent");
                 if self.does("asks") {

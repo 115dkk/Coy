@@ -348,6 +348,27 @@ fn one_that_does_not_answer_is_ended_only_when_the_person_says_so() {
     }
 }
 
+/// It has the lock, and stands still before anybody can call it. Nobody knows which program that is, so the person is told how to end it.
+#[test]
+fn one_that_cannot_be_reached_is_told_once_and_waited_for() {
+    for mut trial in [Trial::installed(&["0.1.0", "0.2.0"]), Trial::unpacked()] {
+        trial.does("locks");
+        trial.start(&[]);
+        trial.until_noted("locks", 1);
+        trial.does("hurries");
+        trial.start_many(10, &[]);
+        trial.until_noted("unreachable", 1);
+        trial.until_noted("handed over", 9);
+        assert_eq!((trial.count("unreachable"), trial.count("handed over")), (1, 9), "ten starts are one question");
+        if trial.home.is_some() {
+            assert_eq!(trial.state().starts().len(), 1, "of the ten nobody has failed");
+        }
+        trial.says("lets go");
+        trial.until("Coy is there again", |trial| trial.notes().iter().any(|(_, note)| note.starts_with("up")));
+        trial.until_one_runs();
+    }
+}
+
 #[test]
 fn two_folders_do_not_hear_of_each_other() {
     let mut trials = [Trial::unpacked(), Trial::unpacked()];

@@ -561,6 +561,7 @@
   "It answers one question, and its provider receives the call's arguments. When it cannot answer, the second judge decides.": "Il répond à une seule question, et son fournisseur reçoit les arguments de l'appel. S'il ne peut pas répondre, le second juge décide.",
   "It blocks these unless your messages clearly asked for them.": "Le modèle bloque ces appels, sauf si vous les avez explicitement demandés dans vos messages.",
   "It blocks these whatever the conversation says.": "Le modèle bloque ces appels, quel que soit le contenu de la conversation.",
+  "It cannot be reached. End the process {{program}} in the task manager of your system, and Coy starts again.": "Coy est injoignable. Mettez fin au processus {{program}} dans le gestionnaire des tâches de votre système, et Coy redémarrera.",
   "It counts from your next message, and for new conversations with this model.": "S’applique dès votre prochain message et aux nouvelles conversations avec ce modèle.",
   "It did not answer in time.": "Il n'a pas répondu à temps.",
   "It goes on and off with a built-in feature.": "Cette compétence s’active et se désactive en même temps qu’une fonctionnalité intégrée.",

@@ -561,6 +561,7 @@
   "It answers one question, and its provider receives the call's arguments. When it cannot answer, the second judge decides.": "Chỉ trả lời một câu hỏi, và nhà cung cấp của nó nhận được đối số của lệnh gọi. Khi không trả lời được, bộ phán xét thứ hai quyết định.",
   "It blocks these unless your messages clearly asked for them.": "Mô hình chặn các lần gọi này trừ khi bạn đã yêu cầu rõ ràng trong tin nhắn.",
   "It blocks these whatever the conversation says.": "Mô hình luôn chặn các lần gọi này bất kể nội dung cuộc trò chuyện.",
+  "It cannot be reached. End the process {{program}} in the task manager of your system, and Coy starts again.": "Không thể kết nối với Coy đang chạy. Hãy kết thúc tiến trình {{program}} trong trình quản lý tác vụ của hệ thống, Coy sẽ khởi động lại.",
   "It counts from your next message, and for new conversations with this model.": "Áp dụng từ tin nhắn tiếp theo và cho các cuộc trò chuyện mới với mô hình này.",
   "It did not answer in time.": "Bộ phán xét không trả lời kịp thời.",
   "It goes on and off with a built-in feature.": "Khi bạn bật hoặc tắt tính năng tích hợp tương ứng, kỹ năng này cũng được bật hoặc tắt theo.",

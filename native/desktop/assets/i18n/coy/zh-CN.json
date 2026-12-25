@@ -561,6 +561,7 @@
   "It answers one question, and its provider receives the call's arguments. When it cannot answer, the second judge decides.": "只回答一个问题，其提供商也会收到调用参数。无法回答时，由第二评判判定。",
   "It blocks these unless your messages clearly asked for them.": "除非你在消息中明确提出了要求，否则会阻止这些调用。",
   "It blocks these whatever the conversation says.": "无论对话内容如何，都会阻止这些调用。",
+  "It cannot be reached. End the process {{program}} in the task manager of your system, and Coy starts again.": "无法连接正在运行的 Coy。在系统的任务管理器中结束进程 {{program}} 后，Coy 会重新启动。",
   "It counts from your next message, and for new conversations with this model.": "从你的下一条消息以及使用此模型的新对话开始生效。",
   "It did not answer in time.": "评判未在规定时间内回答。",
   "It goes on and off with a built-in feature.": "此技能会随对应的内置功能一起开启或关闭。",
