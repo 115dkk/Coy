@@ -7,7 +7,8 @@
 //! [`TERMINAL`], so its part has nothing to do for this and takes its keys with `on_key_down`.
 //!
 //! **So does a page**, as far as it is the page and not the bar over it ([`PAGE_FACE`]). Coy keeps there what holds everywhere, the closing of
-//! a tab, and the few keys of the bar, which every browser keeps for itself too ([`stays_over_a_page`]).
+//! a tab, and the few keys of the bar, which every browser keeps for itself too ([`stays_over_a_page`]). The three for the size of the text are for
+//! the size of the page there (`page/zoom.rs`).
 
 use std::sync::OnceLock;
 

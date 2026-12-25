@@ -44,7 +44,8 @@ const LANDED: &str = "/landed";
 /// There is no page below this, for the reason whose name comes next.
 const MISSING: &str = "/missing/";
 
-/// A page that is larger than any tab is there, as a site is that knows nothing of small windows. It says where it was pressed.
+/// A page that is larger than any tab is there, as a site is that knows nothing of small windows. It says where it was pressed. The one at
+/// `/wide/dark` is dark.
 pub const WIDE: &str = "/wide";
 pub const WIDE_SIZE: [f32; 2] = [1280., 4000.];
 
@@ -640,7 +641,7 @@ impl State {
         let (scale, from) = (scale * self.zoom(), self.place);
         let mut canvas = Canvas { pixels: frames.frame_buffer(width, height).map_err(failed)?, width: width as usize, scale, from };
         if self.is_wide() {
-            draw_wide(&mut canvas, &self.answer);
+            draw_wide(&mut canvas, &self.answer, self.history[self.at].path().ends_with("dark"));
             frames.publish(Damage::default()).map_err(failed)?;
             return Ok(Painted::Frame);
         }
@@ -682,11 +683,12 @@ impl State {
 }
 
 /// Something like the front page of a newspaper: a band across, four columns of cards, and one at the right end that a small tab does not show.
-fn draw_wide(canvas: &mut Canvas<'_>, answer: &str) {
+fn draw_wide(canvas: &mut Canvas<'_>, answer: &str, is_dark: bool) {
     const BAND: [u8; 4] = [92, 60, 28, 255];
     const LINE: [u8; 4] = [214, 208, 204, 255];
     const PICTURES: [[u8; 4]; 4] = [[196, 160, 104, 255], [120, 176, 128, 255], [110, 140, 214, 255], [180, 130, 170, 255]];
-    canvas.pixels.as_chunks_mut::<4>().0.fill([255; 4]);
+    let (page, ink) = if is_dark { ([23, 17, 13, 255], [230, 226, 220, 255]) } else { ([255; 4], INK) };
+    canvas.pixels.as_chunks_mut::<4>().0.fill(page);
     canvas.rect([0., 0., WIDE_SIZE[0], 72.], BAND);
     canvas.text("THE WIDE PAGE", 24., 28., PAPER);
     canvas.text("SIGN IN", WIDE_SIZE[0] - 108., 28., PAPER);
@@ -695,7 +697,7 @@ fn draw_wide(canvas: &mut Canvas<'_>, answer: &str) {
         for column in 0..4 {
             let (x, y) = (24. + 312. * column as f32, 120. + 272. * row as f32);
             canvas.rect([x, y, 296., 150.], PICTURES[(row + column) % 4]);
-            canvas.text(&format!("STORY {}-{}", row + 1, column + 1), x, y + 164., INK);
+            canvas.text(&format!("STORY {}-{}", row + 1, column + 1), x, y + 164., ink);
             for (line, width) in [296., 280., 180.].into_iter().enumerate() {
                 canvas.rect([x, y + 194. + 18. * line as f32, width, 8.], LINE);
             }

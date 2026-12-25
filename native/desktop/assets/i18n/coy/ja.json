@@ -499,6 +499,7 @@
   "Finishing and reporting": "完了と報告",
   "First judge": "第1判定者",
   "Fit to the pane": "ペインに合わせる",
+  "Fit to width": "幅に合わせる",
   "Folders cannot be sent. Ask the agent to pack it into an archive.": "フォルダーは送信できません。アーカイブにまとめて送信するようエージェントに依頼してください。",
   "Follow your system, or choose dark or light. You can change it later in Settings.": "システムの設定に従うか、ダークモードまたはライトモードを選んでください。後から「設定」で変更できます。",
   "For example: have a second agent check every finding.": "例：見つかった問題を1件ずつ別のエージェントに確認させてください。",

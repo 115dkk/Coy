@@ -171,6 +171,15 @@ impl Bars {
         self.with(|stand| stand.told(extent));
     }
 
+    /// Of the room for the page.
+    pub fn width(&self) -> Pixels {
+        self.0.get().room.size.width
+    }
+
+    pub fn extent(&self) -> Extent {
+        self.0.get().extent
+    }
+
     /// There is no page any more, or another one.
     pub fn forget(&self) {
         self.with(|stand| *stand = Stand { room: stand.room, ..Stand::default() });

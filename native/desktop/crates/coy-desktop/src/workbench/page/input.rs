@@ -203,6 +203,9 @@ impl PageDocument {
 
     pub(super) fn scrolled(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        if event.modifiers.control {
+            return self.wheel_zooms(event.delta, cx);
+        }
         let ((x, y), delta) = (self.on_page(event.position), event.delta.pixel_delta(window.line_height()));
         self.put(Wire::Scroll { x, y, dx: delta.x.into(), dy: delta.y.into() });
     }
