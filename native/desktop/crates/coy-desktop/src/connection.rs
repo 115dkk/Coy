@@ -638,9 +638,9 @@ impl Core {
         client.call_raw("config/value/write", json!({ "path": section, "value": value }), CallOptions::default()).await.map(drop)
     }
 
-    /// `usage/getUsageDashboard`: what the providers report of their limits. `anew`: whatever the core remembers of them.
-    pub async fn usage(client: Arc<Client>, anew: bool) -> Result<Value, ClientError> {
-        client.call_raw("usage/getUsageDashboard", json!({ "options": { "refresh": anew } }), CallOptions::default()).await
+    /// `usage/getUsageDashboard`: what the providers report of their limits ([`crate::limits::Ask`]).
+    pub async fn usage(client: Arc<Client>, options: Value) -> Result<Value, ClientError> {
+        client.call_raw("usage/getUsageDashboard", json!({ "options": options }), CallOptions::default()).await
     }
 
     /// `account/updateProviderAccounts`: whether requests go on with the account's credits once a limit is reached.

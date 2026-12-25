@@ -43,6 +43,16 @@ pub struct ModelChoice {
     /// The values of [`DAYBREAK`] that turn it on.
     pub daybreak: Vec<String>,
     pub answers: Answers,
+    /// The size of the context that it gets by itself, and the largest that it has, in tokens; `None` where that is not known.
+    pub window: Option<(i64, i64)>,
+}
+
+/// The sizes of a context that are offered beside those that the model names.
+const STEPS: [i64; 9] = [64_000, 100_000, 200_000, 300_000, 500_000, 750_000, 1_000_000, 1_500_000, 2_000_000];
+
+/// Coy's own local models: their size is settled where they are started.
+pub fn is_local(provider: &str) -> bool {
+    matches!(provider, "mixdog-local" | "local")
 }
 
 /// What a model answers with. A task runs on one that writes; auto mode's first judge may be one that only gives a probability.
@@ -67,7 +77,24 @@ impl ModelChoice {
             parameters: Parameters::default(),
             daybreak: Vec::new(),
             answers: Answers::Words,
+            window: None,
         }
+    }
+
+    /// The sizes that its context can have, from the smallest: its own two, `chosen`, and steps between them. The core gives no model less
+    /// than a tenth of its largest. Empty where there is nothing to choose.
+    pub fn sizes(&self, chosen: Option<i64>) -> Vec<i64> {
+        let Some((default, largest)) = self.window.filter(|_| !is_local(&self.provider)) else { return Vec::new() };
+        let mut sizes: Vec<i64> = [default, largest].into_iter().chain(chosen.map(|chosen| chosen.min(largest))).collect();
+        for step in STEPS.into_iter().filter(|step| *step < largest && step * 8 >= largest) {
+            // One beside a size that is there already is no choice.
+            if sizes.iter().all(|size| (size - step).abs() * 10 > step.max(*size)) {
+                sizes.push(step);
+            }
+        }
+        sizes.sort_unstable();
+        sizes.dedup();
+        if sizes.len() > 1 { sizes } else { Vec::new() }
     }
 
     fn read(row: &Value) -> Option<ModelChoice> {
@@ -75,6 +102,7 @@ impl ModelChoice {
             return None;
         }
         let text = |key: &str| row[key].as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+        let tokens = |key: &str| row[key].as_i64().filter(|tokens| *tokens > 0);
         let efforts: Vec<String> =
             row["effortOptions"].as_array().into_iter().flatten().filter_map(|option| option["value"].as_str()).map(str::to_owned).collect();
         let offered = |key: &str| text(key).filter(|effort| efforts.contains(effort));
@@ -92,6 +120,7 @@ impl ModelChoice {
             parameters: parameters(&row["savedModelParameters"]).unwrap_or_default(),
             daybreak: daybreak.filter_map(|option| option["value"].as_str()).filter(|value| daybreak_name(value).is_some()).map(str::to_owned).collect(),
             answers: Answers::Words,
+            window: tokens("contextWindow").map(|default| (default, tokens("maxContextWindow").unwrap_or_default().max(default))),
         })
     }
 
@@ -300,6 +329,26 @@ mod tests {
 
         let model = read(&["off", "on"], json!({ "daybreak": "on", "verbosity": "low", "odd": 1 }));
         assert_eq!(model.parameters, Parameters::from([("daybreak".into(), "on".into()), ("verbosity".into(), "low".into())]));
+    }
+
+    #[test]
+    fn the_sizes_of_a_context_are_the_models_own_and_steps_between_them() {
+        let sizes = |provider: &str, default: serde_json::Value, largest: serde_json::Value, chosen: Option<i64>| {
+            ModelChoice::list(&json!([{ "provider": provider, "id": "m", "contextWindow": default, "maxContextWindow": largest }])).remove(0).sizes(chosen)
+        };
+        let k = |sizes: &[i64]| sizes.iter().map(|size| size * 1_000).collect::<Vec<_>>();
+        assert_eq!(sizes("p", json!(500_000), json!(1_000_000), None), k(&[200, 300, 500, 750, 1_000]));
+        assert_eq!(sizes("p", json!(272_000), json!(1_000_000), None), k(&[200, 272, 500, 750, 1_000]), "300k is as good as its own 272k");
+        assert_eq!(sizes("p", json!(200_000), json!(null), None), k(&[64, 100, 200]), "its default is its largest");
+        assert_eq!(sizes("p", json!(500_000), json!(1_048_576), Some(700_000)), [200_000, 300_000, 500_000, 700_000, 1_048_576]);
+        assert_eq!(sizes("p", json!(500_000), json!(1_000_000), Some(5_000_000)), k(&[200, 300, 500, 750, 1_000]), "chosen when it had more");
+        for nothing in [
+            sizes("p", json!(null), json!(null), None),
+            sizes("p", json!(8_000), json!(8_000), Some(8_000)),
+            sizes("mixdog-local", json!(8_000), json!(131_072), None),
+        ] {
+            assert_eq!(nothing, [] as [i64; 0]);
+        }
     }
 
     #[test]

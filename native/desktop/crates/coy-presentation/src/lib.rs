@@ -7,6 +7,7 @@ mod changes;
 mod context_edit;
 mod diff;
 mod jobs;
+pub mod limits;
 pub mod listing;
 pub mod mirror;
 pub mod models;
@@ -74,6 +75,7 @@ struct State {
     activities: HashMap<String, Activity>,
     queues: HashMap<String, Vec<Queued>>,
     contexts: HashMap<String, ContextUse>,
+    chosen_windows: HashMap<String, i64>,
     caches: HashMap<String, CacheStatus>,
     handed_back: HashMap<String, Vec<HandedBack>>,
     undos: HashMap<String, Arc<PendingUndoState>>,
@@ -109,6 +111,15 @@ impl State {
             None => self.contexts.remove(thread_id),
         };
         true
+    }
+
+    /// Whether the size that was chosen for the thread's context has changed.
+    fn set_chosen_window(&mut self, thread_id: &str, tokens: Option<i64>) -> bool {
+        let held = match tokens {
+            Some(tokens) => self.chosen_windows.insert(thread_id.into(), tokens),
+            None => self.chosen_windows.remove(thread_id),
+        };
+        held != tokens
     }
 
     /// Whether what is known of the thread's prompt cache has changed.
@@ -245,6 +256,12 @@ impl PresentationModel {
     /// How full the context of an open thread is; a change of it comes as `lanes_changed`.
     pub fn context(&self, thread_id: &str) -> Option<ContextUse> {
         self.state().contexts.get(thread_id).copied()
+    }
+
+    /// The size of the context that an open thread goes on with, in tokens. The core's next turn takes it: until then the size that
+    /// [`Self::context`] has may be another. A change of it comes as `lanes_changed`.
+    pub fn chosen_window(&self, thread_id: &str) -> Option<i64> {
+        self.state().chosen_windows.get(thread_id).copied()
     }
 
     /// Until when the provider holds the prompt cache of an open thread, as the core last said it: time passes without a word of it.
@@ -548,6 +565,7 @@ impl ThreadObserver for PresentationModel {
                 None => state.routes.remove(thread_id),
             };
         }
+        change.lanes_changed |= state.set_chosen_window(thread_id, sessions::read_chosen_window(&params["state"]["route"]));
         change.lanes_changed |= state.set_activity(thread_id, Activity::read(&params["state"]["runtime"]));
         change.lanes_changed |= state.set_queue(thread_id, Queued::read(&params["state"]["queued"]));
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
@@ -586,6 +604,9 @@ impl ThreadObserver for PresentationModel {
         {
             state.routes.insert(thread_id.into(), route);
             change.lanes_changed = true;
+        }
+        if method == "thread/route/updated" {
+            change.lanes_changed |= state.set_chosen_window(thread_id, sessions::read_chosen_window(&p["value"]));
         }
         if method == "thread/runtime/updated" {
             change.lanes_changed |= state.set_activity(thread_id, Activity::read(&p["value"]));
@@ -639,6 +660,7 @@ impl ThreadObserver for PresentationModel {
         state.activities.remove(thread_id);
         state.queues.remove(thread_id);
         state.contexts.remove(thread_id);
+        state.chosen_windows.remove(thread_id);
         state.caches.remove(thread_id);
         state.handed_back.remove(thread_id);
         state.undos.remove(thread_id);

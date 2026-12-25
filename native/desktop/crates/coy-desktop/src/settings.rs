@@ -233,7 +233,7 @@ impl SettingsView {
             page.update(cx, |page, cx| page.set_core(core.clone(), window, cx));
         }
         if let Some(panel) = &self.usage {
-            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+            panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let Some(panel) = &self.mcp {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
@@ -287,6 +287,9 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.ultracode {
+            panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
+        }
+        if let Some(panel) = &self.general {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.auto_mode {
@@ -354,6 +357,17 @@ impl SettingsView {
         self.agents.insert(panel).clone()
     }
 
+    fn general(&mut self, cx: &mut Context<Self>) -> Entity<GeneralPanel> {
+        if let Some(panel) = &self.general {
+            return panel.clone();
+        }
+        let core = self.core.clone();
+        let panel = cx.new(|cx| GeneralPanel::new(core, cx));
+        let (models, names) = self.models.clone();
+        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
+        self.general.insert(panel).clone()
+    }
+
     fn phone(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<PhonePanel> {
         let core = self.core.clone();
         self.phone.get_or_insert_with(|| cx.new(|cx| PhonePanel::new(core, window, cx))).clone()
@@ -383,7 +397,7 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Usage, Some(panel)) = (category, &self.usage) {
-            panel.update(cx, |panel, cx| panel.ask(false, cx));
+            panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Extensions, Some(page)) = (category, &self.extensions) {
             page.update(cx, |page, cx| page.shown(cx));
@@ -535,15 +549,9 @@ impl Render for SettingsView {
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let body: AnyElement = match self.category {
-            Category::General => {
-                let core = self.core.clone();
-                self.general.get_or_insert_with(|| cx.new(|cx| GeneralPanel::new(core, cx))).clone().into_any_element()
-            }
+            Category::General => self.general(cx).into_any_element(),
             Category::Providers => self.providers.clone().into_any_element(),
-            Category::Usage => {
-                let core = self.core.clone();
-                self.usage.get_or_insert_with(|| cx.new(|cx| UsagePanel::new(core, cx))).clone().into_any_element()
-            }
+            Category::Usage => self.usage.get_or_insert_with(|| cx.new(UsagePanel::new)).clone().into_any_element(),
             Category::Instructions => self.instructions(window, cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Ultracode => self.ultracode(window, cx).into_any_element(),

@@ -7,9 +7,9 @@ use coy_i18n::{Arg, Strings};
 use coy_presentation::{Failure, Progress, Run, RunAgent, RunAgentState, RunFailure, RunPart, RunPhase, RunState, agent_failure, took_ms};
 use serde_json::Value;
 
+use crate::limits::grouped;
 use crate::notices;
 use crate::strings::elapsed;
-use crate::usage::grouped;
 
 /// As many characters of a result as the core sends. One of that length may go on.
 const RESULT_SENT: usize = 4_000;

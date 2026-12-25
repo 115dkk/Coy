@@ -173,6 +173,12 @@ pub fn wrapping_setting(title: SharedString, help: SharedString, control: impl I
         .into_any_element()
 }
 
+/// A bar as wide as its place, of which `percent` is filled.
+pub fn bar(percent: f64, height: Pixels, ink: Hsla, ground: Hsla) -> Div {
+    let filled = relative(percent.clamp(0., 100.) as f32 / 100.);
+    div().w_full().h(height).rounded_full().overflow_hidden().bg(ground).child(div().h_full().w(filled).rounded_full().bg(ink))
+}
+
 /// A part of a form on a card: its title with a line of help, and below them what the caller adds; a hairline under every part but
 /// the last.
 pub fn section(title: SharedString, help: Option<SharedString>, last: bool, app: &AppTheme) -> Div {
