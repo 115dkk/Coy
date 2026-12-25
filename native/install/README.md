@@ -116,7 +116,7 @@ Versions of different age read and write it, so each leaves what it does not kno
 | `failed`   | versions that nobody gets without asking: they did not arrive twice in a row, the person went back, or they had to be fetched a second time because their program was gone. The current one can be among them |
 | `setup`    | the version of the setup that the starter and the program for removing Coy came with                                                                                                                          |
 | `shared`   | `true` in the home of all accounts, which has only this, `current`, `previous`, `made`, `setup` and `switched`                                                                                                |
-| `switched` | when an administrator put the current one in, in thousandths of a second since 1970: the same version put in once more is another decision                                                                    |
+| `switched` | when an administrator put the current one in, in millionths of a second since 1970: the same version put in once more is another decision                                                                     |
 | `for`      | in a person's part of a shared home: the `current` and `switched` that the rest was written for. Where the home says something else by now, the rest begins anew                                              |
 
 ## Tests

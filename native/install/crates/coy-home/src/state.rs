@@ -13,13 +13,13 @@
 //! }
 //! ```
 //!
-//! In a home that all accounts share it says only what an administrator has decided. `switched` is when that was, to the thousandth of a second,
+//! In a home that all accounts share it says only what an administrator has decided. `switched` is when that was, to the millionth of a second,
 //! so the same version put in once more is another decision. Each person has the rest in a file of their own, which says by `for` what it was
 //! made for:
 //!
 //! ```json
-//! { "shared": true, "current": "0.2.0", "previous": "0.1.0", "made": 1798135435, "switched": 1798139035123 }
-//! { "for": { "current": "0.2.0", "switched": 1798139035123 }, "current": "0.1.0", "failed": ["0.2.0"], "starts": [] }
+//! { "shared": true, "current": "0.2.0", "previous": "0.1.0", "made": 1798135435, "switched": 1798139035123456 }
+//! { "for": { "current": "0.2.0", "switched": 1798139035123456 }, "current": "0.1.0", "failed": ["0.2.0"], "starts": [] }
 //! ```
 use crate::{Home, STARTER, disk, runs_in, version};
 use semver::Version;
@@ -144,7 +144,7 @@ impl State {
         }
         if self.is_shared() {
             // Two decisions are never at the same time, whatever the clock says.
-            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
+            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_micros() as u64);
             let switched = self.switched().map_or(now, |before| now.max(before + 1));
             self.0.insert("switched".into(), switched.into());
             return;
