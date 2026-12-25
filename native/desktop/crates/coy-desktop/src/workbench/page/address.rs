@@ -4,9 +4,11 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::ops::Range;
 use std::time::Duration;
 
-use coy_page_link::{Typed, address_typed, at_home};
+use coy_page_link::{Side, Typed, address_typed, at_home, side};
 use coy_terminal::links::{self, Target};
 use url::{Host, Url};
+
+use super::leads::web_is_open;
 
 /// How long a server of this computer may take to let somebody in. A closed port says no at once, but on Windows only after two seconds.
 const LET_IN: Duration = Duration::from_secs(1);
@@ -17,8 +19,20 @@ const LONGEST: usize = 2048;
 
 /// The address without what goes without saying. Typed into the field it leads to the same page, but for one that is cut.
 pub fn shown(url: &str) -> String {
-    let plain = url.strip_prefix("http://").unwrap_or(url);
-    let bare = Url::parse(url).is_ok_and(|url| url.path() == "/" && url.query().is_none() && url.fragment().is_none());
+    short(url, web_is_open())
+}
+
+/// `open`: whether the tab opens the web. There it is `https` that goes without saying, and `http` is worth a look.
+fn short(url: &str, open: bool) -> String {
+    let parsed = Url::parse(url).ok();
+    let without = match parsed.as_ref().filter(|url| open && side(url) == Side::Web).map(Url::host) {
+        None => "http://",
+        Some(Some(Host::Domain(_))) => "https://",
+        // A number that is typed without either gets `http`.
+        Some(_) => "",
+    };
+    let plain = url.strip_prefix(without).unwrap_or(url);
+    let bare = parsed.is_some_and(|url| url.path() == "/" && url.query().is_none() && url.fragment().is_none());
     let plain = if bare { plain.trim_end_matches('/') } else { plain };
     let end = plain.floor_char_boundary(LONGEST);
     if end < plain.len() { readable(&plain[..end]) + "…" } else { readable(plain) }
@@ -60,7 +74,7 @@ pub fn host(url: &str) -> Option<String> {
     Some(url.port().map_or_else(|| host.to_owned(), |port| format!("{host}:{port}")))
 }
 
-/// Whether a server listens at the address. It waits for one that does not, so it is not for the thread of the window.
+/// Whether a server of this computer listens at the address. It waits for one that does not, so it is not for the thread of the window.
 pub fn answers(url: &Url) -> bool {
     let Some(port) = url.port_or_known_default() else { return true };
     let hosts: Vec<IpAddr> = match url.host() {
@@ -131,6 +145,27 @@ mod tests {
         // What the page itself put there is no reason to stumble.
         assert_eq!(readable("a%"), "a%");
         assert_eq!(readable("%zz%4"), "%zz%4");
+    }
+
+    #[test]
+    fn an_address_of_the_web_says_when_it_is_not_encrypted() {
+        for (url, expected) in [
+            ("https://example.com/", "example.com"),
+            ("https://example.com:8443/a?b", "example.com:8443/a?b"),
+            ("https://ko.wikipedia.org/wiki/%ED%95%9C%EA%B8%80", "ko.wikipedia.org/wiki/한글"),
+            ("http://example.com/", "http://example.com"),
+            ("https://8.8.8.8/", "https://8.8.8.8"),
+            ("http://8.8.8.8/", "http://8.8.8.8"),
+        ] {
+            assert_eq!(short(url, true), expected);
+            assert_eq!(address_typed(expected), Typed::Elsewhere(Url::parse(url).unwrap()), "{expected}");
+        }
+        for (url, expected) in
+            [("http://localhost:3000/", "localhost:3000"), ("https://localhost/", "https://localhost"), ("http://192.168.0.1/", "192.168.0.1")]
+        {
+            assert_eq!((short(url, true).as_str(), short(url, false).as_str()), (expected, expected), "as it always was");
+        }
+        assert_eq!((short("https://example.com/", false).as_str(), short("http://example.com/", false).as_str()), ("https://example.com", "example.com"));
     }
 
     #[test]

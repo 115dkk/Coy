@@ -24,6 +24,7 @@ use mixdog_app_protocol::v1::{CapabilityState, ENGINE_NOT_INSTALLED};
 pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachParams as Wanted;
 pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachResult as Way;
 use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceCloseParams;
+pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine as Engine;
 use mixdog_app_server_client::engine::Client;
 use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ErrorData, ProtocolClient, ProtocolClientExt};
 use serde_json::Value;
@@ -348,7 +349,6 @@ fn picture(frame: &Frame<'_>) -> Option<Picture> {
 mod tests {
     use coy_frame_channel::{Damage, FrameWriter};
     use coy_page_link::{Heard, PageServer};
-    use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine;
     use mixdog_app_server_client::mock::MockNetwork;
     use serde_json::json;
 
@@ -433,7 +433,7 @@ mod tests {
         let (client, conn, _) = connected_over(net.clone()).await;
         let (address, at) = watch::channel("http://localhost:3000/".to_owned());
         let (tell, mut news) = unbounded_channel();
-        let wanted = Wanted { url: address.borrow().clone(), engine: BrowserSurfaceEngine::Web, page_id: None };
+        let wanted = Wanted { url: address.borrow().clone(), engine: Engine::Web, page_id: None };
         tokio::spawn(keep(client, wanted, at, tell));
         let way = |page: &str| json!({ "pageId": page, "address": "127.0.0.1:4000", "token": "t" });
         let asked = |page: Option<&str>, url: &str| {
@@ -471,7 +471,7 @@ mod tests {
     /// Asks for a page over `client` as a tab does, until the receiver goes.
     fn a_tab(client: Arc<Client>) -> UnboundedReceiver<Told> {
         let (tell, news) = unbounded_channel();
-        let wanted = Wanted { url: "http://localhost/".into(), engine: BrowserSurfaceEngine::Here, page_id: None };
+        let wanted = Wanted { url: "http://localhost/".into(), engine: Engine::Here, page_id: None };
         let (_, at) = watch::channel(wanted.url.clone());
         tokio::spawn(keep(client, wanted, at, tell));
         news

@@ -6,6 +6,8 @@
 //! <Coy's data>/engine/picked/<run of this program>/<pick>/<number>/<name>
 //! ```
 //!
+//! That is the engine of this computer. The one of the web has its own `picked` (`Folders` in coy-page-link), and neither can read the other's.
+//!
 //! The folder of a pick goes with the page. That of a run is held by a lock beside it, which the system lets go when the program ends, however it
 //! ends, so that the next one sees what nobody needs any more ([`sweep`]).
 #![allow(clippy::disallowed_methods, reason = "all of it runs on a thread of its own")]
@@ -15,7 +17,7 @@ use std::fs::{self, DirBuilder, DirEntry, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use tokio::sync::oneshot;
@@ -100,15 +102,16 @@ pub fn sweep(picked: PathBuf) {
 
 const LOCK: &str = "lock";
 
-/// The folder of this run of the program, which is made when the first file is picked.
+/// The folder of this run of the program in the `picked` of an engine, which is made when the first file is picked for a page of that.
 fn run_in(picked: &Path) -> Result<PathBuf, NotBrought> {
-    static RUN: OnceLock<(PathBuf, File)> = OnceLock::new();
-    if let Some((run, _)) = RUN.get() {
+    static RUNS: Mutex<Vec<(PathBuf, File)>> = Mutex::new(Vec::new());
+    let mut runs = RUNS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((run, _)) = runs.iter().find(|(run, _)| run.parent() == Some(picked)) {
         return Ok(run.clone());
     }
-    let made = make_run(picked)?;
-    // Another page may have been as quick. Its folder is as good, and this one is found by the next sweep.
-    Ok(RUN.get_or_init(|| made).0.clone())
+    let (run, lock) = make_run(picked)?;
+    runs.push((run.clone(), lock));
+    Ok(run)
 }
 
 fn make_run(picked: &Path) -> io::Result<(PathBuf, File)> {
@@ -358,6 +361,15 @@ mod tests {
         let folder = std::env::temp_dir();
         assert!(free(&folder).is_some_and(|free| free > 0));
         assert!(matches!(has_room(&folder, u64::MAX), Err(NotBrought::Full)));
+    }
+
+    #[test]
+    fn each_engine_gets_files_in_a_folder_of_its_own() {
+        let folder = tempfile::tempdir().unwrap();
+        let [here, web] = ["picked", "web/picked"].map(|picked| folder.path().join(picked));
+        let run = run_in(&here).unwrap();
+        assert!(run.starts_with(&here) && run_in(&web).unwrap().starts_with(&web));
+        assert_eq!(run_in(&here).unwrap(), run, "one for all of this program's pages");
     }
 
     #[test]

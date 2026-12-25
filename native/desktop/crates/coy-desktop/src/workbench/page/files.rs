@@ -67,7 +67,8 @@ impl PageDocument {
         if paths.is_empty() {
             return self.gets(id, None, cx);
         }
-        let begun = folders().ok_or_else(|| std::io::Error::other("nobody knows Coy's folder")).and_then(|folders| bring(folders.picked(), paths));
+        let folders = self.link.as_ref().and_then(|link| folders(link.shows));
+        let begun = folders.ok_or_else(|| std::io::Error::other("nobody knows Coy's folder")).and_then(|folders| bring(folders.picked(), paths));
         let (files, told) = match begun {
             Ok(begun) => begun,
             Err(error) => return self.brought(id, Err(NotBrought::Failed(error)), cx),
