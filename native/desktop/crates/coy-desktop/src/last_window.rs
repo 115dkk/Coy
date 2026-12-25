@@ -1,6 +1,7 @@
 //! The window that was closed last: which tabs it had and where it stood. The next window that opens is as that one was, as after an update has
-//! started Coy again. Whoever takes it, has it: a second window beside the first one begins as a new one. It lies in `desktop.json` with the
-//! desktop's other preferences, and what was typed and not sent lies with the drafts (`drafts.rs`).
+//! started Coy again, or when the person comes back to a Coy that waits. Where several windows closed together, because the program ended, all of
+//! them come back. Whoever takes it, has it: a second window beside the first one begins as a new one. It lies in `desktop.json` with the desktop's
+//! other preferences, and what was typed and not sent lies with the drafts (`drafts.rs`).
 
 use gpui_kit::{App, Bounds, Pixels, WindowBounds, point, px, size};
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,8 @@ use crate::smoke;
 /// The smallest window that Coy makes, and the one that it makes when it knows of none.
 pub const LEAST: (f32, f32) = (720., 480.);
 pub const USUAL: (f32, f32) = (1280., 800.);
+/// So far a new window stands from the one that it is opened beside.
+pub const BESIDE: f32 = 32.;
 /// So much of its title bar has to be on a monitor for a person to take hold of it.
 const TO_HOLD: (f32, f32) = (120., 32.);
 
@@ -53,6 +56,13 @@ pub struct Stood {
     pub maximized: bool,
 }
 
+impl Stood {
+    /// Down and to the right by `by`. One that fills the screen has nothing beside it.
+    pub fn moved(self, by: f32) -> Self {
+        Stood { x: self.x + by, y: self.y + by, maximized: false, ..self }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LastWindow {
@@ -68,20 +78,30 @@ impl LastWindow {
         Ok(serde_json::from_value(serde_json::Value::deserialize(from)?).unwrap_or_default())
     }
 
-    /// Takes what the last window has left.
-    pub fn take(cx: &mut App) -> Self {
-        // The check of a release leaves everything as it is.
-        if smoke::active() || Prefs::get(cx).last_window.is_none() {
-            return Self::default();
-        }
-        let mut last = None;
-        Prefs::update(cx, |prefs| last = prefs.last_window.take());
-        last.unwrap_or_default()
+    /// The same for the others that closed with it.
+    pub fn all_leniently<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Self>, D::Error> {
+        Ok(serde_json::from_value(serde_json::Value::deserialize(from)?).unwrap_or_default())
     }
 
-    pub fn keep(self, cx: &mut App) {
-        if !smoke::active() {
-            Prefs::update(cx, |prefs| prefs.last_window = Some(self));
+    /// Takes what the last windows have left, the one that was in front at the end. There is always one.
+    pub fn take(cx: &mut App) -> Vec<Self> {
+        // The check of a release leaves everything as it is.
+        if smoke::active() || Prefs::get(cx).last_window.is_none() {
+            return vec![Self::default()];
+        }
+        let mut last = Vec::new();
+        Prefs::update(cx, |prefs| {
+            last = std::mem::take(&mut prefs.windows_beside);
+            last.push(prefs.last_window.take().unwrap_or_default());
+        });
+        last
+    }
+
+    /// Keeps these, the one that is in front at the end. A version that knows of one window alone finds that one.
+    pub fn keep(mut all: Vec<Self>, cx: &mut App) {
+        let front = all.pop();
+        if !smoke::active() && front.is_some() {
+            Prefs::update(cx, |prefs| (prefs.last_window, prefs.windows_beside) = (front, all));
         }
     }
 
@@ -154,6 +174,9 @@ mod tests {
         json["updates"] = serde_json::json!({ "choice": "onlyStable", "taken": 7 });
         let read = serde_json::from_value::<DesktopPrefs>(json).unwrap();
         assert_eq!((read.onboarding_step, read.last_window, read.updates), (3, None, Default::default()));
+        let beside = serde_json::json!({ "onboardingStep": 3, "windowsBeside": [{ "tabs": 7 }], "lastWindow": last });
+        let read = serde_json::from_value::<DesktopPrefs>(beside).unwrap();
+        assert_eq!((read.onboarding_step, read.windows_beside, read.last_window), (3, vec![], Some(last)));
         assert!(!serde_json::to_string(&DesktopPrefs::default()).unwrap().contains("updates"), "what is as at first is not written");
     }
 }

@@ -168,6 +168,11 @@ pub fn repository(folder: &Folder, cx: &mut App) -> Entity<Repository> {
 
 /// The connection is there, or gone: every watch is made again on the new one.
 pub(super) fn set_core(core: Option<Core>, cx: &mut App) {
+    // Another window has said so already.
+    let same = |before: &Option<Core>| before.as_ref().map(|core| Arc::as_ptr(&core.client)) == core.as_ref().map(|core| Arc::as_ptr(&core.client));
+    if same(&cx.default_global::<Watches>().core) {
+        return;
+    }
     cx.default_global::<Watches>().core = core;
     for files in held(|watches| watches.files.values().cloned().collect(), cx) {
         files.update(cx, Files::follow);

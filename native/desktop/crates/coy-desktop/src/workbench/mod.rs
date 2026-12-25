@@ -22,6 +22,7 @@ use gpui_kit::*;
 use crate::connection::Core;
 use crate::strings::t;
 use crate::theme::AppTheme;
+use crate::windows;
 
 mod became;
 pub mod changes_view;
@@ -51,10 +52,9 @@ use pane::Pane;
 pub use prefs::BenchPrefs;
 pub use side::{AnySideView, Side, SideView};
 
-/// What is looked at. It is a global of its own, so that a document can ask while the frame is busy with it; `observe_global::<Here>`
-/// hears of each change.
+/// What is looked at in a window. It is kept apart from the frame, so that a document can ask while that is busy with it.
 #[derive(Clone, Default)]
-pub struct Here {
+struct Here {
     folder: Option<Folder>,
     shown: Option<DocumentKey>,
     open: Vec<DocumentKey>,
@@ -67,24 +67,30 @@ impl Here {
     }
 }
 
-struct Bench(WeakEntity<Workbench>);
+/// The workbench of each window. Whoever asks for something of it without a window means that of the window in hand ([`windows::in_hand`]).
+/// `observe_global::<Benches>` hears when something else is looked at in one of them.
+#[derive(Default)]
+struct Benches(HashMap<WindowId, (WeakEntity<Workbench>, Here)>);
 
-impl Global for Here {}
-impl Global for Bench {}
+impl Global for Benches {}
+
+fn of_window(cx: &App) -> Option<&(WeakEntity<Workbench>, Here)> {
+    cx.try_global::<Benches>()?.0.get(&windows::in_hand(cx)?)
+}
 
 /// The folder and the session that the person looks at; `None` when the session has no folder.
 pub fn here(cx: &App) -> Option<Folder> {
-    cx.try_global::<Here>()?.folder.clone()
+    of_window(cx)?.1.folder.clone()
 }
 
 /// The document of that folder that was used last, when it can be seen.
 pub fn shown_document(cx: &App) -> Option<DocumentKey> {
-    cx.try_global::<Here>()?.shown.clone()
+    of_window(cx)?.1.shown.clone()
 }
 
 /// The documents that are open for that folder, the one that was used last first.
 pub fn open_documents(cx: &App) -> &[DocumentKey] {
-    cx.try_global::<Here>().map(|here| here.open.as_slice()).unwrap_or_default()
+    of_window(cx).map(|(_, here)| here.open.as_slice()).unwrap_or_default()
 }
 
 /// Opens a document in the pane of `folder`, or shows it where it is open already.
@@ -211,19 +217,31 @@ pub(crate) fn step_document(by: isize, window: &mut Window, cx: &mut App) {
 
 /// Closes the window, once its documents can go.
 pub fn close_window(window: &mut Window, cx: &mut App) {
-    close_window_and(window, cx, || ());
-}
-
-/// The same, and does `then` once it is certain that the window closes. The person may think better of it when a document is asked.
-pub fn close_window_and(window: &mut Window, cx: &mut App, then: fn()) {
-    if workbench(cx).is_none_or(|workbench| Workbench::may_close(workbench, then, window, cx)) {
-        then();
+    if workbench(cx).is_none_or(|workbench| Workbench::may_close(workbench, window, cx)) {
         window.remove_window();
     }
 }
 
+/// Asks the documents of this window whether they can go, and does `then` once all of them can. They are still there, since the person may think
+/// better of it when something else is asked: whoever goes on tells them ([`end`]).
+pub fn ask_to_go(window: &mut Window, cx: &mut App, then: impl FnOnce(&mut Window, &mut App) + 'static) {
+    let Some(workbench) = workbench(cx) else { return then(window, cx) };
+    use gpui_kit::component::WindowExt;
+    // It asks already.
+    if !window.has_active_dialog(cx) {
+        let pages = workbench.read(cx).pages(cx);
+        Workbench::ask_all(workbench, pages, Rc::default(), Box::new(then), window, cx);
+    }
+}
+
+/// Tells the documents of this window that they go. What they tell the core then takes a moment to get there ([`LEAVE`]).
+pub fn end(window: &mut Window, cx: &mut App) {
+    let pages = workbench(cx).map(|workbench| workbench.read(cx).pages(cx)).unwrap_or_default();
+    pages.iter().for_each(|page| pane::ended(page, window, cx));
+}
+
 fn workbench(cx: &App) -> Option<Entity<Workbench>> {
-    cx.try_global::<Bench>()?.0.upgrade()
+    of_window(cx)?.0.upgrade()
 }
 
 fn later(window: &mut Window, cx: &mut App, act: impl FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static) {
@@ -246,6 +264,7 @@ pub enum WorkbenchEvent {
 }
 
 pub struct Workbench {
+    window: WindowId,
     core: Option<Core>,
     here: Option<Folder>,
     panes: HashMap<FolderId, Entity<Pane>>,
@@ -307,8 +326,10 @@ fn heir(was: KeysIn, side: bool, pane: bool, conversation: bool) -> Heir {
     }
 }
 
+type Then = Box<dyn FnOnce(&mut Window, &mut App)>;
+
 /// How long the window stays after its documents have ended.
-const LEAVE: Duration = Duration::from_millis(80);
+pub const LEAVE: Duration = Duration::from_millis(80);
 
 /// An edge that is drawn.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -319,11 +340,12 @@ enum Edge {
 
 impl Workbench {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Workbench {
-        cx.set_global(Bench(cx.weak_entity()));
-        cx.set_global(Here::default());
+        let (id, bench) = (window.window_handle().window_id(), cx.weak_entity());
+        cx.default_global::<Benches>().0.insert(id, (bench, Here::default()));
+        cx.on_release(move |_, cx| drop(cx.default_global::<Benches>().0.remove(&id))).detach();
         keys::bind(cx);
         let this = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| this.upgrade().is_none_or(|workbench| Workbench::may_close(workbench, || (), window, cx)));
+        window.on_window_should_close(cx, move |window, cx| this.upgrade().is_none_or(|workbench| Workbench::may_close(workbench, window, cx)));
         let prefs = BenchPrefs::get(cx).clone();
         let side_keys = cx.focus_handle();
         let hears = vec![
@@ -334,6 +356,7 @@ impl Workbench {
             cx.on_focus(&side_keys, window, |this, window, cx| this.focus_side(window, cx)),
         ];
         Workbench {
+            window: id,
             core: None,
             here: None,
             panes: HashMap::new(),
@@ -581,42 +604,49 @@ impl Workbench {
         let shown = pane.as_ref().and_then(|pane| pane.read(cx).shown(cx));
         let open = pane.map(|pane| pane.read(cx).keys(cx)).unwrap_or_default();
         let here = Here { folder: self.here.clone(), shown, open };
-        if !cx.global::<Here>().is(&here) {
-            cx.set_global(here);
+        // Whoever observes them hears of a change, and of nothing else.
+        if cx.global::<Benches>().0.get(&self.window).is_some_and(|(_, before)| !before.is(&here))
+            && let Some((_, before)) = cx.global_mut::<Benches>().0.get_mut(&self.window)
+        {
+            *before = here;
         }
     }
 
     /// A pane says that another of its documents is shown, or that none is left.
     fn pane_changed(cx: &mut App) {
-        cx.defer(|cx| {
-            if let Some(workbench) = workbench(cx) {
-                workbench.update(cx, |workbench, cx| {
-                    workbench.tell_here(cx);
-                    cx.notify();
-                });
-            }
+        Self::later(cx, |workbench, cx| {
+            workbench.tell_here(cx);
+            cx.notify();
         });
     }
 
     fn to_conversation(cx: &mut App) {
-        cx.defer(|cx| {
-            if let Some(workbench) = workbench(cx) {
-                workbench.update(cx, |_, cx| cx.emit(WorkbenchEvent::Conversation));
-            }
-        });
+        Self::later(cx, |_, cx| cx.emit(WorkbenchEvent::Conversation));
     }
 
-    /// Whether the window can close now. Otherwise the documents are asked one after another, and when all of them can go it does `then` and closes.
-    fn may_close(workbench: Entity<Workbench>, then: fn(), window: &mut Window, cx: &mut App) -> bool {
-        let pages = workbench.read(cx).pages(cx);
-        if pages.is_empty() {
+    /// Once the caller is done, and with the workbench of the window that is in hand now.
+    fn later(cx: &mut App, act: impl FnOnce(&mut Workbench, &mut Context<Workbench>) + 'static) {
+        if let Some(workbench) = workbench(cx) {
+            cx.defer(move |cx| workbench.update(cx, act));
+        }
+    }
+
+    /// Whether the window can close now. Otherwise the documents are asked one after another, and it closes when all of them can go.
+    fn may_close(workbench: Entity<Workbench>, window: &mut Window, cx: &mut App) -> bool {
+        if workbench.read(cx).pages(cx).is_empty() {
             return true;
         }
-        use gpui_kit::component::WindowExt;
-        // It asks already.
-        if !window.has_active_dialog(cx) {
-            window.defer(cx, move |window, cx| Workbench::ask_all(workbench, pages, Rc::default(), then, window, cx));
-        }
+        window.defer(cx, |window, cx| {
+            ask_to_go(window, cx, |window, cx| {
+                end(window, cx);
+                // The program may end with it, and what they have told the core is to get there.
+                let leaving = window.spawn(cx, async move |cx| {
+                    cx.background_executor().timer(LEAVE).await;
+                    let _ = cx.update(|window, _| window.remove_window());
+                });
+                leaving.detach();
+            });
+        });
         false
     }
 
@@ -625,12 +655,12 @@ impl Workbench {
         self.panes.values().flat_map(|pane| pane.read(cx).pages()).collect()
     }
 
-    /// Asks these pages one after another, and closes the window when all pages can go. `given_up` are those whose text the person does not want.
+    /// Asks these pages one after another, and does `then` when all pages can go. `given_up` are those whose text the person does not want.
     fn ask_all(
         workbench: Entity<Workbench>,
         pages: Vec<Entity<pane::Page>>,
         given_up: Rc<RefCell<HashSet<EntityId>>>,
-        then: fn(),
+        then: Then,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -651,14 +681,7 @@ impl Workbench {
             if !again.is_empty() {
                 return Workbench::ask_all(workbench, again, given_up, then, window, cx);
             }
-            all.iter().for_each(|page| pane::ended(page, window, cx));
-            then();
-            // With the last window the program ends, and what they have told the core is to get there.
-            let leaving = window.spawn(cx, async move |cx| {
-                cx.background_executor().timer(LEAVE).await;
-                let _ = cx.update(|window, _| window.remove_window());
-            });
-            leaving.detach();
+            then(window, cx);
         });
         pane::in_turn(pages.into(), goes, close, window, cx);
     }

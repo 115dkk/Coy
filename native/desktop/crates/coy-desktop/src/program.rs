@@ -1,0 +1,368 @@
+//! What the program has once, however many windows it has, or none: the link to its core with the model that is attached to it, and what the core
+//! needs a desktop for (docs/adr/0033). It shows the notifications, says for how long nobody has used the computer, and keeps that awake while
+//! something works.
+//!
+//! A window hears of all this by events ([`Told`]) and begins with what is known by then. It has a list of the sessions and a state of the link
+//! of its own, which are the same as the program's, because what it draws goes by them.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use coy_presentation::listing::SessionIndex;
+use coy_presentation::mirror::{self, Batch};
+use gpui_kit::*;
+use mixdog_app_server_client::{ClientError, ProtocolClient, RpcNotification, StoreChange};
+use mixdog_protocol::{SectionName, ThreadSummary};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+use crate::attachments::Thumbnails;
+use crate::awake::{Awake, Work};
+use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::import_gate::{self, Gate};
+use crate::import_view::{ImportEvent, ImportView};
+use crate::limits::{self, Quotas};
+use crate::notifications::{self, Shown};
+use crate::prefs::Prefs;
+use crate::strings::{I18n, t};
+use crate::updates::Updates;
+use crate::windows;
+
+/// Whether the core's sessions are known: they say where the last task worked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listing {
+    Reading,
+    Read,
+    Failed,
+}
+
+/// What a window hears.
+pub enum Told {
+    /// It stands otherwise with the link ([`Program::state`]).
+    Status,
+    /// There is a core ([`Program::core`]).
+    Attached,
+    /// The link and the core are given up, and another link begins.
+    Detached,
+    /// The offer to import was answered ([`Program::import`]).
+    Imported,
+    /// A notification of the app's feed.
+    App(RpcNotification),
+    /// The client has missed something, or was away: whatever was read before may be another now.
+    Relist,
+    /// The sessions, as the core lists them.
+    Listed(Result<Rc<Vec<ThreadSummary>>, Rc<ClientError>>),
+    /// What has changed in the model.
+    Changed(Rc<Batch>),
+}
+
+pub struct Program {
+    /// The runtime of the link. To connect anew drops it with its tasks and starts another.
+    link: Option<Link>,
+    /// They follow the link at hand: its events, the model's change sets, the section store.
+    link_tasks: Vec<Task<()>>,
+    core: Option<Core>,
+    state: LinkState,
+    /// The import offer, shown before any core starts (ADR 0016); `None` once it is answered or not needed.
+    import: Option<Entity<ImportView>>,
+    sessions: SessionIndex,
+    listing: Listing,
+    awake: Awake,
+    /// The sessions that the person looks at, by the window that shows them.
+    looks: HashMap<WindowId, Vec<String>>,
+    _follows: Vec<Subscription>,
+}
+
+struct Shared(Entity<Program>);
+
+impl Global for Shared {}
+
+impl EventEmitter<Told> for Program {}
+
+impl Program {
+    /// The one that there is. The first to ask has it connect.
+    pub fn of(cx: &mut App) -> Entity<Program> {
+        if let Some(shared) = cx.try_global::<Shared>() {
+            return shared.0.clone();
+        }
+        let program = cx.new(|cx| Program {
+            link: None,
+            link_tasks: Vec::new(),
+            core: None,
+            state: LinkState::default(),
+            import: None,
+            sessions: SessionIndex::default(),
+            listing: Listing::Reading,
+            awake: Awake::default(),
+            looks: HashMap::new(),
+            _follows: vec![cx.observe_self(Self::keep_awake), cx.observe_global::<Prefs>(Self::keep_awake)],
+        });
+        cx.set_global(Shared(program.clone()));
+        cx.on_system_notification_response(|response, cx| windows::show_session(&response.tag, cx));
+        program.update(cx, Self::begin);
+        program
+    }
+
+    pub fn state(&self) -> &LinkState {
+        &self.state
+    }
+
+    pub fn core(&self) -> Option<&Core> {
+        self.core.as_ref()
+    }
+
+    pub fn import(&self) -> Option<&Entity<ImportView>> {
+        self.import.as_ref()
+    }
+
+    pub fn sessions(&self) -> &SessionIndex {
+        &self.sessions
+    }
+
+    pub fn listing(&self) -> Listing {
+        self.listing
+    }
+
+    /// The start path: find or start the core, connect, attach the model. What Mixdog has left is asked about first.
+    fn begin(&mut self, cx: &mut Context<Self>) {
+        match import_gate_of(cx) {
+            Gate::Start => self.connect(Begin::Connect, cx),
+            gate => {
+                Updates::of(cx).read(cx).asks_first();
+                let view = cx.new(|_| ImportView::new(gate));
+                self._follows.push(cx.subscribe(&view, |this, _, event: &ImportEvent, cx| match event {
+                    ImportEvent::Start => {
+                        this.import = None;
+                        this.connect(Begin::Connect, cx);
+                        cx.emit(Told::Imported);
+                    }
+                }));
+                self.import = Some(view);
+            }
+        }
+    }
+
+    fn connect(&mut self, begin: Begin, cx: &mut Context<Self>) {
+        match Link::start(begin, cx.global::<I18n>().0.locale().tag()) {
+            Ok((link, events)) => {
+                self.link = Some(link);
+                self.link_tasks.push(Self::follow_link(events, self.state.generation(), cx));
+            }
+            Err(error) => self.stands(LinkStatus::Closed { reason: error.to_string(), own_core: false }, cx),
+        }
+    }
+
+    /// The button of a banner: the old link, its client, model and tasks go, and another one begins.
+    pub fn connect_anew(&mut self, begin: Begin, cx: &mut Context<Self>) {
+        if self.state.begin(begin).is_none() {
+            return;
+        }
+        self.link_tasks.clear();
+        self.link = None;
+        self.has_core(None, cx);
+        cx.emit(Told::Detached);
+        cx.emit(Told::Status);
+        self.connect(begin, cx);
+        cx.notify();
+    }
+
+    fn has_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+        self.core = core.clone();
+        Thumbnails::set_core(core.clone(), cx);
+        Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(core, cx));
+    }
+
+    fn follow_link(mut events: UnboundedReceiver<LinkEvent>, generation: u64, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            while let Some(event) = events.recv().await {
+                if this.update(cx, |program, cx| program.hear(generation, event, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn stands(&mut self, status: LinkStatus, cx: &mut Context<Self>) {
+        if self.state.on_status(self.state.generation(), status) {
+            Updates::of(cx).update(cx, |updates, _| updates.link(&self.state.status));
+        }
+        crate::smoke::observe(&self.state.status);
+        cx.emit(Told::Status);
+        cx.notify();
+    }
+
+    fn hear(&mut self, generation: u64, event: LinkEvent, cx: &mut Context<Self>) {
+        if generation != self.state.generation() {
+            return;
+        }
+        match event {
+            LinkEvent::Status(status) => self.stands(status, cx),
+            LinkEvent::Attached(Attachment { core, changes }) => {
+                self.has_core(Some(core.clone()), cx);
+                self.link_tasks.push(Self::follow_changes(changes, cx));
+                self.link_tasks.push(Self::follow_sections(&core, cx));
+                self.list(cx);
+                cx.emit(Told::Attached);
+                cx.notify();
+            }
+            LinkEvent::App(notification) if notification.method == SHOW_NOTIFICATION => {
+                if let Some(shown) = notification.params.as_ref().and_then(Shown::read) {
+                    self.show(shown, cx);
+                }
+            }
+            // The model has it and hands it to the cards that show the file. Its steps come several times a second, and nothing else goes by them.
+            LinkEvent::App(notification) if notification.method == "files/changed" => {}
+            LinkEvent::App(notification) => {
+                if self.sessions.apply(&notification) {
+                    cx.notify();
+                }
+                cx.emit(Told::App(notification));
+            }
+            LinkEvent::Relist => {
+                self.list(cx);
+                cx.emit(Told::Relist);
+            }
+        }
+    }
+
+    /// Reads the sessions, and every window hears what came of it.
+    pub fn list(&mut self, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        if self.listing == Listing::Failed {
+            self.listing = Listing::Reading;
+        }
+        let listing = core.spawn(Core::list_threads(core.client.clone()));
+        cx.spawn(async move |this, cx| {
+            let Some(listed) = listing.await else { return };
+            let _ = this.update(cx, |program, cx| {
+                match &listed {
+                    Ok(threads) => {
+                        program.sessions.replace(threads.clone());
+                        program.listing = Listing::Read;
+                    }
+                    Err(_) if program.listing == Listing::Reading => program.listing = Listing::Failed,
+                    Err(error) => log::warn!("thread/list: {error}"),
+                }
+                cx.emit(Told::Listed(listed.map(Rc::new).map_err(Rc::new)));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The bridge's foreground half: each wakeup drains what is queued and merges it, and the windows update the entities that it names.
+    fn follow_changes(mut changes: coy_presentation::ChangeReceiver, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            while let Some(first) = changes.recv().await {
+                let mut queued = vec![first];
+                while let Some(more) = changes.try_recv() {
+                    queued.push(more);
+                }
+                let batch = mirror::coalesce(queued);
+                let told = this.update(cx, |_, cx| {
+                    // Whether somebody has to answer, and what works.
+                    if batch.lanes || batch.approvals || batch.everything {
+                        cx.notify();
+                    }
+                    cx.emit(Told::Changed(Rc::new(batch)));
+                });
+                if told.is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn follow_sections(core: &Core, cx: &mut Context<Self>) -> Task<()> {
+        let mut changes = core.client.store().subscribe();
+        cx.spawn(async move |this, cx| {
+            loop {
+                let [commands, quotas] = match changes.recv().await {
+                    Ok(StoreChange::Section { section: SectionName::Usage, key }) => [false, key.as_deref() == Some(limits::DASHBOARD)],
+                    Ok(StoreChange::Section { section: SectionName::HostShellJobs, .. }) => [true, false],
+                    Ok(_) => continue,
+                    Err(RecvError::Lagged(_)) => [true, true],
+                    Err(RecvError::Closed) => break,
+                };
+                if !commands && !quotas {
+                    continue;
+                }
+                let told = this.update(cx, |_, cx| {
+                    if quotas {
+                        Quotas::shared(cx).update(cx, |quotas, cx| quotas.told(cx));
+                    }
+                    if commands {
+                        cx.notify();
+                    }
+                });
+                if told.is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    /// Has the computer stay awake while the core works. A core that cannot be heard cannot say that its work ended.
+    fn keep_awake(&mut self, cx: &mut Context<Self>) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+        let work = match self.core.as_ref().filter(|_| self.state.status == LinkStatus::Ready && !Prefs::get(cx).sleep_while_working) {
+            Some(core) => Work::of(self.sessions.working(), core.section(SectionName::HostShellJobs, None).as_ref(), now),
+            None => Work::None,
+        };
+        self.awake.set(work, now, cx);
+    }
+
+    /// What the core tells goes to the person through the system, a session's newest in the place of its last, and marks the button of the window
+    /// in the taskbar. The core words a test, which is of no session, in English.
+    fn show(&self, mut shown: Shown, cx: &mut Context<Self>) {
+        if shown.thread.is_empty() {
+            shown.body = t(cx, &shown.body).to_string();
+        }
+        cx.show_system_notification(SystemNotification { tag: shown.thread.into(), title: shown.title.into(), body: shown.body.into(), actions: Vec::new() });
+        if self.core.as_ref().is_some_and(|core| notifications::preferences(core).taskbar_flash) {
+            // Whoever is told this is in the middle of something else.
+            cx.defer(|cx| {
+                if let Some((window, _)) = windows::front(cx) {
+                    let _ = window.update(cx, |_, window, _| window.request_attention());
+                }
+            });
+        }
+    }
+
+    /// The person looks at these sessions in a window now. The core is told those of all windows, and a notification of one has been seen.
+    pub fn looks_at(&mut self, window: WindowId, sessions: Vec<String>, cx: &mut Context<Self>) {
+        self.looks.insert(window, sessions);
+        self.tell_screen(cx);
+    }
+
+    /// The window is closed.
+    pub fn looks_no_more(&mut self, window: WindowId, cx: &mut Context<Self>) {
+        self.looks.remove(&window);
+        self.tell_screen(cx);
+    }
+
+    fn tell_screen(&self, cx: &mut Context<Self>) {
+        let mut on_screen: Vec<String> = self.looks.values().flatten().cloned().collect();
+        on_screen.sort_unstable();
+        if self.core.as_ref().is_some_and(|core| core.look_at(&on_screen)) {
+            for thread in &on_screen {
+                cx.dismiss_system_notification(thread).detach();
+            }
+        }
+    }
+}
+
+fn import_gate_of(cx: &App) -> Gate {
+    let Some(folders) = import_gate::Folders::from_process() else { return Gate::Start };
+    let data = match import_gate::coy_data_state(&folders) {
+        Ok(data) => data,
+        Err(error) => {
+            log::warn!("import: reading {} failed: {error}", folders.coy_data.display());
+            return Gate::Start;
+        }
+    };
+    let mixdog = folders.mixdog_home.as_deref().is_some_and(import_gate::mixdog_present);
+    let gate = import_gate::gate(&data, mixdog, Prefs::get(cx).mixdog_import_declined);
+    log::info!("import: coy data {data:?}, mixdog {mixdog}, gate {gate:?}");
+    gate
+}

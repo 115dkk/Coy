@@ -7,7 +7,9 @@ use crate::last_window::{LastTab, LastWindow};
 impl Shell {
     /// Makes the tabs of the last window, or one for a new task.
     pub(super) fn open_as_it_was(&mut self, last: LastWindow, window: &mut Window, cx: &mut Context<Self>) {
-        for tab in &last.tabs {
+        // One that another window has by now stays there.
+        let is_there = |tab: &&LastTab| matches!(tab, LastTab::Session { id, .. } if windows::with_session(id, Some(cx.entity_id()), cx).is_some());
+        for tab in last.tabs.iter().filter(|tab| !is_there(tab)).collect::<Vec<_>>() {
             let made = match tab {
                 LastTab::Session { id, title } => {
                     self.came_back.insert(id.clone(), title.clone());
@@ -28,13 +30,13 @@ impl Shell {
         self.bring_new_prompts(window, cx);
     }
 
-    /// Writes down what the next window needs to be as this one is.
-    pub(super) fn keep_window(&mut self, cx: &mut App) {
+    /// What another window needs to be as this one is.
+    pub fn as_it_is(&self) -> LastWindow {
         let tabs = self.tabs.iter().map(|tab| match &tab.thread_id {
             Some(thread) => LastTab::Session { id: thread.clone(), title: self.title_known(thread).unwrap_or_default() },
             None => LastTab::new_task(tab.place.place.as_ref()),
         });
-        LastWindow { tabs: tabs.collect(), active: self.active, stood: self.stood }.keep(cx);
+        LastWindow { tabs: tabs.collect(), active: self.active, stood: self.stood }
     }
 
     /// A tab that came back was opened, or its session is gone: then the tab goes too, and nothing is said of it. Whoever deleted the session knows.

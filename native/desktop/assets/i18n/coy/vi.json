@@ -653,6 +653,7 @@
   "New tasks start with ultracode": "Bật Ultracode khi bắt đầu tác vụ mới",
   "New versions": "Phiên bản mới",
   "New versions are downloaded in the background, one a day at most. The next start of Coy changes to them.": "Phiên bản mới được tải xuống trong nền, nhiều nhất mỗi ngày một bản. Coy chuyển sang phiên bản mới ở lần khởi động tiếp theo.",
+  "New window": "Cửa sổ mới",
   "Next change": "Thay đổi tiếp theo",
   "No branch is checked out. Create a branch here to keep the commits you make.": "Hiện bạn không ở trên nhánh nào. Hãy tạo một nhánh tại đây để giữ lại các commit bạn sắp tạo.",
   "New, not in Git yet": "Tệp mới, Git chưa theo dõi",

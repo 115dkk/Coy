@@ -653,6 +653,7 @@
   "New tasks start with ultracode": "开始新任务时开启 Ultracode",
   "New versions": "新版本",
   "New versions are downloaded in the background, one a day at most. The next start of Coy changes to them.": "新版本在后台下载，每天最多一个。下次启动 Coy 时会切换到新版本。",
+  "New window": "新建窗口",
   "Next change": "下一处更改",
   "No branch is checked out. Create a branch here to keep the commits you make.": "当前未检出任何分支。请在这里新建分支，以保留接下来所做的提交。",
   "New, not in Git yet": "新文件，Git 尚未跟踪",

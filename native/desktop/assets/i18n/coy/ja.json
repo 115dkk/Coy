@@ -653,6 +653,7 @@
   "New tasks start with ultracode": "新規タスクの開始時に Ultracode をオンにする",
   "New versions": "新しいバージョン",
   "New versions are downloaded in the background, one a day at most. The next start of Coy changes to them.": "新しいバージョンは 1 日 1 回までバックグラウンドでダウンロードされます。次に Coy を起動すると切り替わります。",
+  "New window": "新しいウィンドウ",
   "Next change": "次の変更",
   "No branch is checked out. Create a branch here to keep the commits you make.": "どのブランチもチェックアウトされていません。これから作成するコミットを残すには、ここでブランチを作成してください。",
   "New, not in Git yet": "Git でまだ追跡されていない新規ファイル",

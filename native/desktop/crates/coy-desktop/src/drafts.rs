@@ -7,8 +7,9 @@
 //! thing that is attached, which is written once and not with every letter. A thread of its own writes, one draft after another; a file is made
 //! beside its place and then takes it, so that a crash leaves the text of before or the new one.
 //!
-//! Two new tasks of one folder have two drafts, and a second window of Coy, which is a program of its own, sees nothing of what the first one has
-//! in its fields: each holds a lock on its drafts, which the system takes away when the program ends in whatever way.
+//! Two new tasks of one folder have two drafts, and what stands in a field of one window comes into none of another one. The windows of the program
+//! share the drafts, and a tab that goes lets go of its own. Another program, as a version from before all windows were of one, is kept away by a
+//! lock on each draft, which the system takes away when the program ends in whatever way.
 
 #![allow(clippy::disallowed_methods, reason = "the drafts have a thread of their own; at the start and at the end the window waits for it")]
 
@@ -106,7 +107,7 @@ impl Found {
 pub struct Drafts {
     /// `None` without a home folder: nothing is kept then.
     folder: Option<PathBuf>,
-    /// Those that stand in a field of this window, each with its lock.
+    /// Those that stand in a field of one of the windows, each with its lock.
     held: HashMap<String, Lock>,
     writer: Option<mpsc::Sender<Job>>,
 }
@@ -115,7 +116,7 @@ impl Global for Drafts {}
 
 enum Job {
     Keep(String, Draft, Vec<Attachment>),
-    /// With the lock on it, so that no other window takes it before it is gone.
+    /// With the lock on it, so that no other program takes it before it is gone.
     Forget(String, Option<Lock>),
     /// Says when all that was asked for before is done.
     Tell(mpsc::Sender<()>),
@@ -135,7 +136,7 @@ impl Drafts {
         Drafts { folder: Some(folder), held: HashMap::new(), writer }
     }
 
-    /// The newest draft of `owner` that stands in no field, here or in another window, for one. Of a new task that also is one that did not
+    /// The newest draft of `owner` that stands in no field, in whichever window, for one. Of a new task that also is one that did not
     /// know yet where it would work.
     pub fn take(&mut self, owner: &Owner) -> Option<Found> {
         let folder = self.folder.clone()?;
@@ -146,7 +147,7 @@ impl Drafts {
         there.sort_by_key(|(_, draft)| (draft.owner == *owner, draft.at));
         while let Some((id, _)) = there.pop() {
             let Some(lock) = lock(&folder, &id) else { continue };
-            // Another window may have written or sent it before it let go.
+            // Another program may have written or sent it before it let go.
             let Some(Draft { text, attached, .. }) = read_one(&folder.join(&id)) else { continue };
             self.held.insert(id.clone(), lock);
             return Some(Found { folder: folder.join(&id), id, text, attached });
@@ -185,7 +186,7 @@ impl Drafts {
         self.tell(Job::Forget(id.to_owned(), lock));
     }
 
-    /// The session is gone, and its draft with it. Another window that has it in a field hears of that by itself.
+    /// The session is gone, and its draft with it. Another program that has it in a field hears of that by itself.
     pub fn forget_session(&mut self, thread: &str) {
         let Some(folder) = self.folder.clone() else { return };
         self.flush();
@@ -223,7 +224,7 @@ impl Drafts {
 
 fn new_id() -> String {
     static MADE: AtomicU64 = AtomicU64::new(0);
-    // Another window of Coy may make one in the same millisecond.
+    // Another program of Coy may make one in the same millisecond.
     format!("{:x}-{:x}-{:x}", chrono::Utc::now().timestamp_millis(), std::process::id(), MADE.fetch_add(1, Ordering::Relaxed))
 }
 
@@ -247,7 +248,7 @@ impl Drop for Lock {
     }
 }
 
-/// Holds a draft for this window. `None` while another one holds it.
+/// Holds a draft for this program. `None` while another one holds it.
 fn lock(folder: &Path, id: &str) -> Option<Lock> {
     let locked = make_folder(folder).and_then(|()| own_file(&lock_of(folder, id)));
     let file = locked.inspect_err(|error| log::warn!("drafts: one cannot be held: {error}")).ok()?;
@@ -265,7 +266,7 @@ fn read_one(folder: &Path) -> Option<Draft> {
 }
 
 /// Takes away what a crash has left: the folder of a draft that was not written yet or was being taken away, with all that is attached, and
-/// locks of drafts that are gone. Nobody can read these again. What another window holds is about to be written, and one that is only just making
+/// locks of drafts that are gone. Nobody can read these again. What another program holds is about to be written, and one that is only just making
 /// its lock does not hold it yet: whatever is younger than `age` stays for a later start.
 fn sweep(folder: &Path, age: Duration) {
     let id = |entry: fs::DirEntry| {

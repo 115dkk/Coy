@@ -653,6 +653,7 @@
   "New tasks start with ultracode": "Начинать новые задачи с включённым Ultracode",
   "New versions": "Новые версии",
   "New versions are downloaded in the background, one a day at most. The next start of Coy changes to them.": "Новые версии загружаются в фоне, не чаще одной в день. Coy перейдёт на новую при следующем запуске.",
+  "New window": "Новое окно",
   "Next change": "Следующее изменение",
   "No branch is checked out. Create a branch here to keep the commits you make.": "Сейчас не выбрана ни одна ветка. Создайте здесь ветку, чтобы сохранить будущие коммиты.",
   "New, not in Git yet": "Новый файл, Git его ещё не отслеживает",

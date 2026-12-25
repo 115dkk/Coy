@@ -1,10 +1,10 @@
 //! The prompts that were begun and not sent yet, between the fields of the tabs and the disk (`drafts.rs`): each is kept a moment after it
-//! was typed, when its tab is closed and when the program ends, and comes back into the field of its session, or of the next new task in its
+//! was typed, when its tab or its window is closed and when the program ends, and comes back into the field of its session, or of the next new task in its
 //! folder. A prompt that waits for its task to begin counts as not sent.
 
 use gpui_kit::{App, AppContext, Context, Entity, Task, Window};
 
-use super::{First, Shell};
+use super::{First, Shell, windows};
 use crate::attachments::Prompt;
 use crate::composer::Composer;
 use crate::drafts::{Drafts, Owner, SOON};
@@ -81,7 +81,28 @@ impl Shell {
             self.keep_last(index, cx);
         }
         cx.default_global::<Drafts>().flush();
-        self.keep_window(cx);
+    }
+
+    /// The window has gone, and the program may go on, with another one or with none. What was typed here is for whoever asks for it next, and the
+    /// core need not tell any more what happens in these sessions.
+    pub(super) fn go(&mut self, cx: &mut App) {
+        for index in 0..self.tabs.len() {
+            self.let_prompt_go(index, cx);
+        }
+        let threads: Vec<String> = self.tabs.iter().filter_map(|tab| tab.thread_id.clone()).collect();
+        if let Some(core) = self.core.take() {
+            let model = core.model.clone();
+            drop(core.spawn(async move {
+                for thread in threads {
+                    if let Err(error) = model.close(&thread).await {
+                        log::info!("a session of a closed window is still followed: {error}");
+                    }
+                }
+            }));
+        }
+        let window = self.window;
+        self.program.update(cx, |program, cx| program.looks_no_more(window, cx));
+        windows::closed(window, self.as_it_is(), cx);
     }
 
     /// The tab goes, and the prompt stays for whoever opens the session again.

@@ -103,7 +103,7 @@ struct FilesView {
 
 impl FilesView {
     fn new(folder: Folder, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> FilesView {
-        cx.observe_global_in::<super::Here>(window, |this, _, cx| this.look_at_pane(cx)).detach();
+        cx.observe_global_in::<super::Benches>(window, |this, _, cx| this.look_at_pane(cx)).detach();
         FilesView {
             tree: Tree::new(folder.clone()),
             folder,

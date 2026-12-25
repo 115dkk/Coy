@@ -1,13 +1,10 @@
-//! `coy-desktop`: one window titled "Coy" over the local core, which it finds or starts.
+//! `coy-desktop`: windows titled "Coy" over the local core, which it finds or starts.
 // A release build on Windows is a window program: started from Explorer it opens no console window beside the app.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use coy_desktop::assets::CoyAssets;
-use coy_desktop::last_window::{LEAST, LastWindow, USUAL};
-use coy_desktop::shell::Shell;
 use coy_desktop::updates::start;
-use coy_desktop::{APP_ID, fonts, smoke, strings, theme, visits, working_mark};
-use gpui_kit::component::TitleBar;
+use coy_desktop::{APP_ID, fonts, leaving, smoke, strings, theme, visits, windows, working_mark};
 use gpui_kit::*;
 
 /// The root package manifest: its version is the release version, which the core's version gate compares (the core's
@@ -78,32 +75,19 @@ fn main() {
         cx.set_global(coy_desktop::drafts::Drafts::load());
         fonts::install(cx);
         theme::apply(coy_theme::Mode::Dark, cx);
-        let last = LastWindow::take(cx);
-        let monitors: Vec<_> = cx.displays().iter().map(|monitor| monitor.bounds()).collect();
-        let usual = || WindowBounds::Windowed(Bounds::centered(None, size(px(USUAL.0), px(USUAL.1)), cx));
-        let base = TitleBar::window_options();
-        let options = WindowOptions {
-            window_bounds: Some(last.bounds(&monitors).unwrap_or_else(usual)),
-            titlebar: Some(TitlebarOptions { title: Some("Coy".into()), ..TitleBar::title_bar_options() }),
-            window_decorations: Some(WindowDecorations::Client),
-            window_min_size: Some(size(px(LEAST.0), px(LEAST.1))),
-            // By this Linux knows the entry in the menu that the window belongs to, with its icon (`coy-setup` makes it).
-            app_id: Some(APP_ID.into()),
-            ..base
-        };
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
             }
         })
         .detach();
-        let opening = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(last, window, cx)));
-        cx.spawn(async move |cx| match opening.await {
-            Ok(_) => {
+        leaving::begin(cx);
+        let opening = windows::open_as_they_were(cx);
+        cx.spawn(async move |cx| {
+            if opening.await.is_some() {
                 start::can_be_reached();
                 visits::welcome(later, cx).await;
             }
-            Err(error) => log::error!("the window did not open: {error:#}"),
         })
         .detach();
         cx.activate(true);

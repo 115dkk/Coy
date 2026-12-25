@@ -653,6 +653,7 @@
   "New tasks start with ultracode": "Iniciar novas tarefas com o Ultracode",
   "New versions": "Novas versões",
   "New versions are downloaded in the background, one a day at most. The next start of Coy changes to them.": "As novas versões são baixadas em segundo plano, no máximo uma por dia. O Coy muda para a nova na próxima vez que for iniciado.",
+  "New window": "Nova janela",
   "Next change": "Próxima alteração",
   "No branch is checked out. Create a branch here to keep the commits you make.": "Nenhuma branch está ativa. Crie uma branch aqui para manter os commits que você fizer.",
   "New, not in Git yet": "Arquivo novo, ainda não rastreado pelo Git",

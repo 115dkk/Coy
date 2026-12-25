@@ -1211,6 +1211,7 @@
   "When the cache is gone": "캐시가 사라졌을 때",
   "When to act": "유지 시점",
   "Where a phone finds this computer while both are in the same network.": "같은 네트워크에 있는 휴대폰이 이 주소로 연결됩니다.",
+  "New window": "새 창",
   "While this is on, Coy keeps running after its window is closed.": "켜져 있는 동안에는 창을 닫아도 Coy가 계속 실행됩니다.",
   "Windows Firewall keeps phones out of Coy on this network. In Windows Security, choose “Firewall & network protection”, then “Allow an app through firewall”, and tick Coy for private networks. If this is your home network and Windows treats it as public, set it to private.": "Windows 방화벽이 이 네트워크에서 휴대폰의 연결을 막고 있습니다. Windows 보안의 ‘방화벽 및 네트워크 보호’에서 ‘방화벽에서 앱 허용’을 선택한 뒤 Coy의 ‘개인’ 칸을 체크하세요. 집에서 쓰는 네트워크가 ‘공용’으로 설정되어 있으면 ‘개인’으로 바꾸세요.",
   "Windows may ask whether Coy may use the network. The QR code would cover that window, so answer it first. If no window appears, go on.": "Coy의 네트워크 사용을 허용할지 묻는 창입니다. QR 코드가 이 창을 가리므로 먼저 답하세요. 창이 나타나지 않으면 바로 계속하세요.",
