@@ -39,7 +39,7 @@ On Windows the system connects as well. Asked to judge a certificate, it fetches
 - **Whoever is signed in already does nothing on the page that signs them in.** It sends them back at once, and nobody has clicked in it. So what the person did up to ten seconds before counts as well, but only for the server on this computer that they came from. For any other address of this computer the page of the web has to be clicked or typed in.
 - **A page that leads on by itself is no station.** Going back to it would lead on again. That is a page that nobody has touched and that has nothing to go back to within its engine.
 - **A tab that pages have sent to and fro more than five times in ten seconds stays where it is** until the person does something.
-- **A link that asks for a tab of its own and leads to the other side replaces the page.** The engine says of both that the page wants to go elsewhere (`Elsewhere` in `coy-page-link`), and the desktop cannot tell them apart.
+- **A link that asks for a tab of its own gets one, whichever engine shows it.** The engine says `Open` for both (`coy-page-link`), and the page stays where it is. As long as the web is closed, such a link goes to the person's own browser, as any to the web.
 - **Within the web only the engine sees where a link leads.** When it is a site that is known not to work, the desktop learns of it with the address and stops the load. A request or two has gone out by then.
 
 ## In which order

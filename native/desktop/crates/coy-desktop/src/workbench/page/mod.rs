@@ -777,7 +777,11 @@ impl PageDocument {
             ToDesktop::CaretGone => self.take_text_at(None, window, cx),
             // Both ends judge an address, so that neither has to be believed.
             ToDesktop::Open { url } => {
-                let Some(url) = Url::parse(&url).ok().filter(|url| engine_of(url, web_is_open()).is_some()) else { return };
+                let Ok(url) = Url::parse(&url) else { return };
+                // As long as the web is closed, one of the web goes where a link to it does.
+                if engine_of(&url, web_is_open()).is_none() {
+                    return self.wants_to_go(url, window, cx);
+                }
                 if self.hand.takes(Instant::now()) { start(&self.folder, Some(url), window, cx) } else { self.tell(Line::Wants(url), cx) }
             }
             ToDesktop::Elsewhere { url } => {
