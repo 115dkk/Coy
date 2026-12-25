@@ -93,6 +93,7 @@ pub mod updates;
 pub mod usage;
 pub mod verdict;
 pub mod visits;
+pub mod when_stopped;
 pub mod widgets;
 pub mod windows;
 pub mod wizard;
