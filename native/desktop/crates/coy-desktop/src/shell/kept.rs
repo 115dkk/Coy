@@ -100,6 +100,16 @@ impl Shell {
         cx.default_global::<Drafts>().forget_session(thread);
     }
 
+    /// The session of a tab has nothing in it and is a new task again: what stands in its field belongs to that now.
+    pub(super) fn keep_as_new_task(&mut self, composer: &Entity<Composer>, thread: &str, cx: &mut App) {
+        let Some(index) = self.tabs.iter().position(|tab| &tab.composer == composer) else { return };
+        let tab = &mut self.tabs[index];
+        // The draft goes on under its name, for its new owner. Whatever else was kept for the session has nobody any more.
+        tab.kept.looked = tab.place.place.clone();
+        self.keep_prompt_of(index, cx);
+        cx.default_global::<Drafts>().forget_session(thread);
+    }
+
     /// Puts the prompt that `owner` had begun into a field, above what was typed there since. It leaves the keys where they are.
     pub(super) fn bring_prompt(&mut self, owner: &Owner, composer: &Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) -> KeptPrompt {
         let Some(found) = cx.default_global::<Drafts>().take(owner) else { return KeptPrompt::default() };

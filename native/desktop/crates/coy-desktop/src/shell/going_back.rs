@@ -171,6 +171,7 @@ impl Shell {
     fn do_go_back(&mut self, thread: String, point: Point, back: Back, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.free(&thread, "Couldn’t undo", cx) else { return };
         let going = core.spawn(Core::go_back(core.client.clone(), thread.clone(), back));
+        self.stays_a_session(&thread);
         self.going_back.answered.remove(&thread);
         self.doing(&thread, Doing::Undo, cx);
         cx.spawn_in(window, async move |this, cx| {

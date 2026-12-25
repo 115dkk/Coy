@@ -90,8 +90,10 @@ impl Shell {
     pub(super) fn switch_ultracode(&mut self, composer: &Entity<Composer>, cx: &mut Context<Self>) {
         let Some(index) = self.tabs.iter().position(|tab| &tab.composer == composer) else { return };
         let Some(on) = self.ultracode_of(&self.tabs[index]).map(|on| !on) else { return };
+        // A session keeps it as well: its tab may be the new task again that it was.
+        self.tabs[index].ultracode = Some(on);
         match self.tabs[index].thread_id.clone() {
-            None => self.tabs[index].ultracode = Some(on),
+            None => {}
             Some(thread) => {
                 if let Some(on) = self.switches.press(&thread, on) {
                     self.send_ultracode(thread, on, cx);

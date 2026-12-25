@@ -136,7 +136,11 @@ impl Shell {
     ) {
         let Some(core) = self.core.clone() else { return };
         let (client, message) = (core.client.clone(), prompt.words());
+        let clears = self.tabs.iter_mut().find(|tab| tab.composer == composer).and_then(|tab| tab.clears.take());
         let starting = core.spawn(async move {
+            // The folder that this task had before goes first. When it stays, the task goes on there.
+            let stays = if let Some(clears) = clears { clears.await.ok().flatten() } else { None };
+            let wanted = if stays.is_some() { Wanted { name: None, carry: false, branch: stays, ..wanted } } else { wanted };
             let params = Core::task_params(&client, Some(folder.clone()), route, ultracode).await;
             calls::start(client, params, folder, wanted, message).await
         });
@@ -337,6 +341,8 @@ impl Shell {
     fn part(&mut self, parting: Parting, thread: String, folder: Option<(Own, Option<Holds>)>, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         let client = core.client.clone();
+        let of = thread.clone();
+        self.parted.insert(of.clone());
         let parting = core.spawn(async move {
             match folder {
                 Some((own, Some(seen))) => {
@@ -361,6 +367,7 @@ impl Shell {
             let answer = parting.await;
             let _ = this.update(cx, |shell, cx| {
                 shell.notice = None;
+                shell.stays_or_goes(&of, matches!(answer, Some(Ok(()))));
                 if let Some(Err(refusal)) = &answer {
                     shell.say_refusal(refusal, cx);
                 }
