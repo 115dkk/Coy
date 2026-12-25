@@ -30,7 +30,7 @@ pub const OF_ONE_TOOL: [(&str, &str, &str); 25] = [
     ("worktree", "return", "Return to project folder"),
 ];
 
-pub const ACTIONS: [(&str, &str); 207] = [
+pub const ACTIONS: [(&str, &str); 208] = [
     ("click", "Click"),
     ("navigate", "Navigate"),
     ("type", "Type text"),
@@ -170,6 +170,7 @@ pub const ACTIONS: [(&str, &str); 207] = [
     ("add_plugin", "Add plugin"),
     ("update_plugin", "Update plugin"),
     ("set_plugin_enabled", "Turn plugin on or off"),
+    ("set_plugin_agents", "Allot plugin"),
     ("remove_plugin", "Remove plugin"),
     ("enable_plugin_mcp", "Enable plugin MCP"),
     ("connect_connector", "Connect connector"),

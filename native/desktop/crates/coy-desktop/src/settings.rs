@@ -13,7 +13,7 @@ use crate::agents::AgentsPanel;
 use crate::auto_mode::AutoModePanel;
 use crate::command_rules::CommandRulesPanel;
 use crate::connection::Core;
-use crate::extensions::ExtensionsPage;
+use crate::extensions::{Extensions, ExtensionsPage};
 use crate::font_settings::FontsPanel;
 use crate::fonts;
 use crate::general::GeneralPanel;
@@ -178,6 +178,8 @@ pub struct SettingsView {
     mcp: Option<Entity<McpPanel>>,
     /// Made when it is first shown.
     agents: Option<Entity<AgentsPanel>>,
+    /// The skills and the plugins, which two pages show: that of the agents says which plugins each of them has.
+    lists: Entity<Extensions>,
     /// Made when it is first shown.
     extensions: Option<Entity<ExtensionsPage>>,
     notifications: Entity<NotificationsPanel>,
@@ -196,6 +198,7 @@ impl SettingsView {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
         let notifications = cx.new(|cx| NotificationsPanel::new(core.clone(), cx));
+        let lists = cx.new(|_| Extensions::new(core.clone()));
         SettingsView {
             category: Category::Providers,
             core,
@@ -212,6 +215,7 @@ impl SettingsView {
             phone: None,
             mcp: None,
             agents: None,
+            lists,
             extensions: None,
             notifications,
             fonts: None,
@@ -249,9 +253,7 @@ impl SettingsView {
         if let Some(panel) = &self.mcp {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
-        if let Some(page) = &self.extensions {
-            page.update(cx, |page, cx| page.set_core(core.clone(), cx));
-        }
+        self.lists.update(cx, |lists, cx| lists.set_core(core.clone(), cx));
         self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
         cx.notify();
@@ -373,9 +375,9 @@ impl SettingsView {
         if let Some(panel) = &self.agents {
             return panel.clone();
         }
-        let core = self.core.clone();
+        let (core, lists) = (self.core.clone(), self.lists.clone());
         let place = Place::new(self.scroll.clone());
-        let panel = cx.new(|cx| AgentsPanel::new(core, place, window, cx));
+        let panel = cx.new(|cx| AgentsPanel::new(core, lists, place, window, cx));
         Self::follow(&panel, cx);
         let (models, names) = self.models.clone();
         panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
@@ -591,8 +593,8 @@ impl Render for SettingsView {
             }
             Category::Agents => self.agents(window, cx).into_any_element(),
             Category::Extensions => {
-                let (core, scroll) = (self.core.clone(), self.scroll.clone());
-                self.extensions.get_or_insert_with(|| cx.new(|cx| ExtensionsPage::new(core, scroll, window, cx))).clone().into_any_element()
+                let (lists, scroll) = (self.lists.clone(), self.scroll.clone());
+                self.extensions.get_or_insert_with(|| cx.new(|cx| ExtensionsPage::new(lists, scroll, window, cx))).clone().into_any_element()
             }
             Category::Notifications => self.notifications.clone().into_any_element(),
             Category::Appearance => v_flex()

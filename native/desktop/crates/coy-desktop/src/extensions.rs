@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use crate::account::error_text;
+use crate::allotment::Who;
 use crate::connection::Core;
 use crate::fonts;
 use crate::plugins::marketplaces::Marketplaces;
@@ -157,7 +158,14 @@ impl Line {
     }
 }
 
-/// The lists, which both panels show.
+/// Who shall have a plugin, as the person last put it.
+struct Wish {
+    who: Who,
+    /// What the core was asked for last.
+    sent: Who,
+}
+
+/// The lists, which both panels show, and the page Agents too.
 pub struct Extensions {
     core: Option<Core>,
     /// `None` until the core has listed them.
@@ -165,6 +173,8 @@ pub struct Extensions {
     pub plugins: Option<Vec<Plugin>>,
     pub marketplaces: Option<Marketplaces>,
     turns: Turns,
+    /// By the id of the plugin, until the lists show it.
+    wishes: BTreeMap<String, Wish>,
     line: Line,
     /// Counts the cores: who stood in line for an earlier one is not in this line.
     cores: usize,
@@ -176,13 +186,14 @@ pub struct Extensions {
 }
 
 impl Extensions {
-    fn new(core: Option<Core>) -> Self {
+    pub fn new(core: Option<Core>) -> Self {
         Extensions {
             core,
             skills: None,
             plugins: None,
             marketplaces: None,
             turns: Turns::default(),
+            wishes: BTreeMap::new(),
             line: Line::default(),
             cores: 0,
             error: None,
@@ -200,10 +211,16 @@ impl Extensions {
         self.turns.shown
     }
 
-    fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+    /// Another number is another core, or another link to it.
+    pub fn link(&self) -> usize {
+        self.cores
+    }
+
+    pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
         self.core = core;
         (self.skills, self.plugins, self.marketplaces, self.following) = (None, None, None, None);
         self.turns.forget();
+        self.wishes.clear();
         (self.line, self.cores) = (Line::default(), self.cores + 1);
         cx.notify();
     }
@@ -228,7 +245,7 @@ impl Extensions {
 
     /// Reads the lists again and again while the page is on the screen: other programs change these folders, and the core does not
     /// tell when a server connects. It stops once the page was not drawn since the last answer.
-    fn follow(&mut self, cx: &mut Context<Self>) {
+    pub fn follow(&mut self, cx: &mut Context<Self>) {
         self.drawn = true;
         let Some(core) = self.core.clone().filter(|_| self.following.is_none()) else { return };
         self.following = Some(cx.spawn(async move |this, cx| {
@@ -279,7 +296,7 @@ impl Extensions {
         }
         // It also has the page drawn again, by which the next read knows that it is on the screen.
         cx.notify();
-        if self.plugins.iter().flatten().any(Plugin::connecting) { SOON } else { LATER }
+        if self.plugins.iter().flatten().any(|plugin| plugin.connecting() || plugin.allotment.asking) { SOON } else { LATER }
     }
 
     /// Asks the core for a change of `key`, and reads the lists anew. The answer comes back once they show it.
@@ -358,6 +375,55 @@ impl Extensions {
         .detach();
     }
 
+    /// Who has `plugin`: as the person put it while that is on its way, else as the core has it.
+    pub fn who<'a>(&'a self, plugin: &'a Plugin) -> &'a Who {
+        self.wishes.get(&plugin.id).map_or(&plugin.allotment.who, |wish| &wish.who)
+    }
+
+    /// Whether the person has just decided about the plugin `id`.
+    pub fn is_wished(&self, id: &str) -> bool {
+        self.wishes.contains_key(id)
+    }
+
+    /// Gives the plugin `id` to `who`. Several ticks in a row are not waited for one by one: while the core makes one change the next are
+    /// only noted, and it hears how all of them left it.
+    pub fn give(&mut self, id: &str, who: Who, cx: &mut Context<Self>) {
+        cx.notify();
+        if let Some(wish) = self.wishes.get_mut(id) {
+            wish.who = who;
+            return;
+        }
+        self.wishes.insert(id.to_owned(), Wish { sent: who.clone(), who: who.clone() });
+        self.send_wish(id.to_owned(), who, cx);
+    }
+
+    fn send_wish(&mut self, id: String, who: Who, cx: &mut Context<Self>) {
+        let cores = self.cores;
+        let params = json!({ "plugin": id, "agents": who.value() });
+        let asked = self.change(&format!("agents of {id}"), None, "config/setExtensionAgents", params, cx);
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.cores != cores {
+                    return;
+                }
+                if let Some(Err(error)) = &answer {
+                    this.wishes.remove(&id);
+                    return this.fail(t(cx, "The setting could not be saved."), Some(error_text(error).into()), cx);
+                }
+                let Some(wish) = this.wishes.get_mut(&id) else { return };
+                if wish.who == wish.sent {
+                    this.wishes.remove(&id);
+                    return cx.notify();
+                }
+                wish.sent = wish.who.clone();
+                let who = wish.who.clone();
+                this.send_wish(id, who, cx);
+            });
+        })
+        .detach();
+    }
+
     pub fn fail(&mut self, summary: SharedString, detail: Option<SharedString>, cx: &mut Context<Self>) {
         self.error = Some((summary, detail));
         cx.notify();
@@ -381,8 +447,7 @@ pub struct ExtensionsPage {
 
 impl ExtensionsPage {
     /// `scroll` moves the page: a long list and what is opened from it share it.
-    pub fn new(core: Option<Core>, scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let lists = cx.new(|_| Extensions::new(core));
+    pub fn new(lists: Entity<Extensions>, scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         ExtensionsPage {
             skills: cx.new(|cx| SkillsPanel::new(lists.clone(), Place::new(scroll.clone()), window, cx)),
             plugins: cx.new(|cx| PluginsPanel::new(lists.clone(), scroll.clone(), cx)),
@@ -391,10 +456,6 @@ impl ExtensionsPage {
             on_plugins: false,
             scroll,
         }
-    }
-
-    pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
-        self.lists.update(cx, |lists, cx| lists.set_core(core, cx));
     }
 
     /// The page, or another of its lists, comes on the screen.

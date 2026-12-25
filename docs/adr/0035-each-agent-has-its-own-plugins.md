@@ -51,9 +51,10 @@ Coy decides by names and roles who gets what, and the person can change it.
 
 ## What a person sees
 
-- Settings, Plugins: a row "Agents" on the page of each plugin, with those that have it, and a menu in which each can be switched. A note says
-  whether Coy or the person has decided it.
-- Settings, Agents: a row "Plugins" on the page of each agent: the same table from the other side.
+- Settings, Plugins: a row "Agents that have it" on the page of each plugin, which folds out into a tick for all agents and one for each. A note
+  says whether it was allotted automatically or chosen by the person. The list of plugins names them too.
+- Settings, Agents: a row "Plugins" on the page of each agent, and one for the head above the list: the same table from the other side. To take
+  a plugin that everybody has from one agent makes a list of the others. When the last one that is missing gets it back, it is everybody again.
 - The page Plugins has one button that allots all of them, and shows what would change before it is taken over.
 
 ## Considered

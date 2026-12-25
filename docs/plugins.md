@@ -11,6 +11,8 @@ Open Settings › Skills and plugins › Plugins.
 - When an update brings a hook or an MCP server that was not there before, the plugin says so until you press OK or turn it off.
 - If Claude Code on this computer has marketplaces or plugins that Coy does not, the page offers to bring them over. Claude Code stays as it is.
 - A plugin's commands stand behind `/` in the message field, and its agents on the page Agents.
+- Each plugin says which agents have it. **Change** on its page opens the ticks, one for all agents and one for each, and **Allot automatically** leaves the choice to a model. The page Agents has the same ticks at each agent, and at the head.
+- **Allot to agents** asks once about all plugins and shows what would change and why. Nothing changes before you press Apply, and what you chose yourself stays. The question goes on while you are on another page.
 
 The rest of this page has the rules, and the methods of the core for other clients.
 
