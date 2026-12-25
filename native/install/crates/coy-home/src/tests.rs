@@ -1,3 +1,5 @@
+mod shared;
+
 use super::*;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;

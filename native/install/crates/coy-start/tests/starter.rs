@@ -159,6 +159,42 @@ fn it_starts_also_when_it_can_write_nothing_down() {
     assert_eq!(installed.given("0.1.0", 1), ["a"]);
 }
 
+/// The same home for two accounts, each of which has its files elsewhere. The starter finds that by the variable that names them.
+#[test]
+fn in_a_shared_home_each_person_has_their_own_way_back() {
+    let installed = Installed::with(&["0.1.0", "0.2.0"]);
+    // The setup with an administrator's rights has made it, and nobody else writes there.
+    std::fs::remove_file(installed.0.root().join("state.json")).unwrap();
+    for version in ["0.1.0", "0.2.0"] {
+        let mut held = Home::for_all_at(installed.0.root()).hold(Duration::from_secs(1)).unwrap();
+        held.state.switch_to(&v(version), None);
+        held.keep().unwrap();
+    }
+    std::fs::write(installed.beside("0.1.0", "does"), "arrives").unwrap();
+    let decided = || std::fs::read_to_string(installed.0.root().join("state.json")).unwrap();
+    let before = decided();
+    let files = |person: &str| installed.0.root().join("people").join(person);
+    let starts = |person: &str| {
+        let _one = ONE_AT_A_TIME.lock();
+        let mut starter = Command::new(installed.0.root().join(STARTER));
+        starter.env(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_STATE_HOME" }, files(person)).stderr(Stdio::piped()).output().unwrap()
+    };
+    let part = |person: &str| installed.0.clone().with_part(files(person).join(if cfg!(windows) { "Coy" } else { "coy" }));
+    for start in 1..=2 {
+        assert!(starts("one").status.success());
+        assert_eq!(installed.given("0.2.0", start).len(), start);
+        assert_eq!(part("one").state().unwrap().starts().len(), start);
+        installed.until_nothing_runs("0.2.0");
+    }
+    assert!(starts("one").status.success());
+    assert_eq!(installed.given("0.1.0", 1), ["--fell-back-from|0.2.0"]);
+    assert_eq!(part("one").state().unwrap().current(), Some(v("0.1.0")));
+    // The other one has never started Coy, and gets what everybody has.
+    assert!(starts("other").status.success());
+    assert_eq!((installed.given("0.2.0", 3).len(), part("other").state().unwrap().starts().len()), (3, 1));
+    assert_eq!(decided(), before);
+}
+
 #[cfg(unix)]
 #[test]
 fn it_becomes_the_program() {

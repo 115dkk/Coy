@@ -10,9 +10,16 @@ const A_MOMENT: Duration = Duration::from_secs(1);
 
 /// Holds the file until it is dropped. The system lets go of it when the process ends, however that happens, so no lock is ever left over.
 /// `WouldBlock` says that somebody else still had it after `wait`.
+///
+/// On Linux whoever can read a file can hold it, so nobody else can read one that is made here. Otherwise anybody could keep the administrator
+/// of a shared home from changing it.
 pub fn lock(path: &Path, wait: Duration) -> io::Result<File> {
     let until = Instant::now() + wait;
-    let file = File::options().read(true).write(true).create(true).truncate(false).open(path)?;
+    let mut options = File::options();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(path)?;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
