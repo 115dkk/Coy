@@ -172,6 +172,9 @@ impl Wire {
             // GitHub answers nobody without a name. This one is the same for everybody.
             .user_agent("Coy")
             .accept_encoding("identity")
+            // Each question has a connection of its own. Whoever sends a whole answer and hangs up without a word leaves one that looks alive for a
+            // moment, and the next question would be lost on it.
+            .max_idle_connections(0)
             .timeout_resolve(Some(Duration::from_secs(20)))
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(self.silence))
