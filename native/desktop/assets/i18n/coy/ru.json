@@ -686,6 +686,8 @@
   "Line 1 to {{last}}": "Номер строки (1–{{last}})",
   "List of steps": "Список шагов",
   "Looks for security problems. It does not edit files.": "Ищет проблемы с безопасностью. Не изменяет файлы.",
+  "Runs the project in a copy of its own to find out whether a security problem is real.": "Запускает проект в отдельной копии, чтобы проверить, существует ли проблема безопасности на самом деле.",
+  "Safeguards of some models stop security work. Accounts that their provider has verified for it are blocked less often, and so are local models.": "Защита некоторых моделей останавливает работу по безопасности. Аккаунты, которые провайдер проверил для такой работы, и локальные модели блокируются реже.",
   "MCP server {{name}}": "сервер MCP {{name}}",
   "MCP servers give the agent more tools, such as searching your issues or reading a database.": "MCP-серверы дают агенту дополнительные инструменты, например для поиска по вашим задачам или чтения данных из базы.",
   "MCP servers: {{names}}": "Серверы MCP: {{names}}",

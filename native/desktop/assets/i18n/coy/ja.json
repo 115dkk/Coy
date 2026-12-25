@@ -686,6 +686,8 @@
   "Line 1 to {{last}}": "1～{{last}}行目",
   "List of steps": "手順リスト",
   "Looks for security problems. It does not edit files.": "セキュリティ上の問題を探します。ファイルは編集しません。",
+  "Runs the project in a copy of its own to find out whether a security problem is real.": "プロジェクトを専用のコピーで実行し、セキュリティ上の問題が実際に起こるかを確かめます。",
+  "Safeguards of some models stop security work. Accounts that their provider has verified for it are blocked less often, and so are local models.": "一部のモデルでは、安全対策によりセキュリティ作業が中断されます。プロバイダーの承認を受けたアカウントやローカルモデルでは、中断されにくくなります。",
   "MCP server {{name}}": "MCP サーバー「{{name}}」",
   "MCP servers give the agent more tools, such as searching your issues or reading a database.": "MCP サーバーを追加すると、エージェントが Issue の検索やデータベースの読み取りなどに使えるツールが増えます。",
   "MCP servers: {{names}}": "MCP サーバー：{{names}}",

@@ -686,6 +686,8 @@
   "Line 1 to {{last}}": "第 1 到 {{last}} 行",
   "List of steps": "步驟清單",
   "Looks for security problems. It does not edit files.": "找出安全性問題。不會修改檔案。",
+  "Runs the project in a copy of its own to find out whether a security problem is real.": "在獨立的副本中執行專案，確認安全性問題是否確實存在。",
+  "Safeguards of some models stop security work. Accounts that their provider has verified for it are blocked less often, and so are local models.": "部分模型的安全防護會中斷安全性工作。經供應商驗證的帳號和本機模型較少被攔截。",
   "MCP server {{name}}": "MCP 伺服器「{{name}}」",
   "MCP servers give the agent more tools, such as searching your issues or reading a database.": "新增 MCP 伺服器後，代理程式就能使用更多工具，例如搜尋你的議題或讀取資料庫。",
   "MCP servers: {{names}}": "MCP 伺服器：{{names}}",

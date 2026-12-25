@@ -686,6 +686,8 @@
   "Line 1 to {{last}}": "Số dòng (1–{{last}})",
   "List of steps": "Danh sách các bước",
   "Looks for security problems. It does not edit files.": "Tìm các vấn đề bảo mật. Không chỉnh sửa tệp.",
+  "Runs the project in a copy of its own to find out whether a security problem is real.": "Chạy dự án trong một bản sao riêng để kiểm tra xem vấn đề bảo mật có thật hay không.",
+  "Safeguards of some models stop security work. Accounts that their provider has verified for it are blocked less often, and so are local models.": "Cơ chế bảo vệ của một số mô hình dừng công việc bảo mật. Tài khoản được nhà cung cấp xác minh cho việc này và mô hình cục bộ ít bị chặn hơn.",
   "MCP server {{name}}": "máy chủ MCP {{name}}",
   "MCP servers give the agent more tools, such as searching your issues or reading a database.": "Máy chủ MCP cung cấp thêm công cụ cho tác nhân, chẳng hạn để tìm kiếm trong các issue của bạn hoặc đọc dữ liệu từ cơ sở dữ liệu.",
   "MCP servers: {{names}}": "Máy chủ MCP: {{names}}",

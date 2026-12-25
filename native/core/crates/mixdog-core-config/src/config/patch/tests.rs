@@ -48,7 +48,7 @@ fn the_stored_form_drops_defaults_and_credentials() {
     assert_eq!(stored["modules"], json!({ "office": { "enabled": false } }));
     assert_eq!(stored["agents"], json!({}), "an incomplete route is not stored");
     assert_eq!(stored["disabledAgents"], json!(["custom"]));
-    assert_eq!(stored["enabledAgents"], json!(["explore", "front-worker", "heavy-worker", "maintainer", "security", "writer"]));
+    assert_eq!(stored["enabledAgents"], json!(["explore", "front-worker", "heavy-worker", "maintainer", "security", "security-tester", "writer"]));
 }
 
 async fn open(dir: &tempfile::TempDir, agent: Value) -> Config {

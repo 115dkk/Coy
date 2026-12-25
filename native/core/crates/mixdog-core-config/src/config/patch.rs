@@ -219,8 +219,8 @@ pub fn lead_route(agent: &Doc) -> Option<Value> {
 }
 
 const DEFAULT_ORCHESTRATION_MODE: &str = "balanced";
-pub(super) const DEFAULT_DISABLED_ROSTER: [&str; 9] =
-    ["worker", "heavy-worker", "reviewer", "advisor", "security", "front-worker", "writer", "maintainer", "explore"];
+pub(super) const DEFAULT_DISABLED_ROSTER: [&str; 10] =
+    ["worker", "heavy-worker", "reviewer", "advisor", "security", "security-tester", "front-worker", "writer", "maintainer", "explore"];
 const PROVIDER_EPHEMERAL_KEYS: [&str; 4] = ["apiKey", "enabled", "baseURL", "credentialProbeUnavailable"];
 
 /// The stored form of an effective agent config: the ported part of `buildAgentSaveBuilder`
