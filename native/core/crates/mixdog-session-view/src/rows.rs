@@ -557,6 +557,13 @@ fn put_tool_meta(row: &mut Map<String, Value>, meta: Opt) {
             normalized[key] = json!(id);
         }
     }
+    if code == mixdog_protocol::SEND_TO_PHONE_META {
+        for key in ["phone", "files"] {
+            if let Some(value) = fld(meta, key) {
+                normalized[key] = value.clone();
+            }
+        }
+    }
     row.insert("toolMeta".to_owned(), normalized);
 }
 
@@ -1609,6 +1616,11 @@ mod tests {
         assert!(row_of(&call("three", json!({ "ownerSessionId": "valid-shape" }))).unwrap().value.get("toolMeta").is_none());
         let run = row_of(&call("four", json!({ "code": "ultracode", "runId": "ultra_m1_2" }))).unwrap();
         assert_eq!(run.value["toolMeta"], json!({ "code": "ultracode", "missing": [], "runId": "ultra_m1_2" }));
+        let files = json!([{ "name": "a.apk", "transfer": "00ff" }, { "name": "b", "why": "folder" }]);
+        let sent = json!({ "code": "send-to-phone", "missing": [], "phone": "ph1", "files": files });
+        assert_eq!(row_of(&call("five", sent.clone())).unwrap().value["toolMeta"], sent);
+        let of_another = row_of(&call("six", json!({ "code": "ultracode", "files": [] }))).unwrap();
+        assert_eq!(of_another.value["toolMeta"], json!({ "code": "ultracode", "missing": [] }));
     }
 
     #[test]

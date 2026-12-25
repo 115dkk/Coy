@@ -857,6 +857,21 @@ mod tests {
         }
     }
 
+    /// The card of a call that sent files says by which transfer each goes, so that a screen can follow them.
+    #[test]
+    fn the_files_a_call_sent_to_a_phone_reach_its_card() {
+        let mut state = SessionState::new(16);
+        commit(&mut state, "a1", call("p1", "send_to_phone", json!({ "paths": ["a.apk", "logs"] })));
+        let mut row = result("p1", "Offered 1 of 2 files");
+        let files = json!([{ "name": "a.apk", "transfer": "00ff" }, { "name": "logs", "why": "folder" }]);
+        let meta = json!({ "code": "send-to-phone", "missing": [], "phone": "ph1", "files": files });
+        row["toolMeta"] = meta.clone();
+        commit(&mut state, "t1", row);
+        let [card] = state.window.make_contiguous() else { panic!("one card") };
+        let item = serde_json::to_value(&*card.item).unwrap();
+        assert_eq!(item.pointer("/run/toolMeta"), Some(&meta), "{item}");
+    }
+
     /// Why auto mode denied a call is on its card, from a stored result as from a live one.
     #[test]
     fn a_denied_calls_verdict_reaches_its_card() {

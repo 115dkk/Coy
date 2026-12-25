@@ -511,8 +511,9 @@ pub struct ToolAggregate {
 
 /// A result's side channel: a stable code, the missing capability names, for a
 /// `visualize` call run for another session's work that owner session, for a call
-/// that auto mode denied its verdict, and for an `ultracode` call its run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// that auto mode denied its verdict, for an `ultracode` call its run, and for a
+/// `send_to_phone` call what became of its files.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "codegen", ts(optional_fields))]
@@ -528,10 +529,36 @@ pub struct ToolMeta {
     /// Code `ultracode`: the run the call is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
+    /// Code `send-to-phone`: the phone the files are for, as `reach/read` names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    /// Code `send-to-phone`: the files of the call, in its order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ToolMetaFile>,
 }
 
 /// The [`ToolMeta::code`] of a call that auto mode denied.
 pub const AUTO_MODE_META: &str = "auto-mode";
+
+/// The [`ToolMeta::code`] of a call that sent files to a phone.
+pub const SEND_TO_PHONE_META: &str = "send-to-phone";
+
+/// One file of a `send_to_phone` call. It has a `transfer` when it was offered, else a `why`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct ToolMetaFile {
+    /// Without its folder: a phone reads this too.
+    pub name: String,
+    /// The id by which `files/list` and `files/changed` say how far it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<String>,
+    /// A code of `files/send`, or one of the tool's own: `folder`, `refused` (the session may not read it), `declined` (the
+    /// person did not agree to a file that can hold a secret), `nobodyToAsk` (no person was there to), `stopped`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
 
 /// Why auto mode did not let a call run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -8293,7 +8293,8 @@ export type ToolCallId = string;
 /**
  * A result's side channel: a stable code, the missing capability names, for a
  * `visualize` call run for another session's work that owner session, for a call
- * that auto mode denied its verdict, and for an `ultracode` call its run.
+ * that auto mode denied its verdict, for an `ultracode` call its run, and for a
+ * `send_to_phone` call what became of its files.
  */
 export type ToolMeta = { code: string, missing: Array<string>, ownerSessionId?: string,
 /**
@@ -8303,7 +8304,33 @@ verdict?: AutoModeVerdict,
 /**
  * Code `ultracode`: the run the call is about.
  */
-runId?: string, };
+runId?: string,
+/**
+ * Code `send-to-phone`: the phone the files are for, as `reach/read` names it.
+ */
+phone?: string,
+/**
+ * Code `send-to-phone`: the files of the call, in its order.
+ */
+files: Array<ToolMetaFile>, };
+
+/**
+ * One file of a `send_to_phone` call. It has a `transfer` when it was offered, else a `why`.
+ */
+export type ToolMetaFile = {
+/**
+ * Without its folder: a phone reads this too.
+ */
+name: string,
+/**
+ * The id by which `files/list` and `files/changed` say how far it is.
+ */
+transfer?: string,
+/**
+ * A code of `files/send`, or one of the tool's own: `folder`, `refused` (the session may not read it), `declined` (the
+ * person did not agree to a file that can hold a secret), `nobodyToAsk` (no person was there to), `stopped`.
+ */
+why?: string, };
 
 /**
  * Value of the `toolModules` section.
