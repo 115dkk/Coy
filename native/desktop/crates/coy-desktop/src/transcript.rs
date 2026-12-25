@@ -750,9 +750,16 @@ fn between_rules(words: impl IntoElement, app: &AppTheme) -> Div {
     h_flex().w_full().min_h(px(24.)).gap(px(8.)).text_size(app.font_ui).text_color(app.text_muted).child(rule()).child(words).child(rule())
 }
 
-/// The picture of a tool's card. A call of ultracode that has started no run has that of the runs.
+/// The picture of a tool's card. A call of ultracode that has started no run has that of the runs, and one that has sent no file yet that of
+/// the files' card.
 fn tool_icon(tool: &str) -> Icon {
-    if tool_words::is_ultracode(tool) { Icon::new(gpui_kit::assets::IconName::Network) } else { Icon::new(IconName::SquareTerminal) }
+    if tool_words::is_ultracode(tool) {
+        Icon::new(gpui_kit::assets::IconName::Network)
+    } else if tool_words::sends_to_phone(tool) {
+        Icon::new(gpui_kit::assets::IconName::Smartphone)
+    } else {
+        Icon::new(IconName::SquareTerminal)
+    }
 }
 
 /// What a call was about, and with a click the file that it names, at the line that was read. The rest of the header opens the card.

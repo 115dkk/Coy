@@ -1786,6 +1786,7 @@ impl Shell {
                                 PlateIcon::Terminal => Icon::new(IconName::SquareTerminal),
                                 PlateIcon::File => Icon::new(IconName::FileText),
                                 PlateIcon::Plug => Icon::new(gpui_kit::assets::IconName::Plug),
+                                PlateIcon::Phone => Icon::new(gpui_kit::assets::IconName::Smartphone),
                             };
                             frame.child(
                                 h_flex()
@@ -1800,8 +1801,12 @@ impl Shell {
                         })
                         .when_some(preview, |frame, preview| {
                             frame.child(
+                                // Twenty files with long paths must leave the buttons on the screen.
                                 div()
+                                    .id("approval-target")
                                     .w_full()
+                                    .max_h(px(220.))
+                                    .overflow_y_scroll()
                                     .px(px(10.))
                                     .py(px(6.))
                                     .border_t_1()

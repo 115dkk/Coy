@@ -6,12 +6,15 @@ use coy_presentation::{Approval, ApprovalKind};
 use mixdog_protocol::ToolApprovalDecision;
 use serde_json::{Value, json};
 
+use crate::tool_words;
+
 /// The mark at the head of the plate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlateIcon {
     Terminal,
     File,
     Plug,
+    Phone,
 }
 
 /// What the request touches: a mark, a name and, dimmed, where.
@@ -34,6 +37,9 @@ const COMMAND_TOOLS: [&str; 5] = ["shell", "bash", "powershell", "exec", "run_co
 const EDIT_TOOLS: [&str; 6] = ["edit", "write", "multi_edit", "apply_patch", "patch", "notebook_edit"];
 const NETWORK_TOOLS: [&str; 4] = ["web_fetch", "web_search", "fetch", "http"];
 
+/// What the tool `send_to_phone` asks (`SECRET_QUESTION` in the core): always the same sentence, so it has a translation.
+const SECRET_QUESTION: &str = "This can hold passwords, keys or other credentials. Send it to your phone?";
+
 fn tool_name(approval: &Approval) -> Option<&str> {
     match &approval.kind {
         ApprovalKind::Tool { tool, .. } => Some(tool.as_str()),
@@ -41,7 +47,7 @@ fn tool_name(approval: &Approval) -> Option<&str> {
     }
 }
 
-/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", or none.
+/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", "Send to phone", or none.
 fn action_noun(tool: &str) -> Option<&'static str> {
     let tool = tool.to_ascii_lowercase();
     if COMMAND_TOOLS.contains(&tool.as_str()) {
@@ -50,6 +56,8 @@ fn action_noun(tool: &str) -> Option<&'static str> {
         Some("Edit files")
     } else if NETWORK_TOOLS.contains(&tool.as_str()) {
         Some("Network request")
+    } else if tool_words::sends_to_phone(&tool) {
+        Some("Send to phone")
     } else {
         None
     }
@@ -70,6 +78,7 @@ pub fn title(strings: &Strings, approval: &Approval) -> String {
 /// The card's sentence: the request's reason, else Mixdog's prompt to review it.
 pub fn text(strings: &Strings, approval: &Approval) -> String {
     let reason = approval.reason.clone().filter(|reason| !reason.trim().is_empty());
+    let reason = reason.map(|reason| if reason == SECRET_QUESTION { strings.t(SECRET_QUESTION).into_owned() } else { reason });
     reason.unwrap_or_else(|| strings.t("Review this tool request before continuing.").into_owned())
 }
 
@@ -81,6 +90,9 @@ pub fn plate(strings: &Strings, approval: &Approval) -> Option<Plate> {
         Plate { icon: PlateIcon::Terminal, title: strings.t("Terminal").into_owned(), address }
     } else if EDIT_TOOLS.contains(&lower.as_str()) {
         Plate { icon: PlateIcon::File, title: strings.t("Edit files").into_owned(), address }
+    } else if tool_words::sends_to_phone(&lower) {
+        // The files are named by their whole paths. Which phone they are for is what is left to say.
+        Plate { icon: PlateIcon::Phone, title: strings.t("Send to phone").into_owned(), address: approval.phone.clone() }
     } else {
         let icon = if tool.starts_with("mcp__") { PlateIcon::Plug } else { PlateIcon::Terminal };
         Plate { icon, title: action_noun(tool).map(|noun| strings.t(noun).into_owned()).unwrap_or_else(|| tool.to_owned()), address }
@@ -154,6 +166,24 @@ mod tests {
         assert_eq!(serde_json::to_value(&lasting[1].decision).unwrap(), json!({"approved": true, "remember": "always"}));
         let session = choices(&en, &shell(json!(["session"])));
         assert_eq!(serde_json::to_value(&session[1].decision).unwrap(), json!({"approved": true, "remember": "session"}));
+    }
+
+    #[test]
+    fn a_file_that_can_hold_a_secret_is_asked_about_in_the_persons_language() {
+        // What the core asks, word for word.
+        #[allow(clippy::disallowed_methods, reason = "a test may wait")]
+        let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-tools/src/orch/send_to_phone.rs")).unwrap();
+        assert!(source.contains(&format!("pub const SECRET_QUESTION: &str = \"{SECRET_QUESTION}\";")));
+        assert_eq!(crate::strings::tests::untranslated([SECRET_QUESTION]), [""; 0]);
+        let card = approval(json!({"threadId":"t","kind":"builtin","tool":"send_to_phone","order":1,"requestedAt":1,
+            "request":{"reason":SECRET_QUESTION,"remember":["once"],"target":"/w/.env\n/w/key.pem","cwd":"/w","args":{"paths":["/w/.env","/w/key.pem"],"phone":"Pixel 9"}}}));
+        let ko = Strings::new(Locale::Ko);
+        assert_eq!(title(&ko, &card), "휴대폰으로 보내기 승인");
+        assert_eq!(text(&ko, &card), "비밀번호나 키 같은 인증 정보가 들어 있을 수 있습니다. 휴대폰으로 보낼까요?");
+        assert_eq!(plate(&ko, &card), Some(Plate { icon: PlateIcon::Phone, title: "휴대폰으로 보내기".into(), address: Some("Pixel 9".into()) }));
+        assert_eq!(choices(&ko, &card).len(), 2, "there is nothing to remember");
+        // What a hook asks stays as it is.
+        assert_eq!(text(&ko, &shell(json!(["once"]))), "It writes files.");
     }
 
     #[test]
