@@ -235,6 +235,8 @@
   "Page tab": "Aba de página",
   "Open websites in page tabs (trial)": "Abrir sites em abas de página (em teste)",
   "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.": "Um endereço como github.com abre na aba em que você o digita. Alguns sites ainda não funcionam ali. Quando desativado, só páginas deste computador abrem em abas.",
+  "Fallback model {{model}}": "Modelo substituto {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "Não foi possível usar o modelo do próprio agente, então o modelo substituto assumiu.",
   "Fallback model: None": "Nenhum",
   "Fetching…": "Buscando…",
   "Files changed since then": "Arquivos alterados desde então",

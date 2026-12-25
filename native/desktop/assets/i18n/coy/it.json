@@ -235,6 +235,8 @@
   "Page tab": "Scheda pagina",
   "Open websites in page tabs (trial)": "Apri i siti web nelle schede pagina (in prova)",
   "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.": "Un indirizzo come github.com si apre nella scheda in cui lo digiti. Alcuni siti non funzionano ancora. Se è disattivata, nelle schede si aprono solo le pagine di questo computer.",
+  "Fallback model {{model}}": "Modello di fallback {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "Non è stato possibile usare il modello dell’agente, quindi è subentrato il modello di fallback.",
   "Fallback model: None": "Nessuno",
   "Fetching…": "Recupero…",
   "Files changed since then": "File modificati da allora",

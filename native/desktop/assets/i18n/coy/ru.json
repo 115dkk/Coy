@@ -235,6 +235,8 @@
   "Page tab": "Вкладка страницы",
   "Open websites in page tabs (trial)": "Открывать сайты во вкладках страниц (пробный режим)",
   "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.": "Адрес вроде github.com открывается во вкладке, где вы его ввели. Некоторые сайты там пока не работают. Если параметр выключен, во вкладках открываются только страницы этого компьютера.",
+  "Fallback model {{model}}": "Резервная модель {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "Модель агента использовать не удалось, поэтому работу продолжила резервная модель.",
   "Fallback model: None": "Нет",
   "Fetching…": "Получение (fetch)…",
   "Files changed since then": "Файлы, изменённые с тех пор",

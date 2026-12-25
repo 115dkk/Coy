@@ -235,6 +235,8 @@
   "Page tab": "Pestaña de página",
   "Open websites in page tabs (trial)": "Abrir sitios web en pestañas de página (en pruebas)",
   "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.": "Una dirección como github.com se abre en la pestaña donde la escribes. Algunos sitios aún no funcionan ahí. Si está desactivado, en las pestañas solo se abren páginas de este equipo.",
+  "Fallback model {{model}}": "Modelo alternativo {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "No se pudo usar el modelo propio del agente, así que continuó el modelo alternativo.",
   "Fallback model: None": "Ninguno",
   "Fetching…": "Obteniendo…",
   "Files changed since then": "Archivos modificados desde entonces",

@@ -235,6 +235,8 @@
   "Page tab": "ページタブ",
   "Open websites in page tabs (trial)": "Webサイトをページタブで開く（試験中）",
   "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.": "github.com のようなアドレスを入力すると、そのタブで開きます。まだ正しく動作しないサイトもあります。オフにすると、このコンピューターのページだけがタブで開きます。",
+  "Fallback model {{model}}": "フォールバックモデル {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "エージェントのモデルを使用できなかったため、フォールバックモデルに切り替えました。",
   "Fallback model: None": "なし",
   "Fetching…": "フェッチ中…",
   "Files changed since then": "その後に変更されたファイル",

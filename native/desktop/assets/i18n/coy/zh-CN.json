@@ -235,6 +235,8 @@
   "Page tab": "页面标签页",
   "Open websites in page tabs (trial)": "在页面标签页中打开网站（试用）",
   "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.": "输入 github.com 这样的地址后，会在当前标签页中打开。部分网站暂时无法正常使用。关闭后，标签页只打开这台电脑上的页面。",
+  "Fallback model {{model}}": "备用模型 {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "该智能体自己的模型无法使用，因此改用了备用模型。",
   "Fallback model: None": "无",
   "Fetching…": "正在抓取…",
   "Files changed since then": "此后修改过的文件",

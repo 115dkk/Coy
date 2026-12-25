@@ -235,6 +235,8 @@
   "Page tab": "頁面分頁",
   "Open websites in page tabs (trial)": "在頁面分頁中開啟網站（試用）",
   "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.": "輸入 github.com 這類網址後，會在該分頁中開啟。部分網站目前還無法正常使用。關閉後，分頁只會開啟這台電腦上的頁面。",
+  "Fallback model {{model}}": "後備模型 {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "代理程式本身的模型無法使用，因此改用了後備模型。",
   "Fallback model: None": "無",
   "Fetching…": "正在擷取…",
   "Files changed since then": "之後修改過的檔案",

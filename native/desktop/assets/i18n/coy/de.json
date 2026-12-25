@@ -235,6 +235,8 @@
   "Page tab": "Seitentab",
   "Open websites in page tabs (trial)": "Websites in Seitentabs öffnen (Testphase)",
   "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.": "Eine Adresse wie github.com öffnet sich in dem Tab, in dem du sie eingibst. Manche Websites funktionieren dort noch nicht. Ist die Option aus, öffnen sich in Tabs nur Seiten dieses Computers.",
+  "Fallback model {{model}}": "Fallback-Modell {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "Das eigene Modell des Agenten war nicht nutzbar, deshalb hat das Fallback-Modell übernommen.",
   "Fallback model: None": "Keines",
   "Fetching…": "Abruf läuft…",
   "Files changed since then": "Seitdem geänderte Dateien",

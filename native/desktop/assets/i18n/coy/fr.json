@@ -235,6 +235,8 @@
   "Page tab": "Onglet de page",
   "Open websites in page tabs (trial)": "Ouvrir les sites web dans les onglets de page (à l’essai)",
   "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.": "Une adresse comme github.com s’ouvre dans l’onglet où vous la saisissez. Certains sites n’y fonctionnent pas encore. Si l’option est désactivée, seules les pages de cet ordinateur s’ouvrent dans les onglets.",
+  "Fallback model {{model}}": "Modèle de secours {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "Le modèle de l’agent n’a pas pu être utilisé, le modèle de secours a donc pris le relais.",
   "Fallback model: None": "Aucun",
   "Fetching…": "Récupération…",
   "Files changed since then": "Fichiers modifiés depuis",
