@@ -128,7 +128,7 @@ impl Launcher for World {
         let web = profile.ends_with("web/profile");
         let of_it = |program: &&Arc<Program>| (program.line.shows == BrowserSurfaceEngine::Web) == web;
         let alive = locked(&self.programs).iter().filter(of_it).filter(|program| program.ended.borrow().is_none()).count();
-        if self.clings.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+        if self.clings.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
             return Err("it is in use".to_owned());
         }
         locked(&self.thrown).push((profile.to_owned(), alive));
