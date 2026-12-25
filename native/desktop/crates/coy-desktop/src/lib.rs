@@ -73,6 +73,7 @@ pub mod shell;
 pub mod skills;
 pub mod smoke;
 pub mod strings;
+pub mod task_folder;
 pub mod theme;
 pub mod tool_words;
 pub mod transcript;

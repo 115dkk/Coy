@@ -170,7 +170,7 @@ impl Trouble {
         }
     }
 
-    pub(super) fn key(&self) -> &'static str {
+    pub(crate) fn key(&self) -> &'static str {
         match self {
             Trouble::Unreachable => "Not connected",
             Trouble::Unknown => "The connection was lost. It is not known whether the change was made.",
