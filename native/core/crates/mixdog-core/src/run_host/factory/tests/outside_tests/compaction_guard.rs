@@ -856,6 +856,7 @@ async fn compaction_guard_is_shared_across_native_and_outside_route_handoffs() {
                     content: "I cannot comply with that request.".into(),
                     report_content: None,
                     termination: None,
+                    refusal: None,
                     iterations: 1,
                     tool_calls_total: 0,
                     stop_reason: Some("refusal".into()),
