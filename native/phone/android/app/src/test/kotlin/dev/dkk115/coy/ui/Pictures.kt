@@ -358,6 +358,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "files" to files { filesBusy() },
                 "files-asked" to files { filesStopped() },
                 "files-wifi" to files { filesAwaitWifi() },
+                "files-preparing" to files { filesBusy().copy(ready = mapOf("r1" to "pc", "r2" to "pc")) },
                 "files-away" to files(there = false) { filesUnheard() },
                 "files-lost-coming" to files { filesLost(comes = true) },
                 "files-lost-going" to files { filesLost(comes = false) },

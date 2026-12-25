@@ -92,6 +92,8 @@ data class FilesActions(
     val folder: (Parcel) -> Unit = {},
     val talk: (SessionRef) -> Unit = {},
     val hide: (FileRef) -> Unit = {},
+    /** Gives up everything that the app is still getting ready. */
+    val giveUpReadying: () -> Unit = {},
     val troubleRead: () -> Unit = {},
 )
 
@@ -141,9 +143,15 @@ fun FilesScreen(shown: FilesShown, actions: FilesActions, modifier: Modifier = M
                 item("going") { GroupName(text(R.string.files_on_way), wide, shown.going.size) }
                 if (shown.preparing) {
                     item("preparing") {
-                        Row(wide.padding(horizontal = Edge, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                            WorkingMark(color = colors.muted)
-                            Text(text(R.string.files_preparing), color = colors.muted, style = Type.body)
+                        val cancel = @Composable { Act(text(R.string.cancel), actions.giveUpReadying, Modifier.calmTaps(list), Look.Bare) }
+                        Column(wide) {
+                            // The button's word ends where the others do.
+                            Row(Modifier.padding(start = Edge, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                                WorkingMark(color = colors.muted)
+                                Text(text(R.string.files_preparing), Modifier.weight(1f), color = colors.muted, style = Type.body.breaking)
+                                if (!largeText) cancel()
+                            }
+                            if (largeText) Box(Modifier.padding(start = 4.dp)) { cancel() }
                         }
                     }
                 }

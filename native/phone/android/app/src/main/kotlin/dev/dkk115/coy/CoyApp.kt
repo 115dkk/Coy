@@ -192,6 +192,9 @@ open class CoyApp : Application() {
         if (words.isNotBlank()) outbox.send(talk, words.trim(), sent) else pieces.add(talk, sent)
     }
 
+    /** The person gives up what is still got ready to go to [computer]. No message that is being written speaks of it any more. */
+    fun giveUpReadying(computer: String) = pieces.drop(porter.giveUpReadying(computer))
+
     private fun clipOf(files: List<Uri>) = ClipData.newRawUri(null, files[0]).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } }
 
     fun landIn(folder: Uri?) {

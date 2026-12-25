@@ -39,11 +39,14 @@ import dev.dkk115.coy.core.FakeCore.Companion.sent
 import dev.dkk115.coy.core.FakeCore.Companion.sentFile
 import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.FakeCore.Companion.state
+import dev.dkk115.coy.core.FakeSource
 import dev.dkk115.coy.core.FileItem
 import dev.dkk115.coy.core.FileProblem
 import dev.dkk115.coy.core.FileState
 import dev.dkk115.coy.core.Paired
 import dev.dkk115.coy.core.SentFile
+import dev.dkk115.coy.core.StuckSource
+import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.telling.Notifications
@@ -70,6 +73,7 @@ import org.robolectric.shadows.ShadowActivity
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSystemClock
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.time.Duration
 
 /** Remembers whether the list of recent apps may show an activity. */
@@ -254,7 +258,7 @@ class FilesTest {
         rule.onNodeWithText("Release").performClick()
         settle()
         core.rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state())
-        rule.runOnUiThread { app.pieces.add(dev.dkk115.coy.model.SessionRef("pc", "a"), listOf(Piece("1", "voice.m4a"), Piece("2", "wrong.jpg"))) }
+        rule.runOnUiThread { app.pieces.add(SessionRef("pc", "a"), listOf(Piece("1", "voice.m4a"), Piece("2", "wrong.jpg"))) }
         files(file("1", FileState.DONE, comes = false, name = "voice (2).m4a"), file("2", FileState.MOVING, comes = false, name = "wrong.jpg", held = 500))
         rule.onNodeWithText("50%").assertIsDisplayed()
         over(mobile = true)
@@ -377,6 +381,29 @@ class FilesTest {
         assertFalse("it was never told of them", shows("The outcome is no longer on record."))
         for (act in listOf("Pause", "Receive", "Open", "Cancel", "Try again")) assertEquals(act, 0, rule.onAllNodesWithText(act).fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun `what is still got ready is given up as a whole`() {
+        val slow = Robolectric.setupContentProvider(StuckSource::class.java, FakeSource.AUTHORITY)
+        val at = List(3) { FakeSource.of(File(app.cacheDir, "$it.jpg").apply { writeText("a picture") }) }
+        val ref = SessionRef("pc", "a")
+        rule.runOnUiThread { app.send(Destination("pc", ref), at, emptyMap(), "", share = true, metered = false) }
+        settle()
+        assertEquals(3, app.pieces.of(ref).size)
+        rule.runOnUiThread { app.going.value = Place.Files("pc") }
+        settle()
+        rule.onNodeWithText("Preparing files").assertIsDisplayed()
+        pause(1_000)
+        rule.onNodeWithText("Cancel").performTouchInput { click() }
+        settle()
+        assertFalse(shows("Preparing files"))
+        assertTrue("no message speaks of them any more", app.pieces.of(ref).isEmpty())
+        slow.until.countDown()
+        repeat(20) {
+            Thread.sleep(20)
+            settle()
+        }
+        assertTrue(core.files.last().sent.isEmpty())
     }
 
     private fun box(says: String) = rule.onNodeWithContentDescription(says).fetchSemanticsNode().boundsInWindow

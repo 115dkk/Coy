@@ -59,6 +59,7 @@ internal fun FilesRoute(app: CoyApp, places: Places, id: String, back: Boolean) 
             back = places::back.takeIf { back },
             talk = { places.go(Place.Talk(it)) },
             hide = { app.porter.hide(listOf(it)) },
+            giveUpReadying = { app.giveUpReadying(id) },
         ),
     )
 }

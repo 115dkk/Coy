@@ -345,6 +345,19 @@ class PorterTest {
     }
 
     @Test
+    fun `everything that is got ready for a computer is given up at once`() {
+        val known = CompletableDeferred<Unit>()
+        val porter = porter(started = known::await)
+        porter.send(Destination("pc", null), listOf(shared("one", "1"), shared("two", "2")), share = true, metered = false)
+        porter.send(Destination("laptop", null), listOf(shared("three", "3")), share = true, metered = false)
+        assertEquals(setOf("id0", "id1"), porter.giveUpReadying("pc"))
+        assertEquals(setOf("id2"), porter.passing.value.ready.keys)
+        known.complete(Unit)
+        assertTrue(core.files.last().sent.isEmpty() && listOf("id0", "id1").none { copy(it).exists() })
+        assertTrue("there is nothing left to give up", porter.giveUpReadying("pc").isEmpty())
+    }
+
+    @Test
     fun `nor does it go on when it is taken back in the moment in which it is handed over`() {
         val cores = Cores(scope, desk = CompletableDeferred<FileDesk?>(desk), disk = Dispatchers.Unconfined)
         val made = CompletableDeferred<Unit>()

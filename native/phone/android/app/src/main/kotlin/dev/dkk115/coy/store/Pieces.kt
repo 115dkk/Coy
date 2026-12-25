@@ -105,6 +105,10 @@ class Pieces(
         }
         return gone
     }
+
+    /** These are not wanted any more, whichever message they belong to. */
+    fun drop(ids: Set<String>) = box.update { all ->
+        if (ids.isEmpty()) all else all.mapValues { (_, pieces) -> pieces.filter { it.id !in ids } }.filterValues { it.isNotEmpty() }
     }
 
     fun forget(computer: String) = box.update { all -> all.filterKeys { it.computer != computer } }
