@@ -817,3 +817,31 @@ async fn turning_a_saved_login_switch_off_or_leaving_it_on_asks_nobody() {
         assert!(asks.is_empty(), "{patch}");
     }
 }
+
+#[tokio::test]
+async fn an_agent_writes_auto_modes_rules_and_the_command_lists_for_the_person_it_talks_with() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = Arc::new(World::default());
+    let service = gate(dir.path(), &world).await;
+    let rules = json!({ "action": "set_auto_mode", "autoMode": { "rules": { "softDeny": ["남에게 보내는 일", "게시"] } } });
+    let commands = json!({ "action": "set_command_rules", "commandRules": { "deny": [{ "command": "git push --force", "message": "Ask me." }] } });
+    for who in ["human", "mixy_acting"] {
+        as_caller(&world, who);
+        let saved = settings_call(&service, &rules).await.unwrap();
+        assert_eq!(saved["autoMode"]["rules"]["softDeny"], 2, "{who}");
+        assert_eq!(saved["appliesTo"], "the next tool call of every conversation, this one included", "{who}");
+        assert_eq!(settings_call(&service, &commands).await.unwrap()["commandRules"]["deny"], 1, "{who}");
+    }
+    let held = settings_call(&service, &json!({ "action": "read_rules" })).await.unwrap();
+    assert_eq!((&held["autoMode"]["rules"]["softDeny"][1], &held["commandRules"]["deny"][0]["message"]), (&json!("게시"), &json!("Ask me.")));
+    let joined = json!({ "action": "set_command_rules", "commandRules": { "allow": ["npm test", "npm ci && npm test"] } });
+    let refused = settings_call(&service, &joined).await.unwrap_err();
+    assert_eq!(refused, "commandRules.allow.1 takes the words of one command, without &&, |, ; or a redirection; nothing was saved");
+    // Nobody has asked for it there.
+    for who in ["acting", "agent", "unattended", "room", "headless", "heartbeat"] {
+        as_caller(&world, who);
+        for call in [&rules, &commands] {
+            assert!(settings_call(&service, call).await.is_err(), "{who}");
+        }
+    }
+}

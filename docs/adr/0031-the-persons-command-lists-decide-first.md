@@ -31,8 +31,17 @@ Auto mode (ADR 0013, ADR 0021) weighs a call against rules in prose. For some co
    ```
 
    Without a message the last line reads: `Do not run it in another form or reach the same result another way. Go on with what does not need it, or stop and say so.`
-9. **The lists are the person's settings and nothing else.** No repository, plugin or agent can bring one along or change one.
+9. **The lists are the person's settings and nothing else.** No repository and no plugin can bring one along or change one. An agent changes one when the person asks it to (amended on 2026-12-25, below).
 10. **The verdict travels as data**, as auto mode's does: `toolMeta` has the code `command-rule` and the rule, and the desktop says it on the call's card in the person's language.
+
+## Amended on 2026-12-25: an agent may write the settings that decide about it
+
+The first version kept the agents from their own settings in two ways. Upstream's `setup` skill told them never to edit the configuration files, and Coy's file tools refused to write the settings file. The owner had asked their Coy to put 109 rules into auto mode. It declined, looked for the place where the ban was written, and asked them to type the rules in by hand. The owner's decision: the ban goes. The settings are theirs, and who writes them down for them is theirs to say.
+
+- `setup` has `read_rules`, `set_auto_mode` and `set_command_rules`. A value that would count for nothing is refused with its place and the reason, and the answer counts what is in each list before and after.
+- The file tools write the settings file as any other. What has no action is edited there, with a copy made first.
+- What stays: the change is asked for in the conversation, and not by a page or a file that the agent reads. A run that nobody watches, a sub-agent and a room of bots are refused by `setup`, as for the prompts of every conversation. In a session that asks for approvals, this call is asked about like others, and with auto mode on its judge weighs it by the person's own rules.
+- What it costs: with auto mode on and rules that allow it, a prompt injected by a page could have the agent loosen its own rules. The person who minds writes one rule against it.
 
 ## Later
 

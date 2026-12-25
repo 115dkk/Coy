@@ -77,6 +77,9 @@
           "cancel_quota_resume",
           "set_cache_warming_enabled",
           "set_prompt_cache",
+          "read_rules",
+          "set_auto_mode",
+          "set_command_rules",
           "read_agent_settings",
           "read_project_connectors",
           "set_agent_permission",
@@ -741,6 +744,177 @@
           }
         },
         "description": "Partial patch: keep a resting conversation's prompt cache, the percent of its lifetime left when something is done, what is done, and what happens to a conversation whose cache is gone. Summaries need Auto-compact."
+      },
+      "autoMode": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "stages": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "onJudgeFailure": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "block"
+            ]
+          },
+          "judge": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effort": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeoutMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "denialAnswer": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "firstJudge": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effort": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeoutMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "probability"
+                ]
+              },
+              "criteria": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "passUpToPercent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            }
+          },
+          "rules": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "environment": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "allow": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "softDeny": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "hardDeny": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "description": "Fields to change; null clears a text; a list replaces the whole list (read_rules first)."
+      },
+      "commandRules": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deny": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ]
+            }
+          }
+        },
+        "description": "Shell commands that always run / never run; a list replaces the whole list (read_rules first)."
       },
       "networkProxy": {
         "type": "object",

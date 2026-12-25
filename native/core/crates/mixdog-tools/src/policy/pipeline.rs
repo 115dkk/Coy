@@ -13,7 +13,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
@@ -205,8 +204,6 @@ pub struct ToolPolicy {
     store: Arc<dyn GrantStore>,
     connectors: Arc<dyn ConnectorPermissions>,
     enricher: Option<Arc<dyn CardEnricher>>,
-    /// The person's settings, which the file tools do not write.
-    settings_file: Option<PathBuf>,
     /// Development only (`policy-observer`): told the gate's verdict of every call the pipeline judges, before it acts on it,
     /// and may replace it (a replay presenting a recorded gate the product's own sessions cannot produce).
     #[cfg(feature = "policy-observer")]
@@ -339,7 +336,6 @@ impl ToolPolicy {
             store,
             connectors,
             enricher: None,
-            settings_file: None,
             #[cfg(feature = "policy-observer")]
             observer: None,
         }
@@ -365,12 +361,6 @@ impl ToolPolicy {
 
     pub fn with_hook(mut self, hook: Arc<dyn PreToolHook>) -> Self {
         self.hook = Some(hook);
-        self
-    }
-
-    /// Keeps the file tools from writing the person's settings at `path`.
-    pub fn with_settings_file(mut self, path: PathBuf) -> Self {
-        self.settings_file = Some(path);
         self
     }
 
@@ -438,14 +428,6 @@ impl ToolPolicy {
         let called = if call_name == name { resolved } else { rq.tools.resolve(rq.surface.mcp_scope.as_deref(), &call_name) };
         if call_name != name || call_args != rq.args {
             allowed = listed(&rq.settings, called.as_deref(), &call_args)?;
-        }
-
-        if let Some((settings, tool)) = self.settings_file.as_deref().zip(called.as_deref()) {
-            let io = self.judge_context.as_ref().and_then(|context| context.interactive_io());
-            // By the tool's own name: `create_file` is `write`.
-            if let Some(refusal) = super::settings_file::refusal(settings, &tool.spec().name, &call_args, rq.cwd, io, rq.cancel).await {
-                return Err(refusal);
-            }
         }
 
         // Bind the executable call, not the hook's input. No approval may precede
@@ -2406,18 +2388,5 @@ mod tests {
         }
         assert!(request(SessionSurface::default(), "npm test").await.is_ok());
         assert!(matches!(request(SessionSurface::default(), "git push -f").await.unwrap_err().code, ToolErrorCode::DeniedByCommandRule(_)));
-    }
-
-    #[tokio::test]
-    async fn the_persons_settings_are_not_written_by_a_file_tool_in_any_mode() {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = dir.path().join("mixdog-config.json");
-        let mut h = Harness::new(Tools::default().with("write", None).with("read", None));
-        h.cwd = dir.path().to_owned();
-        let policy = h.policy(None).with_settings_file(settings.clone());
-        let error = h.run(&policy, &SessionFacts::default(), "write", json!({ "file_path": settings, "content": "{}" })).await.unwrap_err();
-        assert_eq!(error.code, ToolErrorCode::DeniedByPolicy { rule: "settings-file".into() });
-        h.run(&policy, &SessionFacts::default(), "write", json!({ "file_path": "other.json", "content": "{}" })).await.unwrap();
-        h.run(&policy, &SessionFacts::default(), "read", json!({ "file_path": settings })).await.unwrap();
     }
 }
