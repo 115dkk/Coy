@@ -26,12 +26,15 @@ use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::context_settings;
 use crate::drafts::{Drafts, Owner};
 use crate::fonts::{self, CodeText};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::last_window::{LastWindow, Stood};
+use crate::limits::{self, Quotas};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
+use crate::notices;
 use crate::notifications::{self, Shown};
 use crate::outbox::Outbox;
 use crate::prefs::Prefs;
@@ -56,10 +59,14 @@ mod going_back;
 mod kept;
 mod rail;
 mod runs;
+mod sent_files;
 mod session_panel;
 mod ultracode_switch;
 mod update_mark;
 mod was_open;
+
+/// The sections of the core's configuration that a page of Settings shows.
+const SHOWN_IN_SETTINGS: [&str; 5] = [auto_mode::SECTION, context_settings::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION];
 
 struct Tab {
     /// The session, once the tab has one; a new task's tab has none until its first prompt starts it.
@@ -306,6 +313,7 @@ impl Shell {
         self.core = None;
         self.bench.update(cx, |bench, cx| bench.set_core(None, window, cx));
         Thumbnails::set_core(None, cx);
+        Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(None, cx));
         for tab in &mut self.tabs {
             tab.transcript = None;
             tab.opened = false;
@@ -362,14 +370,19 @@ impl Shell {
                 };
                 // What a page of Settings shows of the configuration.
                 let config = match &change {
-                    Some(StoreChange::Section { section: SectionName::Config, key }) => key
-                        .as_deref()
-                        .is_some_and(|key| [auto_mode::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION].contains(&key)),
+                    Some(StoreChange::Section { section: SectionName::Config, key }) => key.as_deref().is_some_and(|key| SHOWN_IN_SETTINGS.contains(&key)),
+                    Some(_) => false,
+                    None => true,
+                };
+                let sizes =
+                    matches!(&change, Some(StoreChange::Section { section: SectionName::Config, key }) if key.as_deref() == Some(context_settings::SECTION));
+                let quotas = match &change {
+                    Some(StoreChange::Section { section: SectionName::Usage, key }) => key.as_deref() == Some(limits::DASHBOARD),
                     Some(_) => false,
                     None => true,
                 };
                 let commands = matches!(&change, None | Some(StoreChange::Section { section: SectionName::HostShellJobs, .. }));
-                if !accounts && !onboarding && !config && !commands {
+                if !accounts && !onboarding && !config && !commands && !quotas {
                     continue;
                 }
                 let updated = this.update_in(cx, |shell, window, cx| {
@@ -378,6 +391,13 @@ impl Shell {
                     }
                     if commands {
                         shell.keep_awake(cx);
+                    }
+                    if quotas {
+                        Quotas::shared(cx).update(cx, |quotas, cx| quotas.told(cx));
+                    }
+                    if sizes {
+                        // Every model may have another default size now.
+                        shell.read_models(cx);
                     }
                     if onboarding {
                         shell.check_onboarding(window, cx);
@@ -491,6 +511,7 @@ impl Shell {
                 self.core = Some(core.clone());
                 self.bench.update(cx, |bench, cx| bench.set_core(Some(core.clone()), window, cx));
                 Thumbnails::set_core(Some(core.clone()), cx);
+                Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(Some(core.clone()), cx));
                 self.link_tasks.push(Self::follow_changes(changes, window, cx));
                 self.link_tasks.push(Self::follow_sections(&core, window, cx));
                 if let Some(settings) = &self.settings {
@@ -499,6 +520,7 @@ impl Shell {
                 }
                 self.check_onboarding(window, cx);
                 self.relist(window, cx);
+                self.list_files();
                 self.read_providers();
                 self.read_default_route(cx);
                 // The composer shows what the model in use offers.
@@ -518,6 +540,9 @@ impl Shell {
                     self.show_notification(shown, window, cx);
                 }
             }
+            // The model has it and hands it to the cards that show the file. Its steps come several times a second, and nothing else of the
+            // window goes by them.
+            LinkEvent::App(notification) if notification.method == "files/changed" => return,
             LinkEvent::App(notification) if notification.method.starts_with("reach/") => {
                 if let Some(settings) = &self.settings {
                     settings.update(cx, |settings, cx| settings.told(&notification, window, cx));
@@ -539,6 +564,7 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.reread(window, cx));
                 }
                 self.list_all_runs();
+                self.list_files();
             }
         }
         cx.notify();
@@ -825,6 +851,7 @@ impl Shell {
             let (models, names) = (self.models.clone(), self.provider_names.clone());
             settings.update(cx, |settings, cx| settings.set_models(models, names, cx));
         }
+        cx.set_global(notices::Called { providers: self.provider_names.clone(), models: self.models.known.clone() });
         self.stopping.retain(|thread| model.as_ref().is_some_and(|model| model.activity(thread).is_some()));
         for approval in model.as_ref().map(|model| model.approvals()).unwrap_or_default() {
             if let Some(card) = self.questions.get(&request_key(&approval)) {
@@ -839,6 +866,7 @@ impl Shell {
             let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
             let context = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.context(thread));
             let cache = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.cache(thread));
+            let chosen = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.chosen_window(thread));
             let running = tab.thread_id.as_ref().and_then(|thread| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
                 Some(Running { activity: model.as_ref()?.activity(thread)?, waits_for: lane.and_then(Wait::of), stopping: self.stopping.contains(thread) })
@@ -878,7 +906,7 @@ impl Shell {
                 composer.set_running(running, cx);
                 composer.set_starting(starting, cx);
                 composer.set_queued(queued, cx);
-                composer.set_context(context, cache, cx);
+                composer.set_context(context, chosen, cache, cx);
                 composer.set_ultracode(ultracode, cx);
             });
             if let Some(transcript) = &tab.transcript {
@@ -924,6 +952,14 @@ impl Shell {
             }
             ComposerEvent::Settings(None) => this.show_page(Page::Settings, cx),
             ComposerEvent::Settings(Some(category)) => this.show_settings(*category, cx),
+            ComposerEvent::Size(tokens) => {
+                let picker = composer.read(cx).picker().clone();
+                let thread = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone());
+                if let (Some(thread), Some(route)) = (thread, picker.read(cx).route_in_use()) {
+                    let tokens = *tokens;
+                    this.change_session(|client| Core::set_context_size(client, thread, route.value(), tokens), cx);
+                }
+            }
             ComposerEvent::Compact => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.change_session(|client| Core::compact(client, thread), cx);
@@ -986,6 +1022,8 @@ impl Shell {
             TranscriptEvent::ShowRun(run) => this.show_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
             TranscriptEvent::StopRun(run) => this.stop_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
             TranscriptEvent::ReadRun(run) => this.read_run(transcript.clone(), run.clone(), cx),
+            TranscriptEvent::FileAct { transfer, act } => this.act_on_file(transfer.clone(), *act, cx),
+            TranscriptEvent::ShowPhones => this.show_settings(Category::Phone, cx),
             TranscriptEvent::Daybreak => {
                 if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();
@@ -1786,6 +1824,7 @@ impl Shell {
                                 PlateIcon::Terminal => Icon::new(IconName::SquareTerminal),
                                 PlateIcon::File => Icon::new(IconName::FileText),
                                 PlateIcon::Plug => Icon::new(gpui_kit::assets::IconName::Plug),
+                                PlateIcon::Phone => Icon::new(gpui_kit::assets::IconName::Smartphone),
                             };
                             frame.child(
                                 h_flex()
@@ -1800,8 +1839,12 @@ impl Shell {
                         })
                         .when_some(preview, |frame, preview| {
                             frame.child(
+                                // Twenty files with long paths must leave the buttons on the screen.
                                 div()
+                                    .id("approval-target")
                                     .w_full()
+                                    .max_h(px(220.))
+                                    .overflow_y_scroll()
                                     .px(px(10.))
                                     .py(px(6.))
                                     .border_t_1()

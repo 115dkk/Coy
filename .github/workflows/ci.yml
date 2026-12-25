@@ -962,6 +962,9 @@ jobs:
     env:
       # aws-lc-sys, with which an update's proof is checked, brings what NASM would make of its sources. The Windows runner has no NASM.
       AWS_LC_SYS_PREBUILT_NASM: "1"
+      # A panic names its line without them, and nothing here is built twice in one checkout.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -995,9 +998,9 @@ jobs:
             ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
             ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
             native/desktop/target
-          key: desktop-deps-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-${{ hashFiles('native/desktop/Cargo.lock') }}
+          key: desktop-deps-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-bare-${{ hashFiles('native/desktop/Cargo.lock') }}
           restore-keys: |
-            desktop-deps-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-
+            desktop-deps-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-bare-
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -1021,15 +1024,6 @@ jobs:
         run: |
           cargo fetch --locked
           node ../../scripts/rust-crates-notice.mjs --set desktop --check
-      - name: Keep the compiled dependencies
-        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
-            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
-            native/desktop/target
-          key: ${{ steps.deps.outputs.cache-primary-key }}
       # The program whose pairing screen the phone lab looks at. Built with what the tests have compiled.
       - name: Build the app for the phone lab
         if: runner.os == 'Linux' && needs.changes.outputs.phone == 'true'
@@ -1044,6 +1038,24 @@ jobs:
           path: ${{ runner.temp }}/coy-desktop
           if-no-files-found: error
           retention-days: 1
+      # The whole folder was kept until 2026-12-25: 3.8 GB on Windows, which grew with every change of the lockfile and pushed the caches of
+      # the other jobs out of the 10 GB that a repository has. The core's tests on Windows then compiled everything anew, for 48 minutes.
+      # No pull request comes here, so a fault costs the entry and not the run of main.
+      - name: Keep only the third-party dependencies in the cache
+        id: prune
+        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        continue-on-error: true
+        working-directory: .
+        run: node scripts/ci/prune-core-target.mjs --target native/desktop/target --profile debug --lockfile native/desktop/Cargo.lock
+      - name: Keep the compiled dependencies
+        if: steps.prune.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
+            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
+            native/desktop/target
+          key: ${{ steps.deps.outputs.cache-primary-key }}
 
   # The engine host (native/coy-engine, ADR 0009): all of coy-engine that is not Servo, with an engine that draws in its place. Its
   # workspace has its own toolchain pin.

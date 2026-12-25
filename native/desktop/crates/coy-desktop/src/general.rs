@@ -1,6 +1,7 @@
-//! Settings, General: what holds for the whole program. Whether the computer stays awake while Coy works on it, whether dots
-//! beside a conversation stand for the person's messages, what becomes of the provider's cache (`prompt_cache.rs`), whether the core
-//! compacts a conversation by itself, and how long it keeps sessions (`retention.rs`). To compact is to put a summary in place of what was said, so a person who wants to choose the
+//! Settings, General: what holds for the whole program. What Coy knows of the person (`about_you.rs`), whether the computer stays awake
+//! while Coy works on it, whether dots beside a conversation stand for the person's messages, what becomes of the provider's cache
+//! (`prompt_cache.rs`), how large a context is (`context_settings.rs`), whether the core compacts a conversation by itself, and how long
+//! it keeps sessions (`retention.rs`). To compact is to put a summary in place of what was said, so a person who wants to choose the
 //! moment switches it off and compacts from the composer's context button.
 
 use gpui_kit::component::switch::Switch;
@@ -8,9 +9,12 @@ use gpui_kit::component::{Disableable, v_flex};
 use gpui_kit::*;
 use serde_json::{Value, json};
 
+use crate::about_you::AboutYou;
 use crate::account::error_text;
 use crate::awake;
 use crate::connection::Core;
+use crate::context_settings::ContextSizes;
+use crate::model_picker::{Models, Names};
 use crate::prefs::Prefs;
 use crate::prompt_cache::CacheGroup;
 use crate::prompt_rail;
@@ -31,6 +35,9 @@ pub struct GeneralPanel {
     compaction: Option<Value>,
     error: Option<SharedString>,
     cache: Entity<CacheGroup>,
+    sizes: Entity<ContextSizes>,
+    /// Made when the page is first drawn.
+    about: Option<Entity<AboutYou>>,
     /// Made when the page is first drawn.
     sessions: Option<Entity<SessionsGroup>>,
 }
@@ -39,24 +46,41 @@ impl GeneralPanel {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let cache = cx.new(|cx| CacheGroup::new(None, cx));
         cx.observe(&cache, |_, _, cx| cx.notify()).detach();
-        let mut panel = GeneralPanel { core: None, compaction: None, error: None, cache, sessions: None };
+        let sizes = cx.new(|cx| ContextSizes::new(None, cx));
+        let mut panel = GeneralPanel { core: None, compaction: None, error: None, cache, sizes, about: None, sessions: None };
         panel.set_core(core, cx);
         panel
     }
 
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+        if let Some(about) = &self.about {
+            about.update(cx, |about, cx| about.set_core(core.clone(), cx));
+        }
         if let Some(sessions) = &self.sessions {
             sessions.update(cx, |sessions, cx| sessions.set_core(core.clone(), cx));
         }
         self.cache.update(cx, |cache, cx| cache.set_core(core.clone(), cx));
+        self.sizes.update(cx, |sizes, cx| sizes.set_core(core.clone(), cx));
         self.core = core;
         self.compaction = None;
         self.compaction(None, cx);
     }
 
+    pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
+        self.sizes.update(cx, |sizes, cx| sizes.set_models(models, names, cx));
+    }
+
     pub fn section_changed(&mut self, cx: &mut Context<Self>) {
+        self.sizes.update(cx, |sizes, cx| sizes.read(cx));
         if let Some(sessions) = &self.sessions {
             sessions.update(cx, |sessions, cx| sessions.read(cx));
+        }
+        self.read_about(cx);
+    }
+
+    fn read_about(&mut self, cx: &mut Context<Self>) {
+        if let Some(about) = &self.about {
+            about.update(cx, |about, cx| about.read_again(cx));
         }
     }
 
@@ -64,6 +88,8 @@ impl GeneralPanel {
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         self.compaction(None, cx);
         self.cache.update(cx, |cache, cx| cache.read(cx));
+        self.read_about(cx);
+        self.sizes.update(cx, |sizes, cx| sizes.read(cx));
     }
 
     /// Reads the compaction settings, or writes those that `changed` names. The answer is what holds then.
@@ -124,14 +150,17 @@ impl Render for GeneralPanel {
         });
         let compaction = compaction.collect();
         let core = self.core.clone();
+        let about = self.about.get_or_insert_with(|| cx.new(|cx| AboutYou::new(core.clone(), window, cx))).clone();
         let sessions = self.sessions.get_or_insert_with(|| cx.new(|cx| SessionsGroup::new(core, window, cx))).clone();
         v_flex()
             .w_full()
             .gap(px(24.))
             .children(self.error.clone().map(|detail| widgets::error_notice(detail, None, &app)))
+            .child(about)
             .child(widgets::card(vec![awake], &app))
             .child(widgets::group(t(cx, "Conversation"), None, vec![rail], &app))
             .children((!self.cache.read(cx).is_empty()).then(|| self.cache.clone()))
+            .child(self.sizes.clone())
             .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
             .child(sessions)
     }

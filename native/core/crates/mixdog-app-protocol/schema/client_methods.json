@@ -25257,10 +25257,17 @@
       "type": "object"
     },
     "ToolMeta": {
-      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, for a call that auto mode denied its verdict, and for an `ultracode` call its run.",
+      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, for a call that auto mode denied its verdict, for an `ultracode` call its run, and for a `send_to_phone` call what became of its files.",
       "properties": {
         "code": {
           "type": "string"
+        },
+        "files": {
+          "description": "Code `send-to-phone`: the files of the call, in its order.",
+          "items": {
+            "$ref": "#/definitions/ToolMetaFile"
+          },
+          "type": "array"
         },
         "missing": {
           "default": [],
@@ -25270,6 +25277,20 @@
           "type": "array"
         },
         "ownerSessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phone": {
+          "description": "Code `send-to-phone`: the phone the files are for, as `reach/read` names it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phoneName": {
+          "description": "Code `send-to-phone`: what that phone was called then.",
           "type": [
             "string",
             "null"
@@ -25296,6 +25317,42 @@
       },
       "required": [
         "code"
+      ],
+      "type": "object"
+    },
+    "ToolMetaFile": {
+      "description": "One file of a `send_to_phone` call. It has a `transfer` when it was offered, else a `why`.",
+      "properties": {
+        "name": {
+          "description": "Without its folder: a phone reads this too.",
+          "type": "string"
+        },
+        "size": {
+          "description": "How large it was when it was offered, in bytes. The core forgets a transfer after a while, and this stays.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "transfer": {
+          "description": "The id by which `files/list` and `files/changed` say how far it is.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "why": {
+          "description": "A code of `files/send`, or one of the tool's own: `folder`, `refused` (the session may not read it), `declined` (the person did not agree to a file that can hold a secret), `nobodyToAsk` (no person was there to), `stopped`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
       ],
       "type": "object"
     },

@@ -41,6 +41,8 @@ pub(super) enum Part {
     Summary,
     /// The output of a tool, once its card is open.
     Body,
+    /// The name of a file that was sent to a phone, by its place on the card.
+    File(usize),
     /// A reply, a thought, what an agent answered. It is found in as it reads, without its signs.
     Markdown,
 }
@@ -54,6 +56,10 @@ fn parts(row: &Row, strings: &Strings, drawn: Option<&RenderedText>) -> Vec<(Par
         }
         Row::AgentMessage { .. } | Row::Reasoning { .. } => markdown().into_iter().collect(),
         Row::ToolCall { card, .. } if card.run.is_some() => Vec::new(),
+        Row::ToolCall { card, .. } if card.sent.is_some() => {
+            let files = card.sent.iter().flat_map(|sent| &sent.files).enumerate();
+            files.map(|(at, file)| (Part::File(at), file.name.clone())).collect()
+        }
         Row::ToolCall { card, .. } if card.job.as_ref().is_some_and(|job| job.agent.is_some()) => {
             [(Part::Summary, card.summary_text.clone())].into_iter().chain(markdown().filter(|_| rows::tool_has_body(card))).collect()
         }
@@ -72,7 +78,7 @@ fn is_folded(row: &Row, part: Part) -> bool {
     match part {
         Part::Body => true,
         Part::Markdown => !matches!(row, Row::AgentMessage { .. }),
-        Part::Words | Part::Summary => false,
+        Part::Words | Part::Summary | Part::File(_) => false,
     }
 }
 
@@ -600,6 +606,16 @@ mod tests {
         assert!(is_folded(row, Part::Body) && !is_folded(row, Part::Summary));
         let (reply, thought) = (Row::AgentMessage { meta: meta("a"), text: "x".into() }, Row::Reasoning { meta: meta("r"), summary: vec![], content: vec![] });
         assert!(!is_folded(&reply, Part::Markdown) && is_folded(&thought, Part::Markdown));
+    }
+
+    #[test]
+    fn a_file_that_was_sent_is_found_by_its_name_and_not_in_the_answer_that_no_card_shows() {
+        let files = json!([{ "name": "notes.pdf", "transfer": "a" }, { "name": "app.apk", "transfer": "b" }]);
+        let run = json!({ "toolMeta": { "code": "send-to-phone", "missing": [], "phone": "ph1", "files": files }, "result": "Offered 2 files. app.apk" });
+        let row = Row::read(&json!({ "type": "toolCall", "id": "s", "name": "send_to_phone", "input": {}, "run": run })).unwrap();
+        let found = look(vec![(Arc::new(row), None)], &[], &Needle::new("APK").unwrap(), &Strings::new(Locale::En));
+        assert_eq!(found[0].places, [(Part::File(1), 4..7)]);
+        assert!(!is_folded(&found[0].row, Part::File(1)));
     }
 
     #[test]

@@ -15,6 +15,7 @@ use serde_json::json;
 use crate::ChangeSet;
 use crate::context_edit::ContextEdit;
 use crate::jobs::{Agent, Board, Job, JobState, Lives};
+use crate::sent_files::{Deliveries, SentCard, names_in_call};
 use crate::ultracode::{RunCard, Runs, name_in_call};
 
 /// Display fields shared by ordinary and aggregate cards.
@@ -41,6 +42,9 @@ pub struct ToolCard {
     /// The run of ultracode that the card is about.
     #[serde(skip)]
     pub run: Option<Box<RunCard>>,
+    /// The files that the call has sent to a phone.
+    #[serde(skip)]
+    pub sent: Option<Box<SentCard>>,
     /// The one file that the call reads or changes.
     #[serde(skip)]
     pub file: Option<ToolFile>,
@@ -350,6 +354,7 @@ impl Row {
                 let about_run = RunCard::read(&name, &input, &run);
                 let named = name_in_call(&name, &input).filter(|_| about_run.is_none());
                 let shown = Job::read(&name, &input, &run, &meta).filter(|_| about_run.is_none());
+                let (sent, sends) = (SentCard::read(&run), names_in_call(&name, &input));
                 fields["args"] = input;
                 if run.result.is_none()
                     && let Some(MaybeBlob::Inline(output)) = output
@@ -395,7 +400,10 @@ impl Row {
                 if let Some(name) = named {
                     (card.summary_text, card.summary_is_prose) = (name, true);
                 }
-                card.run = about_run.map(Box::new);
+                if let Some(names) = sends {
+                    (card.summary_text, card.summary_is_prose) = (names, true);
+                }
+                (card.run, card.sent) = (about_run.map(Box::new), sent.map(Box::new));
                 Self::ToolCall { meta: common(meta), name, card, verdict }
             }
             ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, detail, error_details, error_kind, .. } => {
@@ -445,6 +453,21 @@ impl Row {
         }
     }
 
+    /// The files that the row's call has sent to a phone.
+    pub fn sent(&self) -> Option<&SentCard> {
+        card_of(self)?.sent.as_deref()
+    }
+
+    /// Gives the card of files that were sent what is known of them now, and answers whether it shows something new by that.
+    fn follow_deliveries(self: &mut Arc<Self>, deliveries: &Deliveries) -> bool {
+        let Some(mut sent) = self.sent().cloned() else { return false };
+        let is_news = sent.follow(deliveries);
+        if is_news && let Self::ToolCall { card, .. } = Arc::make_mut(self) {
+            card.sent = Some(Box::new(sent));
+        }
+        is_news
+    }
+
     /// The work beside the turn that the row tells of.
     pub fn job(&self) -> Option<&Job> {
         match self {
@@ -471,7 +494,7 @@ impl Transcript {
         self.rows
     }
 
-    pub fn snapshot(&mut self, params: &Json, runs: Option<&Runs>, change: &mut ChangeSet) {
+    pub fn snapshot(&mut self, params: &Json, runs: Option<&Runs>, deliveries: &Deliveries, change: &mut ChangeSet) {
         change.reset = true;
         let old = std::mem::take(&mut self.rows);
         self.unseen.clear();
@@ -485,6 +508,7 @@ impl Transcript {
         self.board.read_commands(&params["state"]["shellJobs"]);
         self.settle_jobs(true);
         self.follow_runs(runs);
+        self.follow_deliveries(deliveries);
         for (id, row) in &mut self.rows {
             match old.get(id) {
                 None => change.inserted.push(id.clone()),
@@ -495,12 +519,14 @@ impl Transcript {
         change.removed.extend(old.keys().filter(|id| !self.rows.contains_key(*id)).cloned());
     }
 
-    pub fn apply(&mut self, method: &str, p: &Json, runs: Option<&Runs>, change: &mut ChangeSet) {
+    pub fn apply(&mut self, method: &str, p: &Json, runs: Option<&Runs>, deliveries: &Deliveries, change: &mut ChangeSet) {
         match method {
             "item/started" | "item/completed" => {
                 let Some(row) = Row::read(&p["item"]) else { return self.pass_over(&p["item"]) };
                 let (id, has_job) = (row.id().to_owned(), row.job().is_some());
-                let old = self.rows.insert(id.clone(), Arc::new(row));
+                let mut row = Arc::new(row);
+                row.follow_deliveries(deliveries);
+                let old = self.rows.insert(id.clone(), row);
                 let told = if has_job { self.settle_jobs(false) } else { self.follow_runs(runs) };
                 match old {
                     None => change.inserted.push(id.clone()),
@@ -571,6 +597,11 @@ impl Transcript {
             }
         }
         changed
+    }
+
+    /// Gives every card of files that were sent what is known of them now, and names the rows it changed.
+    pub fn follow_deliveries(&mut self, deliveries: &Deliveries) -> Vec<String> {
+        self.rows.iter_mut().filter_map(|(id, row)| row.follow_deliveries(deliveries).then(|| id.clone())).collect()
     }
 
     /// Gives every card of work beside the turn what the others and the thread's state know of it, and names the rows it changed.

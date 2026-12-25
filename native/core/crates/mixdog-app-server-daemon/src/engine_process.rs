@@ -135,6 +135,10 @@ pub trait Launcher: Send + Sync {
     async fn name_servers(&self) -> Option<NameServers> {
         None
     }
+    /// Another number once the person has set another proxy: a program goes by the one that there was when it started.
+    fn proxies(&self) -> u64 {
+        0
+    }
     /// The error is in words.
     async fn start(&self, program: &Path, line: StartLine) -> Result<Box<dyn Started>, String>;
 }
@@ -221,6 +225,8 @@ struct Run {
     host: HostId,
     /// Looked at before it was started.
     name_servers: Option<NameServers>,
+    /// The proxies it started with ([`Launcher::proxies`]).
+    proxies: u64,
     phase: watch::Sender<Phase>,
     usage: Mutex<Usage>,
     /// `usage` changed.
@@ -253,10 +259,11 @@ impl Usage {
 }
 
 impl Run {
-    fn new(name_servers: Option<NameServers>) -> Arc<Self> {
+    fn new(name_servers: Option<NameServers>, proxies: u64) -> Arc<Self> {
         Arc::new(Self {
             host: HostId::from(format!("engine-{:032x}", rand::random::<u128>())),
             name_servers,
+            proxies,
             phase: watch::Sender::new(Phase::Starting),
             usage: Mutex::new(Usage { asking: 0, held: HashMap::new(), pages: None, since: Instant::now() }),
             used: Notify::new(),
@@ -382,12 +389,13 @@ impl ComposedEngine {
     pub async fn new(
         outgoing: &Arc<mixdog_app_server::Outgoing>,
         native: &Arc<mixdog_core::run_host::native_tools::NativeToolPaths>,
+        proxy: &Arc<mixdog_ai::netproxy::NetworkProxy>,
         io: InteractiveIo,
         data_dir: &Path,
         stop: &CancellationToken,
     ) -> Self {
         let door = Arc::new(CoreDoor::new(outgoing.clone()));
-        let launcher = Arc::new(EngineProgram::new(native.clone(), io));
+        let launcher = Arc::new(EngineProgram::new(native.clone(), proxy.clone(), io));
         let supervisor = EngineSupervisor::new(launcher, door.clone(), &data_dir.join("engine"), stop);
         supervisor.look().await;
         Self { supervisor, door }
@@ -543,6 +551,11 @@ impl Inner {
         program
     }
 
+    /// What this computer serves is asked for without a proxy.
+    fn proxies(&self) -> u64 {
+        if self.shows == BrowserSurfaceEngine::Web { self.launcher.proxies() } else { 0 }
+    }
+
     /// Joins the run there is, or starts one. `name_servers`: as they are now.
     fn join(self: &Arc<Self>, name_servers: Option<NameServers>) -> Result<Joined, NoPage> {
         let mut state = locked(&self.state);
@@ -550,8 +563,9 @@ impl Inner {
             return Err(NoPage::NotServing);
         }
         if let Some(run) = &state.current {
-            // It would find no names. With a page open it stays all the same: the page is worth more than the names.
-            if name_servers.is_some() && name_servers != run.name_servers && locked(&run.usage).unused() {
+            // It would find no names, or go by a proxy of before. With a page open it stays all the same: the page is worth more.
+            let moved = name_servers.is_some() && name_servers != run.name_servers || self.proxies() != run.proxies;
+            if moved && locked(&run.usage).unused() {
                 run.leaves();
             }
             let leaving = matches!(*run.phase.borrow(), Phase::Leaving);
@@ -563,7 +577,7 @@ impl Inner {
             }
             state.paused = None;
         }
-        let run = Run::new(name_servers);
+        let run = Run::new(name_servers, self.proxies());
         let asking = Asking::of(&run);
         state.current = Some(run.clone());
         // A task of its own: who asked first may go, and the others still wait for it.

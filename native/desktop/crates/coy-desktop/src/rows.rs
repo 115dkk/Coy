@@ -305,6 +305,7 @@ mod tests {
             job: None,
             file: None,
             run: None,
+            sent: None,
         }
     }
 

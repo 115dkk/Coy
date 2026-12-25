@@ -117,7 +117,7 @@ const NAMED: [(&str, &str, &str, &str); 49] = [
 ];
 
 /// What a tool's calls are called when the kind of work has no words of its own: the call's summary says which it was.
-const OF_TOOL: [(&str, &str); 15] = [
+const OF_TOOL: [(&str, &str); 16] = [
     ("call_tool", "Call tool"),
     ("cwd", "Session management"),
     ("github", "GitHub"),
@@ -127,6 +127,7 @@ const OF_TOOL: [(&str, &str); 15] = [
     ("media", "Media"),
     ("office", "Document work"),
     ("react", "Reaction"),
+    ("send_to_phone", "Send to phone"),
     ("session", "Session management"),
     ("setup", "Setup"),
     ("todo", "Plan updates"),
@@ -144,6 +145,10 @@ fn plain(tool: &str) -> String {
 
 pub fn is_ultracode(tool: &str) -> bool {
     plain(tool) == "ultracode"
+}
+
+pub fn sends_to_phone(tool: &str) -> bool {
+    plain(tool) == "send_to_phone"
 }
 
 /// `noun`, in its singular or its plural.
@@ -512,8 +517,18 @@ const STATES: [(&str, &str); 13] = [
     ("Stale", "Stale"),
 ];
 
+/// Why `send_to_phone` had no phone to send to: how the core begins to tell the agent, and what that means for the person.
+const NO_PHONE: [(&str, &str); 3] = [
+    ("No phone is paired with this computer", "No phone is paired. Connect one in the settings, under Phone."),
+    ("Coy cannot read its list of paired phones", "The list of phones cannot be read. See the settings, under Phone."),
+    ("Several phones are paired: ", "Several phones are paired. Tell the agent which one."),
+];
+
 /// Why work stopped, when the model shortened it, or a whole sentence that the catalogs have.
 fn cause(strings: &Strings, text: &str) -> Option<String> {
+    if let Some((_, words)) = NO_PHONE.iter().find(|(start, _)| text.starts_with(start)) {
+        return Some(strings.t(words).into_owned());
+    }
     for (start, phrase) in [("No first response ", "No first response ({{duration}})"), ("No progress ", "No progress ({{duration}})")] {
         if let Some(took) = text.strip_prefix(start) {
             return Some(strings.t_with(phrase, &[("duration", Arg::Str(&time(strings, took).unwrap_or_else(|| took.to_owned())))]));
@@ -659,6 +674,22 @@ mod tests {
         }
         left.dedup();
         assert!(left.is_empty(), "{} cards still speak English:\n{}", left.len(), left.join("\n"));
+    }
+
+    #[test]
+    fn a_call_without_a_phone_tells_the_person_what_to_do() {
+        let core = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-tools/src/orch/send_to_phone.rs")).unwrap();
+        let ko = Strings::new(Locale::Ko);
+        for (start, key) in NO_PHONE {
+            assert!(core.contains(&format!("\"{start}")), "the core no longer says {start:?}");
+            // The core's whole sentence is longer than the model lets a card's line be.
+            let run = json!({ "startedAt": 1_000, "completedAt": 6_000, "result": format!("Error: {start}{}", "x".repeat(200)), "isError": true });
+            let card = card("send_to_phone", &json!({ "paths": ["out/app.apk"] }), run);
+            let [header, summary, outcome] = words(&ko, "send_to_phone", &card);
+            assert_eq!((header.as_str(), summary.as_str()), ("휴대폰으로 보내기", "app.apk"));
+            assert_eq!(outcome, format!("실패 \u{b7} {}", ko.t(key)));
+        }
+        assert_eq!(crate::strings::tests::untranslated(NO_PHONE.map(|(_, key)| key)), [""; 0]);
     }
 
     /// The model's own lists: the kinds of work it counts, and what it says of a result.

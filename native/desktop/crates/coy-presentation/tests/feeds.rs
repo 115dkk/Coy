@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use coy_presentation::{
     Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, HandedBack, Job, JobState, NullReducer, PresentationModel, Queued, Remedy, Route, Row,
-    RunPart, RunState, Tone, ToolCard,
+    RunPart, RunState, SentCard, Tone, ToolCard,
 };
 use mixdog_app_protocol::v2::thread::PendingUndoPhase;
 use mixdog_app_server_client::{
@@ -619,6 +619,10 @@ async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted()
     peer.send("t", 3, "thread/context/updated", context(json!(64_000)));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.context("t").map(|it| it.percent()), Some(50), "the provider's own count comes first");
+    let use_of = peer.model.context("t").unwrap();
+    assert_eq!([64_001, 64_000].map(|size| use_of.exceeds(size)), [false, true]);
+    let part = coy_presentation::ContextUse { used: 95_000, window: 190_000, size: 200_000 };
+    assert_eq!([100_001, 100_000].map(|size| part.exceeds(size)), [false, true], "of 100k, too, the model keeps a twentieth to itself");
 
     // The person's own compaction is no turn, and it is shown like the one inside a turn.
     let runtime = |status: Json| json!({"threadId":"t","value":{"busy":false,"spinner":null,"commandBusy":true,"commandStatus":status}});
@@ -628,6 +632,22 @@ async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted()
     peer.send("t", 5, "thread/runtime/updated", runtime(Json::Null));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.activity("t"), None);
+}
+
+/// The core takes another size with the next turn, and says at once which one that will be.
+#[tokio::test]
+async fn an_open_session_says_which_size_of_the_context_it_goes_on_with() {
+    let mut peer = Peer::open().await;
+    let route = |window: Json| json!({"provider":"p","model":"m","selectedContextWindow":window});
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"route":route(json!(500_000))},"items":[]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.chosen_window("t"), Some(500_000));
+    peer.send("t", 2, "thread/route/updated", json!({"threadId":"t","value":route(json!(1_000_000))}));
+    assert!(peer.change().await.lanes_changed, "though its provider and its model are the same");
+    assert_eq!(peer.model.chosen_window("t"), Some(1_000_000));
+    peer.send("t", 3, "thread/route/updated", json!({"threadId":"t","value":route(Json::Null)}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.chosen_window("t"), None);
 }
 
 #[tokio::test]
@@ -992,4 +1012,94 @@ async fn a_call_of_ultracode_that_was_refused_says_what_it_was_to_run() {
     assert!(card.run.is_none() && card.summary_is_prose);
     assert_eq!(card.summary_text, "review");
     assert!(card.displayed_result_body_text.contains("line 2"), "{card:?}");
+}
+
+fn sent(id: &str, files: Json) -> Json {
+    let meta = json!({"code":"send-to-phone", "missing":[], "phone":"ph1", "phoneName":"Old name", "files":files});
+    json!({"type":"toolCall", "id":id, "name":"send_to_phone", "input":{"paths":["out/app.apk"]}, "meta":{"status":"completed"},
+        "run":{"toolMeta":meta, "result":"Offered 1 file.", "completedAt":1_000, "startedAt":1_000}})
+}
+
+fn transfer(id: &str, state: &str, held: u64) -> Json {
+    json!({"id":id, "phone":"ph1", "way":"toPhone", "name":"app.apk", "size":100, "from":{"kind":"person"}, "state":state, "held":held, "at":1, "changedAt":1})
+}
+
+fn reach(connected: bool) -> Json {
+    let phone = json!({"id":"ph1", "name":"Pixel", "model":"", "pairedAt":1, "connected":connected});
+    json!({"enabled":true, "port":1, "listener":{"state":"listening", "addresses":[]}, "phones":[phone]})
+}
+
+impl Peer {
+    /// What the core tells of no thread.
+    fn tell(&self, method: &str, params: Json) {
+        self.conn.server_send(&json!({"method":method, "params":params}));
+    }
+
+    fn sent(&self, id: &str) -> SentCard {
+        *self.card(id).sent.expect("a card of files")
+    }
+
+    /// How the first file of a card stands, long after everything.
+    fn stands(&self, id: &str) -> String {
+        let card = self.sent(id);
+        format!("{:?} {}", card.standing(&card.files[0], 1_000_000), card.files[0].held())
+    }
+
+    async fn list_files(&self, transfers: Json) {
+        let answers = async {
+            assert_eq!(reply(&self.conn, "reach/read", reach(false)).await, json!({}));
+            assert_eq!(reply(&self.conn, "files/list", json!({"transfers":transfers})).await, json!({}));
+        };
+        tokio::join!(self.model.list_files(), answers).0.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_sent_file_follows_its_transfer_and_one_that_no_card_shows_draws_nothing() {
+    let mut peer = Peer::open().await;
+    let card = |id: &str, transfer: &str| sent(id, json!([{"name":"app.apk", "transfer":transfer}]));
+    peer.snapshot(json!([agent("a", "I send it."), card("c", "t1"), card("old", "t0"), sent("no", json!([{"name":"x", "why":"folder"}]))])).await;
+    assert_eq!((peer.stands("c"), peer.stands("no")), ("Unsaid 0".into(), "NotSent(\"folder\") 0".into()));
+    assert_eq!(peer.sent("c").name(), Some("Old name"));
+
+    // One question for all the cards.
+    peer.list_files(json!([transfer("t9", "moving", 1), transfer("t1", "offered", 0)])).await;
+    let phones = peer.change().await;
+    assert_eq!((phones.updated.len(), phones.reset, phones.lanes_changed), (3, false, false), "each names the phone");
+    assert_eq!(peer.change().await.updated, ["c", "old"]);
+    assert_eq!((peer.stands("c"), peer.stands("old")), ("Waits(Phone) 0".into(), "Forgotten 0".into()));
+    assert_eq!(peer.sent("c").name(), Some("Pixel"));
+
+    let still = peer.model.row("t", "a").unwrap();
+    peer.tell("files/changed", json!({"transfer":transfer("t9", "moving", 50)}));
+    peer.tell("files/changed", json!({"transfer":transfer("t1", "moving", 40)}));
+    assert_eq!(peer.change().await.updated, ["c"], "the other file is on no card");
+    assert_eq!(peer.stands("c"), "Moving 40");
+    peer.tell("files/changed", json!({"transfer":transfer("t1", "moving", 40)}));
+    peer.tell("reach/updated", reach(false));
+    peer.tell("reach/updated", reach(true));
+    assert_eq!(peer.change().await.updated, ["c", "old", "no"], "nothing was new before");
+    assert!(peer.changes.try_recv().is_none());
+    assert!(Arc::ptr_eq(&still, &peer.model.row("t", "a").unwrap()));
+
+    // A card that comes later knows at once what the others know, also from a snapshot.
+    peer.send("t", 2, "item/completed", json!({"item":card("again", "t9")}));
+    assert_eq!(peer.change().await.inserted, ["again"]);
+    assert_eq!(peer.stands("again"), "Moving 50");
+    peer.snapshot(json!([card("c", "t1")])).await;
+    assert_eq!(peer.stands("c"), "Moving 40");
+}
+
+#[tokio::test]
+async fn a_call_that_sent_nothing_names_its_files_and_says_why() {
+    let mut peer = Peer::open().await;
+    let call = json!({"type":"toolCall", "id":"c", "name":"send_to_phone", "input":{"paths":["out/app.apk", "b.txt"]}, "meta":{"status":"failed"},
+        "run":{"isError":true, "result":"Error: No phone is paired with this computer, so nothing was sent."}});
+    let kept = sent("k", json!([{"name":"b.txt", "why":"declined"}]));
+    peer.snapshot(json!([call, kept])).await;
+    let card = peer.card("c");
+    assert!(card.sent.is_none());
+    assert_eq!(card.summary_text, "app.apk, b.txt");
+    assert!(card.detail_line.contains("No phone is paired"), "{card:?}");
+    assert_eq!(peer.stands("k"), "NotSent(\"declined\") 0");
 }

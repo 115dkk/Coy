@@ -378,6 +378,7 @@
     <string name="core_search_count_patterns">Cerca %1$d pattern</string>
     <string name="core_search_web">Cerca sul web</string>
     <string name="core_search_web_count_times">Cerca sul web %1$d volte</string>
+    <string name="core_send_to_phone">Invia al telefono</string>
     <string name="core_session_creation">Creazione sessione</string>
     <string name="core_session_management">Gestione delle sessioni</string>
     <string name="core_session_message">Messaggio di sessione</string>

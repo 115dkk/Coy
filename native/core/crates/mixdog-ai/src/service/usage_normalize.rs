@@ -3,6 +3,7 @@
 //! out. Pure: the clock is a parameter. Key order is Node's insertion order,
 //! so serialized snapshots equal Node's.
 
+use super::quota_usable::balance_credit_state;
 use serde_json::Map;
 use serde_json::Value;
 use sha2::Digest;
@@ -377,31 +378,44 @@ fn minor_to_units(v: Option<&Value>) -> Option<f64> {
     num(v.get("amount_minor"), None).map(|m| m / 10f64.powf(num_or(v.get("exponent"), 2.0)))
 }
 
+/// What an account may spend past its plan in a month. That is no balance: an account that holds no credits has such a limit as well. So nothing
+/// here is called what remains, and `hasCredits` says whether the limit lets a request through, until [`add_prepaid_credits`] knows better.
+fn within_monthly_limit(source: &str, limit: f64, used: f64, currency: String, is_on: bool) -> Value {
+    obj(vec![
+        ("source", source.into()),
+        ("period", "monthly".into()),
+        ("budgetUsd", jn(round(limit, 4))),
+        ("spentUsd", jn(round(used, 4))),
+        ("hasCredits", Value::Bool(is_on && used < limit)),
+        ("currency", currency.into()),
+    ])
+}
+
 fn balance_from_anthropic_spend(spend: Option<&Value>) -> Value {
+    const SOURCE: &str = "anthropic-oauth-spend";
     let Some(spend @ Value::Object(_)) = spend else { return Value::Null };
     let used_currency = spend.get("used").and_then(|u| u.get("currency")).filter(|c| !c.is_null());
     let currency = clean(used_currency.or_else(|| spend.get("limit").and_then(|l| l.get("currency")))).unwrap_or_else(|| "USD".into());
-    let result = |remaining: f64, spent: f64| {
-        obj(vec![
-            ("source", "anthropic-oauth-spend".into()),
-            ("remainingUsd", jn(round(remaining, 4))),
-            ("spentUsd", jn(round(spent, 4))),
-            ("currency", currency.clone().into()),
-        ])
-    };
-    if let Some(direct) = money_value(spend.get("balance")) {
-        return result(direct, minor_to_units(spend.get("used")).unwrap_or(0.0));
-    }
+    let is_on = spend.get("enabled") != Some(&Value::Bool(false)) && spend.get("disabled_reason").is_none_or(Value::is_null);
     let used = minor_to_units(spend.get("used"));
-    let cap = spend.get("cap").and_then(|c| c.get("credits"));
-    if let (Some(cap_units), Some(used)) = (minor_to_units(cap), used) {
-        return result((cap_units - used).max(0.0), used);
+    if let Some(direct) = money_value(spend.get("balance")) {
+        let mut balance = vec![
+            ("source", SOURCE.into()),
+            ("remainingUsd", jn(round(direct, 4))),
+            ("spentUsd", jn(round(used.unwrap_or(0.0), 4))),
+            ("currency", currency.into()),
+        ];
+        if !is_on {
+            balance.push(("hasCredits", Value::Bool(false)));
+        }
+        return obj(balance);
     }
-    let limit = spend.get("limit");
-    if let (Some(lim), Some(used)) = (minor_to_units(limit), used)
-        && num(limit.and_then(|l| l.get("amount_minor")), None).is_some_and(|m| m > 0.0)
-    {
-        return result((lim - used).max(0.0), used);
+    let cap = spend.get("cap").and_then(|c| c.get("credits"));
+    if let (Some(cap), Some(used)) = (minor_to_units(cap), used) {
+        return within_monthly_limit(SOURCE, cap, used, currency, is_on);
+    }
+    if let (Some(limit), Some(used)) = (minor_to_units(spend.get("limit")).filter(|limit| *limit > 0.0), used) {
+        return within_monthly_limit(SOURCE, limit, used, currency, is_on);
     }
     Value::Null
 }
@@ -425,15 +439,40 @@ fn balance_from_extra_usage(extra: Option<&Value>) -> Value {
             ("currency", currency.into()),
         ]);
     };
-    let limit = limit_cents / 100.0;
-    obj(vec![
-        ("source", "anthropic-oauth-extra".into()),
-        ("period", "monthly".into()),
-        ("budgetUsd", jn(round(limit, 4))),
-        ("spentUsd", jn(round(used, 4))),
-        ("remainingUsd", jn(round((limit - used).max(0.0), 4))),
-        ("currency", currency.into()),
-    ])
+    within_monthly_limit("anthropic-oauth-extra", limit_cents / 100.0, used, currency, true)
+}
+
+/// Whether an answer of `/api/oauth/usage` leaves open how much credit the account holds: it can spend past its plan, and no balance is named.
+pub fn lacks_prepaid_credits(data: &Value) -> bool {
+    let spend = data.get("spend").filter(|spend| spend.is_object());
+    let can_spend = spend.is_some() || data.get("extra_usage").is_some_and(Value::is_object);
+    can_spend && money_value(spend.and_then(|spend| spend.get("balance"))).is_none()
+}
+
+/// Puts into a reading what the account holds in credits, bought and given, as `/api/oauth/organizations/<id>/prepaid/credits` says it. An
+/// answer that names no amount changes nothing: then the balance is unknown, which is something else than none.
+pub fn add_prepaid_credits(usage: &mut Value, answer: &Value) {
+    let Some(amount) = num(answer.get("amount"), None) else { return };
+    let money = answer.pointer("/balance/money").filter(|money| money.is_object());
+    let left = amount / 10f64.powf(num_or(money.and_then(|money| money.get("exponent")), 2.0));
+    let currency = clean(money.and_then(|money| money.get("currency"))).or_else(|| clean(answer.get("currency")));
+    // An account that buys more by itself is served also when nothing is left.
+    let buys_more = answer.get("auto_reload_settings").is_some_and(|buys| buys.is_object() && buys.get("enabled") != Some(&Value::Bool(false)));
+    let known = usage.get("balance").cloned().unwrap_or_default();
+    // Without a balance so far, spending past the plan is switched off at the provider.
+    let may_spend = known.is_object() && balance_credit_state(Some(&known)) != Some(false);
+    let mut balance = known.as_object().cloned().unwrap_or_default();
+    // It has no monthly limit. That says nothing of what it can pay with.
+    balance.shift_remove("unlimited");
+    balance.insert("source".into(), "anthropic-oauth-credits".into());
+    balance.insert("remainingUsd".into(), jn(round(left.max(0.0), 4)));
+    balance.insert("hasCredits".into(), Value::Bool(may_spend && (left > 0.0 || buys_more)));
+    if let Some(currency) = currency {
+        balance.insert("currency".into(), currency.into());
+    }
+    if let Some(usage) = usage.as_object_mut() {
+        usage.insert("balance".into(), Value::Object(balance));
+    }
 }
 
 fn limit_window_label(limit: &Value) -> String {

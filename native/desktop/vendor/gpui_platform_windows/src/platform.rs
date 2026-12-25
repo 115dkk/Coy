@@ -1064,7 +1064,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn write_to_clipboard(&self, item: ClipboardItem) {
-        write_to_clipboard(item);
+        write_to_clipboard_as(Some(self.handle), item);
     }
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {

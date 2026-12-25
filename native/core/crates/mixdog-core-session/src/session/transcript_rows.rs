@@ -496,6 +496,14 @@ fn tool_meta(message: &Value) -> Option<Value> {
     {
         out["runId"] = json!(run);
     }
+    // Which files a `send_to_phone` call offered, and by which transfer each goes.
+    if code == mixdog_protocol::SEND_TO_PHONE_META {
+        for key in ["phone", "files"] {
+            if let Some(value) = meta.get(key) {
+                out[key] = value.clone();
+            }
+        }
+    }
     Some(out)
 }
 

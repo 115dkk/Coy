@@ -115,6 +115,7 @@ const STANDALONE_ORDER: &[&str] = &[
     "media",
     "tidy",
     "visualize",
+    "send_to_phone",
     "worktree",
     "explore",
     "setup",
@@ -251,6 +252,10 @@ impl Tool for EditDialect {
 
     fn bot_outbound_kind(&self, args: &Value) -> Option<ActionKind> {
         self.inner.bot_outbound_kind(args)
+    }
+
+    async fn effect(&self, cwd: &Path, args: &Value) -> Option<Value> {
+        self.inner.effect(cwd, args).await
     }
 
     async fn call(&self, ctx: &ToolContext, args: Value) -> ToolOutcome {
@@ -555,6 +560,10 @@ impl Tool for Retained {
 
     fn bot_outbound_kind(&self, args: &Value) -> Option<ActionKind> {
         self.handler.as_ref().and_then(|tool| tool.bot_outbound_kind(args))
+    }
+
+    async fn effect(&self, cwd: &Path, args: &Value) -> Option<Value> {
+        self.handler.as_ref()?.effect(cwd, args).await
     }
 
     fn runnable(&self) -> bool {

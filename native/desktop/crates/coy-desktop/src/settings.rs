@@ -1,5 +1,5 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
-//! area. Model instructions, Auto mode, Ultracode and Phone are Coy's own; those of Mixdog's that are missing come later and are not shown.
+//! area. Instructions, Auto mode, Ultracode and Phone are Coy's own; those of Mixdog's that are missing come later and are not shown.
 
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -17,10 +17,11 @@ use crate::font_settings::FontsPanel;
 use crate::fonts;
 use crate::general::GeneralPanel;
 use crate::import_gate::Appearance;
-use crate::layers::LayersPanel;
+use crate::instructions::InstructionsPage;
 use crate::mcp::McpPanel;
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
+use crate::own_folders;
 use crate::phone_settings::PhonePanel;
 use crate::prefs::Prefs;
 use crate::providers::{PanelMode, ProvidersPanel};
@@ -37,7 +38,7 @@ pub enum Category {
     General,
     Providers,
     Usage,
-    Layers,
+    Instructions,
     AutoMode,
     Ultracode,
     Phone,
@@ -54,7 +55,7 @@ impl Category {
         Category::General,
         Category::Providers,
         Category::Usage,
-        Category::Layers,
+        Category::Instructions,
         Category::AutoMode,
         Category::Ultracode,
         Category::Phone,
@@ -71,7 +72,7 @@ impl Category {
             Category::General => "General",
             Category::Providers => "Providers",
             Category::Usage => "Usage",
-            Category::Layers => "Model instructions",
+            Category::Instructions => "Instructions",
             Category::AutoMode => "Auto mode",
             Category::Ultracode => "Ultracode",
             Category::Phone => "Phone",
@@ -89,7 +90,7 @@ impl Category {
             Category::General => gpui_kit::assets::IconName::SlidersHorizontal,
             Category::Providers => gpui_kit::assets::IconName::Cable,
             Category::Usage => gpui_kit::assets::IconName::Gauge,
-            Category::Layers => gpui_kit::assets::IconName::ScrollText,
+            Category::Instructions => gpui_kit::assets::IconName::ScrollText,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::Ultracode => gpui_kit::assets::IconName::Network,
             Category::Phone => gpui_kit::assets::IconName::Smartphone,
@@ -159,7 +160,7 @@ pub struct SettingsView {
     /// Made when it is first shown.
     usage: Option<Entity<UsagePanel>>,
     /// Made when it is first shown.
-    layers: Option<Entity<LayersPanel>>,
+    instructions: Option<Entity<InstructionsPage>>,
     /// Made when it is first shown.
     auto_mode: Option<Entity<AutoModePanel>>,
     /// Made when it is first shown.
@@ -197,7 +198,7 @@ impl SettingsView {
             general: None,
             providers,
             usage: None,
-            layers: None,
+            instructions: None,
             auto_mode: None,
             ultracode: None,
             phone: None,
@@ -228,11 +229,11 @@ impl SettingsView {
         if let Some(panel) = &self.general {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
-        if let Some(panel) = &self.layers {
-            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+        if let Some(page) = &self.instructions {
+            page.update(cx, |page, cx| page.set_core(core.clone(), window, cx));
         }
         if let Some(panel) = &self.usage {
-            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+            panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let Some(panel) = &self.mcp {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
@@ -279,13 +280,16 @@ impl SettingsView {
 
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
         self.models = (models.clone(), names.clone());
-        if let Some(panel) = &self.layers {
-            panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
+        if let Some(page) = &self.instructions {
+            page.update(cx, |page, cx| page.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.agents {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.ultracode {
+            panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
+        }
+        if let Some(panel) = &self.general {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.auto_mode {
@@ -303,16 +307,16 @@ impl SettingsView {
         .detach();
     }
 
-    fn layers(&mut self, cx: &mut Context<Self>) -> Entity<LayersPanel> {
-        if let Some(panel) = &self.layers {
-            return panel.clone();
+    fn instructions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InstructionsPage> {
+        if let Some(page) = &self.instructions {
+            return page.clone();
         }
-        let core = self.core.clone();
-        let panel = cx.new(|cx| LayersPanel::new(core, cx));
-        Self::follow(&panel, cx);
+        let (core, scroll) = (self.core.clone(), self.scroll.clone());
+        let page = cx.new(|cx| InstructionsPage::new(core, scroll, window, cx));
+        Self::follow(&page, cx);
         let (models, names) = self.models.clone();
-        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
-        self.layers.insert(panel).clone()
+        page.update(cx, |page, cx| page.set_models(models, names, cx));
+        self.instructions.insert(page).clone()
     }
 
     fn auto_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<AutoModePanel> {
@@ -353,6 +357,17 @@ impl SettingsView {
         self.agents.insert(panel).clone()
     }
 
+    fn general(&mut self, cx: &mut Context<Self>) -> Entity<GeneralPanel> {
+        if let Some(panel) = &self.general {
+            return panel.clone();
+        }
+        let core = self.core.clone();
+        let panel = cx.new(|cx| GeneralPanel::new(core, cx));
+        let (models, names) = self.models.clone();
+        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
+        self.general.insert(panel).clone()
+    }
+
     fn phone(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<PhonePanel> {
         let core = self.core.clone();
         self.phone.get_or_insert_with(|| cx.new(|cx| PhonePanel::new(core, window, cx))).clone()
@@ -366,9 +381,8 @@ impl SettingsView {
         }
         self.refocus = true;
         self.category = category;
-        // They are files, which another program may have changed.
-        if let (Category::Layers, Some(panel)) = (category, &self.layers) {
-            panel.update(cx, |panel, cx| panel.read(cx));
+        if let (Category::Instructions, Some(page)) = (category, &self.instructions) {
+            page.update(cx, |page, cx| page.shown(cx));
         }
         if let (Category::General, Some(panel)) = (category, &self.general) {
             panel.update(cx, |panel, cx| panel.shown(cx));
@@ -383,7 +397,7 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Usage, Some(panel)) = (category, &self.usage) {
-            panel.update(cx, |panel, cx| panel.ask(false, cx));
+            panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Extensions, Some(page)) = (category, &self.extensions) {
             page.update(cx, |page, cx| page.shown(cx));
@@ -464,7 +478,7 @@ impl SettingsView {
         );
         let updates = self.updates.get_or_insert_with(|| cx.new(|cx| UpdatesPanel::new(window, cx))).clone();
         // The page title already says About: the rows sit on their card alone.
-        v_flex().w_full().gap(px(24.)).child(updates).child(widgets::card(rows, app)).into_any_element()
+        v_flex().w_full().gap(px(24.)).child(updates).children(own_folders::group(app, cx)).child(widgets::card(rows, app)).into_any_element()
     }
 }
 
@@ -535,16 +549,10 @@ impl Render for SettingsView {
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let body: AnyElement = match self.category {
-            Category::General => {
-                let core = self.core.clone();
-                self.general.get_or_insert_with(|| cx.new(|cx| GeneralPanel::new(core, cx))).clone().into_any_element()
-            }
+            Category::General => self.general(cx).into_any_element(),
             Category::Providers => self.providers.clone().into_any_element(),
-            Category::Usage => {
-                let core = self.core.clone();
-                self.usage.get_or_insert_with(|| cx.new(|cx| UsagePanel::new(core, cx))).clone().into_any_element()
-            }
-            Category::Layers => self.layers(cx).into_any_element(),
+            Category::Usage => self.usage.get_or_insert_with(|| cx.new(UsagePanel::new)).clone().into_any_element(),
+            Category::Instructions => self.instructions(window, cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Ultracode => self.ultracode(window, cx).into_any_element(),
             Category::Phone => self.phone(window, cx).into_any_element(),
@@ -641,7 +649,7 @@ mod tests {
                 "General",
                 "Providers",
                 "Usage",
-                "Model instructions",
+                "Instructions",
                 "Auto mode",
                 "Ultracode",
                 "Phone",

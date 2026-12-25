@@ -4,7 +4,7 @@ use anyhow::Result;
 use gpui_util::collections::FxHashMap;
 use itertools::Itertools;
 use windows::Win32::{
-    Foundation::{HANDLE, HGLOBAL},
+    Foundation::{HANDLE, HGLOBAL, HWND},
     System::{
         DataExchange::{
             CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
@@ -67,8 +67,15 @@ fn get_clipboard_data(format: u32) -> Option<LockedGlobal> {
     LockedGlobal::lock(global)
 }
 
+#[cfg(test)]
 pub(crate) fn write_to_clipboard(item: ClipboardItem) {
-    let Some(_clip) = ClipboardGuard::open() else {
+    write_to_clipboard_as(None, item);
+}
+
+/// Without a window as its owner, `EmptyClipboard` leaves the clipboard to nobody, and `SetClipboardData` may
+/// fail: then what was copied is lost, and so is what lay there before.
+pub(crate) fn write_to_clipboard_as(owner: Option<HWND>, item: ClipboardItem) {
+    let Some(_clip) = ClipboardGuard::open(owner) else {
         return;
     };
 
@@ -90,7 +97,7 @@ pub(crate) fn write_to_clipboard(item: ClipboardItem) {
 }
 
 pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
-    let _clip = ClipboardGuard::open()?;
+    let _clip = ClipboardGuard::open(None)?;
 
     let mut entries = Vec::new();
     let mut have_text = false;
@@ -345,12 +352,20 @@ fn gpui_to_image_format(value: ImageFormat) -> Option<image::ImageFormat> {
 struct ClipboardGuard;
 
 impl ClipboardGuard {
-    fn open() -> Option<Self> {
-        match unsafe { OpenClipboard(None) } {
-            Ok(()) => Some(Self),
-            Err(e) => {
-                log::error!("Failed to open clipboard: {e}");
-                None
+    /// Another program may have the clipboard open for a moment, so this tries for a tenth of a second.
+    fn open(owner: Option<HWND>) -> Option<Self> {
+        let mut tries = 10;
+        loop {
+            match unsafe { OpenClipboard(owner) } {
+                Ok(()) => return Some(Self),
+                Err(_) if tries > 0 => {
+                    tries -= 1;
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(e) => {
+                    log::error!("Failed to open clipboard: {e}");
+                    return None;
+                }
             }
         }
     }
@@ -397,6 +412,6 @@ impl Drop for LockedGlobal {
 
 #[cfg(test)]
 pub(crate) fn read_raw_clipboard_text() -> Option<String> {
-    let _clip = ClipboardGuard::open()?;
+    let _clip = ClipboardGuard::open(None)?;
     get_clipboard_string(CF_UNICODETEXT.0 as u32)
 }

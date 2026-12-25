@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use coy_i18n::Arg;
 use coy_presentation::mirror::{Mirror, RowOp, ThreadDelta};
-use coy_presentation::{PresentationModel, Remedy, Row, Tone, ToolFile};
+use coy_presentation::{FileAct, PresentationModel, Remedy, Row, Tone, ToolFile};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
@@ -44,6 +44,7 @@ mod context_card;
 mod find;
 mod message_buttons;
 mod run_card;
+mod sent_card;
 
 pub use find::Goal;
 use find::Part;
@@ -272,6 +273,10 @@ pub enum TranscriptEvent {
     StopRun(String),
     /// Its script is asked for.
     ReadRun(String),
+    /// A file on its way to a phone is to pause, to go on or to be given up: the id of its transfer.
+    FileAct { transfer: String, act: FileAct },
+    /// The settings of the phones are asked for, where one of them keeps files from being sent.
+    ShowPhones,
 }
 
 impl EventEmitter<TranscriptEvent> for TranscriptView {}
@@ -336,6 +341,8 @@ pub struct RowView {
     buttons: FocusHandle,
     /// What came of taking the turn's changes back.
     told: Option<Told>,
+    /// The focus of the button that pauses each file of a card, or has it go on.
+    file_keys: Vec<FocusHandle>,
     /// What is opened in the card of a run.
     opened: Box<run_card::Opened>,
     /// The same of an edit of the context, and what is known of it beside its row.
@@ -384,6 +391,7 @@ impl RowView {
             tints: 0,
             buttons: cx.focus_handle(),
             told: None,
+            file_keys: Vec::new(),
             opened: Box::default(),
             edited: context_card::Edited::default(),
             marks: find::Marks::default(),
@@ -547,6 +555,9 @@ impl RowView {
         if card.run.is_some() {
             return self.run_card(app, cx);
         }
+        if card.sent.is_some() {
+            return self.sent_card(app, cx);
+        }
         let strings = cx.global::<I18n>().0;
         let state = rows::tool_state(card);
         let outcome = if let Some(job) = &card.job {
@@ -697,9 +708,14 @@ impl RowView {
             Row::ContextCompaction { .. } => gpui_kit::assets::IconName::FoldVertical,
             _ => gpui_kit::assets::IconName::ArrowLeftRight,
         };
-        let words =
-            h_flex().gap(px(8.)).child(Icon::new(icon).size(px(16.)).flex_none().text_color(app.icon_muted)).child(rows::divider_text(&strings, &self.row));
-        between_rules(words, app).into_any_element()
+        let words = match (self.row.as_ref(), cx.try_global::<notices::Called>()) {
+            (Row::Notice { notice, .. }, Some(called)) => notices::text(&strings, &called.in_notice(notice)),
+            (row, _) => rows::divider_text(&strings, row),
+        };
+        let icon = Icon::new(icon).size(px(16.)).flex_none().text_color(app.icon_muted);
+        // Names can be long: the line goes on in a second one.
+        let line = h_flex().min_w_0().gap(px(8.)).child(icon).child(div().min_w_0().text_center().child(words));
+        between_rules(line, app).into_any_element()
     }
 
     fn notice(&self, app: &AppTheme, cx: &App) -> AnyElement {
@@ -750,9 +766,16 @@ fn between_rules(words: impl IntoElement, app: &AppTheme) -> Div {
     h_flex().w_full().min_h(px(24.)).gap(px(8.)).text_size(app.font_ui).text_color(app.text_muted).child(rule()).child(words).child(rule())
 }
 
-/// The picture of a tool's card. A call of ultracode that has started no run has that of the runs.
+/// The picture of a tool's card. A call of ultracode that has started no run has that of the runs, and one that has sent no file yet that of
+/// the files' card.
 fn tool_icon(tool: &str) -> Icon {
-    if tool_words::is_ultracode(tool) { Icon::new(gpui_kit::assets::IconName::Network) } else { Icon::new(IconName::SquareTerminal) }
+    if tool_words::is_ultracode(tool) {
+        Icon::new(gpui_kit::assets::IconName::Network)
+    } else if tool_words::sends_to_phone(tool) {
+        Icon::new(gpui_kit::assets::IconName::Smartphone)
+    } else {
+        Icon::new(IconName::SquareTerminal)
+    }
 }
 
 /// What a call was about, and with a click the file that it names, at the line that was read. The rest of the header opens the card.

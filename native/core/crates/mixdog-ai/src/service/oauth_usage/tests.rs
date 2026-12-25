@@ -1728,6 +1728,84 @@ async fn cursor_included_plan_balance_does_not_stamp_has_credits_or_lift_exhaust
     assert!(!policy::account_exhausted(&row, now, "claude-sonnet-4-6", true));
 }
 
+/// The account may spend 150 dollars a month past its plan and holds nothing to pay them with.
+#[tokio::test]
+async fn an_account_holds_what_its_prepaid_credits_say_and_not_what_its_monthly_limit_leaves() {
+    use crate::accounts::{AccountChange, policy};
+    use crate::service::quota_usable::{balance_credit_state, reading_serves_model};
+
+    const ORGANIZATION: &str = "22222222-2222-4222-8222-222222222222";
+    const PROFILE: &str = "https://api.anthropic.com/api/oauth/profile";
+    let prepaid = format!("https://api.anthropic.com/api/oauth/organizations/{ORGANIZATION}/prepaid/credits");
+    let r = rig().await;
+    r.store.change("anthropic-oauth", AccountChange { use_credits: Some(true), ..AccountChange::default() }).await.unwrap();
+    let mut login = anthropic_login("tok", Some("person"));
+    login["claudeAiOauth"]["identity"]["organizationId"] = ORGANIZATION.into();
+    r.store.credential_file("anthropic-oauth", ID).unwrap().save(&login).await.unwrap();
+
+    let answer = |enabled: bool| {
+        serde_json::json!({
+            "five_hour": { "utilization": 100.0, "resets_at": "2099-01-01T00:00:00Z" },
+            "extra_usage": { "is_enabled": enabled, "monthly_limit": 15000, "used_credits": 0, "currency": "USD" },
+            "spend": { "used": { "amount_minor": 0, "currency": "USD", "exponent": 2 }, "limit": { "amount_minor": 15000, "currency": "USD", "exponent": 2 },
+                "enabled": enabled, "disabled_reason": null, "cap": null, "balance": null }
+        })
+        .to_string()
+    };
+    let holds = |amount: i64, buys: Value| {
+        serde_json::json!({ "amount": amount, "currency": "EUR", "auto_reload_settings": buys,
+            "balance": { "money": { "amount_minor": amount, "currency": "EUR", "exponent": 2 } } })
+        .to_string()
+    };
+    let serves = |snap: &Value| reading_serves_model(Some(snap), "claude-sonnet-4-6", true);
+
+    r.http.queue(ANTHROPIC_URL, Ok((200, answer(true))));
+    r.http.queue(&prepaid, Ok((200, holds(0, Value::Null))));
+    let snap = r.usage.fetch_snapshot(&route(), true).await.unwrap();
+    let balance = &snap["balance"];
+    assert_eq!((balance["remainingUsd"].as_f64(), balance["budgetUsd"].as_f64()), (Some(0.0), Some(150.0)), "{balance}");
+    assert_eq!((balance["hasCredits"].clone(), balance["currency"].clone()), (false.into(), "EUR".into()));
+    assert!(!serves(&snap));
+    let row = r.store.pool("anthropic-oauth").await.unwrap().account(ID).unwrap().clone();
+    assert!(policy::account_exhausted(&row, r.store.now_ms(), "claude-sonnet-4-6", true), "nothing is sent past the plan");
+    assert!(!r.http.urls().contains(&PROFILE.to_owned()), "the sign-in names the organization");
+
+    for (amount, buys, enabled, served) in [
+        (5597, Value::Null, true, true),
+        (5597, Value::Null, false, false),
+        (0, serde_json::json!({ "enabled": true }), true, true),
+        (0, serde_json::json!({ "enabled": false }), true, false),
+    ] {
+        r.http.queue(ANTHROPIC_URL, Ok((200, answer(enabled))));
+        r.http.queue(&prepaid, Ok((200, holds(amount, buys.clone()))));
+        let snap = r.usage.fetch_snapshot(&route(), true).await.unwrap();
+        assert_eq!(snap["balance"]["remainingUsd"].as_f64(), Some(amount as f64 / 100.0));
+        assert_eq!(serves(&snap), served, "{amount} {buys} {enabled}");
+    }
+
+    // Nobody says what the account holds. That is not the limit, and not nothing either.
+    for refused in [Ok((403, "{}".to_owned())), Ok((200, r#"{"amount":null}"#.to_owned())), Err("no network".to_owned())] {
+        r.http.queue(ANTHROPIC_URL, Ok((200, answer(true))));
+        r.http.queue(&prepaid, refused);
+        let snap = r.usage.fetch_snapshot(&route(), true).await.unwrap();
+        assert!(snap["balance"].get("remainingUsd").is_none(), "{}", snap["balance"]);
+        assert_eq!(balance_credit_state(snap.get("balance")), Some(true));
+    }
+
+    // A sign-in that names no organization: the profile does.
+    r.store.credential_file("anthropic-oauth", ID).unwrap().save(&anthropic_login("tok", None)).await.unwrap();
+    r.http.queue(ANTHROPIC_URL, Ok((200, answer(true))));
+    r.http.queue(PROFILE, Ok((200, serde_json::json!({ "organization": { "uuid": ORGANIZATION } }).to_string())));
+    r.http.queue(&prepaid, Ok((200, holds(250, Value::Null))));
+    let snap = r.usage.fetch_snapshot(&route(), true).await.unwrap();
+    assert_eq!(snap["balance"]["remainingUsd"].as_f64(), Some(2.5));
+    r.http.queue(ANTHROPIC_URL, Ok((200, answer(true))));
+    r.http.queue(PROFILE, Ok((200, r#"{"organization":{"uuid":"../../another/address/of/this/size/xx"}}"#.to_owned())));
+    let asked = r.http.urls().len();
+    r.usage.fetch_snapshot(&route(), true).await.unwrap();
+    assert_eq!(r.http.urls().len(), asked + 2, "what is no id becomes no address");
+}
+
 #[tokio::test]
 async fn anthropic_unlimited_extra_usage_counts_as_usable_credits_when_windows_are_full() {
     use crate::accounts::{AccountChange, policy};

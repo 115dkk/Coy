@@ -7,6 +7,7 @@ mod changes;
 mod context_edit;
 mod diff;
 mod jobs;
+pub mod limits;
 pub mod listing;
 pub mod mirror;
 pub mod models;
@@ -14,6 +15,7 @@ pub mod prompt;
 pub mod reading;
 mod rows;
 pub mod search;
+mod sent_files;
 mod sessions;
 mod ultracode;
 
@@ -24,6 +26,8 @@ use std::{
 
 use indexmap::IndexMap;
 use mixdog_app_protocol::v2::cache::CacheStatus;
+use mixdog_app_protocol::v2::files::{FileNews, FilesListResponse};
+use mixdog_app_protocol::v2::reach::ReachState;
 use mixdog_app_protocol::v2::thread::{PendingUndoState, ThreadListResponse};
 use mixdog_app_protocol::v2::ultracode::UltracodeListResponse;
 use mixdog_app_server_client::{
@@ -41,6 +45,8 @@ pub use diff::{DiffFile, DiffScope};
 pub use jobs::{Agent, Job, JobState};
 use rows::Transcript;
 pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard, ToolFile};
+use sent_files::Deliveries;
+pub use sent_files::{Door, FileAct, FileFailure, SentCard, SentFile, Standing, WaitsFor};
 use sessions::Pending;
 pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, HandedBack, Lane, Question, Queued, Route};
 use ultracode::Runs;
@@ -69,6 +75,7 @@ struct State {
     activities: HashMap<String, Activity>,
     queues: HashMap<String, Vec<Queued>>,
     contexts: HashMap<String, ContextUse>,
+    chosen_windows: HashMap<String, i64>,
     caches: HashMap<String, CacheStatus>,
     handed_back: HashMap<String, Vec<HandedBack>>,
     undos: HashMap<String, Arc<PendingUndoState>>,
@@ -76,6 +83,8 @@ struct State {
     runs: HashMap<String, Runs>,
     /// Whether ultracode is on, for the threads that can have it.
     ultracode_on: HashMap<String, bool>,
+    /// The files on their way to the phones, whichever conversation sent them.
+    deliveries: Deliveries,
     pending: Pending,
 }
 
@@ -102,6 +111,15 @@ impl State {
             None => self.contexts.remove(thread_id),
         };
         true
+    }
+
+    /// Whether the size that was chosen for the thread's context has changed.
+    fn set_chosen_window(&mut self, thread_id: &str, tokens: Option<i64>) -> bool {
+        let held = match tokens {
+            Some(tokens) => self.chosen_windows.insert(thread_id.into(), tokens),
+            None => self.chosen_windows.remove(thread_id),
+        };
+        held != tokens
     }
 
     /// Whether what is known of the thread's prompt cache has changed.
@@ -155,6 +173,13 @@ impl State {
         if let Some(thread) = self.threads.get_mut(thread_id) {
             change.updated.extend(thread.follow_runs(Some(runs)));
         }
+    }
+
+    /// Hands what is known of the files on their way to the cards that show them. A file that no card shows changes nothing.
+    fn deliveries_changed(&mut self) -> Vec<ChangeSet> {
+        let deliveries = &self.deliveries;
+        let changes = self.threads.iter_mut().map(|(id, thread)| ChangeSet { updated: thread.follow_deliveries(deliveries), ..ChangeSet::thread(id) });
+        changes.filter(|change| !change.updated.is_empty()).collect()
     }
 
     /// Whether the core gives prompts back. The thread holds the last hand-back alone, and for good: those before it are kept
@@ -233,6 +258,12 @@ impl PresentationModel {
         self.state().contexts.get(thread_id).copied()
     }
 
+    /// The size of the context that an open thread goes on with, in tokens. The core's next turn takes it: until then the size that
+    /// [`Self::context`] has may be another. A change of it comes as `lanes_changed`.
+    pub fn chosen_window(&self, thread_id: &str) -> Option<i64> {
+        self.state().chosen_windows.get(thread_id).copied()
+    }
+
     /// Until when the provider holds the prompt cache of an open thread, as the core last said it: time passes without a word of it.
     /// `None` for an older core, and while nothing was sent. A change of it comes as `lanes_changed`.
     pub fn cache(&self, thread_id: &str) -> Option<CacheStatus> {
@@ -282,6 +313,29 @@ impl PresentationModel {
             self.changes.send(change);
         }
         Ok(())
+    }
+
+    /// Asks how the files stand that were sent to the phones, and whether the phones are there: once for all the cards. The core tells
+    /// only of what changes from now on, so this is to be asked when the client is connected and whenever the link has come back.
+    pub async fn list_files(&self) -> Result<(), ClientError> {
+        let client = self.client()?;
+        let (files, phones) = {
+            let deliveries = &mut self.state().deliveries;
+            (deliveries.transfers.ask(), deliveries.phones.ask())
+        };
+        let answer: Result<ReachState, _> = client.call_typed("reach/read", &json!({}), Default::default()).await;
+        let answer = answer.map(|reach| self.delivered(|deliveries| deliveries.phones.answer(phones, reach)));
+        let listed: FilesListResponse = client.call_typed("files/list", &json!({}), Default::default()).await?;
+        self.delivered(|deliveries| deliveries.transfers.answer(files, listed.transfers));
+        answer
+    }
+
+    /// Takes over what the core has said of the files and the phones. `news` answers whether it is any.
+    fn delivered(&self, news: impl FnOnce(&mut Deliveries) -> bool) {
+        let mut state = self.state();
+        if news(&mut state.deliveries) {
+            state.deliveries_changed().into_iter().for_each(|change| self.changes.send(change));
+        }
     }
 
     fn client(&self) -> Result<Arc<dyn ProtocolClient>, ClientError> {
@@ -482,6 +536,16 @@ impl PresentationModel {
                     self.retire(id);
                 }
             }
+            "files/changed" => {
+                if let Ok(news) = FileNews::deserialize(p) {
+                    self.delivered(|deliveries| deliveries.transfers.tell(news.transfer));
+                }
+            }
+            "reach/updated" => {
+                if let Ok(reach) = ReachState::deserialize(p) {
+                    self.delivered(|deliveries| deliveries.phones.tell(reach));
+                }
+            }
             _ => {}
         }
     }
@@ -492,7 +556,7 @@ impl ThreadObserver for PresentationModel {
         let mut state = self.state();
         let state = &mut *state;
         let mut change = ChangeSet::thread(thread_id);
-        state.threads.entry(thread_id.into()).or_default().snapshot(params, state.runs.get(thread_id), &mut change);
+        state.threads.entry(thread_id.into()).or_default().snapshot(params, state.runs.get(thread_id), &state.deliveries, &mut change);
         let route = Route::read(&params["state"]["route"]);
         if state.routes.get(thread_id) != route.as_ref() {
             change.lanes_changed = true;
@@ -501,6 +565,7 @@ impl ThreadObserver for PresentationModel {
                 None => state.routes.remove(thread_id),
             };
         }
+        change.lanes_changed |= state.set_chosen_window(thread_id, sessions::read_chosen_window(&params["state"]["route"]));
         change.lanes_changed |= state.set_activity(thread_id, Activity::read(&params["state"]["runtime"]));
         change.lanes_changed |= state.set_queue(thread_id, Queued::read(&params["state"]["queued"]));
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
@@ -523,7 +588,7 @@ impl ThreadObserver for PresentationModel {
         let Some(thread) = state.threads.get_mut(thread_id) else { return };
         let mut change = ChangeSet::thread(thread_id);
         let method = notification.method.as_str();
-        thread.apply(method, p, state.runs.get(thread_id), &mut change);
+        thread.apply(method, p, state.runs.get(thread_id), &state.deliveries, &mut change);
         if method == "ultracode/run/updated"
             && let Ok(run) = Run::deserialize(&p["run"])
         {
@@ -539,6 +604,9 @@ impl ThreadObserver for PresentationModel {
         {
             state.routes.insert(thread_id.into(), route);
             change.lanes_changed = true;
+        }
+        if method == "thread/route/updated" {
+            change.lanes_changed |= state.set_chosen_window(thread_id, sessions::read_chosen_window(&p["value"]));
         }
         if method == "thread/runtime/updated" {
             change.lanes_changed |= state.set_activity(thread_id, Activity::read(&p["value"]));
@@ -592,6 +660,7 @@ impl ThreadObserver for PresentationModel {
         state.activities.remove(thread_id);
         state.queues.remove(thread_id);
         state.contexts.remove(thread_id);
+        state.chosen_windows.remove(thread_id);
         state.caches.remove(thread_id);
         state.handed_back.remove(thread_id);
         state.undos.remove(thread_id);

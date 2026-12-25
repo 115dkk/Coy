@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first three slices stand: files pass both ways between the core and the app. The agent's tool is to come
+status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first three slices stand: files pass both ways between the core and the app. Of the fourth the agent's tool and the card in the desktop's conversation stand, and the card on the phone is to come
 ---
 
 # Files pass between the phone and the computer, whoever sends them
@@ -21,7 +21,7 @@ Raising the numbers is not enough. A piece in base64 is a third larger, a long t
 3. **The size is bounded by the free space of the receiving side alone, and a disk is never filled.** The smaller of 1 GiB and 5 % of the volume stays free. An offer to the computer, and each start on either side, also counts what the other open transfers to that volume still need. While it writes, the receiving side looks again every second and stops with `noSpace` before the reserve is touched; the transfer goes on once there is room. The receiver grants how far the sender may go, from what it has written and a window. The window is what arrives in 500 ms, and in 150 ms while the phone's conversation is in use (a frame of it in the last 3 s), never under 128 KiB, which transfers side by side share, or over 8 MiB. So neither side holds more than the window, a transfer yields to the conversation, and to pause is to grant nothing more. The connection of a paused transfer ends after 10 s, so that the phone's radio can rest, and to resume is to dial again. A transfer has no lifetime. It ends when it is complete, cancelled, or the phone is removed. The receiving side writes a partial file next to the target and a small record beside it. Bytes come in order, so what is missing is always the end of the file, and one number says where to go on. It is raised only when the bytes below it are on the disk. After a lost connection, a change of network or a restart the transfer goes on there, if the source has the same size and stamp and the last piece held (up to 1 MiB) has the same digest on both sides. A source that changed is told and starts again from nothing; bytes of two versions are never mixed. The sender holds itself to the version that was offered as well, when a connection comes and once a second while bytes leave: the person offered that one, and the other side may be anybody's by then. The file gets its name when every byte is there and on the disk.
 4. **On Wi-Fi the phone receives by itself, on mobile data it asks first** and says how large the file is. The person can change either: always ask, ask on mobile data (the default), never ask. A Wi-Fi that Android calls metered, such as another phone's hotspot, counts as mobile data. A transfer that began on Wi-Fi stops and asks when the phone falls back to mobile data.
 5. **Files land where the person finds them.** On the phone that is `Download/Coy`, or a folder the person chose. On the computer it is the folder of the session the file was sent to, else `Coy` in the downloads. A file never replaces another, and nothing is opened or run by itself. A name is cleaned of what the receiving system cannot hold, of paths, and of characters that do not show or that turn the direction of the text; a note is cleaned the same way. On Windows a file from a phone bears the mark of the web (`Zone.Identifier`, zone 3) before it gets its name, so that Windows asks before it opens one. Where a volume cannot hold the mark, the file lands without it.
-6. **An agent sends with a tool**, under the rules its reading tools have: what it may not read it cannot send, and auto mode judges the call as any other. The conversation shows the file with its progress. A file the person sends from the phone goes to a session as a path on the computer, not as an attachment inside the prompt, so the limits of attachments do not apply to it.
+6. **An agent sends with a tool**, under the rules its reading tools have: what it may not read it cannot send, and auto mode judges the call as any other. The conversation shows the file with its progress. The section "The agent's tool" says how. A file the person sends from the phone goes to a session as a path on the computer, not as an attachment inside the prompt, so the limits of attachments do not apply to it.
 7. **The work is done outside the window.** One crate does it, without a window or a session in it, and both the core and the phone's Rust use it. On the computer it runs in the core's process, so a transfer goes on when Coy's window is closed. The desktop and the app show offers and progress, which reach them a few times a second at most, and never touch the bytes.
 
 On 7: a crate alone does not keep a window from freezing, since its code runs on the thread that calls it. The process and the thread do. The crate's border makes that hold: the desktop does not depend on it, and a rule of Clippy can forbid the desktop to read files itself.
@@ -31,8 +31,29 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 1. _Done._ The crate with its messages (`mixdog-parcel`), and a file that is sent and a folder that receives for the computer (`mixdog-parcel-folder`). Cut after every byte count in both directions, with and without a crash of the receiver, a transfer ends with the file that was sent. 20 GiB went through in under 9 MB of memory. The phone gets a store of its own, held to the same kit of checks.
 2. _Done._ The core's door (`coy-files/1`, at most four connections for each phone), the book of transfers (`mixdog-parcel-book`; what ended stays 30 days, and the newest 200 of each phone, so that no phone can make the core forget another's), the methods `files/…`, and the phone's core with the software phone, both ways. A transfer goes on after a restart of the core and of the phone's program.
 3. _Done, but for what only a phone shows._ The app: receive, the question on mobile data, the setting, and "share to Coy" from other apps.
-4. The agent's tool, and the row in the conversation on both sides.
+4. The agent's tool and the card in the desktop's conversation (_done_), and the card on the phone.
 5. The other direction for an agent on the phone, with issue #41.
+
+## The agent's tool
+
+`send_to_phone` takes one to twenty files, a line for the person and, when several phones are paired, the name of one. It offers the files and answers at once, for a phone may be off for a day.
+
+1. **It is there whether a phone is paired or not.** A list of tools that moved with the phones would throw the prompt cache away (ADR 0026). So the tool stands in the list of those that are loaded when they are needed, where it costs a session one line, and that line names no phone. Which phones there are, only an answer of the tool says.
+2. **Each file is judged as a `read` of it.** The path is put to the session's policy under the name `read`, so every hook and every question that keeps a reading tool from a file keeps this one from it, also a hook that has never heard of phones. A hook that would have something else read instead refuses the file. The files that may go do so, and the answer says of each what became of it.
+3. **A file that can hold a secret is asked about every time.** The list that says which these are is the one that already keeps such files from paired devices and out of hand-offs between sessions. No mode, no earlier answer and no judge replaces the person here, and where nobody can be asked the file stays. Reading such a file is allowed without a question in most modes, but here the file itself goes to another device.
+4. **The judges of auto mode read more than the arguments.** A path does not say how large a file is, that it can hold a secret, or that it leaves the computer. A tool can now say what a call would do, and this one does. The words are Coy's, not the model's.
+5. **Several phones and none named: nothing goes.** They can belong to two people. The answer names them.
+6. **A sub-agent's file comes from the session at the top.** That is the one the person knows, and the one the phone can open.
+7. **The result names each transfer in `toolMeta`** (`send-to-phone`), or a word for why there is none, so that a screen can follow the files and say it in the person's language.
+
+## The card in the conversation
+
+The call is over at once, and its card follows the files for as long as they take. The model of it lies in `coy-presentation`, which the phone's Rust uses too.
+
+1. **One question for all cards.** The desktop asks `files/list` and `reach/read` once for each connection, and then goes by `files/changed` and `reach/updated`. News of a file that no open conversation shows draws nothing.
+2. **The card says when the core has forgotten a file.** Its name, its size and the phone's name are in the call itself. How it fared is not, and the card does not guess.
+3. **A file that waits says what for**: access that is off, a phone that is not connected, other files before it, or the person. The core does not hear whether a phone asks because of mobile data or because it always asks. So the card says what is true of both: on mobile data the phone asks first, and the answer is given there. A phone that is there gets three seconds before the card says so, for on Wi-Fi it answers by itself.
+4. **What did not go says why and what helps**, in the words that the phone's app has for the same case. "Try again" is offered only where the core would go on.
 
 ## On Android
 
@@ -60,6 +81,7 @@ Found out on 2026-12-24, in Android's documentation and its sources (`main`), an
 
 ## Known limits
 
+- What an archive holds is not looked at, and a secret under a harmless name is not known as one. The question of the agent's tool guards against a slip. An agent that may use the shell can copy a file under another name first.
 - The reserve is kept for each volume as the system numbers it. Two volumes that share their free space (subvolumes of btrfs, volumes in one container of APFS) count as two when promises are added up. The look while writing still keeps the reserve.
 - A family of emoji in a name falls apart into its members, because the character that joins them has no width of its own.
 - Other bytes under the same size and time of change, deeper than the last 1 MiB of what is held, cannot be noticed.

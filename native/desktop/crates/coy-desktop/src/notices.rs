@@ -2,9 +2,13 @@
 //! it carries; any other is shown as the core wrote it.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use coy_i18n::{Arg, Strings};
 use coy_presentation::{Failure, Notice};
+use gpui_kit::Global;
+
+use crate::model_picker::{ModelChoice, Names};
 
 /// A code, what must stand in the notice's names, and the phrase.
 type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static str);
@@ -193,12 +197,43 @@ pub fn is_route_change(notice: &Notice) -> bool {
     matches!(notice.code.as_deref(), Some("route-switched" | "route-recovered"))
 }
 
+/// The providers and the models by the names that the pickers have for them. Those that the person has named the core calls by their ids.
+#[derive(Default)]
+pub struct Called {
+    pub providers: Names,
+    pub models: Rc<Vec<ModelChoice>>,
+}
+
+impl Global for Called {}
+
+impl Called {
+    /// A change of the route, with both models as they are called everywhere else in the window.
+    pub fn in_notice(&self, notice: &Notice) -> Notice {
+        let mut notice = notice.clone();
+        if is_route_change(&notice) {
+            notice.params.iter_mut().filter(|(name, _)| ["from", "to"].contains(&name.as_str())).for_each(|(_, said)| *said = self.name(said));
+        }
+        notice
+    }
+
+    /// `said` is a model, or `provider · model` where the model alone would not tell the two apart.
+    fn name(&self, said: &str) -> String {
+        let (provider, model) = said.split_once(" \u{b7} ").map_or((None, said), |(provider, model)| (Some(provider), model));
+        let mut known = self.models.iter().filter(|it| it.id == model && provider.is_none_or(|provider| it.provider == provider)).map(|it| &it.name);
+        // Two servers may each have a model of this id, and the person another name for each.
+        let model = known.next().filter(|name| known.all(|other| other == *name)).map_or(model, String::as_str);
+        let provider = provider.map(|provider| self.providers.get(provider).map_or(provider, String::as_str));
+        provider.into_iter().chain([model]).collect::<Vec<_>>().join(" \u{b7} ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};
     use coy_presentation::{Failure, Notice};
 
-    use super::{PHRASES, failure, failure_reason, route_reason, text};
+    use super::{Called, PHRASES, failure, failure_reason, route_reason, text};
+    use crate::model_picker::{ModelChoice, Names};
 
     fn notice(code: &str, params: &[(&str, &str)]) -> Notice {
         let params = params.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
@@ -216,6 +251,22 @@ mod tests {
         let judge = notice("auto-mode-first-judge-failed", &[("tool", "shell"), ("cause", "timeout")]);
         assert_eq!(text(&en, &judge), "The first judge gave no verdict on shell, so the second one decides. It did not answer in time.");
         assert_eq!(text(&en, &notice("stop-hook-limit-reached", &[])), "Stop hook continuation limit (1) reached; ending turn.");
+    }
+
+    #[test]
+    fn a_route_change_calls_the_models_what_the_person_does() {
+        let models = [("custom-1", "coder", "My coder"), ("custom-2", "coder", "My coder"), ("custom-1", "x", "One"), ("custom-2", "x", "Two")];
+        let models = models.map(|(provider, id, name)| ModelChoice::plain(provider, id, Some(name))).to_vec();
+        let called = Called { providers: Names::new([("custom-1".to_owned(), "Lab".to_owned())].into()), models: models.into() };
+        let said = |code: &str, from: &str, to: &str| {
+            let notice = called.in_notice(&notice(code, &[("from", from), ("to", to), ("reason", "auth")]));
+            (notice.params["from"].clone(), notice.params["to"].clone())
+        };
+        let both = |from: &str, to: &str| (from.to_owned(), to.to_owned());
+        assert_eq!(said("route-switched", "coder", "Claude Opus 5.5"), both("My coder", "Claude Opus 5.5"), "of others the core has the name");
+        assert_eq!(said("route-switched", "custom-1 \u{b7} x", "custom-2 \u{b7} x"), both("Lab \u{b7} One", "custom-2 \u{b7} Two"));
+        assert_eq!(said("route-recovered", "x", "Antigravity \u{b7} Gemini 4"), both("x", "Antigravity \u{b7} Gemini 4"), "nobody knows which x");
+        assert_eq!(said("provider-model-substituted", "coder", "x"), both("coder", "x"));
     }
 
     #[test]

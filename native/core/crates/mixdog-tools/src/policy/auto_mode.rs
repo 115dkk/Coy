@@ -108,6 +108,8 @@ pub struct JudgeCall<'a> {
     pub thread_id: &'a ThreadId,
     pub tool: &'a str,
     pub args: &'a Value,
+    /// What the tool says the call would do ([`Tool::effect`](mixdog_core_api::domain::tool::Tool::effect)).
+    pub effect: Option<&'a Value>,
     pub cwd: &'a Path,
     pub recent_user_text: &'a [String],
 }

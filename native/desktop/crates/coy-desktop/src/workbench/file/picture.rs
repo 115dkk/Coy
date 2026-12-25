@@ -131,11 +131,7 @@ impl Picture {
 }
 
 pub fn bytes(count: usize) -> String {
-    match count {
-        0..1_000 => format!("{count} B"),
-        1_000..1_000_000 => format!("{:.0} KB", count as f64 / 1e3),
-        _ => format!("{:.1} MB", count as f64 / 1e6),
-    }
+    crate::strings::size(count as u64)
 }
 
 /// A picture that a page names.

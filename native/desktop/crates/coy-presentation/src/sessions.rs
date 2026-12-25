@@ -94,7 +94,10 @@ impl Activity {
 pub struct ContextUse {
     /// Tokens, as the provider last counted them, else as the core estimates them.
     pub used: i64,
+    /// So many can be used.
     pub window: i64,
+    /// The size that `window` is, or a part of: some models keep a rest to themselves.
+    pub size: i64,
 }
 
 impl ContextUse {
@@ -103,13 +106,25 @@ impl ContextUse {
         let first = |values: [&Json; 2]| values.into_iter().find_map(|value| value.as_i64().filter(|n| *n > 0));
         let stats = &context["stats"];
         let used = first([&stats["currentContextTokens"], &stats["currentEstimatedContextTokens"]])?;
-        Some(Self { used, window: first([&context["displayContextWindow"], &context["contextWindow"]])? })
+        let window = first([&context["displayContextWindow"], &context["contextWindow"]])?;
+        Some(Self { used, window, size: first([&context["rawContextWindow"], &Json::Null]).unwrap_or(window) })
+    }
+
+    /// Whether what is used has no room in a context of `size`. Then the core puts a summary in the place of the conversation before the
+    /// next answer, unless the person has switched Auto-compact off.
+    pub fn exceeds(&self, size: i64) -> bool {
+        i128::from(self.used) * i128::from(self.size) >= i128::from(size) * i128::from(self.window)
     }
 
     /// Of a hundred, rounded; anything used is at least one.
     pub fn percent(&self) -> i64 {
         ((self.used * 100 + self.window / 2) / self.window).max(1)
     }
+}
+
+/// The size that was chosen for the thread's context, or the default of its model (`route` as for [`Route`]).
+pub(crate) fn read_chosen_window(route: &Json) -> Option<i64> {
+    route["selectedContextWindow"].as_i64().filter(|tokens| *tokens > 0)
 }
 
 /// Until when the provider holds the thread's prompt cache (`context` as for [`ContextUse`]). `None` where nothing was sent, and for
@@ -215,6 +230,8 @@ pub struct Approval {
     pub target: Option<String>,
     /// The folder a call runs in, when the request names one.
     pub folder: Option<String>,
+    /// The name of the phone that the files of `target` are for.
+    pub phone: Option<String>,
     /// The remember scopes the request offers beyond answering once.
     pub remember: Vec<ApprovalRemember>,
     pub can_answer: bool,
@@ -282,6 +299,7 @@ impl Approval {
             reason: text("reason"),
             target: text("target").or_else(|| arg("command")),
             folder: text("cwd").or_else(|| arg("cwd")).or_else(|| arg("workdir")).filter(|folder| !folder.is_empty()),
+            phone: arg("phone").filter(|phone| !phone.is_empty()),
             remember,
             can_answer,
         })

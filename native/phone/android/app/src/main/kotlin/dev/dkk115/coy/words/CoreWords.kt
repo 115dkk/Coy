@@ -113,6 +113,7 @@ internal val OF_TOOL: Map<String, Int> =
         "media" to R.string.core_media,
         "office" to R.string.core_document_work,
         "react" to R.string.core_reaction,
+        "send_to_phone" to R.string.core_send_to_phone,
         "session" to R.string.core_session_management,
         "setup" to R.string.core_setup,
         "todo" to R.string.core_plan_updates,

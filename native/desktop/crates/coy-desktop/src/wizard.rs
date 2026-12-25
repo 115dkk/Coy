@@ -4,12 +4,13 @@
 
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{Icon, IconName, IndexPath, h_flex, v_flex};
+use gpui_kit::component::select::{Select, SelectEvent};
+use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Value, json};
 
+use crate::about_you::{self, Choice, EXPERIENCE, EXPERIENCE_HELP, List, WIDE};
 use crate::account;
 use crate::confirm::{Question, ask};
 use crate::connection::Core;
@@ -21,25 +22,6 @@ use crate::settings::appearance_tiles;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{Look, action, error_notice, field, muted};
-
-/// One choice of a profile picker: the id the core stores and the label it gave (a catalog key).
-#[derive(Clone)]
-pub struct Choice {
-    id: String,
-    label: SharedString,
-}
-
-impl SelectItem for Choice {
-    type Value = String;
-
-    fn title(&self) -> SharedString {
-        self.label.clone()
-    }
-
-    fn value(&self) -> &Self::Value {
-        &self.id
-    }
-}
 
 pub enum WizardEvent {
     /// Finished or skipped: onboarding is marked complete.
@@ -53,8 +35,8 @@ pub struct WizardView {
     wizard: Wizard,
     profile: Option<Profile>,
     title: Entity<InputState>,
-    levels: Option<Entity<SelectState<Vec<Choice>>>>,
-    languages: Option<Entity<SelectState<Vec<Choice>>>>,
+    levels: Option<List>,
+    languages: Option<List>,
     providers: Entity<ProvidersPanel>,
     pending: bool,
     error: Option<(SharedString, Option<SharedString>)>,
@@ -113,13 +95,10 @@ impl WizardView {
 
     fn adopt_profile(&mut self, profile: Profile, window: &mut Window, cx: &mut Context<Self>) {
         self.title.update(cx, |state, cx| state.set_value(profile.title.clone(), window, cx));
-        let mut picker = |choices: &[(String, String)], selected: &str, cx: &mut Context<Self>| {
-            let items: Vec<Choice> = choices.iter().map(|(id, label)| Choice { id: id.clone(), label: t(cx, label) }).collect();
-            let index = items.iter().position(|item| item.id == selected).map(IndexPath::new);
-            cx.new(|cx| SelectState::new(items, index, window, cx))
-        };
-        let levels = picker(&profile.levels, &profile.experience_level, cx);
-        let languages = picker(&profile.languages, &profile.language, cx);
+        // Who has not answered yet has not said that it is nobody's business: the core stores both as an empty level.
+        let level = Some(profile.experience_level.as_str()).filter(|level| !level.is_empty());
+        let levels = about_you::list(about_you::levels(&profile, cx), level, window, cx);
+        let languages = about_you::list(Choice::plain(&profile.languages, cx), Some(&profile.language), window, cx);
         let save_level = cx.subscribe_in(&levels, window, |this, _, event: &SelectEvent<Vec<Choice>>, _, cx| {
             if let SelectEvent::Confirm(Some(id)) = event {
                 this.save_profile(json!({ "experienceLevel": id }), cx);
@@ -309,21 +288,17 @@ impl WizardView {
                 .child(div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(t(cx, hint)))
         };
         let row = |left: Div, control: AnyElement| h_flex().w_full().gap(px(24.)).py(px(12.)).child(left).child(div().w(px(260.)).flex_none().child(control));
-        let select = |state: &Option<Entity<SelectState<Vec<Choice>>>>, id: &'static str, cx: &mut Context<Self>| -> AnyElement {
+        let select = |state: &Option<List>, id: &'static str, menu: f32, cx: &mut Context<Self>| -> AnyElement {
             match state {
-                Some(state) => Select::new(state).id(id).placeholder(t(cx, "Select…")).into_any_element(),
+                Some(state) => Select::new(state).id(id).placeholder(t(cx, "Select…")).menu_width(px(menu)).into_any_element(),
                 None => div().into_any_element(),
             }
         };
-        let level_label = label(
-            "Experience level",
-            "How much development experience do you have? This only adjusts terminology and assumed background, not response length.",
-            cx,
-        );
-        let language_label = label("Language", "Every reply follows this language.", cx);
+        let level_label = label(EXPERIENCE, EXPERIENCE_HELP, cx);
+        let language_label = label("Response language", "Every reply follows this language.", cx);
         let title_label = label("Profile: Title", "How you are addressed.", cx);
-        let level_select = select(&self.levels, "wizard-level", cx);
-        let language_select = select(&self.languages, "wizard-language", cx);
+        let level_select = select(&self.levels, "wizard-level", WIDE, cx);
+        let language_select = select(&self.languages, "wizard-language", 260., cx);
         v_flex()
             .w_full()
             .p(px(24.))

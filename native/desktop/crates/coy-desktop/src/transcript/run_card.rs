@@ -88,13 +88,13 @@ impl TranscriptView {
         });
     }
 
-    /// The runs that were told to stop and have not ended yet, and whether the core can be `reached` to stop another.
+    /// The runs that were told to stop and have not ended yet, and whether the core can be `reached` to stop another, or a file on its way.
     pub fn set_stopping(&mut self, runs: &HashSet<String>, reached: bool, cx: &mut Context<Self>) {
         if self.stopping != *runs || self.reached != reached {
             self.stopping.clone_from(runs);
             self.reached = reached;
             for (row, view) in self.mirror.rows().iter().zip(&self.rows) {
-                if row.run().is_some_and(|card| card.part == RunPart::Begun) {
+                if row.sent().is_some() || row.run().is_some_and(|card| card.part == RunPart::Begun) {
                     view.update(cx, |_, cx| cx.notify());
                 }
             }

@@ -68,6 +68,13 @@ fn quota_windows_are_labelled_by_their_key_or_position_and_carry_the_figures_the
     assert_eq!(field_f64(&listed[0], "remainingUsd"), Some(3.0));
     assert_eq!((listed[1]["source"].as_str(), field_f64(&listed[1], "usedUsd")), (Some("own"), Some(1.0)));
     assert!(normalise_windows(None, "src").is_empty());
+    // Coy: the models that a window counts go along, and one that counts none says so.
+    let scoped = normalise_windows(
+        Some(&json!([{ "label": "Basic", "models": ["auto"] }, { "label": "7D", "except": ["argon"] }, { "label": "S", "models": [] }])),
+        "src",
+    );
+    assert_eq!((&scoped[0]["models"], scoped[0].get("except")), (&json!(["auto"]), None));
+    assert_eq!((&scoped[1]["except"], &scoped[2]["models"]), (&json!(["argon"]), &json!([])));
 }
 
 #[test]
@@ -80,13 +87,16 @@ fn only_a_subscription_account_that_has_the_feature_shows_credits() {
     assert!(credits_from_snapshot("openai-oauth", Some(&json!({ "balance": { "unit": "usd", "remainingCredits": 5 } }))).is_none());
     assert!(credits_from_snapshot("openai-oauth", Some(&json!({ "balance": { "unit": "credits", "remainingCredits": 0 } }))).is_none());
 
-    let spend = credits_from_snapshot("anthropic-oauth", Some(&json!({ "balance": { "remainingUsd": 7, "budgetUsd": 20, "spentUsd": 13 } }))).unwrap();
-    assert_eq!(
-        (spend["unit"].as_str(), field_f64(&spend, "balance"), field_f64(&spend, "monthlyLimit"), field_f64(&spend, "spent")),
-        (Some("usd"), Some(7.0), Some(20.0), Some(13.0))
-    );
-    let extra = credits_from_snapshot("anthropic-oauth", Some(&json!({ "quotaWindows": [{ "label": "EXTRA", "limitUsd": 20, "usedUsd": 5 }] }))).unwrap();
-    assert_eq!(field_f64(&extra, "balance"), Some(15.0), "the limit less what was spent");
+    let held = json!({ "balance": { "remainingUsd": 7, "budgetUsd": 20, "spentUsd": 13, "currency": "EUR" } });
+    let held = credits_from_snapshot("anthropic-oauth", Some(&held)).unwrap();
+    assert_eq!(held, json!({ "unit": "usd", "balance": 7, "monthlyLimit": 20, "spent": 13, "currency": "EUR" }));
+    // What the monthly limit leaves is not what the account holds: the provider has said nothing of that here.
+    let limit = credits_from_snapshot("anthropic-oauth", Some(&json!({ "balance": { "budgetUsd": 150, "spentUsd": 0 } }))).unwrap();
+    assert_eq!(limit, json!({ "unit": "usd", "balance": null, "monthlyLimit": 150, "spent": 0 }));
+    let window = json!({ "quotaWindows": [{ "label": "EXTRA", "limitUsd": 20, "usedUsd": 5, "remainingUsd": 15 }] });
+    let extra = credits_from_snapshot("anthropic-oauth", Some(&window)).unwrap();
+    assert_eq!(extra, json!({ "unit": "usd", "balance": null, "monthlyLimit": 20, "spent": 5 }));
+    assert!(super::dashboard::snapshot_remaining(Some(&window)).is_none());
     assert!(credits_from_snapshot("anthropic-oauth", Some(&json!({}))).is_none());
     assert!(credits_from_snapshot("grok-oauth", Some(&json!({ "balance": { "unit": "credits", "remainingCredits": 5 } }))).is_none());
 }

@@ -2,11 +2,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use mixdog_agent::env::GateCall;
+use mixdog_agent::env::GateDecision;
 use mixdog_agent::env::McpCatalog;
 use mixdog_agent::env::NoGuards;
 use mixdog_agent::env::NullObserver;
 use mixdog_agent::env::PolicyGate;
 use mixdog_agent::env::PolicyGateParts;
+use mixdog_agent::env::ToolGate;
 use mixdog_agent::env::ToolHooks;
 use mixdog_agent::tools::Pipeline;
 use mixdog_agent::tools::run_nested;
@@ -108,6 +111,26 @@ impl PipelineDispatcher {
             cwd: cwd.to_path_buf(),
             cancel,
         })
+    }
+}
+
+impl PipelineDispatcher {
+    /// Whether the calling session may `read` the file at `path` now: judged as that call of it would be, by its surface, its hooks
+    /// and the questions they put to the person, with nothing read. `Err` is the refusal.
+    pub async fn may_read(&self, ctx: &ToolContext, path: &Path) -> Result<(), String> {
+        let Some(live) = self.sessions.session(&ctx.thread_id) else {
+            return Err(format!("session {} is not running", ctx.thread_id.as_str()));
+        };
+        let gate = self.gate(live, &ctx.thread_id, ctx.cwd.as_path(), ctx.approvals.clone(), ctx.cancel.clone());
+        let call = GateCall::new("read", serde_json::json!({ "file_path": path.to_string_lossy() }));
+        match gate.check_call(ctx.call_id.as_str(), &call).await {
+            GateDecision::Allow => Ok(()),
+            // Whatever the hook wants read in its place, it is not this file as it is.
+            GateDecision::Rewrite(_) => Err("a hook changes how this file is read".to_owned()),
+            GateDecision::Deny(text) => Err(text),
+            GateDecision::AutoModeDeny(refusal) => Err(refusal.text),
+            GateDecision::Ask(ask) => Err(ask.reason),
+        }
     }
 }
 

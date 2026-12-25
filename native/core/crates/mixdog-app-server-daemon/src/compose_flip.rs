@@ -1200,6 +1200,8 @@ pub struct Real {
     pub defaults_separation: mixdog_app_protocol::v1::DefaultsSeparation,
     /// The control route's follow of the config (`RouteService::follow_config`), kept for the core's life: dropping it ends the follow.
     pub control_route_sync: mixdog_core_config::config::AdoptionGuard,
+    /// Coy: the follow of the context size for all models, kept in the same way.
+    pub context_size_sync: mixdog_core_config::config::AdoptionGuard,
     /// The cell `compose()` puts into `ComposedCore` as its `lifecycle` (flip-caller-1): `serving::start` binds the built `Lifecycle` into it.
     pub late_lifecycle: Arc<crate::late_lifecycle::LateLifecycle>,
     /// The five owners of per-connection state, bound by `real_core` and read by `CoreHandle::connection_closed` through `ComposedCore::connection_owners()`.
@@ -2024,11 +2026,22 @@ fn model_settings(config: &Config) -> Arc<dyn Fn() -> serde_json::Map<String, se
     Arc::new(move || config.agent().get("modelSettings").and_then(serde_json::Value::as_object).cloned().unwrap_or_default())
 }
 
+/// Coy: the size of the context for all models goes by the config from now on, at every document that the core takes over. This runs before the
+/// follow of the control route, so that a route resolved by the same document has the new size.
+fn follow_context_size(config: &Config) -> mixdog_core_config::config::AdoptionGuard {
+    use mixdog_ai::service::common_context::{SECTION, adopt};
+    adopt(config.full().get(SECTION));
+    let read = config.clone();
+    config.on_adoption(move || adopt(read.full().get(SECTION)))
+}
+
 pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let boot = b.log.clone();
     boot.boot_mark("real-core-start");
     // ---- 1. state, config ---------------------------------------------------------------------
     let (state, config, defaults_separation) = open_state_and_config(&b).await?;
+    // Before anything asks for a model's window.
+    let context_size_sync = follow_context_size(&config);
     // Node's `surfaceGeneration`: the extension and feature seams move it, the Lead's surface host checks an empty thread against it.
     let surface_generation = mixdog_core::run_host::surface_host::SurfaceGeneration::default();
 
@@ -3015,7 +3028,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             announce: plugins_announce.clone(),
         },
         setup_ui: late_setup_ui.clone(), // TRUE CYCLE (pool -> setup tool -> SetupRequests -> setup_ui -> directory -> pool): bound after `TurnPath::new`
-        network_proxy,
+        network_proxy: network_proxy.clone(),
         routed_clients,
         session_cwds: Arc::new(crate::compose_domains::HeaderCwds(late_headers.clone())),
         compaction_host: config_hosts.clone(),
@@ -3494,6 +3507,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // What `session bots` reads besides the catalog; its report watches are the home delivery's, bound once that exists (in `verify_bound`).
     let bot_world = Arc::new(crate::late_session::DaemonBotWorld::new(bot_ids.clone(), config.clone(), channel_admin.clone(), held_requests.clone()));
     let thread_callers = Arc::new(mixdog_core::run_host::tool_pool::callers::ThreadCallers::new(thread_state.clone(), heartbeats.clone(), unattended.clone()));
+    // What `send_to_phone` asks of its session; the policy is bound with the dispatcher, in `verify_bound`.
+    let phone_sender = Arc::new(mixdog_core::run_host::tool_pool::phone_sender::PhoneSender::new(thread_callers.clone(), late.clone()));
     let mut tool_pool: Vec<Arc<dyn mixdog_core_api::domain::tool::Tool>> = mixdog_tools::orch::register::tools(mixdog_tools::orch::register::Services {
         facts: thread_callers.clone(),
         sessions: Arc::new(
@@ -3596,6 +3611,12 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         office_writes: Arc::new(mixdog_tools::orch::office_writes::TurnReviewWrites::new(Arc::new(
             mixdog_core_review::turn_review::seams::ToolReviewRecorder::new(turn_review.clone(), Arc::new(crate::late_session::LiveThreadCwd(late.clone()))),
         ))),
+        send_to_phone: mixdog_tools::orch::send_to_phone::Parts {
+            phones: Arc::new(crate::files::AgentsPhones(reach.clone())),
+            session: phone_sender.clone(),
+            secrets: mixdog_services::task_reports::collect::sensitive_scopes(&[home.clone(), mixdog_home.clone(), b.data_dir.clone()]),
+            io: b.tokens.interactive_io,
+        },
         data_dir: b.data_dir.to_string_lossy().into_owned(),
         todos: early.todos.clone(),
         goals: early.goals.clone(),
@@ -4862,6 +4883,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         .with_mcp(path.turn_settings.clone()),
     );
     late_dispatcher.bind(pipeline_dispatcher.clone()).map_err(|_| ComposeError::AlreadyBound("tool dispatcher"))?;
+    phone_sender.bind(pipeline_dispatcher.clone()).map_err(ComposeError::AlreadyBound)?;
     // An ACP agent is listed its session's tool surface; a call of one runs in the turn that made it (the `acpAgents` feature, phase 2).
     let handed_tools =
         Arc::new(crate::acp_tools::AgentSessionTools(mixdog_core::run_host::assemble::handed_tools::HandedTools::new(acp_next), call_board.clone()));
@@ -6525,7 +6547,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let browser_engine = Arc::new(browser_engine);
     builder.register(browser_engine.clone())?;
     // browser/surface/{attach,close}, host/browser/pages: the pages of the engine hosts the core starts itself, for this computer's desktop.
-    let page_engine = crate::engine_process::ComposedEngine::new(&b.outgoing, &native_paths, b.tokens.interactive_io, &b.data_dir, &close_requested).await;
+    let page_engine =
+        crate::engine_process::ComposedEngine::new(&b.outgoing, &native_paths, &network_proxy, b.tokens.interactive_io, &b.data_dir, &close_requested).await;
     builder.register(page_engine.supervisor.clone())?;
     // The desktop's loopback browser bridge runs each command it accepts through the same engine and host commands (browser/bridge/*).
     builder.register(Arc::new(mixdog_tools::desktop::browser_bridge_run::BrowserBridgeRun::new(
@@ -6590,6 +6613,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         &*late_listing,
         &*late_send,
         &*late_attachments,
+        &*phone_sender,
         &*late_bot_sources,
         &*late_skills,
         &*project_workspaces,
@@ -6651,6 +6675,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         screens,
         defaults_separation,
         control_route_sync,
+        context_size_sync,
         late_lifecycle,
         connection_owners,
         local_dialer: late_dialer.clone(),

@@ -52,6 +52,8 @@ const CONNECTOR_LEVELS: [&str; 3] = ["disabled", "needs_approval", "auto"];
 const DETAIL_FIELDS: [&str; 11] = ["to", "cc", "subject", "merchant", "amount", "currency", "recurrence", "count", "size", "messages", "more"];
 const TEXT_LIMIT: usize = 200;
 const PAYLOAD_LIMIT: usize = 40_000;
+/// More than twenty of the longest paths take: a question that hid one of its files would be answered blindly.
+const TARGET_LIMIT: usize = 100_000;
 const FAVICON_DATA_URL_LIMIT: usize = 16 * 1024;
 const SNAPSHOT_DATA_URL_LIMIT: usize = 200 * 1024;
 const MAX_SNAPSHOT_DIM: u64 = 4096;
@@ -229,6 +231,11 @@ fn human_request_fields(input: &Obj) -> Obj {
         }
         if flag(input, "lastingOnly") {
             fields.insert("lastingOnly".into(), json!(true));
+        }
+        // What the question is about, a line each, where a card would not find it in the arguments: files that are to leave.
+        let target = text(input.get("target"), TARGET_LIMIT);
+        if !target.is_empty() {
+            fields.insert("target".into(), json!(target));
         }
     }
     match kind {

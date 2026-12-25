@@ -58,6 +58,10 @@ use super::reminders::with_turn_reminders;
 /// selected by this exact text.
 pub(crate) const OAUTH_SYSTEM_PREFIX: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
 
+/// What follows that line at once. A model that believes it takes what it knows of Claude Code for what this program can do.
+const OAUTH_SYSTEM_CORRECTION: &str = "The line above only names the sign-in that this request uses. You do not run in Claude Code: who you are, \
+which tools you have and how this program works is said below. Do not take what you know of Claude Code for true of this program.";
+
 const MAX_CACHE_BREAKPOINTS: usize = 4;
 const MAX_TOKENS_FLOOR: u32 = 8192;
 const MAX_TOKENS_SAFETY_CAP: u32 = 128000;
@@ -291,7 +295,11 @@ fn system_blocks(flavor: Flavor, items: &[(&str, Tier)], cache: &CacheStrategy) 
         }
         // Anthropic joins system blocks with no separator: every block after
         // the first opens with a paragraph break.
-        let text = if blocks.is_empty() { body.to_owned() } else { format!("\n\n{body}") };
+        let text = match blocks.len() {
+            0 => body.to_owned(),
+            1 if flavor == Flavor::OAuth => format!("\n\n{OAUTH_SYSTEM_CORRECTION}\n\n{body}"),
+            _ => format!("\n\n{body}"),
+        };
         let block_index = blocks.len();
         blocks.push(text_block(text));
         match tier {

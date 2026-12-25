@@ -322,6 +322,7 @@
     <string name="core_search_count_patterns">%1$d 件のパターンを検索</string>
     <string name="core_search_web">Web 検索</string>
     <string name="core_search_web_count_times">Web 検索 %1$d 回</string>
+    <string name="core_send_to_phone">スマートフォンに送信</string>
     <string name="core_session_creation">セッション作成</string>
     <string name="core_session_management">セッション管理</string>
     <string name="core_session_message">セッションメッセージ</string>
