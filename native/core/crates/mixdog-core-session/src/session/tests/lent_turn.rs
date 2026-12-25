@@ -67,6 +67,12 @@ async fn however_a_lent_turn_ends_the_session_has_its_own_model_and_tools_again(
         if end == "stopped" {
             let header = handle.cell.header.load_full();
             assert_eq!((&header["model"], &own(&header)["model"]), (&json!("fixture"), &json!("claude-opus-5-1")), "while it is lent");
+            // The person sees who runs, and picks from the session's own model.
+            let Reply::Value(read) = handle.request(request("thread/read", json!({ "threadId": handle.id }), "op-read")).await.expect("read") else {
+                panic!("a value")
+            };
+            let route = &read["state"]["route"];
+            assert_eq!((&route["model"], &route["sessionModel"]), (&json!("claude-opus-5-1"), &json!("fixture")));
             handle.interrupt(&TurnId::from(started["turnId"].as_str().expect("a turn")), None).expect("stopped");
         }
         eventually_on!(&[&rig.store.committed, &handle.cell.stepped], || settled_idle(&handle).then_some(())).await;

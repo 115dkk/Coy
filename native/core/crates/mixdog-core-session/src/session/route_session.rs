@@ -730,8 +730,8 @@ mod tests {
         let threads: Arc<dyn ThreadState> = Arc::new(SessionThreads::new(directory.clone()));
         let quiet = Arc::new(Quiet);
         let adapter =
-            Arc::new(SessionRouteAdapter::new(directory, threads.clone(), Arc::new(NullWire), quiet.clone(), quiet.clone(), quiet, rig.clock.clone()));
-        let session = SessionHops::new(adapter).open(&thread).expect("loaded");
+            Arc::new(SessionRouteAdapter::new(directory.clone(), threads.clone(), Arc::new(NullWire), quiet.clone(), quiet.clone(), quiet, rig.clock.clone()));
+        let session = SessionHops::new(adapter.clone()).open(&thread).expect("loaded");
         let before = session.header().expect("open");
         let write =
             HopWrite { chain: Vec::new(), primary: None, index: 0, failures: Vec::new(), checkpoint_route_changed: false, lent_for: Some("turn-1".into()) };
@@ -744,9 +744,27 @@ mod tests {
         for key in ["provider", "model", "account", "wireRoute", "routeFallbacks"] {
             assert_eq!(home.get(key), before.get(key), "{key}");
         }
+        // The order of a session can be read anew meanwhile. Only another model ends the loan by hand.
+        let header = session.header().expect("open");
+        assert!(route_fields(&header, &obj(json!({ "routeFallbacks": [] }))).unset.iter().all(|key| key != KEY));
+        assert!(route_fields(&header, &obj(json!({ "provider": "openai", "model": "gpt-b" }))).unset.iter().any(|key| key == KEY));
         session.restore_hop(7, (*before).clone()).await.expect("taken back");
         let back = session.header().expect("open");
         assert_eq!((&back["model"], &back["wireRoute"], back.contains_key(KEY)), (&json!("claude-x"), &pin, false));
+
+        // The effort is raised while the turn is lent: the next turn is the session's own model with it.
+        let route = obj(json!({ "provider": "local", "model": "fixture", "account": null }));
+        session.write_hop_with_token(8, route, &write).await.expect("hop").expect("open session");
+        let raised = obj(json!({ "provider": "anthropic", "model": "claude-x", "effort": "high", "effectiveEffort": "high" }));
+        let records = Arc::new(SessionThreads::new(directory.clone()));
+        let routes = mixdog_core_ports::ports::route::SessionRoutes::new(records.clone(), records, adapter, Arc::new(Live(raised)));
+        assert_eq!(routes.tuning_pick(&thread).await.unwrap().unwrap()["model"], "claude-x");
+        routes.tune(&thread).await.unwrap();
+        let change = mixdog_agent::lent_turn::header::give_back(&session.header().expect("open"), 1).expect("a loan");
+        threads.patch_header(&thread, change.set, change.unset).await.expect("the way back");
+        routes.apply_pending(&thread).await.unwrap();
+        let next = session.header().expect("open");
+        assert_eq!((&next["model"], &next["effort"], next.contains_key("pendingRoute")), (&json!("claude-x"), &json!("high"), false));
     }
     /// `continueSessionInModel`'s session half over a real session: the boundary goes on the
     /// reply, the route lands as a cross-provider change, and the switch row follows the reply.
@@ -1066,10 +1084,10 @@ fn route_fields(header: &Header, route: &Route) -> HeaderChange {
         for key in ["routeFallbackIndex", "routeFallbackFailures", "routeFallbackPrimary"] {
             unset(&mut change, key);
         }
-        // Nor does a session that is given a route go back to the one it lent its turn from.
-        if header.contains_key(mixdog_agent::lent_turn::header::KEY) {
-            unset(&mut change, mixdog_agent::lent_turn::header::KEY);
-        }
+    }
+    // Coy: a session that is given another model does not go back to the one it lent its turn from.
+    if truthy(route.get("model")) && header.contains_key(mixdog_agent::lent_turn::header::KEY) {
+        unset(&mut change, mixdog_agent::lent_turn::header::KEY);
     }
     if let Some(source) = route.get("routeFallbackSource") {
         if truthy(Some(source)) {
