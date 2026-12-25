@@ -91,6 +91,8 @@ pub mod transcript;
 pub mod ultracode_settings;
 pub mod updates;
 pub mod usage;
+pub mod usage_page;
+pub mod used;
 pub mod verdict;
 pub mod visits;
 pub mod when_stopped;

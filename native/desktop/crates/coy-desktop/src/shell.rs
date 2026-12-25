@@ -72,7 +72,9 @@ mod ultracode_switch;
 mod update_mark;
 mod was_open;
 
-pub use task_folders::{delete_task_folder, folder_settings_changed, go_on_with, look_at_project, open_session, session_in, title_of_folder, worker_of};
+pub use task_folders::{
+    delete_task_folder, folder_settings_changed, go_on_with, look_at_project, open_session, open_worked_session, session_in, title_of_folder, worker_of,
+};
 
 /// The sections of the core's configuration that a page of Settings shows.
 const SHOWN_IN_SETTINGS: [&str; 6] =
@@ -966,7 +968,12 @@ impl Shell {
                 let thread = transcript.read(cx).thread_id().to_owned();
                 this.open_attachment(thread, id.clone(), cx);
             }
-            TranscriptEvent::ShowUsage => this.show_settings(Category::Usage, cx),
+            TranscriptEvent::ShowUsage => {
+                this.show_page(Page::Settings, cx);
+                if let Some(settings) = &this.settings {
+                    settings.update(cx, |settings, cx| settings.show_limits(cx));
+                }
+            }
             TranscriptEvent::GoBack(point) => this.go_back(transcript.read(cx).thread_id().to_owned(), point.clone(), false, window, cx),
             TranscriptEvent::BranchOff(point) => this.branch_off(transcript.read(cx).thread_id().to_owned(), point.clone(), window, cx),
             TranscriptEvent::ChangeTurn { end, checkpoint, again } => {
