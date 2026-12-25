@@ -235,6 +235,7 @@ impl TranscriptView {
         let texts = parts(&self.mirror.rows()[at], &cx.global::<I18n>().0, drawn.as_ref());
         let places: Vec<_> = texts.iter().flat_map(|(part, text)| found::marks(text, &goal.words).into_iter().map(|range| (*part, range))).collect();
         let first = (!places.is_empty()).then_some(0);
+        self.unfold_row(at, cx);
         self.rail.update(cx, |rail, _| rail.leave_end());
         self.lead_to(ListOffset { item_ix: at, offset_in_item: px(0.) }, cx);
         self.rows[at].update(cx, |row, cx| {
@@ -388,13 +389,15 @@ impl TranscriptView {
         let view = this.read(cx);
         let rows = view.mirror.rows();
         let found = rows.iter().position(|other| other.id() == row)?;
-        let shapes: Vec<_> = rows[..=found].iter().map(|row| rows::shape(row)).collect();
-        let drawn = view.rows[..=found].to_vec();
-        let lead = view.lead();
-        let gap = |at: usize| px(rows::gap_before(at.checked_sub(1).map(|before| shapes[before]), shapes[at]) + if at == 0 { lead } else { 0. });
+        let (rooms, drawn) = (view.rooms(), view.rows[..=found].to_vec());
+        let gap = |at: usize| px(rooms[at].unwrap_or_default());
         let (mut at, mut offset) = (found, y + gap(found) - above);
         while offset < Pixels::ZERO && at > 0 {
             at -= 1;
+            // Of a row that is folded away there is nothing to measure.
+            if rooms[at].is_none() {
+                continue;
+            }
             let room = size(AvailableSpace::Definite(width), AvailableSpace::MinContent);
             offset += gap(at) + drawn[at].clone().into_any_element().layout_as_root(room, window, cx).height;
         }
@@ -431,7 +434,8 @@ impl TranscriptView {
         let Some(at) = self.mirror.rows().iter().position(|row| row.id() == id) else { return };
         self.finding.current = Some((id, nth));
         self.rail.update(cx, |rail, _| rail.leave_end());
-        let seen = self.finding.laid_out.borrow().contains(&at);
+        // What was folded away until now has not been seen.
+        let seen = !self.unfold_row(at, cx) && self.finding.laid_out.borrow().contains(&at);
         let top = if seen { self.scroller.read(cx).logical_scroll_top() } else { ListOffset { item_ix: at, offset_in_item: px(0.) } };
         self.lead_to(top, cx);
         self.show_places(cx);
