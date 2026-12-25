@@ -263,6 +263,10 @@ pub fn catalog_row_of<H: HeaderFields + ?Sized>(session: &str, log_id: &str, bas
     if let Some(run @ Value::String(_)) = get(h, crate::agent_mode::ULTRACODE_RUN) {
         s.insert(crate::agent_mode::ULTRACODE_RUN.into(), run.clone());
     }
+    // Coy: how far it is with its steps, for the list (ADR 0036). A row that an older core wrote has none until its next write.
+    if let Some(far) = mixdog_protocol::TodoProgress::of(get(h, "todo")) {
+        s.insert("todo".into(), json!(far));
+    }
     // The model held for the next turn: what an idle worker shows, read from here once its session is not loaded.
     if let Some(pick @ Value::Object(_)) = get(h, "pendingRoute") {
         s.insert("pendingRoute".into(), pick.clone());

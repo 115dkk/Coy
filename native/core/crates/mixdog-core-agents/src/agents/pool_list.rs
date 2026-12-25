@@ -39,7 +39,6 @@ mod rows_tests;
 
 const TAG_TOMBSTONE_TTL_MS: f64 = 7.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 const AGENT_PANE_VISIBLE_MS: f64 = 60.0 * 60.0 * 1000.0;
-const TODO_STATUSES: [&str; 4] = ["pending", "in_progress", "completed", "abandoned"];
 const IN_FLIGHT_STAGES: [&str; 5] = ["connecting", "requesting", "streaming", "tool_running", "cancelling"];
 const SESSION_CANCEL_FIELDS: [&str; 7] = ["cancelStatus", "status", "state", "lastStatus", "stage", "outcome", "terminationReason"];
 
@@ -255,15 +254,6 @@ fn stamp_ms(value: Option<&Value>) -> f64 {
     positive(date_parse(&text))
 }
 
-/// `oneLine(value)`: whitespace runs folded to one space.
-fn one_line(value: Option<&Value>) -> String {
-    let text = match value {
-        None | Some(Value::Null) => String::new(),
-        Some(value) => value_to_string(value),
-    };
-    mixdog_js::js_words(&text).collect::<Vec<_>>().join(" ")
-}
-
 /// `Object.values(workers)` / the list: a worker index stores its rows either way.
 fn worker_rows(index: Option<&Value>) -> Vec<Value> {
     let Some(workers) = index.and_then(|index| get(index, "workers")) else {
@@ -292,41 +282,9 @@ fn declared_working(row: &Row) -> bool {
     status_is(&WORKING, if life.is_empty() { "running" } else { &life }) || status_is(&QUEUED, &life)
 }
 
-/// `todoProgress(session)` over the session's `todo` record: `{ completed, total, current? }`.
-/// The stored record is untrusted: a task needs an object with wording, a phase at least one task.
+/// `todoProgress(session)` over the session's `todo` record: `{ completed, total, current? }`, as in the session's own row.
 pub fn todo_progress(todo: Option<&Value>) -> Option<Value> {
-    let record = todo.filter(|record| record.is_object() || record.is_array())?;
-    let phases: Vec<Vec<(String, &str)>> = get(record, "phases")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(|phase| {
-            get(phase, "tasks")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter(|raw| raw.is_object())
-                .filter_map(|raw| {
-                    let content = one_line(get(raw, "content"));
-                    let status = get(raw, "status").and_then(Value::as_str).filter(|status| TODO_STATUSES.contains(status)).unwrap_or("pending");
-                    (!content.is_empty()).then_some((content, status))
-                })
-                .collect::<Vec<_>>()
-        })
-        .filter(|tasks| !tasks.is_empty())
-        .collect();
-    let tasks: Vec<&(String, &str)> = phases.iter().flatten().collect();
-    if tasks.is_empty() {
-        return None;
-    }
-    let count = |wanted: &str| tasks.iter().filter(|task| task.1 == wanted).count();
-    let mut out = Row::new();
-    out.insert("completed".into(), json!(count("completed")));
-    out.insert("total".into(), json!(tasks.len() - count("abandoned")));
-    if let Some(task) = tasks.iter().find(|task| task.1 == "in_progress") {
-        out.insert("current".into(), Value::String(task.0.clone()));
-    }
-    Some(Value::Object(out))
+    mixdog_protocol::TodoProgress::of(todo).map(|progress| json!(progress))
 }
 
 /// `sessionUsageTotals(session)`: the counters the session persists; one it never recorded is unknown.
