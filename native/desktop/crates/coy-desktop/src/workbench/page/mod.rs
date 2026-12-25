@@ -13,7 +13,7 @@
 //! - `picked.rs` brings files to where the engine can read them.
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one.
 //! - `leads.rs` says which engine shows an address, and what becomes of one that a page's own engine does not show. `stations.rs` has the way
-//!   back over a change of engines.
+//!   back over a change of engines, `known.rs` the sites that do not work here.
 //!
 //! **A page is loaded when its tab is first shown**, and goes on while it is hidden: what was filled in is still there. Nothing is painted or
 //! asked for meanwhile.
@@ -23,6 +23,7 @@ mod choice;
 mod dialog;
 mod files;
 mod input;
+mod known;
 mod leads;
 mod link;
 mod menu;
@@ -61,6 +62,7 @@ use crate::working_mark::WorkingMark;
 pub use address::{in_code, in_output};
 use choice::List;
 use dialog::Asked;
+use known::{Lacks, Site};
 use leads::{Changes, Hand, Leads, engine_of, web_is_open};
 use link::{Engine, NoPage, Order, Picture, Pipe, Stay, Told, Wanted, Way};
 use menu::Offer;
@@ -175,6 +177,8 @@ enum State {
     There,
     /// No program listens at its address.
     Silent,
+    /// It is of a site that does not work here, so it is not loaded.
+    Unfit(Site),
     /// It has died, for this reason in the engine's words.
     Died(SharedString),
     NoPage(NoPage),
@@ -291,6 +295,8 @@ pub struct PageDocument {
     /// The way back over the change of engines, and how often pages have made such a change by themselves.
     stations: Stations,
     changes: Changes,
+    /// The sites that do not work here and that the person wants to see all the same.
+    anyway: Vec<&'static str>,
     asked: Vec<Asked>,
     /// The list that the person chooses from, and the menu of the right button. There is one of the two at the most.
     list: Option<List>,
@@ -373,6 +379,7 @@ impl PageDocument {
             told_of_browser: false,
             stations: Stations::default(),
             changes: Changes::default(),
+            anyway: Vec::new(),
             asked: Vec::new(),
             list: None,
             offer: None,
@@ -506,6 +513,9 @@ impl PageDocument {
             self.leave_core();
         }
         (self.coming, self.checking, self.asks) = (None, None, false);
+        if let Some(site) = self.unfit(&url) {
+            return self.stands(State::Unfit(site), cx);
+        }
         if !self.is_there() {
             self.comes(cx);
         }
@@ -546,6 +556,11 @@ impl PageDocument {
         self.stands(State::Silent, cx);
     }
 
+    /// The site of an address that is not loaded, because it does not work here. It stays loaded where the person has said so.
+    fn unfit(&self, url: &Url) -> Option<Site> {
+        known::site(url).filter(|site| web_is_open() && !self.anyway.contains(&site.name))
+    }
+
     /// Where the engine says that the page is, if that is an address that it may show. Both ends judge that, so that neither has to be believed.
     fn is_told(&self) -> Option<Url> {
         let shows = self.link.as_ref()?.shows;
@@ -554,7 +569,7 @@ impl PageDocument {
 
     /// The page that the engine has still, while there is none where the person wanted to go from there.
     fn behind(&self) -> Option<Url> {
-        self.is_told().filter(|url| self.state == State::Silent && self.url.as_ref() != Some(url))
+        self.is_told().filter(|url| matches!(self.state, State::Silent | State::Unfit(_)) && self.url.as_ref() != Some(url))
     }
 
     /// There is somebody to ask: the page goes, or the core is asked for one. If the other engine shows the address, this page is let go of.
@@ -812,10 +827,7 @@ impl PageDocument {
             }
             self.is_at(url.clone(), window, cx);
             if moved {
-                // Of a page of this computer that is found out below.
-                if self.state == State::Silent && !at_home(&url) {
-                    self.stands(State::There, cx);
-                }
+                self.has_moved(&url, cx);
             }
         }
         // It loads by itself, by a link or a script or because it goes back. The engine does not say when nobody answers. Where the person
@@ -825,6 +837,16 @@ impl PageDocument {
         }
         cx.emit(DocumentEvent::Changed);
         cx.notify();
+    }
+
+    /// The page has gone on by itself, to a site that does not work here or away from what is said in its place.
+    fn has_moved(&mut self, url: &Url, cx: &mut Context<Self>) {
+        if let Some(site) = self.unfit(url) {
+            self.say(ToEngine::Stop);
+            self.stands(State::Unfit(site), cx);
+        } else if matches!(self.state, State::Unfit(_)) || self.state == State::Silent && !at_home(url) {
+            self.stands(State::There, cx);
+        }
     }
 
     /// GPUI keeps what it has made of a picture until it is told that nobody shows it, and a page may have a new icon many times a second.
@@ -983,7 +1005,7 @@ impl PageDocument {
             self.leaves(window, cx);
             self.say(if back { ToEngine::Back } else { ToEngine::Forward });
             // The engine may have that page still, and shows it though nobody answers any more. If it has to load it, that is found out then.
-            if self.state == State::Silent {
+            if matches!(self.state, State::Silent | State::Unfit(_)) {
                 self.stands(State::There, cx);
             }
         } else if let Some(station) = self.stations.travel(back) {
@@ -1030,11 +1052,6 @@ impl PageDocument {
         } else {
             button("reload", Icon::new(gpui_kit::assets::IconName::RotateCw), "Reload", known, Self::load, cx)
         };
-        let browser = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-            if let Some(url) = &this.url {
-                cx.open_url(url.as_str());
-            }
-        };
         let field = div()
             .id("address")
             .flex_1()
@@ -1072,7 +1089,7 @@ impl PageDocument {
             .child(button("forward", Icon::new(IconName::ArrowRight), "Forward", self.can_travel(false), |this, window, cx| this.travel(false, window, cx), cx))
             .child(load)
             .child(field)
-            .child(button("browser", Icon::new(IconName::ExternalLink), "Open in browser", known, browser, cx))
+            .child(button("browser", Icon::new(IconName::ExternalLink), "Open in browser", known, |this, _, cx| this.browse(cx), cx))
     }
 
     /// What a person has to know, with what can be done about it.
@@ -1187,6 +1204,14 @@ impl PageDocument {
         let (words, why, button) = match &self.state {
             State::There | State::Comes { .. } => return None,
             State::Blank => (t(cx, hint(web_is_open())), None, None),
+            State::Unfit(site) => {
+                let address = [("address", Arg::Str(site.name))];
+                let words = match site.lacks {
+                    Lacks::Video => t_with(cx, "Videos from {{address}} do not play here.", &address),
+                    Lacks::Protected => t_with(cx, "Protected video and sound from {{address}} do not play here.", &address),
+                };
+                (words, None, Some(self.ways_out(site.name, app, cx)))
+            }
             State::Silent => {
                 let host = self.url.as_ref().and_then(|url| address::host(url.as_str())).unwrap_or_default();
                 (t_with(cx, "Nothing answers at {{address}}", &[("address", Arg::Str(&host))]), None, Some(again("Try again", cx)))
@@ -1202,6 +1227,33 @@ impl PageDocument {
         let column = v_flex().size_full().items_center().justify_center().gap(px(12.)).p(px(24.)).pb(px(24. + BAR));
         let column = column.text_size(app.font_ui).line_height(app.line_ui).text_color(app.text_muted);
         Some(column.child(words.max_w(px(420.))).children(button).into_any_element())
+    }
+}
+
+impl PageDocument {
+    /// What can be done about a site that does not work here.
+    fn ways_out(&self, site: &'static str, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let browser = widgets::button("browse", t(cx, "Open in browser"), Look::Primary, true, app);
+        let anyway = widgets::button("anyway", t(cx, "Open here anyway"), Look::Plain, true, app);
+        h_flex()
+            .flex_wrap()
+            .justify_center()
+            .gap(px(8.))
+            .child(browser.on_click(cx.listener(|this, _, _, cx| this.browse(cx))))
+            .child(anyway.on_click(cx.listener(move |this, _, window, cx| {
+                this.anyway.push(site);
+                // The button goes with what it was for.
+                this.focus.focus(window, cx);
+                this.load(window, cx);
+            })))
+            .into_any_element()
+    }
+
+    /// Opens the address in the person's own browser.
+    fn browse(&self, cx: &mut Context<Self>) {
+        if let Some(url) = &self.url {
+            cx.open_url(url.as_str());
+        }
     }
 }
 
