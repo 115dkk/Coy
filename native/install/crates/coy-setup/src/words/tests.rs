@@ -31,7 +31,7 @@ fn places(sentence: &str) -> Vec<&str> {
 #[test]
 fn every_language_fills_in_what_the_english_one_does() {
     let english = sentences(&en::WORDS);
-    assert_eq!(english.len(), 81, "all of them were read");
+    assert_eq!(english.len(), 98, "all of them were read");
     for words in ALL {
         let sentences = sentences(words);
         assert_eq!(sentences.len(), english.len(), "{}", words.tag);
