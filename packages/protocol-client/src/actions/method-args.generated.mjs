@@ -200,7 +200,7 @@ export const METHOD_ARGS = Object.freeze({
   'plugins/acknowledgePluginUpdate': { thread: true, args: ["plugin"] },
   'plugins/addMarketplace': { thread: true, args: ["source"] },
   'plugins/addPlugin': { thread: true, args: ["source"] },
-  'plugins/allotAgents': { thread: true, args: ["plugins","apply"] },
+  'plugins/allotAgents': { thread: true, args: ["plugins","apply","anew"] },
   'plugins/installMarketplacePlugin': { thread: true, args: ["marketplace","plugin"] },
   'plugins/listClaudePlugins': { thread: true, args: [] },
   'plugins/listMarketplaces': { thread: true, args: [] },
