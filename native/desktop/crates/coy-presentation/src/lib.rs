@@ -18,6 +18,7 @@ mod rows;
 pub mod search;
 mod sent_files;
 mod sessions;
+mod step_list;
 pub mod steps;
 mod ultracode;
 
@@ -52,6 +53,7 @@ use sent_files::Deliveries;
 pub use sent_files::{Door, FileAct, FileFailure, SentCard, SentFile, Standing, WaitsFor};
 use sessions::Pending;
 pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, HandedBack, Lane, Question, Queued, Route};
+pub use step_list::{AgentSteps, Pace, STANDS_STILL, Step, StepCount, StepList, StepPhase, StepState, Steps};
 use ultracode::Runs;
 pub use ultracode::{
     Progress, Run, RunAgent, RunAgentState, RunCard, RunFailure, RunFiles, RunPart, RunPhase, RunState, agent_failure, agent_rank, foremost, phase_rank,
@@ -83,6 +85,9 @@ struct State {
     chosen_windows: HashMap<String, i64>,
     caches: HashMap<String, CacheStatus>,
     goals: HashMap<String, SessionGoal>,
+    step_lists: HashMap<String, Arc<StepList>>,
+    /// The agents that work beside each thread's own.
+    agents: HashMap<String, Arc<Vec<AgentSteps>>>,
     handed_back: HashMap<String, Vec<HandedBack>>,
     undos: HashMap<String, Arc<PendingUndoState>>,
     /// By the session that conducts them. A session need not be open for that: one of its agents may be.
@@ -160,6 +165,35 @@ impl State {
             None => self.goals.remove(thread_id),
         };
         true
+    }
+
+    /// Whether the steps that the thread's agent has set itself, or how they stand, have changed.
+    fn set_steps(&mut self, thread_id: &str, list: Option<StepList>) -> bool {
+        if self.step_lists.get(thread_id).map(|held| held.as_ref()) == list.as_ref() {
+            return false;
+        }
+        match list {
+            Some(list) => self.step_lists.insert(thread_id.into(), Arc::new(list)),
+            None => self.step_lists.remove(thread_id),
+        };
+        true
+    }
+
+    /// Whether other agents work beside the thread's own, or one of them has come further. The core tells of them with everything they do.
+    fn set_agents(&mut self, thread_id: &str, agents: Vec<AgentSteps>) -> bool {
+        if self.agents.get(thread_id).map_or(&[][..], |held| held) == agents {
+            return false;
+        }
+        self.agents.insert(thread_id.into(), Arc::new(agents));
+        true
+    }
+
+    /// An open thread as it stands now.
+    fn lane(&self, lane: &Lane) -> Lane {
+        let mut lane = lane.clone();
+        // A run goes on after the turn that started it, and the session's status knows only turns.
+        lane.working |= self.runs.get(&lane.thread_id).is_some_and(Runs::go_on);
+        self.pending.overlay(lane)
     }
 
     /// Whether the undo of a part of the thread's conversation has come, gone on or gone.
@@ -248,12 +282,7 @@ impl PresentationModel {
 
     pub fn lanes(&self) -> Vec<Lane> {
         let state = self.state();
-        let lanes = state.lanes.values().cloned().map(|mut lane| {
-            // A run goes on after the turn that started it, and the session's status knows only turns.
-            lane.working |= state.runs.get(&lane.thread_id).is_some_and(Runs::go_on);
-            state.pending.overlay(lane)
-        });
-        lanes.collect()
+        state.lanes.values().map(|lane| state.lane(lane)).collect()
     }
 
     pub fn approvals(&self) -> Vec<Approval> {
@@ -301,6 +330,17 @@ impl PresentationModel {
     /// What an open thread works towards; a change of it comes as `lanes_changed`.
     pub fn goal(&self, thread_id: &str) -> Option<SessionGoal> {
         self.state().goals.get(thread_id).cloned()
+    }
+
+    /// The steps that the agent of an open thread has set itself, and how far it is with them; a change of it comes as `lanes_changed`. `None`
+    /// where it has none.
+    pub fn steps(&self, thread_id: &str) -> Option<Steps> {
+        let state = self.state();
+        let list = state.step_lists.get(thread_id)?;
+        let lane = state.lanes.get(thread_id).map(|lane| state.lane(lane));
+        let works = lane.as_ref().is_some_and(|lane| lane.working) || state.activities.contains_key(thread_id);
+        let waits = lane.is_some_and(|lane| lane.awaiting_approval || lane.awaiting_question);
+        Steps::of(list, &state.agents.get(thread_id).cloned().unwrap_or_default(), works, waits)
     }
 
     /// Whether ultracode is on in an open thread, `None` for one that cannot have it; a change of it comes as `lanes_changed`.
@@ -612,6 +652,8 @@ impl ThreadObserver for PresentationModel {
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
         change.lanes_changed |= state.set_cache(thread_id, sessions::read_cache(&params["state"]["context"]));
         change.lanes_changed |= state.set_goal(thread_id, SessionGoal::read(&params["state"]["goal"]));
+        change.lanes_changed |= state.set_steps(thread_id, StepList::read(&params["state"]["todo"]));
+        change.lanes_changed |= state.set_agents(thread_id, AgentSteps::read(&params["state"]["agents"]));
         change.lanes_changed |= state.hand_back(thread_id, &params["state"]["promptRestore"]);
         change.lanes_changed |= state.set_undo(thread_id, &params["state"]["pendingUndo"]);
         change.lanes_changed |= state.set_ultracode(thread_id, params["state"]["ultracode"].as_bool());
@@ -666,6 +708,12 @@ impl ThreadObserver for PresentationModel {
         if method == "thread/goal/cleared" {
             change.lanes_changed |= state.set_goal(thread_id, None);
         }
+        if method == "thread/todo/updated" {
+            change.lanes_changed |= state.set_steps(thread_id, StepList::read(&p["value"]));
+        }
+        if method == "thread/agents/updated" {
+            change.lanes_changed |= state.set_agents(thread_id, AgentSteps::read(&p["value"]));
+        }
         if method == "thread/promptRestore" {
             change.lanes_changed |= state.hand_back(thread_id, &p["value"]);
         }
@@ -711,6 +759,8 @@ impl ThreadObserver for PresentationModel {
         state.chosen_windows.remove(thread_id);
         state.caches.remove(thread_id);
         state.goals.remove(thread_id);
+        state.step_lists.remove(thread_id);
+        state.agents.remove(thread_id);
         state.handed_back.remove(thread_id);
         state.undos.remove(thread_id);
         state.runs.remove(thread_id);
