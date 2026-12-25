@@ -232,6 +232,8 @@
   "Explore is called alone, with all questions at once.": "Explore được gọi riêng, với mọi câu hỏi gửi cùng một lần.",
   "Facts about your machines, repositories and services.": "Thông tin về máy tính, kho lưu trữ và dịch vụ của bạn.",
   "Fallback model": "Mô hình dự phòng",
+  "Fallback model {{model}}": "Mô hình dự phòng {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "Không dùng được mô hình của tác tử nên mô hình dự phòng đã tiếp tục.",
   "Fallback model: None": "Không có",
   "Fetching…": "Đang fetch…",
   "Files changed since then": "Các tệp đã thay đổi từ lúc đó",

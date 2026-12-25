@@ -232,6 +232,8 @@
   "Explore is called alone, with all questions at once.": "Explore wird allein aufgerufen und erhält alle Fragen auf einmal.",
   "Facts about your machines, repositories and services.": "Angaben zu Ihren Computern, Repositorys und Diensten.",
   "Fallback model": "Fallback-Modell",
+  "Fallback model {{model}}": "Fallback-Modell {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "Das eigene Modell des Agenten war nicht nutzbar, deshalb hat das Fallback-Modell übernommen.",
   "Fallback model: None": "Keines",
   "Fetching…": "Abruf läuft…",
   "Files changed since then": "Seitdem geänderte Dateien",

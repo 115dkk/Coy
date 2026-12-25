@@ -232,6 +232,8 @@
   "Explore is called alone, with all questions at once.": "Explore вызывается отдельно и получает все вопросы сразу.",
   "Facts about your machines, repositories and services.": "Сведения о ваших компьютерах, репозиториях и сервисах.",
   "Fallback model": "Резервная модель",
+  "Fallback model {{model}}": "Резервная модель {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "Модель агента использовать не удалось, поэтому работу продолжила резервная модель.",
   "Fallback model: None": "Нет",
   "Fetching…": "Получение (fetch)…",
   "Files changed since then": "Файлы, изменённые с тех пор",

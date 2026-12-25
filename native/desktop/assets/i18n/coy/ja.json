@@ -232,6 +232,8 @@
   "Explore is called alone, with all questions at once.": "Explore はほかのツールと同時に呼び出さず、質問はまとめて送ります。",
   "Facts about your machines, repositories and services.": "使用しているマシン、リポジトリ、サービスに関する情報です。",
   "Fallback model": "フォールバックモデル",
+  "Fallback model {{model}}": "フォールバックモデル {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "エージェントのモデルを使用できなかったため、フォールバックモデルに切り替えました。",
   "Fallback model: None": "なし",
   "Fetching…": "フェッチ中…",
   "Files changed since then": "その後に変更されたファイル",

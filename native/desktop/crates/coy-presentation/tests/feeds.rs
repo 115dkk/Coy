@@ -793,17 +793,24 @@ async fn an_agents_card_follows_its_work_from_the_call_to_the_answer() {
     assert_eq!(peer.change().await.updated, ["spawn"]);
     assert!(peer.job("spawn").waits);
 
+    // Its model has nothing left, and the core names the one that it goes on with while it works.
+    assert_eq!(peer.job("spawn").fallback, None);
+    let hopped = json!({"model":"own","fallback":{"provider":"openai-oauth","model":"astra"}});
+    peer.send("t", 7, "thread/agents/updated", json!({"threadId":"t","value":work::agents("running", hopped)}));
+    assert_eq!(peer.change().await.updated, ["spawn"]);
+
     let over = json!({"finishedAt":"1970-01-01T00:00:06.500Z"});
-    peer.send("t", 7, "thread/agents/updated", json!({"threadId":"t","value":work::agents("completed", over)}));
+    peer.send("t", 8, "thread/agents/updated", json!({"threadId":"t","value":work::agents("completed", over)}));
     peer.change().await;
     let job = peer.job("spawn");
     assert_eq!((job.state, job.waits, job.elapsed_ms(99_000)), (Some(JobState::Done), false, Some(5_500)));
 
-    peer.send("t", 8, "item/completed", json!({"item":work::told("report", "agent", "task_1", "completed", "Done.\n\n- one", json!({"tag":"settings-page"}))}));
+    peer.send("t", 9, "item/completed", json!({"item":work::told("report", "agent", "task_1", "completed", "Done.\n\n- one", json!({"tag":"settings-page"}))}));
     assert_eq!(peer.change().await.inserted, ["report"]);
     let (card, job) = (peer.card("report"), peer.job("report"));
     assert_eq!((card.summary_text.as_str(), card.displayed_result_body_text.as_str()), ("Done. one", "Done.\n\n- one"));
     assert_eq!((job.report, job.elapsed_ms(0), job.agent), (true, Some(5_500), Some(agent)), "the report knows whose it is and how long it took");
+    assert_eq!((job.fallback.as_deref(), peer.job("spawn").fallback.as_deref()), (Some("astra"), Some("astra")), "and what answered");
 }
 
 /// The lead closes an agent and gives its tag to a new one, which the core says the session of a moment later.

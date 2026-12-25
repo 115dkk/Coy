@@ -70,6 +70,8 @@ pub struct Job {
     pub spawned: bool,
     /// The agent's session is that of its tag's other work, not told for this one.
     pub guessed: bool,
+    /// The model that the agent has gone over to, because its own could not serve. The core says it while the work goes on.
+    pub fallback: Option<String>,
 }
 
 fn text<'a>(value: &'a Json, keys: &[&str]) -> &'a str {
@@ -176,6 +178,9 @@ impl Job {
         self.started = self.started.or(other.started);
         self.ended = self.ended.or(other.ended).filter(|_| self.state.is_some_and(JobState::is_over));
         self.exit = self.exit.or(other.exit);
+        if other.fallback.is_some() {
+            self.fallback.clone_from(&other.fallback);
+        }
         if self.failure.is_none() && self.state == Some(JobState::Failed) {
             self.failure.clone_from(&other.failure);
         }
@@ -311,6 +316,7 @@ impl Board {
                 ended: time(job, "finishedAt"),
                 failure: failure(text(job, &["error"]), None).filter(|_| state == Some(JobState::Failed)),
                 agent: Some(agent),
+                fallback: Some(text(&job["fallback"], &["model"]).to_owned()).filter(|model| !model.is_empty()),
                 ..Job::default()
             };
             (job.id.clone(), job)

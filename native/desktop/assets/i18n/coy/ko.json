@@ -232,6 +232,8 @@
   "Explore is called alone, with all questions at once.": "Explore는 다른 도구와 함께 호출하지 않고, 질문은 한 번에 모아 보냅니다.",
   "Facts about your machines, repositories and services.": "사용 중인 컴퓨터, 저장소, 서비스에 관한 정보입니다.",
   "Fallback model": "보조 모델",
+  "Fallback model {{model}}": "보조 모델 {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "에이전트의 모델을 사용할 수 없어 보조 모델로 작업했습니다.",
   "Fallback model: None": "없음",
   "Fetching…": "페치하는 중…",
   "Files changed since then": "이 메시지 이후에 바뀐 파일",

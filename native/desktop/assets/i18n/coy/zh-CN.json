@@ -232,6 +232,8 @@
   "Explore is called alone, with all questions at once.": "Explore 单独调用，不与其他工具同时进行，所有问题一次提出。",
   "Facts about your machines, repositories and services.": "你使用的计算机、仓库和服务的相关信息。",
   "Fallback model": "备用模型",
+  "Fallback model {{model}}": "备用模型 {{model}}",
+  "The agent's own model could not be used, so its fallback model took over.": "该智能体自己的模型无法使用，因此改用了备用模型。",
   "Fallback model: None": "无",
   "Fetching…": "正在抓取…",
   "Files changed since then": "此后修改过的文件",
