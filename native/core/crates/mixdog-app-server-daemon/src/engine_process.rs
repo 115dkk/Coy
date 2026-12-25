@@ -55,6 +55,7 @@ use mixdog_core_base::support::invalid;
 use mixdog_core_base::support::wrong_method;
 use mixdog_protocol::Origin;
 use mixdog_rt::CancellationToken;
+use mixdog_rt::InteractiveIo;
 use mixdog_rt::TaskClass;
 use mixdog_rt::time::Instant;
 use mixdog_rt::time::sleep;
@@ -118,10 +119,22 @@ impl std::fmt::Debug for StartLine {
     }
 }
 
+/// The file that says who knows the names of the web, or the folder it is in, by its device and its number there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NameServers {
+    pub device: u64,
+    pub number: u64,
+}
+
 /// Finds and starts the program.
 #[async_trait]
 pub trait Launcher: Send + Sync {
     async fn find(&self) -> Option<PathBuf>;
+    /// Where a program that starts now may read who knows the names of the web. For as long as it runs it may read them nowhere else.
+    /// `None` where there is no such file, or where a new one is no trouble.
+    async fn name_servers(&self) -> Option<NameServers> {
+        None
+    }
     /// The error is in words.
     async fn start(&self, program: &Path, line: StartLine) -> Result<Box<dyn Started>, String>;
 }
@@ -206,6 +219,8 @@ enum Phase {
 /// One run of the program, from the wish to start it to its end.
 struct Run {
     host: HostId,
+    /// Looked at before it was started.
+    name_servers: Option<NameServers>,
     phase: watch::Sender<Phase>,
     usage: Mutex<Usage>,
     /// `usage` changed.
@@ -238,9 +253,10 @@ impl Usage {
 }
 
 impl Run {
-    fn new() -> Arc<Self> {
+    fn new(name_servers: Option<NameServers>) -> Arc<Self> {
         Arc::new(Self {
             host: HostId::from(format!("engine-{:032x}", rand::random::<u128>())),
+            name_servers,
             phase: watch::Sender::new(Phase::Starting),
             usage: Mutex::new(Usage { asking: 0, held: HashMap::new(), pages: None, since: Instant::now() }),
             used: Notify::new(),
@@ -366,11 +382,12 @@ impl ComposedEngine {
     pub async fn new(
         outgoing: &Arc<mixdog_app_server::Outgoing>,
         native: &Arc<mixdog_core::run_host::native_tools::NativeToolPaths>,
+        io: InteractiveIo,
         data_dir: &Path,
         stop: &CancellationToken,
     ) -> Self {
         let door = Arc::new(CoreDoor::new(outgoing.clone()));
-        let launcher = Arc::new(EngineProgram::new(native.clone()));
+        let launcher = Arc::new(EngineProgram::new(native.clone(), io));
         let supervisor = EngineSupervisor::new(launcher, door.clone(), &data_dir.join("engine"), stop);
         supervisor.look().await;
         Self { supervisor, door }
@@ -425,7 +442,12 @@ impl EngineSupervisor {
         };
         let params = serde_json::to_value(wanted).map_err(|error| NoPage::Failed(error.to_string()))?;
         loop {
-            let asking = match engine.join()? {
+            let name_servers = match wanted.engine {
+                // What this computer serves is found without them.
+                BrowserSurfaceEngine::Here => None,
+                BrowserSurfaceEngine::Web => engine.launcher.name_servers().await,
+            };
+            let asking = match engine.join(name_servers)? {
                 Joined::Asking(asking) => asking,
                 Joined::Leaving(run) => {
                     run.over().await;
@@ -521,13 +543,17 @@ impl Inner {
         program
     }
 
-    /// Joins the run there is, or starts one.
-    fn join(self: &Arc<Self>) -> Result<Joined, NoPage> {
+    /// Joins the run there is, or starts one. `name_servers`: as they are now.
+    fn join(self: &Arc<Self>, name_servers: Option<NameServers>) -> Result<Joined, NoPage> {
         let mut state = locked(&self.state);
         if self.stop.is_cancelled() {
             return Err(NoPage::NotServing);
         }
         if let Some(run) = &state.current {
+            // It would find no names. With a page open it stays all the same: the page is worth more than the names.
+            if name_servers.is_some() && name_servers != run.name_servers && locked(&run.usage).unused() {
+                run.leaves();
+            }
             let leaving = matches!(*run.phase.borrow(), Phase::Leaving);
             return Ok(if leaving { Joined::Leaving(run.clone()) } else { Joined::Asking(Asking::of(run)) });
         }
@@ -537,7 +563,7 @@ impl Inner {
             }
             state.paused = None;
         }
-        let run = Run::new();
+        let run = Run::new(name_servers);
         let asking = Asking::of(&run);
         state.current = Some(run.clone());
         // A task of its own: who asked first may go, and the others still wait for it.

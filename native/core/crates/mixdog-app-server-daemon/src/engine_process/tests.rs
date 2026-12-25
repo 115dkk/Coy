@@ -42,6 +42,7 @@ struct World {
     manner: Mutex<Manner>,
     /// Of the engine of the web, where it is another.
     webs: Mutex<Option<Manner>>,
+    name_servers: Mutex<Option<NameServers>>,
     installed: AtomicBool,
     serves: AtomicBool,
     programs: Mutex<Vec<Arc<Program>>>,
@@ -100,6 +101,10 @@ impl Started for Child {
 impl Launcher for World {
     async fn find(&self) -> Option<PathBuf> {
         self.installed.load(Ordering::SeqCst).then(|| PathBuf::from("/engine/coy-engine"))
+    }
+
+    async fn name_servers(&self) -> Option<NameServers> {
+        *locked(&self.name_servers)
     }
 
     async fn start(&self, _: &Path, line: StartLine) -> Result<Box<dyn Started>, String> {
@@ -170,6 +175,7 @@ impl Rig {
         let world = Arc::new(World {
             manner: Mutex::new(manner),
             webs: Mutex::default(),
+            name_servers: Mutex::default(),
             installed: AtomicBool::new(true),
             serves: AtomicBool::new(true),
             programs: Mutex::default(),
@@ -242,6 +248,10 @@ impl Rig {
     /// Whether the newest program was asked to end.
     fn sent_away(&self) -> bool {
         locked(&self.world.closed).contains(&self.connection())
+    }
+
+    fn network_is(&self, number: u64) {
+        *locked(&self.world.name_servers) = Some(NameServers { device: 1, number });
     }
 
     fn says_pages(&self, from: ConnectionId, count: u32) {
@@ -931,4 +941,71 @@ async fn a_desktop_that_never_closes_its_pages_leaves_it_to_the_engine() {
     rig.says_pages(rig.connection(), 0);
     pass(21 * SECOND).await;
     assert!(rig.sent_away() && rig.starts() == 1);
+}
+
+/// The list of name servers was replaced, and the engine of the web can read only the one that was there when it started.
+#[tokio::test(start_paused = true)]
+async fn after_a_change_of_the_network_the_web_gets_a_new_engine_once_no_page_is_open() {
+    let rig = Rig::new(Manner::Claims);
+    rig.network_is(1);
+    rig.gives("w1", of_the_web(), DESKTOP).await;
+    rig.says_pages(rig.connection(), 1);
+    rig.network_is(2);
+    rig.gives("w2", of_the_web(), DESKTOP).await;
+    assert_eq!(rig.starts(), 1, "a page is open, and stays");
+    rig.closes("w1", DESKTOP).await;
+    rig.closes("w2", DESKTOP).await;
+    pass(SECOND).await;
+    assert!(!rig.sent_away(), "nobody asks");
+    let first = rig.program();
+    rig.gives("w3", of_the_web(), DESKTOP).await;
+    assert_eq!(rig.starts(), 2);
+    assert!(first.ended.borrow().is_some() && !first.killed(), "it was asked to end, and nothing waited for a time to pass");
+
+    // The same list, and one that nobody can find just now, are no reason. The new one knows the second list.
+    rig.closes("w3", DESKTOP).await;
+    rig.gives("w4", of_the_web(), DESKTOP).await;
+    rig.closes("w4", DESKTOP).await;
+    *locked(&rig.world.name_servers) = None;
+    rig.gives("w5", of_the_web(), DESKTOP).await;
+    assert_eq!(rig.starts(), 2);
+    // By the engine's word no page is open either.
+    rig.says_pages(rig.connection(), 0);
+    rig.network_is(3);
+    let many: Vec<_> = (0..4).map(|_| rig.asks(of_the_web(), DESKTOP)).collect();
+    for one in many {
+        assert!(one.await.unwrap().is_ok());
+    }
+    assert_eq!(rig.starts(), 3, "one for all");
+
+    // That is no end by itself: however often, it is started again.
+    for number in 4..9 {
+        rig.says_pages(rig.connection(), 0);
+        rig.network_is(number);
+        rig.gives("w6", of_the_web(), DESKTOP).await;
+    }
+    assert_eq!(rig.starts(), 8);
+    // What this computer serves is found without them.
+    rig.gives("p1", wanted(), DESKTOP).await;
+    rig.closes("p1", DESKTOP).await;
+    rig.network_is(20);
+    rig.gives("p2", wanted(), DESKTOP).await;
+    assert_eq!(rig.starts(), 9);
+}
+
+/// The next one waits for the end of the one before here as well: they share the folder.
+#[tokio::test(start_paused = true)]
+async fn an_engine_that_does_not_know_the_names_and_stays_is_killed_before_the_next() {
+    let rig = Rig::new(Manner::Stays);
+    rig.network_is(1);
+    rig.gives("w1", of_the_web(), DESKTOP).await;
+    rig.closes("w1", DESKTOP).await;
+    rig.network_is(2);
+    let asking = rig.asks(of_the_web(), DESKTOP);
+    pass(4 * SECOND).await;
+    assert!(rig.sent_away() && !rig.program().killed() && rig.starts() == 1);
+    pass(2 * SECOND).await;
+    assert!(asking.await.unwrap().is_ok());
+    assert!(locked(&rig.world.programs)[0].killed());
+    assert_eq!(rig.starts(), 2);
 }
