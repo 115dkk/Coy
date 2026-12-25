@@ -361,6 +361,9 @@ impl PageDocument {
                 }
             }),
         ];
+        // Whoever opens a tab for an address wants to go there.
+        let mut hand = Hand::default();
+        url.iter().for_each(|url| hand.leads_to(url));
         PageDocument {
             id,
             folder,
@@ -401,7 +404,7 @@ impl PageDocument {
             bringing: None,
             brought: Vec::new(),
             eaten: None,
-            hand: Hand::default(),
+            hand,
             cursor: CursorStyle::Arrow,
             caret: None,
             composing: None,
@@ -460,6 +463,7 @@ impl PageDocument {
         if web_is_open() {
             // What they did in this page says nothing of the next one.
             self.hand = Hand::default();
+            self.hand.leads_to(&url);
         }
         self.changes.forget();
         self.go(url, false, window, cx);
@@ -513,6 +517,14 @@ impl PageDocument {
     /// Loads the page where it is to be: goes there, or loads it anew when it is there already.
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.load_from(false, window, cx);
+    }
+
+    /// The person loads it anew.
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(url) = &self.url {
+            self.hand.leads_to(url);
+        }
+        self.load(window, cx);
     }
 
     /// First it is found out whether anybody of this computer answers, for the engine would show a page of its own about that, and it need not be
@@ -1081,7 +1093,7 @@ impl PageDocument {
         let load = if loads {
             button("stop", Icon::new(IconName::Close), "Stop loading", true, |this, _, _| this.say(ToEngine::Stop), cx)
         } else {
-            button("reload", Icon::new(gpui_kit::assets::IconName::RotateCw), "Reload", known, Self::load, cx)
+            button("reload", Icon::new(gpui_kit::assets::IconName::RotateCw), "Reload", known, Self::reload, cx)
         };
         h_flex()
             .h(px(BAR))
@@ -1437,7 +1449,7 @@ impl Render for PageDocument {
             .size_full()
             .bg(app.sheet)
             .on_action(cx.listener(|this, _: &ToAddress, window, cx| this.type_address(window, cx)))
-            .on_action(cx.listener(|this, _: &Reload, window, cx| this.load(window, cx)))
+            .on_action(cx.listener(|this, _: &Reload, window, cx| this.reload(window, cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.travel(true, window, cx)))
             .on_action(cx.listener(|this, _: &Forward, window, cx| this.travel(false, window, cx)))
             .child(self.bar(&app, window, cx))

@@ -45,6 +45,7 @@ On Windows the system connects as well. Asked to judge a certificate, it fetches
 ## Found in the third step, the trial (2026-12-25)
 
 - **A page that could not be loaded was told of by Servo's own page**, in English and with the same words for a name that leads nowhere, a server that is off and a certificate that has expired. So `servo-net` has a fourth change: it tells the engine why (`vendor/README.md`). The engine does not paint Servo's page then, and the desktop says in its own words what has happened, with another try and the person's own browser beside it. For a wrong certificate there is no other way than that browser, which judges for itself. A name that leads into the house is told of in the same way.
+- **A sign-in goes to the web and comes back** with the cookies of both sides, tried with a server on this computer and a redirect on the web. When the person had typed the address and its server sent the tab to the web at once, the way back waited for a button, for nobody had clicked in a page. An address that was typed, a link elsewhere in Coy and loading anew count now like a click, for that one server on this computer and for the same ten seconds.
 - **The page itself was tried only by addresses that say where they lead.** The self test of the engine lets it go by a name of the web that leads to this computer as well, and there the rule for addresses alone stands in its way.
 
 ## In which order
