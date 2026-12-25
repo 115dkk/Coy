@@ -140,7 +140,13 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Check your billing with the provider, then try again.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Check your sign-in or API key, then try again.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Choose another model, or check the model and endpoint in Providers.</string>
+    <string name="core_claude_s_safeguards_stopped_the_answer_category_rephrase_the">Claude’s safeguards stopped the answer (%1$s). Rephrase the message, or go on with another model.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_harmful_request">Claude’s safeguards took this for a harmful request and stopped the answer. Rephrase the message, then send it again.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_request_to">Claude’s safeguards took this for a request to write its thinking into the answer and stopped it. Take that part out of the message or your instructions, then send it again.</string>
+    <string name="core_claude_s_safeguards_took_this_for_biology_work_and">Claude’s safeguards took this for biology work and stopped the answer. Rephrase the message, or go on with another model. Teams and institutions in Anthropic’s Life Sciences Verification Program are blocked less often.</string>
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.</string>
+    <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude’s safeguards took this for research on breaking widely used encryption and stopped the answer. Rephrase the message, or go on with another model.</string>
+    <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude’s safeguards took this for work that speeds up frontier AI development and stopped the answer. Rephrase the message, or go on with another model.</string>
     <string name="core_code_structure">Code structure</string>
     <string name="core_compact_session">Compact session</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Compact the conversation, or start a new one.</string>
@@ -288,6 +294,12 @@
     <string name="core_find_path">Find path</string>
     <string name="core_find_symbol">Find symbol</string>
     <string name="core_finished">Finished</string>
+    <string name="core_flagged_as_a_harmful_request">flagged as a harmful request</string>
+    <string name="core_flagged_as_a_request_for_the_model_s_thinking">flagged as a request for the model’s thinking</string>
+    <string name="core_flagged_as_biology_work">flagged as biology work</string>
+    <string name="core_flagged_as_cybersecurity_work">flagged as cybersecurity work</string>
+    <string name="core_flagged_as_frontier_ai_development">flagged as frontier AI development</string>
+    <string name="core_flagged_as_research_on_breaking_encryption">flagged as research on breaking encryption</string>
     <string name="core_fork_session">Fork session</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s is no longer offered — continuing on %2$s.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s is now served by Google as %2$s (redirect effective %3$s; billed at %2$s rates).</string>
@@ -398,6 +410,9 @@
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">The provider refused this request under its safety policy.</string>
     <string name="core_the_provider_rejected_a_tool_definition">The provider rejected a tool definition.</string>
     <string name="core_the_provider_rejected_this_request">The provider rejected this request.</string>
+    <string name="core_the_provider_stopped_the_answer_because_it_repeated_a">The provider stopped the answer because it repeated a published text.</string>
+    <string name="core_the_provider_took_this_for_biology_work_and_refused">The provider took this for biology work and refused it.</string>
+    <string name="core_the_provider_took_this_for_cybersecurity_work_and_refused">The provider took this for cybersecurity work and refused it.</string>
     <string name="core_the_reply_could_not_be_saved">The reply could not be saved.</string>
     <string name="core_the_reply_could_not_be_saved_because_the_session">The reply could not be saved because the session closed.</string>
     <string name="core_the_reply_was_cancelled_before_it_could_be_saved">The reply was cancelled before it could be saved.</string>
@@ -420,6 +435,8 @@
     <string name="core_timed_out">Timed out</string>
     <string name="core_timed_out_2">timed out</string>
     <string name="core_times">%1$s ×%2$d</string>
+    <string name="core_to_answers_in_place_of_from_reason">%1$s answers in place of %2$s: %3$s</string>
+    <string name="core_to_answers_in_place_of_from_which_its_safeguards">%1$s answers in place of %2$s, which its safeguards stopped.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s is available again — switched back from %2$s.</string>
     <string name="core_tool_description">Tool description</string>
     <string name="core_tool_loading">Tool loading</string>

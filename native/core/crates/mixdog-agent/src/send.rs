@@ -1206,7 +1206,13 @@ impl Run {
                 self.served_model = (!model.is_empty()).then(|| model.clone());
             }
             // `onStageChange('notice', { tone, message })`: shown in the transcript, nothing else.
-            StreamEvent::Notice { message, warn, notice } => self.show_notice(message, *warn, notice.clone()),
+            // A coded one that says what an earlier request of the run has said already is not repeated: each of thirty requests may be handed to
+            // the same other model.
+            StreamEvent::Notice { message, warn, notice } => {
+                if notice.is_none() || self.noticed.insert(message.clone()) {
+                    self.show_notice(message, *warn, notice.clone());
+                }
+            }
             // The account pool's `onStageChange`, in the order the pool raised it.
             StreamEvent::AccountStage(stage) => self.emit(RunEvent::Stage(match stage {
                 mixdog_core_api::domain::provider::AccountStage::Switching { message } => Stage::AccountSwitching { message: message.clone() },

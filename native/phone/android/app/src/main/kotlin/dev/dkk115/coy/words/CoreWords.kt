@@ -200,7 +200,15 @@ internal val PHRASES: List<Phrase> =
         Phrase("auto-mode-judge-failed", emptyMap(), listOf("tool", "cause"), R.string.core_the_judge_gave_no_verdict_on_tool_so_the),
         Phrase("allow-not-saved", emptyMap(), emptyList(), R.string.core_allowed_this_once_the_setting_could_not_be_saved),
         Phrase("safety-refusal", mapOf("category" to "cyber"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_cybersecurity_work_and),
+        Phrase("safety-refusal", mapOf("category" to "bio"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_biology_work_and),
+        Phrase("safety-refusal", mapOf("category" to "cryptanalysis"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_research_on_breaking),
+        Phrase("safety-refusal", mapOf("category" to "frontier_llm"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_work_that_speeds),
+        Phrase("safety-refusal", mapOf("category" to "reasoning_extraction"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_a_request_to),
+        Phrase("safety-refusal", mapOf("category" to "general_harms"), emptyList(), R.string.core_claude_s_safeguards_took_this_for_a_harmful_request),
+        Phrase("safety-refusal", emptyMap(), listOf("category"), R.string.core_claude_s_safeguards_stopped_the_answer_category_rephrase_the),
         Phrase("safety-refusal", emptyMap(), emptyList(), R.string.core_the_model_refused_to_respond_safety_refusal_retry_or),
+        Phrase("safeguard-fallback", emptyMap(), listOf("to", "from", "reason"), R.string.core_to_answers_in_place_of_from_reason),
+        Phrase("safeguard-fallback", emptyMap(), listOf("to", "from"), R.string.core_to_answers_in_place_of_from_which_its_safeguards),
         Phrase("stop-hook-cannot-continue", emptyMap(), emptyList(), R.string.core_a_stop_hook_asked_to_continue_but_the_turn),
         Phrase("stop-hook-limit-reached", emptyMap(), listOf("limit"), R.string.core_stop_hook_continuation_limit_limit_reached_ending_turn),
         Phrase("stop-hook-no-reason", emptyMap(), listOf("event"), R.string.core_a_event_hook_blocked_the_stop_without_a_reason),
@@ -274,6 +282,12 @@ internal val FAILURE_REASONS: Map<String, Int> =
         "request_too_large" to R.string.core_request_too_large,
         "policy" to R.string.core_blocked_by_safety_policy,
         "transient" to R.string.core_connection_or_server_error,
+        "safeguard_cyber" to R.string.core_flagged_as_cybersecurity_work,
+        "safeguard_bio" to R.string.core_flagged_as_biology_work,
+        "safeguard_cryptanalysis" to R.string.core_flagged_as_research_on_breaking_encryption,
+        "safeguard_frontier_llm" to R.string.core_flagged_as_frontier_ai_development,
+        "safeguard_reasoning_extraction" to R.string.core_flagged_as_a_request_for_the_model_s_thinking,
+        "safeguard_general_harms" to R.string.core_flagged_as_a_harmful_request,
     )
 
 /** Whole sentences about a turn that failed. Some have a value in them, which the core has filled in already. */
@@ -317,4 +331,7 @@ internal val SENTENCES: Map<String, Int> =
         "Try again in {{wait}}." to R.string.core_try_again_in_wait,
         "Resets at {{time}}. Switch accounts or providers to continue now." to R.string.core_resets_at_time_switch_accounts_or_providers_to_continue,
         "Check the connection, then try again." to R.string.core_check_the_connection_then_try_again,
+        "The provider took this for cybersecurity work and refused it." to R.string.core_the_provider_took_this_for_cybersecurity_work_and_refused,
+        "The provider took this for biology work and refused it." to R.string.core_the_provider_took_this_for_biology_work_and_refused,
+        "The provider stopped the answer because it repeated a published text." to R.string.core_the_provider_stopped_the_answer_because_it_repeated_a,
     )

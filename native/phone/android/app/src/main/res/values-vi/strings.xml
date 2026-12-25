@@ -138,7 +138,13 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Kiểm tra thanh toán với nhà cung cấp rồi thử lại.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Kiểm tra thông tin đăng nhập hoặc khóa API rồi thử lại.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Chọn mô hình khác hoặc kiểm tra mô hình và điểm cuối trong Nhà cung cấp.</string>
+    <string name="core_claude_s_safeguards_stopped_the_answer_category_rephrase_the">Cơ chế bảo vệ của Claude đã dừng câu trả lời (%1$s). Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_harmful_request">Cơ chế bảo vệ của Claude cho rằng đây là yêu cầu gây hại nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn rồi gửi lại.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_request_to">Cơ chế bảo vệ của Claude cho rằng đây là yêu cầu ghi quá trình suy luận vào câu trả lời nên đã dừng lại. Hãy bỏ phần đó khỏi tin nhắn hoặc hướng dẫn của bạn rồi gửi lại.</string>
+    <string name="core_claude_s_safeguards_took_this_for_biology_work_and">Cơ chế bảo vệ của Claude cho rằng đây là công việc sinh học nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác. Các nhóm và tổ chức trong Life Sciences Verification Program của Anthropic ít bị chặn hơn.</string>
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Cơ chế bảo vệ của Claude cho rằng đây là công việc an ninh mạng nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác. Tài khoản trong Cyber Verification Program của Anthropic ít bị chặn hơn.</string>
+    <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Cơ chế bảo vệ của Claude cho rằng đây là nghiên cứu phá mã hóa được dùng rộng rãi nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác.</string>
+    <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Cơ chế bảo vệ của Claude cho rằng đây là công việc đẩy nhanh việc phát triển AI tiên tiến nhất nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác.</string>
     <string name="core_code_structure">Cấu trúc mã</string>
     <string name="core_compact_session">Nén phiên</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Nén cuộc trò chuyện hoặc bắt đầu cuộc trò chuyện mới.</string>
@@ -261,6 +267,12 @@
     <string name="core_find_path">Tìm đường dẫn</string>
     <string name="core_find_symbol">Tìm ký hiệu</string>
     <string name="core_finished">Đã xong</string>
+    <string name="core_flagged_as_a_harmful_request">được xếp vào yêu cầu gây hại</string>
+    <string name="core_flagged_as_a_request_for_the_model_s_thinking">được xếp vào yêu cầu xem suy luận của mô hình</string>
+    <string name="core_flagged_as_biology_work">được xếp vào công việc sinh học</string>
+    <string name="core_flagged_as_cybersecurity_work">được xếp vào công việc an ninh mạng</string>
+    <string name="core_flagged_as_frontier_ai_development">được xếp vào phát triển AI tiên tiến</string>
+    <string name="core_flagged_as_research_on_breaking_encryption">được xếp vào nghiên cứu phá mã hóa</string>
     <string name="core_fork_session">Tách phiên</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s không còn được cung cấp — tiếp tục bằng %2$s.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s hiện được Google cung cấp dưới tên %2$s (chuyển hướng có hiệu lực từ %3$s; tính phí theo mức giá của %2$s).</string>
@@ -370,6 +382,9 @@
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">Nhà cung cấp đã từ chối yêu cầu này theo chính sách an toàn của họ.</string>
     <string name="core_the_provider_rejected_a_tool_definition">Nhà cung cấp đã từ chối một định nghĩa công cụ.</string>
     <string name="core_the_provider_rejected_this_request">Nhà cung cấp đã từ chối yêu cầu này.</string>
+    <string name="core_the_provider_stopped_the_answer_because_it_repeated_a">Nhà cung cấp đã dừng câu trả lời vì nó lặp lại một văn bản đã xuất bản.</string>
+    <string name="core_the_provider_took_this_for_biology_work_and_refused">Nhà cung cấp cho rằng đây là công việc sinh học nên đã từ chối.</string>
+    <string name="core_the_provider_took_this_for_cybersecurity_work_and_refused">Nhà cung cấp cho rằng đây là công việc an ninh mạng nên đã từ chối.</string>
     <string name="core_the_reply_could_not_be_saved">Không thể lưu phản hồi.</string>
     <string name="core_the_reply_could_not_be_saved_because_the_session">Không thể lưu phản hồi vì phiên đã đóng.</string>
     <string name="core_the_reply_was_cancelled_before_it_could_be_saved">Phản hồi đã bị hủy trước khi kịp lưu.</string>
@@ -392,6 +407,8 @@
     <string name="core_timed_out">Hết thời gian</string>
     <string name="core_timed_out_2">hết thời gian chờ</string>
     <string name="core_times">%1$s ×%2$d</string>
+    <string name="core_to_answers_in_place_of_from_reason">%1$s trả lời thay cho %2$s: %3$s</string>
+    <string name="core_to_answers_in_place_of_from_which_its_safeguards">%1$s trả lời thay cho %2$s, vốn bị cơ chế bảo vệ dừng lại.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s đã khả dụng trở lại — chuyển lại từ %2$s.</string>
     <string name="core_tool_description">Mô tả công cụ</string>
     <string name="core_tool_loading">Tải công cụ</string>

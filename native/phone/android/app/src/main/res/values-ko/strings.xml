@@ -138,7 +138,13 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">프로바이더의 결제 정보를 확인하고 다시 시도해 주세요.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">로그인 상태나 API 키를 확인하고 다시 시도해 주세요.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">다른 모델을 선택하거나 프로바이더 설정에서 모델과 엔드포인트를 확인해 주세요.</string>
+    <string name="core_claude_s_safeguards_stopped_the_answer_category_rephrase_the">Claude의 안전장치가 답변을 중단했습니다(%1$s). 메시지를 다르게 작성하거나 다른 모델로 계속하세요.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_harmful_request">Claude의 안전장치가 해로울 수 있는 요청으로 판단해 답변을 중단했습니다. 메시지를 다르게 작성해 다시 보내세요.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_request_to">Claude의 안전장치가 추론 과정을 답변에 그대로 적어 달라는 요청으로 판단해 답변을 중단했습니다. 메시지나 지침에서 그런 내용을 뺀 뒤 다시 보내세요.</string>
+    <string name="core_claude_s_safeguards_took_this_for_biology_work_and">Claude의 안전장치가 이 요청을 생물학 작업으로 판단해 답변을 중단했습니다. 메시지를 다르게 작성하거나 다른 모델로 계속하세요. Anthropic의 Life Sciences Verification Program 승인을 받은 팀과 기관은 덜 차단됩니다.</string>
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude의 안전장치가 이 요청을 사이버 보안 작업으로 판단해 답변을 중단했습니다. 메시지를 다르게 작성하거나 다른 모델로 계속하세요. Anthropic의 Cyber Verification Program 승인을 받은 계정은 덜 차단됩니다.</string>
+    <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude의 안전장치가 이 요청을 널리 쓰이는 암호를 깨는 연구로 판단해 답변을 중단했습니다. 메시지를 다르게 작성하거나 다른 모델로 계속하세요.</string>
+    <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude의 안전장치가 이 요청을 최첨단 AI 개발을 앞당기는 작업으로 판단해 답변을 중단했습니다. 메시지를 다르게 작성하거나 다른 모델로 계속하세요.</string>
     <string name="core_code_structure">코드 구조 확인</string>
     <string name="core_compact_session">세션 압축</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">대화를 압축하거나 새 대화를 시작해 주세요.</string>
@@ -261,6 +267,12 @@
     <string name="core_find_path">경로 찾기</string>
     <string name="core_find_symbol">심볼 찾기</string>
     <string name="core_finished">종료됨</string>
+    <string name="core_flagged_as_a_harmful_request">해로울 수 있는 요청으로 분류됨</string>
+    <string name="core_flagged_as_a_request_for_the_model_s_thinking">추론 과정을 보여 달라는 요청으로 분류됨</string>
+    <string name="core_flagged_as_biology_work">생물학 작업으로 분류됨</string>
+    <string name="core_flagged_as_cybersecurity_work">사이버 보안 작업으로 분류됨</string>
+    <string name="core_flagged_as_frontier_ai_development">최첨단 AI 개발로 분류됨</string>
+    <string name="core_flagged_as_research_on_breaking_encryption">암호를 깨는 연구로 분류됨</string>
     <string name="core_fork_session">세션 분할</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s은(는) 더 이상 제공되지 않아 %2$s(으)로 계속 진행합니다.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s은(는) 이제 Google에서 %2$s(으)로 제공됩니다(%3$s부터 리디렉션 적용, %2$s 요금 적용).</string>
@@ -370,6 +382,9 @@
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">프로바이더 안전 정책에 따라 이 요청이 거부되었습니다.</string>
     <string name="core_the_provider_rejected_a_tool_definition">프로바이더에서 도구 정의를 거부했습니다.</string>
     <string name="core_the_provider_rejected_this_request">프로바이더에서 이 요청을 거부했습니다.</string>
+    <string name="core_the_provider_stopped_the_answer_because_it_repeated_a">이미 공개된 글을 그대로 옮긴 답변이라 프로바이더가 중단했습니다.</string>
+    <string name="core_the_provider_took_this_for_biology_work_and_refused">프로바이더가 이 요청을 생물학 작업으로 판단해 거부했습니다.</string>
+    <string name="core_the_provider_took_this_for_cybersecurity_work_and_refused">프로바이더가 이 요청을 사이버 보안 작업으로 판단해 거부했습니다.</string>
     <string name="core_the_reply_could_not_be_saved">응답을 저장하지 못했습니다.</string>
     <string name="core_the_reply_could_not_be_saved_because_the_session">세션이 닫혀 응답을 저장하지 못했습니다.</string>
     <string name="core_the_reply_was_cancelled_before_it_could_be_saved">저장되기 전에 응답이 취소되었습니다.</string>
@@ -392,6 +407,8 @@
     <string name="core_timed_out">시간 초과</string>
     <string name="core_timed_out_2">시간 초과</string>
     <string name="core_times">%1$s %2$d회</string>
+    <string name="core_to_answers_in_place_of_from_reason">%2$s 대신 %1$s 모델이 답변합니다. 사유: %3$s</string>
+    <string name="core_to_answers_in_place_of_from_which_its_safeguards">안전장치가 %2$s 모델의 답변을 중단해 %1$s 모델이 대신 답변합니다.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s을(를) 다시 사용할 수 있어 %2$s에서 되돌아왔습니다.</string>
     <string name="core_tool_description">도구 설명</string>
     <string name="core_tool_loading">도구 불러오기</string>

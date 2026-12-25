@@ -68,7 +68,7 @@ fn parts(row: &Row, strings: &Strings, drawn: Option<&RenderedText>) -> Vec<(Par
             let body = rows::tool_has_body(card).then(|| (Part::Body, card.displayed_result_body_text.clone()));
             [summary].into_iter().chain(body).collect()
         }
-        Row::Notice { notice, .. } if !notices::is_route_change(notice) => vec![(Part::Words, notices::text(strings, notice))],
+        Row::Notice { notice, .. } if !notices::names_models(notice) => vec![(Part::Words, notices::text(strings, notice))],
         _ => Vec::new(),
     }
 }

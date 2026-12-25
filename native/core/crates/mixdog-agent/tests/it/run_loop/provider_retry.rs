@@ -345,6 +345,30 @@ async fn a_coded_notice_raised_inside_an_attempt_reaches_the_observer_as_coded_n
     );
 }
 
+/// Each request of a turn may be handed to the same other model. That is told once.
+#[tokio::test]
+async fn a_coded_notice_that_every_answer_of_a_turn_brings_is_shown_once() {
+    let handed = |to: &str| {
+        Step::Event(StreamEvent::Notice {
+            message: format!("claude-a was stopped by its safeguards (bio), so {to} answers instead"),
+            warn: false,
+            notice: Some(mixdog_agent::env::NoticePayload::new("safeguard-fallback").param("to", to)),
+        })
+    };
+    let script = vec![
+        turn(vec![handed("claude-b"), call("c1", "read", json!({ "path": "a" })), done(StopReason::ToolUse)]),
+        turn(vec![handed("claude-b"), call("c2", "read", json!({ "path": "b" })), done(StopReason::ToolUse)]),
+        turn(vec![handed("claude-c"), text("ok"), done(StopReason::EndTurn)]),
+    ];
+    let h = Harness::new(script);
+    finish(h.run(config(), vec![], vec![AgentMessage::user("go")])).await;
+    let to = |event| match event {
+        RunEvent::Stage(Stage::CodedNotice { notice, .. }) => notice.params.get("to").cloned(),
+        _ => None,
+    };
+    assert_eq!(h.observer.events().into_iter().filter_map(to).collect::<Vec<_>>(), ["claude-b", "claude-c"]);
+}
+
 /// The count belongs to the logical send: a send that returns a recovered partial turn (a completed call, then a cut)
 /// ends it, and the next request's one overload is the first, not the third.
 #[tokio::test(start_paused = true)]

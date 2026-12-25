@@ -8,6 +8,7 @@ use serde_json::json;
 use super::decoder::NATIVE_CALL_TYPES;
 use super::decoder::NATIVE_RESULT_TYPES;
 use super::decoder::UsageAcc;
+use super::decoder::fallback_notice;
 use super::decoder::fallback_record;
 use super::decoder::metadata;
 use super::decoder::refusal_category;
@@ -60,6 +61,7 @@ pub(super) fn events(owner: &ProviderId, requested: &str, message: &Value, relay
     if model != requested {
         out.push(StreamEvent::ServedModel(model));
     }
+    out.extend(fallbacks.iter().filter_map(|(record, _)| fallback_notice(record)));
     let field = |block: &Value, name: &str| block.get(name).and_then(Value::as_str).unwrap_or("").to_owned();
     let note = |block: &Value| Some(field(block, "thinking")).filter(|text| relays_updates && kind(block) == "thinking" && update_shows(text));
     if blocks.iter().any(|block| note(block).is_some()) {

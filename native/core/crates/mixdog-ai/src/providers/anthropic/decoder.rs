@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use mixdog_core_api::domain::provider::DeliveryState;
 use mixdog_core_api::domain::provider::Exposure;
 use mixdog_core_api::domain::provider::ItemKind;
+use mixdog_core_api::domain::provider::NoticePayload;
 use mixdog_core_api::domain::provider::ProgressKind;
 use mixdog_core_api::domain::provider::ProviderError;
 use mixdog_core_api::domain::provider::ProviderReplay;
@@ -409,6 +410,23 @@ pub(super) fn refusal_category(message: &Value) -> Option<String> {
     details.get("category")?.as_str().map(mixdog_js::js_trim).filter(|category| !category.is_empty()).map(str::to_owned)
 }
 
+/// Tells the person that another model answers, when a safeguard of the first one is why.
+pub(super) fn fallback_notice(record: &Value) -> Option<StreamEvent> {
+    let text = |key: &str| record[key].as_str();
+    let (from, to) = (text("originalModel")?, text("fallbackModel")?);
+    if record["trigger"] != "refusal" {
+        return None;
+    }
+    let category = text("category");
+    let named = category.map(|category| format!(" ({category})")).unwrap_or_default();
+    let notice = NoticePayload::new("safeguard-fallback").param("from", from).param("to", to);
+    let notice = match category {
+        Some(category) => notice.param("reason", format!("safeguard_{category}")),
+        None => notice,
+    };
+    Some(StreamEvent::Notice { message: format!("{from} was stopped by its safeguards{named}, so {to} answers instead"), warn: false, notice: Some(notice) })
+}
+
 /// What the turn's message keeps of the fallbacks and of a refusal.
 pub(super) fn metadata(fallbacks: &[Value], refusal: Option<&str>) -> Option<StreamEvent> {
     let mut kept = serde_json::Map::new();
@@ -697,6 +715,7 @@ impl AnthropicDecoder {
         if block.get("type").and_then(Value::as_str) == Some("fallback") {
             self.blocks.insert(index, Block::Other(block.clone()));
             if let Some((record, to)) = fallback_record(block) {
+                out.extend(fallback_notice(&record));
                 self.fallbacks.push(record);
                 self.note_block_type("fallback");
                 self.serve(&to, out);

@@ -135,6 +135,7 @@ function tables() {
     join(ROOT, 'native', 'core', 'crates', 'mixdog-view-model', 'src', 'errors', 'error_presentation.rs'),
     'utf8'
   ).split('#[cfg(test)]')[0];
+  const rowsOf = readFileSync(join(DESKTOP, 'crates', 'coy-presentation', 'src', 'rows.rs'), 'utf8');
   const table = (source, name) => between(source, `const ${name}: `, '\n];').replace(/^[^=]*= \[/, '');
   const rows = (source, name, width) => {
     const all = literals(table(source, name));
@@ -171,7 +172,7 @@ function tables() {
     // The sentences of the failures that have one. What is not in the catalogs is English on the desktop too.
     sentences: [
       ...new Set(
-        literals(errors.replace(/^\s*\/\/.*$/gm, '')).filter(
+        [...literals(errors.replace(/^\s*\/\/.*$/gm, '')), ...literals(table(rowsOf, 'POLICY_COPY'))].filter(
           (text) => /^[A-Z].* .*\.$/.test(text) && !text.includes('{}')
         )
       ),

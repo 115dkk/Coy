@@ -744,7 +744,9 @@ impl RowView {
 
     fn notice(&self, app: &AppTheme, cx: &App) -> AnyElement {
         let Row::Notice { meta, notice } = self.row.as_ref() else { return div().into_any_element() };
-        let text = notices::text(&cx.global::<I18n>().0, notice);
+        let strings = &cx.global::<I18n>().0;
+        let text =
+            cx.try_global::<notices::Called>().map_or_else(|| notices::text(strings, notice), |called| notices::text(strings, &called.in_notice(notice)));
         let (icon, ink) = match notice.tone {
             Tone::Error => (IconName::CircleX, app.danger),
             Tone::Warning => (IconName::TriangleAlert, app.warning),

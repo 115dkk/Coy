@@ -407,9 +407,11 @@ fn a_fallback_block_hands_the_turn_to_the_fallback_model_and_is_recorded() {
         meta,
         json!({ "anthropicFallbacks": [{ "trigger": "refusal", "originalModel": "claude-opus-5", "fallbackModel": "claude-sonnet-5", "category": "cyber" }] })
     );
+    let told = got.iter().find_map(|e| if let StreamEvent::Notice { notice, .. } = e { notice.clone() } else { None }).expect("the person is told");
+    assert_eq!((told.code.as_str(), told.params["to"].as_str(), told.params["reason"].as_str()), ("safeguard-fallback", "claude-sonnet-5", "safeguard_cyber"));
     // A block that names no source or no target is no fallback.
     let none = decode(&[start(), open(0, json!({ "type": "fallback", "from": "claude-opus-5" })), stop_block(0), end("end_turn", 1)[1].clone()]);
-    assert!(!none.iter().any(|e| matches!(e, StreamEvent::ProviderMetadata(_) | StreamEvent::ServedModel(_))));
+    assert!(!none.iter().any(|e| matches!(e, StreamEvent::ProviderMetadata(_) | StreamEvent::ServedModel(_) | StreamEvent::Notice { .. })));
 }
 
 #[test]

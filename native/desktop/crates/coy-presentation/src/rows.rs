@@ -192,6 +192,16 @@ pub struct Failure {
     pub remedy: Option<Remedy>,
 }
 
+/// What a provider says of why its policy has refused a request, by its code, where it says more than that. (The phone takes these sentences too:
+/// `scripts/phone/strings.mjs`.)
+const POLICY_COPY: [(&str, &str); 5] = [
+    ("cyber_policy", "The provider took this for cybersecurity work and refused it."),
+    ("cyber_policy_violation", "The provider took this for cybersecurity work and refused it."),
+    ("bio_policy", "The provider took this for biology work and refused it."),
+    ("bio_policy_violation", "The provider took this for biology work and refused it."),
+    ("recitation", "The provider stopped the answer because it repeated a published text."),
+];
+
 impl Failure {
     /// From the reason, the raw error and the kind that a failed turn's end carries. `at`: when it failed, for a time that is
     /// named only when it was another day.
@@ -199,7 +209,8 @@ impl Failure {
         let filled = |text: Option<&str>| text.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
         let (reason, details) = (filled(reason), filled(details));
         let message = details.clone().or_else(|| reason.clone())?;
-        let cyber = kind.as_ref().is_some_and(|kind| matches!(kind["code"].as_str(), Some("cyber_policy" | "cyber_policy_violation")));
+        let code = kind.as_ref().and_then(|kind| kind["code"].as_str()).unwrap_or_default().to_owned();
+        let cyber = matches!(code.as_str(), "cyber_policy" | "cyber_policy_violation");
         let mut error = json!({ "message": message });
         if let Some(kind) = kind {
             error["errorKind"] = kind;
@@ -208,9 +219,10 @@ impl Failure {
         let params = known.params.as_ref().and_then(Json::as_object).into_iter().flatten();
         let params = params.filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned()))).collect();
         // Of a failure that the model does not know, the core's own sentence says more.
+        let of_policy = POLICY_COPY.iter().find(|(of, _)| known.kind == "policy" && *of == code).map(|(_, said)| (*said).to_owned());
         let (summary, recovery) = match reason.filter(|_| known.kind == "unknown") {
             Some(reason) => (reason, String::new()),
-            None => (known.summary, if known.recovery_template.is_empty() { known.recovery } else { known.recovery_template }),
+            None => (of_policy.unwrap_or(known.summary), if known.recovery_template.is_empty() { known.recovery } else { known.recovery_template }),
         };
         let details = details.filter(|details| *details != summary && known.show_details).unwrap_or_default();
         let remedy = match known.kind.as_ref() {
