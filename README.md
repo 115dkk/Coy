@@ -8,7 +8,7 @@ The decisions behind the rebuild are in [docs/adr/](docs/adr/), and the words th
 
 ## Project Status
 
-Coy publishes pre-releases only. They are unsigned, and any pre-release can change what the one before it did.
+Coy publishes pre-releases only, and every version below 1.0.0 is one. They are unsigned, and any of them can change what the one before it did.
 
 What a pre-release holds:
 

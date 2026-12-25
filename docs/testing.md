@@ -243,9 +243,10 @@ A merge to main publishes by itself. `scripts/ci/release-plan.mjs` decides what 
 | Manual on main with an existing tag                                     | the commit the tag is on                                                                               |
 | Manual without a tag; a pull request to the workflow or to what it runs | nothing: it builds and packs only (a rehearsal)                                                        |
 
-`.github/release.json` holds the stage (`pre` for `vX.Y.Z-pre.N`, marked as a pre-release and never as the latest; `stable` for
-`vX.Y.Z`) and the lowest version the next release may take. The titles of the pull requests merged since the last stable
-version raise the next one, and the titles of those since the last release make its notes.
+`.github/release.json` holds the stage (`pre` for `vX.Y.Z-pre.N`, `preview` for `v0.Y.Z`, both marked as a pre-release and never
+as the latest; `stable` for `vX.Y.Z` from 1.0.0 on) and the lowest version the next release may take. The titles of the pull
+requests merged since the last version without `-pre` raise the next one, and the titles of those since the last release make its
+notes.
 
 A publication needs the full gate of its commit: main's own run of `ci.yml` for main's tip, which the release waits for, and a
 run of its own for any other commit. It publishes, with `SHA256SUMS`, only when every job has passed, and makes a new tag

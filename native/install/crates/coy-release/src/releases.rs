@@ -116,9 +116,15 @@ struct ListedAsset {
     state: String,
 }
 
+/// Whether this version is on trial, and whoever has it tries the others that are. All below 1.0.0 are, as release-plan.mjs has it, though from
+/// 0.1.0 on their numbers do not say so.
+pub(crate) fn tries(from: &Version) -> bool {
+    !from.pre.is_empty() || from.major == 0
+}
+
 /// Where GitHub says what can follow on `from`.
 pub(crate) fn asked_at(from: &Version) -> &'static str {
-    if from.pre.is_empty() { LATEST } else { LIST }
+    if tries(from) { LIST } else { LATEST }
 }
 
 /// The versions in GitHub's answer from `address` that somebody on this system can get. An entry that cannot be read is passed over, because
@@ -153,6 +159,6 @@ pub(crate) fn next<'a>(releases: &'a [Release], from: &Version, failed: &[Versio
     releases
         .iter()
         .filter(|release| release.version > *from && !failed.contains(&release.version))
-        .filter(|release| !from.pre.is_empty() || stable(release))
+        .filter(|release| tries(from) || stable(release))
         .max_by(|a, b| a.version.cmp(&b.version))
 }

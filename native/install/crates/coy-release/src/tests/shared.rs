@@ -138,17 +138,17 @@ fn a_person_changes_nothing_but_their_own_part() {
 fn what_comes_next_follows_on_what_all_accounts_have() {
     let shared = Shared::new();
     let list = |version: &str| Released::new(&shared.sigstore, version).release;
-    let releases = [list("0.1.5"), list("0.3.0")];
+    let releases = [list("0.1.5")];
     let server = Server::with(move |question| {
         let listed: Vec<_> = releases
             .iter()
             .map(|release| {
                 let asset = |asset: &Asset| serde_json::json!({ "name": asset.name, "size": asset.size, "state": "uploaded" });
                 let assets = [asset(&release.archive), asset(&release.proof)];
-                serde_json::json!({ "tag_name": format!("v{}", release.version), "draft": false, "prerelease": false, "assets": assets })
+                serde_json::json!({ "tag_name": format!("v{}", release.version), "draft": false, "prerelease": true, "assets": assets })
             })
             .collect();
-        if question.path.ends_with("/latest") { ok(listed[0].to_string()) } else { status(404) }
+        if question.path.ends_with("/releases?per_page=30") { ok(serde_json::json!(listed).to_string()) } else { status(404) }
     });
     let mut github = GitHub::new();
     github.wire = wire(&server.here);

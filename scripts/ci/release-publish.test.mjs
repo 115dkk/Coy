@@ -200,13 +200,13 @@ test('a push to main publishes the next pre-release when something that ships ha
   assert.deepEqual([tag, previous], ['v0.1.0-pre.3', 'v0.1.0-pre.1']);
 });
 
-test('the first stable release is the last pre-release under its final name, and titles raise the ones after it', () => {
-  const { repo, merge, stage, commit } = scratch('stable');
+test('the first preview is the last pre-release under its own name, and titles raise the ones after it', () => {
+  const { repo, merge, stage, commit } = scratch('previews');
   git(repo, 'tag', 'v0.1.0-pre.4');
-  stage({ stage: 'stable', version: '0.1.0' });
-  const sha = commit('chore: Coy is stable');
+  stage({ stage: 'preview', version: '0.1.0' });
+  const sha = commit('chore: Coy does its job');
   const first = plan(repo, { published: 'v0.1.0-pre.4' }).outputs;
-  assert.deepEqual([first.tag, first.prerelease, first.sha], ['v0.1.0', 'false', sha]);
+  assert.deepEqual([first.tag, first.prerelease, first.sha], ['v0.1.0', 'true', sha], 'still a pre-release on GitHub');
 
   git(repo, 'tag', 'v0.1.0');
   const published = 'v0.1.0-pre.4 v0.1.0';
@@ -222,9 +222,26 @@ test('the first stable release is the last pre-release under its final name, and
   stage({ stage: 'pre', version: '0.1.0' });
   commit('chore: a pre-release first');
   assert.equal(plan(repo, { published }).outputs.tag, 'v0.2.0-pre.1');
+  stage({ stage: 'stable', version: '0.1.0' });
+  commit('chore: too early');
+  const early = plan(repo, { published });
+  assert.equal(early.status, 1);
+  assert.match(early.said, /the next version is 0\.2\.0, and the stage "stable" .* is for those from 1\.0\.0 on/);
   stage({ stage: 'stable', version: '1.0.0' });
   commit('chore: 1.0');
-  assert.equal(plan(repo, { published }).outputs.tag, 'v1.0.0');
+  const { tag, prerelease } = plan(repo, { published }).outputs;
+  assert.deepEqual([tag, prerelease], ['v1.0.0', 'false']);
+});
+
+test('the first stable release may change nothing but the stage', () => {
+  const { repo, stage, commit } = scratch('stable', { stage: 'preview', version: '0.1.0' });
+  git(repo, 'tag', 'v0.9.0');
+  stage({ stage: 'stable', version: '1.0.0' });
+  commit('chore: Coy is stable');
+  const { tag, prerelease } = plan(repo, { published: 'v0.9.0' }).outputs;
+  assert.deepEqual([tag, prerelease], ['v1.0.0', 'false']);
+  git(repo, 'tag', 'v1.0.0');
+  assert.equal(plan(repo, { published: 'v0.9.0 v1.0.0' }).outputs.publish, 'false');
 });
 
 test('a run that names a tag publishes the commit of an existing one, and main tip for a new one on main', () => {
@@ -256,8 +273,14 @@ test('a run that names a tag publishes the commit of an existing one, and main t
     assert.match(refused.said, /is not a version tag/, input);
   }
   const early = manual(repo, 'v0.1.0');
-  assert.equal(early.status, 1, 'a stable version while the stage is "pre"');
+  assert.equal(early.status, 1, 'a version without -pre while the stage is "pre"');
   assert.match(early.said, /Coy publishes pre-releases/);
+  const previews = scratch('named-previews', { stage: 'preview', version: '0.1.0' }).repo;
+  assert.deepEqual(
+    [manual(previews, 'v0.3.0').outputs.prerelease, manual(previews, 'v0.3.1-pre.1').outputs.prerelease],
+    ['true', 'true']
+  );
+  assert.match(manual(previews, 'v1.0.0').said, /Coy publishes previews below 1\.0\.0/);
   const published = manual(repo, 'v0.1.0-pre.1', { published: 'v0.1.0-pre.1' });
   assert.equal(published.status, 1);
   assert.match(published.said, /published already/);
@@ -277,14 +300,14 @@ test('a pull request and a run without a tag rehearse the checked-out commit and
 });
 
 test('the version chosen always comes after every published one', () => {
-  // A long history of releases in both stages, with every kind of change between them.
+  // A long history of releases in all stages, with every kind of change between them.
   const kinds = ['other', 'fix', 'feat', 'breaking'];
   const published = [];
   const since = new Map();
   for (let i = 0; i < 400; i += 1) {
-    const stage = (i >> 4) % 3 === 0 ? 'pre' : 'stable';
+    const version = i < 200 ? '0.1.0' : i < 300 ? '1.0.0' : '3.0.0';
+    const stage = (i >> 4) % 3 === 0 ? 'pre' : i < 200 ? 'preview' : 'stable';
     for (const list of since.values()) list.push(kinds[((i * 7) % 11) % 4]);
-    const version = i < 300 ? '0.1.0' : '3.0.0';
     const tag = nextTag({ stage, version }, { published, tags: published, kindsSince: (last) => since.get(last) });
     for (const before of published)
       assert.ok(compareVersions(parseTag(tag), parseTag(before)) > 0, `${tag} after ${before}`);
@@ -294,17 +317,18 @@ test('the version chosen always comes after every published one', () => {
   }
   assert.ok(published.length === 400 && published.includes('v3.0.0'));
 
-  const [line, stable] = ['pre', 'stable'].map((stage) => ({ stage, version: '0.1.0' }));
+  const [line, preview] = ['pre', 'preview'].map((stage) => ({ stage, version: '0.1.0' }));
   const history = (tags, published = tags, kinds = []) => ({ tags, published, kindsSince: () => kinds });
   // A version published by name goes on from there, in either stage.
   assert.equal(nextTag(line, history(['v0.9.0-pre.1'])), 'v0.9.0-pre.2');
-  assert.equal(nextTag(stable, history(['v0.9.0-pre.1'])), 'v0.9.0');
-  assert.equal(nextTag(stable, history(['v0.1.0', 'v0.1.1-pre.1'], undefined, ['fix'])), 'v0.1.1');
-  assert.equal(nextTag(stable, history(['v0.1.0', 'v0.1.1-pre.1'], undefined, ['feat'])), 'v0.2.0');
+  assert.equal(nextTag(preview, history(['v0.9.0-pre.1'])), 'v0.9.0');
+  assert.equal(nextTag(preview, history(['v0.1.0', 'v0.1.1-pre.1'], undefined, ['fix'])), 'v0.1.1');
+  assert.equal(nextTag(preview, history(['v0.1.0', 'v0.1.1-pre.1'], undefined, ['feat'])), 'v0.2.0');
   // A tag whose release never came out keeps its number taken.
-  assert.equal(nextTag(stable, history(['v0.1.0', 'v0.1.1', 'v0.1.2'], [])), 'v0.1.3');
-  assert.equal(nextTag(stable, history(['v0.1.0', 'v0.1.1'], ['v0.1.0'])), 'v0.1.2');
+  assert.equal(nextTag(preview, history(['v0.1.0', 'v0.1.1', 'v0.1.2'], [])), 'v0.1.3');
+  assert.equal(nextTag(preview, history(['v0.1.0', 'v0.1.1'], ['v0.1.0'])), 'v0.1.2');
   assert.throws(() => nextTag(line, history(['v0.1.0-rc.1'])), /raise "version"/);
+  assert.throws(() => nextTag(preview, history(['v1.0.0'])), /the stage "preview" .* is for those below 1\.0\.0/);
   assert.throws(() => nextTag(line, history([], ['v0.1.0-pre.1'])), /raise "version"/, 'the published version itself');
   for (const wrong of [{ stage: 'beta', version: '0.1.0' }, { stage: 'pre', version: '0.1.0-pre.1' }, { stage: 'pre' }])
     assert.throws(() => nextTag(wrong, history([])), /release\.json needs/);

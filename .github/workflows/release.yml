@@ -4,8 +4,8 @@ name: Release
 # (docs/adr/0014-ci-and-pre-releases.md). scripts/ci/release-plan.mjs decides what a run does:
 #
 #   push to main   publishes by itself when something that goes into a release has changed since the last one, as the next
-#                  version of the stage in .github/release.json (pre-releases vX.Y.Z-pre.N for now, vX.Y.Z once it says
-#                  "stable"). The builds run beside main's own run of ci.yml, and nothing is published before that has passed.
+#                  version of the stage in .github/release.json ("preview": v0.Y.Z, a pre-release on GitHub; "stable" from
+#                  1.0.0 on). The builds run beside main's own run of ci.yml, and nothing is published before that has passed.
 #   manual         with `tag`, on main: publishes that version. A new tag takes main's tip, an existing tag the commit it is on,
 #                  after a full gate of its own. Without `tag`: build and pack only.
 #   tag push       publishes nothing, and says to start the workflow by hand on main with that tag: the proof of a release
@@ -45,7 +45,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Version tag to publish (vX.Y.Z-pre.N): a new one from main, or an existing one; empty builds and packs only"
+        description: "Version tag to publish (vX.Y.Z): a new one from main, or an existing one; empty builds and packs only"
         required: false
         default: ""
         type: string
