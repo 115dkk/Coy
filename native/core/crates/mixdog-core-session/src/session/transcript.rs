@@ -609,7 +609,9 @@ pub(super) fn summary_of_list_row(id: &ThreadId, list: &Value, archived: bool) -
         out["readMessageCount"] = json!(cursor.get("messageCount").and_then(Value::as_f64).unwrap_or(0.0) as i64);
         out["readRevision"] = json!(cursor.get("revision").and_then(Value::as_f64).unwrap_or(0.0) as i64);
     }
-    serde_json::from_value(out).expect("summary shape")
+    let mut row: ThreadSummary = serde_json::from_value(out).expect("summary shape");
+    row.todo = list.get("todo").and_then(|todo| serde_json::from_value(todo.clone()).ok());
+    row
 }
 
 #[cfg(test)]
@@ -636,6 +638,20 @@ mod tests {
         };
         assert_eq!(row_of(of_a_run), (Some("sess_head".into()), Some("ultra_m1_2".into())));
         assert_eq!(row_of(json!({ "owner": "cli", "ultracodeRun": "ultra_m1_2", "parentSessionId": null })), (None, None), "a person's session has neither");
+    }
+
+    /// Coy: a row of the index may be of another version. What it says of the steps in a way that is not known is left out, and the row stands.
+    #[test]
+    fn a_row_says_how_far_its_session_is_where_the_index_says_it() {
+        let of = |todo: Value| {
+            let list = json!({ "preview": "", "title": "t", "updatedAt": 1, "messageCount": 0, "cwd": "/w", "compactCount": 0, "todo": todo });
+            json!(summary_of_list_row(&ThreadId::from("sess_a"), &list, false)).get("todo").cloned()
+        };
+        let far = json!({ "completed": 1, "total": 3, "current": "Write" });
+        assert_eq!(of(far.clone()), Some(far));
+        for other in [Value::Null, json!("1/3"), json!({ "completed": -1, "total": 3 }), json!({ "phases": [] })] {
+            assert_eq!(of(other.clone()), None, "{other}");
+        }
     }
 
     #[test]

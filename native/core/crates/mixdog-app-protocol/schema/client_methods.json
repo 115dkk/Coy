@@ -25108,6 +25108,17 @@
         "title": {
           "type": "string"
         },
+        "todo": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TodoProgress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Coy: how far the session is with its steps. Absent without a list."
+        },
         "ultracodeRunId": {
           "description": "The ultracode run of the parent's whose agent this one is (`ultracode/read`).",
           "type": [
@@ -25552,6 +25563,33 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "TodoProgress": {
+      "description": "Counted over the steps of a session's list. A step that was dropped is neither done nor to be done, so `total` is without it.",
+      "properties": {
+        "completed": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "current": {
+          "description": "The step in hand, on one line and cut where it is long.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "completed",
+        "total"
+      ],
       "type": "object"
     },
     "ToolAggregate": {

@@ -8155,7 +8155,11 @@ lastMessageRoutine?: JsonValue, sourceType?: string, sourceName?: string, provid
 /**
  * Today's `DesktopSessionWorkspace`.
  */
-workspace?: JsonValue, };
+workspace?: JsonValue,
+/**
+ * Coy: how far the session is with its steps. Absent without a list.
+ */
+todo?: TodoProgress, };
 
 export type ThreadSummaryUpdatedParams = { thread: ThreadSummary, };
 
@@ -8302,6 +8306,15 @@ export type TidyGetTidyEngineStatusParams = { threadId?: ThreadId, };
  * Params of `tidy/getTidyInstallStatus`.
  */
 export type TidyGetTidyInstallStatusParams = { threadId?: ThreadId, };
+
+/**
+ * Counted over the steps of a session's list. A step that was dropped is neither done nor to be done, so `total` is without it.
+ */
+export type TodoProgress = { completed: number, total: number,
+/**
+ * The step in hand, on one line and cut where it is long.
+ */
+current?: string, };
 
 export type TokenUsageUpdatedParams = { threadId: ThreadId, usage: JsonValue, };
 

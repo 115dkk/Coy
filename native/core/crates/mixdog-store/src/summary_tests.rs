@@ -185,3 +185,14 @@ fn the_lead_list_shows_the_users_and_leads_sessions_and_hides_scratch_and_exec_r
     assert!(!visible(json!({"id": "a", "sourceType": "bridge", "preview": "x"})), "a session of some other source");
     assert!(!visible(json!({"id": "a", "sourceName": "bot", "preview": "x"})), "a named source that is not the user's");
 }
+
+/// Coy: how far a session is with its steps (ADR 0036). A list that is taken away is `null` in the header, and the row has nothing of it then.
+#[test]
+fn a_row_tells_the_steps_of_a_session_that_has_some() {
+    let of = |todo: Value| row(header(json!({ "id": "s1", "updatedAt": 5, "todo": todo }))).1.get("todo").cloned();
+    let steps = json!({ "updatedAt": 9, "phases": [{ "name": "Tasks", "tasks": [
+        { "content": "Read", "status": "completed", "note": "ok" }, { "content": "Write", "status": "in_progress" }, { "content": "Ask", "status": "abandoned" }
+    ] }] });
+    assert_eq!(of(steps), Some(json!({ "completed": 1, "total": 2, "current": "Write" })));
+    assert_eq!(of(Value::Null), None);
+}

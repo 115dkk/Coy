@@ -462,3 +462,54 @@ async fn reopening_an_unchanged_bot_after_public_archive_restores_its_row_on_the
 fn archived(rig: &mixdog_core_session::session::testing::Rig, id: &str, header: &mixdog_store::schema::record::Header) -> bool {
     rig.archive.resolve(id, header.get("archivedAt")).archived()
 }
+
+/// Coy: the list says how far a session is with its steps (ADR 0036). A step that is ticked sends the session's row once, and neither its place
+/// in the list nor what of it is unread moves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_row_says_how_far_its_session_is_and_a_ticked_step_does_not_move_it() {
+    use mixdog_tools::state::todo::{TodoList, TodoRun, TodoStore, run};
+    let world = world().await;
+    let (list, edges, app, _) = catalog_feed(&world).await;
+    let works = ThreadId::from("sess_works");
+    for (id, at) in [("sess_works", 1_000), ("sess_newer", 2_000)] {
+        let header = json!({
+            "title": id, "agent": "lead", "cwd": "/ws", "desktopSession": { "classification": "task", "projectPath": null },
+            "createdAt": at, "updatedAt": at, "lastUsedAt": at, "readState": { "messageCount": 0, "revision": 0 }
+        });
+        world.directory.create_with_id(ThreadId::from(id), header.as_object().unwrap().clone(), json!({})).await.expect("a session");
+    }
+    let rows = async || list.summaries_page(None, 10).await.expect("the list").rows;
+    let place = |rows: &[mixdog_protocol::ThreadSummary]| -> Vec<(String, [Option<i64>; 3])> {
+        rows.iter().map(|row| (row.id.as_str().to_owned(), [row.activity_at, row.read_message_count, row.read_revision])).collect()
+    };
+    let before = rows().await;
+    assert_eq!(before.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["sess_newer", "sess_works"]);
+    assert!(before.iter().all(|row| row.todo.is_none()));
+    edges.settled().await;
+    drop(app.drain_text());
+
+    let todos = crate::run_host::thread_todos::ThreadTodos::new(world.state.clone(), world.rig.clock.clone());
+    let calls = [
+        (json!({ "op": "set", "items": ["Read", "Write", "Ask"] }), json!({ "completed": 0, "total": 3, "current": "Read" })),
+        (json!({ "op": "advance" }), json!({ "completed": 1, "total": 3, "current": "Write" })),
+        (json!({ "op": "drop", "index": 3 }), json!({ "completed": 1, "total": 2, "current": "Write" })),
+        (json!({ "op": "advance" }), json!({ "completed": 2, "total": 2 })),
+        // The next prompt takes a finished list away.
+        (Value::Null, Value::Null),
+    ];
+    for (at, (args, told)) in calls.into_iter().enumerate() {
+        let mut edit = |held: &TodoList| match run(held, &args, 5_000 + at as i64) {
+            _ if args.is_null() => Ok(TodoList::default()),
+            Ok(TodoRun::Commit { list, .. }) => Ok(list),
+            _ => Err(format!("{args} changed nothing")),
+        };
+        todos.update(&works, &mut edit).await.expect("the steps are kept");
+        let now = rows().await;
+        assert_eq!(place(&now), place(&before), "{args}");
+        assert_eq!(json!(now[1].todo), told, "{args}");
+        edges.settled().await;
+        let sent = app_frames(&app).into_iter().filter(|frame| frame["params"]["thread"]["id"] == works.as_str());
+        let sent: Vec<_> = sent.map(|frame| (frame["method"].clone(), frame["params"]["thread"].get("todo").cloned().unwrap_or_default())).collect();
+        assert_eq!(sent, [(json!("thread/summary/updated"), told)], "{args}: one message");
+    }
+}
