@@ -36,6 +36,7 @@ pub mod agent_routes;
 mod agent_store;
 pub mod auto_mode;
 mod canonical;
+pub mod command_rules;
 pub use canonical::remove_auto_effort;
 
 /// Paths recognized by the settings registry, including intermediate sections.
@@ -160,6 +161,8 @@ pub const PUBLISHED_SUBTREES: &[&str] = &[
     "quotaAutoResume",
     // Coy: auto mode's switch, judge and rules (ADR 0013), for the app's Settings page. It holds no credential.
     auto_mode::SECTION,
+    // Coy: the commands that always run and the ones that never run (ADR 0031), for the app's Settings page.
+    command_rules::SECTION,
     // Coy: ultracode's defaults, bounds, guide and directives (ADR 0022), for the app's Settings page.
     ultracode::SECTION,
 ];

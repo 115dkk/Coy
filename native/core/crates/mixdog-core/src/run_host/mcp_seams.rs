@@ -390,6 +390,7 @@ pub trait AllowAllActions: Send + Sync {
 /// file, never the document the core holds (which outlives a file that was deleted or damaged after it was loaded, keeps
 /// serving a value an edit has not reloaded yet, and may come from a backup restore), so it fails closed. On only when
 /// `agent.developer.allowAllActions` is `true`; a missing, unreadable or malformed file, an absent key or any other value is off.
+/// The person's forbidden commands are the one thing that such a file does not switch off: for them, closed means the ones last held.
 pub struct ConfigAllowAll(pub Config);
 
 impl AllowAllActions for ConfigAllowAll {
@@ -398,14 +399,21 @@ impl AllowAllActions for ConfigAllowAll {
     }
 
     fn policy_settings(&self) -> mixdog_tools::policy::PolicySettings {
-        let Ok(Some(bytes)) = mixdog_statefile::read_content(self.0.path()) else { return Default::default() };
-        let Ok(JsonValue::Object(root)) = mixdog_statefile::parse_json_text(&bytes) else { return Default::default() };
+        use mixdog_core_config::config::command_rules;
+        let read = || match mixdog_statefile::parse_json_text(&mixdog_statefile::read_content(self.0.path()).ok()??) {
+            Ok(JsonValue::Object(root)) => Some(root),
+            _ => None,
+        };
+        let Some(root) = read() else {
+            return mixdog_tools::policy::PolicySettings { command_rules: Arc::new(command_rules::forbidden(&self.0.full())), ..Default::default() };
+        };
         mixdog_tools::policy::PolicySettings {
             allow_all_actions: developer_option_enabled(
                 "allowAllActions",
                 root.get("agent").and_then(|agent| agent.get("developer")).unwrap_or(&JsonValue::Null),
             ),
             auto_mode: Arc::new(mixdog_core_config::config::auto_mode::settings(&root)),
+            command_rules: Arc::new(command_rules::settings(&root)),
         }
     }
 }

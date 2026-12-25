@@ -1,5 +1,9 @@
 //! The approval pipeline of one tool call (T §1.2 steps 2–4):
-//! `PreToolUse hook → account → auto mode → human gate → approval → connector approval`.
+//! `forbidden commands → PreToolUse hook → account → auto mode → human gate → approval → connector approval`.
+//!
+//! The person's lists of commands (ADR 0031) come first: a forbidden command meets no hook, no judge and no card, and it is looked for
+//! again in what a hook makes of the call. A line whose every command is allowed skips auto mode, and the list answers what the gate
+//! would ask. What the gate or a hook denies stays denied.
 //!
 //! Which calls ask by default is the gate's rule ([`super::gate`]); this file
 //! orders the layers, asks through the session's [`ApprovalGate`], records the
@@ -17,14 +21,18 @@ use mixdog_core_api::domain::approval::ApprovalAsk;
 use mixdog_core_api::domain::approval::ApprovalGate;
 use mixdog_core_api::domain::approval::ApprovalKind;
 use mixdog_core_api::domain::tool::Provenance;
+use mixdog_core_api::domain::tool::ShellLanguage;
 use mixdog_core_api::domain::tool::Tool;
 use mixdog_core_api::domain::tool::ToolError;
 use mixdog_core_api::domain::tool::ToolErrorCode;
 use mixdog_protocol::ApprovalRemember;
 use mixdog_protocol::ApprovalResolution;
+use mixdog_protocol::COMMAND_RULE_META;
 use mixdog_protocol::HumanGateResponse;
 use mixdog_protocol::ThreadId;
 use mixdog_protocol::ToolCallId;
+use mixdog_protocol::command_rules::CommandRuleHit;
+use mixdog_protocol::command_rules::refusal_text;
 use serde_json::Value;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -34,6 +42,10 @@ use super::action::kind_name;
 use super::auto_mode::{Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, JudgeNotice, workspace_edit};
 use super::card::CardEnricher;
 use super::card::apply_edited_args;
+use super::command_rules::Judgement;
+use super::command_rules::Reading;
+use super::command_rules::Shell;
+use super::command_rules::judge;
 use super::gate::AskPlan;
 use super::gate::AskRequest;
 use super::gate::GateAudit;
@@ -210,6 +222,33 @@ fn denied_by_hook(name: &str, reason: Option<&str>) -> ToolError {
     denied(name, ToolErrorCode::DeniedByHook, &format!(" by hook{reason}"))
 }
 
+/// Whether the person's lists let every command in the call run. `Err` if they forbid one.
+#[allow(clippy::result_large_err, reason = "Preserve the canonical structured ToolError and ToolOutcome contract without per-error boxing.")]
+fn listed(settings: &PolicySettings, tool: Option<&dyn Tool>, args: &Value) -> Result<bool, ToolError> {
+    let rules = settings.command_rules.as_ref();
+    if rules.allow.is_empty() && rules.deny.is_empty() {
+        return Ok(false);
+    }
+    let Some(line) = tool.and_then(|tool| tool.command_line(args)) else { return Ok(false) };
+    // What a terminal does with the line depends on what runs in it, so nothing is sure enough for the allowed list there.
+    let mut allowed = line.own_shell && !line.languages.is_empty();
+    for language in line.languages {
+        let shell = match language {
+            ShellLanguage::Posix => Shell::Posix,
+            ShellLanguage::PowerShell => Shell::PowerShell,
+        };
+        match judge(line.text, Reading { shell, windows: line.windows }, rules).judgement {
+            Judgement::Forbidden { part, rule, message } => {
+                let text = refusal_text(&part, &rule, message.as_deref());
+                return Err(ToolError::new(ToolErrorCode::DeniedByCommandRule(Box::new(CommandRuleHit { rule, message })), text));
+            }
+            Judgement::Allowed => {}
+            Judgement::Nothing => allowed = false,
+        }
+    }
+    Ok(allowed)
+}
+
 fn check_failed(name: &str, message: &str) -> ToolError {
     denied(name, ToolErrorCode::DeniedByPolicy { rule: "check-failed".into() }, &format!(": PreToolUse policy check failed: {message}"))
 }
@@ -358,6 +397,7 @@ impl ToolPolicy {
             return Ok((Authorized { name: name.to_owned(), args: args.unwrap_or(rq.args), allow_not_saved: false }, None));
         }
 
+        let mut allowed = listed(&rq.settings, resolved.as_deref(), &rq.args)?;
         let decision = self.run_hook(&rq).await?.unwrap_or_default();
         if decision.action == HookAction::Deny {
             return Err(denied_by_hook(name, decision.reason.as_deref()));
@@ -373,6 +413,10 @@ impl ToolPolicy {
             if let Some(args) = decision.args.as_ref().filter(|args| args.is_object()) {
                 call_args = args.clone();
             }
+        }
+        let called = if call_name == name { resolved } else { rq.tools.resolve(rq.surface.mcp_scope.as_deref(), &call_name) };
+        if call_name != name || call_args != rq.args {
+            allowed = listed(&rq.settings, called.as_deref(), &call_args)?;
         }
 
         // Bind the executable call, not the hook's input. No approval may precede
@@ -391,9 +435,8 @@ impl ToolPolicy {
         }
         let account = bound.as_ref().map(|bound| bound.label.as_str()).or_else(|| rq.account.filter(|_| call_name == name));
 
-        let called = if call_name == name { resolved } else { rq.tools.resolve(rq.surface.mcp_scope.as_deref(), &call_name) };
         let kind = called.as_ref().and_then(|tool| judged_kind(rq.facts, tool.as_ref(), &call_args));
-        let auto_approved = if rq.settings.auto_mode.enabled {
+        let auto_approved = if rq.settings.auto_mode.enabled && !allowed {
             tokio::select! {
                 biased;
                 () = rq.cancel.cancelled() => return Err(cancelled()),
@@ -424,6 +467,11 @@ impl ToolPolicy {
             GateVerdict::Run { remembered } => outbound_approved = remembered,
             GateVerdict::Deny { rule, reason } => {
                 return Err(denied(name, ToolErrorCode::DeniedByPolicy { rule: rule.name().into() }, &format!(" by hook: {reason}")));
+            }
+            // The allowed list is the person's own word for this very command, so it answers a hook's question, too.
+            GateVerdict::Ask(plan) if allowed => {
+                self.record_decision(&rq, &plan.audit, true, COMMAND_RULE_META, None, "").await.map_err(|error| check_failed(&call_name, &error))?;
+                outbound_approved = true;
             }
             // The judge answers this card only. It neither writes a grant nor
             // stands in for the separate connector approval below.
@@ -579,13 +627,16 @@ impl ToolPolicy {
     #[allow(clippy::result_large_err, reason = "Preserve the canonical structured ToolError and ToolOutcome contract without per-error boxing.")]
     pub async fn runs_unasked(&self, rq: AuthorizeRequest<'_>) -> Result<(), ToolError> {
         let name = rq.name;
-        let kind = self.session_refusal(&rq).await?.and_then(|tool| judged_kind(rq.facts, tool.as_ref(), &rq.args));
+        let tool = self.session_refusal(&rq).await?;
+        let allowed = listed(&rq.settings, tool.as_deref(), &rq.args)?;
+        let kind = tool.and_then(|tool| judged_kind(rq.facts, tool.as_ref(), &rq.args));
         let asks = |reason: &str| denied(name, ToolErrorCode::DeniedByPolicy { rule: "asks-first".into() }, &format!(": it asks before it runs ({reason})"));
         let decision = self.run_hook(&rq).await?.unwrap_or_default();
         match decision.action {
             HookAction::Allow => {}
             HookAction::Deny => return Err(denied_by_hook(name, decision.reason.as_deref())),
             HookAction::Rewrite => return Err(denied(name, ToolErrorCode::DeniedByHook, " by hook: it changes this call before it runs")),
+            HookAction::Ask if allowed => {}
             HookAction::Ask => {
                 let cx = self.gate_cx(&rq, None);
                 let identity = self.connectors.tool_identity(name);
@@ -596,7 +647,7 @@ impl ToolPolicy {
             }
         }
         // Where a bot acts, an outbound or connector call may still ask; it is counted as asking.
-        let acting = rq.facts.acting_bot.is_some();
+        let acting = rq.facts.acting_bot.is_some() && !allowed;
         if acting && kind.is_some() {
             return Err(asks(OUTBOUND_APPROVAL_REASON));
         }
@@ -844,6 +895,7 @@ mod tests {
     use std::sync::Mutex;
 
     use mixdog_core_api::domain::mock::MockApprovalGate;
+    use mixdog_core_api::domain::tool::CommandLine;
     use mixdog_core_api::domain::tool::StoredTool;
     use mixdog_core_api::domain::tool::ToolAnnotations;
     use mixdog_core_api::domain::tool::ToolContext;
@@ -852,6 +904,8 @@ mod tests {
     use mixdog_core_api::domain::tool::ToolSpec;
     use mixdog_protocol::ConnectionKind;
     use mixdog_protocol::ToolApprovalDecision;
+    use mixdog_protocol::command_rules::CommandRules;
+    use mixdog_protocol::command_rules::ForbiddenCommand;
 
     use super::super::auto_mode::{Denial, FirstJudge, Screening};
     use super::super::grants::MemoryGrantStore;
@@ -2095,5 +2149,185 @@ mod tests {
         let run = tools.resolve(None, "run");
         assert!(no_terminal.refusal_for_tool("run", None, &Value::Null, run.as_ref().map(|tool| tool.spec())).is_none());
         assert!(no_terminal.refusal_for_call("terminal", None, &Value::Null).is_some());
+    }
+
+    // ---- the person's lists of commands (ADR 0031) ----
+
+    /// A tool that hands its `command` to a shell, or types it into a terminal.
+    struct Commands {
+        spec: ToolSpec,
+        languages: &'static [ShellLanguage],
+        own_shell: bool,
+        kind: Option<ActionKind>,
+    }
+
+    #[async_trait]
+    impl Tool for Commands {
+        fn spec(&self) -> &ToolSpec {
+            &self.spec
+        }
+        fn bot_outbound_kind(&self, _args: &Value) -> Option<ActionKind> {
+            self.kind
+        }
+        fn command_line<'a>(&self, args: &'a Value) -> Option<CommandLine<'a>> {
+            Some(CommandLine { text: args.get("command")?.as_str()?, languages: self.languages, windows: false, own_shell: self.own_shell })
+        }
+        async fn call(&self, _ctx: &ToolContext, _args: Value) -> ToolOutcome {
+            Ok(ToolOutput::default())
+        }
+    }
+
+    fn with_commands(kind: Option<ActionKind>) -> Harness {
+        use ShellLanguage::{Posix, PowerShell};
+        let mut tools = Tools::default().with("read", None);
+        for (name, languages, own_shell) in [("shell", &[Posix][..], true), ("either", &[PowerShell, Posix], true), ("terminal", &[Posix], false)] {
+            tools.0.push((name.into(), Arc::new(Commands { spec: spec_of(name), languages, own_shell, kind })));
+        }
+        let mut h = Harness::new(tools);
+        h.settings.command_rules = Arc::new(CommandRules {
+            allow: vec!["npm test".into(), "gh".into()],
+            deny: vec![ForbiddenCommand { command: "git push --force".into(), message: Some("Ask me.".into()) }],
+        });
+        h
+    }
+
+    fn command(line: &str) -> Value {
+        json!({ "command": line })
+    }
+
+    /// Notes the calls it hears of, and answers each the same.
+    #[derive(Default)]
+    struct NotingHook {
+        heard: Mutex<Vec<String>>,
+        answer: Option<HookDecision>,
+    }
+
+    #[async_trait]
+    impl PreToolHook for NotingHook {
+        async fn pre_tool(&self, call: &HookCall<'_>) -> Result<Option<HookDecision>, HookFailure> {
+            self.heard.lock().unwrap().push(call.args["command"].as_str().unwrap_or_default().to_owned());
+            Ok(self.answer.clone())
+        }
+    }
+
+    /// Whoever runs it, and whatever auto mode is set to: the forbidden command is refused by the list alone, with the rule as data and the
+    /// person's words for the agent.
+    #[tokio::test]
+    async fn a_forbidden_command_meets_no_hook_no_judge_and_no_card() {
+        let run = |run| SessionFacts { run: Some(run), ..bot() };
+        for auto_mode in [false, true] {
+            let mut h = with_commands(Some(ActionKind::Comment));
+            let (judge, policy) = judged(&mut h, Ok(allowed()));
+            Arc::make_mut(&mut h.settings.auto_mode).enabled = auto_mode;
+            let hook = Arc::new(NotingHook::default());
+            let policy = policy.with_hook(hook.clone());
+            for facts in [bot(), SessionFacts::default(), run(RunKind::Schedule), run(RunKind::Webhook)] {
+                for tool in ["shell", "either", "terminal"] {
+                    let error = h.run(&policy, &facts, tool, command("npm test && git push origin -f")).await.unwrap_err();
+                    let hit = CommandRuleHit { rule: "git push --force".into(), message: Some("Ask me.".into()) };
+                    assert_eq!(error.code, ToolErrorCode::DeniedByCommandRule(Box::new(hit)));
+                    assert_eq!(error.message_for_model, refusal_text("git push origin -f", "git push --force", Some("Ask me.")));
+                }
+            }
+            assert!(hook.heard.lock().unwrap().is_empty() && judge.calls.lock().unwrap().is_empty() && h.asks().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn what_a_hook_makes_of_a_call_is_held_against_the_lists_again() {
+        for action in [HookAction::Rewrite, HookAction::Ask] {
+            let h = with_commands(None);
+            let answer = HookDecision { action, args: Some(command("git push --force")), ..Default::default() };
+            let error = h.run(&h.policy(Some(Arc::new(FixedHook(Ok(Some(answer)))))), &bot(), "shell", command("npm test")).await.unwrap_err();
+            assert!(matches!(error.code, ToolErrorCode::DeniedByCommandRule(_)), "{action:?}");
+            // The other way round the call that was forbidden stays so: no hook hears of it.
+            let answer = HookDecision { action, args: Some(command("npm test")), ..Default::default() };
+            let error = h.run(&h.policy(Some(Arc::new(FixedHook(Ok(Some(answer)))))), &bot(), "shell", command("git push --force")).await.unwrap_err();
+            assert!(matches!(error.code, ToolErrorCode::DeniedByCommandRule(_)), "{action:?}");
+        }
+        // An allowed call that a hook rewrites into another one is not allowed any more.
+        let mut h = with_commands(None);
+        let (judge, policy) = judged(&mut h, Ok(allowed()));
+        let answer = HookDecision { action: HookAction::Rewrite, args: Some(command("npm run build")), ..Default::default() };
+        h.run(&policy.with_hook(Arc::new(FixedHook(Ok(Some(answer))))), &bot(), "shell", command("npm test")).await.unwrap();
+        assert_eq!(*judge.calls.lock().unwrap(), ["shell"]);
+    }
+
+    #[tokio::test]
+    async fn an_allowed_command_asks_neither_auto_mode_nor_the_person() {
+        let mut h = with_commands(Some(ActionKind::Comment));
+        let (judge, policy) = judged(&mut h, Ok(JudgeDecision::HardDeny(denial())));
+        h.run(&policy, &bot(), "shell", command("npm test -- --quick")).await.expect("the judge is not asked");
+        assert!(judge.calls.lock().unwrap().is_empty() && h.asks().is_empty());
+        let audit: Vec<String> = h.store.audit().into_iter().map(|entry| entry.decision).collect();
+        assert_eq!(audit, ["command-rule"], "the card that was answered is on record, and nothing is remembered");
+        for line in ["npm test && npm publish", "npm test > log.txt", "npm run build"] {
+            assert!(h.run(&policy, &bot(), "shell", command(line)).await.is_err(), "{line}");
+        }
+        assert_eq!(judge.calls.lock().unwrap().len(), 3);
+        // A line that is typed into a terminal is read by whatever runs there.
+        assert!(h.run(&policy, &bot(), "terminal", command("npm test")).await.is_err());
+        // And one that two shells may read has to be allowed in both.
+        h.run(&policy, &bot(), "either", command("npm test")).await.expect("plain in both");
+        assert!(h.run(&policy, &bot(), "either", command("npm test \\\n--quick")).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_allowed_list_answers_a_hooks_question_and_lifts_no_denial() {
+        let hooked = |action| {
+            let answer = HookDecision { action, reason: Some("why".into()), ..Default::default() };
+            Some(Arc::new(FixedHook(Ok(Some(answer)))) as Arc<dyn PreToolHook>)
+        };
+        let h = with_commands(Some(ActionKind::Comment));
+        h.run(&h.policy(hooked(HookAction::Ask)), &SessionFacts::default(), "shell", command("npm test")).await.expect("the list answers");
+        h.run(&h.policy(hooked(HookAction::Ask)), &bot(), "shell", command("gh pr comment 7 -b x")).await.expect("the list answers");
+        assert!(h.asks().is_empty());
+        let error = h.run(&h.policy(hooked(HookAction::Deny)), &bot(), "shell", command("npm test")).await.unwrap_err();
+        assert_eq!(error.code, ToolErrorCode::DeniedByHook);
+        h.store.set_mode("mailer", &GrantKey::Kind(ActionKind::Comment), PermissionMode::Block);
+        let error = h.run(&h.policy(None), &bot(), "shell", command("gh pr comment 7 -b x")).await.unwrap_err();
+        assert_eq!(error.code, ToolErrorCode::DeniedByPolicy { rule: "blocked".into() });
+        // What a schedule never does by itself it does not do from the list either.
+        let h = with_commands(Some(ActionKind::Delete));
+        let schedule = SessionFacts { run: Some(RunKind::Schedule), ..bot() };
+        let error = h.run(&h.policy(None), &schedule, "shell", command("gh repo delete o/r --yes")).await.unwrap_err();
+        assert_eq!(error.code, ToolErrorCode::DeniedByPolicy { rule: "run-forbidden".into() });
+    }
+
+    /// The session's own tools come first: one that has no shell is told so, whatever the lists say.
+    #[tokio::test]
+    async fn a_session_without_a_shell_has_none_for_an_allowed_command() {
+        let h = with_commands(None);
+        let policy = h.policy(None);
+        let request = |surface, line: &str| {
+            let (call, thread) = (ToolCallId::from("call-1"), ThreadId::from("thread-1"));
+            let (policy, h, args) = (&policy, &h, command(line));
+            async move {
+                let rq = AuthorizeRequest {
+                    call_id: &call,
+                    thread_id: &thread,
+                    name: "shell",
+                    args,
+                    cwd: &h.cwd,
+                    facts: &bot(),
+                    surface: &surface,
+                    schema_name: None,
+                    settings: h.settings.clone(),
+                    account: None,
+                    session_grants: &h.grants,
+                    tools: &h.tools,
+                    approvals: &h.gate,
+                    cancel: &h.cancel,
+                };
+                policy.runs_unasked(rq).await
+            }
+        };
+        let none = || SessionSurface { disallowed: vec!["shell".into()], ..SessionSurface::default() };
+        for line in ["npm test", "git push --force"] {
+            let error = request(none(), line).await.unwrap_err();
+            assert!(!matches!(error.code, ToolErrorCode::DeniedByCommandRule(_)), "{line}: {error:?}");
+        }
+        assert!(request(SessionSurface::default(), "npm test").await.is_ok());
+        assert!(matches!(request(SessionSurface::default(), "git push -f").await.unwrap_err().code, ToolErrorCode::DeniedByCommandRule(_)));
     }
 }

@@ -7,7 +7,8 @@
 //! `Tool::bot_outbound_kind`, which classifies the shell's `gh` writes); this
 //! module never looks at a tool name to classify a call.
 //!
-//! * [`ToolPolicy::authorize`] runs `hook → account → auto mode → gate → approval → connector`.
+//! * [`ToolPolicy::authorize`] runs `command lists → hook → command lists → account → auto mode → gate → approval → connector`.
+//! * [`command_rules`] holds a command line against the person's lists of commands.
 //! * [`gate`] is the human-gate rule; [`grants`] and [`session_grants`] are
 //!   what a person may choose to remember, [`offer`] which of it a card
 //!   offers and the writer stores; [`run_policy`] is the schedule and

@@ -8059,10 +8059,17 @@
       "type": "object"
     },
     "ToolMeta": {
-      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, for a call that auto mode denied its verdict, and for an `ultracode` call its run.",
+      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, for a call that auto mode denied its verdict, for one that the person's list of commands forbids the rule, and for an `ultracode` call its run.",
       "properties": {
         "code": {
           "type": "string"
+        },
+        "message": {
+          "description": "Code `command-rule`: what the person wrote beside the rule.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "missing": {
           "default": [],
@@ -8072,6 +8079,13 @@
           "type": "array"
         },
         "ownerSessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "Code `command-rule`: the rule that forbids the command, as the person wrote it.",
           "type": [
             "string",
             "null"

@@ -7,6 +7,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use mixdog_core_api::domain::tool::CommandLine;
+use mixdog_core_api::domain::tool::ShellLanguage;
 use mixdog_core_api::domain::tool::Tool;
 use mixdog_core_api::domain::tool::ToolContext;
 use mixdog_core_api::domain::tool::ToolError;
@@ -1282,6 +1284,14 @@ impl ExecPolicyGate {
 impl Tool for TerminalTool {
     fn spec(&self) -> &ToolSpec {
         &self.spec
+    }
+
+    /// The line goes to whatever reads in the tab: the person's shell, which can be any, or a program that they started there.
+    fn command_line<'a>(&self, args: &'a JsonValue) -> Option<CommandLine<'a>> {
+        use ShellLanguage::{Posix, PowerShell};
+        let text = args.get("command").filter(|_| args.get("action").and_then(Value::as_str) == Some("run"))?.as_str()?;
+        let languages: &[ShellLanguage] = if cfg!(windows) { &[PowerShell, Posix] } else { &[Posix] };
+        Some(CommandLine { text, languages, windows: cfg!(windows), own_shell: false })
     }
 
     async fn call(&self, ctx: &ToolContext, args: JsonValue) -> ToolOutcome {

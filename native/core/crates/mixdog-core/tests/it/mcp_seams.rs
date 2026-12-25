@@ -378,6 +378,35 @@ async fn allow_all_actions_fails_closed_on_what_the_file_holds_now() {
     }
 }
 
+/// The person's lists of commands are read from the file for every call, so a rule saved a moment ago counts. A file that cannot be read
+/// allows nothing, and what was forbidden stays so.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::disallowed_methods, reason = "test setup: removes the file the gate reads")]
+async fn a_lost_settings_file_allows_no_command_and_frees_none() {
+    use mixdog_core_api::mock::MockStatePublisher;
+    use mixdog_core_config::config::Config;
+    use mixdog_core_config::config::ConfigLanes;
+
+    let tokens = mixdog_rt::testing::tokens();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mixdog-config.json");
+    write_file(&path, &serde_json::to_vec(&json!({"commandRules": {"allow": ["npm test"], "deny": [{"command": "dd"}]}})).unwrap()).await;
+    let lanes = ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+    let (config, _) = Config::open(path.clone(), Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
+    let gate = ConfigAllowAll(config);
+    let lists = || {
+        let rules = gate.policy_settings().command_rules;
+        (rules.allow.clone(), rules.deny.iter().map(|rule| rule.command.clone()).collect::<Vec<_>>())
+    };
+    assert_eq!(lists(), (vec!["npm test".to_owned()], vec!["dd".to_owned()]));
+    write_file(&path, b"{\"commandRules\": {\"allow\": [\"npm test\"").await;
+    assert_eq!(lists(), (vec![], vec!["dd".to_owned()]), "a damaged file");
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(lists(), (vec![], vec!["dd".to_owned()]), "a missing file");
+    write_file(&path, &serde_json::to_vec(&json!({"commandRules": {"deny": [{"command": "rm"}]}})).unwrap()).await;
+    assert_eq!(lists(), (vec![], vec!["rm".to_owned()]), "an edit counts at once");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_skill_listing_answers_from_the_catalog() {
     use mixdog_mcp::skill_catalog::SkillSettings;

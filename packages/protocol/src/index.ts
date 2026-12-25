@@ -8293,7 +8293,8 @@ export type ToolCallId = string;
 /**
  * A result's side channel: a stable code, the missing capability names, for a
  * `visualize` call run for another session's work that owner session, for a call
- * that auto mode denied its verdict, and for an `ultracode` call its run.
+ * that auto mode denied its verdict, for one that the person's list of commands
+ * forbids the rule, and for an `ultracode` call its run.
  */
 export type ToolMeta = { code: string, missing: Array<string>, ownerSessionId?: string,
 /**
@@ -8363,6 +8364,14 @@ export type TranscriptChange = { "op": "insert", after?: string, unit: Transcrip
 
 /**
  * One stored record's rows in the positioned projection, as a page of the record reads: they travel together, oldest
+/**
+ * Code `command-rule`: the rule that forbids the command, as the person wrote it.
+ */
+rule?: string,
+/**
+ * Code `command-rule`: what the person wrote beside the rule.
+ */
+message?: string,
  * first, with the results of the calls they opened, the archived mark, and the dividers that follow the record on its
  * last row (`meta.ext.dividersAfter`). Wherever a unit is sent (a snapshot, a range, a change) it is this one.
  */

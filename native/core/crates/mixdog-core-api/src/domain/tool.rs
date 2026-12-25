@@ -637,6 +637,8 @@ pub enum ToolErrorCode {
     DeniedByHook,
     /// Auto mode did not let the call run (ADR 0021).
     DeniedByAutoMode(Box<mixdog_protocol::AutoModeVerdict>),
+    /// The call's command is on the person's list of forbidden ones (ADR 0031).
+    DeniedByCommandRule(Box<mixdog_protocol::command_rules::CommandRuleHit>),
     Stale {
         expected: String,
         actual: String,
@@ -696,6 +698,25 @@ impl ToolError {
 
 pub type ToolOutcome = Result<ToolOutput, ToolError>;
 
+/// The language that a shell reads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ShellLanguage {
+    Posix,
+    PowerShell,
+}
+
+/// A command line in a call ([`Tool::command_line`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CommandLine<'a> {
+    pub text: &'a str,
+    /// The languages it may be read in, where the shell is not known before the call.
+    pub languages: &'static [ShellLanguage],
+    /// The computer it runs on is one of Windows, where names know no capital letters.
+    pub windows: bool,
+    /// A shell of its own reads it. A line that is typed into a terminal is read by whatever runs there.
+    pub own_shell: bool,
+}
+
 /// What the call of a projecting tool stands for ([`Tool::projection`]).
 pub trait CallProjection: Send + Sync {
     /// The call `arguments` stand for on `thread`: the target tool and its arguments, or the model
@@ -752,6 +773,12 @@ pub trait Tool: Send + Sync {
     /// The action kind this call performs outside the machine where a bot acts or a run owns the session (a schedule, a
     /// webhook, a room), the only sessions the policy judges it in; an interactive coding session's call stays unclassified.
     fn bot_outbound_kind(&self, _args: &JsonValue) -> Option<ActionKind> {
+        None
+    }
+
+    /// The line that a call with `args` hands to a shell, for a tool that takes one: the person's lists of commands judge it before
+    /// anything else does (ADR 0031).
+    fn command_line<'a>(&self, _args: &'a JsonValue) -> Option<CommandLine<'a>> {
         None
     }
 
