@@ -26,7 +26,7 @@ use tokio::task::JoinHandle;
 use crate::reach::{Hosts, PinnedConnector, Signer, StoreError};
 use crate::requests::Asked;
 use crate::sessions::{PAGE, SessionList, shown};
-use crate::updates::{ConversationState, Updates};
+use crate::updates::{ConversationState, StepsNow, Updates};
 use crate::usage::Known;
 use crate::{Answer, Closed, LinkState, PhoneError, Request, Session, Sessions};
 
@@ -620,7 +620,7 @@ impl Connection {
             }
         };
         let summary = ThreadSummary::deserialize(&answer["thread"]).map_err(|error| PhoneError::Protocol(format!("thread/start: {error}")))?;
-        let session = Session::of(&summary, &[], &[]);
+        let session = Session::of(&summary, &[], &[], None);
         lock(&self.inner.list).upsert(summary);
         self.inner.touched.notify_one();
         Ok(session)
@@ -785,8 +785,9 @@ impl Inner {
 
     pub fn lists(&self) -> (Sessions, Vec<Request>) {
         let lanes = self.model.lanes();
+        let open = lanes.iter().filter_map(|lane| Some((lane.thread_id.clone(), self.model.steps(&lane.thread_id)?.how_far()))).collect();
         let asked = lock(&self.asked);
-        let sessions = lock(&self.list).view(&lanes, asked.list());
+        let sessions = lock(&self.list).view(&lanes, asked.list(), &open);
         (sessions, asked.requests())
     }
 
@@ -824,6 +825,7 @@ impl Inner {
             route,
             ultracode: self.model.ultracode(session),
             runs: self.running(session),
+            steps: self.model.steps(session).map(|steps| StepsNow { steps, is_still: false }),
         })
     }
 
@@ -973,9 +975,11 @@ impl Inner {
             if let Some(cursor) = &cursor {
                 params["cursor"] = json!(cursor);
             }
-            let page: ThreadListResponse = client.call_typed("thread/list", &params, CallOptions::default()).await?;
+            let sent = client.call_raw("thread/list", params, CallOptions::default()).await?;
+            let page = ThreadListResponse::deserialize(&sent).map_err(|error| PhoneError::Protocol(error.to_string()))?;
             let next = page.next_cursor.filter(|next| !next.is_empty() && cursor.as_ref() != Some(next));
-            threads.extend(page.data);
+            // What a summary says of the steps is read from what was sent: the type of a summary knows nothing of it.
+            threads.extend(page.data.into_iter().enumerate().map(|(at, thread)| (thread, sent["data"][at].clone())));
             cursor = next;
             if cursor.is_none() || shown(&threads) >= wanted {
                 break;

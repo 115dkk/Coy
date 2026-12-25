@@ -296,6 +296,25 @@ fn a_quiet_line_comes_by_its_facts() {
     assert_eq!(facts(room), ["tea \u{b7} or coffee"], "somebody wrote it so");
 }
 
+/// The app draws the steps in the order in which they come, and knows each again by its id.
+#[test]
+fn the_steps_come_in_the_order_in_which_they_are_shown() {
+    use crate::types::{HowFar, StepHeading, StepItem, StepState, Steps, StepsPace};
+    use coy_phone_core::StepsNow;
+    use coy_phone_core::presentation::{Pace, StepState as State, Steps as Told};
+    let told = [("Read", State::Done), ("Move", State::Dropped), ("Explain", State::Open), ("Test", State::InHand)];
+    let steps = |pace, is_still| Steps::from(StepsNow { steps: Told::for_test(&told, pace), is_still });
+    let now = steps(Pace::GoesOn, false);
+    assert_eq!(now.how_far, HowFar { done: 1, of: 3, in_hand: Some("Test".into()) });
+    let words = |steps: &[StepItem]| steps.iter().map(|step| (step.words.clone(), step.state)).collect::<Vec<_>>();
+    let [left] = &now.left[..] else { panic!("one group: {:?}", now.left) };
+    assert_eq!((&left.heading, words(&left.steps)), (&StepHeading::None, vec![("Test".into(), StepState::InHand), ("Explain".into(), StepState::Open)]));
+    assert_eq!((words(&now.dropped), words(&now.done)), (vec![("Move".into(), StepState::Dropped)], vec![("Read".into(), StepState::Done)]));
+    let paces = [(Pace::GoesOn, false), (Pace::Waits, false), (Pace::Stopped, false), (Pace::Stopped, true), (Pace::Finished, false)];
+    let shown = [StepsPace::GoesOn, StepsPace::Rests, StepsPace::Rests, StepsPace::Stopped, StepsPace::Finished];
+    assert_eq!(paces.map(|(pace, is_still)| steps(pace, is_still).pace), shown);
+}
+
 #[test]
 fn numbers_of_tokens_come_as_they_are_written() {
     use coy_phone_core as core;
