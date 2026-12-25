@@ -21,6 +21,7 @@ mod sessions;
 mod step_list;
 pub mod steps;
 mod ultracode;
+mod ways_on;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -59,6 +60,7 @@ pub use ultracode::{
     Progress, Run, RunAgent, RunAgentState, RunCard, RunFailure, RunFiles, RunPart, RunPhase, RunState, agent_failure, agent_rank, foremost, phase_rank,
     took_ms,
 };
+pub use ways_on::{Around, Plan, Spent, Stop, StoppedBy, WayOn, last_stop};
 
 /// The observer owns the rows; the client need only remember each feed's position.
 pub struct NullReducer;
@@ -85,6 +87,7 @@ struct State {
     chosen_windows: HashMap<String, i64>,
     caches: HashMap<String, CacheStatus>,
     goals: HashMap<String, SessionGoal>,
+    plans: HashMap<String, Plan>,
     step_lists: HashMap<String, Arc<StepList>>,
     /// The agents that work beside each thread's own.
     agents: HashMap<String, Arc<Vec<AgentSteps>>>,
@@ -165,6 +168,15 @@ impl State {
             None => self.goals.remove(thread_id),
         };
         true
+    }
+
+    /// Whether the core plans to go on in the thread by itself, or at another time than it did.
+    fn set_plan(&mut self, thread_id: &str, plan: Option<Plan>) -> bool {
+        let held = match plan {
+            Some(plan) => self.plans.insert(thread_id.into(), plan),
+            None => self.plans.remove(thread_id),
+        };
+        held != plan
     }
 
     /// Whether the steps that the thread's agent has set itself, or how they stand, have changed.
@@ -330,6 +342,12 @@ impl PresentationModel {
     /// What an open thread works towards; a change of it comes as `lanes_changed`.
     pub fn goal(&self, thread_id: &str) -> Option<SessionGoal> {
         self.state().goals.get(thread_id).cloned()
+    }
+
+    /// When the core goes on by itself with the turn of an open thread that a limit has stopped; a change of it comes as `lanes_changed`. `None` where it
+    /// plans nothing. Of a thread that is not open the core does not say it.
+    pub fn plan(&self, thread_id: &str) -> Option<Plan> {
+        self.state().plans.get(thread_id).copied()
     }
 
     /// The steps that the agent of an open thread has set itself, and how far it is with them; a change of it comes as `lanes_changed`. `None`
@@ -652,6 +670,7 @@ impl ThreadObserver for PresentationModel {
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
         change.lanes_changed |= state.set_cache(thread_id, sessions::read_cache(&params["state"]["context"]));
         change.lanes_changed |= state.set_goal(thread_id, SessionGoal::read(&params["state"]["goal"]));
+        change.lanes_changed |= state.set_plan(thread_id, Plan::read(&params["state"]["quotaResume"]));
         change.lanes_changed |= state.set_steps(thread_id, StepList::read(&params["state"]["todo"]));
         change.lanes_changed |= state.set_agents(thread_id, AgentSteps::read(&params["state"]["agents"]));
         change.lanes_changed |= state.hand_back(thread_id, &params["state"]["promptRestore"]);
@@ -708,6 +727,9 @@ impl ThreadObserver for PresentationModel {
         if method == "thread/goal/cleared" {
             change.lanes_changed |= state.set_goal(thread_id, None);
         }
+        if method == "thread/quotaResume/updated" {
+            change.lanes_changed |= state.set_plan(thread_id, Plan::read(&p["value"]));
+        }
         if method == "thread/todo/updated" {
             change.lanes_changed |= state.set_steps(thread_id, StepList::read(&p["value"]));
         }
@@ -759,6 +781,7 @@ impl ThreadObserver for PresentationModel {
         state.chosen_windows.remove(thread_id);
         state.caches.remove(thread_id);
         state.goals.remove(thread_id);
+        state.plans.remove(thread_id);
         state.step_lists.remove(thread_id);
         state.agents.remove(thread_id);
         state.handed_back.remove(thread_id);
