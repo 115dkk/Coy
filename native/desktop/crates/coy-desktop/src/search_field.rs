@@ -63,8 +63,25 @@ impl SearchField {
         SearchField { input, label, text: SharedString::default(), hands: Palette::default(), _drawn }
     }
 
+    /// The name that a screen reader says, for a field whose placeholder is an example of what to type.
+    pub fn called(mut self, label: SharedString) -> SearchField {
+        self.label = label;
+        self
+    }
+
     pub fn text(&self) -> &SharedString {
         &self.text
+    }
+
+    /// The text as it would be with `pasted` in the place of what is selected.
+    pub fn with_pasted(&self, pasted: &str, cx: &App) -> String {
+        let input = self.input.read(cx);
+        let (mut text, selected) = (input.value().to_string(), input.selected_range());
+        match text.is_char_boundary(selected.start) && text.is_char_boundary(selected.end) {
+            true => text.replace_range(selected, pasted),
+            false => text.push_str(pasted),
+        }
+        text
     }
 
     pub fn set_text(&self, text: impl Into<SharedString>, window: &mut Window, cx: &mut App) {

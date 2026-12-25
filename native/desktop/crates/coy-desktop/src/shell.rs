@@ -24,6 +24,7 @@ use crate::approval::{self, PlateIcon};
 use crate::attachments::{self, Prompt, Thumbnails};
 use crate::auto_mode;
 use crate::awake::{Awake, Work};
+use crate::command_rules;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
 use crate::context_settings;
@@ -66,7 +67,8 @@ mod update_mark;
 mod was_open;
 
 /// The sections of the core's configuration that a page of Settings shows.
-const SHOWN_IN_SETTINGS: [&str; 5] = [auto_mode::SECTION, context_settings::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION];
+const SHOWN_IN_SETTINGS: [&str; 6] =
+    [auto_mode::SECTION, command_rules::SECTION, context_settings::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION];
 
 struct Tab {
     /// The session, once the tab has one; a new task's tab has none until its first prompt starts it.
