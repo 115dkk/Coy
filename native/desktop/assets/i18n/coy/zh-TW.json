@@ -900,6 +900,8 @@
   "The core stopped: {{reason}}": "核心已停止執行：{{reason}}",
   "The disk is full, or your share of it is used up. Free some space, then try again.": "磁碟已滿，或您的配額已用盡。請釋出空間後再試一次。",
   "The disk is read-only, so nothing can be written to it.": "磁碟為唯讀，無法寫入。",
+  "Coy may not write to its settings file. Check who may write to the folder that it lies in.": "Coy 沒有寫入設定檔的權限。請檢查該檔案所在資料夾的寫入權限。",
+  "Another program is using the settings file. Close it, then try again.": "另一個程式正在使用設定檔。請關閉該程式後再試一次。",
   "The file ends here without a line break.": "檔案在此處結束，結尾沒有換行字元。",
   "The file has changed since then, so the lines that did not change cannot be shown.": "此後檔案已變更，因此無法顯示未變更的行。",
   "The file is empty.": "檔案是空的。",

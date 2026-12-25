@@ -900,6 +900,8 @@
   "The core stopped: {{reason}}": "コアが停止しました: {{reason}}",
   "The disk is full, or your share of it is used up. Free some space, then try again.": "ディスクの空き容量がないか、割り当て容量を使い切りました。空きを作ってから、もう一度お試しください。",
   "The disk is read-only, so nothing can be written to it.": "ディスクが読み取り専用のため、書き込めません。",
+  "Coy may not write to its settings file. Check who may write to the folder that it lies in.": "設定ファイルに書き込む権限がありません。設定ファイルがあるフォルダーの書き込み権限を確認してください。",
+  "Another program is using the settings file. Close it, then try again.": "別のプログラムが設定ファイルを使用しています。そのプログラムを閉じてから、もう一度お試しください。",
   "The file ends here without a line break.": "ファイルはここで改行なしに終わっています。",
   "The file has changed since then, so the lines that did not change cannot be shown.": "その後ファイルが変更されたため、変更のない行を表示できません。",
   "The file is empty.": "ファイルは空です。",

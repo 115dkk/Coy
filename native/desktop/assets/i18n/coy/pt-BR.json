@@ -900,6 +900,8 @@
   "The core stopped: {{reason}}": "O núcleo parou: {{reason}}",
   "The disk is full, or your share of it is used up. Free some space, then try again.": "O disco está cheio ou sua cota acabou. Libere espaço e tente novamente.",
   "The disk is read-only, so nothing can be written to it.": "O disco é somente leitura, então não é possível gravar nele.",
+  "Coy may not write to its settings file. Check who may write to the folder that it lies in.": "O Coy não tem permissão para gravar no arquivo de configurações. Verifique as permissões de gravação da pasta em que ele está.",
+  "Another program is using the settings file. Close it, then try again.": "Outro programa está usando o arquivo de configurações. Feche-o e tente novamente.",
   "The file ends here without a line break.": "O arquivo termina aqui sem quebra de linha.",
   "The file has changed since then, so the lines that did not change cannot be shown.": "O arquivo mudou desde então, por isso não é possível mostrar as linhas sem alterações.",
   "The file is empty.": "O arquivo está vazio.",

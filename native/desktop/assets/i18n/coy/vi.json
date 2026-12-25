@@ -900,6 +900,8 @@
   "The core stopped: {{reason}}": "Chương trình chạy nền đã dừng: {{reason}}",
   "The disk is full, or your share of it is used up. Free some space, then try again.": "Ổ đĩa đã đầy hoặc bạn đã dùng hết hạn mức. Hãy giải phóng dung lượng rồi thử lại.",
   "The disk is read-only, so nothing can be written to it.": "Ổ đĩa chỉ cho phép đọc nên không thể ghi gì vào đó.",
+  "Coy may not write to its settings file. Check who may write to the folder that it lies in.": "Coy không có quyền ghi vào tệp cài đặt. Hãy kiểm tra quyền ghi của thư mục chứa tệp đó.",
+  "Another program is using the settings file. Close it, then try again.": "Một chương trình khác đang dùng tệp cài đặt. Hãy đóng chương trình đó rồi thử lại.",
   "The file ends here without a line break.": "Tệp kết thúc tại đây mà không có dấu xuống dòng.",
   "The file has changed since then, so the lines that did not change cannot be shown.": "Tệp đã thay đổi kể từ đó nên không thể hiển thị các dòng không thay đổi.",
   "The file is empty.": "Tệp trống.",

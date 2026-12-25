@@ -145,9 +145,25 @@ pub fn reason(error: &ClientError) -> Option<String> {
     said("message").or_else(|| said("expected").filter(|_| data["reason"] == "invalidParams"))
 }
 
+/// Why a setting is not on the disk, as far as a person can do something about it. The core's own words for it are the system's.
+const NOT_WRITTEN: [(&str, &str); 3] = [
+    ("configNoAccess", "Coy may not write to its settings file. Check who may write to the folder that it lies in."),
+    ("configDiskFull", "The disk is full, or your share of it is used up. Free some space, then try again."),
+    ("configInUse", "Another program is using the settings file. Close it, then try again."),
+];
+
+fn not_written(error: &ClientError) -> Option<&'static str> {
+    let ClientError::Rpc(body) = error else { return None };
+    let code = body.data.as_ref()?.get("code")?.as_str()?;
+    NOT_WRITTEN.iter().find(|(known, _)| *known == code).map(|(_, words)| *words)
+}
+
 /// A failed call's text for the screen. The protocol's own words for a refusal (`rpc error -32602: invalidParams`) say nothing to a
 /// person, so where the core gives no reason only that is said.
 pub fn error_text(error: &ClientError) -> String {
+    if let Some(words) = not_written(error) {
+        return crate::strings::here(words).into_owned();
+    }
     match error {
         ClientError::Rpc(_) => reason(error).unwrap_or_else(|| "The core refused this and gave no reason.".to_owned()),
         _ => error.to_string(),
@@ -297,6 +313,7 @@ mod tests {
 
     use super::*;
     use crate::provider_model::flow_failure;
+    use coy_i18n::{Locale, Strings};
 
     const WAIT: Duration = Duration::from_secs(5);
 
@@ -320,6 +337,22 @@ mod tests {
         conn.server_send(&json!({"id":call["id"],"result":result}));
         assert_eq!(next(&conn).await["method"], "initialized");
         (conn, Arc::new(connecting.await.unwrap().unwrap()))
+    }
+
+    #[test]
+    fn a_setting_that_is_not_written_says_why_in_the_persons_words() {
+        let said = |code: &str, message: &str| {
+            let data = json!({ "reason": "domainError", "domain": "config", "code": code, "message": message });
+            error_text(&ClientError::Rpc(serde_json::from_value(json!({ "code": -32600, "message": "refused", "data": data })).unwrap()))
+        };
+        let system = "config: Permission denied (os error 13)";
+        assert_eq!(said("configFailed", system), system, "no more is known than the system says");
+        for (code, words) in NOT_WRITTEN {
+            assert_eq!(said(code, system), words);
+            for locale in Locale::ALL.into_iter().filter(|locale| *locale != Locale::En) {
+                assert_ne!(Strings::new(locale).t(words), words, "{locale:?}");
+            }
+        }
     }
 
     /// Runs `request` against the mock core: checks the method and params it sent, answers with `reply` (a result, or

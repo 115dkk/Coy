@@ -900,6 +900,8 @@
   "The core stopped: {{reason}}": "코어가 종료되었습니다: {{reason}}",
   "The disk is full, or your share of it is used up. Free some space, then try again.": "디스크 공간이 부족하거나 할당된 용량을 모두 사용했습니다. 공간을 확보한 뒤 다시 시도하세요.",
   "The disk is read-only, so nothing can be written to it.": "읽기 전용 디스크여서 저장할 수 없습니다.",
+  "Coy may not write to its settings file. Check who may write to the folder that it lies in.": "설정 파일에 쓸 권한이 없습니다. 설정 파일이 있는 폴더의 쓰기 권한을 확인하세요.",
+  "Another program is using the settings file. Close it, then try again.": "다른 프로그램이 설정 파일을 사용하고 있습니다. 그 프로그램을 닫고 다시 시도하세요.",
   "The file ends here without a line break.": "파일 끝에 줄 바꿈이 없습니다.",
   "The file has changed since then, so the lines that did not change cannot be shown.": "그 뒤로 파일이 바뀌어 숨긴 줄을 표시할 수 없습니다.",
   "The file is empty.": "빈 파일입니다.",

@@ -900,6 +900,8 @@
   "The core stopped: {{reason}}": "Ядро остановилось: {{reason}}",
   "The disk is full, or your share of it is used up. Free some space, then try again.": "Диск заполнен, или ваша квота исчерпана. Освободите место и повторите попытку.",
   "The disk is read-only, so nothing can be written to it.": "Диск доступен только для чтения, записать на него ничего нельзя.",
+  "Coy may not write to its settings file. Check who may write to the folder that it lies in.": "У Coy нет прав на запись в файл настроек. Проверьте права на запись для папки, в которой он лежит.",
+  "Another program is using the settings file. Close it, then try again.": "Файл настроек занят другой программой. Закройте её и повторите попытку.",
   "The file ends here without a line break.": "Файл заканчивается здесь без перевода строки.",
   "The file has changed since then, so the lines that did not change cannot be shown.": "С тех пор файл изменился, поэтому неизменённые строки показать нельзя.",
   "The file is empty.": "Файл пуст.",
