@@ -323,7 +323,6 @@
     <string name="core_search_count_patterns">搜索 %1$d 个模式</string>
     <string name="core_search_web">网页搜索</string>
     <string name="core_search_web_count_times">网页搜索 %1$d 次</string>
-    <string name="core_send_to_phone">发送到手机</string>
     <string name="core_session_creation">创建会话</string>
     <string name="core_session_management">会话管理</string>
     <string name="core_session_message">会话消息</string>
@@ -635,6 +634,8 @@
     <string name="send_again">重新发送</string>
     <string name="send_answers">发送回答</string>
     <string name="send_refused">未发送</string>
+    <string name="send_secret">其中可能含有密码、密钥或其他凭据。要发送到手机吗？</string>
+    <string name="send_to_phone">发送到手机</string>
     <string name="send_unsure">无法确认消息是否已送达</string>
     <string name="sending">正在发送</string>
     <string name="sends_later">连接后发送</string>

@@ -376,6 +376,7 @@ class Pictures(private val name: String, private val held: Held) {
                     },
                 "talk-piece-lost" to talk { talkPieceLost() },
                 "talk-named" to talk { talkNamed() },
+                "request-secret" to request { requestSecret() },
                 "send" to sending { share() },
                 "send-typed" to sending({ shareWords }) { share(metered = true) },
                 "send-many" to sending { share(count = 24, downloads = true, metered = true) },

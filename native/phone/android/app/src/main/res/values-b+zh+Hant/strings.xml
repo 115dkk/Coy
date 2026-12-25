@@ -323,7 +323,6 @@
     <string name="core_search_count_patterns">搜尋 %1$d 個模式</string>
     <string name="core_search_web">網路搜尋</string>
     <string name="core_search_web_count_times">網路搜尋 %1$d 次</string>
-    <string name="core_send_to_phone">傳送到手機</string>
     <string name="core_session_creation">建立工作階段</string>
     <string name="core_session_management">工作階段管理</string>
     <string name="core_session_message">工作階段訊息</string>
@@ -635,6 +634,8 @@
     <string name="send_again">重新傳送</string>
     <string name="send_answers">傳送回答</string>
     <string name="send_refused">未傳送</string>
+    <string name="send_secret">其中可能含有密碼、金鑰或其他憑證。要傳送到手機嗎？</string>
+    <string name="send_to_phone">傳送到手機</string>
     <string name="send_unsure">無法確認訊息是否已送達</string>
     <string name="sending">正在傳送</string>
     <string name="sends_later">連線後傳送</string>

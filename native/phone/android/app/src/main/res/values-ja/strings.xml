@@ -323,7 +323,6 @@
     <string name="core_search_count_patterns">%1$d 件のパターンを検索</string>
     <string name="core_search_web">Web 検索</string>
     <string name="core_search_web_count_times">Web 検索 %1$d 回</string>
-    <string name="core_send_to_phone">スマートフォンに送信</string>
     <string name="core_session_creation">セッション作成</string>
     <string name="core_session_management">セッション管理</string>
     <string name="core_session_message">セッションメッセージ</string>
@@ -635,6 +634,8 @@
     <string name="send_again">再送信</string>
     <string name="send_answers">回答を送信</string>
     <string name="send_refused">送信できませんでした</string>
+    <string name="send_secret">パスワードやキーなどの認証情報が含まれている可能性があります。スマートフォンに送信しますか？</string>
+    <string name="send_to_phone">スマートフォンに送信</string>
     <string name="send_unsure">メッセージが届いたか確認できません</string>
     <string name="sending">送信中</string>
     <string name="sends_later">接続時に送信します</string>

@@ -379,7 +379,6 @@
     <string name="core_search_count_patterns">Buscar %1$d patrones</string>
     <string name="core_search_web">Buscar en la web</string>
     <string name="core_search_web_count_times">Buscar en la web %1$d veces</string>
-    <string name="core_send_to_phone">Enviar al teléfono</string>
     <string name="core_session_creation">Creación de sesión</string>
     <string name="core_session_management">Gestión de sesiones</string>
     <string name="core_session_message">Mensaje de sesión</string>
@@ -705,6 +704,8 @@
     <string name="send_again">Enviar de nuevo</string>
     <string name="send_answers">Enviar respuestas</string>
     <string name="send_refused">No se envió</string>
+    <string name="send_secret">Puede contener contraseñas, claves u otras credenciales. ¿Enviarlo a tu teléfono?</string>
+    <string name="send_to_phone">Enviar al teléfono</string>
     <string name="send_unsure">No se sabe si llegó el mensaje</string>
     <string name="sending">Enviando</string>
     <string name="sends_later">Se enviará cuando haya conexión</string>

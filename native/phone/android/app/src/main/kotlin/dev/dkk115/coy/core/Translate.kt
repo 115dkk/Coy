@@ -95,7 +95,7 @@ internal fun Request.toModel(computer: String): ModelRequest = ModelRequest(
     asks =
         when (val kind = kind) {
             is RequestKind.Tool -> {
-                Asks.Leave(kind.tool, kind.target?.ifBlank { null }, kind.lasting?.toModel(), kind.change?.toModel())
+                Asks.Leave(kind.tool, kind.target?.ifBlank { null }, kind.lasting?.toModel(), kind.change?.toModel(), kind.phone?.ifBlank { null })
             }
 
             is RequestKind.Questions -> {

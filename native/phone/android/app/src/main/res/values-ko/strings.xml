@@ -323,7 +323,6 @@
     <string name="core_search_count_patterns">패턴 %1$d개 검색</string>
     <string name="core_search_web">웹 검색</string>
     <string name="core_search_web_count_times">웹 검색 %1$d회</string>
-    <string name="core_send_to_phone">휴대폰으로 보내기</string>
     <string name="core_session_creation">세션 생성</string>
     <string name="core_session_management">세션 관리</string>
     <string name="core_session_message">세션 메시지</string>
@@ -635,6 +634,8 @@
     <string name="send_again">다시 보내기</string>
     <string name="send_answers">답 보내기</string>
     <string name="send_refused">보내지 못했습니다</string>
+    <string name="send_secret">비밀번호나 키 같은 인증 정보가 들어 있을 수 있습니다. 휴대폰으로 보낼까요?</string>
+    <string name="send_to_phone">휴대폰으로 보내기</string>
     <string name="send_unsure">전달되었는지 확인할 수 없습니다</string>
     <string name="sending">보내는 중</string>
     <string name="sends_later">연결되면 보냅니다</string>

@@ -34,6 +34,7 @@ import dev.dkk115.coy.core.Question
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
 import dev.dkk115.coy.core.SessionEdit
+import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.store.Drafts
 import kotlinx.coroutines.CoroutineScope
@@ -149,6 +150,18 @@ class AppTest {
         rule.onNodeWithText("Allow for this conversation").performClick()
         settle()
         assertEquals(listOf("r" to Answer.AllowAlways), core.answers)
+
+    @Test
+    fun `what is asked about stands under the name of who gets it, and of the tool that nobody knows`() {
+        tell { sessions(add(0, session("a", "Release"))) }
+        for ((tool, phone, above) in listOf(Triple("send_to_phone", "Pixel 9", "Pixel 9"), Triple("mcp__notes__add", null, "notes \u203a add"))) {
+            val kind = RequestKind.Tool(tool, "/w/.env", null, null, phone)
+            tell { tell(ask(Request(tool, "a", kind, null, null, 1, null))) }
+            rule.runOnUiThread { app.going.value = Place.Asked(RequestRef("pc", tool)) }
+            settle()
+            val (name, target) = listOf(above, "/w/.env").map { rule.onNodeWithText(it).fetchSemanticsNode().boundsInWindow }
+            assertTrue("$name lies above $target", name.bottom <= target.top)
+        }
     }
 
     @Test

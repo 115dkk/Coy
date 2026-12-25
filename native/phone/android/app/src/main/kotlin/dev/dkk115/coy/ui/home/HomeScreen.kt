@@ -91,6 +91,7 @@ import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.linkWords
 import dev.dkk115.coy.ui.parts.name
 import dev.dkk115.coy.ui.parts.rememberNow
+import dev.dkk115.coy.ui.parts.why
 import dev.dkk115.coy.ui.parts.withText
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.LocalMotion
@@ -337,7 +338,7 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
                     is Asks.AtTheComputer -> Text(asks.about(), style = Type.entry, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val from = listOfNotNull(ask.session?.title?.ifEmpty { null }, computer?.name?.takeIf { home.several })
-                val reason = request.reason.takeIf { asks is Asks.Leave }
+                val reason = resources.why(request).takeIf { asks is Asks.Leave }
                 if (reason != null) Text(reason, color = colors.muted, style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (from.isNotEmpty()) {
                     Text(from.joinToString(CoreText.AND), color = colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)

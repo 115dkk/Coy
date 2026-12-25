@@ -60,6 +60,8 @@
   "save": "Save",
   "seconds_short": "{{seconds}}s",
   "send": "Send",
+  "send_secret": "This can hold passwords, keys or other credentials. Send it to your phone?",
+  "send_to_phone": "Send to phone",
   "settings": "Settings",
   "show_less": "Show less",
   "show_more": "Show more",

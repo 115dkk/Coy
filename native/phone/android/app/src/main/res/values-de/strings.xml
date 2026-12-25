@@ -351,7 +351,6 @@
     <string name="core_search_count_patterns">%1$d Muster suchen</string>
     <string name="core_search_web">Web durchsuchen</string>
     <string name="core_search_web_count_times">Web %1$d-mal durchsuchen</string>
-    <string name="core_send_to_phone">An Smartphone senden</string>
     <string name="core_session_creation">Sitzungserstellung</string>
     <string name="core_session_management">Sitzungsverwaltung</string>
     <string name="core_session_message">Sitzungsnachricht</string>
@@ -670,6 +669,8 @@
     <string name="send_again">Erneut senden</string>
     <string name="send_answers">Antworten senden</string>
     <string name="send_refused">Nicht gesendet</string>
+    <string name="send_secret">Das kann Passwörter, Schlüssel oder andere Zugangsdaten enthalten. An Ihr Smartphone senden?</string>
+    <string name="send_to_phone">An Smartphone senden</string>
     <string name="send_unsure">Zustellung nicht bestätigt</string>
     <string name="sending">Wird gesendet</string>
     <string name="sends_later">Wird gesendet, sobald die Verbindung steht</string>

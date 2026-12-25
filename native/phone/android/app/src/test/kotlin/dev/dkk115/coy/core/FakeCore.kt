@@ -139,7 +139,7 @@ class FakeCore {
         fun row(at: Int, row: RowItem) = RowEdit.Replace(at.toUInt(), row)
 
         fun request(id: String, session: String, at: Long = 0) =
-            Request(id, session, RequestKind.Tool("bash", "ls", Lasting.SESSION, null), null, "/w", at, null)
+            Request(id, session, RequestKind.Tool("bash", "ls", Lasting.SESSION, null, null), null, "/w", at, null)
 
         fun file(
             id: String,

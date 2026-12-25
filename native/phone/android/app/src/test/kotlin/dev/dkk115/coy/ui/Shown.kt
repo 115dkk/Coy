@@ -61,6 +61,7 @@ import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.files.FilesShown
 import dev.dkk115.coy.ui.files.Share
 import dev.dkk115.coy.ui.files.filesShown
+import dev.dkk115.coy.ui.parts.SECRET_QUESTION
 import dev.dkk115.coy.ui.settings.ComputerLine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -157,7 +158,7 @@ class Shown(private val korean: Boolean) {
     private fun approval(id: String = "r1", session: String = "notes", minutes: Long = 2) = Request(
         id,
         session,
-        RequestKind.Tool("bash", command, Lasting.SESSION, null),
+        RequestKind.Tool("bash", command, Lasting.SESSION, null, null),
         say("노트를 확인했으니 시험판으로 게시합니다.", "Die Notizen sind geprüft und werden als Vorabversion veröffentlicht."),
         "/home/mina/work/coy",
         NOW - minutes * MINUTE,
@@ -197,7 +198,7 @@ class Shown(private val korean: Boolean) {
         )
 
     private fun edit() =
-        Request("r3", "fonts", RequestKind.Tool("edit", "src/settings/fonts.rs", Lasting.ALWAYS, edit), null, "/home/mina/work/coy", NOW - MINUTE, null)
+        Request("r3", "fonts", RequestKind.Tool("edit", "src/settings/fonts.rs", Lasting.ALWAYS, edit, null), null, "/home/mina/work/coy", NOW - MINUTE, null)
 
     private fun question(id: String = "q1", session: String = "flaky") = Request(
         id,
@@ -575,6 +576,19 @@ class Shown(private val korean: Boolean) {
         return talk(listOf(person("u1", text), answer, end("e1")), state(working = false))
     }
 
+    fun requestSecret() = ask(
+        Request(
+            "s1",
+            "notes",
+            RequestKind.Tool("send_to_phone", "/home/mina/work/coy/.env\n/home/mina/work/coy/keys/release.p12", null, null, "Pixel 9"),
+            SECRET_QUESTION,
+            "/home/mina/work/coy",
+            NOW - MINUTE,
+            null,
+        ),
+        "notes",
+    )
+
     private fun talk(rows: List<RowItem>, state: ConversationState, outgoing: List<Outgoing> = emptyList()): Talk {
         listed()
         cores.follow(home)
@@ -851,6 +865,7 @@ class Shown(private val korean: Boolean) {
                     "bash",
                     "gh release create v1.4.0-pre.3 \\\n  --prerelease \\\n  --title \"Coy 1.4.0-pre.3\" \\\n  --notes-file out/notes-ko.md \\\n  dist/coy-linux-x64.tar.zst dist/coy-windows-x64.zip dist/SHA256SUMS",
                     Lasting.SESSION,
+                    null,
                     null,
                 ),
             expiresAt = NOW + 28 * MINUTE,

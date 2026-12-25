@@ -637,6 +637,24 @@ fn approval(id: &str, order: u64) -> Value {
         "request": { "reason": "It writes files.", "remember": ["once", "session"], "args": { "command": "mkdir build", "cwd": "/w" } } } })
 }
 
+#[tokio::test]
+async fn a_request_names_the_files_that_a_hook_asks_about() {
+    let (_net, _phone, mut app, core) = online().await;
+    let asks = |id: &str, order: u64, tool: &str, args: Value| {
+        json!({ "id": id, "method": "item/tool/requestApproval", "params": { "threadId": "a", "kind": "builtin", "tool": tool, "order": order,
+            "requestedAt": 5, "request": { "reason": "Every call is asked about.", "remember": ["once"], "args": args } } })
+    };
+    core.conn.server_send(&asks("1", 1, "send_to_phone", json!({ "paths": ["a.apk", "dist/b.zip"], "phone": "Pixel" })));
+    core.conn.server_send(&asks("2", 2, "read", json!({ "path": "/w/a.apk" })));
+    core.conn.server_send(&asks("3", 3, "list_sessions", json!({ "paths": [] })));
+    app.until("the requests", |app| app.requests.len() == 3).await;
+    let about = app.requests.iter().map(|request| match &request.kind {
+        RequestKind::Tool { target, phone, .. } => (target.as_deref(), phone.as_deref()),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(about.collect::<Vec<_>>(), [(Some("a.apk\ndist/b.zip"), Some("Pixel")), (Some("/w/a.apk"), None), (None, None)]);
+}
+
 fn resolved(id: &str, approved: bool) -> Value {
     let resolution = json!({ "kind": "decided", "decision": { "approved": approved }, "device": "Pixel", "connectionKind": "phone", "at": 6 });
     json!({ "method": "serverRequest/resolved", "params": { "threadId": "a", "requestId": id, "resolution": resolution } })
@@ -649,7 +667,7 @@ async fn a_request_is_shown_until_it_is_decided_and_an_answer_waits_for_the_next
     app.until("the request", |app| app.requests.len() == 1).await;
     let request = app.requests[0].clone();
     let lasting = Some(ApprovalRemember::Session);
-    assert_eq!(request.kind, RequestKind::Tool { change: None, tool: "bash".into(), target: Some("mkdir build".into()), lasting });
+    assert_eq!(request.kind, RequestKind::Tool { change: None, tool: "bash".into(), target: Some("mkdir build".into()), lasting, phone: None });
     assert_eq!((request.id.as_str(), request.session.as_str(), request.folder.as_deref()), ("7", "a", Some("/w")));
     assert!(phone.sessions().items[0].needs_approval);
 

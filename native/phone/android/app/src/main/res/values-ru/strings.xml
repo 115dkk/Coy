@@ -407,7 +407,6 @@
     <string name="core_search_count_patterns">Поиск по %1$d шаблонам</string>
     <string name="core_search_web">Поиск в интернете</string>
     <string name="core_search_web_count_times">Поисков в интернете: %1$d</string>
-    <string name="core_send_to_phone">Отправить на телефон</string>
     <string name="core_session_creation">Создание сессии</string>
     <string name="core_session_management">Управление сессиями</string>
     <string name="core_session_message">Сообщение сессии</string>
@@ -740,6 +739,8 @@
     <string name="send_again">Отправить снова</string>
     <string name="send_answers">Отправить ответы</string>
     <string name="send_refused">Не отправлено</string>
+    <string name="send_secret">Здесь могут быть пароли, ключи или другие учётные данные. Отправить на ваш телефон?</string>
+    <string name="send_to_phone">Отправить на телефон</string>
     <string name="send_unsure">Неизвестно, доставлено ли сообщение</string>
     <string name="sending">Отправка</string>
     <string name="sends_later">Отправится при подключении</string>

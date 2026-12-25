@@ -360,6 +360,8 @@ pub enum RequestKind {
         lasting: Option<Lasting>,
         /// Only for a call that supplies the edit itself.
         change: Option<Change>,
+        /// The name of the phone that the files of `target` are for.
+        phone: Option<String>,
     },
     Questions {
         questions: Vec<Question>,
@@ -562,14 +564,14 @@ impl From<core::Request> for Request {
             recommended: question.recommended.map(place),
         };
         let kind = match request.kind {
-            core::RequestKind::Tool { tool, target, lasting, change } => {
+            core::RequestKind::Tool { tool, target, lasting, change, phone } => {
                 let lasting = lasting.and_then(|lasting| match lasting {
                     core::ApprovalRemember::Session => Some(Lasting::Session),
                     core::ApprovalRemember::Agent => Some(Lasting::Agent),
                     core::ApprovalRemember::Always => Some(Lasting::Always),
                     core::ApprovalRemember::Once => None,
                 });
-                RequestKind::Tool { tool, target, lasting, change: change.map(Into::into) }
+                RequestKind::Tool { tool, target, lasting, change: change.map(Into::into), phone }
             }
             core::RequestKind::Questions(questions) => RequestKind::Questions { questions: questions.into_iter().map(question).collect() },
             core::RequestKind::AtTheCore { what } => RequestKind::AtTheCore {

@@ -2,13 +2,19 @@ package dev.dkk115.coy.words
 
 import android.content.res.Resources
 import dev.dkk115.coy.R
+import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Doing
 import dev.dkk115.coy.model.Failure
+import dev.dkk115.coy.model.Request
+import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.ToolState
 import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
+import dev.dkk115.coy.ui.parts.SECRET_QUESTION
+import dev.dkk115.coy.ui.parts.why
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -18,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 
@@ -131,6 +138,17 @@ class WordsTest {
                 words(it.first).bytes(sizes[it.second])
             },
         )
+    }
+
+    @Test
+    fun `what the core asks about secrets is asked in the person's language`() {
+        val source = File("../../../core/crates/mixdog-tools/src/orch/send_to_phone.rs").readText()
+        assertTrue("the core asks it in these words", "pub const SECRET_QUESTION: &str = \"$SECRET_QUESTION\";" in source)
+        fun why(phone: String, reason: String?) =
+            words(phone).why(Request(RequestRef("pc", "r"), SessionRef("pc", "s"), Asks.Leave("send_to_phone", "/w/.env", null), reason, null, 0, null))
+        assertEquals(SECRET_QUESTION, why("en-rUS", SECRET_QUESTION))
+        for (phone in listOf("ko-rKR", "de-rDE", "zh-rCN")) assertNotEquals(phone, SECRET_QUESTION, why(phone, SECRET_QUESTION))
+        assertEquals("an agent's own words stay", listOf("It is needed.", null), listOf("It is needed.", null).map { why("ko-rKR", it) })
     }
     fun `times are short, and a day is told once it matters`() {
         val now = ZonedDateTime.of(2026, 12, 23, 14, 30, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()

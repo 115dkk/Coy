@@ -323,7 +323,6 @@
     <string name="core_search_count_patterns">Tìm %1$d mẫu</string>
     <string name="core_search_web">Tìm kiếm web</string>
     <string name="core_search_web_count_times">Tìm kiếm web %1$d lần</string>
-    <string name="core_send_to_phone">Gửi đến điện thoại</string>
     <string name="core_session_creation">Tạo phiên</string>
     <string name="core_session_management">Quản lý phiên</string>
     <string name="core_session_message">Tin nhắn phiên</string>
@@ -635,6 +634,8 @@
     <string name="send_again">Gửi lại</string>
     <string name="send_answers">Gửi câu trả lời</string>
     <string name="send_refused">Chưa gửi được</string>
+    <string name="send_secret">Nội dung này có thể chứa mật khẩu, khóa hoặc thông tin đăng nhập khác. Gửi đến điện thoại của bạn?</string>
+    <string name="send_to_phone">Gửi đến điện thoại</string>
     <string name="send_unsure">Không thể xác nhận tin nhắn đã đến nơi hay chưa</string>
     <string name="sending">Đang gửi</string>
     <string name="sends_later">Sẽ gửi khi kết nối lại</string>
