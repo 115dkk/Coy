@@ -22,7 +22,7 @@ Coy는 프리릴리스만 배포합니다. 서명하지 않은 프로그램이�
 
 아직 없는 것은 다음과 같습니다.
 
-- **페이지 탭에서 웹 열기**([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). 지금은 격리된 별도 프로세스의 Servo로 내 컴퓨터의 페이지만 엽니다([ADR 0029](docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). Coy는 WebKit과 Blink를 쓰지 않습니다. 웹은 다음 순서이고, Servo가 아직 처리하지 못하는 사이트는 겍코 엔진으로 열 예정입니다. 그때까지 `web_fetch`는 브라우저로 렌더링해야 읽을 수 있는 페이지를 읽지 못하고, HTML로 Office 문서를 만들 수 없습니다.
+- **페이지 탭에서 웹 열기**([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). 지금은 격리된 별도 프로세스의 Servo로 내 컴퓨터의 페이지만 엽니다([ADR 0029](docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). Coy는 WebKit과 Blink를 쓰지 않습니다. 웹은 시험 중입니다. 설정의 일반 페이지에서 스위치를 켜면 웹사이트가 탭에서 열리고, 아직 제대로 표시되지 않는 사이트도 있습니다. Servo가 처리하지 못하는 사이트는 겍코 엔진으로 열 예정입니다. 그때까지 `web_fetch`는 브라우저로 렌더링해야 읽을 수 있는 페이지를 읽지 못하고, HTML로 Office 문서를 만들 수 없습니다.
 - **안드로이드 앱 배포**([docs/phone.md](docs/phone.md)). 같은 네트워크에서 휴대폰으로 대화를 이어 가고 파일을 주고받는 앱은 만들어져 있지만, 릴리스에는 아직 없습니다.
 - **모델별 하네스 프로필**([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)). Terminal-Bench로 측정해 정할 예정입니다.
 - macOS와 iOS는 지원할 계획이 없습니다.
