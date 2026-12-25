@@ -246,6 +246,22 @@ pub fn mode_for(setting: Appearance, window: WindowAppearance) -> Mode {
     }
 }
 
+fn part_colors(mode: Mode) -> [&'static str; 4] {
+    let (green, purple) = match mode {
+        Mode::Dark => ("color-mix(in srgb, var(--mx-chart-green) 80%, black)", "color-mix(in srgb, var(--mx-chart-purple) 45%, white)"),
+        Mode::Light => ("color-mix(in srgb, var(--mx-chart-green) 70%, black)", "color-mix(in srgb, var(--mx-chart-purple) 50%, black)"),
+    };
+    ["var(--mx-chart-blue)", "var(--mx-chart-gold)", green, purple]
+}
+
+/// Near the card in both modes: it stands behind the ones that have a name.
+fn rest_color(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Dark => "color-mix(in srgb, var(--mx-chart-grey) 60%, black)",
+        Mode::Light => "color-mix(in srgb, var(--mx-chart-grey) 60%, white)",
+    }
+}
+
 /// The roles the Kit has no field for, from the same tokens.
 #[derive(Clone, Debug)]
 pub struct AppTheme {
@@ -314,6 +330,10 @@ pub struct AppTheme {
     pub warning_wash: Hsla,
     pub danger_wash: Hsla,
     pub success_bg: Hsla,
+    /// The parts of a bar (`used/bars.rs`), and of what is left over beside them: Mixdog's chart inks, of which some are lighter or darker, so
+    /// that any two stay apart on a card, also for a person who does not tell red from green.
+    pub parts: [Hsla; 4],
+    pub parts_rest: Hsla,
     pub titlebar_height: Pixels,
     pub radius_sm: Pixels,
     pub radius_md: Pixels,
@@ -399,6 +419,8 @@ impl AppTheme {
             warning_wash: c("color-mix(in srgb, var(--mx-warning) 10%, transparent)"),
             danger_wash: c("color-mix(in srgb, var(--mx-danger) 10%, transparent)"),
             success_bg: c("var(--mx-success-bg)"),
+            parts: part_colors(tokens.mode()).map(c),
+            parts_rest: c(rest_color(tokens.mode())),
             titlebar_height: l("var(--titlebar-height)", 35.0),
             radius_sm: l("var(--mx-radius-sm)", 3.0),
             radius_md: l("var(--mx-radius-md)", 6.0),
@@ -518,6 +540,44 @@ mod tests {
             let track = on(ink(field("switch")), card);
             assert!(contrast_ratio(track, card) >= 2.9, "{} {}", mode.name(), contrast_ratio(track, card));
             assert!(contrast_ratio(ink(field("switch_thumb")).to_hex(), track) >= 2.9, "{}", mode.name());
+        }
+    }
+
+    /// How far two colours are apart, in OKLab times 100, for somebody whose eyes do to light what `sees` says.
+    fn apart(one: Rgba, other: Rgba, sees: &[[f64; 3]; 3]) -> f64 {
+        let lab = |color: Rgba| {
+            let light = [color.r, color.g, color.b].map(f64::from).map(|c| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) });
+            let of = |row: &[f64; 3], by: &[f64; 3]| row.iter().zip(by).map(|(a, b)| a * b).sum::<f64>();
+            let seen = sees.map(|row| of(&row, &light).clamp(0.0, 1.0));
+            let cones = [[0.41222147, 0.53633254, 0.05144599], [0.21190350, 0.68069955, 0.10739696], [0.08830246, 0.28171884, 0.62997870]];
+            let cones = cones.map(|row| of(&row, &seen).cbrt());
+            let lab = [[0.21045426, 0.79361779, -0.00407205], [1.97799850, -2.42859221, 0.45059371], [0.02590404, 0.78277177, -0.80867577]];
+            lab.map(|row| of(&row, &cones))
+        };
+        lab(one).iter().zip(lab(other)).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt() * 100.0
+    }
+
+    #[test]
+    fn the_parts_of_a_bar_stay_apart_also_for_who_does_not_tell_red_from_green() {
+        const ALL: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        // Machado, Oliveira and Fernandes (2009): without the cones for red, and without those for green.
+        const NO_RED: [[f64; 3]; 3] = [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]];
+        const NO_GREEN: [[f64; 3]; 3] = [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]];
+        for mode in [Mode::Dark, Mode::Light] {
+            let tokens = TokenSet::build(mode, None);
+            let ink = |css: &str| match tokens.evaluate(css) {
+                Some(Value::Color(color)) => color,
+                other => panic!("{css} is {other:?}"),
+            };
+            let inks: Vec<Rgba> = part_colors(mode).into_iter().chain([rest_color(mode)]).map(ink).collect();
+            for (at, one) in inks.iter().enumerate() {
+                for other in &inks[at + 1..] {
+                    assert!(apart(*one, *other, &ALL) >= 15.0, "{} {one:?} {other:?}", mode.name());
+                    assert!([NO_RED, NO_GREEN].iter().all(|sees| apart(*one, *other, sees) >= 10.0), "{} {one:?} {other:?}", mode.name());
+                }
+            }
+            let card = ink("var(--mx-bg-layer-1)").to_hex();
+            assert!(inks[..4].iter().all(|ink| contrast_ratio(ink.to_hex(), card) >= 3.0), "{}", mode.name());
         }
     }
 
