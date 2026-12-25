@@ -23,6 +23,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::approval::{self, PlateIcon};
 use crate::attachments::{self, Prompt, Thumbnails};
 use crate::auto_mode;
+use crate::automations::AutomationsView;
 use crate::awake::{Awake, Work};
 use crate::command_rules;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
@@ -56,6 +57,7 @@ use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
+mod automations;
 mod goals;
 mod going_back;
 mod kept;
@@ -112,10 +114,11 @@ enum Listing {
     Failed,
 }
 
-/// What the main area shows: the sessions with their tabs, or Settings.
+/// What the main area shows: the sessions with their tabs, the automations, or Settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Sessions,
+    Automations,
     Settings,
 }
 
@@ -132,6 +135,7 @@ pub struct Shell {
     gate: Option<Entity<ImportView>>,
     page: Page,
     settings: Option<Entity<SettingsView>>,
+    automations: Entity<AutomationsView>,
     wizard: Option<Entity<WizardView>>,
     /// The wizard finished or was skipped in this run: a section read before the core's push does not reopen it.
     wizard_done: bool,
@@ -212,6 +216,8 @@ impl Shell {
         let mut subscriptions = Self::follow_bench(&bench, window, cx);
         let (update, follows) = update_mark::UpdateMark::new(window, cx);
         subscriptions.extend(follows);
+        let (automations, follows) = Self::follow_automations(window, cx);
+        subscriptions.extend(follows);
         subscriptions.extend([
             appearance,
             front,
@@ -236,6 +242,7 @@ impl Shell {
             gate: None,
             page: Page::Sessions,
             settings: None,
+            automations,
             wizard: None,
             wizard_done: false,
             sessions: SessionIndex::default(),
@@ -317,6 +324,7 @@ impl Shell {
         self.link = None;
         self.core = None;
         self.bench.update(cx, |bench, cx| bench.set_core(None, window, cx));
+        self.automations.update(cx, |view, cx| view.set_core(None, cx));
         Thumbnails::set_core(None, cx);
         Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(None, cx));
         for tab in &mut self.tabs {
@@ -486,13 +494,16 @@ impl Shell {
         if let Some(settings) = self.settings.as_ref().filter(|_| self.page != page) {
             settings.update(cx, |settings, cx| if page == Page::Settings { settings.entered(cx) } else { settings.left(cx) });
         }
+        if page != Page::Automations {
+            self.automations.update(cx, |view, _| view.left());
+        }
         self.page = page;
         cx.notify();
     }
 
-    /// Shows the open conversation, whose composer gets the keys back from Settings.
+    /// Shows the open conversation, whose composer gets the keys back from Settings or the automations.
     fn show_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let composer = self.tabs.get(self.active).filter(|_| self.page == Page::Settings).map(|tab| tab.composer.clone());
+        let composer = self.tabs.get(self.active).filter(|_| self.page != Page::Sessions).map(|tab| tab.composer.clone());
         self.show_page(Page::Sessions, cx);
         if let Some(composer) = composer {
             composer.update(cx, |composer, cx| composer.focus(window, cx));
@@ -515,6 +526,7 @@ impl Shell {
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.core = Some(core.clone());
                 self.bench.update(cx, |bench, cx| bench.set_core(Some(core.clone()), window, cx));
+                self.automations.update(cx, |view, cx| view.set_core(Some(core.clone()), cx));
                 Thumbnails::set_core(Some(core.clone()), cx);
                 Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(Some(core.clone()), cx));
                 self.link_tasks.push(Self::follow_changes(changes, window, cx));
@@ -570,6 +582,7 @@ impl Shell {
                 }
                 self.list_all_runs();
                 self.list_files();
+                self.automations.update(cx, |view, cx| view.reread(cx));
             }
         }
         cx.notify();
@@ -864,6 +877,7 @@ impl Shell {
                 card.update(cx, |card, cx| card.set_open(open, cx));
             }
         }
+        self.offer_automations(cx);
         self.sync_goals(cx);
         // Only a new task's composer offers them.
         let drafts = self.tabs.iter().any(|tab| tab.thread_id.is_none());
@@ -885,7 +899,10 @@ impl Shell {
                         effort: route.effort,
                         parameters: Some(route.parameters),
                     });
-                    (self.sessions.get(thread).map(Place::of), self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()))
+                    (
+                        self.sessions.get(thread).map(|session| self.place_of(session, cx)),
+                        self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()),
+                    )
                 }
                 None => (tab.place.place.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
             };
@@ -957,6 +974,7 @@ impl Shell {
                 this.in_archive = true;
                 cx.notify();
             }
+            ComposerEvent::Automations => this.show_automations(None, window, cx),
             ComposerEvent::Settings(None) => this.show_page(Page::Settings, cx),
             ComposerEvent::Settings(Some(category)) => this.show_settings(*category, cx),
             ComposerEvent::Size(tokens) => {
@@ -1885,6 +1903,7 @@ impl Shell {
             approvals.into_iter().find(|approval| approval.thread_id() == thread)
         });
         let undo = tab.thread_id.as_deref().and_then(|thread| self.undo_band(thread, app, cx));
+        let automation = tab.thread_id.as_deref().and_then(|thread| self.automation_line(thread, app, cx));
         let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
         let empty_line = t(cx, "Start a fresh chat");
         let composer = tab.composer.clone();
@@ -1930,6 +1949,7 @@ impl Shell {
                             }))
                         })
                         .children(undo)
+                        .children(automation)
                         .child(tab.composer.clone()),
                 ),
             )
@@ -1995,13 +2015,14 @@ impl Render for Shell {
         }
         let main = match (self.page, self.settings.clone()) {
             (Page::Settings, Some(settings)) => div().flex_1().min_w_0().h_full().child(settings).into_any_element(),
+            (Page::Automations, _) => div().flex_1().min_w_0().h_full().child(self.automations.clone()).into_any_element(),
             _ => {
                 let sessions = self.side_panel(&app, cx).into_any_element();
                 let conversation = v_flex().size_full().bg(app.sheet).child(self.tab_strip(&app, cx)).child(self.conversation(&app, cx)).into_any_element();
                 self.bench.clone().update(cx, |bench, cx| bench.frame(sessions, conversation, window, cx))
             }
         };
-        let hidden = self.page == Page::Settings || !self.bench.read(cx).shows_conversation();
+        let hidden = self.page != Page::Sessions || !self.bench.read(cx).shows_conversation();
         let banner = if hidden { self.banner(&app, cx).map(IntoElement::into_any_element) } else { None };
         let rail = self.rail(&app, cx);
         root.child(h_flex().flex_1().min_h_0().w_full().items_start().child(rail).child(main))

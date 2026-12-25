@@ -81,7 +81,7 @@ impl Prompt {
 
 /// Whether the person wrote it. A routine, another agent and Coy itself also speak to the model by such rows.
 pub fn is_own(details: &UserRowDetails) -> bool {
-    details.from_agent.is_none() && matches!(details.source, None | Some(MessageSource::Import | MessageSource::Steering))
+    details.from_agent.is_none() && details.routine_trigger.is_none() && matches!(details.source, None | Some(MessageSource::Import | MessageSource::Steering))
 }
 
 /// The person's messages among `rows`, first to last. One that only attached something goes by the names of that.

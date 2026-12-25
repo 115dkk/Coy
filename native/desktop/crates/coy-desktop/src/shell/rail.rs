@@ -45,6 +45,14 @@ impl Shell {
                 this.bench.update(cx, |bench, cx| bench.press(side, window, cx));
             }))
         });
+        let page = self.page == Page::Automations;
+        let trouble = (self.automations.read(cx).troubles(cx) > 0)
+            .then(|| div().absolute().top(px(8.)).right(px(9.)).size(px(7.)).rounded_full().bg(app.warning).border_1().border_color(app.window_band));
+        let automations = cell("rail-automations", page, Icon::new(Lucide::CalendarClock).size(px(20.)), t(cx, "Automations")).children(trouble);
+        let automations = automations.on_click(cx.listener(|this, _, window, cx| this.show_automations(None, window, cx)));
+        // Both are of the person's tasks, and what comes below them is of a folder.
+        let mut sides = Vec::from(sides.map(IntoElement::into_any_element));
+        sides.insert(1, automations.into_any_element());
         v_flex()
             .w(px(48.))
             .h_full()

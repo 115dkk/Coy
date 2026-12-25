@@ -164,6 +164,7 @@ pub enum ComposerEvent {
     NewTask,
     /// Show the archived sessions.
     Archived,
+    Automations,
     /// Show the settings, or one page of them.
     Settings(Option<Category>),
 }
@@ -174,6 +175,8 @@ pub struct Composer {
     blocked: Option<SharedString>,
     /// A new task's composer: the project chip changes where the task works.
     draft: bool,
+    /// It stands in the form of an automation, whose button saves what is written here. Nothing is sent from it, and it takes no commands.
+    in_form: bool,
     /// Where the task works; `None` while that is not known.
     place: Option<Place>,
     /// The projects last worked in.
@@ -215,6 +218,16 @@ impl Composer {
     pub fn new(draft: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = t(cx, "Ask anything…");
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(placeholder));
+        Self::on(input, draft, false, window, cx)
+    }
+
+    /// The same field for what an automation does (`automations/editor.rs`): Enter is a new line there.
+    pub fn in_form(placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 14).placeholder(placeholder));
+        Self::on(input, true, true, window, cx)
+    }
+
+    fn on(input: Entity<TextareaState>, draft: bool, in_form: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let subscription = cx.subscribe_in(&input, window, |this, state, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::Change) {
                 this.put_back(window, cx);
@@ -224,7 +237,9 @@ impl Composer {
                 this.palette.focus(matches!(event, InputEvent::Focus));
                 this.follow_list(cx);
             }
-            if let InputEvent::PressEnter { secondary, shift } = event {
+            if let InputEvent::PressEnter { secondary, shift } = event
+                && !this.in_form
+            {
                 let composing = state.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some();
                 let text = state.read(cx).value().to_string();
                 if let EnterOutcome::Send(prompt) = on_enter(*shift, *secondary, composing, &text, !this.attachments.is_empty(), this.blocked.is_none()) {
@@ -259,6 +274,7 @@ impl Composer {
             input,
             blocked: None,
             draft,
+            in_form,
             place: None,
             recent: Rc::default(),
             picker,
@@ -367,6 +383,7 @@ impl Composer {
             Command::Daybreak => self.picker.update(cx, |picker, cx| picker.switch_daybreak(cx)),
             Command::Ultracode => cx.emit(ComposerEvent::Ultracode),
             Command::Goal => self.goal.update(cx, |goal, cx| goal.write(None, window, cx)),
+            Command::Automations => cx.emit(ComposerEvent::Automations),
         }
         cx.notify();
     }
@@ -400,7 +417,7 @@ impl Composer {
         }
         let token = self.palette.token()?;
         match token.kind {
-            Kind::Command if self.attachments.is_empty() => {
+            Kind::Command if self.attachments.is_empty() && !self.in_form => {
                 let offered = commands::matching(&token.query).into_iter().filter(|entry| match entry.command {
                     Command::Daybreak => self.picker.read(cx).offers_daybreak(),
                     Command::Ultracode => self.can_switch_ultracode(),
@@ -749,6 +766,11 @@ impl Composer {
         self.attachments.is_empty() && self.coming_back.is_empty() && self.input.read(cx).value().trim().is_empty()
     }
 
+    /// Where the task works, or the automation.
+    pub fn place(&self) -> Option<&Place> {
+        self.place.as_ref()
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |state, cx| state.focus(window, cx));
     }
@@ -939,10 +961,14 @@ impl Composer {
         self.ultracode.is_some() && self.blocked.is_none() && !self.starting
     }
 
-    /// The plus sign, whose menu has what can be added: files, and a goal.
+    /// The plus sign. In a form it attaches files, and there is nothing else to add; over a conversation its menu has the goal, too.
     fn adder(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let icon = Icon::new(IconName::Plus).size(px(16.)).text_color(app.icon_muted);
         let button = Button::new("attach").ghost().size(px(28.)).disabled(self.blocked.is_some()).child(icon);
+        if self.in_form {
+            let button = button.accessibility_label(t(cx, "Attach files")).tooltip(t(cx, "Attach files"));
+            return button.on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx))).into_any_element();
+        }
         let composer = cx.entity().downgrade();
         let button = button.accessibility_label(t(cx, "Add files or a goal")).tooltip(t(cx, "Add files or a goal"));
         let menu = button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
@@ -1150,7 +1176,7 @@ impl Render for Composer {
                     .child(attach)
                     .child(h_flex().min_w_0().flex_1().child(self.picker.clone()).children(self.ultracode_button(narrow, &app, cx)))
                     .children(self.context_button(narrow, &app, window, cx))
-                    .child(send),
+                    .children((!self.in_form).then_some(send)),
             );
         let queue = self.queue(&app, cx);
         let list = self.listing(cx).map(|listing| {
