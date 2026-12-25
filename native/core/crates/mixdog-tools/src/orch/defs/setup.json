@@ -63,6 +63,7 @@
           "reconnect_mcp",
           "set_disabled_skills",
           "set_extension_scope",
+          "set_plugin_agents",
           "add_plugin",
           "update_plugin",
           "set_plugin_enabled",
@@ -674,6 +675,18 @@
           "pattern": "\\S"
         },
         "description": "Project roots; [] = every project."
+      },
+      "agents": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "description": "Agent ids that have the plugin (lead = Lead); [] = nobody, null = everybody."
       },
       "worktree": {
         "type": "object",

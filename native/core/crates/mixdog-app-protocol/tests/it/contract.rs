@@ -110,6 +110,11 @@ fn marketplace_methods_accept_typed_targets_and_require_operations_only_for_writ
         ("plugins/setAutoUpdate", json!({"marketplace":"market", "enabled":true})),
         ("plugins/setAutoUpdate", json!({"plugin":"standalone", "enabled":false})),
         ("plugins/acknowledgePluginUpdate", json!({"plugin":"installed"})),
+        ("config/setExtensionAgents", json!({"plugin":"installed", "agents":["lead", "demo:review"]})),
+        ("config/setExtensionAgents", json!({"plugin":"installed", "agents":[]})),
+        ("config/setExtensionAgents", json!({"plugin":"installed"})),
+        ("plugins/allotAgents", json!({"apply":false})),
+        ("plugins/allotAgents", json!({"plugins":["installed"], "apply":true})),
     ] {
         assert!(decode(method, params.clone()).is_err(), "{method} without opId");
         params["opId"] = json!("op");
@@ -124,6 +129,10 @@ fn marketplace_methods_accept_typed_targets_and_require_operations_only_for_writ
     }
     assert!(decode("plugins/removeMarketplace", json!({"opId":"op", "marketplace":"market", "removePlugins":"true"})).is_err());
     assert!(decode("plugins/installMarketplacePlugin", json!({"opId":"op", "plugin":"entry"})).is_err());
+    // Null is everybody, said or not; a single id is no list.
+    assert!(decode("config/setExtensionAgents", json!({"opId":"op", "plugin":"p", "agents":null})).is_ok());
+    assert!(decode("config/setExtensionAgents", json!({"opId":"op", "plugin":"p", "agents":"lead"})).is_err());
+    assert!(decode("plugins/allotAgents", json!({"opId":"op"})).is_err(), "whether it is taken over has to be said");
 }
 
 /// DS-DUP-1: every name appears once in each generated table, and the D1
@@ -243,7 +252,7 @@ fn target_of(list: InventoryList, name: &str) -> Option<&'static Target> {
 }
 
 /// DS-ALL-1: each of the 177 operations, 61 service methods, 193 phone
-/// methods and 343 session actions is mapped exactly once, to a target that
+/// methods and 345 session actions is mapped exactly once, to a target that
 /// exists in the generated tables.
 #[test]
 fn ds_all_1_every_inventory_name_is_mapped_once() {
@@ -252,7 +261,7 @@ fn ds_all_1_every_inventory_name_is_mapped_once() {
         (InventoryList::Operations, "operations", 177),
         (InventoryList::Services, "services", 61),
         (InventoryList::Remote, "remote", 193),
-        (InventoryList::Actions, "actions", 343),
+        (InventoryList::Actions, "actions", 345),
     ];
     let methods: HashSet<&str> = CLIENT_METHODS.iter().map(|s| s.method).collect();
     let notifications: HashSet<&str> = SERVER_NOTIFICATIONS.iter().map(|s| s.method).collect();

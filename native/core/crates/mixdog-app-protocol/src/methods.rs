@@ -2252,6 +2252,15 @@ crate::client_request_definitions! {
         mutation: op(Config),
         origins: [Local, Ssh, Relay],
     },
+    /// Say which agents have a plugin.
+    ConfigSetExtensionAgents => "config/setExtensionAgents" {
+        params: ConfigSetExtensionAgentsParams,
+        result: JsonValue,
+        scope: thread_or_global(thread_id, "config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local, Ssh, Relay],
+    },
     /// Raw config read (non-subscribed tools).
     ConfigRead => "config/read" {
         params: v2::config::ConfigReadParams,
@@ -3434,6 +3443,15 @@ crate::client_request_definitions! {
     /// Switch automatic updates on or off for one marketplace or standalone plugin.
     PluginsSetAutoUpdate => "plugins/setAutoUpdate" {
         params: PluginsSetAutoUpdateParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Ask a model which agents need which plugins, and show it or take it over.
+    PluginsAllotAgents => "plugins/allotAgents" {
+        params: PluginsAllotAgentsParams,
         result: JsonValue,
         scope: thread_or_none(thread_id),
         class: C2,

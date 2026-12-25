@@ -141,6 +141,11 @@ impl SummaryServices {
         crate::run_host::title_completion::TitleCompletion::new(self.deps.clone())
     }
 
+    /// The question which agents need a plugin, on the route the titles go by.
+    pub fn plugin_allotter(&self, plugins: Arc<crate::run_host::session_plugins::AllottedPlugins>) -> crate::run_host::plugin_allotter::PluginAllotter {
+        crate::run_host::plugin_allotter::PluginAllotter::new(self.deps.clone(), plugins)
+    }
+
     /// The head's edit of its own context, asked over the same providers.
     pub fn context_editor(
         &self,

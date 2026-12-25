@@ -53,6 +53,8 @@ fn pushing_names_keeps_each_once_in_arrival_order() {
 }
 
 mod unloading {
+    mod plugins;
+
     use std::sync::Mutex;
 
     use mixdog_core_ports::ports::route::Route;
@@ -187,7 +189,7 @@ mod unloading {
 
     struct NoMcp;
     impl SessionMcp for NoMcp {
-        fn tools(&self, _: Option<&str>, _: &std::path::Path) -> Vec<Arc<dyn Tool>> {
+        fn tools(&self, _: Option<&str>, _: &std::path::Path, _: &[String]) -> Vec<Arc<dyn Tool>> {
             Vec::new()
         }
     }
@@ -359,6 +361,7 @@ mod unloading {
             hidden_agent: Arc::new(|_| false),
             prompt,
             skills: Arc::new(NoSkills),
+            plugins: Arc::new(crate::run_host::session_plugins::Everybody),
             tool_host,
             clock: Arc::new(Now),
             threads,
@@ -1105,6 +1108,7 @@ mod unloading {
             hidden_agent: Arc::new(|_| false),
             prompt,
             skills: Arc::new(NoSkills),
+            plugins: Arc::new(crate::run_host::session_plugins::Everybody),
             tool_host: Arc::new(NoHost),
             clock: Arc::new(Now),
             threads: store,
@@ -1761,6 +1765,7 @@ mod unloading {
             hidden_agent: Arc::new(|_| false),
             prompt: prompt.clone(),
             skills: Arc::new(NoSkills),
+            plugins: Arc::new(crate::run_host::session_plugins::Everybody),
             tool_host: Arc::new(NoHost),
             clock: Arc::new(Now),
             threads: store.clone(),
@@ -1860,7 +1865,7 @@ mod unloading {
         }
 
         impl SessionMcp for CountingMcp {
-            fn tools(&self, _: Option<&str>, _: &std::path::Path) -> Vec<Arc<dyn Tool>> {
+            fn tools(&self, _: Option<&str>, _: &std::path::Path, _: &[String]) -> Vec<Arc<dyn Tool>> {
                 self.tools_calls.fetch_add(1, Ordering::SeqCst);
                 self.live.lock().expect("live").clone()
             }
@@ -1899,6 +1904,7 @@ mod unloading {
             hidden_agent: Arc::new(|_| false),
             prompt: Arc::new(NoPrompt),
             skills: Arc::new(NoSkills),
+            plugins: Arc::new(crate::run_host::session_plugins::Everybody),
             tool_host: Arc::new(NoHost),
             clock: Arc::new(Now),
             threads: store.clone(),
@@ -2075,7 +2081,7 @@ mod unloading {
     /// The runtime's MCP scope and the connected servers' tools `.0` listed in it.
     struct RuntimeMcp(Vec<Arc<dyn Tool>>);
     impl SessionMcp for RuntimeMcp {
-        fn tools(&self, scope: Option<&str>, _: &std::path::Path) -> Vec<Arc<dyn Tool>> {
+        fn tools(&self, scope: Option<&str>, _: &std::path::Path, _: &[String]) -> Vec<Arc<dyn Tool>> {
             if scope == Some(RUNTIME_SCOPE) { self.0.clone() } else { Vec::new() }
         }
     }
@@ -2143,6 +2149,7 @@ mod unloading {
             hidden_agent: Arc::new(|_| false),
             prompt: Arc::new(crate::run_host::prompt_rebuild::tests::composer_with(data, config)),
             skills: Arc::new(NoSkills),
+            plugins: Arc::new(crate::run_host::session_plugins::Everybody),
             tool_host: Arc::new(NoHost),
             clock: Arc::new(Now),
             threads: Arc::new(Store(Mutex::new(Header::new()))),
@@ -2271,6 +2278,12 @@ mod unloading {
         let surface = Arc::new(crate::run_host::workflow_surface::RunWorkflowSurface::new(crate::run_host::workflow_surface::SurfaceParts {
             lane: tokens.interactive_io,
             paths: mixdog_core_config::workflow::WorkflowPaths { root, data: data.clone() },
+            plugins: Arc::new(crate::run_host::session_plugins::AllottedPlugins {
+                config: config.clone(),
+                agents: agents.clone(),
+                lane: tokens.maintenance_io,
+                data: data.clone(),
+            }),
             config,
             agents,
             probes: Arc::new(NoBridges),
@@ -2776,6 +2789,7 @@ mod mcp_startup {
             hidden_agent: Arc::new(|_| false),
             prompt: Arc::new(PlainPrompt),
             skills: Arc::new(NoSkills),
+            plugins: Arc::new(crate::run_host::session_plugins::Everybody),
             tool_host: Arc::new(PlainSurfaceHost),
             clock: Arc::new(Now),
             threads: late_threads.clone(),

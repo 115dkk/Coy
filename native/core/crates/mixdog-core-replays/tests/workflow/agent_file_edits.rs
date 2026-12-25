@@ -100,6 +100,12 @@ fn surface(world: &World) -> RunWorkflowSurface {
         paths: WorkflowPaths { root: world.root.clone(), data: world.data.clone() },
         config: world.config.clone(),
         agents: world.agents.clone(),
+        plugins: Arc::new(mixdog_core::run_host::session_plugins::AllottedPlugins {
+            config: world.config.clone(),
+            agents: world.agents.clone(),
+            lane: mixdog_rt::testing::tokens().maintenance_io,
+            data: world.data.clone(),
+        }),
         probes: Arc::new(Facts),
         env: Arc::new(|_| None),
         tool_profile: ToolProfile::Interactive,

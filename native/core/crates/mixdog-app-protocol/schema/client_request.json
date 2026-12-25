@@ -2690,6 +2690,40 @@
       ],
       "type": "object"
     },
+    "ConfigSetExtensionAgentsParams": {
+      "additionalProperties": false,
+      "description": "Params of `config/setExtensionAgents`.",
+      "properties": {
+        "agents": {
+          "description": "The ids of the agents that have it (`lead` is the conductor); an empty list is nobody, null or absent everybody.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugin": {
+          "description": "The plugin's id, name or title.",
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "plugin"
+      ],
+      "type": "object"
+    },
     "ConfigSetExtensionScopeParams": {
       "additionalProperties": false,
       "description": "Params of `config/setExtensionScope`.",
@@ -8748,6 +8782,40 @@
       "required": [
         "opId",
         "source"
+      ],
+      "type": "object"
+    },
+    "PluginsAllotAgentsParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/allotAgents`.",
+      "properties": {
+        "apply": {
+          "description": "Whether the answer is taken over; what was shown before is taken over as it was shown.",
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugins": {
+          "description": "The plugins asked about, by id, name or title; absent, all of them.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "apply",
+        "opId"
       ],
       "type": "object"
     },
@@ -22540,6 +22608,29 @@
       "type": "object"
     },
     {
+      "description": "Say which agents have a plugin.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "config/setExtensionAgents"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConfigSetExtensionAgentsParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "Raw config read (non-subscribed tools).",
       "properties": {
         "id": {
@@ -25566,6 +25657,29 @@
         },
         "params": {
           "$ref": "#/definitions/PluginsSetAutoUpdateParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Ask a model which agents need which plugins, and show it or take it over.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/allotAgents"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsAllotAgentsParams"
         }
       },
       "required": [

@@ -281,6 +281,7 @@ fn applies_to(action: &str) -> &'static str {
         }
         "connect_connector" => "connectors once authorized; running conversations see tool changes from their next turn",
         "set_extension_scope" => "sessions in those Projects from their next turn",
+        "set_plugin_agents" => "new conversations, and agents started from now on; a conversation that runs keeps its skills and tools",
         "add_plugin" | "update_plugin" | "set_plugin_enabled" | "remove_plugin" | "enable_plugin_mcp" => {
             "extensions now; running conversations see tool changes from their next turn"
         }

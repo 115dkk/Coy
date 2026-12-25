@@ -261,6 +261,7 @@ pub fn stored_form(config: &Doc) -> Doc {
         "orchestrationMode",
         "skills",
         "extensionScopes",
+        mixdog_mcp::agent_plugins::CONFIG_KEY,
         "autoClear",
         "compaction",
         "shell",

@@ -84,6 +84,11 @@ impl SetupRuntime for Facade {
         })
     }
 
+    async fn set_plugin_agents(&self, name: &str, agents: &Value) -> Result<Value, String> {
+        self.record(json!(["setPluginAgents", name, agents]));
+        Ok(json!({"plugins": [{"id": "other"}, {"id": "p1", "name": "alpha", "title": "Alpha", "agents": agents, "agentsBy": "person", "root": "/x"}]}))
+    }
+
     async fn add_plugin(&self, source: &str) -> Result<Value, String> {
         self.record(json!(["addPlugin", source]));
         Ok(if source == "none" { json!({}) } else { json!({"plugin": {"id": "x", "source": source}}) })
@@ -258,6 +263,19 @@ async fn an_extension_scope_names_a_known_kind_a_name_and_a_list_of_projects() {
     assert_eq!(refusal("set_extension_scope", json!({"kind": "mcp", "projects": []})).await, "name is required");
     assert_eq!(refusal("set_extension_scope", json!({"kind": "mcp", "name": "fs", "projects": "p"})).await, "args.projects.map is not a function");
     assert_eq!(refusal("set_disabled_skills", json!({})).await, "skills (array of names) is required");
+}
+
+#[tokio::test]
+async fn the_agents_of_a_plugin_are_named_or_said_to_be_everybody() {
+    let rt = facade();
+    for agents in [json!(["lead", "writer"]), json!([]), Value::Null] {
+        let answer = run("set_plugin_agents", &json!({"name": "alpha", "agents": agents}), &rt).await.unwrap();
+        assert_eq!(answer, json!({"plugin": {"id": "p1", "title": "Alpha", "agents": agents, "agentsBy": "person"}}));
+    }
+    let missing = "agents (array of agent ids, or null for everybody) is required";
+    assert_eq!(refusal("set_plugin_agents", json!({"name": "alpha"})).await, missing, "a forgotten list is not everybody");
+    assert_eq!(refusal("set_plugin_agents", json!({"name": "alpha", "agents": "lead"})).await, missing);
+    assert_eq!(refusal("set_plugin_agents", json!({"agents": []})).await, "name is required");
 }
 
 /// The skill switch also sets a skill's only-when-the-user-asks override, alone or with the disabled list; `null` follows the file.

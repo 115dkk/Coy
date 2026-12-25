@@ -206,6 +206,7 @@ export const ACTION_NAMESPACES = Object.freeze({
     'claimSetupRequest',
     'completeSetupRequest',
     'setExtensionScope',
+    'setExtensionAgents',
   ],
   channel: [
     'getChannelSettings',
@@ -344,6 +345,7 @@ export const ACTION_NAMESPACES = Object.freeze({
     'removeMarketplace',
     'installMarketplacePlugin',
     'acknowledgePluginUpdate',
+    'allotAgents',
   ],
   hooks: ['hooksStatus', 'addHookRule', 'deleteHookRule', 'setHookRuleEnabled'],
   tools: ['toolsStatus'],

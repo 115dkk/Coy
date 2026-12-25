@@ -12,7 +12,7 @@ pub enum InventoryList {
     Services,
     /// The 193 phone methods.
     Remote,
-    /// The 343 session actions.
+    /// The 345 session actions.
     Actions,
 }
 
@@ -689,6 +689,7 @@ pub static INVENTORY: &[(InventoryList, &str, Target)] = &[
     (InventoryList::Actions, "installMarketplacePlugin", Target::Method("plugins/installMarketplacePlugin")),
     (InventoryList::Actions, "setPluginAutoUpdate", Target::Method("plugins/setAutoUpdate")),
     (InventoryList::Actions, "acknowledgePluginUpdate", Target::Method("plugins/acknowledgePluginUpdate")),
+    (InventoryList::Actions, "allotAgents", Target::Method("plugins/allotAgents")),
     (InventoryList::Actions, "reloadPlugins", Target::Method("plugins/reloadPlugins")),
     (InventoryList::Actions, "reloadSkills", Target::Method("skills/reloadSkills")),
     (InventoryList::Actions, "rememberPromptHistory", Target::Method("thread/rememberPromptHistory")),
@@ -754,6 +755,7 @@ pub static INVENTORY: &[(InventoryList, &str, Target)] = &[
     (InventoryList::Actions, "setSkillEnabled", Target::Method("skills/setSkillEnabled")),
     (InventoryList::Actions, "setEffort", Target::Method("thread/setEffort")),
     (InventoryList::Actions, "setExtensionScope", Target::Method("config/setExtensionScope")),
+    (InventoryList::Actions, "setExtensionAgents", Target::Method("config/setExtensionAgents")),
     (InventoryList::Actions, "setFast", Target::Method("fast/set")),
     (InventoryList::Actions, "setHookRuleEnabled", Target::Internal("INT_ONLY (DS §17.1)")),
     (InventoryList::Actions, "setMcpServerEnabled", Target::Method("mcp/setMcpServerEnabled")),

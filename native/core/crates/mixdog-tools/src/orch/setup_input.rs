@@ -264,7 +264,7 @@ mod tests {
                 "minutes" => json!(60),
                 "providerAccount" => json!({"auto": true}),
                 "server" => json!({"name": "srv", "type": "http", "url": "https://example.test"}),
-                "skills" | "projects" | "botOrder" => json!([]),
+                "skills" | "projects" | "botOrder" | "agents" => json!([]),
                 "kind" => json!(if action == "set_media_default" { "image" } else { "skills" }),
                 "connector" => json!("gmail"),
                 "worktree" => json!({"newTaskDefault": "branch"}),

@@ -131,3 +131,34 @@ async fn a_web_search_fallback_speed_edit_survives_a_config_reload() {
     let loaded = config.reload_full_config().await.unwrap();
     assert_eq!(loaded["webSearchRoute"], edited["webSearchRoute"]);
 }
+
+/// Who has a plugin (docs/adr/0035) is stored entry by entry: two writers that start from the same config keep each other's, an
+/// empty list and an id that no agent has stay in the file, and what a newer version wrote beside them does too.
+#[tokio::test]
+async fn allotments_of_two_writers_are_both_kept_as_they_were_written() {
+    use mixdog_mcp::agent_plugins::Allotment;
+    use mixdog_mcp::agent_plugins::DecidedBy;
+    use mixdog_mcp::agent_plugins::ExtensionAgents;
+    use mixdog_mcp::agent_plugins::with_allotment;
+    let dir = tempfile::tempdir().unwrap();
+    let config =
+        open(&dir, json!({ "extensionAgents": { "later": 1, "plugins": { "old": { "agents": ["lead"], "by": "coy", "from": "d", "later": 2 } } } })).await;
+    let before = config.agent();
+    let to = |agents: &[&str], by| Allotment { agents: Some(agents.iter().map(|id| (*id).to_owned()).collect()), by, from: "e".into() };
+    for (plugin, allotment) in [("pdf", to(&["worker", "gone"], DecidedBy::Coy)), ("office", to(&[], DecidedBy::Person))] {
+        config.save_agent_config(&before, &with_allotment(&before, plugin, &allotment), false).await.unwrap();
+    }
+    let stored = config.reload_full_config().await.unwrap();
+    assert_eq!(
+        stored["extensionAgents"],
+        json!({ "later": 1, "plugins": {
+            "old": { "agents": ["lead"], "by": "coy", "from": "d", "later": 2 },
+            "pdf": { "agents": ["worker", "gone"], "by": "coy", "from": "e" },
+            "office": { "agents": [], "by": "person", "from": "e" },
+        } })
+    );
+    let everybody = with_allotment(&stored, "pdf", &Allotment { agents: None, by: DecidedBy::Person, from: "e".into() });
+    config.save_agent_config(&stored, &everybody, false).await.unwrap();
+    let read = ExtensionAgents::of(&config.reload_full_config().await.unwrap());
+    assert_eq!(read.get("pdf"), Some(&Allotment { agents: None, by: DecidedBy::Person, from: "e".into() }));
+}

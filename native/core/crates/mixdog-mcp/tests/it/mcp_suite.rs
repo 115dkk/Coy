@@ -817,20 +817,26 @@ async fn a_live_registry_is_filtered_per_cwd_with_the_owning_plugins_scope() {
         until(&hub.server_in("scope-test", name).unwrap(), |s| matches!(s, ServerState::Ready(_))).await;
     }
     let (a, b) = (dir.path().join("alpha"), dir.path().join("beta"));
-    let servers = |scopes: &ExtensionScopes, cwd: &std::path::Path| {
+    let given = |scopes: &ExtensionScopes, cwd: &std::path::Path, withheld: &[String]| {
         let mut names: Vec<String> = hub
-            .tools_for_cwd("scope-test", scopes, cwd)
+            .tools_for_cwd("scope-test", scopes, cwd, withheld)
             .iter()
             .filter_map(|tool| tool.spec().name.strip_prefix("mcp__")?.split_once("__").map(|(server, _)| server.to_owned()))
             .collect();
         names.dedup();
         names
     };
+    let servers = |scopes: &ExtensionScopes, cwd: &std::path::Path| given(scopes, cwd, &[]);
     let scoped = ExtensionScopes::from_config(&json!({"mcp": {"UnityMCP": [b.to_string_lossy()]}, "plugins": {"unity": [b.to_string_lossy()]}}));
     assert_eq!(servers(&scoped, &a), ["demo"]);
     assert_eq!(servers(&scoped, &b.join("Assets")), ["UnityMCP", "plugin-unity-tools", "demo"]);
     // No scopes at all: the live catalog passes through untouched.
-    assert_eq!(hub.tools_for_cwd("scope-test", &ExtensionScopes::default(), &a).len(), hub.tools_in("scope-test").len());
+    assert_eq!(hub.tools_for_cwd("scope-test", &ExtensionScopes::default(), &a, &[]).len(), hub.tools_in("scope-test").len());
+    // A session that goes without the plugin (docs/adr/0035) has none of its servers, and both dimensions have to agree.
+    let unity = ["unity".to_owned()];
+    assert_eq!(given(&ExtensionScopes::default(), &a, &unity), ["UnityMCP", "demo"]);
+    assert_eq!(given(&scoped, &a, &unity), ["demo"]);
+    assert_eq!(hub.read_for_cwd("scope-test", &ExtensionScopes::default(), &a, &unity).0.len(), hub.tools_in("scope-test").len() * 2 / 3);
     hub.close_all().await;
 }
 
