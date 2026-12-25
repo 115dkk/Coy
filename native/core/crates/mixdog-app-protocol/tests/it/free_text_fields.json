@@ -800,6 +800,17 @@
      }
     }
    },
+   "commandRules/check": {
+    "/rules": {
+     "source": "native/core/crates/mixdog-protocol/src/command_rules.rs read",
+     "fields": [
+      "/allow/*",
+      "/deny/*",
+      "/deny/*/command",
+      "/deny/*/message"
+     ]
+    }
+   },
    "config/batchWrite": {
     "/edits/*/value": {
      "source": "native/core/crates/mixdog-core-config/src/config/service.rs batch, edit_of",
@@ -3927,6 +3938,17 @@
    "reason": "a setting value at any path, of any shape: the relay-writable paths (RELAY_SETTING_PATHS, service.rs) hold booleans and enums, the others ids and scopes; no setting the clients write is typed text",
    "fields": [
     "request config/value/write /value/**"
+   ]
+  },
+  {
+   "class": "refused",
+   "reason": "a command line and the person's rules for it, matched word by word; the message beside a rule is refused as config/value/write refuses it, which saves the same section",
+   "fields": [
+    "request commandRules/check /command",
+    "request commandRules/check /rules/allow/*",
+    "request commandRules/check /rules/deny/*",
+    "request commandRules/check /rules/deny/*/command",
+    "request commandRules/check /rules/deny/*/message"
    ]
   },
   {
