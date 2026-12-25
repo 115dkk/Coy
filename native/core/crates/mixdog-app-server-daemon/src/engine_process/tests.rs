@@ -58,6 +58,9 @@ struct World {
     ways: Arc<Mutex<Vec<String>>>,
     given: AtomicU64,
     closed: Mutex<Vec<ConnectionId>>,
+    /// The folders that were thrown away, how many programs there were by then that had not ended, and how often it fails first.
+    thrown: Mutex<Vec<(PathBuf, usize)>>,
+    clings: AtomicU64,
 }
 
 /// What a [`WayIn`] holds: with it goes the way of `host`.
@@ -119,6 +122,17 @@ impl Launcher for World {
             Manner::NeverClaims => {}
         }
         Ok(Box::new(Child(program)))
+    }
+
+    async fn throw_away(&self, profile: &Path) -> Result<(), String> {
+        let web = profile.ends_with("web/profile");
+        let of_it = |program: &&Arc<Program>| (program.line.shows == BrowserSurfaceEngine::Web) == web;
+        let alive = locked(&self.programs).iter().filter(of_it).filter(|program| program.ended.borrow().is_none()).count();
+        if self.clings.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+            return Err("it is in use".to_owned());
+        }
+        locked(&self.thrown).push((profile.to_owned(), alive));
+        Ok(())
     }
 }
 
@@ -187,6 +201,8 @@ impl Rig {
             ways: Arc::default(),
             given: AtomicU64::new(1),
             closed: Mutex::default(),
+            thrown: Mutex::default(),
+            clings: AtomicU64::new(0),
         });
         let stop = CancellationToken::new();
         let engine = EngineSupervisor::new(world.clone(), world.clone(), Path::new("/data/engine"), &stop);
@@ -390,6 +406,9 @@ async fn a_start_that_comes_to_nothing_lets_nobody_in() {
     impl Launcher for Broken {
         async fn find(&self) -> Option<PathBuf> {
             Some(PathBuf::from("/engine"))
+        }
+        async fn throw_away(&self, _: &Path) -> Result<(), String> {
+            Ok(())
         }
         async fn start(&self, _: &Path, line: StartLine) -> Result<Box<dyn Started>, String> {
             assert_eq!(*locked(&self.0.ways), [line.host_id]);
@@ -670,6 +689,9 @@ async fn the_cores_end_waits_a_second_at_most() {
     impl Launcher for Starts {
         async fn find(&self) -> Option<PathBuf> {
             Some(PathBuf::from("/engine"))
+        }
+        async fn throw_away(&self, _: &Path) -> Result<(), String> {
+            Ok(())
         }
         async fn start(&self, _: &Path, _: StartLine) -> Result<Box<dyn Started>, String> {
             Ok(Box::new(Unkillable))
@@ -1008,4 +1030,65 @@ async fn an_engine_that_does_not_know_the_names_and_stays_is_killed_before_the_n
     assert!(asking.await.unwrap().is_ok());
     assert!(locked(&rig.world.programs)[0].killed());
     assert_eq!(rig.starts(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_pages_have_stored_is_thrown_away_once_the_programs_are_gone() {
+    let rig = Rig::new(Manner::Claims);
+    let folders = [PathBuf::from("/data/engine/profile"), PathBuf::from("/data/engine/web/profile")];
+    let thrown = || {
+        let mut thrown = std::mem::take(&mut *locked(&rig.world.thrown));
+        thrown.sort();
+        thrown
+    };
+    let gone = folders.clone().map(|folder| (folder, 0));
+    // Without a program, and by the request as a desktop makes it.
+    let clear = || async {
+        let ctx = CallContext::connection(DESKTOP, Origin::Local, CancellationToken::new());
+        rig.engine.call(CoreRequest { method: Method(CLEAR), params: json!({}), op: None, ctx }).await
+    };
+    assert!(matches!(clear().await, Ok(Reply::Value(answer)) if answer == json!({})));
+    assert_eq!((thrown(), rig.starts()), (gone.to_vec(), 0));
+
+    rig.gives("a", wanted(), DESKTOP).await;
+    rig.gives("b", of_the_web(), ANOTHER).await;
+    assert_eq!(rig.starts(), 2);
+    // Somebody asks while it is done, and gets a page of a new program.
+    let clearing = tokio::spawn({
+        let engine = rig.engine.clone();
+        async move { engine.clear().await }
+    });
+    settle().await;
+    let asked = rig.asking();
+    clearing.await.unwrap().unwrap();
+    assert_eq!(thrown(), gone, "no program is there while its folder goes");
+    asked.await.unwrap().unwrap();
+    assert_eq!(rig.starts(), 3);
+    assert!(locked(&rig.engine.here.state).ends.is_empty(), "that counts as no end by itself");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_program_that_stays_is_killed_before_its_folder_goes_and_one_that_starts_is_waited_for() {
+    let rig = Rig::new(Manner::Stays);
+    rig.gives("a", wanted(), DESKTOP).await;
+    rig.engine.clear().await.unwrap();
+    assert!(rig.program().killed());
+    assert!(locked(&rig.world.thrown).iter().all(|(_, alive)| *alive == 0));
+
+    rig.behaves(Manner::NeverClaims);
+    let asked = rig.asking();
+    settle().await;
+    rig.engine.clear().await.unwrap();
+    assert!(matches!(asked.await.unwrap(), Err(NoPage::FailedToStart(_))));
+    assert!(locked(&rig.world.thrown).iter().all(|(_, alive)| *alive == 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_that_is_still_held_is_tried_again_and_a_page_comes_afterwards_all_the_same() {
+    let rig = Rig::new(Manner::Claims);
+    rig.world.clings.store(5, Ordering::SeqCst);
+    rig.engine.clear().await.unwrap();
+    rig.world.clings.store(1000, Ordering::SeqCst);
+    assert_eq!(rig.engine.clear().await, Err(NoPage::Failed("it is in use".into())));
+    rig.attach().await.unwrap();
 }

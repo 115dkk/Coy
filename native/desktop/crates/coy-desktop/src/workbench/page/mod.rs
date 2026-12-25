@@ -91,6 +91,8 @@ const BAR: f32 = 36.;
 const SLOW: Duration = Duration::from_millis(300);
 /// How long the page keeps a size while an edge is drawn. It lays itself out anew for each.
 const KEEPS: Duration = Duration::from_millis(50);
+/// How long after the wish to throw away what pages have stored the end of an engine comes of that.
+const CLEARS: Duration = Duration::from_secs(15);
 /// The connection to the core may have been lost together with the page, and says so a moment later.
 const SETTLES: Duration = Duration::from_millis(300);
 
@@ -102,9 +104,16 @@ struct Known {
     /// Where each page is, by the id in its key, and where one that is about to be made begins: a key has nothing but an id. A new tab has no
     /// address.
     at: HashMap<SharedString, Option<Url>>,
+    /// When the person had what pages have stored thrown away.
+    clears: Option<Instant>,
 }
 
 impl Global for Known {}
+
+/// What pages have stored is about to be thrown away, and the engines end for it. Pages that lose theirs now are loaded anew.
+pub fn data_is_cleared(cx: &mut App) {
+    cx.default_global::<Known>().clears = Some(Instant::now());
+}
 
 /// The connection to the core is another, or gone.
 pub(super) fn set_core(core: Option<&Core>, cx: &mut App) {
@@ -938,8 +947,14 @@ impl PageDocument {
             return self.comes(cx);
         }
         self.leave_core();
+        let cleared = cx.default_global::<Known>().clears.is_some_and(|at| at.elapsed() < CLEARS);
         match end {
             End::WithTheCore => self.load(window, cx),
+            End::Alone if cleared => {
+                // The one it had is gone with the engine.
+                self.page = None;
+                self.load(window, cx);
+            }
             End::Alone => self.dies(why, cx),
             _ => self.has_no_page(NoPage::NotConnected, cx),
         }

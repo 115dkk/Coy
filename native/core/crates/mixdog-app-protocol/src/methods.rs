@@ -5609,6 +5609,15 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
+    /// Throws away what pages in a desktop's pane have stored: cookies, sign-ins, storage and caches, of both engines. Their programs end for it, and the pages with them; a page that is asked for meanwhile comes afterwards. Fails with `domainError{browserEngine, failed}` when a file cannot be deleted.
+    BrowserSurfaceClear => "browser/surface/clear" {
+        params: ConnectionsNoParams,
+        result: v2::feed::EmptyResult,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
     /// UI-originated visualize command and pane reads; forwarded as `host/visualize/command`.
     VisualizeCommand => "visualize/command" {
         params: VisualizeCommandParams,

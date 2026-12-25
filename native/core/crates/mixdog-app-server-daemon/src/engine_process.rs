@@ -12,6 +12,9 @@
 //! Whether anybody has a page is not the engine's to say alone, since one that a page has taken over could say so for ever. The desktops
 //! say when a page is gone (`browser/surface/close`), and with a desktop's connection go the pages that it has.
 //!
+//! What pages have stored lies in the profiles. A person may have all of it thrown away (`browser/surface/clear`), and that is done here
+//! because the programs have to be gone meanwhile.
+//!
 //! The rules are here. The program and the connections are behind [`Launcher`] and [`Door`], so the rules are tested without either.
 
 mod door;
@@ -56,6 +59,7 @@ use mixdog_core_base::support::wrong_method;
 use mixdog_protocol::Origin;
 use mixdog_rt::CancellationToken;
 use mixdog_rt::InteractiveIo;
+use mixdog_rt::MaintenanceIo;
 use mixdog_rt::TaskClass;
 use mixdog_rt::time::Instant;
 use mixdog_rt::time::sleep;
@@ -74,6 +78,7 @@ use crate::connection_close::ConnectionOwner;
 
 const ATTACH: &str = "browser/surface/attach";
 const CLOSE: &str = "browser/surface/close";
+const CLEAR: &str = "browser/surface/clear";
 const PAGES: &str = "host/browser/pages";
 
 /// `capability` of a refusal, and `domain` of a failure.
@@ -88,6 +93,10 @@ const ANSWER: Duration = Duration::from_secs(20);
 const IDLE: Duration = Duration::from_secs(20);
 /// How long an engine that lost its connection, or was asked to end, may take to end.
 const LEAVE: Duration = Duration::from_secs(5);
+/// Windows may hold on to a file for a moment after the end of the program that had it: so often is it tried to throw the profile away, and
+/// this long lies in between.
+const THROWS: usize = 10;
+const BETWEEN: Duration = Duration::from_millis(200);
 /// The longest the core's own end waits for the engine's.
 const STOP: Duration = Duration::from_secs(1);
 /// This many ends by itself in [`ENDS_WITHIN`], and the engine is left alone for [`PAUSE`].
@@ -141,6 +150,8 @@ pub trait Launcher: Send + Sync {
     }
     /// The error is in words.
     async fn start(&self, program: &Path, line: StartLine) -> Result<Box<dyn Started>, String>;
+    /// Deletes the folder of a program that is gone, with all that is in it. The next one makes its own.
+    async fn throw_away(&self, profile: &Path) -> Result<(), String>;
 }
 
 /// The started program. Dropping it kills it.
@@ -390,12 +401,12 @@ impl ComposedEngine {
         outgoing: &Arc<mixdog_app_server::Outgoing>,
         native: &Arc<mixdog_core::run_host::native_tools::NativeToolPaths>,
         proxy: &Arc<mixdog_ai::netproxy::NetworkProxy>,
-        io: InteractiveIo,
+        (io, writes): (InteractiveIo, MaintenanceIo),
         data_dir: &Path,
         stop: &CancellationToken,
     ) -> Self {
         let door = Arc::new(CoreDoor::new(outgoing.clone()));
-        let launcher = Arc::new(EngineProgram::new(native.clone(), proxy.clone(), io));
+        let launcher = Arc::new(EngineProgram::new(native.clone(), proxy.clone(), io, writes));
         let supervisor = EngineSupervisor::new(launcher, door.clone(), &data_dir.join("engine"), stop);
         supervisor.look().await;
         Self { supervisor, door }
@@ -523,9 +534,36 @@ impl EngineSupervisor {
         }
     }
 
+    /// Throws away what the pages of both engines have stored, and the pages with it. Once it has begun it is done to the end, whoever waits.
+    pub async fn clear(&self) -> Result<(), NoPage> {
+        let cleared = [&self.here, &self.web].map(|engine| {
+            let engine = engine.clone();
+            mixdog_rt::spawn("engine-clear", TaskClass::Work, async move { engine.clear().await })
+        });
+        let mut whole = Ok(());
+        for one in cleared {
+            whole = whole.and(one.await.unwrap_or(Err(NoPage::NotServing)));
+        }
+        whole
+    }
+
     /// Ends the engines with the core. Returns when they are gone, and after [`STOP`] at the latest.
     pub async fn stop(&self) {
         tokio::join!(self.here.end(), self.web.end());
+    }
+}
+
+/// Stands in the place of a program while there is to be none: who asks for a page waits as for one that leaves.
+struct Hold<'a> {
+    engine: &'a Inner,
+    run: Arc<Run>,
+}
+
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {
+        let mut state = locked(&self.engine.state);
+        state.current = None;
+        self.run.phase.send_replace(Phase::Over(NoPage::NotServing));
     }
 }
 
@@ -554,6 +592,43 @@ impl Inner {
     /// What this computer serves is asked for without a proxy.
     fn proxies(&self) -> u64 {
         if self.shows == BrowserSurfaceEngine::Web { self.launcher.proxies() } else { 0 }
+    }
+
+    async fn clear(&self) -> Result<(), NoPage> {
+        let _hold = self.hold().await?;
+        let mut left = THROWS;
+        loop {
+            left -= 1;
+            match self.launcher.throw_away(&self.profile).await {
+                Err(words) if left == 0 => return Err(NoPage::Failed(words)),
+                Err(_) => sleep(BETWEEN).await,
+                Ok(()) => return Ok(()),
+            }
+        }
+    }
+
+    /// Ends the program that runs, and keeps the next from being started for as long as the answer is held.
+    async fn hold(&self) -> Result<Hold<'_>, NoPage> {
+        loop {
+            let run = {
+                let mut state = locked(&self.state);
+                if self.stop.is_cancelled() {
+                    return Err(NoPage::NotServing);
+                }
+                let Some(run) = &state.current else {
+                    let run = Run::new(None, 0);
+                    run.phase.send_replace(Phase::Leaving);
+                    state.current = Some(run.clone());
+                    return Ok(Hold { engine: self, run });
+                };
+                run.leaves();
+                run.clone()
+            };
+            // One that has not claimed yet is sent away once it has.
+            if !matches!(run.reached(|phase| !matches!(phase, Phase::Starting)).await, Phase::Serving(_)) {
+                run.over().await;
+            }
+        }
     }
 
     /// Joins the run there is, or starts one. `name_servers`: as they are now.
@@ -687,12 +762,12 @@ async fn killed(program: &mut dyn Started) -> End {
 #[async_trait]
 impl DomainService for EngineSupervisor {
     fn methods(&self) -> &'static [&'static str] {
-        &[ATTACH, CLOSE, PAGES]
+        &[ATTACH, CLOSE, CLEAR, PAGES]
     }
 
     async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
         let method = req.method.as_str();
-        if ![ATTACH, CLOSE].contains(&method) {
+        if ![ATTACH, CLOSE, CLEAR].contains(&method) {
             return Err(wrong_method("browser/surface", method));
         }
         // The method table refuses these already, and this is the second line: the answer opens a page to whoever has it.
@@ -703,6 +778,10 @@ impl DomainService for EngineSupervisor {
         if method == CLOSE {
             let BrowserSurfaceCloseParams { page_id } = decode(&req)?;
             self.close(&page_id);
+            return Ok(Reply::Value(json!({})));
+        }
+        if method == CLEAR {
+            self.clear().await?;
             return Ok(Reply::Value(json!({})));
         }
         let params: BrowserSurfaceAttachParams = decode(&req)?;
