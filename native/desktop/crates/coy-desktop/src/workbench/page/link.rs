@@ -23,8 +23,10 @@ use gpui_kit::{Hsla, RenderImage, Rgba, SharedString};
 use mixdog_app_protocol::v1::{CapabilityState, ENGINE_NOT_INSTALLED};
 pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachParams as Wanted;
 pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachResult as Way;
+use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceCloseParams;
 use mixdog_app_server_client::engine::Client;
 use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ErrorData, ProtocolClient, ProtocolClientExt};
+use serde_json::Value;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
@@ -32,6 +34,7 @@ use tokio::sync::watch;
 use crate::connection::Core;
 
 const ATTACH: &str = "browser/surface/attach";
+const CLOSE: &str = "browser/surface/close";
 
 /// How often the thread looks for a frame while the page moves or was just touched.
 const SOON: Duration = Duration::from_millis(4);
@@ -70,7 +73,7 @@ pub enum Told {
     Refused(NoPage),
 }
 
-/// A page that is this desktop's for the core. It is until the receiver that came with it is dropped.
+/// A page that is this desktop's for the core. It is until the receiver that came with it is dropped, and then the core hears that it is gone.
 pub struct Stay {
     address: watch::Sender<String>,
 }
@@ -97,6 +100,8 @@ impl Stay {
 }
 
 async fn keep(client: Arc<Client>, mut wanted: Wanted, address: watch::Receiver<String>, tell: UnboundedSender<Told>) {
+    // Whether the core counts the page as one of the connection that there is now.
+    let mut held = false;
     // Before the first look at the connection, so that none is missed.
     let mut events = client.events();
     let mut waits = !is_ready(&client);
@@ -112,18 +117,26 @@ async fn keep(client: Arc<Client>, mut wanted: Wanted, address: watch::Receiver<
             Ok(way) => {
                 let way: Way = way;
                 wanted.page_id = Some(way.page_id.clone());
+                // Nobody may want it any more. An attach is never taken back, or its answer would leave a page that no one lets go of.
                 let _ = tell.send(Told::Given(way));
-                waits = false;
+                (waits, held) = (false, true);
                 if !is_back(&client, &mut events, &tell).await {
                     break;
                 }
             }
             // It broke while the core was asked.
-            Err(NoPage::NotConnected) => waits = true,
+            Err(NoPage::NotConnected) => (waits, held) = (true, false),
             Err(why) => return drop(tell.send(Told::Refused(why))),
         }
     }
     let _ = tell.send(Told::Refused(NoPage::NotConnected));
+    // With a connection go its pages, so only one that stands has to hear of it.
+    if let Some(page_id) = wanted.page_id.filter(|_| held && is_ready(&client)) {
+        let gone: Result<Value, _> = client.call_typed(CLOSE, &BrowserSurfaceCloseParams { page_id }, CallOptions::default()).await;
+        if let Err(error) = gone {
+            log::debug!("{CLOSE}: {error}");
+        }
+    }
 }
 
 fn is_ready(client: &Client) -> bool {
@@ -337,10 +350,10 @@ mod tests {
     use coy_page_link::{Heard, PageServer};
     use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine;
     use mixdog_app_server_client::mock::MockNetwork;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
-    use crate::connection::tests::{answered, connected_over, greeted, sent};
+    use crate::connection::tests::{answered, connected, connected_over, greeted, sent};
 
     const WAIT: Duration = Duration::from_secs(5);
 
@@ -453,6 +466,46 @@ mod tests {
         assert_eq!(answered(&conn, way("p2")).await, asked(Some("p1"), "http://localhost:3000/cart"));
         assert!(matches!([told(&mut news).await, told(&mut news).await, told(&mut news).await], [Told::Asks, Told::Waits, Told::Asks]));
         assert!(matches!(told(&mut news).await, Told::Given(way) if way.page_id == "p2"));
+    }
+
+    /// Asks for a page over `client` as a tab does, until the receiver goes.
+    fn a_tab(client: Arc<Client>) -> UnboundedReceiver<Told> {
+        let (tell, news) = unbounded_channel();
+        let wanted = Wanted { url: "http://localhost/".into(), engine: BrowserSurfaceEngine::Here, page_id: None };
+        let (_, at) = watch::channel(wanted.url.clone());
+        tokio::spawn(keep(client, wanted, at, tell));
+        news
+    }
+
+    #[tokio::test]
+    async fn the_core_hears_that_a_page_is_gone_and_never_before_it_has_given_it() {
+        let (client, conn, _) = connected().await;
+        let way = json!({ "pageId": "p1", "address": "127.0.0.1:4000", "token": "t" });
+        let closed = (CLOSE.to_owned(), json!({ "pageId": "p1" }));
+        let mut news = a_tab(client.clone());
+        answered(&conn, way.clone()).await;
+        while !matches!(told(&mut news).await, Told::Given(_)) {}
+        drop(news);
+        assert_eq!(answered(&conn, json!({})).await, closed);
+
+        // The tab goes while the engine starts. The core is not told to forget the call, for the page may be there already.
+        let news = a_tab(client.clone());
+        let asked = sent(&conn).await;
+        drop(news);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(conn.queued(), 0);
+        conn.server_send(&json!({ "id": asked["id"], "result": way }));
+        assert_eq!(answered(&conn, json!({})).await, closed);
+
+        // Nothing was given, so there is nothing to let go of.
+        let mut news = a_tab(client);
+        let asked = sent(&conn).await;
+        let data = json!({ "reason": "domainError", "domain": "browserEngine", "code": "timedOut" });
+        conn.server_send(&json!({ "id": asked["id"], "error": { "code": -32600, "message": "refused", "data": data } }));
+        while !matches!(told(&mut news).await, Told::Refused(NoPage::NoAnswer)) {}
+        drop(news);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(conn.queued(), 0);
     }
 
     #[test]
