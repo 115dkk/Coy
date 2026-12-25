@@ -1,6 +1,8 @@
 //! The list of sessions: every session `thread/list` names, kept current from the app feed's thread events, newest first,
 //! with the waiting marks its summary, its open lane and the pending approvals give it.
 
+use std::collections::HashSet;
+
 use indexmap::IndexMap;
 use mixdog_app_server_client::RpcNotification;
 use mixdog_protocol::{ThreadActiveFlag, ThreadStatus, ThreadSummary};
@@ -11,12 +13,15 @@ use crate::{Approval, ApprovalKind, Lane};
 #[derive(Default)]
 pub struct SessionIndex {
     threads: IndexMap<String, ThreadSummary>,
+    /// Those that left the list and are still there. The core tells of them once more when their last turn comes to its end.
+    unlisted: HashSet<String>,
 }
 
 impl SessionIndex {
     /// The list as `thread/list` answered it.
     pub fn replace(&mut self, threads: Vec<ThreadSummary>) {
         self.threads = threads.into_iter().map(|thread| (thread.id.0.clone(), thread)).collect();
+        self.unlisted.clear();
     }
 
     pub fn upsert(&mut self, summary: ThreadSummary) {
@@ -30,16 +35,25 @@ impl SessionIndex {
     /// Follows one app-feed notification; true when the list changed.
     pub fn apply(&mut self, notification: &RpcNotification) -> bool {
         let Some(params) = &notification.params else { return false };
-        match notification.method.as_str() {
+        let method = notification.method.as_str();
+        match method {
             "thread/started" | "thread/summary/updated" => match ThreadSummary::deserialize(&params["thread"]) {
+                // One that is listed again is told as one that has started.
+                Ok(summary) if method == "thread/summary/updated" && self.unlisted.contains(summary.id.as_str()) => false,
                 Ok(summary) => {
+                    self.unlisted.remove(summary.id.as_str());
                     let changed = self.threads.get(summary.id.as_str()) != Some(&summary);
                     self.upsert(summary);
                     changed
                 }
                 Err(_) => false,
             },
-            "thread/deleted" | "thread/unlisted" => params["threadId"].as_str().is_some_and(|id| self.threads.shift_remove(id).is_some()),
+            "thread/deleted" | "thread/unlisted" => params["threadId"].as_str().is_some_and(|id| {
+                if method == "thread/unlisted" {
+                    self.unlisted.insert(id.to_owned());
+                }
+                self.threads.shift_remove(id).is_some()
+            }),
             "thread/archived" | "thread/unarchived" => {
                 params["threadId"].as_str().is_some_and(|id| self.set_archived(id, notification.method == "thread/archived"))
             }
@@ -186,6 +200,19 @@ mod tests {
         assert_eq!((index.listed().len(), index.archived().len()), (2, 0));
         assert!(index.apply(&notification("thread/deleted", json!({"threadId":"b"}))));
         assert_eq!(index.listed().len(), 1);
+    }
+
+    #[test]
+    fn a_session_that_left_the_list_comes_back_only_when_it_is_listed_again() {
+        let mut index = SessionIndex::default();
+        index.replace(vec![summary("a", 1, json!({}))]);
+        assert!(index.apply(&notification("thread/unlisted", json!({"threadId":"a"}))));
+        // The end of its turn, which the core tells after it has taken it from the list.
+        assert!(!index.apply(&notification("thread/summary/updated", json!({"thread": summary("a", 2, json!({}))}))));
+        assert!(index.listed().is_empty() && index.get("a").is_none());
+        assert!(index.apply(&notification("thread/started", json!({"thread": summary("a", 3, json!({}))}))));
+        assert!(index.apply(&notification("thread/summary/updated", json!({"thread": summary("a", 4, json!({"title":"Renamed"}))}))));
+        assert_eq!(index.listed()[0].title, "Renamed");
     }
 
     #[test]
