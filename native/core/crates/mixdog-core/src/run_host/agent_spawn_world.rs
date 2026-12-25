@@ -21,7 +21,7 @@ use mixdog_core_agents::agents::{AgentDefinitions, is_contact};
 use mixdog_core_api::ids::ThreadId;
 use mixdog_core_config::config::hidden_agents::hidden_agent;
 use mixdog_core_config::config::{Config, agent_disabled};
-use mixdog_core_run::run_host::route_chain::{BotRoutes, route_candidates, same_route_model};
+use mixdog_core_run::run_host::route_chain::{BotRoutes, next_turn_route, route_candidates, same_route_model};
 use mixdog_core_session::session::SessionDirectory;
 use mixdog_core_session::session::agent_registry::AgentRegistry;
 use mixdog_core_session::session::delegation::{acting_agent_of, delegation_chain, delegation_for_new_session};
@@ -390,6 +390,13 @@ impl SpawnWorld for DirectorySpawnWorld {
     /// `configuredAgentRouteCandidates` (`agent-route-config.mjs:150`).
     async fn route_candidates(&self, config: &Obj, agent: &str) -> Result<Vec<Value>, String> {
         route_candidates(config, agent, &*self.bots).await.map_err(|error| error.to_string())
+    }
+
+    async fn caller_route(&self, config: &Obj, caller: &str) -> Result<Option<Value>, String> {
+        let Some(mut session) = self.directory.stored_header(&ThreadId::from(caller)).await else { return Ok(None) };
+        // Whose conversation it is, and so which settings its fallbacks come from, is read from the id too.
+        session.insert("id".into(), json!(caller));
+        next_turn_route(&Value::Object(session), config, &*self.bots).await.map_err(|error| error.to_string())
     }
 
     async fn spawn_defaults(&self, args: &mut Value, caller: &str) -> Result<(), String> {

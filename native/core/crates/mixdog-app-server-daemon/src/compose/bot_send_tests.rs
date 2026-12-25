@@ -294,7 +294,8 @@ fn a_plugin_command_and_agent_reach_the_scripted_model() {
         let outcome = async {
             let directory = core.real.directory.clone();
             let id = ThreadId::from("sess_plugin");
-            let header = json!({"cwd":dir.path(),"provider":"custom-test","model":"test-model","title":"Plugin test","orchestrationMode":"auto"});
+            // Not the main model: that one is `test-model`.
+            let header = json!({"cwd":dir.path(),"provider":"custom-test","model":"head-model","title":"Plugin test","orchestrationMode":"auto"});
             let mut header = header.as_object().unwrap().clone();
             mixdog_core_session::session::session_options::write_header(&Default::default(), &mut header);
             mixdog_core_session::session::session_options::write_lead_record(&mut header, 1, std::process::id());
@@ -321,7 +322,7 @@ fn a_plugin_command_and_agent_reach_the_scripted_model() {
             };
             assert!(child["messages"].to_string().contains("Check the test project"));
             assert!(child["messages"].to_string().contains("Worker-only marker 7391."));
-            assert_eq!(child["model"], "test-model");
+            assert_eq!(child["model"], "head-model", "the plugin's word on it is for another provider, so the agent works with the model of its session");
             let tools: Vec<_> = child["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
             assert_eq!(tools, ["read"]);
         };

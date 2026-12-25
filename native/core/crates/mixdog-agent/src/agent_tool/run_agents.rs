@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use futures::future::BoxFuture;
 use mixdog_rt::TaskClass;
 use mixdog_tools::orch::agent::AgentReply;
 use mixdog_tools::orch::agent::TaskResult;
@@ -38,16 +37,11 @@ pub const PLAIN_WORKER: &str = "worker";
 
 const RUN_STOPPED: &str = "the run was stopped";
 
-/// The route of the session that conducts the run, as it is now.
-pub type HeadRoute = Arc<dyn Fn() -> BoxFuture<'static, Option<Value>> + Send + Sync>;
-
 /// What a spawn of a run does otherwise.
 #[derive(Clone)]
 pub struct RunSpawns {
     /// The run, which each of its agents' sessions names.
     pub id: Option<String>,
-    /// For an agent the user gave no route.
-    pub head_route: HeadRoute,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -104,10 +98,10 @@ impl Drop for Working {
 
 impl RunAgents {
     /// `parts` are the head's, over turns that write nothing beside an answer; `board` is [`JobBoard::of_run_agents`].
-    pub fn new(parts: AgentParts, board: JobBoard, caller: Caller, head_route: HeadRoute) -> RunAgents {
+    pub fn new(parts: AgentParts, board: JobBoard, caller: Caller) -> RunAgents {
         let turns = Arc::new(RunTurns { inner: parts.turn_sessions.clone(), causes: Mutex::default() });
         let world = parts.spawn_world.clone();
-        let run = Some(RunSpawns { id: caller.parent_task_id.clone(), head_route });
+        let run = Some(RunSpawns { id: caller.parent_task_id.clone() });
         let assembled = assemble(AgentParts { board: board.clone(), turn_sessions: turns.clone(), owner_notify: Arc::new(Untold), run, ..parts });
         RunAgents { runtime: assembled.runtime, board, world, turns, caller, working: Arc::new(watch::channel(0).0) }
     }

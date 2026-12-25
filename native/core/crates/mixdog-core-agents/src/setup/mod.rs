@@ -212,7 +212,7 @@ fn applies_to(action: &str) -> &'static str {
     const NEXT_TURN: &str = "every conversation, this one included, from its next turn";
     match action {
         "set_route" => {
-            "new sessions (an established conversation keeps its model); a changed fallback chain reaches running sessions on that route from their next fallback hop ([] stops further hops at once; the turn ends with the provider error): Lead conversations and agents that inherit Main"
+            "new sessions (an established conversation keeps its model); a changed fallback chain reaches running sessions on that route from their next fallback hop ([] stops further hops at once; the turn ends with the provider error): Lead conversations and bots that inherit Main"
         }
         "set_agent_route" => {
             "the bot's chats from their next turn (a running turn finishes on the old model); a changed fallback chain reaches running sessions on that route from their next fallback hop ([] stops further hops at once; the turn ends with the provider error): its chats and sub-agents; an agent switched on or off reaches open conversations from their next turn as an agent list reminder"
