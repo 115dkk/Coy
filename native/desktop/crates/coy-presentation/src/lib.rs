@@ -73,6 +73,8 @@ impl ThreadReducer for NullReducer {
 struct State {
     threads: HashMap<String, Transcript>,
     lanes: IndexMap<String, Lane>,
+    /// The lanes that went because the core has nothing in them to list, until somebody has asked.
+    unlisted: HashSet<String>,
     routes: HashMap<String, Route>,
     activities: HashMap<String, Activity>,
     queues: HashMap<String, Vec<Queued>>,
@@ -92,6 +94,16 @@ struct State {
 }
 
 impl State {
+    /// The core tells that a conversation is in the list no more. One that the person has deleted or put away is not said to be empty, also
+    /// when that was told first.
+    fn left(&mut self, thread_id: &str, method: &str) {
+        if method != "thread/unlisted" {
+            self.unlisted.remove(thread_id);
+        } else if self.lanes.contains_key(thread_id) {
+            self.unlisted.insert(thread_id.into());
+        }
+    }
+
     /// Whether what the thread's turn does has changed.
     fn set_activity(&mut self, thread_id: &str, activity: Option<Activity>) -> bool {
         if self.activities.get(thread_id) == activity.as_ref() {
@@ -299,6 +311,12 @@ impl PresentationModel {
     /// some comes as `lanes_changed`.
     pub fn take_handed_back(&self, thread_id: &str) -> Vec<HandedBack> {
         self.state().handed_back.remove(thread_id).unwrap_or_default()
+    }
+
+    /// Whether a lane that is gone went because nothing is left in the conversation: its only prompt was given back. The core still has it,
+    /// but lists it nowhere. It is said once.
+    pub fn take_unlisted(&self, thread_id: &str) -> bool {
+        self.state().unlisted.remove(thread_id)
     }
 
     /// The runs of ultracode that a thread conducts, oldest first; a change of them comes as `runs_changed`.
@@ -553,6 +571,8 @@ impl PresentationModel {
             }
             "thread/deleted" | "thread/archived" | "thread/unlisted" => {
                 if let Some(id) = p["threadId"].as_str() {
+                    // Before the lane goes: whoever hears of that can ask why.
+                    self.state().left(id, &n.method);
                     self.retire(id);
                 }
             }
@@ -700,5 +720,28 @@ impl ThreadObserver for PresentationModel {
         if change.lanes_changed || !change.removed.is_empty() {
             self.changes.send(change);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_conversation_that_the_person_ends_is_not_said_to_be_empty() {
+        let lane = Lane { thread_id: "t".into(), title: "t".into(), status: None, working: false, awaiting_approval: false, awaiting_question: false };
+        let said = |methods: &[&str]| {
+            let mut state = State::default();
+            state.lanes.insert("t".into(), lane.clone());
+            for method in methods {
+                state.left("t", method);
+            }
+            state.unlisted.contains("t")
+        };
+        assert!(said(&["thread/unlisted"]));
+        assert!(!said(&["thread/unlisted", "thread/deleted"]) && !said(&["thread/archived"]));
+        let mut state = State::default();
+        state.left("t", "thread/unlisted");
+        assert!(state.unlisted.is_empty(), "nobody has it open, so nobody asks");
     }
 }

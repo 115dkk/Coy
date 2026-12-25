@@ -170,7 +170,7 @@
   "Start new tasks in a folder of their own": "Начинать новые задачи в отдельной папке",
   "What you chose last for a project comes first. A task of a project without Git works in the project folder.": "Сначала учитывается ваш последний выбор для проекта. Задачи проектов без Git работают в папке проекта.",
   "Delete folders that are no longer needed": "Удалять ненужные папки",
-  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many. The files that Git ignores go with them.": "Только когда вся работа есть в проекте: папки удалённых и архивированных задач, давно не используемые, а когда их много, самые старые. Файлы, которые Git игнорирует, удаляются вместе с ними.",
+  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many.": "Только когда вся работа есть в проекте: папки удалённых и архивированных задач, давно не используемые, а когда их много, самые старые.",
   "No task has a folder of its own now.": "Сейчас ни у одной задачи нет отдельной папки.",
   "The session was deleted": "Сессия удалена",
   "Open the session": "Открыть сессию",

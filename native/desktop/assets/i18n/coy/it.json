@@ -170,7 +170,7 @@
   "Start new tasks in a folder of their own": "Inizia le nuove attività in una cartella separata",
   "What you chose last for a project comes first. A task of a project without Git works in the project folder.": "Ha la precedenza l’ultima scelta fatta per un progetto. Le attività dei progetti senza Git lavorano nella cartella del progetto.",
   "Delete folders that are no longer needed": "Elimina le cartelle che non servono più",
-  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many. The files that Git ignores go with them.": "Solo quando tutto il lavoro è nel progetto: cartelle di attività eliminate e archiviate, quelle non usate da tempo e, se sono molte, le più vecchie. I file ignorati da Git vengono eliminati con esse.",
+  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many.": "Solo quando tutto il lavoro è nel progetto: cartelle di attività eliminate e archiviate, quelle non usate da tempo e, se sono molte, le più vecchie.",
   "No task has a folder of its own now.": "Al momento nessuna attività ha una cartella separata.",
   "The session was deleted": "La sessione è stata eliminata",
   "Open the session": "Apri la sessione",

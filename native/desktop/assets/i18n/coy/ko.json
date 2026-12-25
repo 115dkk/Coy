@@ -170,7 +170,7 @@
   "Start new tasks in a folder of their own": "새 작업을 별도 폴더에서 시작",
   "What you chose last for a project comes first. A task of a project without Git works in the project folder.": "프로젝트마다 마지막에 선택한 방식이 우선합니다. Git을 쓰지 않는 프로젝트의 작업은 프로젝트 폴더에서 진행됩니다.",
   "Delete folders that are no longer needed": "다 쓴 작업 폴더 자동 삭제",
-  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many. The files that Git ignores go with them.": "내용이 모두 프로젝트에 반영된 폴더만 삭제됩니다. 삭제하거나 보관한 작업의 폴더, 오래 쓰지 않은 폴더, 폴더가 많을 때 가장 오래된 폴더가 대상입니다. Git이 무시하는 파일도 함께 삭제됩니다.",
+  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many.": "내용이 모두 프로젝트에 반영된 폴더만 삭제됩니다. 삭제하거나 보관한 작업의 폴더, 오래 쓰지 않은 폴더, 폴더가 많을 때 가장 오래된 폴더가 대상입니다.",
   "No task has a folder of its own now.": "별도 폴더를 쓰는 작업이 없습니다.",
   "The session was deleted": "세션 삭제됨",
   "Open the session": "세션 열기",

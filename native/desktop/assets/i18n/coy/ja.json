@@ -170,7 +170,7 @@
   "Start new tasks in a folder of their own": "新しいタスクを別のフォルダーで開始",
   "What you chose last for a project comes first. A task of a project without Git works in the project folder.": "プロジェクトごとに、最後に選んだ方法が優先されます。Git を使わないプロジェクトのタスクは、プロジェクトフォルダーで作業します。",
   "Delete folders that are no longer needed": "不要になったフォルダーを削除",
-  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many. The files that Git ignores go with them.": "作業がすべてプロジェクトにあるフォルダーだけを削除します。削除またはアーカイブしたタスクのもの、長く使っていないもの、数が多いときは最も古いものが対象です。Git が無視するファイルも一緒に削除されます。",
+  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many.": "作業がすべてプロジェクトにあるフォルダーだけを削除します。削除またはアーカイブしたタスクのもの、長く使っていないもの、数が多いときは最も古いものが対象です。",
   "No task has a folder of its own now.": "別のフォルダーを使っているタスクはありません。",
   "The session was deleted": "セッションは削除済み",
   "Open the session": "セッションを開く",

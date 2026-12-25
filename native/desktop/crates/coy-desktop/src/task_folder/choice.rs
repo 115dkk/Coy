@@ -55,6 +55,28 @@ pub struct FolderChoice {
     _hears: Subscription,
 }
 
+/// What the person has chosen for one task.
+#[derive(Clone, Debug, Default)]
+pub struct Picks {
+    own: Option<bool>,
+    branch: Option<String>,
+    carry: bool,
+    large: bool,
+    name: Option<String>,
+}
+
+impl Picks {
+    /// The task goes on in a folder that was there before it.
+    pub fn goes_on(&self) -> bool {
+        self.branch.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn on(branch: &str) -> Picks {
+        Picks { own: Some(true), branch: Some(branch.into()), ..Picks::default() }
+    }
+}
+
 impl FolderChoice {
     pub fn new(composer: WeakEntity<Composer>, window: &mut Window, cx: &mut Context<Self>) -> FolderChoice {
         let name = cx.new(|cx| InputState::new(window, cx));
@@ -190,6 +212,21 @@ impl FolderChoice {
             branch: self.branch.clone(),
             large: self.large,
         })
+    }
+
+    pub fn picks(&self, cx: &App) -> Picks {
+        let name = self.typed.then(|| self.name.read(cx).value().to_string());
+        Picks { own: self.own, branch: self.branch.clone(), carry: self.carry, large: self.large, name }
+    }
+
+    /// The task is a new one again, and stands as it did.
+    pub fn pick_again(&mut self, picks: Picks, window: &mut Window, cx: &mut Context<Self>) {
+        (self.own, self.branch, self.carry, self.large) = (picks.own, picks.branch, picks.carry, picks.large);
+        self.typed = picks.name.is_some();
+        if let Some(name) = picks.name {
+            self.name.update(cx, |field, cx| field.set_value(name, window, cx));
+        }
+        cx.notify();
     }
 
     /// The person was asked, and wants the folder as large as it is.

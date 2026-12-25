@@ -266,7 +266,7 @@ impl Shell {
         if self.archive_with_folder(&thread, &title, window, cx) {
             return;
         }
-        self.change_session(|client| Core::archive(client, thread, true), cx);
+        self.part_from(thread, |client, thread| Core::archive(client, thread, true), cx);
     }
 
     fn restore_session(&mut self, thread: String, _: SharedString, _: &mut Window, cx: &mut Context<Self>) {
@@ -309,7 +309,7 @@ impl Shell {
         let delete = t(cx, "Delete");
         let shell = cx.entity().downgrade();
         ask(Question { title: delete.clone(), about, confirm: delete, look: ButtonVariant::Danger }, window, cx, move |_, cx| {
-            let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::delete(client, thread), cx));
+            let _ = shell.update(cx, |shell, cx| shell.part_from(thread, Core::delete, cx));
         });
     }
 }

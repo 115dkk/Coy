@@ -170,7 +170,7 @@
   "Start new tasks in a folder of their own": "Neue Aufgaben in einem eigenen Ordner beginnen",
   "What you chose last for a project comes first. A task of a project without Git works in the project folder.": "Was du für ein Projekt zuletzt gewählt hast, geht vor. Aufgaben in Projekten ohne Git arbeiten im Projektordner.",
   "Delete folders that are no longer needed": "Nicht mehr benötigte Ordner löschen",
-  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many. The files that Git ignores go with them.": "Nur wenn die ganze Arbeit im Projekt ist: Ordner gelöschter und archivierter Aufgaben, lange nicht verwendete und bei vielen die ältesten. Dateien, die Git ignoriert, werden mitgelöscht.",
+  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many.": "Nur wenn die ganze Arbeit im Projekt ist: Ordner gelöschter und archivierter Aufgaben, lange nicht verwendete und bei vielen die ältesten.",
   "No task has a folder of its own now.": "Zurzeit hat keine Aufgabe einen eigenen Ordner.",
   "The session was deleted": "Die Sitzung wurde gelöscht",
   "Open the session": "Sitzung öffnen",

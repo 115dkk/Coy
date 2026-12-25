@@ -170,7 +170,7 @@
   "Start new tasks in a folder of their own": "在獨立資料夾中開始新任務",
   "What you chose last for a project comes first. A task of a project without Git works in the project folder.": "優先採用您上次為該專案選擇的方式。未使用 Git 的專案，其任務在專案資料夾中工作。",
   "Delete folders that are no longer needed": "刪除不再需要的資料夾",
-  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many. The files that Git ignores go with them.": "僅在工作已全部在專案中時刪除：已刪除和已封存任務的資料夾、長期未使用的資料夾，以及數量較多時最舊的資料夾。Git 忽略的檔案會一併刪除。",
+  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many.": "僅在工作已全部在專案中時刪除：已刪除和已封存任務的資料夾、長期未使用的資料夾，以及數量較多時最舊的資料夾。",
   "No task has a folder of its own now.": "目前沒有任務使用獨立資料夾。",
   "The session was deleted": "工作階段已刪除",
   "Open the session": "開啟工作階段",

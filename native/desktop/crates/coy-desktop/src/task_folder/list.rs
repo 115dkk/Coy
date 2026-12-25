@@ -29,8 +29,7 @@ const BY_ITSELF: (&str, &str) =
     ("Start new tasks in a folder of their own", "What you chose last for a project comes first. A task of a project without Git works in the project folder.");
 const CLEANUP: (&str, &str) = (
     "Delete folders that are no longer needed",
-    "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many. \
-     The files that Git ignores go with them.",
+    "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many.",
 );
 
 pub struct TaskFolders {

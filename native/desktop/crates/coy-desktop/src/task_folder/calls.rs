@@ -12,6 +12,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, engine::Client};
 use mixdog_protocol::ThreadSummary;
@@ -263,6 +264,33 @@ async fn remove(client: &Arc<Client>, row: &Row, worker: Option<&Worker>, force:
     let answer = call(client, "project/deleteWorktree", json!({ "input": { "entryId": row.id, "force": force } })).await?;
     // What could not be deleted is no failure to the core here.
     if answer["removed"]["removed"] == false { Err(Refusal::InPart) } else { Ok(()) }
+}
+
+/// Takes the folder away that was made for a task of which nothing came. It answers the branch when the folder stays, because something is in it
+/// or the core does not let go of it: then the next task can go on there, and the session that has nothing in it is out of the way.
+pub async fn take_away(client: Arc<Client>, thread: String, own: Own) -> Option<String> {
+    let (branch, worker) = (own.branch.clone()?, Worker::of(&thread, &own));
+    for _ in 0..12 {
+        let (row, holds) = match look_up(client.clone(), own.entry.clone()).await {
+            Ok(looked) => looked,
+            Err(Refusal::FolderGone) => return None,
+            Err(_) => break,
+        };
+        // Nor does it go from under another session that came to it.
+        if !holds.is_done_with() || !row.shared_session_ids.is_empty() {
+            break;
+        }
+        match remove(&client, &row, worker.as_ref(), false).await {
+            Ok(()) => return None,
+            // The turn that was stopped is still coming to its end.
+            Err(Refusal::Working | Refusal::InUse | Refusal::Commands | Refusal::Held) => tokio::time::sleep(Duration::from_millis(300)).await,
+            Err(_) => break,
+        }
+    }
+    if leave(client.clone(), thread.clone(), own.project).await.is_ok() {
+        let _ = call(&client, "thread/delete", json!({ "threadId": thread })).await;
+    }
+    Some(branch)
 }
 
 /// Has a session leave its folder, which stays as it is, for that of the project.

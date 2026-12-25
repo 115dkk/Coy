@@ -59,6 +59,7 @@ use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
 mod automations;
+mod begun;
 mod goals;
 mod going_back;
 mod kept;
@@ -100,6 +101,10 @@ struct Tab {
     works_for: Option<WorksFor>,
     /// What is kept of the prompt that was not sent yet.
     kept: kept::KeptPrompt,
+    /// The new task that the session was in this tab.
+    begun: Option<begun::Begun>,
+    /// The folder that was made for the task, before it was new again, is being taken away.
+    clears: Option<begun::Clears>,
 }
 
 /// A first prompt on its way.
@@ -177,6 +182,8 @@ pub struct Shell {
     questions: HashMap<String, Entity<QuestionCard>>,
     /// Sessions whose turn was told to stop and has not ended yet.
     stopping: HashSet<String>,
+    /// Sessions that the person has deleted or put away here.
+    parted: HashSet<String>,
     /// The runs of ultracode that were told to stop and have not ended yet.
     stopping_runs: HashSet<String>,
     outbox: Outbox,
@@ -272,6 +279,7 @@ impl Shell {
             answering: HashSet::new(),
             questions: HashMap::new(),
             stopping: HashSet::new(),
+            parted: HashSet::new(),
             stopping_runs: HashSet::new(),
             outbox: Outbox::default(),
             going_back: Default::default(),
@@ -671,17 +679,8 @@ impl Shell {
                 transcript.update(cx, |view, cx| view.apply(&core.model, &delta, cx));
             }
         }
-        // The tabs follow the model's lanes: a lane that went (archived, deleted, its subscription lost) takes its tab.
         if batch.lanes || batch.everything {
-            let open: HashSet<String> = core.model.lanes().into_iter().map(|lane| lane.thread_id).collect();
-            for tab in &mut self.tabs {
-                tab.opened |= tab.thread_id.as_ref().is_some_and(|thread| open.contains(thread));
-            }
-            let retired: Vec<usize> =
-                (0..self.tabs.len()).filter(|&i| self.tabs[i].opened && self.tabs[i].thread_id.as_ref().is_some_and(|thread| !open.contains(thread))).collect();
-            for index in retired.into_iter().rev() {
-                self.remove_tab(index, false, window, cx);
-            }
+            self.follow_lanes(&core, window, cx);
             for tab in &self.tabs {
                 for offer in tab.thread_id.as_ref().map(|thread| core.model.take_handed_back(thread)).unwrap_or_default() {
                     // Every snapshot repeats it, also to the next run of the app, which does not know what this one sent or asked for.
@@ -1047,6 +1046,8 @@ impl Shell {
             opened: false,
             works_for: None,
             kept,
+            begun: None,
+            clears: None,
         }
     }
 
@@ -1287,6 +1288,7 @@ impl Shell {
     }
 
     fn send_turn(&mut self, thread: String, composer: Entity<Composer>, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
+        self.went_on(&thread);
         let Some(core) = self.core.clone() else {
             return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         };
@@ -1392,8 +1394,9 @@ impl Shell {
     /// Runs the tab on `route`: an open session from its next turn on, a new task when it starts.
     fn pick_route(&mut self, index: usize, route: RoutePick, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(index) else { return };
+        // A session keeps it as well: its tab may be the new task again that it was.
+        tab.route = Some(route.clone());
         let Some(thread) = tab.thread_id.clone() else {
-            tab.route = Some(route.clone());
             self.sync_composers(cx);
             // The first model that is ever picked is what new tasks start on, until another is made so.
             if self.default_route.is_none() {
@@ -1526,6 +1529,10 @@ impl Shell {
         let client = core.client.clone();
         let (first, goal) = (prompt.clone(), self.tabs[index].goal.take());
         let name = self.outbox.send(prompt.clone());
+        let picks = composer.read(cx).folder_choice().read(cx).picks(cx);
+        let words = goal.map(|minutes| (prompt.text.clone(), minutes));
+        self.tabs[index].begun = Some(begun::Begun::new(name.clone(), words, picks, self.own_folder(&thread)));
+        let of = thread.clone();
         let named = name.clone();
         let opening = core.spawn(async move {
             model.open(&thread).await?;
@@ -1536,7 +1543,7 @@ impl Shell {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = opening.await;
-            let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, Some(name), prompt, window, cx));
+            let _ = this.update_in(cx, |shell, window, cx| shell.first_sent(&of, &composer, result, name, prompt, window, cx));
         })
         .detach();
         self.sync_composers(cx);

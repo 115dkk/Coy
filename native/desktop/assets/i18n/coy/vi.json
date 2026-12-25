@@ -170,7 +170,7 @@
   "Start new tasks in a folder of their own": "Bắt đầu tác vụ mới trong thư mục riêng",
   "What you chose last for a project comes first. A task of a project without Git works in the project folder.": "Lựa chọn gần nhất của bạn cho từng dự án được ưu tiên. Tác vụ của dự án không dùng Git làm việc trong thư mục dự án.",
   "Delete folders that are no longer needed": "Xóa các thư mục không còn cần",
-  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many. The files that Git ignores go with them.": "Chỉ khi toàn bộ công việc đã có trong dự án: thư mục của tác vụ đã xóa hoặc lưu trữ, thư mục lâu không dùng và các thư mục cũ nhất khi có nhiều. Các tệp mà Git bỏ qua cũng bị xóa theo.",
+  "Only when all of the work is in the project: folders of deleted and archived tasks, those not used for long, and the oldest when there are many.": "Chỉ khi toàn bộ công việc đã có trong dự án: thư mục của tác vụ đã xóa hoặc lưu trữ, thư mục lâu không dùng và các thư mục cũ nhất khi có nhiều.",
   "No task has a folder of its own now.": "Hiện không có tác vụ nào có thư mục riêng.",
   "The session was deleted": "Phiên đã bị xóa",
   "Open the session": "Mở phiên",

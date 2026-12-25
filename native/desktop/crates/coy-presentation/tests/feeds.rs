@@ -431,6 +431,19 @@ async fn open_lanes_follow_list_and_app_events() {
     assert!(peer.change().await.lanes_changed && peer.model.lanes().is_empty());
 }
 
+/// A conversation without a message is in no list, though it is still there: so the core tells of one whose only prompt was given back.
+#[tokio::test]
+async fn a_lane_says_when_it_went_because_nothing_is_left_in_it() {
+    for (method, left) in [("thread/unlisted", true), ("thread/archived", false), ("thread/deleted", false)] {
+        let mut peer = Peer::open().await;
+        assert!(!peer.model.take_unlisted("t"), "it is open");
+        peer.send("app", 1, method, json!({"threadId":"t"}));
+        assert!(peer.change().await.lanes_changed && peer.model.lanes().is_empty());
+        assert_eq!(peer.model.take_unlisted("t"), left, "{method}");
+        assert!(!peer.model.take_unlisted("t"), "it is told once");
+    }
+}
+
 #[tokio::test]
 async fn overflow_still_wakes_the_reader_after_the_last_delta() {
     let mut peer = Peer::open().await;
