@@ -46,6 +46,10 @@ impl UpdateMark {
                 UpdatesEvent::Restart => shell.restart(None, window, cx),
                 UpdatesEvent::RestartLater => shell.restart(shell.writes(), window, cx),
                 UpdatesEvent::Stay => shell.stay(cx),
+                UpdatesEvent::FellBack(version) => {
+                    shell.update.fell_back = Some(version.to_string().into());
+                    cx.notify();
+                }
             }),
         ];
         let fell_back = start::here().and_then(|here| here.fell_back_from.as_ref()).map(|version| version.to_string().into());

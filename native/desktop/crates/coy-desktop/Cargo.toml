@@ -42,6 +42,8 @@ mixdog-js = { path = "../../../core/crates/mixdog-js" }
 # Where an installed Coy lies, and how it gets a newer version (docs/adr/0028).
 coy-home = { path = "../../../install/crates/coy-home" }
 coy-release = { path = "../../../install/crates/coy-release" }
+# One desktop for each core (docs/adr/0033).
+coy-standby = { path = "../coy-standby" }
 # The release version the core's version gate compares (`set_app_version`, as the core's own binaries do).
 mixdog-rt = { path = "../../../core/crates/mixdog-rt" }
 # The local time a turn ended at (the version GPUI already locks).

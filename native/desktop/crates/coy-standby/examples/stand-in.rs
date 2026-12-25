@@ -5,6 +5,7 @@
 //! - `dies`: it ends before anybody can reach it, and leaves a program behind that lives on, as the core does.
 //! - `arrives`: its version works, as when the core has taken it.
 //! - `mute`: it takes over from nobody, as a window that stands still.
+//! - `joins`: it becomes version 0.1.0, as when the core of that one still works for somebody.
 //! - `restarts`: it ends as soon as there is a file `restart`, and starts Coy again.
 //! - `asks`: where one does not answer, it asks for a while and then lets it be. Otherwise it ends that one and starts Coy again.
 //!
@@ -20,7 +21,7 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use coy_home::{FELL_BACK, Home, STARTER};
-use coy_standby::{Entered, Gate, Given};
+use coy_standby::{Entered, Gate, Given, Look, become_program};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -80,12 +81,11 @@ impl StandsIn {
     }
 
     fn run(&self, around: Option<(Home, coy_home::Version)>) {
-        let (home, version) = around.unzip();
         let name = &self.name;
         let given = Given::of_this_start();
         let words = |given: &Given| given.arguments.iter().map(|argument| argument.to_string_lossy()).collect::<Vec<_>>().join("|");
         self.note(&format!("starts {name} {}", words(&given)));
-        let mut gate = Gate::of(&self.runtime, home.clone());
+        let mut gate = Gate::of(&self.runtime, around.clone());
         (gate.stuck_after, gate.answers_within) = (Duration::from_secs(6), Duration::from_secs(2));
         if std::env::var_os("COY_STAND_IN_NO_LOCKS").is_some() {
             gate = gate.without_locks();
@@ -102,11 +102,23 @@ impl StandsIn {
                     return self.note("leaves it");
                 }
                 silent.end().expect("it can be ended");
+                while silent.look() != Look::Gone {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
                 self.note("ended it");
                 panic!("{}", gate.start_over(&given));
             }
         };
         self.note(&format!("first {name}"));
+        if self.does("joins") {
+            // It asks the core first.
+            std::thread::sleep(Duration::from_millis(50));
+            drop(door);
+            let (home, _) = around.expect("only an installed one joins another");
+            home.left_to_another().expect("the state can be written");
+            let other = coy_home::version("0.1.0").expect("that is a version");
+            panic!("{}", become_program(&home.program(&other), &given.arguments));
+        }
         if self.does("dies") {
             let _ = std::fs::remove_file(self.beside("does"));
             let mut stays = Command::new(std::env::current_exe().expect("the program knows where it lies"));
@@ -121,7 +133,7 @@ impl StandsIn {
         }
         door.can_be_reached();
         self.note(&format!("up {name}"));
-        if let Some((home, version)) = home.as_ref().zip(version.as_ref()).filter(|_| self.does("arrives")) {
+        if let Some((home, version)) = around.as_ref().filter(|_| self.does("arrives")) {
             home.arrived(version).expect("the state can be written");
         }
         let until = Instant::now() + Duration::from_secs(40);
@@ -129,7 +141,7 @@ impl StandsIn {
             if self.does("restarts") && self.beside("restart").exists() {
                 let _ = std::fs::remove_file(self.beside("restart"));
                 drop(door);
-                let home = home.expect("only an installed one is started again");
+                let (home, _) = around.expect("only an installed one is started again");
                 Command::new(&coy_standby::programs(&home)[0]).arg("--again").spawn().expect("it can be started");
                 // It still ends while the next one starts.
                 std::thread::sleep(Duration::from_secs(1));

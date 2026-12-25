@@ -1387,6 +1387,7 @@ dependencies = [
  "coy-page-link",
  "coy-presentation",
  "coy-release",
+ "coy-standby",
  "coy-terminal",
  "coy-theme",
  "futures-core",

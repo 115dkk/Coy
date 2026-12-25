@@ -237,6 +237,41 @@ fn the_next_version_gets_in_while_the_old_program_still_ends() {
     assert_eq!((trial.state().arrived().unwrap().by, trial.state().starts()), (one, vec![]));
 }
 
+/// The window of the version before was closed while a task runs, and the person clicks twice after an update. Each start becomes that version
+/// by itself, and they must not keep each other from it.
+#[test]
+fn starts_that_become_another_version_come_to_an_end() {
+    let mut trial = Trial::installed(&["0.1.0", "0.2.0"]);
+    trial.does("joins-0.2.0 arrives");
+    trial.start_many(10, &[]);
+    trial.until_noted("up 0.1.0", 1);
+    trial.until_noted("handed over", 9);
+    let one = trial.until_one_runs();
+    assert_eq!((trial.count("first 0.1.0"), trial.count("starts 0.2.0 ")), (1, 10), "nobody has started over");
+    assert!(trial.count("first 0.2.0") <= 10);
+    let state = trial.state();
+    assert_eq!((state.current(), state.arrived(), state.starts()), (Some(v("0.2.0")), None, vec![]), "nothing is known of the next one");
+    assert_eq!(trial.notes().into_iter().find(|(_, note)| note == "up 0.1.0").unwrap().0, one);
+}
+
+/// The window is closed, and the person thinks better of it in the same moment.
+#[test]
+fn a_start_that_waited_for_the_end_of_the_first_one_counts_as_any_other() {
+    let mut trial = Trial::installed(&["0.1.0", "0.2.0"]);
+    trial.does("arrives mute");
+    trial.start(&[]);
+    trial.until("it has arrived", |trial| trial.state().arrived().is_some());
+    trial.start(&["--clicked"]);
+    trial.until("it says nothing yet", |trial| trial.count("starts 0.2.0 --clicked") == 1 && trial.state().starts().is_empty());
+    trial.does("mute");
+    trial.says("end");
+    trial.until_noted("ends", 1);
+    std::fs::remove_file(trial.runtime.with_extension("end")).unwrap();
+    trial.until_noted("up 0.2.0", 2);
+    let one = trial.until_one_runs();
+    assert_eq!((trial.count("starts 0.2.0 --clicked"), trial.state().starts()), (1, vec![one]), "it is there, and has not arrived yet");
+}
+
 /// What it has started lives on, as the core does, and must not hold anything of it.
 #[test]
 fn when_the_first_one_dies_before_it_can_be_reached_another_takes_over() {

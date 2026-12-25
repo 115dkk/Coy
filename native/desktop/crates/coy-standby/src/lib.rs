@@ -23,5 +23,5 @@ pub mod words;
 
 pub use door::{Door, STUCK_CODE, Visit};
 pub use gate::{Entered, Gate, Look, Silent};
-pub use process::programs;
+pub use process::{become_program, programs};
 pub use words::Given;

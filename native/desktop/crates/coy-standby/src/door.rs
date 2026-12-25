@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{self, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::place::{Closer, Line, Listener};
@@ -14,7 +14,7 @@ use crate::words::{Given, Word};
 
 /// What a Coy ends with that got stuck at its start.
 pub const STUCK_CODE: i32 = 70;
-/// So long the end of the program waits for the thread at the door. It has nothing to do but to let go.
+/// So long the end of the program waits for the thread at the door, and for those that say so to the starts that wait. They do nothing else.
 const TO_LET_GO: Duration = Duration::from_millis(500);
 
 /// A later start, which waits until it hears that it is not needed any more.
@@ -60,11 +60,15 @@ struct Lines {
     next: u64,
 }
 
-struct Shared(Mutex<Lines>);
+struct Shared {
+    lines: Mutex<Lines>,
+    /// A line was let go.
+    let_go: Condvar,
+}
 
 impl Shared {
     fn lines(&self) -> std::sync::MutexGuard<'_, Lines> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.lines.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn stage(&self) -> Stage {
@@ -92,6 +96,12 @@ impl Shared {
 
     fn hangs_up(&self, number: u64) {
         self.lines().open.remove(&number);
+        self.let_go.notify_all();
+    }
+
+    /// Everybody who waits has heard that this one ends. Whoever does not hear it takes it for one that has died.
+    fn all_have_heard(&self) {
+        drop(self.let_go.wait_timeout_while(self.lines(), TO_LET_GO, |lines| !lines.open.is_empty()));
     }
 }
 
@@ -121,7 +131,7 @@ pub struct Door {
 impl Door {
     /// `lock` is `None` where the folder knows no locks, and `listener` where nobody can be heard.
     pub(crate) fn new(lock: Option<File>, listener: Option<Listener>, hears: Hears) -> Self {
-        let shared = Arc::new(Shared(Mutex::new(Lines { stage: Stage::Starting, open: BTreeMap::new(), next: 0 })));
+        let shared = Arc::new(Shared { lines: Mutex::new(Lines { stage: Stage::Starting, open: BTreeMap::new(), next: 0 }), let_go: Condvar::new() });
         let (lets_go, let_go) = channel();
         let mut closer = None;
         if let Some(listener) = listener {
@@ -178,6 +188,7 @@ impl Drop for Door {
             closer.close();
             let _ = self.let_go.recv_timeout(TO_LET_GO);
         }
+        self.shared.all_have_heard();
         // Not only closed: a program that was being started at this moment has the same file open.
         if let Some(lock) = self.lock.take() {
             let _ = lock.unlock();

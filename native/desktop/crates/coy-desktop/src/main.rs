@@ -6,7 +6,7 @@ use coy_desktop::assets::CoyAssets;
 use coy_desktop::last_window::{LEAST, LastWindow, USUAL};
 use coy_desktop::shell::Shell;
 use coy_desktop::updates::start;
-use coy_desktop::{APP_ID, fonts, smoke, strings, theme, working_mark};
+use coy_desktop::{APP_ID, fonts, smoke, strings, theme, visits, working_mark};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
@@ -60,10 +60,8 @@ fn main() {
     // Which of the versions that lie here this is (docs/adr/0028). Arguments that it does not know, such as those of a later starter, are passed
     // over.
     let here = start::look_around(release_version());
-    if !smoke::active() {
-        start::end_when_stuck(here);
-        start::join_the_one_that_runs(here);
-    }
+    // The later starts that this one takes over (docs/adr/0033). One that hands over itself ends in here. The check of a release is in nobody's way.
+    let later = (!smoke::active()).then(|| start::go_in(here));
     let locale = strings::system_locale();
     gpui_kit::application().with_assets(CoyAssets).run(move |cx: &mut App| {
         // Without a display it would run on, with a window that nobody can see. The check of a release wants no more than that.
@@ -100,8 +98,11 @@ fn main() {
         })
         .detach();
         let opening = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(last, window, cx)));
-        cx.spawn(async move |_| match opening.await {
-            Ok(_) => start::window_is_there(),
+        cx.spawn(async move |cx| match opening.await {
+            Ok(_) => {
+                start::can_be_reached();
+                visits::welcome(later, cx).await;
+            }
             Err(error) => log::error!("the window did not open: {error:#}"),
         })
         .detach();

@@ -1,8 +1,11 @@
 //! What a start becomes: the one Coy of its core, or nothing at all, because another one has taken over.
 //!
 //! A start that hands over says nothing about its version (docs/adr/0028): it neither worked nor failed. That is written down as soon as somebody
-//! else is heard, since a start that waits can be ended by anybody, as by the end of the session. If the other one then ends in place of taking
-//! over, the starter decides anew: by now it may have to start another version, or the one before, because this one has failed twice.
+//! else is heard, since a start that waits can be ended by anybody, as by the end of the session. If the other one ends in place of taking over,
+//! this one goes in and counts again.
+//!
+//! Sometimes the starter has to decide anew which version that is: when the other one has died without a word, because then its version may have
+//! failed twice and the one before has its turn, and when the home names another version by now.
 use std::fs::File;
 use std::io::{self, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -10,7 +13,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::Duration;
 
-use coy_home::Home;
+use coy_home::{Home, Version};
 
 use crate::door::{Door, Hears, Visit};
 use crate::place::{Call, Line, Listener, Place, process_of};
@@ -22,12 +25,10 @@ const SILENT_LOCK: &str = "desktop.silent.lock";
 
 /// So often a start looks again while nobody can be reached yet. That is over in a moment, as a rule.
 const AGAIN: Duration = Duration::from_millis(20);
-/// A virus scanner may have the lock's file for a moment.
+/// A virus scanner may have a file for a moment, and another start the state of the home.
 const A_MOMENT: Duration = Duration::from_secs(1);
 /// Whoever does not end by themselves when they are stuck has this much longer.
 const LONGER: Duration = Duration::from_secs(60);
-/// So long one may take to be gone that was ended.
-const TO_BE_GONE: Duration = Duration::from_secs(5);
 
 /// What a start has become.
 pub enum Entered {
@@ -45,8 +46,9 @@ pub enum Entered {
 #[derive(Clone, Debug)]
 pub struct Gate {
     folder: PathBuf,
-    home: Option<Home>,
-    /// A start that gets no further than this ends by itself.
+    around: Option<(Home, Version)>,
+    /// A start that is not up after this ends by itself, not counting the time that the computer sleeps. It is more than a hundred times what a
+    /// start takes, because a virus scanner may read the whole program first, from a slow disk that is busy with other things.
     pub stuck_after: Duration,
     /// So long one that is up may take to answer. A window that stands still for this long is no longer busy for a moment.
     pub answers_within: Duration,
@@ -54,10 +56,10 @@ pub struct Gate {
 }
 
 impl Gate {
-    /// `folder` is where the core says how it is reached, and `home` where this Coy lies, if it is an installed one.
-    pub fn of(folder: impl Into<PathBuf>, home: Option<Home>) -> Self {
+    /// `folder` is where the core says how it is reached, and `around` where this Coy lies and which version it is, if it is an installed one.
+    pub fn of(folder: impl Into<PathBuf>, around: Option<(Home, Version)>) -> Self {
         let (stuck_after, answers_within) = (Duration::from_secs(180), Duration::from_secs(10));
-        Self { folder: folder.into(), home, stuck_after, answers_within, knows_no_locks: false }
+        Self { folder: folder.into(), around, stuck_after, answers_within, knows_no_locks: false }
     }
 
     /// As in a folder whose file system knows no locks, for a trial.
@@ -72,36 +74,36 @@ impl Gate {
             log::info!("standby: {}: {error}", self.folder.display());
         }
         let place = Place::of(&self.folder);
-        let mut notes = Notes { home: self.home.as_ref(), written: false };
-        let mut starts_over = self.home.as_ref().is_some_and(|home| !programs(home).is_empty());
-        let (mut waited, mut patience) = (false, self.longest());
+        let mut notes = Notes::begin(self.around.as_ref());
+        let (mut died, mut starts_over) = (false, self.around.as_ref().is_some_and(|(home, _)| !programs(home).is_empty()));
+        let mut patience = self.longest();
         loop {
             let lock = self.lock(LOCK);
             let mine = match place.call() {
                 // Whoever answers is there, whoever has the lock.
-                Call::Answered(line) => {
-                    waited = true;
-                    match self.talk(line, given, &mut notes) {
-                        Talk::Taken => return Entered::HandedOver,
-                        Talk::Silent(line) => return self.silent(line),
-                        Talk::Gone => {
-                            patience = self.longest();
-                            None
-                        }
+                Call::Answered(line) => match self.talk(line, given, &mut notes) {
+                    Talk::Taken => return Entered::HandedOver,
+                    Talk::Silent(line) => return self.silent(line),
+                    Talk::Gone { without_a_word } => {
+                        died = without_a_word;
+                        patience = self.longest();
+                        None
                     }
-                }
+                },
                 Call::Busy => None,
-                Call::Nobody => take(&place, lock),
-            };
-            match mine {
-                Some((lock, listener)) if waited && starts_over => {
-                    drop((lock, listener));
+                Call::Nobody if starts_over && matches!(lock, Ok(Some(_))) && (died || notes.another_version()) => {
+                    drop(lock);
                     notes.says_nothing();
                     let error = self.start_over(given);
                     log::warn!("standby: Coy could not be started anew, so this one goes on: {error}");
                     starts_over = false;
+                    None
                 }
+                Call::Nobody => take(&place, lock),
+            };
+            match mine {
                 Some((lock, listener)) => {
+                    notes.counts_again();
                     let door = Door::new(lock, listener, hears);
                     door.ends_when_stuck(self.stuck_after);
                     return Entered::First(door);
@@ -111,7 +113,6 @@ impl Gate {
                     return Entered::Unreachable;
                 }
                 None => {
-                    waited = true;
                     std::thread::sleep(AGAIN);
                     patience = patience.saturating_sub(AGAIN);
                 }
@@ -121,8 +122,8 @@ impl Gate {
 
     /// This process becomes what the person would get if they started Coy now. Comes back only if that cannot be done.
     pub fn start_over(&self, given: &Given) -> io::Error {
-        let programs = match &self.home {
-            Some(home) => programs(home),
+        let programs = match &self.around {
+            Some((home, _)) => programs(home),
             None => std::env::current_exe().into_iter().collect(),
         };
         let mut error = ErrorKind::NotFound.into();
@@ -155,7 +156,7 @@ impl Gate {
         // Before the other one hears of it: it comes to the front as soon as it does.
         process.into_iter().for_each(to_the_front);
         if given.say(&mut line).is_err() {
-            return Talk::Gone;
+            return Talk::Gone { without_a_word: false };
         }
         let (hears, words) = channel();
         let listens = move || {
@@ -170,16 +171,20 @@ impl Gate {
             log::warn!("standby: the Coy that runs is not heard: {error}");
         }
         notes.says_nothing();
-        let mut patience = self.answers_within;
+        let (mut last, mut patience) = (None, self.answers_within);
         loop {
-            match wait(&words, patience) {
-                Ok(Word::Taken) => return Talk::Taken,
-                Ok(Word::Starting) => patience = self.longest(),
-                // From here on it has what it needs to answer, or to be gone.
-                Ok(Word::Open | Word::Ending) => patience = self.answers_within,
-                Err(RecvTimeoutError::Disconnected) => return Talk::Gone,
+            let word = match wait(&words, patience) {
+                Ok(word) => word,
+                Err(RecvTimeoutError::Disconnected) => return Talk::Gone { without_a_word: matches!(last, Some(Word::Starting | Word::Open)) },
                 Err(RecvTimeoutError::Timeout) => return Talk::Silent(Silent { words, process, _alone: None }),
-            }
+            };
+            patience = match word {
+                Word::Taken => return Talk::Taken,
+                Word::Starting => self.longest(),
+                // From here on it has what it needs to answer, or to be gone.
+                Word::Open | Word::Ending => self.answers_within,
+            };
+            last = Some(word);
         }
     }
 
@@ -194,8 +199,10 @@ impl Gate {
 
 enum Talk {
     Taken,
-    /// The other one has ended, or is about to.
-    Gone,
+    /// The other one has ended. If it did not say so before, it has died.
+    Gone {
+        without_a_word: bool,
+    },
     Silent(Silent),
 }
 
@@ -219,20 +226,49 @@ fn take(place: &Place, lock: io::Result<Option<File>>) -> Option<(Option<File>, 
     }
 }
 
-/// What this start says about its version, once.
+/// What this start says about its version.
 struct Notes<'a> {
-    home: Option<&'a Home>,
-    written: bool,
+    around: Option<&'a (Home, Version)>,
+    /// The version that the home named when this start began.
+    named: Option<Version>,
+    says_nothing: bool,
 }
 
-impl Notes<'_> {
+impl<'a> Notes<'a> {
+    fn begin(around: Option<&'a (Home, Version)>) -> Self {
+        Self { around, named: named(around), says_nothing: false }
+    }
+
+    /// Coy has changed its version since.
+    fn another_version(&self) -> bool {
+        named(self.around) != self.named
+    }
+
     fn says_nothing(&mut self) {
-        let Some(home) = self.home.filter(|_| !std::mem::replace(&mut self.written, true)) else { return };
+        let Some((home, _)) = self.around.filter(|_| !std::mem::replace(&mut self.says_nothing, true)) else { return };
         // If that cannot be written down, this counts as a start that failed.
         if let Err(error) = home.left_to_another() {
             log::warn!("standby: how this start went is not written down: {error}");
         }
     }
+
+    /// It does say something after all, as when the starter had just begun it.
+    fn counts_again(&mut self) {
+        let Some((home, version)) = self.around.filter(|_| std::mem::replace(&mut self.says_nothing, false)) else { return };
+        let counted = home.hold(A_MOMENT).and_then(|mut held| {
+            if held.state.current().as_ref() == Some(version) {
+                held.state.started(std::process::id());
+            }
+            held.keep()
+        });
+        if let Err(error) = counted {
+            log::warn!("standby: that this start counts is not written down: {error}");
+        }
+    }
+}
+
+fn named(around: Option<&(Home, Version)>) -> Option<Version> {
+    around?.0.state().ok()?.current()
 }
 
 /// A Coy that is there and does not answer. As long as this is there, no other start asks the person about it.
@@ -264,19 +300,10 @@ impl Silent {
         }
     }
 
-    /// Ends the other one, and comes back when it is gone. What it was typing at is lost, and its core goes on.
+    /// Ends the other one, which is [`Look::Gone`] a moment later. What it had not written down is lost, and its core goes on.
     pub fn end(&self) -> io::Result<()> {
         // As long as the line is there, the number means the same process.
-        if self.look() != Look::Gone {
-            end_other(self.process.ok_or(ErrorKind::NotFound)?)?;
-        }
-        loop {
-            match wait(&self.words, TO_BE_GONE) {
-                Ok(_) => {}
-                Err(RecvTimeoutError::Disconnected) => return Ok(()),
-                Err(RecvTimeoutError::Timeout) => return Err(ErrorKind::TimedOut.into()),
-            }
-        }
+        if self.look() == Look::Gone { Ok(()) } else { end_other(self.process.ok_or(ErrorKind::NotFound)?) }
     }
 }
 
