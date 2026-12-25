@@ -1,6 +1,6 @@
 //! Settings, General: what holds for the whole program. What Coy knows of the person (`about_you.rs`), whether the computer stays awake
-//! while Coy works on it, whether dots beside a conversation stand for the person's messages, what becomes of the provider's cache
-//! (`prompt_cache.rs`), how large a context is (`context_settings.rs`), whether the core compacts a conversation by itself, and how long
+//! while Coy works on it, whether dots beside a conversation stand for the person's messages, whether page tabs open the web, what becomes of
+//! the provider's cache (`prompt_cache.rs`), how large a context is (`context_settings.rs`), whether the core compacts a conversation by itself, and how long
 //! it keeps sessions (`retention.rs`). To compact is to put a summary in place of what was said, so a person who wants to choose the
 //! moment switches it off and compacts from the composer's context button.
 
@@ -22,12 +22,19 @@ use crate::retention::SessionsGroup;
 use crate::strings::t;
 use crate::theme::AppTheme;
 use crate::widgets;
+use crate::workbench::page;
 
 /// The switches of the core's compaction settings: the field, the title and what it does. Both are on when they were never set.
 const COMPACTION: [(&str, &str, &str); 2] = [
     ("auto", "Auto-compact", "Compact automatically as the active context reaches its limit."),
     ("onModelChange", "Auto-compact on model change", "Compacts before switching models if usage remains."),
 ];
+
+/// Whether the page tab opens the web: the title and what it does.
+const WEB: (&str, &str) = (
+    "Open websites in page tabs (trial)",
+    "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.",
+);
 
 pub struct GeneralPanel {
     core: Option<Core>,
@@ -138,6 +145,15 @@ impl Render for GeneralPanel {
         }));
         let (title, help) = prompt_rail::SETTING;
         let rail = widgets::setting(t(cx, title), Some(t(cx, help)), rail, true, &app);
+        // Without the part that shows pages there is no such tab.
+        let web = page::is_offered(cx).then(|| {
+            let switch = Switch::new("web-in-tab").checked(Prefs::get(cx).web_in_tab).on_click(cx.listener(|_, on: &bool, _, cx| {
+                Prefs::update(cx, |prefs| prefs.web_in_tab = *on);
+                page::open_the_web(*on);
+                cx.notify();
+            }));
+            widgets::group(t(cx, "Page tab"), None, vec![widgets::setting(t(cx, WEB.0), Some(t(cx, WEB.1)), switch, true, &app)], &app)
+        });
         let compaction = COMPACTION.iter().enumerate().map(|(at, (field, title, help))| {
             let on = self.compaction.as_ref().map(|settings| settings[*field] != false);
             // While nothing is compacted automatically, a change of the model does not do it either.
@@ -159,6 +175,7 @@ impl Render for GeneralPanel {
             .child(about)
             .child(widgets::card(vec![awake], &app))
             .child(widgets::group(t(cx, "Conversation"), None, vec![rail], &app))
+            .children(web)
             .children((!self.cache.read(cx).is_empty()).then(|| self.cache.clone()))
             .child(self.sizes.clone())
             .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
@@ -170,12 +187,12 @@ impl Render for GeneralPanel {
 mod tests {
     use coy_i18n::{Locale, Strings};
 
-    use super::COMPACTION;
+    use super::{COMPACTION, WEB};
 
     #[test]
     fn the_switches_are_named_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
-        for text in COMPACTION.iter().flat_map(|(_, title, help)| [*title, *help]).chain(["Compaction", "Conversation"]) {
+        for text in COMPACTION.iter().flat_map(|(_, title, help)| [*title, *help]).chain(["Compaction", "Conversation", "Page tab", WEB.0, WEB.1]) {
             assert_ne!(ko.t(text), text);
         }
     }

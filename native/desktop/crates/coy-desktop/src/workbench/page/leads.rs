@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use coy_page_link::{Shows, Side, at_home, side};
@@ -15,10 +16,19 @@ const RETURNS: Duration = Duration::from_secs(10);
 const CHANGES: usize = 5;
 const WITHIN: Duration = Duration::from_secs(10);
 
-/// Whether the tab opens the web. It does not until the trial at the end of docs/adr/0030 has passed, but for whoever tries it by hand.
+/// The person wants it.
+static WANTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the tab opens the web. It does not until the trial at the end of docs/adr/0030 has passed, but for whoever switches it on
+/// ([`open_the_web`]) or starts Coy with it.
 pub fn web_is_open() -> bool {
-    static OPEN: LazyLock<bool> = LazyLock::new(|| std::env::var_os("COY_WEB_IN_TAB").is_some_and(|value| value == "1"));
-    *OPEN
+    static BY_HAND: LazyLock<bool> = LazyLock::new(|| std::env::var_os("COY_WEB_IN_TAB").is_some_and(|value| value == "1"));
+    *BY_HAND || WANTED.load(Ordering::Relaxed)
+}
+
+/// As the person has it in Settings. A tab that shows a page of the web already keeps it until it goes elsewhere.
+pub fn open_the_web(open: bool) {
+    WANTED.store(open, Ordering::Relaxed);
 }
 
 /// The engine that shows an address. `open`: whether the web is.
