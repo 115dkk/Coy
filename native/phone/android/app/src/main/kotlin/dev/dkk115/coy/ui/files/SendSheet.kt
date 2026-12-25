@@ -39,17 +39,18 @@ import dev.dkk115.coy.ui.parts.Chip
 import dev.dkk115.coy.ui.parts.Choice
 import dev.dkk115.coy.ui.parts.Choosing
 import dev.dkk115.coy.ui.parts.Edge
+import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.LinkLine
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.breaking
+import dev.dkk115.coy.ui.parts.facts
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
-import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.bytes
 import dev.dkk115.coy.words.counted
 import dev.dkk115.coy.words.text
@@ -159,8 +160,8 @@ private fun Sharing(words: TextFieldState, share: Share, actions: ShareActions, 
                             counted(R.plurals.files, share.count)
                         }
                     Text(what, style = Type.body, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-                    val about = listOfNotNull(share.size?.let(resources::bytes), text(R.string.share_metered).takeIf { share.metered })
-                    if (about.isNotEmpty()) Text(about.joinToString(CoreText.AND), color = colors.muted, style = Type.meta.breaking)
+                    val about = facts(share.size?.let(resources::bytes), text(R.string.share_metered).takeIf { share.metered })
+                    Facts(about, color = colors.muted, style = Type.meta.breaking)
                 }
             }
         }

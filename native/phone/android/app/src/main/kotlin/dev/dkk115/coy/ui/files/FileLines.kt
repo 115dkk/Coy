@@ -34,6 +34,7 @@ import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Edge
+import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
@@ -42,12 +43,12 @@ import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.calmAbout
+import dev.dkk115.coy.ui.parts.facts
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.rememberNow
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
-import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.ago
 import dev.dkk115.coy.words.amount
 import dev.dkk115.coy.words.bytes
@@ -130,7 +131,7 @@ internal fun GoingLine(
     ) {
         val amount = resources.amount(file.held, file.size).takeIf { moves || file.held > 0 } ?: file.size?.let(resources::bytes)
         val state = if (moves) perSecond?.let(resources::speed) else resources.stageWords(file.stage, file.comes, there, waits)
-        Text(listOfNotNull(amount, state).joinToString(CoreText.AND), color = colors.muted, style = Type.meta.breaking)
+        Facts(facts(amount, state), color = colors.muted, style = Type.meta.breaking)
         if (moves || file.held > 0) Bar(part(file.held, file.size), Modifier.padding(top = 6.dp, bottom = 2.dp), if (moves) colors.accent else colors.muted)
     }
 }
@@ -169,7 +170,7 @@ internal fun PastLine(file: Parcel, actions: FilesActions, onMore: (() -> Unit)?
         val lost = file.stage == Stage.Failed
         val size = file.size?.takeIf { file.stage == Stage.Done }?.let(resources::bytes)
         val at = remember(file.changedAt, now, resources) { resources.ago(file.changedAt, now) }
-        Text(listOfNotNull(text(came), size, at).joinToString(CoreText.AND), color = if (lost) colors.warning else colors.muted, style = Type.meta)
+        Facts(facts(text(came), size, at), color = if (lost) colors.warning else colors.muted, style = Type.meta)
         if (lost) {
             Text(resources.hitchWords(file.why, file.comes), color = colors.muted, style = Type.body.breaking)
             if (file.mayTryAgain) Act(text(R.string.try_again), { actions.resume(file.ref) }, Modifier.padding(top = 6.dp), Look.Plain)
@@ -208,10 +209,8 @@ internal fun FileSheet(
         val choices = Triple(file.stage, waits, file.mayTryAgain)
         Column(Modifier.fillMaxWidth().calmAbout(choices).verticalScroll(rememberScrollState()).padding(vertical = 14.dp)) {
             Text(withoutDisguise(file.name), Modifier.padding(horizontal = Edge).semantics { heading() }, style = Type.title)
-            val about = listOfNotNull(file.size?.let(resources::bytes), from, file.note)
-            if (about.isNotEmpty()) {
-                Text(about.joinToString(CoreText.AND), Modifier.padding(horizontal = Edge).padding(top = 2.dp), color = colors.muted, style = Type.body)
-            }
+            val about = facts(file.size?.let(resources::bytes), from, file.note)
+            Facts(about, Modifier.padding(horizontal = Edge).padding(top = 2.dp), color = colors.muted, style = Type.body)
             Box(Modifier.padding(top = 10.dp))
             val line =
                 @Composable { icon: ImageVector, name: Int, danger: Boolean, act: () -> Unit ->

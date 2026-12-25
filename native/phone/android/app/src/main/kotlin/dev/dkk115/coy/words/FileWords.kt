@@ -43,8 +43,8 @@ fun Resources.stageWords(stage: Stage, comes: Boolean, there: Boolean, awaitsWif
     else -> text(R.string.file_waiting)
 }
 
-/** What a question about files says. [why]: who sends them. */
-data class QuestionWords(val title: String, val what: String, val why: String?, val note: String?)
+/** What a question about files says. [what]: the name of the file, or how many they are. [why]: who sends them. */
+data class QuestionWords(val title: String, val what: String, val size: String, val why: String?, val note: String?)
 
 /** [session]: the title of the one whose agent sends it. */
 fun Resources.questionWords(question: FileQuestion, session: String?, computer: String? = null): QuestionWords {
@@ -68,7 +68,7 @@ fun Resources.questionWords(question: FileQuestion, session: String?, computer: 
             computer != null -> text(R.string.file_from, computer)
             else -> text(R.string.file_from_computer)
         }
-    return QuestionWords(text(title), listOf(what, left).joinToString(CoreText.AND), why, one?.note)
+    return QuestionWords(text(title), what, left, why, one?.note)
 }
 
 /** Why an agent's file was not sent, by the core's word for it (`files/send`, and the tool). */

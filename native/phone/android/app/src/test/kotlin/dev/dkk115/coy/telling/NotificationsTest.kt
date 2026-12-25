@@ -23,6 +23,9 @@ import dev.dkk115.coy.core.PhoneFailure
 import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
+import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.Parcel
+import dev.dkk115.coy.model.Stage
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -221,5 +224,15 @@ class NotificationsTest {
         app.sendBroadcast(Intent(app, StartReceiver::class.java).setAction(Intent.ACTION_BOOT_COMPLETED))
         settle()
         assertNotNull(shadowOf(app).nextStartedService)
+    }
+
+    @Test
+    fun `several facts are listed with a comma`() {
+        val came = Parcel(FileRef("pc", "1"), comes = true, name = "app.apk", size = 47_900_000, stage = Stage.Done)
+        val notes = Notifications(app, { false }, { false })
+        val texts = listOf(notes.drawn(FileNote.Came("pc", listOf(came), null)), notes.staying(Stay(listOf("Office" to true), working = 3, waiting = 2)))
+        for (text in texts.map { it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }) {
+            assertTrue(text, Regex("[^,]+, [^,]+").matches(text) && '\u00b7' !in text)
+        }
     }
 }
