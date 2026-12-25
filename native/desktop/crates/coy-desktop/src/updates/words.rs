@@ -281,6 +281,15 @@ pub fn after_going_back(kind: Kind) -> &'static str {
     }
 }
 
+/// For whom Coy is installed, in the words of the setup. Nobody has installed one that was unpacked.
+pub fn for_whom(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Shared => Some("For all accounts of this computer"),
+        Kind::Installed => Some("Only for me"),
+        Kind::Unpacked | Kind::NoRelease => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use coy_release::version;
@@ -453,7 +462,7 @@ mod tests {
         let waits = ways.into_iter().flat_map(|way| [waiting(way), restart(Some(way))]);
         let choices = [Choice::ByItself, Choice::Tell, Choice::Never].into_iter();
         let choices = choices.flat_map(|of| kinds.into_iter().flat_map(move |kind| <[_; 2]>::from(choice(of, kind))));
-        let places = kinds.into_iter().flat_map(|kind| [before(kind), after_going_back(kind)]);
+        let places = kinds.into_iter().flat_map(|kind| [before(kind), after_going_back(kind)].into_iter().chain(for_whom(kind)));
         // What waits for an administrator, in each state and on each system.
         let states = [false, true].into_iter().flat_map(|a| [false, true].into_iter().flat_map(move |b| [false, true].map(|c| (a, b, c))));
         let asked = states.map(|(putting_in, without_rights, windows)| installing(&Seen { putting_in, without_rights, windows, ..of(Kind::Shared) }));
