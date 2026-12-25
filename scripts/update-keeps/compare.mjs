@@ -16,7 +16,7 @@ export function toOpen(tags) {
 
 /** These move with the use of a home, or name the program that is asked. */
 const MOVES =
-  /\/(activityAt|cache\/touchedAt|currentVersion|idleSince|lastMessagePreview|latestVersion|messageCount|promptHistoryList|updatedAt)$/;
+  /\/(activityAt|cache\/touchedAt|currentVersion|idleSince|lastCheckedAt|lastMessagePreview|latestVersion|messageCount|promptHistoryList|updatedAt)$/;
 
 /** The core lays out the files that it ships in a folder named after what is in them: with a file that changes, all of them move. */
 const place = (value) =>
