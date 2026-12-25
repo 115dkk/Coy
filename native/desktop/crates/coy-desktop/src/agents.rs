@@ -1,9 +1,11 @@
 //! Settings, Agents (WorkflowsView.tsx, workflow-dialogs.tsx): the sub-agents that a conversation can hand work to, which of them
 //! are on, the model each works with and what it is told. The core lists them in its `agents` section. A switch or a model counts
 //! at once; a text is saved by hand. An agent without a model of its own works with the core's main one, which is not the
-//! conversation's, so the page names the model instead of saying whose it is.
+//! conversation's, so the page names the model instead of saying whose it is. Beside its own it may have a fallback, to which the
+//! core goes when that one is not available; the list does not say so, because it is no part of how the agent works on a usual day.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,7 +27,7 @@ use crate::composer::RouteLabel;
 use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts;
-use crate::model_picker::{ModelPicker, Models, Names, PickerEvent, RoutePick, effort_key};
+use crate::model_picker::{ModelChoice, ModelPicker, Models, Names, PickerEvent, RoutePick, effort_key, matches_route};
 use crate::provider_model::Tone;
 use crate::settings::Place;
 use crate::strings::{I18n, t, t_with};
@@ -36,12 +38,16 @@ use crate::widgets::{self, Look};
 const EXPLORE: &str = "explore";
 /// Works in the background. The text that the core keeps for it reaches nothing that Coy shows, so the page offers none.
 const MAINTAINER: &str = "maintainer";
+/// So begin the ids of the providers that are agents themselves and bring their own tools.
+const AGENT_PROVIDER: &str = "acp-";
 /// The most characters a name may have; Mixdog's limit.
 const LONGEST_NAME: usize = 64;
 /// The ids that the core keeps for itself: its head's, and those of its own jobs (`src/defaults/agents.json`). It writes a new agent
 /// under one of them and never lists it, so what the person typed would be out of reach.
 const KEPT: [&str; 4] = ["lead", "explore-agent", "cycle1-agent", "title-agent"];
 const TAKEN: &str = "That name is already in use. Choose another name.";
+/// Reads `None`.
+const NO_FALLBACK: &str = "Fallback model: None";
 /// The core lists an agent that was just made within moments, or never.
 const LISTED_WITHIN: Duration = Duration::from_secs(3);
 
@@ -70,6 +76,8 @@ struct Agent {
     on: bool,
     /// The model of its own.
     route: Option<RouteLabel>,
+    /// What the core goes to when that one is not available, in this order and as the core has it. The page changes the first.
+    fallbacks: Vec<Value>,
     /// The model it works with while it has none of its own, once there is one.
     main: Option<RouteLabel>,
     /// The person changed one that comes with Coy.
@@ -88,10 +96,11 @@ impl Agent {
         let name = row["label"].as_str().filter(|name| !name.trim().is_empty()).unwrap_or(&id).to_owned();
         let route = RouteLabel::from_value(&row["route"]);
         let (route, main) = if row["routeConfigured"] == true { (route, None) } else { (None, route) };
+        let fallbacks = route.as_ref().map(|own| in_force(own, row["route"]["fallbacks"].as_array().into_iter().flatten().cloned())).unwrap_or_default();
         // Switched on without a model, Explore still does nothing.
         let on = row["disabled"] != true && (id != EXPLORE || route.is_some());
         let about = row["description"].as_str().unwrap_or_default().trim().to_owned();
-        Some(Agent { name, about, on, route, main, changed: row["userOverride"] == true, of_plugin: row["plugin"].is_string(), id })
+        Some(Agent { name, about, on, route, fallbacks, main, changed: row["userOverride"] == true, of_plugin: row["plugin"].is_string(), id })
     }
 
     /// The person's own come first: one that was just made shall be seen. Those of plugins come last.
@@ -142,10 +151,46 @@ impl Agent {
         }
     }
 
-    /// How it stands with `pick` as its model. A model is what Explore waited for, so it goes on with it.
+    /// How it stands with `pick` as its model. A model is what Explore waited for, so it goes on with it. A model that was a fallback until
+    /// now is none any more.
     fn with_model(&self, pick: &RoutePick) -> Agent {
-        Agent { route: Some(pick.label()), on: self.on || self.wants_model(), ..self.clone() }
+        let route = pick.label();
+        let fallbacks = in_force(&route, self.fallbacks.iter().cloned());
+        Agent { route: Some(route), fallbacks, on: self.on || self.wants_model(), ..self.clone() }
     }
+
+    /// The first fallback.
+    fn fallback(&self) -> Option<RouteLabel> {
+        RouteLabel::from_value(self.fallbacks.first()?)
+    }
+
+    /// How it stands with `pick` as its first fallback, or without the one it has: the next one, if there is one, is the first then.
+    fn with_fallback(&self, pick: Option<&RoutePick>) -> Agent {
+        let others = self.fallbacks.iter().skip(1).cloned();
+        let fallbacks = self.route.as_ref().map(|own| in_force(own, pick.map(RoutePick::value).into_iter().chain(others)));
+        Agent { fallbacks: fallbacks.unwrap_or_default(), ..self.clone() }
+    }
+
+    /// Whether the core takes `model` for it. Explore searches with the core's own tools, which another agent does not run.
+    fn takes(&self, model: &ModelChoice) -> bool {
+        self.id != EXPLORE || !model.provider.starts_with(AGENT_PROVIDER)
+    }
+
+    /// Whether `model` can stand in for its own. The same model at another provider can.
+    fn takes_as_fallback(&self, model: &ModelChoice) -> bool {
+        self.takes(model) && !self.route.as_ref().is_some_and(|own| matches_route(model, own))
+    }
+}
+
+/// The fallbacks that the core goes to from `own`. One that names the same model of the same provider as `own`, or as one before it, is
+/// passed over there, and the core refuses to save it.
+fn in_force(own: &RouteLabel, fallbacks: impl Iterator<Item = Value>) -> Vec<Value> {
+    let mut before = vec![(own.provider.clone(), own.model.clone())];
+    let mut is_new = |fallback: &Value| {
+        let named = RouteLabel::from_value(fallback).map(|route| (route.provider, route.model));
+        named.filter(|named| !before.contains(named)).map(|named| before.push(named)).is_some()
+    };
+    fallbacks.filter(|fallback| is_new(fallback)).collect()
 }
 
 /// What an agent is told, as the core keeps it.
@@ -348,6 +393,8 @@ pub struct AgentsPanel {
     names: Names,
     /// The model of the agent that is open.
     picker: Entity<ModelPicker>,
+    /// Its first fallback.
+    fallback: Entity<ModelPicker>,
     editor: Option<Editor>,
     place: Place,
     turn: Turn,
@@ -364,7 +411,7 @@ pub struct AgentsPanel {
     /// What went wrong, and the core's words for it.
     error: Option<(SharedString, Option<SharedString>)>,
     following: Option<Task<()>>,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 /// What the page asks of the window: the models, and the way to the providers.
@@ -373,12 +420,16 @@ impl EventEmitter<PickerEvent> for AgentsPanel {}
 impl AgentsPanel {
     pub fn new(core: Option<Core>, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let picker = cx.new(|cx| ModelPicker::for_settings(window, cx));
-        let subscription = cx.subscribe(&picker, |this, _, event: &PickerEvent, cx| match event {
-            PickerEvent::Picked(pick) => this.pick(pick, cx),
-            PickerEvent::Opened => cx.emit(PickerEvent::Opened),
-            PickerEvent::Providers => cx.emit(PickerEvent::Providers),
-            PickerEvent::Default(_) => {}
-        });
+        let fallback = cx.new(|cx| ModelPicker::for_settings(window, cx).while_unset(NO_FALLBACK));
+        let mut follow = |picker: &Entity<ModelPicker>, picked: fn(&mut Self, &RoutePick, &mut Context<Self>)| {
+            cx.subscribe(picker, move |this, _, event: &PickerEvent, cx| match event {
+                PickerEvent::Picked(pick) => picked(this, pick, cx),
+                PickerEvent::Opened => cx.emit(PickerEvent::Opened),
+                PickerEvent::Providers => cx.emit(PickerEvent::Providers),
+                PickerEvent::Default(_) => {}
+            })
+        };
+        let subscriptions = [follow(&picker, Self::pick), follow(&fallback, |this, pick, cx| this.set_fallback(Some(pick), cx))];
         let mut panel = AgentsPanel {
             core: None,
             link: 0,
@@ -388,6 +439,7 @@ impl AgentsPanel {
             models: Models::default(),
             names: Names::default(),
             picker,
+            fallback,
             editor: None,
             place,
             turn: Turn::default(),
@@ -398,7 +450,7 @@ impl AgentsPanel {
             refocus: true,
             error: None,
             following: None,
-            _subscription: subscription,
+            _subscriptions: subscriptions,
         };
         panel.set_core(core, window, cx);
         panel
@@ -450,9 +502,20 @@ impl AgentsPanel {
     }
 
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
-        (self.models, self.names) = (models.clone(), names.clone());
-        self.picker.update(cx, |picker, cx| picker.set_models(models, names, cx));
+        (self.models, self.names) = (models, names);
+        self.show_choices(cx);
         cx.notify();
+    }
+
+    /// Lists in both pickers what the open agent can have there.
+    fn show_choices(&mut self, cx: &mut Context<Self>) {
+        let agent = self.opened().cloned();
+        type Takes = fn(&Agent, &ModelChoice) -> bool;
+        for (picker, takes) in [(&self.picker, Agent::takes as Takes), (&self.fallback, Agent::takes_as_fallback)] {
+            let known = self.models.known.iter().filter(|model| agent.as_ref().is_none_or(|agent| takes(agent, model)));
+            let models = Models { known: Rc::new(known.cloned().collect()), ..self.models };
+            picker.update(cx, |picker, cx| picker.set_models(models, self.names.clone(), cx));
+        }
     }
 
     /// The agent as it will stand.
@@ -470,12 +533,15 @@ impl AgentsPanel {
     }
 
     fn show_model(&mut self, cx: &mut Context<Self>) {
-        let route = self.opened().and_then(|agent| agent.route.clone());
+        let (route, fallback) = self.opened().map(|agent| (agent.route.clone(), agent.fallback())).unwrap_or_default();
         let idle = self.opened().is_some_and(|agent| self.idle(&agent.id));
-        self.picker.update(cx, |picker, cx| {
-            picker.set_routes(route, None, cx);
-            picker.set_enabled(idle, cx);
-        });
+        for (picker, route) in [(&self.picker, route), (&self.fallback, fallback)] {
+            picker.update(cx, |picker, cx| {
+                picker.set_routes(route, None, cx);
+                picker.set_enabled(idle, cx);
+            });
+        }
+        self.show_choices(cx);
         cx.notify();
     }
 
@@ -539,7 +605,15 @@ impl AgentsPanel {
 
     fn pick(&mut self, pick: &RoutePick, cx: &mut Context<Self>) {
         let Some(next) = self.opened().map(|agent| agent.with_model(pick)) else { return };
-        let route = route_of(pick, next.on);
+        let mut route = route_of(pick, next.on);
+        // Without a word about them the core keeps those it has, and one of them may be the model now.
+        route["fallbacks"] = json!(next.fallbacks);
+        self.set_route(next, route, cx);
+    }
+
+    fn set_fallback(&mut self, pick: Option<&RoutePick>, cx: &mut Context<Self>) {
+        let Some(next) = self.opened().map(|agent| agent.with_fallback(pick)) else { return };
+        let Some(route) = fallbacks_of(&next) else { return };
         self.set_route(next, route, cx);
     }
 
@@ -548,7 +622,7 @@ impl AgentsPanel {
         // The others say which model that is.
         let main = self.agents.iter().flatten().find_map(|agent| agent.main.clone());
         let dropping = Core::drop_agent_model(core.client.clone(), agent.id.clone(), agent.on);
-        self.change(Agent { route: None, main, ..agent }, dropping, cx);
+        self.change(Agent { route: None, fallbacks: Vec::new(), main, ..agent }, dropping, cx);
     }
 
     // ── the text ──
@@ -574,6 +648,10 @@ impl AgentsPanel {
         self.error = None;
         self.turn.next();
         self.place.open();
+        // A list that is still open was another agent's: a picker closes it when it takes no pick.
+        for picker in [&self.picker, &self.fallback] {
+            picker.update(cx, |picker, cx| picker.set_enabled(false, cx));
+        }
         self.editor = Some(Editor { id, held: None, name, about, text, saving: false, made: None, _subscriptions: subscriptions });
         self.show_model(cx);
         self.read_text(window, cx);
@@ -880,7 +958,7 @@ impl AgentsPanel {
         })
     }
 
-    /// Whether it is on, and its model: they count at once.
+    /// Whether it is on, its model and what stands in for it: they count at once.
     fn settings(&self, agent: &Agent, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let strings = cx.global::<I18n>().0;
         let on = t_with(cx, "Turn on {{name}}", &[("name", Arg::Str(&agent.name))]);
@@ -901,23 +979,27 @@ impl AgentsPanel {
             self.button("agent-no-model", t(cx, "Set no model"), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.set_no_model(cx))))
         });
-        // In a narrow window the model goes under its title.
-        let model = h_flex()
-            .w_full()
-            .flex_wrap()
-            .py(px(14.))
-            .gap_x(px(24.))
-            .gap_y(px(8.))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w(px(180.))
-                    .gap(px(4.))
-                    .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(t(cx, "Model")))
-                    .children(help),
-            )
-            .child(h_flex().max_w_full().min_w_0().gap(px(6.)).children(none).child(self.picker.clone()));
-        widgets::card(vec![on, model.into_any_element()], app)
+        let model = choice(t(cx, "Model"), help, h_flex().gap(px(6.)).children(none).child(self.picker.clone()), false, app);
+        widgets::card(vec![on, model, self.fallback_choice(agent, ready, app, cx)], app)
+    }
+
+    /// The core keeps a fallback only behind a model of the agent's own, so without one there is nothing to pick yet.
+    fn fallback_choice(&self, agent: &Agent, ready: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let help = t(cx, "Used in place of the model when that one is not available.");
+        // Only other ways of changing the settings make more than one.
+        let more = agent.fallbacks.len().saturating_sub(1);
+        let more = (more > 0).then(|| t_with(cx, "Further fallback models after it: {{total}}", &[("total", Arg::Int(more as i64))]));
+        let help = [help].into_iter().chain(more).map(|help| widgets::muted(help, app));
+        let control = if agent.route.is_none() {
+            h_flex().min_h(px(28.)).child(widgets::muted(t(cx, "Pick a model for this agent first."), app))
+        } else {
+            let none = (!agent.fallbacks.is_empty()).then(|| {
+                self.button("agent-no-fallback", t(cx, "Set no fallback model"), Look::Plain, ready, app)
+                    .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.set_fallback(None, cx))))
+            });
+            h_flex().gap(px(6.)).children(none).child(self.fallback.clone())
+        };
+        choice(t(cx, "Fallback model"), help, control, true, app)
     }
 
     /// What it is told: for one that comes with Coy its text alone, for the person's own its name and its use too.
@@ -990,6 +1072,30 @@ impl AgentsPanel {
     }
 }
 
+/// A setting whose control goes under its title where the window is narrow. If it is too wide even there, what stands first in it goes below the
+/// rest, so that a button leaves the model's name readable.
+fn choice(title: SharedString, help: impl IntoIterator<Item = Div>, control: Div, last: bool, app: &AppTheme) -> AnyElement {
+    let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title);
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .py(px(14.))
+        .gap_x(px(24.))
+        .gap_y(px(8.))
+        .when(!last, |row| row.border_b_1().border_color(app.border_muted))
+        .child(v_flex().flex_1().min_w(px(180.)).gap(px(4.)).child(title).children(help))
+        .child(control.max_w_full().min_w_0().flex_wrap_reverse())
+        .into_any_element()
+}
+
+/// What `route/set` takes for other fallbacks: which model they stand in for, of which the core keeps the rest as it is, and all of them.
+/// Without the model it would only read the word about the switch. `None` for an agent without a model of its own: the core would give it
+/// the main one.
+fn fallbacks_of(agent: &Agent) -> Option<Value> {
+    let own = agent.route.as_ref()?;
+    Some(json!({ "provider": own.provider, "model": own.model, "fallbacks": agent.fallbacks, "disabled": !agent.on }))
+}
+
 /// What `route/set` takes for a pick. A model alone would switch the agent on.
 fn route_of(pick: &RoutePick, on: bool) -> Value {
     let mut route = pick.value();
@@ -1039,7 +1145,9 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{Agent, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, SHIPPED, TAKEN, Told, Turn, is_kept, is_listed, no_model, route_of};
+    use super::{
+        Agent, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, NO_FALLBACK, SHIPPED, TAKEN, Told, Turn, fallbacks_of, is_kept, is_listed, no_model, route_of,
+    };
     use crate::model_picker::{ModelChoice, Models, Names, RoutePick};
     use crate::settings::Category;
 
@@ -1108,6 +1216,68 @@ mod tests {
         assert_eq!(route_of(&pick(), false), json!({ "provider": "p", "model": "own", "effort": "high", "disabled": true }));
         assert_eq!(route_of(&pick(), true)["disabled"], false);
         assert_eq!((no_model(true), no_model(false)), (json!({ "provider": "" }), json!({ "provider": "", "disabled": true })));
+    }
+
+    /// An agent on `p/main` with these fallbacks, as provider and model.
+    fn with_fallbacks(id: &str, fallbacks: &[(&str, &str)]) -> Agent {
+        let fallbacks: Vec<Value> = fallbacks.iter().map(|(provider, model)| json!({ "provider": provider, "model": model, "contextPercent": 50 })).collect();
+        agent(id, json!({ "routeConfigured": true, "route": { "provider": "p", "model": "main", "effort": "low", "fallbacks": fallbacks } }))
+    }
+
+    fn named(agent: &Agent) -> Vec<String> {
+        agent.fallbacks.iter().map(|it| format!("{}/{}", it["provider"].as_str().unwrap(), it["model"].as_str().unwrap())).collect()
+    }
+
+    #[test]
+    fn the_fallbacks_are_those_that_the_core_goes_to() {
+        let several = with_fallbacks("worker", &[("p", "main"), ("q", "main"), ("p", "own"), ("q", "main")]);
+        assert_eq!(named(&several), ["q/main", "p/own"], "the same model at another provider is one, the agent's own is none");
+        assert_eq!(several.fallback().map(|route| (route.provider, route.model)), Some((Some("q".into()), "main".into())));
+        let main = agent("worker", json!({ "route": { "provider": "p", "model": "main", "fallbacks": [{ "provider": "p", "model": "own" }] } }));
+        assert!(main.fallbacks.is_empty() && main.fallback().is_none(), "those of the main model are not the agent's");
+    }
+
+    #[test]
+    fn a_fallback_that_becomes_the_model_is_none_any_more() {
+        let several = with_fallbacks("worker", &[("q", "main"), ("p", "own"), ("q", "own")]);
+        assert_eq!(named(&several.with_model(&pick())), ["q/main", "q/own"]);
+        let other = RoutePick { effort: None, model: "third".into(), ..pick() };
+        assert_eq!(named(&several.with_model(&other)), ["q/main", "p/own", "q/own"], "another model changes nothing about them");
+    }
+
+    #[test]
+    fn the_first_fallback_is_changed_and_the_others_stay_behind_it() {
+        let several = with_fallbacks("worker", &[("q", "main"), ("p", "own"), ("q", "own")]);
+        let third = RoutePick { model: "third".into(), ..pick() };
+        let changed = several.with_fallback(Some(&third));
+        assert_eq!(named(&changed), ["p/third", "p/own", "q/own"]);
+        assert_eq!((changed.fallback(), &changed.fallbacks[1]), (Some(third.label()), &several.fallbacks[1]), "the others as the core has them");
+        assert_eq!(named(&several.with_fallback(Some(&pick()))), ["p/own", "q/own"], "one of the others becomes the first, and is not there twice");
+        assert_eq!(named(&several.with_fallback(None)), ["p/own", "q/own"]);
+        assert!(with_fallbacks("worker", &[("q", "main")]).with_fallback(None).fallbacks.is_empty());
+        assert!(agent("worker", json!({})).with_fallback(Some(&pick())).fallbacks.is_empty(), "there is no model for it to stand in for");
+    }
+
+    #[test]
+    fn fallbacks_are_saved_with_the_model_and_the_switch_as_they_are() {
+        let off = with_fallbacks("worker", &[]).with_fallback(Some(&pick()));
+        let fallbacks = json!([{ "provider": "p", "model": "own", "effort": "high" }]);
+        assert_eq!(fallbacks_of(&off), Some(json!({ "provider": "p", "model": "main", "fallbacks": fallbacks, "disabled": true })));
+        let none = fallbacks_of(&Agent { on: true, ..off }.with_fallback(None)).unwrap();
+        assert_eq!((&none["fallbacks"], &none["disabled"]), (&json!([]), &json!(false)), "an empty list takes them away, and none would leave them");
+        assert_eq!(fallbacks_of(&agent("worker", json!({}))), None, "the core would give it the main model as its own");
+    }
+
+    #[test]
+    fn a_picker_lists_what_the_core_takes_there() {
+        let model = |provider: &str, id: &str| ModelChoice::plain(provider, id, None);
+        let worker = with_fallbacks("worker", &[]);
+        assert!(!worker.takes_as_fallback(&model("p", "main")) && worker.takes(&model("p", "main")));
+        assert!(worker.takes_as_fallback(&model("q", "main")) && worker.takes_as_fallback(&model("p", "own")));
+        let another = model("acp-antigravity", "x");
+        assert!(worker.takes_as_fallback(&another) && with_fallbacks(MAINTAINER, &[]).takes_as_fallback(&another));
+        let explore = with_fallbacks(EXPLORE, &[]);
+        assert!(!explore.takes(&another) && !explore.takes_as_fallback(&another), "it searches with the core's own tools");
     }
 
     #[test]
@@ -1212,8 +1382,10 @@ mod tests {
             "Create",
             "Creating…",
             "Saving…",
+            NO_FALLBACK,
         ]) {
             assert_ne!(ko.t(text), text);
         }
+        assert_eq!(Strings::new(Locale::En).t(NO_FALLBACK), "None");
     }
 }

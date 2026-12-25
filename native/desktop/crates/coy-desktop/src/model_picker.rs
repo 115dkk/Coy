@@ -28,7 +28,7 @@ use crate::working_mark::WorkingMark;
 
 const DAYBREAK_OFF: &str = "off";
 
-fn matches_route(model: &ModelChoice, route: &RouteLabel) -> bool {
+pub fn matches_route(model: &ModelChoice, route: &RouteLabel) -> bool {
     model.id == route.model && route.provider.as_deref() == Some(model.provider.as_str())
 }
 
