@@ -1,5 +1,5 @@
-//! A page as a document: what the agent is building on this computer, beside the conversation, and the web, once that is open
-//! ([`leads::web_is_open`]). Until then an address elsewhere goes to the person's own browser (docs/adr/0009).
+//! A page as a document: what the agent is building on this computer, beside the conversation, and the web, unless
+//! the person has switched that off ([`leads::web_is_open`]). Then an address elsewhere goes to their own browser (docs/adr/0009).
 //!
 //! The page is painted by the engine, a program of its own. The core gives a page and starts the engine for it; after that this document
 //! speaks to the engine directly.
@@ -57,6 +57,7 @@ use super::folder::Folder;
 use super::keys;
 use super::side::{band_button, reachable, small_button};
 use crate::connection::Core;
+use crate::prefs::Prefs;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
@@ -1127,13 +1128,14 @@ impl PageDocument {
     /// What a person has to know, with what can be done about it.
     fn below_the_bar(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let line = self.line.as_ref()?;
-        let open = web_is_open();
+        // A website that opened here if the person had not switched that off. They can have it from here, too.
+        let off = |url: &Url| !web_is_open() && engine_of(url, true) == Some(Shows::Web);
         let words = match line {
-            Line::NoAddress => t(cx, hint(open)),
-            Line::Elsewhere(_) if open => t(cx, "Only the web and pages of this computer open here."),
-            Line::Elsewhere(_) => t(cx, "Only pages of this computer open here."),
-            Line::Went(_) if open => t(cx, "Only the web and pages of this computer open here, so this one opened in your browser."),
-            Line::Went(_) => t(cx, "Only pages of this computer open here, so this one opened in your browser."),
+            Line::NoAddress => t(cx, HINT),
+            Line::Elsewhere(url) if off(url) => t(cx, "Your settings open websites in your browser."),
+            Line::Elsewhere(_) => t(cx, "This address only opens in your browser."),
+            Line::Went(url) if off(url) => t(cx, "Your settings open websites in your browser, so this one was opened there."),
+            Line::Went(_) => t(cx, "This address only opens in your browser, so it was opened there."),
             Line::Wants(_) => t(cx, "The page wants to open another one."),
             Line::Home(_) => t(cx, "The page wants to go to a page of this computer."),
             Line::Outside(_) => t(cx, "The page wants to go to an address that only opens in your browser."),
@@ -1151,15 +1153,26 @@ impl PageDocument {
             Line::Went(url) => (url, None),
             Line::NoAddress | Line::TooLong | Line::DiskFull | Line::Unread(_) => return Some(self.note(words, None, None, app, cx)),
         };
-        let button = button.map(|(label, act)| {
-            let url = url.clone();
-            let button = widgets::button("follow", label, Look::Plain, true, app);
-            button.on_click(cx.listener(move |this, _, window, cx| {
-                this.put_away(window, cx);
-                act(this, url.clone(), window, cx);
-            }))
+        let here: Option<(SharedString, Act)> = off(url).then(|| {
+            let open: Act = |this, url, window, cx| {
+                Prefs::update(cx, |prefs| prefs.web_in_browser = false);
+                open_the_web(true);
+                this.leads_on(url, window, cx);
+            };
+            (t(cx, "Open here from now on"), open)
         });
-        Some(self.note(words, Some(address::shown(url.as_str()).into()), button.map(IntoElement::into_any_element), app, cx))
+        let ways = [here.map(|way| ("here", way)), button.map(|way| ("follow", way))].into_iter().flatten();
+        let buttons: Vec<_> = ways
+            .map(|(id, (label, act))| {
+                let url = url.clone();
+                widgets::button(id, label, Look::Plain, true, app).on_click(cx.listener(move |this, _, window, cx| {
+                    this.put_away(window, cx);
+                    act(this, url.clone(), window, cx);
+                }))
+            })
+            .collect();
+        let buttons = (!buttons.is_empty()).then(|| h_flex().flex_none().gap(px(6.)).children(buttons).into_any_element());
+        Some(self.note(words, Some(address::shown(url.as_str()).into()), buttons, app, cx))
     }
 
     fn note(&self, words: SharedString, about: Option<SharedString>, button: Option<AnyElement>, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -1235,7 +1248,7 @@ impl PageDocument {
         };
         let (words, why, button) = match &self.state {
             State::There | State::Comes { .. } => return None,
-            State::Blank => (t(cx, hint(web_is_open())), None, None),
+            State::Blank => (t(cx, HINT), None, None),
             State::Unfit(site) => {
                 let address = [("address", Arg::Str(site.name))];
                 let words = match site.lacks {
@@ -1324,13 +1337,8 @@ impl PageDocument {
     }
 }
 
-/// What stands where there is no address yet, and is said of a text that is none. `open`: whether the web opens here.
-fn hint(open: bool) -> &'static str {
-    match open {
-        true => "Type an address, such as example.com or localhost:3000.",
-        false => "Type the address of a page that runs on this computer, such as localhost:3000.",
-    }
-}
+/// What stands where there is no address yet, and is said of a text that is none.
+const HINT: &str = "Type an address, such as example.com or localhost:3000.";
 
 fn says(words: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     move |window, cx| Tooltip::new(words.clone()).build(window, cx)
@@ -1501,7 +1509,7 @@ mod tests {
 
     #[test]
     fn what_can_be_typed_is_said_in_every_language() {
-        assert_eq!(crate::strings::tests::untranslated([hint(true), hint(false)]), [""; 0]);
+        assert_eq!(crate::strings::tests::untranslated([HINT]), [""; 0]);
     }
 
     #[test]

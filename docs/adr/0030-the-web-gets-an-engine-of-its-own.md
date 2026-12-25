@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-24). The web stays closed until the trial at the end of this page has passed, but for whoever switches it on
+status: accepted (2026-12-24). The web is open since 0.2.0, and can be switched off
 ---
 
 # The web gets an engine of its own
@@ -48,6 +48,15 @@ On Windows the system connects as well. Asked to judge a certificate, it fetches
 - **A sign-in goes to the web and comes back** with the cookies of both sides, tried with a server on this computer and a redirect on the web. When the person had typed the address and its server sent the tab to the web at once, the way back waited for a button, for nobody had clicked in a page. An address that was typed, a link elsewhere in Coy and loading anew count now like a click, for that one server on this computer and for the same ten seconds.
 - **Whoever tries sites wants to leave no sign-in behind**, above all on a computer that others use. A button in Settings, General throws away what pages have stored, for both engines (`browser/surface/clear`). The core does it, because an engine has its profile open for as long as it runs: it ends both, deletes their profiles, and lets nobody start one meanwhile. The tabs that were open load their pages anew.
 - **The page itself was tried only by addresses that say where they lead.** The self test of the engine lets it go by a name of the web that leads to this computer as well, and there the rule for addresses alone stands in its way.
+
+## The web is open (2026-12-25)
+
+The owner typed a site into the tab of 0.1.0 and was told that only pages of this computer open there. The switch was in Settings, and nothing in the tab said so. The trial had shown by then that most of the sites of ADR 0002's table can be used, on Linux. So the web is open for everybody, and what a site needs that Servo does not have is found out by using it.
+
+- **The switch stays** (Settings, General) and is on. When it is off, a website that is typed into the tab says so, and one button has it open there from then on.
+- **Links in a conversation still go to the person's browser**, where they are signed in. The menu of the right button opens them in a tab.
+- **What is said of an address that a tab cannot show** (a device in the home network, another kind of link) names that address, and no longer everything that the tab is not for.
+- `COY_WEB_IN_TAB` is gone.
 
 ## In which order
 

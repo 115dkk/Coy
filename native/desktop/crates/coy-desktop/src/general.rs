@@ -36,8 +36,8 @@ const COMPACTION: [(&str, &str, &str); 2] = [
 
 /// Whether the page tab opens the web: the title and what it does.
 const WEB: (&str, &str) = (
-    "Open websites in page tabs (trial)",
-    "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.",
+    "Open websites in page tabs",
+    "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, websites open in your browser.",
 );
 
 /// What clears it: the title, what goes, the button, and the question before it.
@@ -150,8 +150,8 @@ impl GeneralPanel {
 
     /// The page tab: whether it opens the web, and what its pages have stored.
     fn page_tab(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
-        let switch = Switch::new("web-in-tab").checked(Prefs::get(cx).web_in_tab).on_click(cx.listener(|_, on: &bool, _, cx| {
-            Prefs::update(cx, |prefs| prefs.web_in_tab = *on);
+        let switch = Switch::new("web-in-tab").checked(!Prefs::get(cx).web_in_browser).on_click(cx.listener(|_, on: &bool, _, cx| {
+            Prefs::update(cx, |prefs| prefs.web_in_browser = !*on);
             page::open_the_web(*on);
             cx.notify();
         }));

@@ -619,11 +619,10 @@ test('the release builds neither restore nor save a cache', () => {
   }
 });
 
-// A release's page tab opens pages of this computer only until the trial of ADR 0030 has passed. For a trial by hand the desktop is told
-// otherwise when it starts, and no release tells itself. The feature is the engine's alone, for its own trial.
-test('no release opens the web in its page tab', () => {
+// Whether the page tab opens the web is a setting of the person's (ADR 0030). The feature of that name is the engine's alone, for its own trial.
+test('no release has the feature for the trial of the web in its engine', () => {
   const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
-  assert.doesNotMatch(read('.github/workflows/release.yml'), /the-web|the_web|COY_WEB_IN_TAB/);
+  assert.doesNotMatch(read('.github/workflows/release.yml'), /the-web|the_web/);
   assert.match(read('.github/workflows/servo-spike.yml'), /inputs\.the_web && 'the-web' \|\| ''/);
   const steps = Object.values(release.jobs).flatMap((job) => job.steps ?? []);
   const engines = steps.filter((step) => step.uses === './.github/actions/build-engine');
@@ -632,11 +631,6 @@ test('no release opens the web in its page tab', () => {
   for (const crate of ['native/desktop/crates/coy-page-link', 'native/desktop/crates/coy-desktop']) {
     assert.doesNotMatch(read(`${crate}/Cargo.toml`), /the-web|^default = /m, crate);
   }
-  const leads = read('native/desktop/crates/coy-desktop/src/workbench/page/leads.rs');
-  assert.match(
-    leads,
-    /pub fn web_is_open\(\) -> bool \{[^}]*var_os\("COY_WEB_IN_TAB"\)\.is_some_and\(\|value\| value == "1"\)/
-  );
   assert.doesNotMatch(read('native/coy-engine/crates/coy-engine/Cargo.toml'), /^default = /m);
   // The core tells an engine what it shows (ADR 0030). What it is built with has no say in that: the feature brings the program's `--trial`.
   assert.match(read('native/coy-engine/crates/coy-engine/Cargo.toml'), /^the-web = \[\]$/m);

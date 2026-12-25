@@ -190,9 +190,9 @@ pub struct DesktopPrefs {
     /// Whether a conversation goes without the dots that stand for the person's messages. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_message_rail: bool,
-    /// Whether the page tab opens the web, which is on trial. Written only when it does.
+    /// Whether a website that is typed into the page tab opens in the person's browser. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub web_in_tab: bool,
+    pub web_in_browser: bool,
     /// Whether the page Plugins no longer says what Claude Code has on this computer. Written only when it does not.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_claude_plugins: bool,
