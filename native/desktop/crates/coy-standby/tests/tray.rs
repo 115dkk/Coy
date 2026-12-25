@@ -220,11 +220,13 @@ mod in_explorer {
 
     fn window(class: &str) -> HWND {
         let class: Vec<u16> = class.encode_utf16().chain([0]).collect();
+        // SAFETY: the name ends with a zero and lives until the call is over. Any title will do.
         unsafe { FindWindowW(class.as_ptr(), null()) }
     }
 
     /// Whether the tray does this with the icon of that window. It takes each icon once only.
     fn notify(what: u32, window: HWND) -> bool {
+        // SAFETY: zeros are a valid value of each field, and the size says how much of them there is. A window that is gone is an answer as well.
         unsafe {
             let mut data: NOTIFYICONDATAW = std::mem::zeroed();
             (data.cbSize, data.hWnd, data.uID, data.uFlags) = (size_of::<NOTIFYICONDATAW>() as u32, window, 1, NIF_TIP);
@@ -252,17 +254,21 @@ mod in_explorer {
         assert!(!notify(NIM_ADD, icon), "it is there");
         // Explorer says that it has begun anew, although it knows the icon.
         let created: Vec<u16> = "TaskbarCreated".encode_utf16().chain([0]).collect();
-        unsafe { SendMessageW(icon, RegisterWindowMessageW(created.as_ptr()), 0, 0) };
+        // SAFETY: the name ends with a zero and lives as long as this is called. The message carries nothing.
+        let begins_anew = || unsafe { SendMessageW(icon, RegisterWindowMessageW(created.as_ptr()), 0, 0) };
+        begins_anew();
         assert!(!notify(NIM_ADD, icon), "it is still there");
         // Explorer has forgotten it.
         assert!(notify(NIM_DELETE, icon));
         assert!(!notify(NIM_DELETE, icon), "it was there once");
-        unsafe { SendMessageW(icon, RegisterWindowMessageW(created.as_ptr()), 0, 0) };
+        begins_anew();
         assert!(!notify(NIM_ADD, icon), "it is there again");
 
+        // SAFETY: the message carries two numbers.
         unsafe { SendMessageW(icon, WM_APP + 1, 0, NIN_SELECT as isize) };
         program.hears("Act(Open, None)");
         // As the setup asks a Coy to end that has no window.
+        // SAFETY: the message carries nothing.
         unsafe { SendMessageW(icon, WM_CLOSE, 0, 0) };
         program.hears("Ends");
 
@@ -273,6 +279,7 @@ mod in_explorer {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         program.end();
+        // SAFETY: it takes whatever was a window once.
         assert_eq!(unsafe { IsWindow(icon) }, 0, "nothing of it is left");
     }
 }
