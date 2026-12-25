@@ -2,7 +2,7 @@
 //! are on, the model each works with and what it is told. The core lists them in its `agents` section. A switch or a model counts
 //! at once; a text is saved by hand. An agent without a model of its own works with that of the conversation that starts it. Beside its
 //! own it may have a fallback, to which the core goes when that one is not available; the list does not say so, because it is no part of
-//! how the agent works on a usual day.
+//! how the agent works on a usual day. Above them stands the head, for its plugins alone: its model is chosen where one writes.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -23,11 +23,14 @@ use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::account::error_text;
+use crate::allotment::{ASKING, Fold, HEAD, HEAD_ABOUT, HEAD_NAME, Line, Members, Who, change_button, first_of, short_words, sign};
 use crate::composer::RouteLabel;
 use crate::confirm::{Question, ask};
 use crate::connection::Core;
+use crate::extensions::Extensions;
 use crate::fonts;
 use crate::model_picker::{ModelChoice, ModelPicker, Models, Names, PickerEvent, RoutePick, effort_key, matches_route};
+use crate::plugins::{Plugin, ask_key};
 use crate::provider_model::Tone;
 use crate::settings::Place;
 use crate::strings::{I18n, t, t_with};
@@ -48,8 +51,12 @@ const KEPT: [&str; 4] = ["lead", "explore-agent", "cycle1-agent", "title-agent"]
 const TAKEN: &str = "That name is already in use. Choose another name.";
 /// Reads `None`.
 const NO_FALLBACK: &str = "Fallback model: None";
+/// What the sub-agents are, below their heading.
+const ABOUT: &str = "A sub-agent is a helper that takes on part of a task, works on it separately and reports back. Coy uses only those that are on.";
 /// What an agent works with that has no model of its own.
 const CONVERSATION: &str = "The model of the conversation";
+/// To take a plugin from one agent that everybody has makes a list of the others, which a new agent is not on.
+const ALL_BUT_ONE: &str = "If you turn off a plugin that all agents have, the others there are now keep it. Agents that you add later do not get it.";
 /// The core lists an agent that was just made within moments, or never.
 const LISTED_WITHIN: Duration = Duration::from_secs(3);
 
@@ -383,6 +390,10 @@ pub struct AgentsPanel {
     lists: usize,
     /// The agents whose switch or model is on its way to the core, as they will stand.
     changing: BTreeMap<String, Agent>,
+    /// The plugins, each with those who have it.
+    extensions: Entity<Extensions>,
+    /// The agent whose plugins are open to be chosen.
+    choosing: Option<String>,
     models: Models,
     names: Names,
     /// The model of the agent that is open.
@@ -405,14 +416,14 @@ pub struct AgentsPanel {
     /// What went wrong, and the core's words for it.
     error: Option<(SharedString, Option<SharedString>)>,
     following: Option<Task<()>>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// What the page asks of the window: the models, and the way to the providers.
 impl EventEmitter<PickerEvent> for AgentsPanel {}
 
 impl AgentsPanel {
-    pub fn new(core: Option<Core>, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(core: Option<Core>, extensions: Entity<Extensions>, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let picker = cx.new(|cx| ModelPicker::for_settings(window, cx));
         let fallback = cx.new(|cx| ModelPicker::for_settings(window, cx).while_unset(NO_FALLBACK));
         let mut follow = |picker: &Entity<ModelPicker>, picked: fn(&mut Self, &RoutePick, &mut Context<Self>)| {
@@ -424,13 +435,17 @@ impl AgentsPanel {
                 PickerEvent::Default(_) => {}
             })
         };
-        let subscriptions = [follow(&picker, Self::pick), follow(&fallback, |this, pick, cx| this.set_fallback(Some(pick), cx))];
+        let pickers = [follow(&picker, Self::pick), follow(&fallback, |this, pick, cx| this.set_fallback(Some(pick), cx))];
+        let [picked, fell_back] = pickers;
+        let subscriptions = [picked, fell_back, cx.observe(&extensions, |_, _, cx| cx.notify())];
         let mut panel = AgentsPanel {
             core: None,
             link: 0,
             agents: None,
             lists: 0,
             changing: BTreeMap::new(),
+            extensions,
+            choosing: None,
             models: Models::default(),
             names: Names::default(),
             picker,
@@ -640,6 +655,7 @@ impl AgentsPanel {
             cx.emit(PickerEvent::Opened);
         }
         self.error = None;
+        self.close_choice(cx);
         self.turn.next();
         self.place.open();
         // A list that is still open was another agent's: a picker closes it when it takes no pick.
@@ -654,6 +670,7 @@ impl AgentsPanel {
     /// The page is shown again. The texts are files, which another program may have changed.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         (self.shown, self.refocus) = (true, true);
+        self.extensions.update(cx, |lists, cx| lists.clear_error(cx));
         cx.notify();
     }
 
@@ -785,6 +802,7 @@ impl AgentsPanel {
     fn close(&mut self, cx: &mut Context<Self>) {
         self.leave();
         self.error = None;
+        self.close_choice(cx);
         self.read_explore(cx);
         cx.notify();
     }
@@ -851,7 +869,7 @@ impl AgentsPanel {
         let add = self
             .button("new-agent", t(cx, "New agent"), Look::Primary, connected, app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))));
-        let mut groups = Vec::new();
+        let mut groups: Vec<AnyElement> = self.head_group(app, cx).into_iter().collect();
         type Belongs = fn(&Agent) -> bool;
         let own: Belongs = |agent| !agent.built_in() && agent.plugin.is_none();
         let parts: [(&str, Option<AnyElement>, Belongs); 3] =
@@ -862,9 +880,19 @@ impl AgentsPanel {
                 continue;
             }
             let rows = agents.iter().enumerate().map(|(at, agent)| self.row(agent, at + 1 == agents.len(), app, cx)).collect();
-            groups.push(widgets::group(t(cx, title), action, rows, app).into_any_element());
+            let group = match title {
+                "Sub-agents" => told_group(t(cx, title), t(cx, ABOUT), action, rows, app),
+                _ => widgets::group(t(cx, title), action, rows, app),
+            };
+            groups.push(group.into_any_element());
         }
         groups
+    }
+
+    /// The head. It is no agent of the list, and has nothing to be set here but its plugins.
+    fn head_group(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let plugins = self.plugins(HEAD, app, cx)?;
+        Some(told_group(t(cx, HEAD_NAME), t(cx, HEAD_ABOUT), None, vec![plugins], app).into_any_element())
     }
 
     fn row(&self, agent: &Agent, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -974,11 +1002,88 @@ impl AgentsPanel {
                 .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.set_no_model(cx))))
         });
         let model = choice(t(cx, "Model"), help, h_flex().gap(px(6.)).children(none).child(self.picker.clone()), false, app);
-        widgets::card(vec![on, model, self.fallback_choice(agent, ready, app, cx)], app)
+        let plugins = (!agent.built_in()).then(|| self.plugins(&agent.id, app, cx)).flatten();
+        let fallback = self.fallback_choice(agent, ready, plugins.is_none(), app, cx);
+        widgets::card([on, model, fallback].into_iter().chain(plugins).collect(), app)
+    }
+
+    /// Which plugins `id` has, an agent or the head, and folded out the ticks to change that. `None` where there is none to give.
+    fn plugins(&self, id: &str, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let strings = cx.global::<I18n>().0;
+        let lists = self.extensions.read(cx);
+        let plugins: Vec<&Plugin> = lists.plugins.iter().flatten().filter(|plugin| plugin.is_offered()).collect();
+        let members = Members::read(self.core.as_ref()?.section(SectionName::Agents, None).as_ref(), &strings)?;
+        if plugins.is_empty() {
+            return None;
+        }
+        let has: Vec<&str> = plugins.iter().filter(|plugin| lists.who(plugin).has(id)).map(|plugin| plugin.title.as_str()).collect();
+        let open = self.choosing.as_deref() == Some(id);
+        let now = match has.len() {
+            0 => t(cx, "None"),
+            all if all == plugins.len() => t(cx, "All plugins"),
+            // Above the ticks it is one line, so that they stay where they are.
+            _ if open => first_of(&has, &strings).unwrap_or_default().into(),
+            _ => has.join(", ").into(),
+        };
+        let everybodys = plugins.iter().any(|plugin| *lists.who(plugin) == Who::Everybody);
+        let lines = open.then(|| {
+            let lines = plugins.iter().map(|plugin| {
+                let (who, busy) = (lists.who(plugin), lists.changing(&ask_key(&plugin.id)));
+                let asking = plugin.allotment.asking && !lists.is_wished(&plugin.id) || busy;
+                let line = Line {
+                    id: format!("has-{}", plugin.id).into(),
+                    name: SharedString::from(&plugin.title),
+                    beside: None,
+                    about: if asking { t(cx, ASKING) } else { short_words(plugin, who, &members, cx) },
+                    sign: Some(sign(asking, app)),
+                    on: who.has(id),
+                    partly: false,
+                    enabled: !busy,
+                    within: false,
+                };
+                let (plugin, agent) = (plugin.id.clone(), id.to_owned());
+                line.draw(app, cx.listener(move |this, on: &bool, _, cx| this.give(&plugin, &agent, *on, cx))).into_any_element()
+            });
+            lines.collect()
+        });
+        let agent = id.to_owned();
+        let change = change_button("change-plugins", open, true, app, cx).on_click(cx.listener(move |this, _, _, cx| {
+            this.choosing = (!open).then(|| agent.clone());
+            cx.notify();
+        }));
+        let fold = Fold {
+            title: t(cx, "Plugins"),
+            beside: None,
+            now: vec![widgets::muted(now, app).when(open, |now| now.truncate()).into_any_element()],
+            buttons: vec![change.into_any_element()],
+            lines,
+            notes: everybodys.then(|| t(cx, ALL_BUT_ONE)).into_iter().collect(),
+        };
+        Some(fold.draw(true, app, cx))
+    }
+
+    /// Gives `plugin` to `agent`, or takes it away: the others keep it.
+    fn give(&mut self, plugin: &str, agent: &str, on: bool, cx: &mut Context<Self>) {
+        let strings = cx.global::<I18n>().0;
+        let section = self.core.as_ref().and_then(|core| core.section(SectionName::Agents, None));
+        let Some(members) = Members::read(section.as_ref(), &strings) else { return };
+        self.extensions.update(cx, |lists, cx| {
+            let who = lists.plugins.iter().flatten().find(|it| it.id == plugin).map(|it| lists.who(it).with(agent, on, &members.ids(plugin)));
+            if let Some(who) = who {
+                lists.clear_error(cx);
+                lists.give(plugin, who, cx);
+            }
+        });
+    }
+
+    /// Another agent, or the list, comes on the screen.
+    fn close_choice(&mut self, cx: &mut Context<Self>) {
+        self.choosing = None;
+        self.extensions.update(cx, |lists, cx| lists.clear_error(cx));
     }
 
     /// The core keeps a fallback only behind a model of the agent's own, so without one there is nothing to pick yet.
-    fn fallback_choice(&self, agent: &Agent, ready: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+    fn fallback_choice(&self, agent: &Agent, ready: bool, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let help = t(cx, "Used in place of the model when that one is not available.");
         // Only other ways of changing the settings make more than one.
         let more = agent.fallbacks.len().saturating_sub(1);
@@ -993,7 +1098,7 @@ impl AgentsPanel {
             });
             h_flex().gap(px(6.)).children(none).child(self.fallback.clone())
         };
-        choice(t(cx, "Fallback model"), help, control, true, app)
+        choice(t(cx, "Fallback model"), help, control, last, app)
     }
 
     /// What it is told: for one that comes with Coy its text alone, for the person's own its name and its use too.
@@ -1066,6 +1171,14 @@ impl AgentsPanel {
     }
 }
 
+/// A [`widgets::group`] with a line under its heading that says what stands in it.
+fn told_group(name: SharedString, about: SharedString, action: Option<AnyElement>, rows: Vec<AnyElement>, app: &AppTheme) -> Div {
+    let name = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(name);
+    let words = v_flex().flex_1().min_w_0().gap(px(4.)).child(name).child(widgets::muted(about, app));
+    let head = h_flex().w_full().items_start().gap(px(24.)).child(words).children(action.map(|action| div().flex_none().child(action)));
+    v_flex().w_full().gap(px(12.)).child(head).child(widgets::card(rows, app))
+}
+
 /// A setting whose control goes under its title where the window is narrow. If it is too wide even there, what stands first in it goes below the
 /// rest, so that a button leaves the model's name readable.
 fn choice(title: SharedString, help: impl IntoIterator<Item = Div>, control: Div, last: bool, app: &AppTheme) -> AnyElement {
@@ -1103,6 +1216,7 @@ impl Render for AgentsPanel {
             self.read_text(window, cx);
             self.read_explore(cx);
         }
+        self.extensions.update(cx, |lists, cx| lists.follow(cx));
         self.place.drawn();
         if std::mem::take(&mut self.refocus) {
             let focus = self.focus.clone();
@@ -1115,11 +1229,10 @@ impl Render for AgentsPanel {
                 this.back(window, cx);
             }
         }));
-        let error = self.error.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
+        let error = self.error.clone().or_else(|| self.extensions.read(cx).error.clone());
+        let error = error.map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
         let Some(editor) = &self.editor else {
-            let about =
-                t(cx, "A sub-agent is a helper that takes on part of a task, works on it separately and reports back. Coy uses only those that are on.");
-            return page.gap(px(24.)).child(widgets::muted(about, &app)).children(error).children(self.list(&app, cx));
+            return page.gap(px(24.)).children(error).children(self.list(&app, cx));
         };
         let agent = self.opened().cloned();
         let name = match (&agent, &editor.held) {
@@ -1386,6 +1499,10 @@ mod tests {
             "Saving…",
             NO_FALLBACK,
             CONVERSATION,
+            super::ABOUT,
+            super::HEAD_NAME,
+            super::HEAD_ABOUT,
+            super::ALL_BUT_ONE,
         ]) {
             assert_ne!(ko.t(text), text);
         }

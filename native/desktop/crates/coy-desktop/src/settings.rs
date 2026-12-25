@@ -178,7 +178,7 @@ pub struct SettingsView {
     mcp: Option<Entity<McpPanel>>,
     /// Made when it is first shown.
     agents: Option<Entity<AgentsPanel>>,
-    /// The skills and the plugins.
+    /// The skills and the plugins, which two pages show: that of the agents says which plugins each of them has.
     lists: Entity<Extensions>,
     /// Made when it is first shown.
     extensions: Option<Entity<ExtensionsPage>>,
@@ -375,9 +375,9 @@ impl SettingsView {
         if let Some(panel) = &self.agents {
             return panel.clone();
         }
-        let core = self.core.clone();
+        let (core, lists) = (self.core.clone(), self.lists.clone());
         let place = Place::new(self.scroll.clone());
-        let panel = cx.new(|cx| AgentsPanel::new(core, place, window, cx));
+        let panel = cx.new(|cx| AgentsPanel::new(core, lists, place, window, cx));
         Self::follow(&panel, cx);
         let (models, names) = self.models.clone();
         panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
