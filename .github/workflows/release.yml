@@ -597,7 +597,7 @@ jobs:
   # initialize, which is what a version mismatch would refuse.
   bundle:
     name: bundle (${{ matrix.key }})
-    needs: [plan, build, desktop, engine]
+    needs: [plan, build, desktop, engine, setup]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
@@ -642,6 +642,10 @@ jobs:
         with:
           name: engine-${{ matrix.key }}
           path: engine
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: pre-release-setup-${{ matrix.key }}
+          path: setup
       # An artifact keeps no file modes: the app and the engine get their executable bit back. The core's programs keep theirs inside the
       # core's archive. The licence and the notice at the top are the app's; core/ carries the core's own.
       - name: Assemble the bundle
@@ -656,13 +660,16 @@ jobs:
           tar -xzf "core-archive/coy-core-${VERSION}-${KEY}.tar.gz" -C "dist/$dir/core"
           cp "desktop-app/coy-desktop${EXE}" "dist/$dir/"
           chmod +x "dist/$dir/coy-desktop${EXE}"
+          # Where all accounts of a computer share Coy, the setup of the version that runs puts in the next one (docs/adr/0028).
+          cp "setup/coy-setup-${KEY}${EXE}" "dist/$dir/coy-setup${EXE}"
+          chmod +x "dist/$dir/coy-setup${EXE}"
           # Where the core looks for the engine (mixdog-app-server-daemon, engine_process/program.rs).
           cp -r engine "dist/$dir/core/native-tools/engine"
           chmod +x "dist/$dir/core/native-tools/engine/coy-engine${EXE}"
           cp native/desktop/bundle-readme.txt "dist/$dir/README.txt"
           cp LICENSE NOTICE.md "dist/$dir/"
           cp LICENSES/rust-crates-desktop-NOTICE.txt "dist/$dir/licenses/rust-crates-NOTICE.txt"
-          cp LICENSES/rust-crates-engine-NOTICE.txt "dist/$dir/licenses/"
+          cp LICENSES/rust-crates-engine-NOTICE.txt LICENSES/rust-crates-install-NOTICE.txt "dist/$dir/licenses/"
           cp LICENSES/MIT.txt LICENSES/Apache-2.0.txt LICENSES/desktop-fonts-OFL-1.1.txt "dist/$dir/licenses/"
           find "dist/$dir" -maxdepth 2 | sort
       # Every runner has the libraries that this looks for, so a program that lacks one starts here all the same.
@@ -898,7 +905,7 @@ jobs:
               echo "[Every commit](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${TAG})"
             fi
             printf '\n## Files\n\n'
-            echo '- **Start here:** `coy-setup-win32-x64.exe` installs Coy on Windows for you alone, without an administrator. On Linux, run `coy-setup-linux-x64` in a terminal, after `chmod +x`. Coy then keeps itself up to date, and the same program removes it.'
+            echo '- **Start here:** `coy-setup-win32-x64.exe` installs Coy on Windows: for you alone, without an administrator, or for all accounts of the computer. On Linux, run `coy-setup-linux-x64` in a terminal, after `chmod +x`. Coy then keeps itself up to date, and the same program removes it.'
             echo '- `coy-'"${TAG#v}"'-*` is what the setup installs, one archive per platform, for those who would rather unpack it themselves: the desktop app (`coy-desktop`) and, under `core/`, the core it starts and the browser engine for pages of this computer (`coy-engine`, with Servo). `README.txt` inside says how to run it.'
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the files the core reads beside `coyd` (the Office templates and, on Linux, the GNOME Shell extension that finds windows on Wayland), one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
