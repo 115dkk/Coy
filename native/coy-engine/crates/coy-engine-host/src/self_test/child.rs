@@ -9,12 +9,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use coy_frame_channel::{FrameReader, InputEvent};
-use coy_page_link::{Folders, Shows};
+use coy_page_link::{Extent, Folders, Shows};
 use serde_json::Value;
 
 use super::Probe;
 use super::fixture::Server;
-use super::metrics::{Arrivals, CLOSE, read_message};
+use super::metrics::{Arrivals, CLOSE, Order, read_message};
 use super::pixels::Picture;
 use super::reach::Part;
 
@@ -134,6 +134,8 @@ pub struct Session<'a> {
     pub gl: Value,
     /// What the guest says of its fence.
     pub fence: Value,
+    /// What it said last of how large its page is and what of it is seen.
+    pub extent: Option<Extent>,
     pub peak: u64,
     pub deadline: Instant,
     sample: Option<Value>,
@@ -156,6 +158,7 @@ impl<'a> Session<'a> {
             reports: vec![],
             gl: Value::Null,
             fence: Value::Null,
+            extent: None,
             peak: 0,
             deadline,
             sample: None,
@@ -171,6 +174,7 @@ impl<'a> Session<'a> {
             return Err("deadline before launch");
         }
         self.reports.clear();
+        self.extent = None;
         self.picture = Picture::default();
         self.watchdog = false;
         self.closed = false;
@@ -198,6 +202,9 @@ impl<'a> Session<'a> {
             }
             if let Some(fence) = data.get("fence") {
                 self.fence = fence.clone();
+            }
+            if let Some(extent) = data.get("extent") {
+                self.extent = serde_json::from_value(extent.clone()).ok();
             }
             if let Some(peak) = data["peak_bytes"].as_u64() {
                 self.peak = self.peak.max(peak);
@@ -274,6 +281,10 @@ impl<'a> Session<'a> {
             return Err("step deadline");
         }
         self.process.as_mut().and_then(|p| p.reader.as_mut()).ok_or("channel unavailable")?.send_input(&event).map_err(|_| "input failed")
+    }
+
+    pub fn order(&mut self, order: Order) -> Probe<()> {
+        self.send(InputEvent::Ping { sent_at_micros: order.ping() })
     }
 
     pub fn click(&mut self, x: f32, y: f32) -> Probe<()> {

@@ -5,6 +5,33 @@ use std::time::{Duration, Instant};
 pub const CLOSE: u64 = u64::MAX;
 pub const PREFIX: &str = "coy-probe:";
 
+/// What a desktop would say over its link, which a guest does not have. Each is a Ping too, far above the numbers of the samples.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    ScrollTo { x: u16, y: u16 },
+    Zoom { percent: u16 },
+}
+
+const SCROLL_TO: u64 = 1 << 40;
+const ZOOM: u64 = 1 << 41;
+
+impl Order {
+    pub fn ping(self) -> u64 {
+        match self {
+            Order::ScrollTo { x, y } => SCROLL_TO | u64::from(x) << 16 | u64::from(y),
+            Order::Zoom { percent } => ZOOM | u64::from(percent),
+        }
+    }
+
+    pub fn of(ping: u64) -> Option<Self> {
+        match ping & !0xffff_ffff {
+            SCROLL_TO => Some(Order::ScrollTo { x: (ping >> 16) as u16, y: ping as u16 }),
+            ZOOM => Some(Order::Zoom { percent: ping as u16 }),
+            _ => None,
+        }
+    }
+}
+
 pub fn emit(data: Value) {
     println!("{PREFIX}{data}");
 }
@@ -148,6 +175,13 @@ mod tests {
         for key in ["copy_ms", "p5_fps"] {
             assert!(result[key].is_null());
         }
+    }
+    #[test]
+    fn an_order_is_no_sample_and_no_farewell() {
+        for order in [Order::ScrollTo { x: 0, y: 0 }, Order::ScrollTo { x: 1000, y: u16::MAX }, Order::Zoom { percent: 200 }] {
+            assert_eq!(Order::of(order.ping()), Some(order));
+        }
+        assert_eq!([0, 7, u64::from(u32::MAX), CLOSE].map(Order::of), [None; 4]);
     }
     #[test]
     fn ignores_diagnostics_and_malformed_messages() {

@@ -5,7 +5,7 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META};
-use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Files, Menu, Missing, Page, Painted, Row, Shows, Size, Tell, Why, pixels};
+use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Extent, Files, Menu, Missing, Page, Painted, Row, Shows, Size, Tell, Why, pixels};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent};
 use url::Url;
 
@@ -43,6 +43,11 @@ pub const REDIRECT: &str = "/redirect";
 const LANDED: &str = "/landed";
 /// There is no page below this, for the reason whose name comes next.
 const MISSING: &str = "/missing/";
+
+/// A page that is larger than any tab is there, as a site is that knows nothing of small windows. It says where it was pressed. The one at
+/// `/wide/dark` is dark.
+pub const WIDE: &str = "/wide";
+pub const WIDE_SIZE: [f32; 2] = [1280., 4000.];
 
 /// An address that is for the other engine: the web's for the one of this computer, and the other way round.
 fn elsewhere(shows: Shows, path: &str) -> Option<Url> {
@@ -159,6 +164,9 @@ impl Engine for StandIn {
             moves: false,
             step: 0,
             scroll: 0.,
+            place: [0.; 2],
+            percent: 100,
+            told: Extent::default(),
             field: String::new(),
             marked: None,
             typing: false,
@@ -201,7 +209,12 @@ struct State {
     loads_until: Option<Instant>,
     moves: bool,
     step: usize,
+    /// How far the stripes have moved.
     scroll: f32,
+    /// What of a page that is larger than its room is in the left upper corner.
+    place: [f32; 2],
+    percent: u16,
+    told: Extent,
     field: String,
     /// What the input method composes, which is not in the field yet.
     marked: Option<String>,
@@ -238,7 +251,18 @@ impl Page for Sheet {
     fn resize(&mut self, size: Size) {
         let mut state = self.0.borrow_mut();
         state.size = size;
-        state.dirty = true;
+        state.stands();
+    }
+    fn zoom(&mut self, percent: u16) {
+        let mut state = self.0.borrow_mut();
+        state.percent = percent;
+        state.stands();
+    }
+    fn scroll_to(&mut self, x: f32, y: f32) {
+        let mut state = self.0.borrow_mut();
+        state.place = [x, y];
+        state.stands();
+        state.tell.extent(state.told);
     }
     fn input(&mut self, event: InputEvent) {
         self.0.borrow_mut().input(event);
@@ -318,8 +342,34 @@ impl State {
         }
     }
 
+    fn is_wide(&self) -> bool {
+        self.history[self.at].path().starts_with(WIDE)
+    }
+
+    /// How many logical pixels one of the page's own takes.
+    fn zoom(&self) -> f32 {
+        f32::from(self.percent) / 100.
+    }
+
+    /// The page stays within its room, and tells of the two if one has changed. A page that fits says nothing of it, unless the one before did not fit.
+    fn stands(&mut self) {
+        let view = [self.size.width, self.size.height].map(|pixels| pixels as f32 / self.size.scale / self.zoom());
+        let whole = if self.is_wide() { [0, 1].map(|axis| WIDE_SIZE[axis].max(view[axis])) } else { view };
+        self.place = [0, 1].map(|axis| self.place[axis].clamp(0., whole[axis] - view[axis]));
+        let ([x, y], [width, height], [view_width, view_height]) = (self.place, whole, view);
+        let extent = Extent { x, y, width, height, view_width, view_height, percent: self.percent };
+        let before = std::mem::replace(&mut self.told, extent);
+        let is_larger = |extent: &Extent| extent.width > extent.view_width || extent.height > extent.view_height;
+        if before != extent && [before, extent].iter().any(is_larger) {
+            self.tell.extent(extent);
+        }
+        self.dirty = true;
+    }
+
     fn load(&mut self) {
         self.loads_until = Some(Instant::now() + LOAD);
+        self.place = [0.; 2];
+        self.stands();
         self.type_in(false);
         for id in self.asked.take().into_iter().chain(self.open.take().map(|(id, _)| id)) {
             self.tell.gone(id);
@@ -385,7 +435,7 @@ impl State {
     fn type_in(&mut self, on: bool) {
         if on {
             let text = plain(&self.field).len() + self.marked.as_deref().map_or(0, |marked| plain(marked).len());
-            self.tell.caret(Some([FIELD[0] + 6. + text as f32 * LETTER.0, FIELD[1] + 6., 2., LETTER.1]));
+            self.tell.caret(Some([FIELD[0] + 6. + text as f32 * LETTER.0, FIELD[1] + 6., 2., LETTER.1].map(|length| length * self.zoom())));
         } else if self.typing {
             self.tell.caret(None);
             self.marked = None;
@@ -402,7 +452,16 @@ impl State {
 
     fn input(&mut self, event: InputEvent) {
         let over = |x: f32, y: f32| BUTTONS.into_iter().enumerate().find(|(at, _)| inside(button(*at), x, y)).map(|(_, (button, _))| button);
-        let height = self.size.height as f32 / self.size.scale;
+        let (zoom, [left, top]) = (self.zoom(), self.place);
+        let event = match event {
+            InputEvent::PointerMove { x, y } => InputEvent::PointerMove { x: x / zoom + left, y: y / zoom + top },
+            InputEvent::PointerDown { x, y, button, clicks } => InputEvent::PointerDown { x: x / zoom + left, y: y / zoom + top, button, clicks },
+            other => other,
+        };
+        if self.is_wide() {
+            return self.input_wide(event);
+        }
+        let height = self.size.height as f32 / self.size.scale / zoom;
         let thing_at = |x: f32, y: f32| THINGS.into_iter().enumerate().find(|(at, _)| inside(thing(*at, height), x, y)).map(|(at, (kind, _))| (at, kind));
         match event {
             InputEvent::PointerMove { x, y } => {
@@ -440,6 +499,7 @@ impl State {
                 let edits = [(Edit::Cut, writes && self.all), (Edit::Copy, writes && self.all), (Edit::SelectAll, writes && !self.field.is_empty())];
                 let edits = edits.into_iter().filter(|(_, can)| *can).map(|(edit, _)| edit).collect();
                 let picture = (kind == Some(Thing::Picture)).then(|| beside("/picture.png")).flatten();
+                let [x, y] = [x, y].map(|length| length * zoom);
                 self.opens(None, |tell| tell.menu(Menu { x, y, link, picture, writes, edits, ..Menu::default() }));
             }
             InputEvent::Scroll { dy, .. } => {
@@ -476,6 +536,21 @@ impl State {
             InputEvent::ImeDismissed if self.typing => {
                 self.marked = None;
                 self.type_in(true);
+            }
+            _ => {}
+        }
+    }
+
+    fn input_wide(&mut self, event: InputEvent) {
+        match event {
+            InputEvent::PointerDown { x, y, button, .. } => {
+                self.answer = format!("BUTTON {button} AT {x:.0} {y:.0}");
+                self.dirty = true;
+            }
+            InputEvent::Scroll { dx, dy, .. } => {
+                let zoom = self.zoom();
+                self.place = [self.place[0] - dx / zoom, self.place[1] - dy / zoom];
+                self.stands();
             }
             _ => {}
         }
@@ -518,7 +593,8 @@ impl State {
         self.dirty = true;
     }
 
-    fn press_thing(&mut self, kind: Thing, [x, y, width, height]: [f32; 4]) {
+    fn press_thing(&mut self, kind: Thing, place: [f32; 4]) {
+        let [x, y, width, height] = place.map(|length| length * self.zoom());
         let kinds = |kinds: &[&str]| kinds.iter().map(|&kind| kind.to_owned()).collect();
         match kind {
             Thing::List(at) => {
@@ -562,7 +638,13 @@ impl State {
         }
         let Size { width, height, scale } = self.size;
         let failed = |error: coy_frame_channel::ChannelError| EngineError(error.to_string());
-        let mut canvas = Canvas { pixels: frames.frame_buffer(width, height).map_err(failed)?, width: width as usize, scale };
+        let (scale, from) = (scale * self.zoom(), self.place);
+        let mut canvas = Canvas { pixels: frames.frame_buffer(width, height).map_err(failed)?, width: width as usize, scale, from };
+        if self.is_wide() {
+            draw_wide(&mut canvas, &self.answer, self.history[self.at].path().ends_with("dark"));
+            frames.publish(Damage::default()).map_err(failed)?;
+            return Ok(Painted::Frame);
+        }
         canvas.stripes(self.color(), self.step * 2 + self.scroll as usize);
         canvas.text(self.history[self.at].as_str(), 16., 20., INK);
         canvas.rect(FIELD, PAPER);
@@ -598,6 +680,31 @@ impl State {
         frames.publish(Damage::default()).map_err(failed)?;
         Ok(Painted::Frame)
     }
+}
+
+/// Something like the front page of a newspaper: a band across, four columns of cards, and one at the right end that a small tab does not show.
+fn draw_wide(canvas: &mut Canvas<'_>, answer: &str, is_dark: bool) {
+    const BAND: [u8; 4] = [92, 60, 28, 255];
+    const LINE: [u8; 4] = [214, 208, 204, 255];
+    const PICTURES: [[u8; 4]; 4] = [[196, 160, 104, 255], [120, 176, 128, 255], [110, 140, 214, 255], [180, 130, 170, 255]];
+    let (page, ink) = if is_dark { ([23, 17, 13, 255], [230, 226, 220, 255]) } else { ([255; 4], INK) };
+    canvas.pixels.as_chunks_mut::<4>().0.fill(page);
+    canvas.rect([0., 0., WIDE_SIZE[0], 72.], BAND);
+    canvas.text("THE WIDE PAGE", 24., 28., PAPER);
+    canvas.text("SIGN IN", WIDE_SIZE[0] - 108., 28., PAPER);
+    canvas.text(answer, 24., 90., MARK);
+    for row in 0..14 {
+        for column in 0..4 {
+            let (x, y) = (24. + 312. * column as f32, 120. + 272. * row as f32);
+            canvas.rect([x, y, 296., 150.], PICTURES[(row + column) % 4]);
+            canvas.text(&format!("STORY {}-{}", row + 1, column + 1), x, y + 164., ink);
+            for (line, width) in [296., 280., 180.].into_iter().enumerate() {
+                canvas.rect([x, y + 194. + 18. * line as f32, width, 8.], LINE);
+            }
+        }
+    }
+    canvas.rect([0., WIDE_SIZE[1] - 64., WIDE_SIZE[0], 64.], BAND);
+    canvas.text("THE END", 24., WIDE_SIZE[1] - 40., PAPER);
 }
 
 fn inside([left, top, width, height]: [f32; 4], x: f32, y: f32) -> bool {

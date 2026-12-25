@@ -9,7 +9,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use coy_frame_channel::{FrameWriter, InputEvent};
-use coy_page_link::{Choice, Dialog, DialogKind, Edit, Facts, Files, Menu, Place, Shows, Side, ToDesktop, side};
+use coy_page_link::{Choice, Dialog, DialogKind, Edit, Extent, Facts, Files, Menu, Place, Shows, Side, ToDesktop, side};
 use url::Url;
 
 use crate::host::Wake;
@@ -38,6 +38,11 @@ pub trait Page {
     fn reload(&mut self);
     fn stop(&mut self);
     fn resize(&mut self, size: Size);
+    /// Lays the page out at this size, in percent. The size stays wherever the page goes.
+    fn zoom(&mut self, percent: u16);
+    /// Shows this place in the left upper corner, or the nearest that there is. The places are those of [`Extent`], and one is told afterwards in any
+    /// case ([`Tell::extent`]).
+    fn scroll_to(&mut self, x: f32, y: f32);
     /// Pointer, keys and the input method. Neither `Resize` nor `Ping` comes this way, and keys have the names of [`crate::keys`].
     fn input(&mut self, event: InputEvent);
     /// A page starts out hidden.
@@ -192,6 +197,11 @@ impl Tell {
         self.say(place.map_or(ToDesktop::CaretGone, |[x, y, width, height]| ToDesktop::Caret { x, y, width, height }));
     }
 
+    /// How large the page is and what of it is seen. An engine tells it when it has changed, and after [`Page::scroll_to`].
+    pub fn extent(&self, extent: Extent) {
+        self.say(ToDesktop::Extent(extent));
+    }
+
     pub fn copied(&self, text: String) {
         self.say(ToDesktop::Copied { text });
     }
@@ -261,12 +271,13 @@ impl Tell {
     /// A script that does nothing else can say things faster than they are passed on, so what waits must not grow with that. Of what is
     /// replaced by the next of its kind only the last is kept.
     fn say(&self, message: ToDesktop) {
-        use ToDesktop::{Caret, CaretGone, Copied, Cursor, Elsewhere, Open};
+        use ToDesktop::{Caret, CaretGone, Copied, Cursor, Elsewhere, Extent, Open};
         let mut said = self.0.said.borrow_mut();
         match &message {
             Cursor { .. } => said.retain(|other| !matches!(other, Cursor { .. })),
             Caret { .. } | CaretGone => said.retain(|other| !matches!(other, Caret { .. } | CaretGone)),
             Copied { .. } => said.retain(|other| !matches!(other, Copied { .. })),
+            Extent(_) => said.retain(|other| !matches!(other, Extent(_))),
             Open { .. } | Elsewhere { .. } if said.iter().filter(|other| matches!(other, Open { .. } | Elsewhere { .. })).count() >= LONGEST_ROW => return,
             _ => {}
         }
@@ -436,12 +447,14 @@ mod tests {
             tell.copied(format!("{count}"));
             tell.cursor(if count % 2 == 0 { "text" } else { "pointer" });
             tell.caret((count % 2 == 0).then_some([0.; 4]));
+            tell.extent(Extent { y: count as f32, ..Extent::default() });
             tell.open(&Url::parse(&format!("http://localhost/{count}")).unwrap());
         }
         let said = tell.take().1;
-        assert_eq!(said.len(), LONGEST_ROW + 3);
+        assert_eq!(said.len(), LONGEST_ROW + 4);
         assert_eq!(said.first(), Some(&ToDesktop::Open { url: "http://localhost/0".into() }), "the first is the one that was pressed");
-        for last in [ToDesktop::Copied { text: "999".into() }, ToDesktop::Cursor { kind: "pointer".into() }, ToDesktop::CaretGone] {
+        let extent = ToDesktop::Extent(Extent { y: 999., ..Extent::default() });
+        for last in [ToDesktop::Copied { text: "999".into() }, ToDesktop::Cursor { kind: "pointer".into() }, ToDesktop::CaretGone, extent] {
             assert!(said.contains(&last), "{last:?}");
         }
     }

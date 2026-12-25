@@ -59,6 +59,11 @@ impl Picture {
         self.pixel(700, 430u32.saturating_sub(scroll)) == [18, 88, 148, 255]
     }
 
+    /// The mark that lies far to the right in the fixture, when the page shows this place in its left upper corner.
+    pub fn far(&self, x: u32, y: u32) -> bool {
+        self.pixel(1700u32.saturating_sub(x), 1440u32.saturating_sub(y)) == [138, 75, 8, 255]
+    }
+
     pub fn text(&self) -> bool {
         if self.size != SMALL {
             return false;

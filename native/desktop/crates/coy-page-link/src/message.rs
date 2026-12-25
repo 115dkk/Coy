@@ -57,6 +57,16 @@ pub enum ToEngine {
     Leave {
         id: u64,
     },
+    /// The page is to show this place in its left upper corner, as [`Extent`] counts it. It is answered with an [`Extent`], whether the page has
+    /// moved or not. Of several that come faster than the page moves the last one counts.
+    ScrollTo {
+        x: f32,
+        y: f32,
+    },
+    /// The page lays itself out anew at this size, in percent. It keeps the size wherever it goes, until it is told another.
+    Zoom {
+        percent: u16,
+    },
     /// The frame channel holds input. The channel itself wakes nobody, so this is what an engine at rest hears
     /// ([`crate::PageClient::input_waits`]). `sent` is how many events the desktop has put in since it came. The engine takes that many and no
     /// more, so that a key pressed after a paste does not overtake it.
@@ -84,6 +94,8 @@ pub enum ToDesktop {
     Caret { x: f32, y: f32, width: f32, height: f32 },
     /// The page no longer takes text.
     CaretGone,
+    /// How large the page is and what of it is seen, each time that one of the two has changed.
+    Extent(Extent),
     /// The page wants an address in a tab of its own. Either engine may be the one that shows it.
     Open { url: String },
     /// The page was to go to an address that its engine does not show, or wants a tab for one that no engine shows, and did not get there: always
@@ -191,6 +203,24 @@ pub enum DialogKind {
     Prompt,
 }
 
+/// How large a page is and what of it is seen. All lengths are in the page's own pixels, and of those a page at 200 % has half as many in the same
+/// room. A page that cannot be scrolled, because its content fits or because it does not let itself be, is as large as what is seen of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Extent {
+    /// The left upper corner of what is seen, from the left upper corner of the page on. A page that is read from right to left begins at its right
+    /// end, and is counted from the left all the same.
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    /// What is seen of it.
+    pub view_width: f32,
+    pub view_height: f32,
+    /// The size at which all this holds, in percent. The page may have been told another one since.
+    pub percent: u16,
+}
+
 /// The places are in logical pixels of the page.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +321,8 @@ mod tests {
             (ToEngine::Picked { id: 5, paths: vec!["/a".into()] }, json!({"type": "picked", "id": 5, "paths": ["/a"]})),
             (ToEngine::Edit { id: 6, edit: Edit::SelectAll }, json!({"type": "edit", "id": 6, "edit": "selectAll"})),
             (ToEngine::Leave { id: 6 }, json!({"type": "leave", "id": 6})),
+            (ToEngine::ScrollTo { x: 0., y: 1200.5 }, json!({"type": "scrollTo", "x": 0.0, "y": 1200.5})),
+            (ToEngine::Zoom { percent: 67 }, json!({"type": "zoom", "percent": 67})),
             (ToEngine::Input { sent: 7 }, json!({"type": "input", "sent": 7})),
         ] {
             assert_eq!(serde_json::to_value(&message).unwrap(), expected);
@@ -312,6 +344,10 @@ mod tests {
             ),
             (ToDesktop::Caret { x: 1., y: 2., width: 3., height: 4.5 }, json!({"type": "caret", "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.5})),
             (ToDesktop::CaretGone, json!({"type": "caretGone"})),
+            (
+                ToDesktop::Extent(Extent { x: 5., y: 0., width: 1280., height: 4000., view_width: 640., view_height: 800.5, percent: 110 }),
+                json!({"type": "extent", "x": 5.0, "y": 0.0, "width": 1280.0, "height": 4000.0, "viewWidth": 640.0, "viewHeight": 800.5, "percent": 110}),
+            ),
             (
                 ToDesktop::Dialog(Dialog { id: 1, kind: DialogKind::Prompt, message: "m".into(), value: Some("v".into()) }),
                 json!({"type": "dialog", "id": 1, "kind": "prompt", "message": "m", "value": "v"}),
