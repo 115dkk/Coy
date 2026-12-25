@@ -24,6 +24,14 @@ Ask for a file in a conversation, for example "send me the APK when it is built"
 
 An agent cannot send a file that it may not read. Before a file goes that can hold passwords or keys, such as `.env` or a private key, Coy asks you each time. A folder has to be packed into an archive first, and Coy does not look into archives.
 
+The conversation has a card for the files. On the phone they are for, it shows how far each one is, asks before using mobile data and opens a file once it is there. On another phone it only names them.
+
+## See what is left of your plan
+
+The ring at the top of a conversation shows how full the model's context is. Tap it to see the limits of the plan the conversation runs on, how much of each is left and when it resets, and your credits. With an API key it shows the balance, if the provider reports one. A dot on the ring means that a limit for this model has 10 % or less left. For a model that runs on the PC there is only the context.
+
+In the same place you can choose another context size for the conversation. If the conversation does not fit into it, Coy says so first and asks again.
+
 ## If a phone is lost
 
 On the PC, open **Settings → Phone**, find the phone and remove it. If you cannot tell which phone it is, turn off access first. Removing a phone disconnects it and rejects its key. It cannot reconnect unless you pair it again. Coy drops requests that are still waiting. Removal does not erase what the phone has already seen or undo work it started.

@@ -37,8 +37,11 @@ have changed. `-PcoyCore=<folder>` takes one that is built already: a folder wit
   `StayService` holds the connections for as long as `stayFor` finds a reason. `FileTeller` does the same for files, and `WifiJob` has the
   phone wake the app when one of them waits for Wi-Fi.
 - `words/`: the texts. Strings come from `words/*.json` beside this file and from the desktop's catalogs; `node scripts/phone/strings.mjs`
-  writes the resources in all languages. `CoreText` words the core's English as the desktop does.
+  writes the resources in all languages. `CoreText` words the core's English as the desktop does, `FileWords` and `PlanWords` what is said of
+  files and of a provider's limits.
 - `ui/`: the screens. They are given state and callbacks and know nothing else; `Routes` connects them to what lives longer.
+  `ui/files/FileLines` draws one file, for the page of the files and for the card of what an agent sent (`ui/conversation/SentCard`).
+  `ui/conversation/Usage` is the ring at the top of a conversation and its sheet: the context, its size and what is left of the plan.
 
 ## With a computer, during development
 
