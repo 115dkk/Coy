@@ -394,12 +394,13 @@ impl Holds {
     }
 
     /// The same in the few words of a list.
-    pub fn short(&self, strings: &Strings) -> String {
+    pub fn short(&self, strings: &Strings) -> Vec<String> {
+        let alone = |key: &str| vec![strings.t(key).into_owned()];
         let count = |key: &str, count: u64| (count > 0).then(|| strings.t_with(key, &[("count", Arg::Int(count as i64))]));
         match self {
-            Holds::Gone => strings.t("Folder unavailable").into_owned(),
-            Holds::Unknown => strings.t("Git cannot say what is in it").into_owned(),
-            Holds::Unfinished => strings.t("Deleted only in part").into_owned(),
+            Holds::Gone => alone("Folder unavailable"),
+            Holds::Unknown => alone("Git cannot say what is in it"),
+            Holds::Unfinished => alone("Deleted only in part"),
             Holds::These { files, ignored, commits } => {
                 let commits = match commits {
                     Commits::NotIn { target, count } => {
@@ -410,9 +411,9 @@ impl Holds {
                 let files = [count("Uncommitted files: {{count}}", files.count()), count("Files that Git ignores: {{count}}", ignored.count())];
                 let parts: Vec<String> = [commits].into_iter().chain(files).flatten().collect();
                 match self {
-                    _ if !parts.is_empty() => parts.join(" \u{b7} "),
-                    Holds::These { commits: Commits::OfBranch, .. } => strings.t("No uncommitted files").into_owned(),
-                    _ => strings.t("All of it is in the project").into_owned(),
+                    _ if !parts.is_empty() => parts,
+                    Holds::These { commits: Commits::OfBranch, .. } => alone("No uncommitted files"),
+                    _ => alone("All of it is in the project"),
                 }
             }
         }
@@ -648,10 +649,10 @@ mod tests {
     fn a_list_says_it_in_a_few_words() {
         let strings = Strings::new(Locale::En);
         let short = |row: &Row| holds(row, &[], &[]).short(&strings);
-        assert_eq!(short(&row(0, 0, 0)), "All of it is in the project");
-        assert_eq!(short(&row(3, 1, 2)), "Commits not in main: 2 · Uncommitted files: 2 · Files that Git ignores: 1");
-        assert_eq!(short(&Row { merge_target: None, ..row(0, 0, 0) }), "No uncommitted files");
-        assert_eq!(short(&Row { dirty: None, ..row(0, 0, 0) }), "Git cannot say what is in it");
+        assert_eq!(short(&row(0, 0, 0)), ["All of it is in the project"]);
+        assert_eq!(short(&row(3, 1, 2)), ["Commits not in main: 2", "Uncommitted files: 2", "Files that Git ignores: 1"]);
+        assert_eq!(short(&Row { merge_target: None, ..row(0, 0, 0) }), ["No uncommitted files"]);
+        assert_eq!(short(&Row { dirty: None, ..row(0, 0, 0) }), ["Git cannot say what is in it"]);
     }
 
     #[test]

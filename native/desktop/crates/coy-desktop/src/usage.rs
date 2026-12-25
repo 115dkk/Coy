@@ -15,7 +15,7 @@ use crate::fonts;
 use crate::limits::{self, Ask, Quotas, money};
 use crate::strings::{I18n, now_ms, t};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 
 /// What an account can go on with once a limit is reached, or a dash when the provider does not say.
 fn about(credits: &Credits, strings: &Strings) -> String {
@@ -70,7 +70,7 @@ impl UsagePanel {
             .text_size(app.font_ui)
             .line_height(app.line_ui)
             .when(!last, |row| row.border_b_1().border_color(app.border_muted))
-            .child(div().w(px(120.)).flex_none().truncate().text_color(app.text).child(limits::name(limit, strings)))
+            .child(widgets::facts(limits::name(limit, strings).into_iter().map(fact)).w(px(120.)).flex_none().text_color(app.text))
             .child(div().flex_1().child(widgets::bar(used.unwrap_or_default(), px(6.), ink, app.pressed)))
             .child(div().w(px(44.)).flex_none().text_right().text_color(app.text).font_weight(fonts::LABEL).child(share))
             .child(div().w(px(168.)).flex_none().text_right().text_size(app.font_meta).text_color(app.text_muted).children(limits::resets(limit, strings, now)))

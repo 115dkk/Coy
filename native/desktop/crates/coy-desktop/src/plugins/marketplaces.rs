@@ -21,7 +21,7 @@ use crate::confirm::{Choice, More, ask_which};
 use crate::extensions::{Phase, button, line, opener, text, title};
 use crate::strings::{I18n, local_time, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 
 /// A plugin as a marketplace lists it.
 #[derive(Clone, Debug, PartialEq)]
@@ -286,7 +286,7 @@ impl PluginsPanel {
         let opens = opener(SharedString::from(format!("marketplace-{id}")), app)
             .child(title(&marketplace.id, app).truncate())
             .child(widgets::muted(&marketplace.source, app).truncate())
-            .child(widgets::muted(counts(marketplace, cx), app))
+            .child(widgets::quiet(widgets::facts_in_lines(counts(marketplace, cx).into_iter().map(fact)), app))
             .children(error.map(|error| widgets::muted(error, app).text_color(app.warning)))
             .on_click(cx.listener(move |this, _, window, cx| this.open_marketplace(&id, false, window, cx)));
         line(opens, Some(self.auto_switch(marketplace, true, app, cx).into_any_element()), last, app).into_any_element()
@@ -319,13 +319,13 @@ fn checked_at(at: i64, now: i64, cx: &App) -> Option<String> {
 }
 
 /// How many plugins a marketplace has, and how many of them are installed.
-pub fn counts(marketplace: &Marketplace, cx: &App) -> String {
+pub fn counts(marketplace: &Marketplace, cx: &App) -> Vec<SharedString> {
     let count = |key: &str, count: usize| t_with(cx, key, &[("count", Arg::Int(count as i64))]);
     let mut counts = vec![count("{{count}} plugins", marketplace.entries.len())];
     if marketplace.installed() > 0 {
         counts.push(count("{{count}} installed", marketplace.installed()));
     }
-    counts.join(" · ")
+    counts
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use crate::commands::{self, Command};
 use crate::session_search::Said;
 use crate::strings::local_time;
 use crate::transcript::Goal;
-use crate::widgets::{Look, button};
+use crate::widgets::{self, Fact, Look, button, fact};
 
 /// `text` with what matches in the accent's ink, as the list over the message field shows it.
 pub(super) fn marked(text: SharedString, needles: &[Needle], app: &AppTheme) -> AnyElement {
@@ -122,8 +122,8 @@ impl Shell {
         let own = hit.message.as_ref().map(|message| message.own).or(hit.own);
         let who = own.map(|own| t(cx, if own { "You" } else { "Agent" }));
         let when = hit.message.as_ref().and_then(|message| local_time(&cx.global::<I18n>().0, message.at?)).map(|time| time.full);
-        let archived = self.sessions.is_archived(&hit.thread).then(|| t(cx, "Archived").to_string());
-        let about: Vec<String> = who.map(|who| who.to_string()).into_iter().chain(when).chain(archived).collect();
+        let archived = self.sessions.is_archived(&hit.thread).then(|| t(cx, "Archived"));
+        let about: Vec<Fact> = who.into_iter().chain(when.map(SharedString::from)).chain(archived).map(fact).collect();
         let shown = title.clone();
         let words = needles.to_vec();
         v_flex()
@@ -139,8 +139,7 @@ impl Shell {
             .hover(|style| style.bg(if chosen { app.row_selected } else { app.row_hover }))
             .child(div().w_full().truncate().text_size(app.font_ui).line_height(app.line_ui).text_color(app.row_title).child(title))
             .when(!about.is_empty(), |line| {
-                let about = about.join(" \u{b7} ");
-                line.child(div().w_full().truncate().text_size(app.font_micro).line_height(app.line_meta).text_color(app.text_muted).child(about))
+                line.child(widgets::facts(about).w_full().text_size(app.font_micro).line_height(app.line_meta).text_color(app.text_muted))
             })
             .child(div().w_full().line_clamp(3).text_ellipsis().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_soft).child(marked(
                 hit.snippet.clone().into(),

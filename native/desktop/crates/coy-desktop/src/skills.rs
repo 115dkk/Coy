@@ -664,11 +664,9 @@ impl SkillsPanel {
             if rows.is_empty() {
                 rows.push(div().py(px(16.)).child(widgets::muted(t(cx, "No skills."), app)).into_any_element());
             }
-            let heading = match source {
-                Source::Plugin(_) => SharedString::from(format!("{} · {name}", t(cx, "Plugin"))),
-                _ => name,
-            };
-            groups.push(widgets::group(heading, None, rows, app).gap(px(10.)));
+            let of = matches!(source, Source::Plugin(_)).then(|| widgets::muted(t(cx, "Plugin"), app));
+            let heading = h_flex().w_full().gap(widgets::BETWEEN).child(widgets::heading(name, app).min_w_0().truncate()).children(of);
+            groups.push(widgets::group_under(heading, rows, app).gap(px(10.)));
         }
         if groups.is_empty() {
             let none = div().py(px(20.)).child(widgets::muted(t(cx, "No matching skills."), app)).into_any_element();

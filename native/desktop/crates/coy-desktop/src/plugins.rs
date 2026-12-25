@@ -706,8 +706,8 @@ impl PluginsPanel {
             .on_change(cx.listener(move |this, on: &bool, _, cx| this.switch(&id, *on, cx)))
     }
 
-    /// Where the plugin is from and what it brings, in one line.
-    fn brings(&self, plugin: &Plugin, skills: usize, cx: &App) -> String {
+    /// Where the plugin is from and what it brings.
+    fn brings(&self, plugin: &Plugin, skills: usize, cx: &App) -> Vec<SharedString> {
         let mut brings: Vec<SharedString> = plugin.marketplace.iter().map(|id| t_with(cx, "From {{name}}", &[("name", Arg::Str(id))])).collect();
         let skills = if plugin.enabled { skills as i64 } else { plugin.skill_files };
         for (count, key) in [(skills, "{{count}} skills"), (plugin.commands, "{{count}} commands"), (plugin.agents, "{{count}} agents")] {
@@ -722,7 +722,7 @@ impl PluginsPanel {
         if plugin.hooks {
             brings.push(t(cx, "Hooks"));
         }
-        brings.join(" · ")
+        brings
     }
 
     fn row(&self, plugin: &Plugin, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -730,7 +730,9 @@ impl PluginsPanel {
         let skills = self.skills(plugin, cx).0.len();
         let name = title(&plugin.title, app).min_w_0().truncate().when(!on, |name| name.text_color(app.text_muted));
         let version = Some(&plugin.version).filter(|version| !version.is_empty()).map(|version| widgets::muted(version, app).flex_none());
-        let lines = [plugin.description.clone(), self.brings(plugin, skills, cx)];
+        let description = Some(&plugin.description).filter(|about| !about.is_empty()).map(|about| widgets::muted(about, app).truncate());
+        let brings = self.brings(plugin, skills, cx);
+        let brings = (!brings.is_empty()).then(|| widgets::quiet(widgets::facts(brings.into_iter().map(widgets::fact)), app));
         let trouble = plugin.servers.iter().filter(|server| matches!(server.state, State::Failed | State::SignIn)).map(|server| {
             let (words, tone) = server.state.words();
             let ink = if tone == Tone::Danger { app.danger } else { app.warning };
@@ -743,7 +745,8 @@ impl PluginsPanel {
         let id = plugin.id.clone();
         let opens = opener(SharedString::from(format!("plugin-{id}")), app)
             .child(h_flex().w_full().min_w_0().gap(px(8.)).child(name).children(version).children(news))
-            .children(lines.into_iter().filter(|line| !line.is_empty()).map(|line| widgets::muted(line, app).truncate()))
+            .children(description)
+            .children(brings)
             .children(plugin.problems(skills, cx).into_iter().map(|problem| widgets::muted(problem, app).text_color(app.warning)))
             .children(trouble)
             .children(failed)

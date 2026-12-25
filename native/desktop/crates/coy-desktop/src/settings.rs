@@ -31,7 +31,7 @@ use crate::theme::{self, AppTheme};
 use crate::ultracode_settings::UltracodePanel;
 use crate::updates::panel::UpdatesPanel;
 use crate::usage::UsagePanel;
-use crate::widgets;
+use crate::widgets::{self, fact};
 
 /// A category of the settings list, with Mixdog's label and Lucide icon (`CATEGORY_ICONS`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -486,10 +486,10 @@ impl SettingsView {
         ];
         let (folder, detail) = &*LICENCES;
         rows.push(
-            widgets::row(
+            widgets::row_with(
                 t(cx, "Licenses"),
                 vec![],
-                Some(detail.clone()),
+                detail.iter().cloned().map(fact),
                 folder
                     .clone()
                     .map(|path| {
@@ -514,11 +514,11 @@ impl SettingsView {
 /// notice there), else the repository's `LICENSES/` with the desktop's and the core's crate notices.
 /// Asked once: the page is drawn often.
 #[allow(clippy::disallowed_methods, reason = "asked once, of the program's own folder")]
-static LICENCES: LazyLock<(Option<PathBuf>, SharedString)> = LazyLock::new(|| {
+static LICENCES: LazyLock<(Option<PathBuf>, [SharedString; 2])> = LazyLock::new(|| {
     let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("licenses")));
     match beside.filter(|dir| dir.is_dir()) {
-        Some(dir) => (Some(dir.clone()), format!("{} · LICENSE, rust-crates-NOTICE.txt", dir.display()).into()),
-        None => (None, "LICENSES/ · rust-crates-desktop-NOTICE.txt, rust-crates-NOTICE.txt".into()),
+        Some(dir) => (Some(dir.clone()), [dir.display().to_string().into(), "LICENSE, rust-crates-NOTICE.txt".into()]),
+        None => (None, ["LICENSES/".into(), "rust-crates-desktop-NOTICE.txt, rust-crates-NOTICE.txt".into()]),
     }
 });
 

@@ -22,7 +22,7 @@ use crate::model_scope::{Scope, ScopeFields};
 use crate::provider_model::Tone;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 
 /// A text as the core lists it.
 #[derive(Clone, Debug, PartialEq)]
@@ -287,9 +287,10 @@ impl LayersPanel {
                 actions.push(switch.into_any_element());
             }
             let first = layer.body.lines().map(|line| line.trim_start_matches(['#', ' ', '-'])).find(|line| !line.trim().is_empty()).unwrap_or_default();
-            let meta =
-                [layer.scope.words(&cx.global::<I18n>().0), first.to_owned()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
-            widgets::row(layer.id.clone(), pills, Some(meta.into()), actions, at + 1 == layers.len(), app).into_any_element()
+            // For what it is first, and as much of its text as there is room for.
+            let first = Some(first).filter(|first| !first.is_empty()).map(|first| fact(first.to_owned()).gives_way());
+            let meta = [fact(layer.scope.words(&cx.global::<I18n>().0))].into_iter().chain(first);
+            widgets::row_with(layer.id.clone(), pills, meta, actions, at + 1 == layers.len(), app).into_any_element()
         });
         let rows = rows.collect();
         widgets::card(rows, app).into_any_element()

@@ -21,6 +21,7 @@ use crate::shell::Shell;
 use crate::strings::{self, I18n, t};
 use crate::theme::AppTheme;
 use crate::transcript::markdown_text;
+use crate::widgets::{self, fact};
 use crate::workbench::side::reachable;
 
 /// A message in which it was said.
@@ -289,7 +290,7 @@ fn message(item: &Value) -> Option<Message> {
 pub fn show_passage(title: SharedString, message: Message, words: Vec<Needle>, window: &mut Window, cx: &mut App) {
     let who = t(cx, if message.own { "You" } else { "Agent" });
     let when = message.at.and_then(|at| strings::local_time(&cx.global::<I18n>().0, at)).map(|time| time.full);
-    let about: SharedString = [who.to_string()].into_iter().chain(when).collect::<Vec<_>>().join(" \u{b7} ").into();
+    let about: Vec<SharedString> = [who].into_iter().chain(when.map(SharedString::from)).collect();
     let wash = AppTheme::global(cx).warning.opacity(0.18);
     // The person's own words are no Markdown.
     let (own, text) = if message.own { (Some(SharedString::from(message.text)), String::new()) } else { (None, message.text) };
@@ -313,7 +314,10 @@ pub fn show_passage(title: SharedString, message: Message, words: Vec<Needle>, w
         let text = div().text_size(app.font_reply).line_height(app.line_prose).text_color(app.text).child(text);
         let text = div().id("passage").w_full().max_h(px(420.)).overflow_y_scroll().track_scroll(&scroll).child(text);
         let why = muted(t(cx, "Only the latest part of the conversation is loaded, and this message is further back."));
-        dialog.w(px(640.)).title(title.clone()).child(v_flex().w_full().gap(px(10.)).child(muted(about.clone())).child(text).child(why))
+        dialog
+            .w(px(640.))
+            .title(title.clone())
+            .child(v_flex().w_full().gap(px(10.)).child(widgets::quiet(widgets::facts(about.iter().cloned().map(fact)), &app)).child(text).child(why))
     });
 }
 
