@@ -4,6 +4,8 @@
 
 #![deny(unsafe_code)]
 
+// Coy: a rule for the addresses that a page's load may connect to.
+pub mod address_rule;
 pub mod async_runtime;
 pub mod connector;
 pub mod cookie;

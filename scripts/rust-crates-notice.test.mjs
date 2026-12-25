@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -98,6 +98,11 @@ test('the engine header names its program, lockfile and targets, and where the s
   assert.match(header, /native\/coy-engine\/Cargo\.lock/);
   assert.match(header, /x86_64-pc-windows-msvc\) and Linux/);
   assert.match(header, /Mozilla Public License 2\.0[^]*https:\/\/crates\.io\/crates\/<name>\/<version>/);
+  // The licence asks for the source of what was changed, and that is not on crates.io.
+  const copies = readdirSync(new URL('../native/coy-engine/vendor/', import.meta.url), { withFileTypes: true });
+  const changed = copies.filter((entry) => entry.isDirectory()).map(({ name }) => name);
+  assert.ok(changed.length > 0);
+  for (const name of changed) assert.ok(header.includes(`native/coy-engine/vendor/${name}`), name);
 });
 
 test('the phone header names its library, lockfile and targets, and no other notice covers Android', () => {

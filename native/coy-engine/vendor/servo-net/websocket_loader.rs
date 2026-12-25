@@ -28,7 +28,6 @@ use net_traits::{CookieSource, MessageData, WebSocketDomAction, WebSocketNetwork
 use profile_traits::generic_callback::GenericCallback as ProfileGenericCallback;
 use servo_base::generic_channel::CallbackSetter;
 use servo_url::ServoUrl;
-use tokio::net::TcpStream;
 use tokio::select;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio_rustls::TlsConnector;
@@ -37,6 +36,8 @@ use tungstenite::handshake::client::Response;
 use tungstenite::protocol::CloseFrame;
 use tungstenite::{ClientRequestBuilder, Message};
 
+// Coy: see address_rule.rs.
+use crate::address_rule;
 use crate::async_runtime::spawn_task;
 use crate::connector::TlsConfig;
 use crate::cookie::ServoCookie;
@@ -338,7 +339,8 @@ pub(crate) async fn start_websocket(
     // Race the entire connection attempt (including DNS, TCP and TLS) against
     // cancellation, so a stalled handshake cannot retain the DOM callback.
     let connection = async {
-        let try_socket = TcpStream::connect((&*domain.to_string(), port)).await;
+        // Coy: this was `TcpStream::connect`, which asks no rule for addresses.
+        let try_socket = address_rule::connect(&domain.to_string(), port).await;
         let socket = try_socket.map_err(Error::Io)?;
         let connector = TlsConnector::from(Arc::new(tls_config));
 

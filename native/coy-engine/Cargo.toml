@@ -4,6 +4,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Patched copies of upstream crates (vendor/README.md): dependencies, never members, so the workspace's lints and format rules do not apply to them.
+exclude = ["vendor"]
 # Servo takes 5 GB and twenty minutes to build, so nobody starts that by accident: `-p coy-engine` asks for it.
 default-members = ["crates/coy-engine-fence", "crates/coy-engine-host", "crates/coy-engine-reach"]
 
@@ -36,3 +38,7 @@ allow_attributes_without_reason = "deny"
 undocumented_unsafe_blocks = "deny"
 print_stdout = "deny"
 unwrap_used = "deny"
+
+# It asks a rule of Coy's before it connects, and names where a redirect leads; see vendor/README.md.
+[patch.crates-io]
+servo-net = { path = "vendor/servo-net" }

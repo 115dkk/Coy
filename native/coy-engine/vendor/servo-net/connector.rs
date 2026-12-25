@@ -10,6 +10,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use std::{fmt, io};
 
+use futures::future::ready;
 use futures::task::{Context, Poll};
 use futures::{Future, TryFutureExt};
 use http::uri::{Authority, Uri as Destination};
@@ -34,6 +35,8 @@ use servo_config::pref;
 use tokio::net::TcpStream;
 use tower::Service;
 
+// Coy: see address_rule.rs.
+use crate::address_rule::{Resolver, judge_written_out};
 use crate::async_runtime::spawn_task;
 use crate::hosts::replace_host;
 
@@ -46,16 +49,30 @@ const HTTP2_MAX_HEADER_LIST_SIZE: u32 = 64 * 1024;
 
 #[derive(Clone)]
 pub struct ServoHttpConnector {
-    inner: HyperHttpConnector,
+    // Coy: with a resolver that passes on what the rule for addresses lets through.
+    inner: HyperHttpConnector<Resolver>,
+    // Coy: whether the rule is asked. It is for whatever a page names, and not for a proxy.
+    judges: bool,
 }
 
 impl ServoHttpConnector {
-    fn new() -> ServoHttpConnector {
-        let mut inner = HyperHttpConnector::new();
+    // Coy: seen by address_rule.rs.
+    pub(crate) fn new() -> ServoHttpConnector {
+        Self::with(true)
+    }
+
+    // Coy: the way to a proxy that the person has set, which is reached wherever it is.
+    fn to_a_proxy() -> ServoHttpConnector {
+        Self::with(false)
+    }
+
+    // Coy: this was `new`.
+    fn with(judges: bool) -> ServoHttpConnector {
+        let mut inner = HyperHttpConnector::new_with_resolver(Resolver::new(judges));
         inner.enforce_http(false);
         inner.set_happy_eyeballs_timeout(None);
         inner.set_connect_timeout(Some(Duration::from_secs(pref!(network_connection_timeout))));
-        ServoHttpConnector { inner }
+        ServoHttpConnector { inner, judges }
     }
 }
 
@@ -86,6 +103,13 @@ impl Service<Destination> for ServoHttpConnector {
                     new_dest = dest
                 }
             }
+        }
+
+        // Coy: hyper asks no resolver for an address that is written out, so that one is judged here.
+        if self.judges &&
+            let Some(Err(refused)) = new_dest.host().map(judge_written_out)
+        {
+            return Box::pin(ready(Err(ConnectionError::HttpError(refused.into()))));
         }
 
         Box::pin(
@@ -613,6 +637,8 @@ impl std::error::Error for ConnectionError {
 pub struct ProxyConnector {
     /// A client without proxy for `no_proxy` matches.
     client: ServoHttpConnector,
+    // Coy: and one that reaches the proxy itself.
+    to_a_proxy: ServoHttpConnector,
     /// Matcher to see if we should forward to the proxy or not.
     matcher: std::sync::Arc<hyper_util::client::proxy::matcher::Matcher>,
 }
@@ -625,6 +651,7 @@ impl ProxyConnector {
             .no(servo_config::pref!(network_http_no_proxy));
         ProxyConnector {
             client: ServoHttpConnector::new(),
+            to_a_proxy: ServoHttpConnector::to_a_proxy(),
             matcher: std::sync::Arc::new(matcher_builder.build()),
         }
     }
@@ -646,7 +673,12 @@ impl Service<Destination> for ProxyConnector {
     fn call(&mut self, req: Destination) -> Self::Future {
         match self.matcher.intercept(&req) {
             Some(intercept) => {
-                let mut tunnel = Tunnel::new(intercept.uri().clone(), self.client.clone());
+                // Coy: where a name leads only the proxy sees. An address that is written out is judged here too.
+                if let Some(Err(refused)) = req.host().map(judge_written_out) {
+                    return Box::pin(ready(Err(ConnectionError::ProxyError(refused.into()))));
+                }
+                // Coy: the connector was `self.client`.
+                let mut tunnel = Tunnel::new(intercept.uri().clone(), self.to_a_proxy.clone());
                 let final_tunnel = if let Some(auth) = intercept.basic_auth() {
                     tunnel.with_auth(auth.clone())
                 } else {

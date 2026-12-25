@@ -32,8 +32,8 @@ Full license texts live in `LICENSES/`:
   Android app's library. Those under the Mozilla Public License (UniFFI) do not
   carry its text, which is in `LICENSES/MPL-2.0.txt`.
 - `LICENSES/rust-crates-engine-NOTICE.txt` — the same for the browser engine
-  (`coy-engine`), with Servo, SpiderMonkey and ANGLE. The text of the Mozilla
-  Public License is in it.
+  (`coy-engine`), with Servo, SpiderMonkey and ANGLE. One crate of Servo's is
+  changed (see servo-net below). The text of the Mozilla Public License is in it.
 - On Windows `vcruntime140.dll` lies beside the core's programs and its helpers,
   and beside the browser engine that file with `msvcp140.dll` and `vcruntime140_1.dll`:
   Microsoft's Visual C++ runtime, unchanged and under Microsoft's terms for the
@@ -192,6 +192,25 @@ Statement of changes (listed in `native/desktop/vendor/README.md` and marked
 method server has answered `CreateIc`, and keeps its input method connection
 when the server answers a request with `XIM_ERROR`
 (`src/linux/x11/client.rs`).
+
+### servo-net 0.9.0 — The Servo Project Developers
+
+<https://github.com/servo/servo>
+
+The crate is vendored and compiled into the browser engine (`coy-engine`) as the
+part of Servo that connects. It is under the Mozilla Public License 2.0, which
+each of its files names and which covers Coy's changes to it too; the text is
+`LICENSES/MPL-2.0.txt`. The source of what a release contains is this folder at
+the release's tag:
+
+- `native/coy-engine/vendor/servo-net/`
+
+Statement of changes (listed in `native/coy-engine/vendor/README.md` and marked
+`Coy:` in the source): a program may set a rule for the addresses that a page's
+load connects to (`address_rule.rs`, new; `connector.rs`, `websocket_loader.rs`,
+`lib.rs`), and what is told of a request that was redirected names the address
+that the redirect leads to (`request_interceptor.rs`). The crate's tests are not
+vendored.
 
 ### marked 14.1.4 — Copyright (c) 2018+, MarkedJS; Copyright (c) 2011-2018, Christopher Jeffrey
 
