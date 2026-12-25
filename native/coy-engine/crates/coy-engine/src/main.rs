@@ -7,7 +7,8 @@ mod trial;
 use std::path::Path;
 use std::process::ExitCode;
 
-use coy_engine_host::{EngineError, Shows, self_test};
+use coy_engine_host::self_test::reach::Part;
+use coy_engine_host::{EngineError, self_test};
 
 use adapter::ServoEngine;
 
@@ -21,12 +22,14 @@ fn main() -> ExitCode {
             Ok(false) => return ExitCode::FAILURE,
             Err(error) => Err(error.into()),
         },
-        [mode, shows, name, url, profile] if mode == "--guest" => {
+        [mode, part, name, url, profile] if mode == "--guest" => {
             let (Some(name), Some(url)) = (name.to_str(), url.to_str()) else {
                 return ExitCode::FAILURE;
             };
-            let shows = if shows == "web" { Shows::Web } else { Shows::Here };
-            guest::run(shows, name, url, Path::new(profile)).map_err(|EngineError(error)| {
+            let Some(part) = part.to_str().and_then(Part::named) else {
+                return ExitCode::FAILURE;
+            };
+            guest::run(part, name, url, Path::new(profile)).map_err(|EngineError(error)| {
                 self_test::metrics::emit(serde_json::json!({"error": error}));
                 error
             })

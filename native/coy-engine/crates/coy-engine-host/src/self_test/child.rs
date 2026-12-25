@@ -16,6 +16,7 @@ use super::Probe;
 use super::fixture::Server;
 use super::metrics::{Arrivals, CLOSE, read_message};
 use super::pixels::Picture;
+use super::reach::Part;
 
 fn nonce() -> String {
     format!("coy-{:016x}", RandomState::new().hash_one(std::process::id()))
@@ -65,10 +66,10 @@ pub struct Process {
 
 impl Process {
     /// `hosts` is a table of names for Servo, in place of asking anybody for them.
-    pub fn start(shows: Shows, url: &str, profile: &Path, hosts: Option<&Path>) -> Probe<Self> {
+    pub fn start(part: Part, url: &str, profile: &Path, hosts: Option<&Path>) -> Probe<Self> {
         let channel = nonce();
         let mut guest = Command::new(std::env::current_exe().map_err(|_| "cannot locate executable")?);
-        guest.arg("--guest").arg(if shows == Shows::Web { "web" } else { "here" }).arg(&channel).arg(url).arg(profile);
+        guest.arg("--guest").arg(part.name()).arg(&channel).arg(url).arg(profile);
         if let Some(hosts) = hosts {
             // A proxy would be asked for them otherwise.
             guest.env("HOST_FILE", hosts);
@@ -174,7 +175,7 @@ impl<'a> Session<'a> {
         self.watchdog = false;
         self.closed = false;
         self.report_prefix = format!("{run} ");
-        self.process = Some(Process::start(Shows::Here, &format!("{}/?{run}", self.server.origin), &self.profile, None)?);
+        self.process = Some(Process::start(Part::Here, &format!("{}/?{run}", self.server.origin), &self.profile, None)?);
         Ok(())
     }
 

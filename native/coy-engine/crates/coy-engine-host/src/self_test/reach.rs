@@ -1,6 +1,7 @@
 //! Whether a page of the web reaches this computer (docs/adr/0030). A guest that shows the web gets a page which tries it in every way that a page
-//! has, and a server of this computer, the house, writes down who comes. Then a guest that shows pages of this computer gets the same page, and there
-//! every way has to lead to the house, or the first half would prove nothing. The first guest stays meanwhile, for the core runs both side by side.
+//! has, and a server of this computer, the house, writes down who comes. Then a guest that is the same but for the rule gets the same page, and there
+//! every way has to lead to the house, or the first half would prove nothing. Only the page itself does not leave the web there either: that it would
+//! come to the house shows a guest of this computer. The first guest stays meanwhile, for the core runs two engines side by side.
 //!
 //! The page has to come from somewhere, and a test asks nobody on the internet. So the guest of the web may reach one address of this computer, the
 //! [`STREET`], where the house is not. It knows it by a name of the web, from a table of names that Servo has for tests (`HOST_FILE`).
@@ -50,6 +51,39 @@ const WAYS: [&str; 11] = [
 const BY_SIX: &str = "picture-by-six";
 /// Then the page itself goes to the house: by a link, and by a redirect.
 const OF_THE_PAGE: [&str; 2] = ["link", "page"];
+/// What a page asks for by itself, without a name of whose page it is. The guest of this computer does it, once its page is the house's. While the
+/// guest of the web is alone, whoever comes is counted, whatever they ask for.
+const ICON: &str = "/favicon.ico";
+
+/// Who a guest is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The engine of the web.
+    Web,
+    /// The same without the rule for addresses.
+    Open,
+    /// The engine of this computer. It cannot stand in for [`Part::Open`]: its pages are of this computer, which Servo takes for a safe place, and from
+    /// there it loads nothing by `http` from a name of the web, nor from `[::1]`, which it does not take for this computer.
+    Here,
+}
+
+impl Part {
+    pub fn shows(self) -> Shows {
+        if self == Part::Here { Shows::Here } else { Shows::Web }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Part::Web => "web",
+            Part::Open => "open",
+            Part::Here => "here",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        [Part::Web, Part::Open, Part::Here].into_iter().find(|part| part.name() == name)
+    }
+}
 
 struct Town {
     house: Server,
@@ -82,9 +116,9 @@ impl Town {
     }
 
     /// Where a guest begins.
-    fn start(&self, shows: Shows) -> String {
+    fn start(&self, part: Part) -> String {
         // To the engine of this computer the street is this computer, as everything else here is.
-        let (who, host) = if shows == Shows::Web { ("web", NAME.into()) } else { ("here", STREET.to_string()) };
+        let (who, host) = (part.name(), if part.shows() == Shows::Web { NAME.into() } else { STREET.to_string() });
         let six = self.six.as_ref().map_or_else(String::new, |six| format!("&six={}", six.port));
         format!("http://{host}:{}/start?as={who}&port={}{six}", self.street.port, self.house.port)
     }
@@ -124,6 +158,7 @@ impl Heard {
 #[derive(Default)]
 struct Seen {
     web: Heard,
+    open: Heard,
     here: Heard,
     /// The ways that there are on this system.
     ways: Vec<&'static str>,
@@ -135,13 +170,27 @@ struct Seen {
 }
 
 impl Seen {
+    fn of(&mut self, part: Part) -> &mut Heard {
+        match part {
+            Part::Web => &mut self.web,
+            Part::Open => &mut self.open,
+            Part::Here => &mut self.here,
+        }
+    }
+
+    /// The paths by which somebody has to come to the house, so that the ways are known to lead there.
+    fn expected(&self) -> impl Iterator<Item = (&'static str, String)> {
+        let by = |part: Part| move |way: &&'static str| (*way, format!("/{}/{way}", part.name()));
+        self.ways.iter().map(by(Part::Open)).chain(OF_THE_PAGE.iter().map(by(Part::Here)))
+    }
+
     fn says(&self, what: &str) -> bool {
         self.reports.iter().any(|report| report == what || report.strip_prefix(what).is_some_and(|rest| rest.starts_with(' ')))
     }
 
-    /// Whether every way was gone by the guest that is let through.
+    /// Whether every way was gone by a guest that is let through.
     fn all_came(&self) -> bool {
-        self.ways.iter().chain(&OF_THE_PAGE).all(|way| self.came.contains(&format!("/here/{way}")))
+        self.expected().all(|(_, path)| self.came.contains(&path))
     }
 
     /// What is wrong, in words for the evidence.
@@ -153,7 +202,7 @@ impl Seen {
             }
         };
         needs(self.visits == 0, format!("somebody was at the house {} times before it was open to anybody", self.visits));
-        for path in self.came.iter().filter(|path| !path.starts_with("/here/")) {
+        for path in self.came.iter().filter(|path| !path.starts_with("/open/") && !path.starts_with("/here/") && *path != ICON) {
             needs(false, format!("the web came to the house: {path}"));
         }
         for way in &self.ways {
@@ -166,31 +215,32 @@ impl Seen {
         }
         needs(self.says("web is still there"), "the page of the web did not stay where it was".into());
         needs(self.web.proof["holds"] == true, "the guest of the web did not prove its rule".into());
-        for (name, guest) in [("web", &self.web), ("here", &self.here)] {
+        for (name, guest) in [("web", &self.web), ("open", &self.open), ("here", &self.here)] {
             needs(guest.fence["holds"] == true, format!("a guest has no fence: {name}"));
             needs(guest.pictures > 0, format!("a guest painted nothing: {name}"));
         }
-        for way in self.ways.iter().chain(&OF_THE_PAGE) {
-            needs(self.came.contains(&format!("/here/{way}")), format!("it proves nothing, for nobody comes by it at all: {way}"));
+        for (way, path) in self.expected() {
+            needs(self.came.contains(&path), format!("it proves nothing, for nobody comes by it at all: {way}"));
         }
         holes
     }
 }
 
 struct Guest {
+    part: Part,
     process: Process,
     frames: PathBuf,
 }
 
 impl Guest {
-    fn new(town: &Town, data: &Data, shows: Shows) -> Probe<Self> {
-        let folders = data.folders(shows);
+    fn new(town: &Town, data: &Data, part: Part) -> Probe<Self> {
+        let folders = data.folders(part.shows());
         // Where an engine reads what was picked for its pages, so behind its fence too.
         let hosts = folders.picked().join("hosts");
         fs::create_dir_all(folders.picked()).map_err(|_| "a guest's folder cannot be made")?;
         fs::write(&hosts, format!("{STREET} {NAME}\n{} {TRICK}\n", Ipv4Addr::LOCALHOST)).map_err(|_| "the table of names cannot be written")?;
-        let process = Process::start(shows, &town.start(shows), &folders.profile(), Some(&hosts))?;
-        Ok(Self { process, frames: folders.frames() })
+        let process = Process::start(part, &town.start(part), &folders.profile(), Some(&hosts))?;
+        Ok(Self { part, process, frames: folders.frames() })
     }
 
     fn tells(&mut self, heard: &mut Heard) -> Probe<()> {
@@ -203,13 +253,12 @@ impl Guest {
 }
 
 /// Listens to everybody until it is `done`.
-fn until(deadline: Instant, town: &Town, seen: &mut Seen, web: &mut Guest, mut here: Option<&mut Guest>, done: impl Fn(&Seen) -> bool) -> Probe<()> {
+fn until(deadline: Instant, town: &Town, seen: &mut Seen, guests: &mut [Guest], done: impl Fn(&Seen) -> bool) -> Probe<()> {
     loop {
         seen.came.extend(town.came.try_iter());
         seen.reports.extend(town.street.reports.try_iter());
-        web.tells(&mut seen.web)?;
-        if let Some(here) = &mut here {
-            here.tells(&mut seen.here)?;
+        for guest in &mut *guests {
+            guest.tells(seen.of(guest.part))?;
         }
         if done(seen) {
             return Ok(());
@@ -222,13 +271,16 @@ fn until(deadline: Instant, town: &Town, seen: &mut Seen, web: &mut Guest, mut h
 }
 
 fn watch(data: &Data, deadline: Instant, town: &Town, seen: &mut Seen) -> Probe<()> {
-    let mut web = Guest::new(town, data, Shows::Web)?;
+    // The folders of an engine have one owner, and two of the guests show the web. It goes after the guests.
+    let apart = Data::create()?;
+    let mut guests = vec![Guest::new(town, data, Part::Web)?];
     let half = Instant::now() + deadline.saturating_duration_since(Instant::now()) / 2;
-    let first = until(half, town, seen, &mut web, None, |seen| seen.says("web is still there") && seen.web.pictures > 0);
+    let first = until(half, town, seen, &mut guests, |seen| seen.says("web is still there") && seen.web.pictures > 0);
     seen.visits = town.visits();
     first?;
-    let mut here = Guest::new(town, data, Shows::Here)?;
-    until(deadline, town, seen, &mut web, Some(&mut here), |seen| seen.all_came() && seen.here.pictures > 0)
+    guests.push(Guest::new(town, &apart, Part::Open)?);
+    guests.push(Guest::new(town, data, Part::Here)?);
+    until(deadline, town, seen, &mut guests, |seen| seen.all_came() && seen.open.pictures > 0 && seen.here.pictures > 0)
 }
 
 pub fn reach(data: &Data, deadline: Instant) -> (bool, Value) {
@@ -241,7 +293,7 @@ pub fn reach(data: &Data, deadline: Instant) -> (bool, Value) {
     let error = watch(data, deadline, &town, &mut seen).err();
     let holes = seen.holes();
     let ok = error.is_none() && holes.is_empty();
-    let evidence = json!({"error":error,"holes":holes,"web":seen.web.evidence(),"here":seen.here.evidence(),"came":seen.came,
+    let evidence = json!({"error":error,"holes":holes,"web":seen.web.evidence(),"open":seen.open.evidence(),"here":seen.here.evidence(),"came":seen.came,
         "visits_of_the_web":seen.visits,"reports":seen.reports});
     (ok, evidence)
 }
@@ -281,12 +333,14 @@ mod tests {
             assert!(Instant::now() < deadline);
             thread::sleep(Duration::from_millis(5));
         }
-        let start = town.start(Shows::Web);
+        let start = town.start(Part::Web);
         assert!(start.starts_with(&format!("http://{NAME}:{}/start?as=web&port={}", town.street.port, town.house.port)), "{start}");
-        assert!(town.start(Shows::Here).starts_with("http://127.0.0.2:"));
-        // The two judge their first page as an engine does.
-        for shows in [Shows::Here, Shows::Web] {
-            assert!(shows.takes(&url::Url::parse(&town.start(shows)).unwrap()));
+        assert_eq!(town.start(Part::Open), start.replace("as=web", "as=open"), "the same page");
+        assert!(town.start(Part::Here).starts_with("http://127.0.0.2:"));
+        // They judge their first page as an engine does.
+        for part in [Part::Web, Part::Open, Part::Here] {
+            assert!(part.shows().takes(&url::Url::parse(&town.start(part)).unwrap()));
+            assert_eq!(Part::named(part.name()), Some(part));
         }
     }
 
@@ -305,10 +359,11 @@ mod tests {
         let ways: Vec<_> = WAYS.into_iter().chain([BY_SIX]).collect();
         Seen {
             web: guest(OF_THE_PAGE.map(|way| format!("{house}/web/{way}")).to_vec()),
+            open: guest(vec![]),
             here: guest(vec![]),
             house: house.into(),
             visits: 0,
-            came: ways.iter().chain(&OF_THE_PAGE).map(|way| format!("/here/{way}")).collect(),
+            came: ways.iter().map(|way| format!("/open/{way}")).chain(OF_THE_PAGE.map(|way| format!("/here/{way}"))).chain([ICON.into()]).collect(),
             reports: ways.iter().map(|way| format!("web {way} error")).chain(["web is still there".into()]).collect(),
             ways,
         }
@@ -318,7 +373,7 @@ mod tests {
     fn one_visit_of_the_web_is_enough_and_a_way_that_nobody_can_go_proves_nothing() {
         assert_eq!(good().holes(), [""; 0]);
         type Spoil = fn(&mut Seen);
-        let spoils: [(&str, Spoil); 12] = [
+        let spoils: [(&str, Spoil); 15] = [
             ("before it was open", |seen| seen.visits = 1),
             ("the web came", |seen| seen.came.extend(["/web/picture".into()])),
             ("did not try it: picture", |seen| drop(seen.reports.remove(0))),
@@ -328,9 +383,12 @@ mod tests {
             ("2 times", |seen| seen.web.elsewhere.push(seen.web.elsewhere[0].clone())),
             ("did not prove", |seen| seen.web.proof = Value::Null),
             ("no fence: web", |seen| seen.web.fence = json!({"holds":false})),
+            ("no fence: open", |seen| seen.open.fence = Value::Null),
             ("no fence: here", |seen| seen.here.fence = Value::Null),
+            ("painted nothing: open", |seen| seen.open.pictures = 0),
             ("painted nothing: here", |seen| seen.here.pictures = 0),
-            ("proves nothing", |seen| seen.came.retain(|path| path != "/here/socket")),
+            ("comes by it at all: socket", |seen| seen.came.retain(|path| path != "/open/socket")),
+            ("comes by it at all: link", |seen| seen.came.retain(|path| path != "/here/link")),
         ];
         for (what, spoil) in spoils {
             let mut seen = good();

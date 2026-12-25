@@ -7,21 +7,22 @@ use std::time::{Duration, Instant};
 
 use coy_engine_host::self_test::metrics::{CLOSE, emit, peak_bytes};
 use coy_engine_host::self_test::pixels::LARGE;
-use coy_engine_host::self_test::reach::STREET;
-use coy_engine_host::{Engine, EngineError, Page, Shows, Size, Tell, ToDesktop, confine, prove};
+use coy_engine_host::self_test::reach::{Part, STREET};
+use coy_engine_host::{Engine, EngineError, Page, Size, Tell, ToDesktop, confine, prove};
 use coy_frame_channel::{FrameWriter, InputEvent};
 use serde_json::json;
 use url::Url;
 
 use crate::adapter::ServoEngine;
 
-/// The rule of the guest that shows the web. The pages of the test lie on this computer, so one address of it is let through: this is the only place that
-/// gives an engine another rule than its own, and nothing that the core or a page says leads here.
+/// The rule of the guest that shows the web. The pages of the test lie on this computer, so one address of it is let through. This and the guest
+/// without a rule are the only engines that have another rule than their own, and nothing that the core or a page says leads here.
 fn lets_the_test_through(address: IpAddr) -> bool {
     address == IpAddr::V4(STREET) || coy_engine_reach::lets_through(address)
 }
 
-pub fn run(shows: Shows, name: &str, url: &str, profile: &Path) -> Result<(), EngineError> {
+pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), EngineError> {
+    let shows = part.shows();
     let failed = |what: &str| EngineError(what.into());
     let confined = confine(profile, shows, &[]).map_err(|_| failed("folders"))?;
     emit(match &confined.fence {
@@ -31,11 +32,11 @@ pub fn run(shows: Shows, name: &str, url: &str, profile: &Path) -> Result<(), En
     let deadline = Instant::now() + Duration::from_secs(480);
     let mut writer = FrameWriter::create(&confined.folders.frames(), name, LARGE.0, LARGE.1).map_err(|_| failed("channel creation"))?;
     let (tx, rx) = mpsc::sync_channel(1);
-    let rule = (shows == Shows::Web).then_some(lets_the_test_through as fn(IpAddr) -> bool);
+    let rule = (part == Part::Web).then_some(lets_the_test_through as fn(IpAddr) -> bool);
     let mut engine = ServoEngine::with_rule(rule, shows, profile, move || {
         let _ = tx.try_send(());
     })?;
-    if shows == Shows::Web {
+    if part == Part::Web {
         let proof = prove(|url| engine.connects(url));
         emit(json!({"proof":{"holds":proof.is_ok(),"why":proof.err()}}));
     }
