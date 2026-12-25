@@ -39,6 +39,7 @@ pub mod notices;
 pub mod notifications;
 pub mod onboarding;
 pub mod outbox;
+pub mod own_folders;
 pub mod pairing_screen;
 pub mod palette;
 pub mod phone_settings;

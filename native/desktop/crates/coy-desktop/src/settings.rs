@@ -21,6 +21,7 @@ use crate::layers::LayersPanel;
 use crate::mcp::McpPanel;
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
+use crate::own_folders;
 use crate::phone_settings::PhonePanel;
 use crate::prefs::Prefs;
 use crate::providers::{PanelMode, ProvidersPanel};
@@ -464,7 +465,7 @@ impl SettingsView {
         );
         let updates = self.updates.get_or_insert_with(|| cx.new(|cx| UpdatesPanel::new(window, cx))).clone();
         // The page title already says About: the rows sit on their card alone.
-        v_flex().w_full().gap(px(24.)).child(updates).child(widgets::card(rows, app)).into_any_element()
+        v_flex().w_full().gap(px(24.)).child(updates).children(own_folders::group(app, cx)).child(widgets::card(rows, app)).into_any_element()
     }
 }
 
