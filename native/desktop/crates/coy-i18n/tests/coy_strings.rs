@@ -126,3 +126,67 @@ fn every_string_the_app_shows_is_translated() {
     }
     assert!(missing.is_empty(), "strings with no translation (add them to assets/i18n/coy): {missing:#?}");
 }
+
+/// Every string of a source as a person would read it, but for its comments and its tests. What stands between two strings is among them: only a
+/// quote says where one begins.
+fn literals(source: &str) -> BTreeSet<String> {
+    let is_module = |at: usize| source[at..].lines().find(|line| !line.starts_with("#[")).is_some_and(|line| line.split(' ').take(2).any(|word| word == "mod"));
+    let tests = source.match_indices("#[cfg(test)]\n").map(|(at, _)| at).find(|at| is_module(*at));
+    let code: String =
+        source[..tests.unwrap_or(source.len())].lines().filter(|line| !line.trim_start().starts_with("//")).flat_map(|line| [line, "\n"]).collect();
+    // The sign alone is asked for in a name.
+    let code = code.replace("\\u{b7}", "\u{b7}").replace("'\u{b7}'", "");
+    let text = |from: &str| {
+        let (mut text, mut chars) = (String::new(), from.chars());
+        loop {
+            match chars.next()? {
+                '"' => return Some(text),
+                '\\' => match chars.next()? {
+                    '\n' => chars = chars.as_str().trim_start().chars(),
+                    'n' => text.push('\n'),
+                    escaped => text.push(escaped),
+                },
+                other => text.push(other),
+            }
+        }
+    };
+    code.match_indices('"').filter_map(|(at, _)| text(&code[at + 1..])).collect()
+}
+
+/// Several facts in a line stand apart by space, ink or an icon (`widgets::facts`), not by middle dots: the owner's wish of 2026-12-25. Where there is
+/// one string and nothing else, `strings::listed` has a comma.
+#[test]
+fn no_middle_dot_stands_between_two_facts() {
+    const SIGNS: &str = "A name can have letters, digits, spaces and . \u{b7} _ - and begins with a letter or a digit.";
+    // The only strings that have one, and why.
+    let allowed = [
+        // The core joins its lines with it, and they are taken apart there.
+        ("strings.rs", " \u{b7} "),
+        // The name under which a pasted text is kept.
+        ("attachments.rs", "Pasted text \u{b7} "),
+        // It names the sign itself.
+        ("editor.rs", SIGNS),
+    ];
+    let mut files = Vec::new();
+    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../coy-desktop/src"), &mut files);
+    let (mut strings, mut dotted) = (BTreeSet::new(), Vec::new());
+    for file in &files {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let found = literals(&fs::read_to_string(file).unwrap().replace("\r\n", "\n"));
+        dotted.extend(found.iter().filter(|text| text.contains('\u{b7}')).map(|text| (name.clone(), text.clone())));
+        strings.extend(found);
+    }
+    dotted.sort();
+    let mut expected = allowed.map(|(file, text)| (file.to_owned(), text.to_owned()));
+    expected.sort();
+    assert_eq!(dotted, expected, "facts are taken apart with `widgets::facts` or `strings::listed`");
+
+    // All of Coy's own catalogs, and of Mixdog's what the app shows. Within a word, as in the Korean for “agents and tasks”, the dot is spelling.
+    for locale in translated() {
+        let (own, upstream) = (read(&format!("coy/{}.json", locale.tag())), read(&format!("locales/{}.json", locale.tag())));
+        let used = |key: &str| strings.contains(key) || key.rsplit_once('_').is_some_and(|(key, _)| strings.contains(key));
+        for (key, text) in own.iter().filter(|(key, _)| *key != SIGNS).chain(upstream.iter().filter(|(key, _)| used(key))) {
+            assert!(!text.contains(" \u{b7} "), "{locale:?}: {key:?} is {text:?}: give it a string of Coy's own, or take its facts apart");
+        }
+    }
+}
