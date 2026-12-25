@@ -50,6 +50,7 @@ import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.telling.FileNote
 import dev.dkk115.coy.telling.Notifications
+import dev.dkk115.coy.telling.Stay
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
 import dev.dkk115.coy.ui.conversation.Plus
@@ -249,6 +250,13 @@ class Pictures(private val name: String, private val held: Held) {
             Sheet { UsageDetail(talk.conversation?.about?.use, talk.conversation?.about?.plan, asked, UsageActions(), sized = sized, tight = tight) }
         }
 
+        /** The sheet of one of the steps, by its place, over the conversation. */
+        private fun step(cell: Int, row: Int, state: Shown.() -> Talk): Screen = { shown, wide ->
+            val talk = remember { shown.state() }
+            Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
+            StepSheet((talk.cells[cell] as Cell.Steps).rows[row]) {}
+        }
+
         private fun request(open: Boolean = true, state: Shown.() -> Ask): Screen = { shown, wide ->
             val fields = remember { List(3) { TextFieldState() } }
             val ask = remember { shown.state() }
@@ -347,6 +355,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "talk-question" to talk { talkAsking() },
                 "talk-away" to talk { talkAway() },
                 "talk-failed" to talk { talkFailed() },
+                "talk-calls" to talk { talkCalls() },
                 "talk-code" to talk("고맙습니다! Danke.") { talkCode() },
                 "talk-opening" to talk { talkOpening() },
                 "request-command" to request { requestCommand() },
@@ -360,11 +369,8 @@ class Pictures(private val name: String, private val held: Held) {
                 "request-over" to request(open = false) { requestCommand() },
                 "task-new" to task({ "" }, null) { several() },
                 "task-typed" to task({ task }, "/home/mina/work/shop-api") { busy() },
-                "step" to { shown, wide ->
-                    val talk = remember { shown.talkDone() }
-                    Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
-                    StepSheet((talk.cells[1] as Cell.Steps).rows[1]) {}
-                },
+                "step" to step(cell = 1, row = 1) { talkDone() },
+                "step-search" to step(cell = 1, row = 0) { talkCalls() },
                 "home-file-asked" to filesAtHome({ calm() }) { filesAsked() },
                 "home-file-stopped" to filesAtHome({ busy() }) { filesStopped() },
                 "home-file-offered" to filesAtHome({ calm() }) { filesOffered() },
@@ -430,6 +436,7 @@ class Pictures(private val name: String, private val held: Held) {
                             all.drawn(FileNote.Came("pc", filesBusy().files.getValue("pc").all.filter { it.ref.id == "d1" }, null)),
                         )
                     },
+                "note-facts" to notes { all -> listOf(all.staying(Stay(listOf(name to true), working = 3, waiting = 2))) },
                 "note-files-more" to
                     notes { all ->
                         listOf(

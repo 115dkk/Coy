@@ -63,6 +63,7 @@ import dev.dkk115.coy.ui.parts.InnerShape
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.WorkingMark
+import dev.dkk115.coy.ui.parts.facts
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.rememberNow
 import dev.dkk115.coy.ui.parts.withoutDisguise
@@ -235,8 +236,8 @@ private fun Steps(cell: Cell.Steps, onStep: (Row) -> Unit, modifier: Modifier) {
     Column(modifier.fillMaxWidth()) {
         StepLine(
             icon = if (cell.tools > 0) Icons.Terminal else Icons.Thought,
-            what = name,
-            about = "",
+            what = listOf(name),
+            about = emptyList(),
             mono = false,
             // The step below it shows that it runs, or the line above the field: marks that turn everywhere say nothing.
             running = cell.running && open,
@@ -282,8 +283,8 @@ private fun Step(row: Row, onClick: () -> Unit, modifier: Modifier = Modifier) {
         is Content.Thought -> {
             StepLine(
                 Icons.Thought,
-                text(if (content.running) R.string.work_thinking else R.string.thought),
-                if (content.running) "" else content.line.orEmpty(),
+                listOf(text(if (content.running) R.string.work_thinking else R.string.thought)),
+                listOfNotNull(content.line.takeIf { !content.running }),
                 mono = false,
                 running = content.running,
                 onClick,
@@ -312,7 +313,7 @@ private fun Step(row: Row, onClick: () -> Unit, modifier: Modifier = Modifier) {
                         }
 
                         content.state == ToolState.Warned -> {
-                            words.third?.let { it.substringBefore(CoreText.DOT) to colors.warning }
+                            words.third.firstOrNull()?.let { it to colors.warning }
                         }
 
                         content.state == ToolState.Running && content.runningSince != null -> {
@@ -347,8 +348,10 @@ internal val Content.Tool.icon: ImageVector
 @Composable
 private fun StepLine(
     icon: ImageVector,
-    what: String,
-    about: String,
+    /** What was done, and to what where the words for the work do not say that. */
+    what: List<String>,
+    /** The facts of what it was about. */
+    about: List<String>,
     mono: Boolean,
     running: Boolean,
     onClick: () -> Unit,
@@ -368,27 +371,27 @@ private fun StepLine(
             BesideLine(Type.body, Modifier.widthIn(min = 18.dp)) {
                 if (running) WorkingMark(size = 15.dp, color = colors.muted) else Glyph(icon, size = 17.dp, tint = colors.muted)
             }
+            val first = what.mapIndexed { at, words -> if (at == 0) Fact(words) else Fact(words, colors.text, givesWay = true) }
             // What it did keeps its place, and what it was about gives way.
             val second =
                 @Composable { place: Modifier ->
-                    Text(
-                        about,
+                    Facts(
+                        about.map { Fact(it) },
                         place,
                         color = colors.muted.copy(alpha = 0.86f),
                         style = if (mono) Type.code else Type.body,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        lines = 1,
                     )
                 }
             val noted = @Composable { if (note != null) Text(note.first, color = note.second, style = Type.meta, maxLines = if (large) 2 else 1) }
             if (large) {
                 Column(Modifier.weight(1f, fill = false)) {
-                    Text(what, color = colors.muted, style = Type.body)
+                    Facts(first, color = colors.muted, style = Type.body)
                     if (about.isNotEmpty()) second(Modifier)
                     noted()
                 }
             } else {
-                Text(what, color = colors.muted, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Facts(first, color = colors.muted, style = Type.body, lines = 1)
                 if (about.isNotEmpty()) second(Modifier.weight(1f, fill = false))
                 noted()
             }
@@ -405,7 +408,7 @@ private fun Helper(cell: Cell.Helper, onStep: (Row) -> Unit, onOpen: (SessionRef
     val colors = Coy.colors
     val tool = cell.tool
     val agent: Agent = cell.agent
-    val outcome = remember(tool, core) { core.outcome(tool) }
+    val ended = remember(tool, core) { core.outcome(tool).ifEmpty { core.about(tool) } }
     Pressable(
         { agent.session?.let(onOpen) ?: onStep(cell.row) },
         modifier.fillMaxWidth(),
@@ -416,22 +419,24 @@ private fun Helper(cell: Cell.Helper, onStep: (Row) -> Unit, onOpen: (SessionRef
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (tool.state == ToolState.Running) WorkingMark(size = 17.dp, color = colors.muted) else Glyph(Icons.Agent, tint = colors.muted)
             Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
-                Text(listOfNotNull(agent.name, agent.tag).joinToString(CoreText.AND), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // One that the core does not know has no name, and only what this piece of work is called.
+                val names = facts(agent.name, agent.tag).mapIndexed { at, it -> if (at == 0) it else it.copy(ink = colors.muted, givesWay = true) }
+                Facts(names, style = Type.label, lines = 1)
                 val state =
                     when {
                         tool.state == ToolState.Running && tool.runningSince != null -> {
-                            text(R.string.working) + CoreText.AND + resources.elapsed(rememberNow() - tool.runningSince)
+                            facts(text(R.string.working), resources.elapsed(rememberNow() - tool.runningSince))
                         }
 
                         tool.state == ToolState.Running -> {
-                            text(R.string.working)
+                            facts(text(R.string.working))
                         }
 
                         else -> {
-                            outcome ?: tool.summary
+                            ended.map { Fact(it) }
                         }
                     }
-                Text(
+                Facts(
                     state,
                     color =
                         if (tool.state ==
@@ -442,8 +447,7 @@ private fun Helper(cell: Cell.Helper, onStep: (Row) -> Unit, onOpen: (SessionRef
                             colors.muted
                         },
                     style = Type.meta,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    lines = 1,
                 )
             }
             Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
@@ -512,8 +516,8 @@ private fun End(cell: Cell.End, modifier: Modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val at = cell.at?.let { resources.clock(it) }
             val changed = end.changedFiles.takeIf { it > 0 }?.let { counted(R.plurals.files_changed, it) }
-            Text(
-                listOfNotNull(words, changed, at).joinToString(CoreText.AND),
+            Facts(
+                facts(words, changed, at),
                 Modifier.weight(1f).padding(vertical = 6.dp),
                 color = colors.muted,
                 style = Type.meta,

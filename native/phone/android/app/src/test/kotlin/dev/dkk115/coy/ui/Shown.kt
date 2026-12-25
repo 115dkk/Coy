@@ -892,6 +892,37 @@ class Shown(private val korean: Boolean) {
         ).let { it.copy(computer = it.computer?.copy(lastThere = NOW - 3 * MINUTE)) }
     }
 
+    /** Calls of which there are several things to say, each by itself in the conversation, with the lines as the core writes them. */
+    fun talkCalls(): Talk {
+        online()
+        val worker = CoreAgent("Reviewer", say("설정 화면과 글꼴 목록", "Einstellungen und Schriftliste"), "sub1")
+        val calls =
+            listOf(
+                tool(
+                    "c1",
+                    "grep",
+                    "Searched 1 pattern",
+                    "pattern: \"a \u00b7 b\" \u00b7 path: src/settings \u00b7 glob *.rs",
+                    outcome = "2 matches in 2 files",
+                ),
+                tool("c2", "read", "Read 1 file", "docs/handbook.pdf \u00b7 pages 12-18", outcome = "312 lines"),
+                tool("c3", "deploy_site", "Called 1 tool", "preview \u00b7 docs", outcome = "Ok"),
+                tool("c4", "bash", "Ran 1 command", "npm test", ToolState.WARNED, "Exit 1 \u00b7 12s", "1 failing"),
+                tool("c5", "agent", "Spawn Reviewer", "", outcome = "Finished \u00b7 1m 5s", agent = worker),
+            )
+        val said =
+            listOf(
+                say("찾아보겠습니다.", "Ich suche danach."),
+                say("설명서도 읽습니다.", "Ich lese auch das Handbuch."),
+                say("미리보기를 올립니다.", "Ich lade die Vorschau hoch."),
+                say("테스트를 돌립니다.", "Ich starte die Tests."),
+                say("검토를 맡깁니다.", "Ich lasse es prüfen."),
+            )
+        val rows = said.zip(calls).flatMapIndexed { at, (words, call) -> listOf(reply("a$at", words), call) }
+        val line = RowItem("l1", NOW, RowContent.Line(listOf("Context tidied", "38.4k \u2192 246 tokens")))
+        return talk(rows + listOf(line, end("e1", files = 2)), state(working = false))
+    }
+
     fun talkFailed(): Talk {
         online()
         return talk(

@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.Computer
@@ -20,7 +19,6 @@ import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
-import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.ago
 import dev.dkk115.coy.words.text
 
@@ -33,6 +31,8 @@ data class LinkWords(
     val trying: Boolean = false,
     /** It is worth to try once more. */
     val again: Boolean = false,
+    /** When it was last there, where that helps. */
+    val last: String? = null,
 )
 
 /** From this many failed tries on nobody is to wait for the next one: the person is told what to look at. */
@@ -41,13 +41,13 @@ private const val TRIES_ENOUGH = 2
 /** The words for how [computer] stands; null while it is there. */
 fun Resources.linkWords(computer: Computer, now: Long): LinkWords? {
     val name = computer.name
-    val last = computer.lastThere?.let { CoreText.AND + text(R.string.last_connected, ago(it, now)) }.orEmpty()
+    val last = computer.lastThere?.let { text(R.string.last_connected, ago(it, now)) }
 
     fun trying(tries: Int, trouble: Trouble?, words: Int): LinkWords = when {
-        trouble == Trouble.NoNetwork -> LinkWords(text(R.string.no_network) + last)
+        trouble == Trouble.NoNetwork -> LinkWords(text(R.string.no_network), last = last)
         trouble == Trouble.LocalNetwork -> LinkWords(text(R.string.local_network_off))
         trouble == Trouble.Key -> LinkWords(text(R.string.phone_key), text(R.string.phone_key_why))
-        tries >= TRIES_ENOUGH -> LinkWords(text(R.string.connection_failed, name) + last, text(R.string.unreachable_why))
+        tries >= TRIES_ENOUGH -> LinkWords(text(R.string.connection_failed, name), text(R.string.unreachable_why), last = last)
         else -> LinkWords(text(words), trying = true)
     }
     return when (val link = computer.link) {
@@ -90,7 +90,7 @@ fun Resources.linkWords(computer: Computer, now: Long): LinkWords? {
                 }
 
                 End.Closed, End.Failed -> {
-                    LinkWords(text(R.string.connection_failed, name) + last, text(R.string.connection_failed_why), again = true)
+                    LinkWords(text(R.string.connection_failed, name), text(R.string.connection_failed_why), again = true, last = last)
                 }
             }
         }
@@ -117,12 +117,6 @@ fun LinkLine(computer: Computer, modifier: Modifier = Modifier, lines: Int = Int
         BesideLine(Type.meta) {
             if (words.trying) WorkingMark(size = 13.dp, color = colors.muted) else Glyph(Icons.Alert, size = 15.dp, tint = colors.warning)
         }
-        Text(
-            words.what,
-            color = if (words.trying) colors.muted else colors.warning,
-            style = Type.meta.breaking,
-            maxLines = lines,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Facts(facts(words.what, words.last), color = if (words.trying) colors.muted else colors.warning, style = Type.meta.breaking, lines = lines)
     }
 }

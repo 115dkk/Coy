@@ -28,13 +28,12 @@ import dev.dkk115.coy.ui.Places
 import dev.dkk115.coy.ui.parts.linkWords
 import dev.dkk115.coy.ui.parts.rememberLeave
 import dev.dkk115.coy.ui.parts.rememberNow
-import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.ago
 import dev.dkk115.coy.words.moment
 import dev.dkk115.coy.words.text
 
 /** The version, and what kind of build it is when it is not a released one. */
-internal fun versionWords() = listOf(BuildConfig.VERSION_NAME, BuildConfig.BUILD_TYPE).filter { it != "release" }.joinToString(CoreText.AND)
+internal fun versionWords() = listOf(BuildConfig.VERSION_NAME, BuildConfig.BUILD_TYPE).filter { it != "release" }.joinToString(" ")
 
 @Composable
 internal fun SettingsRoute(app: CoyApp, places: Places) {
@@ -59,7 +58,10 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
     }
     SettingsScreen(
         remember(computers, now, resources) {
-            computers.map { ComputerLine(it.id, it.name, resources.linkWords(it, now)?.what ?: resources.text(R.string.connected)) }
+            computers.map { computer ->
+                val words = resources.linkWords(computer, now)
+                ComputerLine(computer.id, computer.name, words?.what ?: resources.text(R.string.connected), words?.last)
+            }
         },
         look,
         locked,
