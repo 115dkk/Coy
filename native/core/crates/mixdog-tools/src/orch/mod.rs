@@ -1,5 +1,5 @@
 //! Orchestration tool front ends: `session`, `agent`, `explore`, `Skill`, `load_tool`,
-//! `call_tool`, `setup`, `media`, `tidy`, `office`, `ultracode`.
+//! `call_tool`, `setup`, `media`, `tidy`, `office`, `send_to_phone`, `ultracode`.
 
 pub mod agent;
 pub mod bridge;
@@ -10,6 +10,9 @@ pub mod office_writes;
 pub mod ports;
 pub mod register;
 pub mod schema;
+pub mod send_to_phone;
+#[cfg(test)]
+mod send_to_phone_tests;
 pub mod service;
 pub mod session;
 pub mod setup_input;

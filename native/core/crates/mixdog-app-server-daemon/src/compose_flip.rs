@@ -3494,6 +3494,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // What `session bots` reads besides the catalog; its report watches are the home delivery's, bound once that exists (in `verify_bound`).
     let bot_world = Arc::new(crate::late_session::DaemonBotWorld::new(bot_ids.clone(), config.clone(), channel_admin.clone(), held_requests.clone()));
     let thread_callers = Arc::new(mixdog_core::run_host::tool_pool::callers::ThreadCallers::new(thread_state.clone(), heartbeats.clone(), unattended.clone()));
+    // What `send_to_phone` asks of its session; the policy is bound with the dispatcher, in `verify_bound`.
+    let phone_sender = Arc::new(mixdog_core::run_host::tool_pool::phone_sender::PhoneSender::new(thread_callers.clone(), late.clone()));
     let mut tool_pool: Vec<Arc<dyn mixdog_core_api::domain::tool::Tool>> = mixdog_tools::orch::register::tools(mixdog_tools::orch::register::Services {
         facts: thread_callers.clone(),
         sessions: Arc::new(
@@ -3596,6 +3598,12 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         office_writes: Arc::new(mixdog_tools::orch::office_writes::TurnReviewWrites::new(Arc::new(
             mixdog_core_review::turn_review::seams::ToolReviewRecorder::new(turn_review.clone(), Arc::new(crate::late_session::LiveThreadCwd(late.clone()))),
         ))),
+        send_to_phone: mixdog_tools::orch::send_to_phone::Parts {
+            phones: Arc::new(crate::files::AgentsPhones(reach.clone())),
+            session: phone_sender.clone(),
+            secrets: mixdog_services::task_reports::collect::sensitive_scopes(&[home.clone(), mixdog_home.clone(), b.data_dir.clone()]),
+            io: b.tokens.interactive_io,
+        },
         data_dir: b.data_dir.to_string_lossy().into_owned(),
         todos: early.todos.clone(),
         goals: early.goals.clone(),
@@ -4862,6 +4870,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         .with_mcp(path.turn_settings.clone()),
     );
     late_dispatcher.bind(pipeline_dispatcher.clone()).map_err(|_| ComposeError::AlreadyBound("tool dispatcher"))?;
+    phone_sender.bind(pipeline_dispatcher.clone()).map_err(ComposeError::AlreadyBound)?;
     // An ACP agent is listed its session's tool surface; a call of one runs in the turn that made it (the `acpAgents` feature, phase 2).
     let handed_tools =
         Arc::new(crate::acp_tools::AgentSessionTools(mixdog_core::run_host::assemble::handed_tools::HandedTools::new(acp_next), call_board.clone()));
@@ -6590,6 +6599,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         &*late_listing,
         &*late_send,
         &*late_attachments,
+        &*phone_sender,
         &*late_bot_sources,
         &*late_skills,
         &*project_workspaces,

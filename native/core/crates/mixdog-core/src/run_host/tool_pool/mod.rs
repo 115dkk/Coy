@@ -4,6 +4,7 @@
 pub mod callers;
 pub mod dispatcher;
 pub mod model_surface;
+pub mod phone_sender;
 pub mod session_attachments;
 pub mod session_bots;
 pub mod session_control;

@@ -18,6 +18,8 @@ use super::explore::ExploreTool;
 use super::office::OfficeTool;
 use super::office::OfficeWrites;
 use super::ports::CallerFacts;
+use super::send_to_phone;
+use super::send_to_phone::SendToPhoneTool;
 use super::service::ServiceTool;
 use super::service::ToolService;
 use super::session::SessionPort;
@@ -56,6 +58,7 @@ pub struct Services {
     pub tidy: Arc<dyn ToolService>,
     pub ext_pool: Arc<dyn ExtPool>,
     pub office_writes: Arc<dyn OfficeWrites>,
+    pub send_to_phone: send_to_phone::Parts,
     /// The plugin data directory; it must differ from every workspace.
     pub data_dir: String,
     pub todos: Arc<dyn TodoStore>,
@@ -94,6 +97,8 @@ pub fn tools(s: Services) -> Vec<Arc<dyn Tool>> {
         Arc::new(ServiceTool::media(s.media)),
         Arc::new(ServiceTool::tidy(s.tidy)),
         Arc::new(OfficeTool::new(s.ext_pool, s.office_writes, s.data_dir.clone())),
+        // Whether a phone is paired or not: the list of a session's tools does not move with it.
+        Arc::new(SendToPhoneTool::new(s.send_to_phone)),
         Arc::new(BrowserTool::browser(s.host.clone())),
         Arc::new(BrowserTool::devtools(s.host.clone())),
         Arc::new(VisualizeTool::new(s.host, s.pending).with_data_dir(s.data_dir).with_owner_opens(s.owner_opens)),

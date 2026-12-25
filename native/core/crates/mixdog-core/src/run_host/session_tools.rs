@@ -115,6 +115,7 @@ const STANDALONE_ORDER: &[&str] = &[
     "media",
     "tidy",
     "visualize",
+    "send_to_phone",
     "worktree",
     "explore",
     "setup",

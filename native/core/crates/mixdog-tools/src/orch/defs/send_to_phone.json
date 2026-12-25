@@ -1,0 +1,44 @@
+{
+  "name": "send_to_phone",
+  "title": "Send To Phone",
+  "description": "Send files from this computer to the user's own phone, which is paired with it. Use it when the user wants a file on their phone, never for anything else. Each file is offered and the call answers at once: the phone fetches it by itself, which can take a day when it is off, so do not wait for it and do not send the same file again. A folder has to be packed into an archive first. A file that can hold credentials goes only when the user agrees, and the call asks them.",
+  "annotations": {
+    "title": "Send To Phone",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "agentHidden": false
+  },
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minItems": 1,
+        "maxItems": 20,
+        "description": "The files, absolute or relative to the working folder."
+      },
+      "note": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "One line for the user, shown with the files on the phone."
+      },
+      "phone": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "The name of the phone. Leave it out unless the answer says that several are paired."
+      }
+    },
+    "required": [
+      "paths"
+    ],
+    "additionalProperties": false
+  },
+  "trigger": "Send files from this computer to the user's own paired phone: a build, a video, an archive."
+}

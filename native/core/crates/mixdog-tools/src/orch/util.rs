@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn the_hints_the_sandbox_reads_are_the_definitions_own() {
-        let defs: [&'static str; 23] = [
+        let defs: [&'static str; 24] = [
             include_str!("defs/memory.json"),
             include_str!("defs/recall.json"),
             include_str!("defs/agent.json"),
@@ -56,6 +56,7 @@ mod tests {
             include_str!("defs/load_tool.json"),
             include_str!("defs/media.json"),
             include_str!("defs/office.json"),
+            include_str!("defs/send_to_phone.json"),
             include_str!("defs/session.json"),
             include_str!("defs/setup.json"),
             include_str!("defs/Skill.json"),
@@ -80,7 +81,7 @@ mod tests {
                 "load_tool" | "ask_user" | "handoff_user" => (Some(true), Some(true)),
                 "call_tool" | "session" | "goal" | "react" | "setup" | "ultracode" => (Some(true), Some(false)),
                 "Skill" => (Some(false), Some(true)),
-                "todo" | "agent" => (Some(false), Some(false)),
+                "todo" | "agent" | "send_to_phone" => (Some(false), Some(false)),
                 "explore" | "recall" => (None, Some(true)),
                 "memory" => (None, Some(false)),
                 _ => continue,

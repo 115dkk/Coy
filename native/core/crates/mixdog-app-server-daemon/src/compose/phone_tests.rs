@@ -21,6 +21,8 @@ use tokio_tungstenite::{
     tungstenite::{Message, client::IntoClientRequest as _},
 };
 
+mod agent;
+
 type Socket = WebSocketStream<TcpStream>;
 
 struct Exit;
