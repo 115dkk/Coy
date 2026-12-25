@@ -1973,6 +1973,13 @@ jobs:
         with:
           name: mixdogd-dev-${{ env.GATE_KEY }}
           path: native-dev
+      # What the last release has made is still there in this coyd, and there again after going back (docs/adr/0032).
+      - name: Open what older releases have made
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x native-dev/coyd
+          node scripts/check-update-keeps.mjs --released --new native-dev
       - name: Run the interactive entry scenarios (the terminal interface and --plain, without Node)
         id: entry
         env:

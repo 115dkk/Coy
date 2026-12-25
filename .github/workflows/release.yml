@@ -70,6 +70,9 @@ on:
       - scripts/check-release-version.mjs
       - scripts/core-layout.mjs
       - scripts/check-archive-serve.mjs
+      - scripts/check-update-keeps.mjs
+      - scripts/update-changes.json
+      - scripts/update-keeps/**
       - scripts/check-archive-turn.mjs
       - scripts/check-archive-egress.mjs
       - scripts/check-desktop-bundle.mjs
@@ -330,6 +333,12 @@ jobs:
       # turn's end with the file written. The model is a local fake that streams two replies (scripts/check-archive-turn.mjs).
       - name: Run one approved turn on the unpacked archive
         run: node scripts/check-archive-turn.mjs --programs unpacked
+      # An update keeps what a person has (docs/adr/0032): the programs of the last release, and those of the first preview, each make a
+      # home, the unpacked ones open it, and the older ones open it again.
+      - name: Open what older releases have made
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-update-keeps.mjs --released --new unpacked
       # README.md ("Network use") names the hosts a core with nothing set up contacts. The unpacked core runs for a minute in a
       # network of its own, with a name server that writes down what it looks up.
       - name: Check which hosts a fresh core contacts (Linux)

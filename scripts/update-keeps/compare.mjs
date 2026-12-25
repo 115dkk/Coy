@@ -1,0 +1,63 @@
+// How check-update-keeps.mjs compares what two cores tell of one home.
+import { compareVersions, parseTag } from '../ci/release-plan.mjs';
+
+/** The first version whose homes every later one opens. */
+const FIRST = 'v0.1.0';
+
+/** The releases whose homes are tried: the newest one, from which most people come, and the first one, for whoever has left some out. */
+export function toOpen(tags) {
+  const versions = tags
+    .map((tag) => parseTag(tag))
+    .filter(Boolean)
+    .sort(compareVersions);
+  const first = versions.filter(({ tag }) => tag === FIRST);
+  return [...new Set([...versions.slice(-1), ...first].map(({ tag }) => tag))];
+}
+
+/** These move with the use of a home, or name the program that is asked. */
+const MOVES =
+  /\/(activityAt|cache\/touchedAt|currentVersion|idleSince|lastMessagePreview|latestVersion|messageCount|promptHistoryList|updatedAt)$/;
+
+/** Things that have an id are compared by it: the lists stand in the order of the last use. */
+const byId = (value) =>
+  Array.isArray(value) && value.length > 0 && value.every((one) => typeof one?.id === 'string')
+    ? Object.fromEntries(value.map((one) => [one.id, one]))
+    : value;
+
+/**
+ * What `was` has and `is` has not, or has another way: `{ path, was, is }` for each. What `is` has besides is no loss, and a `null` that
+ * is not told any more is none either.
+ */
+export function lost(was, is, path = '') {
+  if (MOVES.test(path)) return [];
+  if (was === null || typeof was !== 'object')
+    return was === is || (was === null && is === undefined) ? [] : [{ path, was, is }];
+  if (is === null || typeof is !== 'object' || Array.isArray(was) !== Array.isArray(is)) return [{ path, was, is }];
+  if (Array.isArray(was) && was.length > is.length) return [{ path, was, is }];
+  const [a, b] = [byId(was), byId(is)];
+  return Object.keys(a).flatMap((key) => lost(a[key], b[key], `${path}/${key}`));
+}
+
+/**
+ * The changes of scripts/update-changes.json that are meant for a home of `version`: each names the last version before it (`after`), the
+ * path, in which `*` stands for one step, and why. For a home of a later version it is none any more.
+ */
+export function changesFor(changes, version) {
+  const of = (text) => {
+    const parsed = parseTag(`v${text}`);
+    if (!parsed) throw new Error(`update-changes.json: ${text} is no version`);
+    return parsed;
+  };
+  return changes
+    .filter(({ after, path, why }) => {
+      if (!path?.startsWith('/') || !why)
+        throw new Error('update-changes.json: a change needs "after", "path" and "why"');
+      return compareVersions(of(version), of(after)) <= 0;
+    })
+    .map(({ path }) => {
+      const steps = path
+        .split('/')
+        .map((step) => (step === '*' ? '[^/]+' : step.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      return new RegExp(`^${steps.join('/')}(/|$)`);
+    });
+}

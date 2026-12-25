@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { changesFor, lost, toOpen } from './compare.mjs';
+
+test('what is gone or another is found, and what is new is not', () => {
+  const was = { a: 1, list: [1, 2], none: null, deep: { b: 'x', c: true } };
+  assert.deepEqual(lost(was, { ...was, more: 1, none: undefined, deep: { ...was.deep, d: 1 } }), []);
+  assert.deepEqual(lost(was, { a: 2, list: [1], none: null, deep: { b: 'x' } }), [
+    { path: '/a', was: 1, is: 2 },
+    { path: '/list', was: [1, 2], is: [1] },
+    { path: '/deep/c', was: true, is: undefined },
+  ]);
+  assert.deepEqual(
+    lost({ a: { b: 1 } }, { a: [1] }).map(({ path }) => path),
+    ['/a'],
+    'another kind of value'
+  );
+  assert.deepEqual(lost({ a: { b: 1 } }, undefined).length, 1);
+});
+
+test('things with an id are compared by it, and what moves with the use of a home is left alone', () => {
+  const [one, two] = ['one', 'two'].map((id) => ({ id, title: id, activityAt: 1 }));
+  assert.deepEqual(lost({ data: [one, two] }, { data: [two, { ...one, activityAt: 2 }] }), []);
+  const renamed = lost({ data: [one, two] }, { data: [two, { ...one, title: 'other' }] });
+  assert.deepEqual(renamed, [{ path: '/data/one/title', was: 'one', is: 'other' }]);
+  assert.deepEqual(
+    lost({ data: [one, two] }, { data: [two, { ...one, id: 'three' }] }).map(({ path }) => path),
+    ['/data/one']
+  );
+});
+
+test('a change that is meant holds for homes from before it', () => {
+  const changes = [{ after: '0.3.1', path: '/config/read/*/theme', why: 'The theme has moved.' }];
+  const meant = (version, path) => changesFor(changes, version).some((change) => change.test(path));
+  for (const version of ['0.1.0', '0.3.1', '0.3.1-pre.2'])
+    assert(meant(version, '/config/read/desktop/theme/name'), version);
+  assert(!meant('0.3.2', '/config/read/desktop/theme'), 'a home of the version that brought it');
+  assert(!meant('0.3.1', '/config/read/desktop/themes') && !meant('0.3.1', '/config/read/theme'));
+  assert.throws(() => changesFor([{ after: 'x', path: '/a', why: 'b' }], '0.1.0'), /no version/);
+  assert.throws(() => changesFor([{ after: '0.1.0', path: '/a' }], '0.1.0'), /needs/);
+});
+
+test('the homes of the newest release and of the first one are opened', () => {
+  assert.deepEqual(toOpen(['voice-runtime-v1.10.2', 'v0.1.0-pre.28', 'v0.1.0-pre.9']), ['v0.1.0-pre.28']);
+  assert.deepEqual(toOpen(['v0.2.0', 'v0.10.0', 'v0.1.0', 'v0.1.0-pre.28']), ['v0.10.0', 'v0.1.0']);
+  assert.deepEqual(toOpen(['v0.1.0']), ['v0.1.0']);
+});
