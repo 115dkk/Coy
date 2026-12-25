@@ -33,9 +33,10 @@ Coy decides by names and roles who gets what, and the person can change it.
    given to it by its own name.
 7. **Coy allots by one short question to a model,** from the names and descriptions of the skills and the roles of the agents: when a plugin is
    installed, when an update changes which skills it has, and when an agent is added, for the plugins that Coy itself has allotted. What a
-   person has decided is never changed by it. If the question fails, everybody has the plugin, and the page says so. The question goes the way
-   of the titles, so Coy asks by itself only while Maintainer is on, and a new installation has it off. The button asks either way: there a
-   person wants the answer now.
+   person has decided is never changed by it. If the question fails, everybody has the plugin, and the page says so. Installing a
+   plugin and adding an agent are a person's doing, and so is the button: they are answered by Maintainer's model or Main's, also in a new
+   installation, where Maintainer is off. What an automatic update brings is background work, which costs nothing while Maintainer is off: the
+   plugin stays with those who had it. A person can hand a plugin back to Coy.
 8. **An allotment gives no rights.** An agent that may only read stays so, and what a plugin's server does is asked about as before. The texts
    of a plugin are data in that question: the answer may name nothing but agents that exist, and nothing in a plugin can allot, switch on or
    permit anything. An answer that names no agent that exists decides nothing.
@@ -74,12 +75,12 @@ Coy decides by names and roles who gets what, and the person can change it.
 - Measured with a real core and a scripted model, the owner's nine plugins (49 skills, 61 with Coy's own) and one plugin with a server, allotted
   by hand as a model might do it (tokens by estimate, four characters each):
 
-  | First request | Skills | List of skills | System prompt | Tool definitions | Whole request |
-  | --- | --- | --- | --- | --- | --- |
-  | Conductor, before | 61 | 1,821 | 6,783 | 17, 5,786 | 50.9 kB |
-  | Conductor, after | 25 | 770 | 5,806 | 17, 5,786 | 47.0 kB |
-  | Agent, before | 61 | 1,821 | 5,716 | 15, 4,730 | 42.5 kB |
-  | Agent, after | 15 | 483 | 4,378 | 15, 4,730 | 37.1 kB |
+  | First request     | Skills | List of skills | System prompt | Tool definitions | Whole request |
+  | ----------------- | ------ | -------------- | ------------- | ---------------- | ------------- |
+  | Conductor, before | 61     | 1,821          | 6,783         | 17, 5,786        | 50.9 kB       |
+  | Conductor, after  | 25     | 770            | 5,806         | 17, 5,786        | 47.0 kB       |
+  | Agent, before     | 61     | 1,821          | 5,716         | 15, 4,730        | 42.5 kB       |
+  | Agent, after      | 15     | 483            | 4,378         | 15, 4,730        | 37.1 kB       |
 
   That is about 1,000 tokens less for the conductor and 1,300 for the agent. The larger part, the skills that no longer load in the conductor, was
   not measured: it depends on what a model hands on.

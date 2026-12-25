@@ -17,6 +17,8 @@ struct Model {
     answers: Mutex<VecDeque<Result<String, String>>>,
     asked: Mutex<Vec<Value>>,
     asked_for: Mutex<Vec<bool>>,
+    /// Background work is off: only a person is answered.
+    off: Mutex<bool>,
     given: Notify,
 }
 
@@ -26,13 +28,16 @@ impl Allotter for Model {
         Ok(self.agents.lock().unwrap().iter().map(|id| AgentRole { id: (*id).into(), name: (*id).into(), role: format!("Works as {id}.") }).collect())
     }
 
-    async fn ask(&self, _: &str, message: &str, asked_for: bool) -> Result<String, String> {
+    async fn ask(&self, _: &str, message: &str, asked_for: bool) -> Result<Option<String>, String> {
+        if *self.off.lock().unwrap() && !asked_for {
+            return Ok(None);
+        }
         self.asked_for.lock().unwrap().push(asked_for);
         self.asked.lock().unwrap().push(serde_json::from_str(message).unwrap());
         loop {
             let given = self.given.notified();
             if let Some(answer) = self.answers.lock().unwrap().pop_front() {
-                return answer;
+                return answer.map(Some);
             }
             given.await;
         }
@@ -150,7 +155,7 @@ async fn an_installed_plugin_is_allotted_beside_the_installation_and_again_when_
     registry.call("plugins/setPluginEnabled", json!({ "plugin": id, "enabled": true })).await.unwrap();
     model.answer(json!({ "p1": { "agents": ["worker"] } }));
     registry.settle(|| registry.entry(&id)["agents"] == json!(["worker"])).await;
-    assert_eq!(*model.asked_for.lock().unwrap(), [false, false], "an update that changed nothing asked nothing, and no person asked for these");
+    assert_eq!(*model.asked_for.lock().unwrap(), [true, false], "an update that changed nothing asked nothing, and what one brings is no person's doing");
     assert_eq!(model.asked.lock().unwrap()[1]["plugins"]["p1"]["skills"], json!([["forms", "Does forms."], ["pdf", "Does pdf."]]));
 
     // The person's decision ends it.
@@ -161,6 +166,40 @@ async fn an_installed_plugin_is_allotted_beside_the_installation_and_again_when_
     registry.service.agents_listed(["worker".to_owned(), "reviewer".to_owned()]);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!((model.asked().len(), registry.entry(&id)["agents"].clone()), (2, json!(["lead"])));
+}
+
+/// While background work is off, a plugin that a person installs is allotted all the same. What an update brings is not, which is no failure.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_background_work_an_update_asks_nobody_and_an_installation_does() {
+    let (_scratch, registry, model) = world(&["worker", "writer"]);
+    *model.off.lock().unwrap() = true;
+    let id = registry.add("pdf").await;
+    model.answer(json!({ "p1": { "agents": ["writer"] } }));
+    assert_eq!(registry.settled(&id).await, (json!(["writer"]), json!("coy"), Value::Null));
+    registry.skill("pdf", "forms");
+    registry.call("plugins/updatePlugin", json!({ "plugin": id })).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(registry.settled(&id).await, (json!(["writer"]), json!("coy"), Value::Null), "as it was, and without an error");
+    assert_eq!(model.asked().len(), 1);
+}
+
+/// A person's decision is handed back to Coy by naming the plugin.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_hands_a_plugin_back() {
+    let (_scratch, registry) = registry();
+    let id = registry.add("pdf").await;
+    registry.call("config/setExtensionAgents", json!({ "plugin": id, "agents": ["lead"] })).await.unwrap();
+    let model = Arc::new(Model { agents: Mutex::new(vec!["worker", "writer"]), ..Model::default() });
+    registry.service.bind_allotter(model.clone());
+    let refused = registry.call("plugins/allotAgents", json!({ "apply": true, "anew": true })).await.unwrap_err();
+    assert_eq!(refused, "which plugins are to be allotted anew has to be said");
+    let kept = registry.call("plugins/allotAgents", json!({ "plugins": [id], "apply": true })).await.unwrap();
+    assert_eq!((&kept["plugins"][0]["kept"], model.asked().len()), (&json!(true), 0));
+    model.answer(json!({ "p1": { "agents": ["writer"], "why": "Texts" } }));
+    let handed = registry.call("plugins/allotAgents", json!({ "plugins": [id], "apply": true, "anew": true })).await.unwrap();
+    let row = &handed["plugins"][0];
+    assert_eq!((&row["kept"], &row["agents"], &row["proposed"]), (&json!(false), &json!(["lead"]), &json!(["writer"])));
+    assert_eq!(registry.settled(&id).await, (json!(["writer"]), json!("coy"), Value::Null));
 }
 
 /// A question that fails, or an answer that cannot be read, stores nothing: everybody has the plugin and its row says why.

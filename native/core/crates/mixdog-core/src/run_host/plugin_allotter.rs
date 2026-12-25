@@ -34,18 +34,18 @@ impl Allotter for PluginAllotter {
         self.plugins.roles().await
     }
 
-    /// By itself Coy asks only while Maintainer is on, as it makes titles; a person who asks for it is not told that it is off.
-    async fn ask(&self, system: &str, message: &str, asked_for: bool) -> Result<String, String> {
+    /// By itself Coy asks only while Maintainer is on, as it makes titles. For a person it asks either way.
+    async fn ask(&self, system: &str, message: &str, asked_for: bool) -> Result<Option<String>, String> {
         let config = (self.deps.config)();
         let mut routes = configured_routes(&config, true)?;
         if routes.is_empty() && asked_for {
             routes = routes_even_if_off(&config)?;
         }
         if routes.is_empty() {
-            return Err("Maintainer is off or has no model, so no model was asked".to_owned());
+            return if asked_for { Err("no model is set that could be asked".to_owned()) } else { Ok(None) };
         }
         let answer = MaintenanceCall::Allotment.send(&self.deps, &routes, system, message, MAX_OUTPUT_TOKENS, &CancellationToken::new()).await;
-        answer.map(|(text, _)| text).map_err(|failure| failure.message)
+        answer.map(|(text, _)| Some(text)).map_err(|failure| failure.message)
     }
 
     fn locale(&self) -> String {

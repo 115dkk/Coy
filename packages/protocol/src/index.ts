@@ -5135,7 +5135,11 @@ plugins?: Array<string>,
 /**
  * Whether the answer is taken over; what was shown before is taken over as it was shown.
  */
-apply: boolean, };
+apply: boolean,
+/**
+ * Whether `plugins` that a person decided about are handed back to Coy. Without `plugins` it is refused.
+ */
+anew?: boolean, };
 
 /**
  * Params of `plugins/installMarketplacePlugin`.

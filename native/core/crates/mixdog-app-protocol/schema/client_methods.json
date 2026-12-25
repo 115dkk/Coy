@@ -13059,6 +13059,13 @@
       "additionalProperties": false,
       "description": "Params of `plugins/allotAgents`.",
       "properties": {
+        "anew": {
+          "description": "Whether `plugins` that a person decided about are handed back to Coy. Without `plugins` it is refused.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "apply": {
           "description": "Whether the answer is taken over; what was shown before is taken over as it was shown.",
           "type": "boolean"

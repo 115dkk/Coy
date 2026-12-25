@@ -4225,6 +4225,9 @@ pub struct PluginsAllotAgentsParams {
     pub plugins: Option<Vec<String>>,
     /// Whether the answer is taken over; what was shown before is taken over as it was shown.
     pub apply: bool,
+    /// Whether `plugins` that a person decided about are handed back to Coy. Without `plugins` it is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anew: Option<bool>,
 }
 
 has_op_id!(PluginsAllotAgentsParams);

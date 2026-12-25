@@ -53,8 +53,9 @@ const PATIENCE: Duration = Duration::from_secs(180);
 pub trait Allotter: Send + Sync {
     /// The agents that can be started now, without the conductor.
     async fn agents(&self) -> Result<Vec<AgentRole>, String>;
-    /// `asked_for`: a person asked for it now, which background work that is switched off does not stop.
-    async fn ask(&self, system: &str, message: &str, asked_for: bool) -> Result<String, String>;
+    /// `asked_for`: a person did something that calls for it, which background work that is switched off does not stop. `None`: that is off,
+    /// and nobody was asked.
+    async fn ask(&self, system: &str, message: &str, asked_for: bool) -> Result<Option<String>, String>;
     /// The language the reasons are read in.
     fn locale(&self) -> String;
 }
@@ -186,26 +187,34 @@ impl AllotService {
         job.await.map_err(|error| error.to_string())?.await.map_err(|error| error.to_string())?
     }
 
-    /// The model's proposal for each of `plugins`; `None` where the answer decides nothing. With nobody but the conductor
-    /// there is nothing to ask.
-    async fn ask(&self, allotter: &dyn Allotter, plugins: &[PluginFacts], agents: &[AgentRole], asked_for: bool) -> Result<Vec<Option<Proposal>>, String> {
+    /// The model's proposal for each of `plugins`; `None` where the answer decides nothing, and in the place of all of them when no model
+    /// was asked.
+    async fn ask(
+        &self,
+        allotter: &dyn Allotter,
+        plugins: &[PluginFacts],
+        agents: &[AgentRole],
+        asked_for: bool,
+    ) -> Result<Option<Vec<Option<Proposal>>>, String> {
         let mut proposals = Vec::new();
         for asked in plugins.chunks(PLUGINS_ASKED) {
             let (system, message) = question(asked, agents, &allotter.locale());
             let answer = mixdog_rt::time::timeout(PATIENCE, allotter.ask(&system, &message, asked_for))
                 .await
                 .map_err(|_| "the model did not answer in time".to_owned())??;
+            let Some(answer) = answer else { return Ok(None) };
             proposals.extend(read_answer(&answer, asked, agents)?);
         }
-        Ok(proposals)
+        Ok(Some(proposals))
     }
 
-    /// Stores what Coy decided, over the config as it stands now: an entry that a person made meanwhile stays.
-    async fn store(&self, decided: &[(&PluginFacts, Option<Vec<String>>)]) -> Result<(), String> {
+    /// Stores what Coy decided, over the config as it stands now: an entry that a person made meanwhile stays, unless they hand it back
+    /// (`anew`).
+    async fn store(&self, decided: &[(&PluginFacts, Option<Vec<String>>)], anew: bool) -> Result<(), String> {
         let before = self.config.agent();
         let mut after = before.clone();
         for (plugin, agents) in decided {
-            if ExtensionAgents::of(&before).get(&plugin.id).is_none_or(|entry| entry.by == DecidedBy::Coy) {
+            if anew || ExtensionAgents::of(&before).get(&plugin.id).is_none_or(|entry| entry.by == DecidedBy::Coy) {
                 after = with_allotment(&after, &plugin.id, &Allotment { agents: agents.clone(), by: DecidedBy::Coy, from: plugin.digest() });
             }
         }
@@ -289,13 +298,16 @@ impl AllotService {
         let agents = allotter.agents().await?;
         if agents.is_empty() {
             // Everybody, for now: the first agent that is added is the reason to ask.
-            self.store(&plugins.iter().map(|plugin| (plugin, None)).collect::<Vec<_>>()).await?;
+            self.store(&plugins.iter().map(|plugin| (plugin, None)).collect::<Vec<_>>(), false).await?;
             return Ok(Vec::new());
         }
-        let proposals = self.ask(&**allotter, &plugins, &agents, false).await?;
+        // A person has installed a plugin or added an agent. What an update brings comes by itself, and waits for the button while background
+        // work is off.
+        let asked_for = !matches!(due, Due::Changed(installed) if installed.is_empty());
+        let Some(proposals) = self.ask(&**allotter, &plugins, &agents, asked_for).await? else { return Ok(Vec::new()) };
         let (decided, undecided): (Vec<_>, Vec<_>) = plugins.iter().zip(proposals).partition(|(_, proposal)| proposal.is_some());
         let decided: Vec<_> = decided.into_iter().map(|(plugin, proposal)| (plugin, proposal.map(|proposal| proposal.agents))).collect();
-        self.store(&decided).await?;
+        self.store(&decided, false).await?;
         Ok(undecided.into_iter().map(|(plugin, _)| plugin.id.clone()).collect())
     }
 
@@ -317,8 +329,8 @@ impl AllotService {
         Ok(())
     }
 
-    /// `plugins/allotAgents { plugins?, apply }` over the status rows `rows`: what each plugin is and what it would become, and
-    /// why. With `apply` it becomes that; what was shown before is taken over as it was shown, without another question, while
+    /// `plugins/allotAgents { plugins?, apply, anew? }` over the status rows `rows`: what each plugin is and what it would become, and
+    /// why. `anew` hands the named plugins back that a person decided about. With `apply` it becomes that; what was shown before is taken over as it was shown, without another question, while
     /// the plugins and the agents are still those it was shown for.
     pub(crate) async fn allot(&self, params: &Value, rows: &[Value]) -> Result<Value, CoreError> {
         let refused = |message: String| domain_error("plugins", message);
@@ -329,13 +341,16 @@ impl AllotService {
                 Some(asked.iter().map(|asked| plugin_id(rows, asked)).collect::<Result<Vec<_>, _>>().map_err(|e| refused(e.to_string()))?)
             }
         };
-        let apply = params["apply"] == true;
+        let (apply, anew) = (params["apply"] == true, params["anew"] == true);
+        if anew && wanted.is_none() {
+            return Err(refused("which plugins are to be allotted anew has to be said".to_owned()));
+        }
         let allotter = self.allotter.get().ok_or_else(|| refused("no model can be asked yet".to_owned()))?;
         let _turn = self.asking.lock().await;
         let facts = self.facts().await.map_err(refused)?;
         let facts: Vec<PluginFacts> = facts.into_iter().filter(|plugin| wanted.as_ref().is_none_or(|ids| ids.contains(&plugin.id))).collect();
         let allotted = self.allotted();
-        let is_a_persons = |plugin: &PluginFacts| allotted.get(&plugin.id).is_some_and(|entry| entry.by == DecidedBy::Person);
+        let is_a_persons = |plugin: &PluginFacts| !anew && allotted.get(&plugin.id).is_some_and(|entry| entry.by == DecidedBy::Person);
         let open: Vec<PluginFacts> = facts.iter().filter(|plugin| !is_a_persons(plugin)).cloned().collect();
         let agents = allotter.agents().await.map_err(refused)?;
         if agents.is_empty() && !open.is_empty() {
@@ -344,7 +359,7 @@ impl AllotService {
         let proposals = match self.shown_for(&open, &agents).filter(|_| apply) {
             Some(shown) => shown,
             None if open.is_empty() => Vec::new(),
-            None => self.ask(&**allotter, &open, &agents, true).await.map_err(refused)?,
+            None => self.ask(&**allotter, &open, &agents, true).await.map_err(refused)?.unwrap_or_default(),
         };
         let proposals: HashMap<&str, Proposal> =
             open.iter().zip(&proposals).filter_map(|(plugin, proposal)| Some((plugin.id.as_str(), proposal.clone()?))).collect();
@@ -362,10 +377,10 @@ impl AllotService {
         }
         if apply {
             let decided: Vec<_> = open.iter().filter_map(|plugin| Some((plugin, Some(proposals.get(plugin.id.as_str())?.agents.clone())))).collect();
-            self.store(&decided).await.map_err(|message| domain_error("config", message))?;
+            self.store(&decided, anew).await.map_err(|message| domain_error("config", message))?;
             self.host.announce("plugins").await;
         }
-        let answered: Vec<Value> = facts.iter().map(|plugin| row(plugin, &allotted, proposals.get(plugin.id.as_str()))).collect();
+        let answered: Vec<Value> = facts.iter().map(|plugin| row(plugin, &allotted, is_a_persons(plugin), proposals.get(plugin.id.as_str()))).collect();
         Ok(json!({ "plugins": answered, "applied": apply }))
     }
 
@@ -379,10 +394,9 @@ impl AllotService {
 
 /// A row of `plugins/allotAgents`: `agents` and `agentsBy` as they are, `proposed` as they would be (null: everybody, as now),
 /// `changes` whether that is something else, and `why`. A person's decision is `kept`; `undecided` is one the answer left out.
-fn row(plugin: &PluginFacts, allotted: &ExtensionAgents, proposal: Option<&Proposal>) -> Value {
+fn row(plugin: &PluginFacts, allotted: &ExtensionAgents, kept: bool, proposal: Option<&Proposal>) -> Value {
     let entry = allotted.get(&plugin.id);
     let now = entry.and_then(|entry| entry.agents.clone());
-    let kept = entry.is_some_and(|entry| entry.by == DecidedBy::Person);
     let proposed = proposal.map_or_else(|| now.clone(), |proposal| Some(proposal.agents.clone()));
     let set = |agents: &Option<Vec<String>>| agents.as_ref().map(|agents| agents.iter().cloned().collect::<BTreeSet<_>>());
     let mut out = Map::new();
