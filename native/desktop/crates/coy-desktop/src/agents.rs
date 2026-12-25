@@ -70,12 +70,12 @@ const SHIPPED: [Shipped; 9] = [
 
 /// An agent of the core's list.
 #[derive(Clone, Debug, PartialEq)]
-struct Agent {
-    id: String,
-    name: String,
+pub struct Agent {
+    pub id: String,
+    pub name: String,
     /// What it is for, as the core has it.
     about: String,
-    on: bool,
+    pub on: bool,
     /// The model of its own.
     route: Option<RouteLabel>,
     /// What the core goes to when that one is not available, in this order and as the core has it. The page changes the first.
@@ -84,8 +84,8 @@ struct Agent {
     follows: bool,
     /// The person changed one that comes with Coy.
     changed: bool,
-    /// A plugin brings it, and it goes with the plugin: it has no switch and no text of its own to change here.
-    of_plugin: bool,
+    /// The plugin that brings it, and with which it goes: it has no switch and no text of its own to change here.
+    pub plugin: Option<String>,
 }
 
 impl Agent {
@@ -103,13 +103,14 @@ impl Agent {
         let on = row["disabled"] != true && (id != EXPLORE || route.is_some());
         let about = row["description"].as_str().unwrap_or_default().trim().to_owned();
         let follows = row["routeFollows"] == "conversation";
-        Some(Agent { name, about, on, route, fallbacks, follows, changed: row["userOverride"] == true, of_plugin: row["plugin"].is_string(), id })
+        let plugin = row["plugin"].as_str().map(str::to_owned);
+        Some(Agent { name, about, on, route, fallbacks, follows, changed: row["userOverride"] == true, plugin, id })
     }
 
     /// The person's own come first: one that was just made shall be seen. Those of plugins come last.
-    fn list(section: &Value) -> Option<Vec<Agent>> {
+    pub fn list(section: &Value) -> Option<Vec<Agent>> {
         let mut agents: Vec<Agent> = section.as_array()?.iter().filter_map(Agent::read).collect();
-        agents.sort_by_key(|agent| (agent.of_plugin, agent.shipped().is_some()));
+        agents.sort_by_key(|agent| (agent.plugin.is_some(), agent.shipped().is_some()));
         Some(agents)
     }
 
@@ -118,7 +119,7 @@ impl Agent {
     }
 
     /// Coy calls it by itself; a conversation does not hand it work.
-    fn built_in(&self) -> bool {
+    pub fn built_in(&self) -> bool {
         [EXPLORE, MAINTAINER].contains(&self.id.as_str())
     }
 
@@ -128,7 +129,7 @@ impl Agent {
     }
 
     /// What it is for. One that comes with Coy and has another name now does something else.
-    fn about(&self, strings: &Strings) -> String {
+    pub fn about(&self, strings: &Strings) -> String {
         match self.shipped().filter(|(_, name, _)| *name == self.name) {
             Some((_, _, about)) => strings.t(about).into_owned(),
             None => self.about.clone(),
@@ -852,9 +853,9 @@ impl AgentsPanel {
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))));
         let mut groups = Vec::new();
         type Belongs = fn(&Agent) -> bool;
-        let own: Belongs = |agent| !agent.built_in() && !agent.of_plugin;
+        let own: Belongs = |agent| !agent.built_in() && agent.plugin.is_none();
         let parts: [(&str, Option<AnyElement>, Belongs); 3] =
-            [("Sub-agents", Some(add.into_any_element()), own), ("Built-in agents", None, Agent::built_in), ("Plugins", None, |agent| agent.of_plugin)];
+            [("Sub-agents", Some(add.into_any_element()), own), ("Built-in agents", None, Agent::built_in), ("Plugins", None, |agent| agent.plugin.is_some())];
         for (title, action, belongs) in parts {
             let agents: Vec<&Agent> = agents.iter().map(|agent| self.changing.get(&agent.id).unwrap_or(agent)).filter(|it| belongs(it)).collect();
             if agents.is_empty() && title == "Plugins" {
@@ -892,13 +893,13 @@ impl AgentsPanel {
                 // The person's own can be of any length.
                 if agent.shipped().is_none() { about.line_clamp(3).text_ellipsis() } else { about }
             }))
-            .children((!agent.of_plugin).then(|| widgets::muted(agent.works_with(&strings, &self.models, &self.names), app)));
+            .children(agent.plugin.is_none().then(|| widgets::muted(agent.works_with(&strings, &self.models, &self.names), app)));
         let id = agent.id.clone();
-        let edit = (!agent.of_plugin).then(|| {
+        let edit = agent.plugin.is_none().then(|| {
             self.button(SharedString::from(format!("edit-agent-{id}")), t(cx, "Edit"), Look::Plain, true, app)
                 .on_click(cx.listener(move |this, _, window, cx| this.open(Some(id.clone()), window, cx)))
         });
-        let switch = (!agent.of_plugin).then(|| self.on_switch(agent, cx));
+        let switch = agent.plugin.is_none().then(|| self.on_switch(agent, cx));
         h_flex()
             .w_full()
             .items_start()
@@ -1175,7 +1176,7 @@ mod tests {
         let of_plugin = row("demo:check", json!({ "plugin": "demo-1a", "locked": true, "editable": false, "disabled": false }));
         let agents = Agent::list(&json!([of_plugin, row("worker", json!({})), row("docs", json!({}))])).unwrap();
         assert_eq!(
-            agents.iter().map(|agent| (agent.id.as_str(), agent.of_plugin)).collect::<Vec<_>>(),
+            agents.iter().map(|agent| (agent.id.as_str(), agent.plugin.is_some())).collect::<Vec<_>>(),
             [("docs", false), ("worker", false), ("demo:check", true)]
         );
     }
