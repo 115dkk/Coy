@@ -132,6 +132,13 @@ fn normalise_window(key: &str, entry: &Value, source: &str) -> Value {
     if !group.is_empty() {
         out.insert("group".into(), json!(group));
     }
+    // Coy: which models the window counts, by names in a model's id, and which it leaves out (`accounts::policy::window_scope`). `models`
+    // that name none is a window that no request is refused for.
+    for key in ["models", "except"] {
+        if let Some(names) = entry.get(key).filter(|names| names.is_array()) {
+            out.insert(key.into(), names.clone());
+        }
+    }
     let mut put = |name: &str, value: Option<f64>, digits: i32| {
         if let Some(v) = value {
             out.insert(name.into(), n(r(v, digits)));
