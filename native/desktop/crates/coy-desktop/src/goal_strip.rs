@@ -15,7 +15,7 @@ use gpui_kit::*;
 use crate::fonts;
 use crate::strings::{I18n, elapsed, now_ms, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 use crate::workbench::side::{reachable, small_button};
 use crate::working_mark::WorkingMark;
 
@@ -25,8 +25,6 @@ const LIMITS: [u32; 6] = [30, 60, 3 * 60, 8 * 60, 24 * 60, 0];
 const FIRST_LIMIT: u32 = 60;
 /// The longest that the core takes.
 const LONGEST: usize = 4000;
-/// Between the facts of the line, clearly wider than between words.
-const BETWEEN: f32 = 14.;
 /// Between two turns of a goal nothing works for a moment. Only after this the line says that it stands still.
 const STANDS_STILL: Duration = Duration::from_millis(2500);
 
@@ -264,9 +262,8 @@ impl GoalStrip {
         let head = head.child(mark).child(div().flex_none().child(t(cx, "Goal"))).child(words);
         // The mark's steps draw the time anew.
         let Standing { state, turns, time } = standing(&strings, goal, is_still, now_ms());
-        let mut facts = h_flex().flex_none().gap(px(BETWEEN)).child(div().font_weight(fonts::LABEL).text_color(app.text_soft).child(state));
-        facts.style().text.font_features = Some(fonts::figures());
-        let head = head.child(facts.children(turns).children(time)).child(h_flex().flex_none().children(buttons));
+        let facts = widgets::facts_at_end([fact(state).counts(app.text_soft)].into_iter().chain([turns, time].into_iter().flatten().map(fact)));
+        let head = head.child(facts).child(h_flex().flex_none().children(buttons));
         let why = why.map(|why| {
             let line = div().id("why").w_full().pl(px(29.)).pr(px(8.)).pb(px(6.)).max_h(px(96.)).overflow_y_scroll();
             line.text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_soft).child(why)
