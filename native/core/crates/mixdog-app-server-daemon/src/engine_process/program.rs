@@ -15,6 +15,10 @@ use std::time::Instant;
 use async_trait::async_trait;
 use mixdog_core::run_host::native_tools::NativeTool;
 use mixdog_core::run_host::native_tools::NativeToolPaths;
+use mixdog_core_base::support::on_lane_wait;
+use mixdog_fsio::ReadProof;
+use mixdog_rt::CancellationToken;
+use mixdog_rt::InteractiveIo;
 use mixdog_spawn::owned::OwnedChild;
 use mixdog_spawn::owned::OwnedCommand;
 use mixdog_spawn::owned::OwnedPipes;
@@ -22,6 +26,7 @@ use mixdog_spawn::owned::Reaped;
 use tokio::sync::oneshot;
 
 use super::Launcher;
+use super::NameServers;
 use super::StartLine;
 use super::Started;
 
@@ -34,15 +39,17 @@ const LINES_WITHIN: Duration = Duration::from_secs(60);
 const LAST_WORDS: usize = 2048;
 /// How long the end of its standard error may come after its own: something it started may hold on to it.
 const LAST_WORDS_WAIT: Duration = Duration::from_secs(1);
+const NAME_SERVERS: &str = "/etc/resolv.conf";
 
 /// The program of the package, or the one `COY_ENGINE_BIN` names.
 pub struct EngineProgram {
     paths: Arc<NativeToolPaths>,
+    io: InteractiveIo,
 }
 
 impl EngineProgram {
-    pub fn new(paths: Arc<NativeToolPaths>) -> Self {
-        Self { paths }
+    pub fn new(paths: Arc<NativeToolPaths>, io: InteractiveIo) -> Self {
+        Self { paths, io }
     }
 }
 
@@ -52,6 +59,10 @@ impl Launcher for EngineProgram {
         self.paths.resolve(NativeTool::Engine).await
     }
 
+    async fn name_servers(&self) -> Option<NameServers> {
+        on_lane_wait(self.io, &CancellationToken::new(), |lane| name_servers(lane, Path::new(NAME_SERVERS))).await.ok().flatten()
+    }
+
     async fn start(&self, program: &Path, line: StartLine) -> Result<Box<dyn Started>, String> {
         let mut command = OwnedCommand::new(program).arg("--serve").bare();
         for (name, value) in std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(given)) {
@@ -59,6 +70,24 @@ impl Launcher for EngineProgram {
         }
         start(&command, line).await.map(|running| Box::new(running) as Box<dyn Started>).map_err(|error| error.to_string())
     }
+}
+
+/// What the engine's fence opens for them (`name_servers` in `coy-engine-fence/src/linux/grounds.rs`): the folder where that is one for such
+/// files alone, which stays when they are replaced, and otherwise the file itself. The number tells them apart although systems give those
+/// of deleted files out again: a fence holds on to what it has opened, so its number stays taken.
+#[cfg(target_os = "linux")]
+fn name_servers(lane: &impl ReadProof, file: &Path) -> Option<NameServers> {
+    use std::os::unix::fs::MetadataExt;
+    let real = mixdog_fsio::canonicalize(lane, file).ok()?;
+    let opened = real.parent().filter(|folder| folder.starts_with("/run") && *folder != Path::new("/run")).unwrap_or(&real);
+    let about = mixdog_fsio::metadata(lane, opened).ok()?;
+    Some(NameServers { device: about.dev(), number: about.ino() })
+}
+
+/// Elsewhere no file says it, or no fence is in its way.
+#[cfg(not(target_os = "linux"))]
+fn name_servers(_: &impl ReadProof, _: &Path) -> Option<NameServers> {
+    None
 }
 
 /// Whether the engine is given the variable `name` of the core's environment. It shows pages it cannot trust, so it gets what it needs to
@@ -232,6 +261,8 @@ fn read_line(from: &mut impl BufRead, secret: &str) -> io::Result<Option<String>
 
 #[cfg(test)]
 mod tests {
+    use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine;
+
     use super::*;
 
     const SECRET: &str = "0123456789abcdef";
@@ -301,6 +332,53 @@ mod tests {
         assert!(last.ends_with("INFO line 999") && last.len() <= LAST_WORDS, "{}", last.len());
     }
 
+    /// Whoever keeps the list of name servers writes a new one and puts it into the place of the old.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[allow(clippy::disallowed_methods, reason = "a test writes its files on its own thread")]
+    async fn a_list_of_name_servers_that_was_replaced_is_another_and_one_that_was_written_to_is_not() {
+        let folder = tempfile::tempdir().unwrap();
+        let list = folder.path().join("resolv.conf");
+        let look = async |file: &Path| {
+            let (io, file) = (mixdog_rt::testing::tokens().interactive_io, file.to_owned());
+            on_lane_wait(io, &CancellationToken::new(), move |lane| name_servers(lane, &file)).await.unwrap()
+        };
+        assert_eq!(look(&list).await, None);
+        std::fs::write(&list, "nameserver 192.0.2.1\n").unwrap();
+        let first = look(&list).await;
+        assert!(first.is_some());
+        std::fs::write(&list, "nameserver 192.0.2.2\n").unwrap();
+        assert_eq!(look(&list).await, first, "the engine reads it too");
+        let next = folder.path().join("next");
+        std::fs::write(&next, "nameserver 192.0.2.3\n").unwrap();
+        std::fs::rename(&next, &list).unwrap();
+        let second = look(&list).await;
+        assert!(second.is_some() && second != first);
+        // A link is as good as the file it leads to.
+        let link = folder.path().join("link");
+        std::os::unix::fs::symlink(&list, &link).unwrap();
+        assert_eq!(look(&link).await, second);
+    }
+
+    /// `systemd-resolved` and others keep theirs in a folder below `/run`, which the engine is let read whole.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[allow(clippy::disallowed_methods, reason = "a test writes its files on its own thread")]
+    async fn a_list_in_a_folder_of_its_own_may_be_replaced() {
+        // Not every system lets a test write there.
+        let Ok(folder) = tempfile::tempdir_in("/run") else { return };
+        let (list, next) = (folder.path().join("resolv.conf"), folder.path().join("next"));
+        let look = async || {
+            let (io, file) = (mixdog_rt::testing::tokens().interactive_io, list.clone());
+            on_lane_wait(io, &CancellationToken::new(), move |lane| name_servers(lane, &file)).await.unwrap()
+        };
+        std::fs::write(&list, "").unwrap();
+        let first = look().await;
+        std::fs::write(&next, "").unwrap();
+        std::fs::rename(&next, &list).unwrap();
+        assert!(first.is_some() && look().await == first);
+    }
+
     fn line() -> StartLine {
         let text = |text: &str| text.to_owned();
         StartLine {
@@ -309,6 +387,7 @@ mod tests {
             host_id: text("engine-1"),
             profile: text("/data/engine/profile"),
             version: text("1.0.0"),
+            shows: BrowserSurfaceEngine::Web,
         }
     }
 
@@ -317,7 +396,7 @@ mod tests {
         let given = serde_json::to_string(&line()).unwrap();
         assert_eq!(
             given,
-            r#"{"endpoint":"ws://127.0.0.1:1/rpc","token":"0123456789abcdef","hostId":"engine-1","profile":"/data/engine/profile","version":"1.0.0"}"#
+            r#"{"endpoint":"ws://127.0.0.1:1/rpc","token":"0123456789abcdef","hostId":"engine-1","profile":"/data/engine/profile","version":"1.0.0","shows":"web"}"#
         );
         assert!(!format!("{:?}", line()).contains(SECRET));
     }
