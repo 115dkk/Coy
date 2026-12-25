@@ -678,6 +678,8 @@
   "Line 1 to {{last}}": "1~{{last}}줄",
   "List of steps": "단계 목록",
   "Looks for security problems. It does not edit files.": "보안 문제를 찾습니다. 파일은 수정하지 않습니다.",
+  "Runs the project in a copy of its own to find out whether a security problem is real.": "보안 문제가 실제로 일어나는지 프로젝트 사본에서 직접 실행해 확인합니다.",
+  "Safeguards of some models stop security work. Accounts that their provider has verified for it are blocked less often, and so are local models.": "일부 모델은 안전장치 때문에 보안 작업을 중단합니다. 프로바이더의 보안 작업 승인을 받은 계정이나 로컬 모델은 덜 차단됩니다.",
   "MCP server {{name}}": "MCP 서버 {{name}}",
   "MCP servers give the agent more tools, such as searching your issues or reading a database.": "MCP 서버를 추가하면 에이전트가 이슈 검색, 데이터베이스 조회 같은 도구를 더 쓸 수 있습니다.",
   "MCP servers: {{names}}": "MCP 서버: {{names}}",

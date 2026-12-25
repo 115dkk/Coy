@@ -386,6 +386,14 @@ async fn shipped_security_agent_is_read_only() {
     let catalog = agents.catalog().await.unwrap();
     let row = catalog.as_array().unwrap().iter().find(|row| row["id"] == "security").expect("security catalog row");
     assert_eq!(row["definition"]["noFileEdits"], json!(true));
+
+    // The agent beside it runs what it suspects, so it writes tests. It says where, and leaves the repair to the Lead as well.
+    let tester = agents.load("security-tester").await.unwrap().expect("shipped security tester");
+    assert!(!tester.no_file_edits);
+    assert!(tester.body.contains("isolated copy") && tester.body.contains("Lead"));
+    let ids: Vec<&str> = catalog.as_array().unwrap().iter().filter_map(|row| row["id"].as_str()).collect();
+    let at = |id: &str| ids.iter().position(|listed| *listed == id).unwrap_or_else(|| panic!("{id} is listed"));
+    assert_eq!(at("security-tester"), at("security") + 1, "the two stand together");
 }
 
 #[tokio::test]

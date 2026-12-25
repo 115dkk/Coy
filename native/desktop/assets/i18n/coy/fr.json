@@ -686,6 +686,8 @@
   "Line 1 to {{last}}": "Numéro de ligne (1 à {{last}})",
   "List of steps": "Liste des étapes",
   "Looks for security problems. It does not edit files.": "Recherche les problèmes de sécurité. Ne modifie aucun fichier.",
+  "Runs the project in a copy of its own to find out whether a security problem is real.": "Exécute le projet dans une copie à part pour vérifier si un problème de sécurité est réel.",
+  "Safeguards of some models stop security work. Accounts that their provider has verified for it are blocked less often, and so are local models.": "Les protections de certains modèles interrompent le travail de sécurité. Les comptes que le fournisseur a vérifiés pour cela et les modèles locaux sont moins souvent bloqués.",
   "MCP server {{name}}": "serveur MCP {{name}}",
   "MCP servers give the agent more tools, such as searching your issues or reading a database.": "Les serveurs MCP offrent à l’agent d’autres outils, par exemple pour faire des recherches dans vos tickets ou lire une base de données.",
   "MCP servers: {{names}}": "Serveurs MCP : {{names}}",

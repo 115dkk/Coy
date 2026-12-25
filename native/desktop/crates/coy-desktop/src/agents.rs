@@ -60,15 +60,21 @@ const ALL_BUT_ONE: &str = "If you turn off a plugin that all agents have, the ot
 /// The core lists an agent that was just made within moments, or never.
 const LISTED_WITHIN: Duration = Duration::from_secs(3);
 
+/// The agent that runs what it suspects. What it does is what the safeguards of some models stop.
+const SECURITY_TESTER: &str = "security-tester";
+const STOPPED_LESS: &str =
+    "Safeguards of some models stop security work. Accounts that their provider has verified for it are blocked less often, and so are local models.";
+
 /// An agent that comes with Coy: its id, its name and what it is for. The core's own description is written for the model.
 type Shipped = (&'static str, &'static str, &'static str);
 
-const SHIPPED: [Shipped; 9] = [
+const SHIPPED: [Shipped; 10] = [
     ("worker", "Worker", "Makes changes: features, fixes and tests."),
     ("heavy-worker", "Heavy Worker", "Takes on changes and bugs that need a lot of thought."),
     ("reviewer", "Reviewer", "Reads code and changes, and reports what is wrong. It does not edit files."),
     ("advisor", "Advisor", "Gives advice on hard decisions and on bugs nobody can explain. It does not edit files."),
     ("security", "Security", "Looks for security problems. It does not edit files."),
+    (SECURITY_TESTER, "Security Tester", "Runs the project in a copy of its own to find out whether a security problem is real."),
     ("front-worker", "Front Worker", "Builds what people see: screens, styles and graphics."),
     ("writer", "Writer", "Translates, edits and polishes text."),
     (EXPLORE, "Explore", "Searches the project and says where things are."),
@@ -1005,13 +1011,14 @@ impl AgentsPanel {
             _ => agent.without_one(&strings).into(),
         });
         let help = help.map(|help| widgets::muted(help, app));
+        let stopped_less = (agent.id == SECURITY_TESTER).then(|| widgets::muted(t(cx, STOPPED_LESS), app));
         let ready = self.idle(&agent.id) && !editor.saving;
         // For the others that is a line of the list. Explore would stop without its model, and the switch does that.
         let none = (agent.route.is_some() && agent.id == MAINTAINER).then(|| {
             self.button("agent-no-model", t(cx, "Set no model"), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.set_no_model(cx))))
         });
-        let model = choice(t(cx, "Model"), help, h_flex().gap(px(6.)).children(none).child(self.picker.clone()), false, app);
+        let model = choice(t(cx, "Model"), help.into_iter().chain(stopped_less), h_flex().gap(px(6.)).children(none).child(self.picker.clone()), false, app);
         let plugins = (!agent.built_in()).then(|| self.plugins(&agent.id, app, cx)).flatten();
         let fallback = self.fallback_choice(agent, ready, plugins.is_none(), app, cx);
         widgets::card([on, model, fallback].into_iter().chain(plugins).collect(), app)
@@ -1263,7 +1270,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Agent, CONVERSATION, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, NO_FALLBACK, SHIPPED, TAKEN, Told, Turn, fallbacks_of, is_kept, is_listed, route_of,
+        Agent, CONVERSATION, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, NO_FALLBACK, SHIPPED, STOPPED_LESS, TAKEN, Told, Turn, fallbacks_of, is_kept, is_listed,
+        route_of,
     };
     use crate::model_picker::{ModelChoice, Models, Names, RoutePick};
     use crate::settings::Category;
@@ -1501,6 +1509,7 @@ mod tests {
         let about = SHIPPED.iter().map(|(_, _, about)| *about);
         for text in about.chain([
             TAKEN,
+            STOPPED_LESS,
             Category::Agents.label(),
             "Sub-agents",
             "Built-in agents",
