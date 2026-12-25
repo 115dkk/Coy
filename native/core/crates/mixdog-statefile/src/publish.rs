@@ -229,7 +229,7 @@ pub(crate) fn rename_retryable(error: &io::Error) -> bool {
     }
 }
 
-fn permission_refused(error: &io::Error) -> bool {
+pub(crate) fn permission_refused(error: &io::Error) -> bool {
     #[cfg(unix)]
     {
         error.raw_os_error().is_some_and(|c| c == libc::EPERM || c == libc::EACCES)
@@ -265,6 +265,12 @@ pub(crate) fn next_rename_delay(proof: &impl ReadProof, error: &io::Error, attem
         return None;
     }
     if permission_refused(error) && is_read_only_file(proof, dst) {
+        return None;
+    }
+    // Coy: Unix says so of a file that is marked as not to be changed, or that is another user's in a folder with the sticky bit.
+    // Neither passes by itself. A program that holds a file is told with other codes.
+    #[cfg(unix)]
+    if error.raw_os_error() == Some(libc::EPERM) {
         return None;
     }
     let base = backoff_ms(attempt);

@@ -173,6 +173,9 @@ impl SpawnWorld for Agents {
     async fn route_candidates(&self, _: &Obj, agent: &str) -> Result<Vec<Value>, String> {
         Ok((agent == "reader").then(|| json!({ "provider": "p", "model": "reads" })).into_iter().collect())
     }
+    async fn caller_route(&self, _: &Obj, caller: &str) -> Result<Option<Value>, String> {
+        Ok(self.directory.stored_header(&ThreadId::from(caller)).await.map(Value::Object))
+    }
     async fn agent_defined(&self, agent: &str) -> Result<bool, String> {
         Ok(["worker", "reader", "off"].contains(&agent))
     }

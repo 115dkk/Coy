@@ -27,8 +27,8 @@ pub struct AgentsOptions {
     pub initial_agent_id: String,
 }
 
-fn not_used_meta() -> Vec<MetaPart> {
-    vec![MetaPart { text: "(not used)".to_owned(), width: 17 }, MetaPart { text: String::new(), width: 6 }, MetaPart { text: String::new(), width: 4 }]
+fn meta_of(words: &str) -> Vec<MetaPart> {
+    vec![MetaPart { text: words.to_owned(), width: 17 }, MetaPart { text: String::new(), width: 6 }, MetaPart { text: String::new(), width: 4 }]
 }
 
 fn is_disabled(agent: &Value) -> bool {
@@ -156,7 +156,10 @@ pub fn open_agents_picker(host: &mut dyn PickerHost, options: AgentsOptions) {
             let route_override = options.route_overrides.get(&id).filter(|route| truthy(route));
             let mut item = PickerItem::new(&id, &text_of(agent.get("label")));
             item.meta_parts = Some(if is_disabled(agent) && route_override.is_none() {
-                not_used_meta()
+                meta_of("(not used)")
+            } else if agent.get("routeFollows").is_some() && route_override.is_none() {
+                // Coy: without a model of its own it works with the session's, and the route in the row is Main's.
+                meta_of("(as the session)")
             } else {
                 let route = route_override.cloned().or_else(|| agent.get("route").filter(|route| truthy(route)).cloned());
                 agent_model_parts(&route.unwrap_or_else(|| json!({})))

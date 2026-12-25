@@ -17526,7 +17526,7 @@
       "type": "object"
     },
     {
-      "description": "One route write for a thread, an agent or the default (R15). `route` is a `ModelSelection` or today's route value.",
+      "description": "One route write for a thread, an agent or the default (R15). `route` is a `ModelSelection` or today's route value; for an agent also null, which takes its own model and the fallbacks behind it away and leaves its switch as it is.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"

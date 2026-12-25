@@ -272,7 +272,7 @@
             }
           }
         },
-        "description": "Partial route patch; provider \"\" inherits Main (agent/websearch)."
+        "description": "Partial route patch; provider \"\" clears it: bot/websearch follow Main, other agents their conversation's model."
       },
       "agent": {
         "type": "string",
