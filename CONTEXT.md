@@ -74,7 +74,7 @@ Text matched by provider, model, response language and role, shipped in `rules/m
 _Avoid_: prompt layer (a layer sits in BP1)
 
 **Rule override**:
-A user's copy of a shipped rule file under `<data>/rules/`, read in its place; a **custom system rule** is a rule the user adds there. Both come from Mixdog 1.5.8's harness configuration.
+A user's copy of a shipped rule file under `<data>/rules/`, read in its place; a **custom system rule** is a rule the user adds there. Both come from Mixdog 1.5.8's harness configuration. On the desktop's settings page the shipped rules and both of these are "base instructions" (기본 지침).
 _Avoid_: prompt layer (a layer adds text and never replaces a shipped rule)
 
 **Meter**:

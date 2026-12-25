@@ -2,8 +2,10 @@
 
 Prompt layers add your own text to the model's base rules, for a model family
 (Claude, GPT, Gemini, ...) or for one model. Write them in the desktop app
-under Settings, Model instructions. They are plain Markdown files, so you can
-also edit them with any editor; the page shows what the files say.
+under Settings, Instructions, on the tab Model instructions. They are plain
+Markdown files, so you can also edit them with any editor; the page shows what
+the files say. The base rules themselves are on the tab beside it (see
+[below](#the-base-rules)).
 See [ADR 0011](adr/0011-user-prompt-layers-per-family-and-model.md).
 
 ## Where the files go
@@ -101,3 +103,21 @@ agent rules, carry no base rules and so no layers.
 
 The context view (`/context`) splits the base rules at level-one headings.
 Start a layer with one (`# Claude notes`) to see it as its own entry there.
+
+## The base rules
+
+The tab Base instructions lists the rules that Coy ships in `src/rules`: the
+shared ones, those of the model you talk to and those of every sub-agent. A
+rule you change is saved as `<data>/rules/<folder>/<name>.md` and read in place
+of the shipped one; "Reset to defaults" deletes that copy. A rule of your own
+is a `user-*.md` file in `<data>/rules/shared` and follows the shipped rules,
+before any layer. What you switch off is kept in `<data>/harness.json`.
+
+A new conversation takes a change at once. A conversation already open keeps
+its text until its prompt is rebuilt: after a compaction, or at the first
+message after the provider's prompt cache has run out. A switch to another
+model does not bring a changed rule in, and in a conversation that was open
+when the rule changed, the new model's layers wait for the rebuild too.
+
+"Show the whole prompt" gives the prompt that a new conversation starts with on
+the default model, put together by the code that also composes the real one.
