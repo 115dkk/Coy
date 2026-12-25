@@ -30,7 +30,7 @@ pub const OF_ONE_TOOL: [(&str, &str, &str); 25] = [
     ("worktree", "return", "Return to project folder"),
 ];
 
-pub const ACTIONS: [(&str, &str); 208] = [
+pub const ACTIONS: [(&str, &str); 209] = [
     ("click", "Click"),
     ("navigate", "Navigate"),
     ("type", "Type text"),
@@ -156,6 +156,8 @@ pub const ACTIONS: [(&str, &str); 208] = [
     ("set_auto_update", "Set auto update"),
     ("set_ai_session_titles", "Set AI session titles"),
     ("set_quota_auto_resume", "Set quota auto resume"),
+    // Who goes on when a safeguard stops an answer.
+    ("set_when_stopped", "Set who goes on after a safeguard stops"),
     ("set_model_preferences", "Set model preferences"),
     ("set_heartbeat_enabled", "Turn heartbeat on or off"),
     ("set_heartbeat_interval", "Set heartbeat interval"),

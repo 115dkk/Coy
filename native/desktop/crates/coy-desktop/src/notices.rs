@@ -16,7 +16,7 @@ type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static s
 
 /// Phrases by code. The first one holds whose conditions are met and whose names are all known, so that the particular ones
 /// stand before the general.
-const PHRASES: [Phrase; 79] = [
+const PHRASES: [Phrase; 100] = [
     (
         "acp-images-not-sent",
         &[("reason", "unsupported"), ("count", "1")],
@@ -93,6 +93,132 @@ const PHRASES: [Phrase; 79] = [
     ("safety-refusal", &[], "The model refused to respond (safety refusal) — retry or rephrase your prompt."),
     ("safeguard-fallback", &[], "{{to}} answers in place of {{from}}: {{reason}}"),
     ("safeguard-fallback", &[], "{{to}} answers in place of {{from}}, which its safeguards stopped."),
+    // The model that the person picked could not go on, and the turn has ended. This line stands alone where it was not there at all. `cause` is
+    // told by a phrase of its own and not by a name in one: the phone, which reads this table, has words for `reason` alone.
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "quota_exhausted")],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and {{to}} has reached its usage limit. \
+         Wait until the limit resets, or pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "rate_limited")],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and {{to}} takes no more requests at the moment. Send the message again later.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "billing")],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and the account of {{to}} is out of credits. \
+         Add credits, or pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "entitlement")],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and your account has no access to {{to}}. \
+         Pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "permission")],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and your account has no access to {{to}}. \
+         Pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "auth")],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and the sign-in or API key of {{to}} does not work. \
+         Check it in the settings, then send the message again.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "auth_required")],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and the sign-in or API key of {{to}} does not work. \
+         Check it in the settings, then send the message again.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "context_overflow")],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and the conversation is too long for {{to}}. \
+         Compact the conversation, then send the message again.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "unavailable")],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and {{to}} is not available. \
+         Check its provider or pick another model in the settings, then send the message again.",
+    ),
+    // The provider did not say what it took the request for.
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "quota_exhausted")],
+        "Safeguards stopped the answer of {{from}}, and {{to}} has reached its usage limit. \
+         Wait until the limit resets, or pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "rate_limited")],
+        "Safeguards stopped the answer of {{from}}, and {{to}} takes no more requests at the moment. Send the message again later.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "billing")],
+        "Safeguards stopped the answer of {{from}}, and the account of {{to}} is out of credits. \
+         Add credits, or pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "entitlement")],
+        "Safeguards stopped the answer of {{from}}, and your account has no access to {{to}}. \
+         Pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "permission")],
+        "Safeguards stopped the answer of {{from}}, and your account has no access to {{to}}. \
+         Pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "auth")],
+        "Safeguards stopped the answer of {{from}}, and the sign-in or API key of {{to}} does not work. \
+         Check it in the settings, then send the message again.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "auth_required")],
+        "Safeguards stopped the answer of {{from}}, and the sign-in or API key of {{to}} does not work. \
+         Check it in the settings, then send the message again.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "context_overflow")],
+        "Safeguards stopped the answer of {{from}}, and the conversation is too long for {{to}}. \
+         Compact the conversation, then send the message again.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[("cause", "unavailable")],
+        "Safeguards stopped the answer of {{from}}, and {{to}} is not available. \
+         Check its provider or pick another model in the settings, then send the message again.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[],
+        "Safeguards stopped the answer of {{from}} ({{reason}}), and {{to}} could not go on in its place. \
+         Rephrase the message, or pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-unavailable",
+        &[],
+        "Safeguards stopped the answer of {{from}}, and {{to}} could not go on in its place. \
+         Rephrase the message, or pick another model for this in the settings.",
+    ),
+    (
+        "safeguard-fallback-stopped",
+        &[],
+        "The safeguards of {{to}}, which went on in place of {{from}}, stopped the answer as well. Rephrase the message, then send it again.",
+    ),
     ("stop-hook-cannot-continue", &[], "A stop hook asked to continue, but the turn cannot continue."),
     ("stop-hook-limit-reached", &[], "Stop hook continuation limit ({{limit}}) reached; ending turn."),
     ("stop-hook-no-reason", &[], "A {{event}} hook blocked the stop without a reason and was ignored."),
@@ -250,9 +376,9 @@ pub fn is_route_change(notice: &Notice) -> bool {
     matches!(notice.code.as_deref(), Some("route-switched" | "route-recovered"))
 }
 
-/// Two models are named in it: those of a change of the route, or the one that has answered in place of the session's this time.
+/// Two models are named in it: those of a change of the route, or the one that has answered in place of the session's this time, or should have.
 pub fn names_models(notice: &Notice) -> bool {
-    is_route_change(notice) || notice.code.as_deref() == Some("safeguard-fallback")
+    is_route_change(notice) || notice.code.as_deref().is_some_and(|code| code.starts_with("safeguard-fallback"))
 }
 
 /// The providers and the models by the names that the pickers have for them. Those that the person has named the core calls by their ids.
@@ -320,6 +446,32 @@ mod tests {
         let handed = |reason: &str| text(&en, &notice("safeguard-fallback", &[("from", "Opus"), ("to", "Opus 4.8"), ("reason", reason)]));
         assert_eq!(handed("safeguard_bio"), "Opus 4.8 answers in place of Opus: flagged as biology work");
         assert_eq!(handed("safeguard_new_kind"), "Opus 4.8 answers in place of Opus, which its safeguards stopped.");
+        let unavailable = |params: &[(&str, &str)]| {
+            let both = [&[("from", "Opus"), ("to", "GPT")], params].concat();
+            text(&en, &notice("safeguard-fallback-unavailable", &both))
+        };
+        let of = |cause: &str| unavailable(&[("reason", "safeguard_cyber"), ("cause", cause)]);
+        assert_eq!(
+            of("auth_required"),
+            "Safeguards stopped the answer of Opus (flagged as cybersecurity work), and the sign-in or API key of GPT does not work. Check it in the settings, \
+            then send the message again."
+        );
+        assert_eq!((of("auth"), of("permission")), (of("auth_required"), of("entitlement")));
+        let general = "Rephrase the message, or pick another model for this in the settings.";
+        for cause in ["invalid_request", "not_in_a_turn", "policy", "one_that_came_later"] {
+            let said = of(cause);
+            assert!(said.contains("cybersecurity work") && said.contains("GPT could not go on") && said.ends_with(general), "{said}");
+        }
+        let nameless = unavailable(&[("cause", "policy")]);
+        assert!(nameless.starts_with("Safeguards stopped the answer of Opus, and GPT") && nameless.ends_with(general), "a stop without a topic: {nameless}");
+        // Without a topic the cause is told all the same, for what to do depends on it.
+        for cause in ["quota_exhausted", "rate_limited", "billing", "entitlement", "permission", "auth", "auth_required", "context_overflow", "unavailable"] {
+            let bare = of(cause).replace(" (flagged as cybersecurity work)", "");
+            assert_eq!(unavailable(&[("cause", cause)]), bare, "{cause}");
+            assert_eq!(unavailable(&[("reason", "safeguard_new_kind"), ("cause", cause)]), bare, "{cause}, and a topic that has no words yet");
+        }
+        let stopped = text(&en, &notice("safeguard-fallback-stopped", &[("from", "Opus"), ("to", "GPT")]));
+        assert_eq!(stopped, "The safeguards of GPT, which went on in place of Opus, stopped the answer as well. Rephrase the message, then send it again.");
         let judge = notice("auto-mode-first-judge-failed", &[("tool", "shell"), ("cause", "timeout")]);
         assert_eq!(text(&en, &judge), "The first judge gave no verdict on shell, so the second one decides. It did not answer in time.");
         assert_eq!(text(&en, &notice("stop-hook-limit-reached", &[])), "Stop hook continuation limit (1) reached; ending turn.");
@@ -339,6 +491,9 @@ mod tests {
         assert_eq!(said("route-switched", "custom-1 \u{b7} x", "custom-2 \u{b7} x"), both("Lab One", "custom-2 Two"));
         assert_eq!(said("route-recovered", "x", "Antigravity \u{b7} Gemini 4"), both("x", "Antigravity Gemini 4"), "nobody knows which x");
         assert_eq!(said("provider-model-substituted", "coder", "x"), both("coder", "x"));
+        for code in ["safeguard-fallback", "safeguard-fallback-unavailable", "safeguard-fallback-stopped"] {
+            assert_eq!(said(code, "Claude Opus 5.1", "coder"), both("Claude Opus 5.1", "My coder"), "{code}");
+        }
     }
 
     #[test]

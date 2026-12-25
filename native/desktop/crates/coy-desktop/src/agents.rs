@@ -35,6 +35,7 @@ use crate::provider_model::Tone;
 use crate::settings::Place;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
+use crate::when_stopped::{self, StoppedGroup};
 use crate::widgets::{self, Look, fact};
 
 /// Searches the project for the conversation. The core runs it only with a model of its own, and its text is a rule file.
@@ -42,7 +43,7 @@ const EXPLORE: &str = "explore";
 /// Works in the background. The text that the core keeps for it reaches nothing that Coy shows, so the page offers none.
 const MAINTAINER: &str = "maintainer";
 /// So begin the ids of the providers that are agents themselves and bring their own tools.
-const AGENT_PROVIDER: &str = "acp-";
+pub const AGENT_PROVIDER: &str = "acp-";
 /// The most characters a name may have; Mixdog's limit.
 const LONGEST_NAME: usize = 64;
 /// The ids that the core keeps for itself: its head's, and those of its own jobs (`src/defaults/agents.json`). It writes a new agent
@@ -426,7 +427,9 @@ pub struct AgentsPanel {
     /// What went wrong, and the core's words for it.
     error: Option<(SharedString, Option<SharedString>)>,
     following: Option<Task<()>>,
-    _subscriptions: [Subscription; 3],
+    /// Who goes on when a safeguard stops an answer, of the head and of every agent.
+    stopped: Entity<StoppedGroup>,
+    _subscriptions: [Subscription; 4],
 }
 
 /// What the page asks of the window: the models, and the way to the providers.
@@ -447,7 +450,13 @@ impl AgentsPanel {
         };
         let pickers = [follow(&picker, Self::pick), follow(&fallback, |this, pick, cx| this.set_fallback(Some(pick), cx))];
         let [picked, fell_back] = pickers;
-        let subscriptions = [picked, fell_back, cx.observe(&extensions, |_, _, cx| cx.notify())];
+        let stopped = cx.new(|cx| StoppedGroup::new(None, window, cx));
+        let asked = cx.subscribe(&stopped, |_, _, event: &PickerEvent, cx| match event {
+            PickerEvent::Opened => cx.emit(PickerEvent::Opened),
+            PickerEvent::Providers => cx.emit(PickerEvent::Providers),
+            _ => {}
+        });
+        let subscriptions = [picked, fell_back, cx.observe(&extensions, |_, _, cx| cx.notify()), asked];
         let mut panel = AgentsPanel {
             core: None,
             link: 0,
@@ -470,6 +479,7 @@ impl AgentsPanel {
             refocus: true,
             error: None,
             following: None,
+            stopped,
             _subscriptions: subscriptions,
         };
         panel.set_core(core, window, cx);
@@ -484,6 +494,7 @@ impl AgentsPanel {
             (editor.saving, editor.made) = (false, None);
         }
         self.following = core.as_ref().map(|core| Self::follow(core, window, cx));
+        self.stopped.update(cx, |group, cx| group.set_core(core.clone(), cx));
         self.core = core;
         self.list_changed(window, cx);
     }
@@ -494,13 +505,23 @@ impl AgentsPanel {
         let mut changes = core.client.store().subscribe();
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let listed = match changes.recv().await {
-                    Ok(StoreChange::Section { section, .. }) => section == SectionName::Agents,
-                    Ok(_) => false,
-                    Err(RecvError::Lagged(_)) => true,
+                let (listed, chosen) = match changes.recv().await {
+                    Ok(StoreChange::Section { section: SectionName::Config, key }) => (false, key.as_deref() == Some(when_stopped::SECTION)),
+                    Ok(StoreChange::Section { section, .. }) => (section == SectionName::Agents, false),
+                    Ok(_) => (false, false),
+                    Err(RecvError::Lagged(_)) => (true, true),
                     Err(RecvError::Closed) => break,
                 };
-                if listed && this.update_in(cx, |panel, window, cx| panel.list_changed(window, cx)).is_err() {
+                let told = this.update_in(cx, |panel, window, cx| {
+                    if listed {
+                        panel.list_changed(window, cx);
+                    }
+                    // Another window, or an agent that sets Coy up, may have chosen who goes on.
+                    if chosen {
+                        panel.stopped.update(cx, |group, cx| group.read(cx));
+                    }
+                });
+                if told.is_err() {
                     break;
                 }
             }
@@ -522,6 +543,7 @@ impl AgentsPanel {
     }
 
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
+        self.stopped.update(cx, |group, cx| group.set_models(models.clone(), names.clone(), cx));
         (self.models, self.names) = (models, names);
         self.show_choices(cx);
         cx.notify();
@@ -681,6 +703,7 @@ impl AgentsPanel {
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         (self.shown, self.refocus) = (true, true);
         self.extensions.update(cx, |lists, cx| lists.clear_error(cx));
+        self.stopped.update(cx, |group, cx| group.shown(cx));
         cx.notify();
     }
 
@@ -879,7 +902,8 @@ impl AgentsPanel {
         let add = self
             .button("new-agent", t(cx, "New agent"), Look::Primary, connected, app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))));
-        let mut groups: Vec<AnyElement> = self.head_group(app, cx).into_iter().collect();
+        let stopped = (!self.stopped.read(cx).is_empty()).then(|| self.stopped.clone().into_any_element());
+        let mut groups: Vec<AnyElement> = self.head_group(app, cx).into_iter().chain(stopped).collect();
         type Belongs = fn(&Agent) -> bool;
         let own: Belongs = |agent| !agent.built_in() && agent.plugin.is_none();
         let parts: [(&str, Option<AnyElement>, Belongs); 3] =
@@ -1189,7 +1213,7 @@ impl AgentsPanel {
 }
 
 /// A [`widgets::group`] with a line under its heading that says what stands in it.
-fn told_group(name: SharedString, about: SharedString, action: Option<AnyElement>, rows: Vec<AnyElement>, app: &AppTheme) -> Div {
+pub fn told_group(name: SharedString, about: SharedString, action: Option<AnyElement>, rows: Vec<AnyElement>, app: &AppTheme) -> Div {
     let name = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(name);
     let words = v_flex().flex_1().min_w_0().gap(px(4.)).child(name).child(widgets::muted(about, app));
     let head = h_flex().w_full().items_start().gap(px(24.)).child(words).children(action.map(|action| div().flex_none().child(action)));
