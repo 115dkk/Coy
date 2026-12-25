@@ -388,7 +388,7 @@
   "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy fügt die Marktplätze hinzu und installiert die Plugins für den eigenen Gebrauch. Deren Hooks und MCP-Server laufen dann auch in Coy.",
   "Coy already has data": "Coy enthält bereits Daten",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "Coy archiviert oder löscht Sitzungen erst, wenn der Computer 15 Minuten lang nicht benutzt wurde.",
-  "Coy asks GitHub about every four hours. Nothing about you or this computer is sent.": "Coy fragt GitHub etwa alle vier Stunden. Über Sie oder diesen Computer wird nichts gesendet.",
+  "Coy asks GitHub about every four hours.": "Coy fragt GitHub etwa alle vier Stunden.",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Sie können Ihre Mixdog-Daten nach Coy kopieren. Der Mixdog-Ordner bleibt unverändert.",
   "Coy can no longer hand work to {{name}}, and you cannot bring it back here.": "Coy kann keine Aufgaben mehr an {{name}} delegieren. Sie können den Agenten hier nicht wiederherstellen.",
   "Coy cannot change a part of this file, because it is not UTF-8 text.": "Coy kann keine einzelnen Abschnitte dieser Datei ändern, weil sie nicht als UTF-8-Text vorliegt.",

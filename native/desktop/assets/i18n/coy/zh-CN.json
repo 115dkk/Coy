@@ -388,7 +388,7 @@
   "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy 会在自己的环境中添加插件市场并安装插件。之后，插件的钩子和 MCP 服务器也会在 Coy 中运行。",
   "Coy already has data": "Coy 中已有数据",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "只有在连续 15 分钟无人使用计算机后，Coy 才会归档或删除会话。",
-  "Coy asks GitHub about every four hours. Nothing about you or this computer is sent.": "大约每四小时向 GitHub 查询一次。不会发送有关您或这台电脑的任何信息。",
+  "Coy asks GitHub about every four hours.": "大约每四小时向 GitHub 查询一次。",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "可以将 Mixdog 的数据复制到 Coy，不会更改 Mixdog 的文件夹。",
   "Coy can no longer hand work to {{name}}, and you cannot bring it back here.": "Coy 将无法再把任务委派给 {{name}}，你也无法在这里恢复此代理。",
   "Coy cannot change a part of this file, because it is not UTF-8 text.": "此文件不是 UTF-8 文本文件，因此 Coy 无法只修改其中的一部分。",

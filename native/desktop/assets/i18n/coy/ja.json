@@ -388,7 +388,7 @@
   "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy にもマーケットプレイスを追加し、プラグインをインストールします。プラグインのフックと MCP サーバーは Coy でも実行されるようになります。",
   "Coy already has data": "Coy にすでにデータがあります",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "Coy は、コンピューターが15分間使われていないときにだけ、セッションをアーカイブまたは削除します。",
-  "Coy asks GitHub about every four hours. Nothing about you or this computer is sent.": "約 4 時間ごとに GitHub に問い合わせます。ユーザーやこのコンピューターに関する情報は送信されません。",
+  "Coy asks GitHub about every four hours.": "約 4 時間ごとに GitHub に問い合わせます。",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Mixdog のデータを Coy にコピーできます。Mixdog のフォルダーは変更されません。",
   "Coy can no longer hand work to {{name}}, and you cannot bring it back here.": "Coy は {{name}} に作業を委任できなくなります。ここではこのエージェントを復元できません。",
   "Coy cannot change a part of this file, because it is not UTF-8 text.": "このファイルは UTF-8 のテキストではないため、Coy では一部分だけを変更することはできません。",

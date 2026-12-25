@@ -388,7 +388,7 @@
   "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy добавит каталоги и установит плагины у себя. Хуки и серверы MCP этих плагинов будут запускаться и в Coy.",
   "Coy already has data": "В Coy уже есть данные",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "Coy архивирует или удаляет сессии, только если компьютером никто не пользовался 15 минут.",
-  "Coy asks GitHub about every four hours. Nothing about you or this computer is sent.": "Coy обращается к GitHub примерно раз в четыре часа. Сведения о вас и об этом компьютере не отправляются.",
+  "Coy asks GitHub about every four hours.": "Coy обращается к GitHub примерно раз в четыре часа.",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Можно скопировать данные из Mixdog в Coy. Папка Mixdog останется без изменений.",
   "Coy can no longer hand work to {{name}}, and you cannot bring it back here.": "Coy больше не сможет делегировать задачи агенту «{{name}}». Восстановить агента здесь не получится.",
   "Coy cannot change a part of this file, because it is not UTF-8 text.": "Coy не может изменить отдельный фрагмент этого файла, потому что это не текст в кодировке UTF-8.",
