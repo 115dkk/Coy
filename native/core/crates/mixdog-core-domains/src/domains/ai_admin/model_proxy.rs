@@ -202,6 +202,17 @@ fn options_out(o: &p::RequestOptions) -> w::ProxyOptions {
     }
 }
 
+/// Coy: the person's choice of who goes on for a stopped answer (ADR 0037) is this core's, and another one makes the request of it. The parameter
+/// that switches the provider's own pick off for a request says so over there.
+fn with_own_choice(model: &str, parameters: Option<serde_json::Value>) -> Option<serde_json::Value> {
+    if mixdog_ai::service::when_stopped::provider_picks() || !model.contains("claude") {
+        return parameters;
+    }
+    let mut parameters = parameters.filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
+    parameters["serverFallback"] = serde_json::Value::Bool(false);
+    Some(parameters)
+}
+
 pub fn request_out(r: &p::ModelRequest) -> w::ProxyRequest {
     w::ProxyRequest {
         model: r.model.clone(),
@@ -216,7 +227,7 @@ pub fn request_out(r: &p::ModelRequest) -> w::ProxyRequest {
                 defer_loading: t.defer_loading,
             })
             .collect(),
-        options: options_out(&r.options),
+        options: w::ProxyOptions { model_parameters: with_own_choice(&r.model, r.options.model_parameters.clone()), ..options_out(&r.options) },
     }
 }
 

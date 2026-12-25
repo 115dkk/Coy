@@ -24,3 +24,4 @@ pub mod usage_opencode_go;
 pub mod usage_ports;
 pub mod web_search;
 pub mod web_search_models;
+pub mod when_stopped;

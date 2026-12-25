@@ -73,6 +73,7 @@ mod warm_process_deps;
 mod web_search_models;
 mod web_search_routes;
 mod web_search_shape;
+mod when_stopped;
 
 mod compat_chat_wire;
 mod custom_provider_request;
