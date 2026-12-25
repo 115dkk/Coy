@@ -120,6 +120,16 @@ One entry of them: the words of a single command, with `*` for any characters wi
 **Carrier**:
 A program that runs another command, like `sudo`, `xargs` or `bash -c`. The allowed list wants a rule for it and for what it runs.
 
+### Automations and goals
+
+**Automation**:
+A task that begins by itself at a time, with a folder, a model and rights of its own (the core's schedule). All of its runs are turns of one session, which belongs to a bot that only this automation has (ADR 0032).
+_Avoid_: routine, scheduled task, bot
+
+**Goal**:
+What has to be true at the end of a session's work, as the person wrote it. The agent goes on turn after turn until it is reached, it gives up, or the time is used up.
+_Avoid_: task, objective
+
 ### Ultracode
 
 **Ultracode**:
@@ -131,7 +141,7 @@ The model a person talks to in a coding session (Mixdog's Lead), in contrast to 
 _Avoid_: main agent, orchestrator
 
 **Run**:
-One script at work, with its agents, its folder and its result. It is background work of the session that started it. A turn of a session is not a run in this sense.
+One script at work, with its agents, its folder and its result. It is background work of the session that started it. A turn of a session is not a run in this sense, and neither is a run of an automation.
 _Avoid_: job, workflow
 
 **Journal**:
