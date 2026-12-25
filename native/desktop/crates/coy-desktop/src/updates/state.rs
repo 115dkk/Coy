@@ -6,6 +6,8 @@ use std::time::Duration;
 use coy_release::{Answer, Asked, Error, Progress, Release, Version};
 use serde::{Deserialize, Serialize};
 
+use super::setup::Ended;
+
 /// How long after the core was reached the first look comes: whoever starts Coy wants to work, and not to share the network with it.
 pub const FIRST: Duration = Duration::from_secs(60);
 /// By itself Coy downloads one version in this time. There are days with eight of them, each of 200 MB.
@@ -25,7 +27,7 @@ const TRIES: u32 = 3;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Choice {
-    /// They are downloaded, and the next start is of the new one.
+    /// They are downloaded, and the next start is of the new one. Where all accounts share Coy, the person has it put in first.
     #[default]
     ByItself,
     /// The rail says that there is one.
@@ -49,6 +51,9 @@ pub struct UpdatePrefs {
     pub choice: Choice,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taken: Option<Taken>,
+    /// Nobody with an administrator's rights was there when this version was to be put in for all accounts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub without_rights: Option<String>,
 }
 
 impl UpdatePrefs {
@@ -60,19 +65,33 @@ impl UpdatePrefs {
     pub fn leniently<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(from)?;
         let part = |name: &str| value.get(name).cloned().unwrap_or_default();
-        Ok(Self { choice: serde_json::from_value(part("choice")).unwrap_or_default(), taken: serde_json::from_value(part("taken")).unwrap_or_default() })
+        Ok(Self {
+            choice: serde_json::from_value(part("choice")).unwrap_or_default(),
+            taken: serde_json::from_value(part("taken")).unwrap_or_default(),
+            without_rights: serde_json::from_value(part("withoutRights")).unwrap_or_default(),
+        })
     }
 }
 
 /// Where this Coy came from, which decides what it can do about a newer version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// It lies in a home, and brings itself up to date.
+    /// It lies in a home of this person's, and brings itself up to date.
     Installed,
+    /// It lies in one that all accounts of the computer share. It downloads, and what has come is put in by the setup, with an administrator's
+    /// rights and only when the person has pressed the button.
+    Shared,
     /// Somebody unpacked an archive: it tells of a newer version.
     Unpacked,
     /// Built from the sources: no release is newer or older than it.
     NoRelease,
+}
+
+impl Kind {
+    /// Whether it gets newer versions itself.
+    pub fn downloads(self) -> bool {
+        matches!(self, Kind::Installed | Kind::Shared)
+    }
 }
 
 /// Two clocks. That of the day can be put forward or back, and the other one may stand still while the computer sleeps.
@@ -125,11 +144,20 @@ pub struct Trouble {
     pub error: Error,
 }
 
+/// Coy's setup did not put this version in for all accounts. The number is the one that it ended with, if it got to its end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotPutIn {
+    pub version: Version,
+    pub code: Option<i32>,
+}
+
 /// Which versions lie in the home: the one that is started next, and the one before it, as far as they can be started.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lies {
     pub current: Option<Version>,
     pub previous: Option<Version>,
+    /// This one was downloaded for a home that all accounts share, and is newer than what they have.
+    pub waiting: Option<Version>,
 }
 
 /// What the screen shows of it.
@@ -141,6 +169,17 @@ pub struct Seen {
     pub doing: Doing,
     /// The next start is of this one. After going back that is an older one.
     pub ready: Option<Version>,
+    /// This one is downloaded, and has to be put in for all accounts with an administrator's rights.
+    pub waiting: Option<Version>,
+    /// That is being done, or the system asks for the rights.
+    pub putting_in: bool,
+    /// There were no rights when it was tried with the one that waits.
+    pub without_rights: bool,
+    pub not_put_in: Option<NotPutIn>,
+    /// The setup could do nothing with the download of this version, so it comes once more.
+    pub again: Option<Version>,
+    /// The system that asks for the rights is Windows, which asks in its own way.
+    pub windows: bool,
     /// The person can go back to this one.
     pub previous: Option<Version>,
     /// It is there and was not taken.
@@ -158,6 +197,12 @@ pub struct Seen {
 pub enum Mark {
     /// The next start is of this version.
     Ready(Version),
+    /// It can be put in for all accounts.
+    Waiting(Version),
+    /// It could be, but nobody was there who has the rights.
+    WithoutRights(Version),
+    /// It was to be put in, and is downloaded once more for that.
+    Again(Version),
     /// The person wants to be told, and can have it.
     Offered(Version),
     /// Coy cannot take it itself.
@@ -169,7 +214,8 @@ pub enum Mark {
 impl Mark {
     pub fn version(&self) -> &Version {
         match self {
-            Mark::Ready(version) | Mark::Offered(version) | Mark::ByHand(version) | Mark::Unproven(version) => version,
+            Mark::Ready(version) | Mark::Waiting(version) | Mark::WithoutRights(version) | Mark::Again(version) => version,
+            Mark::Offered(version) | Mark::ByHand(version) | Mark::Unproven(version) => version,
         }
     }
 }
@@ -182,6 +228,12 @@ impl Seen {
             choice,
             doing: Doing::Nothing,
             ready: None,
+            waiting: None,
+            putting_in: false,
+            without_rights: false,
+            not_put_in: None,
+            again: None,
+            windows: cfg!(windows),
             previous: None,
             newer: None,
             by_itself_at: None,
@@ -199,12 +251,26 @@ impl Seen {
         if let Some(ready) = &self.ready {
             return Some(Mark::Ready(ready.clone()));
         }
+        // Whoever has no administrator at hand is told once, and not every day.
+        if let Some(waiting) = self.waiting.as_ref().filter(|_| !self.without_rights || self.putting_in) {
+            return Some(Mark::Waiting(waiting.clone()));
+        }
         let newer = self.newer.clone().filter(|_| matches!(self.doing, Doing::Nothing | Doing::Looking))?;
         let cannot = failed.is_some_and(|trouble| matches!(trouble.error, Error::NotWritable { .. } | Error::Unfit | Error::Damaged));
         if self.kind == Kind::Unpacked || cannot {
             return Some(Mark::ByHand(newer));
         }
         (self.choice == Choice::Tell).then_some(Mark::Offered(newer))
+    }
+
+    /// What whoever has pressed the button beside the mark hears, though there is no mark for it. It goes when they have read it.
+    pub fn answer(&self) -> Option<Mark> {
+        match (&self.waiting, &self.again) {
+            _ if self.ready.is_some() || self.putting_in => None,
+            (Some(waiting), _) if self.without_rights => Some(Mark::WithoutRights(waiting.clone())),
+            (None, Some(again)) => Some(Mark::Again(again.clone())),
+            _ => None,
+        }
     }
 
     /// A press on "Check now" does something.
@@ -216,14 +282,25 @@ impl Seen {
     pub fn can_take(&self) -> Option<&Version> {
         let vain = |trouble: &Trouble| matches!(trouble.error, Error::Unproven | Error::Unfit | Error::Busy);
         let vain = self.trouble.as_ref().is_some_and(vain);
-        self.newer.as_ref().filter(|_| self.kind == Kind::Installed && self.doing == Doing::Nothing && !vain)
+        self.newer.as_ref().filter(|_| self.kind.downloads() && self.doing == Doing::Nothing && !vain)
+    }
+
+    /// The version that a press on "Install for all accounts" would put in. It is none while the setup is at it, this person's or another one's.
+    pub fn can_put_in(&self) -> Option<&Version> {
+        self.waiting.as_ref().filter(|_| !self.putting_in && !self.is_busy() && !self.doing.can_be_stopped())
+    }
+
+    /// Another program is at it.
+    pub fn is_busy(&self) -> bool {
+        self.trouble.as_ref().is_some_and(|trouble| trouble.error == Error::Busy)
     }
 
     /// The version whose news the person may want to read: one that comes, and that is known to be Coy's as far as it was looked at.
     pub fn news(&self) -> Option<&Version> {
         let unproven = self.trouble.as_ref().is_some_and(|trouble| trouble.error == Error::Unproven);
         let ready = self.ready.as_ref().filter(|ready| **ready > self.running);
-        ready.or(self.newer.as_ref().filter(|_| !unproven && self.ready.is_none()))
+        let comes = self.waiting.as_ref().or(self.newer.as_ref().filter(|_| !unproven));
+        ready.or(comes.filter(|_| self.ready.is_none()))
     }
 }
 
@@ -255,6 +332,11 @@ pub struct Keeper {
     refused: Option<Version>,
     /// How often this one came down damaged.
     damaged: Option<(Version, u32)>,
+    /// How often the setup could do nothing with the download of this one. That it comes down whole in between puts nothing right.
+    of_no_use: Option<(Version, u32)>,
+    without_rights: Option<String>,
+    /// The setup of this version cannot put that one in, though it lies there.
+    unfit: Option<Version>,
 }
 
 impl Keeper {
@@ -270,6 +352,9 @@ impl Keeper {
             rests: false,
             refused: None,
             damaged: None,
+            of_no_use: None,
+            without_rights: prefs.without_rights,
+            unfit: None,
         }
     }
 
@@ -277,7 +362,7 @@ impl Keeper {
         let mut seen = self.seen.clone();
         seen.again_at = self.look.map(|due| due.0.at);
         let waits_for_the_day = |release: &&Release| {
-            let goes = seen.kind == Kind::Installed && seen.choice == Choice::ByItself && seen.doing == Doing::Nothing;
+            let goes = seen.kind.downloads() && seen.choice == Choice::ByItself && seen.doing == Doing::Nothing;
             goes && !self.rests && self.refused.as_ref() != Some(&release.version)
         };
         seen.by_itself_at = self.release.as_ref().filter(waits_for_the_day).and_then(|release| self.day_ends(&release.version, now));
@@ -291,6 +376,10 @@ impl Keeper {
     // ── what is next ──
 
     pub fn todo(&self, now: Now) -> Todo {
+        // The setup is copying what lies in the downloads, and another download would begin by taking that away.
+        if self.seen.putting_in {
+            return Todo::Wait(GLANCE);
+        }
         let over = |due: Option<Due>| due.is_some_and(|due| due.is_over(now));
         // First, because another window may have downloaded today's version.
         if over(Some(self.glance)) {
@@ -313,7 +402,7 @@ impl Keeper {
 
     fn takes(&self, release: &Release, now: Now) -> bool {
         let by_itself = self.seen.choice == Choice::ByItself && self.refused.as_ref() != Some(&release.version) && !self.rests;
-        self.seen.kind == Kind::Installed && (self.wanted || by_itself && self.day_ends(&release.version, now).is_none())
+        self.seen.kind.downloads() && (self.wanted || by_itself && self.day_ends(&release.version, now).is_none())
     }
 
     /// When the day ends on which another version than this one was downloaded, if it has not ended yet. One that broke off goes on at any time.
@@ -356,6 +445,7 @@ impl Keeper {
             self.nothing_newer();
             self.look = None;
             self.wanted = false;
+            self.seen.again = None;
         } else if before == Choice::Never {
             self.look = Some(Due(now));
         }
@@ -392,6 +482,7 @@ impl Keeper {
                 self.seen.looked_at = Some(now.at);
                 self.nothing_newer();
                 self.wanted = false;
+                self.seen.again = None;
             }
             Answer::Newer(release) => {
                 self.seen.looked_at = Some(now.at);
@@ -407,6 +498,7 @@ impl Keeper {
             Answer::Unknown(error) => {
                 self.wanted = false;
                 self.rests = true;
+                self.seen.again = None;
                 // That GitHub cannot be reached does not put a graver thing right.
                 if self.seen.trouble.as_ref().is_none_or(|trouble| trouble.version.is_none() || self.refused != trouble.version) {
                     self.seen.trouble = Some(Trouble { version: None, error });
@@ -418,6 +510,9 @@ impl Keeper {
     pub fn takes_up(&mut self) {
         self.seen.doing = Doing::Downloading(0);
         self.seen.trouble = None;
+        // Only one version lies in the downloads.
+        self.seen.waiting = None;
+        self.seen.not_put_in = None;
     }
 
     /// Gives back what is to be written down: the first bytes of a version count as that day's.
@@ -437,6 +532,7 @@ impl Keeper {
 
     pub fn took(&mut self, release: &Release, result: Result<(), Error>, now: Now) {
         self.seen.doing = Doing::Nothing;
+        self.seen.again = None;
         self.wanted = false;
         self.glance = Due(now);
         let Err(error) = result else {
@@ -472,23 +568,109 @@ impl Keeper {
 
     pub fn glanced(&mut self, lies: Lies, now: Now) {
         let ready = lies.current.filter(|current| *current != self.seen.running);
-        if let Some(brought) = ready.as_ref().filter(|_| ready != self.seen.ready) {
+        let waiting = lies.waiting.filter(|waiting| self.unfit.as_ref() != Some(waiting));
+        let new = [ready.as_ref().filter(|_| ready != self.seen.ready), waiting.as_ref().filter(|_| waiting != self.seen.waiting)];
+        for brought in new.into_iter().flatten() {
             // If it was not this window, it was another one, and that was the version of the day for both.
             if *brought > self.seen.running && self.taken.as_ref().is_none_or(|taken| taken.version != brought.to_string()) {
                 self.taken = Some(Taken { version: brought.to_string(), at: now.at });
             }
-            if self.seen.trouble.as_ref().is_some_and(|trouble| trouble.error == Error::Busy) {
-                self.seen.trouble = None;
-            }
-            if self.release.as_ref().is_some_and(|release| Some(&release.version) == ready.as_ref()) {
-                self.nothing_newer();
-            }
         }
-        // While another version waits, the one before it is the one that runs.
+        // The one that was at it is through, or has given up and left the download where it was.
+        if self.seen.is_busy() && (new[0].is_some() || waiting.is_some()) {
+            self.seen.trouble = None;
+        }
+        // In a shared home GitHub is asked what follows on the version of all accounts, and that is the one that waits, for as long as it does.
+        let is_there = |release: &Release| [&ready, &waiting].into_iter().flatten().any(|there| *there == release.version);
+        if self.release.as_ref().is_some_and(is_there) {
+            self.nothing_newer();
+            self.wanted = false;
+        }
+        if ready.is_some() || waiting.is_some() && self.seen.not_put_in.as_ref().is_some_and(|not| Some(&not.version) != waiting.as_ref()) {
+            self.seen.not_put_in = None;
+        }
+        // While another version is ready, the one before it is the one that runs.
         self.seen.previous = lies.previous.filter(|previous| ready.is_none() && *previous != self.seen.running);
+        self.seen.without_rights = waiting.as_ref().is_some_and(|waiting| self.without_rights.as_ref() == Some(&waiting.to_string()));
         self.seen.ready = ready;
-        let busy = self.seen.trouble.as_ref().is_some_and(|trouble| trouble.error == Error::Busy);
-        self.glance = Due::after(now, if busy { GLANCE_WHILE_BUSY } else { GLANCE });
+        self.seen.waiting = waiting;
+        self.glance = Due::after(now, if self.seen.is_busy() { GLANCE_WHILE_BUSY } else { GLANCE });
+    }
+
+    // ── a home that all accounts share ──
+
+    /// The person has pressed the button: the setup is started, and the system asks for the rights.
+    pub fn puts_in(&mut self) {
+        self.seen.putting_in = true;
+        self.seen.not_put_in = None;
+    }
+
+    /// The setup that was to put in `version` has ended. `lies` is what is there now. Gives back whether Coy is to start again, because the person
+    /// wanted the version and it is there, whoever has put it in.
+    pub fn has_put_in(&mut self, version: Version, ended: Ended, lies: Lies, now: Now) -> bool {
+        self.seen.putting_in = false;
+        self.glanced(lies, now);
+        if ended != Ended::No && self.seen.ready.as_ref().is_some_and(|ready| *ready > self.seen.running) {
+            return true;
+        }
+        // Another window has brought the next one meanwhile, and nothing is known of that.
+        if self.seen.waiting.as_ref().is_some_and(|waiting| *waiting != version) {
+            return false;
+        }
+        match ended {
+            Ended::No => {}
+            Ended::NoRights => {
+                self.seen.without_rights = self.seen.waiting.is_some();
+                self.without_rights = Some(version.to_string());
+            }
+            Ended::Busy => {
+                self.seen.trouble = Some(Trouble { version: Some(version), error: Error::Busy });
+                self.glance = Due::after(now, GLANCE_WHILE_BUSY);
+            }
+            Ended::Damaged => self.comes_again(version, Error::Damaged, now),
+            Ended::Unproven => self.comes_again(version, Error::Unproven, now),
+            Ended::Unfit => {
+                self.unfit = Some(version.clone());
+                self.seen.waiting = None;
+                self.is_not_right(version, Error::Unfit, now);
+            }
+            // It says that the version is there, and it cannot be started.
+            Ended::Well => self.seen.not_put_in = Some(NotPutIn { version, code: None }),
+            Ended::Badly(code) => self.seen.not_put_in = Some(NotPutIn { version, code }),
+        }
+        false
+    }
+
+    /// The version for which there were no rights, to be written down.
+    pub fn without_rights(&self) -> Option<&str> {
+        self.without_rights.as_deref()
+    }
+
+    /// The download was of no use to the setup and is gone. The person wants the version, so it comes at once, but not for ever.
+    fn comes_again(&mut self, version: Version, error: Error, now: Now) {
+        self.seen.waiting = None;
+        let before = self.of_no_use.take().filter(|(of_no_use, _)| *of_no_use == version).map_or(0, |(_, times)| times);
+        self.of_no_use = Some((version.clone(), before + 1));
+        if before + 1 >= TRIES {
+            self.is_not_right(version, error, now);
+        } else if self.seen.choice == Choice::Never {
+            // GitHub is not to be asked.
+            self.seen.not_put_in = Some(NotPutIn { version, code: None });
+        } else {
+            self.seen.again = Some(version);
+            self.release = None;
+            self.wanted = true;
+            self.look = Some(Due(now));
+        }
+    }
+
+    /// It is not taken again by itself, and what is wrong is told until something newer is there.
+    fn is_not_right(&mut self, version: Version, error: Error, now: Now) {
+        self.refused = Some(version.clone());
+        self.seen.newer = Some(version.clone());
+        self.seen.trouble = Some(Trouble { version: Some(version), error });
+        // What can be had is known only after another look.
+        self.look = self.look.map(|_| Due(now));
     }
 
     pub fn tidied(&mut self, now: Now) {
@@ -557,10 +739,41 @@ mod tests {
 
         /// One that has reached its core, a while ago.
         fn new(choice: Choice) -> Self {
-            let mut trial = Self::of(Kind::Installed, UpdatePrefs { choice, taken: None });
+            Self::begun(Kind::Installed, UpdatePrefs { choice, ..UpdatePrefs::default() })
+        }
+
+        fn begun(kind: Kind, prefs: UpdatePrefs) -> Self {
+            let mut trial = Self::of(kind, prefs);
             trial.keeper.reached(trial.now);
             trial.go_on(FIRST);
             trial
+        }
+
+        /// One that all accounts share, with 0.1.0-pre.24 downloaded.
+        fn shared(choice: Choice) -> Self {
+            let mut trial = Self::begun(Kind::Shared, UpdatePrefs { choice, ..UpdatePrefs::default() });
+            trial.looks(newer("0.1.0-pre.24"));
+            trial.keeper.take_now();
+            trial.takes("0.1.0-pre.24", Ok(()));
+            trial.next();
+            trial
+        }
+
+        /// The person presses the button, and the setup ends like this. What it leaves behind is in `lies`.
+        fn puts_in(&mut self, ended: Ended) -> bool {
+            let version = self.seen().can_put_in().cloned().expect("there is a button");
+            self.keeper.puts_in();
+            assert_eq!((self.seen().can_put_in(), self.seen().mark()), (None, Some(Mark::Waiting(version.clone()))));
+            if ended == Ended::Well {
+                self.is_there_for_all(&version.to_string());
+            }
+            self.keeper.has_put_in(version, ended, self.lies.clone(), self.now)
+        }
+
+        /// Somebody has put this version in for all accounts.
+        fn is_there_for_all(&mut self, text: &str) {
+            let waiting = self.lies.waiting.take().filter(|waiting| *waiting > v(text));
+            self.lies = Lies { current: Some(v(text)), previous: self.lies.current.take(), waiting };
         }
 
         fn go_on(&mut self, time: Duration) {
@@ -597,7 +810,11 @@ mod tests {
             let taken = self.keeper.goes_on(&release(text), Progress::Downloading { done: 420, of: 1_000 }, self.now);
             assert_eq!(self.seen().doing, Doing::Downloading(42));
             if result.is_ok() {
-                self.lies = Lies { current: Some(v(text)), previous: Some(v("0.1.0-pre.23")) };
+                self.lies = if self.seen().kind == Kind::Shared {
+                    Lies { waiting: Some(v(text)), ..self.lies.clone() }
+                } else {
+                    Lies { current: Some(v(text)), previous: Some(v("0.1.0-pre.23")), waiting: None }
+                };
             }
             self.keeper.took(&release(text), result, self.now);
             taken
@@ -664,7 +881,7 @@ mod tests {
         assert_eq!((trial.seen().newer, trial.seen().by_itself_at), (Some(v("0.1.0-pre.25")), Some(day_ends)));
         // A press gets it at once, after another look. This one was started again since.
         let taken = Some(Taken { version: "0.1.0-pre.24".into(), at: day_ends - millis(A_DAY) });
-        let keeper = Keeper::new(Kind::Installed, v("0.1.0-pre.23"), UpdatePrefs { choice: Choice::ByItself, taken }, trial.now);
+        let keeper = Keeper::new(Kind::Installed, v("0.1.0-pre.23"), UpdatePrefs { taken, ..UpdatePrefs::default() }, trial.now);
         let mut pressed = Trial { keeper, ..trial };
         pressed.keeper.look_now(pressed.now);
         pressed.looks(newer("0.1.0-pre.25"));
@@ -676,7 +893,7 @@ mod tests {
     fn the_day_goes_on_when_coy_is_started_again() {
         let taken = |hours: u32| Some(Taken { version: "0.1.0-pre.23".into(), at: NOON - millis(HOUR * hours) });
         let begun = |taken: Option<Taken>| {
-            let mut trial = Trial::of(Kind::Installed, UpdatePrefs { choice: Choice::ByItself, taken });
+            let mut trial = Trial::of(Kind::Installed, UpdatePrefs { taken, ..UpdatePrefs::default() });
             trial.keeper.reached(trial.now);
             trial.go_on(FIRST);
             trial.looks(newer("0.1.0-pre.24"));
@@ -873,7 +1090,7 @@ mod tests {
         assert_eq!((trial.trouble(), trial.seen().can_take()), (Some(Error::Busy), None));
         let Todo::Wait(wait) = trial.next() else { panic!("the other one is at it") };
         assert!(wait <= GLANCE_WHILE_BUSY);
-        trial.lies = Lies { current: Some(v("0.1.0-pre.24")), previous: Some(v("0.1.0-pre.23")) };
+        trial.lies = Lies { current: Some(v("0.1.0-pre.24")), previous: Some(v("0.1.0-pre.23")), waiting: None };
         trial.go_on(GLANCE_WHILE_BUSY);
         assert_eq!((trial.mark(), trial.trouble()), (Some(Mark::Ready(v("0.1.0-pre.24"))), None));
         assert!(trial.waits());
@@ -917,7 +1134,7 @@ mod tests {
         trial.go_on(GLANCE);
         assert!(trial.waits());
         assert_eq!((trial.seen().previous, trial.mark()), (Some(v("0.1.0-pre.22")), None));
-        trial.lies = Lies { current: Some(v("0.1.0-pre.22")), previous: None };
+        trial.lies = Lies { current: Some(v("0.1.0-pre.22")), ..Lies::default() };
         trial.keeper.glanced(trial.lies.clone(), trial.now);
         assert_eq!((trial.seen().previous, trial.mark()), (None, Some(Mark::Ready(v("0.1.0-pre.22")))));
         assert_eq!(trial.seen().news(), None, "nothing is new in it");
@@ -950,5 +1167,270 @@ mod tests {
         assert_eq!(trial.next(), Todo::Take(release("0.1.0-pre.24")));
         trial.keeper.choose(Choice::Tell, trial.now);
         assert!(trial.waits());
+    }
+
+    // ── a home that all accounts share ──
+
+    #[test]
+    fn in_a_shared_home_what_was_downloaded_waits_and_does_not_come_again() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        let waits = Some(Mark::Waiting(v("0.1.0-pre.24")));
+        assert_eq!((trial.mark(), trial.seen().ready, trial.seen().news()), (waits.clone(), None, Some(&v("0.1.0-pre.24"))));
+        // GitHub names it for as long as not all accounts have it.
+        for _ in 0..10 {
+            trial.go_on(LATER);
+            trial.looks(newer("0.1.0-pre.24"));
+            assert!(trial.waits());
+            assert_eq!((trial.mark(), trial.seen().newer, trial.seen().can_take()), (waits.clone(), None, None));
+        }
+        // Also when somebody asks for it.
+        trial.keeper.look_now(trial.now);
+        trial.looks(newer("0.1.0-pre.24"));
+        trial.keeper.take_now();
+        assert!(trial.waits());
+        // A press that brought nothing does not count for the next version, which comes when the day is over.
+        trial.go_on(LATER);
+        trial.looks(newer("0.1.0-pre.25"));
+        trial.takes("0.1.0-pre.25", Ok(()));
+        assert_eq!(trial.mark(), Some(Mark::Waiting(v("0.1.0-pre.25"))));
+        trial.go_on(LATER);
+        trial.looks(newer("0.1.0-pre.26"));
+        assert!(trial.waits(), "one a day");
+    }
+
+    #[test]
+    fn what_waits_goes_when_the_next_version_is_downloaded() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        trial.go_on(A_DAY);
+        trial.looks(newer("0.1.0-pre.25"));
+        assert_eq!(trial.next(), Todo::Take(release("0.1.0-pre.25")));
+        trial.keeper.takes_up();
+        assert_eq!((trial.seen().waiting, trial.seen().can_put_in(), trial.seen().mark()), (None, None, None));
+        // It broke off, and only a part of it is there.
+        trial.lies.waiting = None;
+        trial.keeper.took(&release("0.1.0-pre.25"), Err(Error::Unreachable), trial.now);
+        assert_eq!((trial.mark(), trial.trouble()), (None, Some(Error::Unreachable)));
+    }
+
+    #[test]
+    fn it_still_waits_when_coy_is_started_again() {
+        let taken = Some(Taken { version: "0.1.0-pre.24".into(), at: NOON - millis(HOUR) });
+        let mut trial = Trial::of(Kind::Shared, UpdatePrefs { taken: taken.clone(), ..UpdatePrefs::default() });
+        trial.lies.waiting = Some(v("0.1.0-pre.24"));
+        assert_eq!(trial.mark(), Some(Mark::Waiting(v("0.1.0-pre.24"))));
+        assert_eq!(trial.keeper.taken, taken, "the day began when it was downloaded");
+        // Another window of this person has downloaded it meanwhile, for both.
+        let mut other = Trial::begun(Kind::Shared, UpdatePrefs::default());
+        other.looks(newest());
+        other.lies.waiting = Some(v("0.1.0-pre.24"));
+        other.go_on(GLANCE);
+        assert_eq!(other.mark(), Some(Mark::Waiting(v("0.1.0-pre.24"))));
+        other.go_on(LATER);
+        other.looks(newer("0.1.0-pre.25"));
+        assert!(other.waits());
+    }
+
+    #[test]
+    fn whoever_has_it_put_in_gets_it_with_the_next_start() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        assert!(trial.puts_in(Ended::Well));
+        let seen = trial.seen();
+        assert_eq!((seen.ready, seen.waiting, seen.putting_in), (Some(v("0.1.0-pre.24")), None, false));
+        assert_eq!(trial.mark(), Some(Mark::Ready(v("0.1.0-pre.24"))));
+    }
+
+    #[test]
+    fn whoever_says_no_finds_everything_as_it_was() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        let before = trial.seen();
+        assert!(!trial.puts_in(Ended::No));
+        assert_eq!(trial.seen(), before);
+        assert_eq!((trial.mark(), trial.seen().answer()), (Some(Mark::Waiting(v("0.1.0-pre.24"))), None));
+        assert!(trial.puts_in(Ended::Well), "they may press it once more");
+    }
+
+    #[test]
+    fn whoever_has_no_rights_is_told_once_for_each_version() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        assert!(!trial.puts_in(Ended::NoRights));
+        // Beside the mark it is said as long as that is open. The mark itself is gone.
+        assert_eq!((trial.seen().answer(), trial.mark()), (Some(Mark::WithoutRights(v("0.1.0-pre.24"))), None));
+        assert_eq!(trial.seen().can_put_in(), Some(&v("0.1.0-pre.24")), "About still has the button");
+        // Not after a look either, and not after the next start.
+        trial.go_on(LATER);
+        trial.looks(newer("0.1.0-pre.24"));
+        assert_eq!(trial.mark(), None);
+        let without_rights = trial.keeper.without_rights().map(str::to_owned);
+        assert_eq!(without_rights.as_deref(), Some("0.1.0-pre.24"));
+        let mut next = Trial::begun(Kind::Shared, UpdatePrefs { without_rights, ..UpdatePrefs::default() });
+        next.lies = trial.lies.clone();
+        assert_eq!((next.mark(), next.seen().can_put_in()), (None, Some(&v("0.1.0-pre.24"))));
+        // An administrator comes by.
+        assert!(next.puts_in(Ended::Well));
+        assert_eq!(next.mark(), Some(Mark::Ready(v("0.1.0-pre.24"))));
+        // The next version is another one.
+        trial.go_on(A_DAY);
+        trial.looks(newer("0.1.0-pre.25"));
+        trial.takes("0.1.0-pre.25", Ok(()));
+        assert_eq!((trial.mark(), trial.seen().answer()), (Some(Mark::Waiting(v("0.1.0-pre.25"))), None));
+    }
+
+    #[test]
+    fn whoever_wants_to_be_told_hears_of_the_next_version_also_without_rights_for_this_one() {
+        let mut trial = Trial::shared(Choice::Tell);
+        trial.puts_in(Ended::NoRights);
+        trial.go_on(LATER);
+        trial.looks(newer("0.1.0-pre.25"));
+        assert_eq!(trial.mark(), Some(Mark::Offered(v("0.1.0-pre.25"))));
+    }
+
+    #[test]
+    fn a_download_of_no_use_comes_again_three_times_at_most() {
+        for (ended, error) in [(Ended::Damaged, Error::Damaged), (Ended::Unproven, Error::Unproven)] {
+            for choice in [Choice::ByItself, Choice::Tell] {
+                let mut trial = Trial::shared(choice);
+                for _ in 1..TRIES {
+                    trial.lies.waiting = None;
+                    assert!(!trial.keeper.has_put_in(v("0.1.0-pre.24"), ended, trial.lies.clone(), trial.now));
+                    assert_eq!((trial.seen().answer(), trial.seen().mark()), (Some(Mark::Again(v("0.1.0-pre.24"))), None));
+                    trial.looks(newer("0.1.0-pre.24"));
+                    trial.takes("0.1.0-pre.24", Ok(()));
+                    assert_eq!((trial.mark(), trial.seen().again, trial.trouble()), (Some(Mark::Waiting(v("0.1.0-pre.24"))), None, None));
+                }
+                trial.lies.waiting = None;
+                trial.keeper.has_put_in(v("0.1.0-pre.24"), ended, trial.lies.clone(), trial.now);
+                let marked = if error == Error::Unproven { Mark::Unproven } else { Mark::ByHand }(v("0.1.0-pre.24"));
+                assert_eq!((trial.trouble(), trial.mark()), (Some(error.clone()), Some(marked.clone())));
+                trial.looks(newer("0.1.0-pre.24"));
+                assert!(trial.waits());
+                assert_eq!((trial.trouble(), trial.mark()), (Some(error.clone()), Some(marked)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_download_of_no_use_does_not_come_again_where_github_is_not_there_or_not_asked() {
+        let mut trial = Trial::shared(Choice::Tell);
+        trial.lies.waiting = None;
+        trial.keeper.has_put_in(v("0.1.0-pre.24"), Ended::Damaged, trial.lies.clone(), trial.now);
+        trial.looks(unknown(Error::Unreachable));
+        assert_eq!((trial.seen().again, trial.trouble()), (None, Some(Error::Unreachable)));
+        trial.go_on(SOON);
+        trial.looks(newer("0.1.0-pre.24"));
+        assert_eq!(trial.mark(), Some(Mark::Offered(v("0.1.0-pre.24"))));
+        // Whoever has turned it off since.
+        let mut trial = Trial::shared(Choice::ByItself);
+        trial.keeper.choose(Choice::Never, trial.now);
+        assert_eq!(trial.mark(), Some(Mark::Waiting(v("0.1.0-pre.24"))), "it is there all the same");
+        trial.lies.waiting = None;
+        trial.keeper.has_put_in(v("0.1.0-pre.24"), Ended::Damaged, trial.lies.clone(), trial.now);
+        assert!(trial.waits());
+        assert_eq!(trial.seen().not_put_in, Some(NotPutIn { version: v("0.1.0-pre.24"), code: None }));
+    }
+
+    #[test]
+    fn while_another_setup_is_at_it_there_is_no_button() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        assert!(!trial.puts_in(Ended::Busy));
+        assert_eq!((trial.trouble(), trial.seen().can_put_in()), (Some(Error::Busy), None));
+        let Todo::Wait(wait) = trial.next() else { panic!("the other one is at it") };
+        assert!(wait <= GLANCE_WHILE_BUSY);
+        // It has given up.
+        trial.go_on(GLANCE_WHILE_BUSY);
+        trial.next();
+        assert_eq!((trial.trouble(), trial.seen().can_put_in()), (None, Some(&v("0.1.0-pre.24"))));
+        // Or it was through before this one had begun.
+        trial.keeper.puts_in();
+        trial.is_there_for_all("0.1.0-pre.24");
+        assert!(trial.keeper.has_put_in(v("0.1.0-pre.24"), Ended::Busy, trial.lies.clone(), trial.now));
+        assert_eq!((trial.trouble(), trial.mark()), (None, Some(Mark::Ready(v("0.1.0-pre.24")))));
+    }
+
+    #[test]
+    fn a_version_that_this_setup_cannot_put_in_is_got_by_hand() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        assert!(!trial.puts_in(Ended::Unfit));
+        let by_hand = (Some(Error::Unfit), Some(Mark::ByHand(v("0.1.0-pre.24"))));
+        assert_eq!((trial.trouble(), trial.mark()), by_hand.clone());
+        trial.looks(newer("0.1.0-pre.24"));
+        assert!(trial.waits());
+        assert_eq!((trial.trouble(), trial.mark(), trial.seen().can_put_in(), trial.seen().can_take()), (by_hand.0, by_hand.1, None, None));
+    }
+
+    #[test]
+    fn whatever_else_went_wrong_is_told_until_the_next_try() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        for code in [Some(14), Some(23), None] {
+            assert!(!trial.puts_in(Ended::Badly(code)));
+            assert_eq!(trial.seen().not_put_in, Some(NotPutIn { version: v("0.1.0-pre.24"), code }));
+            assert_eq!(trial.mark(), Some(Mark::Waiting(v("0.1.0-pre.24"))));
+        }
+        trial.puts_in(Ended::No);
+        assert_eq!(trial.seen().not_put_in, None);
+        // The setup says that all is well, and the version is not there.
+        assert!(!trial.keeper.has_put_in(v("0.1.0-pre.24"), Ended::Well, trial.lies.clone(), trial.now));
+        assert!(trial.seen().not_put_in.is_some());
+        trial.is_there_for_all("0.1.0-pre.24");
+        trial.go_on(GLANCE);
+        assert_eq!((trial.mark(), trial.seen().not_put_in), (Some(Mark::Ready(v("0.1.0-pre.24"))), None));
+    }
+
+    #[test]
+    fn another_account_was_faster() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        trial.is_there_for_all("0.1.0-pre.24");
+        trial.go_on(GLANCE);
+        assert_eq!((trial.mark(), trial.seen().can_put_in()), (Some(Mark::Ready(v("0.1.0-pre.24"))), None), "it takes no rights any more");
+        // With an older one than this person has downloaded: that comes first, since nobody is asked for it.
+        let mut trial = Trial::shared(Choice::ByItself);
+        trial.is_there_for_all("0.1.0-pre.23.1");
+        trial.go_on(GLANCE);
+        assert_eq!((trial.mark(), trial.seen().waiting), (Some(Mark::Ready(v("0.1.0-pre.23.1"))), Some(v("0.1.0-pre.24"))));
+        assert_eq!(trial.seen().news(), Some(&v("0.1.0-pre.23.1")));
+        // It came after the last look, and the press finds it there.
+        let mut trial = Trial::shared(Choice::ByItself);
+        trial.keeper.puts_in();
+        trial.is_there_for_all("0.1.0-pre.24");
+        assert!(trial.keeper.has_put_in(v("0.1.0-pre.24"), Ended::Damaged, trial.lies.clone(), trial.now), "the download was tidied away");
+        assert_eq!((trial.mark(), trial.seen().again), (Some(Mark::Ready(v("0.1.0-pre.24"))), None));
+    }
+
+    #[test]
+    fn nothing_else_is_done_while_the_setup_is_at_it() {
+        let mut trial = Trial::shared(Choice::ByItself);
+        trial.go_on(A_DAY);
+        trial.looks(newer("0.1.0-pre.25"));
+        trial.keeper.puts_in();
+        trial.go_on(100 * HOUR);
+        assert!(matches!(trial.keeper.todo(trial.now), Todo::Wait(_)), "the next download would take away what is being copied");
+        trial.keeper.has_put_in(v("0.1.0-pre.24"), Ended::No, trial.lies.clone(), trial.now);
+        assert_eq!(trial.next(), Todo::Take(release("0.1.0-pre.25")));
+    }
+
+    #[test]
+    fn whoever_went_back_is_offered_what_is_newer_than_the_version_of_all_accounts() {
+        let mut trial = Trial::begun(Kind::Shared, UpdatePrefs::default());
+        trial.lies.previous = Some(v("0.1.0-pre.22"));
+        trial.looks(newest());
+        trial.next();
+        assert_eq!(trial.seen().previous, Some(v("0.1.0-pre.22")));
+        // What waits does not take the way back away: it changes nothing here before somebody puts it in.
+        trial.lies.waiting = Some(v("0.1.0-pre.24"));
+        trial.go_on(GLANCE);
+        trial.next();
+        assert_eq!((trial.seen().previous, trial.mark()), (Some(v("0.1.0-pre.22")), Some(Mark::Waiting(v("0.1.0-pre.24")))));
+        trial.lies = Lies { current: Some(v("0.1.0-pre.22")), previous: None, waiting: trial.lies.waiting.take() };
+        trial.keeper.glanced(trial.lies.clone(), trial.now);
+        assert_eq!((trial.mark(), trial.seen().news()), (Some(Mark::Ready(v("0.1.0-pre.22"))), None));
+    }
+
+    #[test]
+    fn what_is_kept_is_read_again_and_what_does_not_read_is_left_out() {
+        let kept = UpdatePrefs { choice: Choice::Tell, taken: None, without_rights: Some("0.1.0-pre.24".into()) };
+        let json = serde_json::to_value(&kept).unwrap();
+        assert_eq!(json, serde_json::json!({ "choice": "tell", "withoutRights": "0.1.0-pre.24" }));
+        assert_eq!(UpdatePrefs::leniently(json).unwrap(), kept);
+        let later = serde_json::json!({ "choice": "tell", "withoutRights": { "version": 7 } });
+        assert_eq!(UpdatePrefs::leniently(later).unwrap(), UpdatePrefs { without_rights: None, ..kept });
     }
 }

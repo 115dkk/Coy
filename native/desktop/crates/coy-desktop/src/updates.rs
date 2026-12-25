@@ -1,8 +1,9 @@
 //! Newer versions of Coy (docs/adr/0028): what is known of them, for the mark in the rail (`shell/update_mark.rs`) and the page About
 //! ([`panel`]). [`state`] decides what happens, [`worker`] does it on a thread of its own, and [`start`] is about this process among the versions
-//! that lie here.
+//! that lie here. Where all accounts of the computer share Coy, [`setup`] has a downloaded version put in.
 
 pub mod panel;
+pub mod setup;
 pub mod start;
 pub mod state;
 #[cfg(feature = "updates-trial")]
@@ -44,6 +45,8 @@ pub enum WaitsFor {
 pub enum UpdatesEvent {
     /// To start Coy again, once nothing is in the way.
     Restart,
+    /// The same, and the person may have gone on writing since they pressed the button.
+    RestartLater,
     /// Not to do so after all.
     Stay,
 }
@@ -57,6 +60,8 @@ pub struct Updates {
     brake: Brake,
     /// The person has stopped the download, and what the thread still says of it is dropped.
     stopped: bool,
+    /// The setup is at work, also when the thread has not heard of it yet: nobody can start a second one.
+    puts_in: bool,
     _hears: Task<()>,
 }
 
@@ -89,6 +94,7 @@ impl Updates {
             wishes: None,
             brake: Brake::default(),
             stopped: false,
+            puts_in: false,
             _hears: Task::ready(()),
         };
         #[cfg(feature = "updates-trial")]
@@ -133,11 +139,14 @@ impl Updates {
                 self.stopped &= seen.doing.can_be_stopped();
                 let doing = if self.stopped { Doing::Nothing } else { seen.doing };
                 // The thread hears of a choice when it is through with what it does.
-                self.seen = Seen { doing, choice: self.seen.choice, ..*seen };
+                self.seen = Seen { doing, choice: self.seen.choice, putting_in: self.puts_in, ..*seen };
                 cx.notify();
             }
             News::Taken(taken) => Prefs::update(cx, |prefs| prefs.updates.taken = Some(taken)),
             News::WentBack => cx.emit(UpdatesEvent::Restart),
+            News::SetupEnded => self.puts_in = false,
+            News::PutIn => cx.emit(UpdatesEvent::RestartLater),
+            News::WithoutRights(version) => Prefs::update(cx, |prefs| prefs.updates.without_rights = Some(version)),
         }
     }
 
@@ -151,8 +160,9 @@ impl Updates {
         &self.seen
     }
 
-    pub fn mark(&self) -> Option<Mark> {
-        self.seen.mark()
+    /// What the rail marks. `asked` is whether the person has pressed the button beside the mark and is still there to hear what came of it.
+    pub fn mark(&self, asked: bool) -> Option<Mark> {
+        self.seen.answer().filter(|_| asked).or_else(|| self.seen.mark())
     }
 
     /// "Check now".
@@ -172,6 +182,21 @@ impl Updates {
             self.wish(Wish::Take);
             cx.notify();
         }
+    }
+
+    /// "Install for all accounts": starts Coy's setup, which asks for an administrator's rights. What comes of it the thread hears.
+    pub fn put_in(&mut self, cx: &mut Context<Self>) {
+        let (Some(version), Some(wishes)) = (self.seen.can_put_in().cloned(), self.wishes.clone()) else { return };
+        let Some((here, home)) = start::here().and_then(|here| Some((here, here.home.as_ref()?))) else { return };
+        (self.puts_in, self.seen.putting_in) = (true, true);
+        self.wish(Wish::PutsIn);
+        let (waits, waited_for) = (wishes.clone(), version.clone());
+        let work = move || drop(waits.send(Wish::PutIn(waited_for, setup::put_in(home, &here.version))));
+        if let Err(error) = std::thread::Builder::new().name("coy-puts-in".into()).spawn(work) {
+            log::warn!("updates: nobody could wait for the setup: {error}");
+            let _ = wishes.send(Wish::PutIn(version, setup::Ended::Badly(None)));
+        }
+        cx.notify();
     }
 
     /// Stops the download. What has come so far is kept for the next time.

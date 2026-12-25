@@ -84,9 +84,22 @@ Tried on Linux in `/opt/coy` with two accounts, and on Windows' side with wine: 
 - **On Linux the setup asks for the rights itself,** by `sudo` in a terminal and by `pkexec` where Coy has started it. Whoever runs it as root from the start gets the computer's part and nothing else: nobody knows whose Coy would have to give way.
 - **Conversations are deleted only with a person's own rights.** `--with-data` is refused where an administrator's rights are there already.
 
+### Found with the desktop there (2026-12-25)
+
+Tried on Linux in `/opt/coy` by an ordinary account and by root. Desktop and setup were built for the trial, so that they trust a GitHub on the same computer and its proofs. A stand-in for `pkexec` gave the answers of a person.
+
+- **What waits is a state of its own.** A version that is ready changes Coy at the next start. One that waits for an administrator does not, so the mark, the page About and the setting say what the system will ask and why. If another account has put a version in, that is ready, and nobody is asked anything.
+- **While the setup works, the desktop downloads nothing.** A download begins by clearing the folder that the setup copies from.
+- **Whoever has no administrator's rights is told once for each version.** `desktop.json` keeps for which one (`withoutRights`). The mark goes, and About keeps the button for somebody who comes by. Whoever closes the question is not taken for that: the button is there again.
+- **A download that the setup cannot use is fetched again at once,** because the person has just asked for the version, and three times at most.
+- **A press can find the work done.** Whatever number the setup ends with, Coy starts again if the version is there by then, since the person wanted it.
+- **After the setup the person may be writing again.** The restart after it waits for that, too, besides tasks and open questions.
+- **The way back stays until the next update,** and not for a day. It counts for one account, until the next version is there for all of them.
+
 ## To be found out next
 
 - Whether Windows warns once more when the setup from the downloads folder starts itself as an administrator, and whether its question comes to the front.
+- Whether that question comes to the front for an update, where the desktop starts the setup without a window and lets it come to the front (`AllowSetForegroundWindow`). Until that is known, the desktop says to look in the taskbar.
 - What the question of Windows shows to somebody who is no administrator and types another account's password: the second program then speaks the language of that account.
 
 - What Windows' SmartScreen and Defender say about a program that Coy itself downloaded and unpacked.

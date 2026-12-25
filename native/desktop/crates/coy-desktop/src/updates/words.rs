@@ -4,7 +4,7 @@ use coy_i18n::{Arg, Locale, Strings};
 use coy_release::{Error, Version};
 
 use super::WaitsFor;
-use super::state::{Choice, Doing, Kind, Mark, Seen, Trouble};
+use super::state::{Choice, Doing, Kind, Mark, NotPutIn, Seen, Trouble};
 use crate::strings::moment;
 use crate::widgets::Weight;
 
@@ -39,11 +39,17 @@ pub fn words_of(seen: &Seen, strings: &Strings, now_ms: i64) -> Words {
     }
     match (seen.doing, &seen.newer) {
         // What was found the last time stays, so that nothing below it moves for the second that this takes.
-        (Doing::Looking, _) => return Words { more: timed("Checked at {{time}}.", seen.looked_at), ..line("Checking for a new version…") },
+        (Doing::Looking, _) => {
+            let more = seen.again.as_ref().map(|_| strings.t(AGAIN).into_owned());
+            return Words { more: more.or(timed("Checked at {{time}}.", seen.looked_at)), ..line("Checking for a new version…") };
+        }
         (Doing::Downloading(percent), Some(newer)) => {
             let args = [("version", Arg::Str(&newer.to_string())), ("percent", Arg::Int(percent.into()))];
-            return Words { line: strings.t_with("Downloading {{version}}… {{percent}}%", &args), more: None };
+            let more = seen.again.as_ref().map(|_| strings.t(AGAIN).into_owned());
+            return Words { line: strings.t_with("Downloading {{version}}… {{percent}}%", &args), more };
         }
+        // In a shared home nothing is unpacked here.
+        (Doing::Installing, Some(newer)) if seen.kind == Kind::Shared => return named("Checking the download of {{version}}…", newer),
         (Doing::Installing, Some(newer)) => return named("Installing {{version}}…", newer),
         _ => {}
     }
@@ -55,6 +61,18 @@ pub fn words_of(seen: &Seen, strings: &Strings, now_ms: i64) -> Words {
     if let Some(ready) = &seen.ready {
         let newer = seen.newer.as_ref().map(|newer| named("{{version}} is out as well.", newer).line);
         return Words { more: newer, ..named("{{version}} is ready. The next start of Coy changes to it.", ready) };
+    }
+    if let Some(waiting) = &seen.waiting {
+        let more = Some(strings.t(installing(seen)).into_owned());
+        return match trouble {
+            _ if seen.putting_in => Words { more, ..named("Installing {{version}}…", waiting) },
+            Some(busy) if seen.is_busy() => busy,
+            _ if seen.not_put_in.is_some() => named("{{version}} could not be installed.", waiting),
+            _ => Words { more, ..named("{{version}} is ready.", waiting) },
+        };
+    }
+    if let Some(NotPutIn { version, .. }) = &seen.not_put_in {
+        return named("{{version}} could not be installed.", version);
     }
     if let Some(trouble) = trouble {
         return trouble;
@@ -79,10 +97,41 @@ pub fn words_of(seen: &Seen, strings: &Strings, now_ms: i64) -> Words {
     }
 }
 
+const AGAIN: &str = "The downloaded file could not be used, so it is downloaded again.";
+
+/// What it takes to put the version in for all accounts that waits: what the system is about to ask, and why.
+fn installing(seen: &Seen) -> &'static str {
+    match (seen.putting_in, seen.windows) {
+        (true, true) => "When Windows asks for permission, choose Yes. If you do not see the question, look for it in the taskbar.",
+        (true, false) => "When your system asks for an administrator’s password, enter it.",
+        _ if seen.without_rights => "Somebody who knows an administrator’s password has to install it.",
+        // Nothing is signed. Whoever has read this does not take the question for a warning about something else.
+        (_, true) => {
+            "Installing needs administrator rights, so Windows asks for permission. It calls the publisher unknown, because Coy has no paid signing \
+             certificate."
+        }
+        (_, false) => "Installing needs administrator rights, so your system asks for an administrator’s password.",
+    }
+}
+
+/// Why the setup did not put the version in, and what the person can do; and whether they may need the page with the releases for that. The setup
+/// ends with the same number for the same thing in every version (`native/install/README.md`), and has said more itself where it has a window.
+fn why_not_put_in(code: Option<i32>) -> (&'static str, bool) {
+    match code {
+        Some(12) => ("The clock of this computer is wrong, so GitHub’s answer cannot be checked. Set the date and the time, then try again.", false),
+        Some(13) => ("The disk with Coy’s program folder has too little room for the update. Free some space, then try again.", false),
+        Some(14) => ("Coy’s program folder cannot be written to. If a security program has blocked Coy, allow it, then try again.", false),
+        Some(_) => {
+            ("{{version}} could not be installed for all accounts (error code {{code}}). Try again, or get the setup program from the download page.", true)
+        }
+        None => ("Coy’s setup program did not finish, so {{version}} was not installed. Get the setup program from the download page and run it.", true),
+    }
+}
+
 /// What will pass by itself, so that there is nothing to do.
 fn passing(trouble: &Trouble, strings: &Strings) -> Option<String> {
     Some(match (&trouble.error, &trouble.version) {
-        (Error::Busy, _) => strings.t("Another window or the installer is updating Coy. The new version appears here when that is done.").into_owned(),
+        (Error::Busy, _) => strings.t(BUSY).into_owned(),
         (Error::Unreachable, Some(version)) => {
             strings.t_with("The download of {{version}} broke off. It goes on from where it stopped.", &[("version", Arg::Str(&version.to_string()))])
         }
@@ -92,8 +141,15 @@ fn passing(trouble: &Trouble, strings: &Strings) -> Option<String> {
     })
 }
 
+const BUSY: &str = "Another window or the installer is updating Coy. The new version appears here when that is done.";
+
 /// What needs the person.
 pub fn notice_of(seen: &Seen, strings: &Strings) -> Option<Notice> {
+    if let Some(NotPutIn { version, code }) = &seen.not_put_in {
+        let (key, by_hand) = why_not_put_in(*code);
+        let args = [("version", Arg::Str(&version.to_string())), ("code", Arg::Int(code.unwrap_or_default().into()))];
+        return Some(Notice { weight: Weight::Warning, text: strings.t_with(key, &args), page: by_hand.then(|| version.clone()) });
+    }
     let Trouble { version, error } = seen.trouble.as_ref()?;
     let warning = |text: String, page: Option<&Version>| Some(Notice { weight: Weight::Warning, text, page: page.cloned() });
     let name = version.as_ref().map(Version::to_string).unwrap_or_default();
@@ -146,17 +202,23 @@ fn size(strings: &Strings, bytes: u64) -> String {
 pub fn title(mark: &Mark, running: &Version) -> &'static str {
     match mark {
         Mark::Ready(version) if version < running => "The version before is ready",
-        Mark::Ready(_) => "A new version is ready",
-        Mark::Offered(_) | Mark::ByHand(_) => "There is a new version",
+        Mark::Ready(_) | Mark::Waiting(_) | Mark::WithoutRights(_) => "A new version is ready",
+        Mark::Offered(_) | Mark::ByHand(_) | Mark::Again(_) => "There is a new version",
         Mark::Unproven(_) => "A new version could not be verified",
     }
 }
 
-pub fn about(mark: &Mark, kind: Kind) -> &'static str {
+pub fn about(mark: &Mark, seen: &Seen) -> &'static str {
     match mark {
         Mark::Ready(_) => "If you do not restart now, Coy changes to it the next time it starts.",
+        Mark::Waiting(_) if seen.is_busy() => BUSY,
+        Mark::Waiting(_) if seen.not_put_in.is_some() => "Coy could not install it. The reason is in Settings, under About.",
+        Mark::Waiting(_) => installing(seen),
+        Mark::WithoutRights(_) => "Somebody who knows an administrator’s password has to install it. The button for it is in Settings, under About.",
+        Mark::Again(_) => AGAIN,
+        Mark::Offered(_) if seen.kind == Kind::Shared => "It is downloaded in the background. Installing it then needs administrator rights.",
         Mark::Offered(_) => "It is downloaded in the background. The next start of Coy changes to it.",
-        Mark::ByHand(_) if kind == Kind::Unpacked => {
+        Mark::ByHand(_) if seen.kind == Kind::Unpacked => {
             "Coy was started from an unpacked archive and cannot update itself. Unpack the new version into a folder of its own."
         }
         Mark::ByHand(_) => "Coy could not install it. The reason is in Settings, under About.",
@@ -185,13 +247,46 @@ pub fn restart(in_the_way: Option<WaitsFor>) -> &'static str {
     }
 }
 
-pub fn choice(choice: Choice) -> (&'static str, &'static str) {
+/// What can be chosen, and what it means where this Coy lies.
+pub fn choice(choice: Choice, kind: Kind) -> (&'static str, &'static str) {
     match choice {
+        Choice::ByItself if kind == Kind::Shared => (
+            "Update automatically",
+            "New versions are downloaded in the background, one a day at most. You start the installation yourself, and it needs administrator rights.",
+        ),
         Choice::ByItself => {
             ("Update automatically", "New versions are downloaded in the background, one a day at most. The next start of Coy changes to them.")
         }
         Choice::Tell => ("Only tell me", "A mark at the lower left says that there is a new version. You decide when it is downloaded."),
         Choice::Never => ("Do not check", "Coy does not ask GitHub for new versions."),
+    }
+}
+
+/// How long the version before is there, beside the way back to it.
+pub fn before(kind: Kind) -> &'static str {
+    if kind == Kind::Shared {
+        // Nobody knows whether the new one has worked for everybody.
+        "Going back applies to your account only. The version before is kept until the next update."
+    } else {
+        "It is kept until the version that runs now has worked for a day."
+    }
+}
+
+/// What follows on going back.
+pub fn after_going_back(kind: Kind) -> &'static str {
+    if kind == Kind::Shared {
+        "This applies to your account only. When the next version is installed for all accounts, Coy changes to it here as well."
+    } else {
+        "After that {{from}} is not installed again by itself. Other new versions still are, as chosen under New versions."
+    }
+}
+
+/// For whom Coy is installed, in the words of the setup. Nobody has installed one that was unpacked.
+pub fn for_whom(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Shared => Some("For all accounts of this computer"),
+        Kind::Installed => Some("Only for me"),
+        Kind::Unpacked | Kind::NoRelease => None,
     }
 }
 
@@ -266,6 +361,78 @@ mod tests {
         }
     }
 
+    /// One that all accounts share, on Windows, with a version that waits.
+    fn shared() -> Seen {
+        Seen { waiting: v("0.1.0-pre.24"), looked_at: Some(NOW), windows: true, ..Seen::new(Kind::Shared, v("0.1.0-pre.23").unwrap(), Choice::ByItself) }
+    }
+
+    #[test]
+    fn for_all_accounts_it_says_what_the_system_asks_and_why() {
+        let en = |seen: &Seen| said(seen, Locale::En);
+        let beside = |seen: &Seen| about(&seen.answer().or(seen.mark()).unwrap(), seen);
+        let ready = shared();
+        assert_eq!(en(&ready).line, "0.1.0-pre.24 is ready.");
+        let asks = en(&ready).more.unwrap();
+        assert!(asks.contains("administrator rights") && asks.contains("Windows asks") && asks.contains("publisher unknown"), "{asks}");
+        assert_eq!(beside(&ready), asks);
+        // Nobody else calls the publisher anything.
+        let elsewhere = Seen { windows: false, ..shared() };
+        let asks = en(&elsewhere).more.unwrap();
+        assert!(asks.contains("your system asks") && !asks.contains("Windows") && !asks.contains("publisher"), "{asks}");
+
+        let goes = Seen { putting_in: true, without_rights: true, ..shared() };
+        assert_eq!(en(&goes).line, "Installing 0.1.0-pre.24…");
+        assert!(en(&goes).more.unwrap().contains("choose Yes") && beside(&goes).contains("choose Yes"));
+        assert!(en(&Seen { windows: false, ..goes }).more.unwrap().contains("password, enter it"));
+
+        let without = Seen { without_rights: true, ..shared() };
+        assert_eq!((en(&without).line.as_str(), notice_of(&without, &Strings::new(Locale::En))), ("0.1.0-pre.24 is ready.", None), "it is no trouble");
+        assert!(en(&without).more.unwrap().starts_with("Somebody who knows an administrator’s password"));
+        assert!(beside(&without).contains("in Settings, under About"));
+
+        let busy = Seen { trouble: Some(Trouble { version: v("0.1.0-pre.24"), error: Error::Busy }), ..shared() };
+        assert!(en(&busy).line.starts_with("Another window or the installer") && beside(&busy) == BUSY);
+        // Another account was faster: the usual words, and no system asks for anything.
+        let faster = Seen { ready: v("0.1.0-pre.24"), waiting: None, ..shared() };
+        assert_eq!(en(&faster), Words { line: "0.1.0-pre.24 is ready. The next start of Coy changes to it.".into(), more: None });
+    }
+
+    #[test]
+    fn a_download_for_all_accounts_is_not_called_an_installation() {
+        let en = |seen: &Seen| said(seen, Locale::En);
+        let checks = Seen { waiting: None, newer: v("0.1.0-pre.24"), doing: Doing::Installing, ..shared() };
+        assert_eq!(en(&checks).line, "Checking the download of 0.1.0-pre.24…");
+        assert_eq!(en(&Seen { kind: Kind::Installed, ..checks.clone() }).line, "Installing 0.1.0-pre.24…");
+        // The setup could do nothing with the first one, and it is said why it comes again.
+        let again = Seen { again: v("0.1.0-pre.24"), ..checks };
+        for doing in [Doing::Looking, Doing::Downloading(7)] {
+            assert_eq!(en(&Seen { doing, ..again.clone() }).more.as_deref(), Some(AGAIN));
+        }
+        assert_eq!(about(&again.answer().unwrap(), &again), AGAIN);
+        // Nothing comes by itself there.
+        for of in [Choice::ByItself, Choice::Tell] {
+            assert!(!choice(of, Kind::Shared).1.contains("The next start"), "{of:?}");
+        }
+        assert!(!about(&Mark::Offered(v("0.1.0-pre.24").unwrap()), &shared()).contains("The next start"));
+        assert!(!before(Kind::Shared).contains("a day") && after_going_back(Kind::Shared).contains("your account only"));
+    }
+
+    #[test]
+    fn why_the_setup_did_not_put_it_in_is_told_with_its_number_or_what_to_do() {
+        let of = |code| Seen { not_put_in: Some(NotPutIn { version: v("0.1.0-pre.24").unwrap(), code }), ..shared() };
+        let told = |code| notice_of(&of(code), &Strings::new(Locale::Ko)).unwrap();
+        assert_eq!(said(&of(Some(14)), Locale::En), Words { line: "0.1.0-pre.24 could not be installed.".into(), more: None });
+        assert!(about(&Mark::Waiting(v("0.1.0-pre.24").unwrap()), &of(Some(14))).contains("The reason is in Settings"));
+        for code in [Some(12), Some(13), Some(14)] {
+            assert_eq!((told(code).weight, told(code).page), (Weight::Warning, None), "{code:?}");
+        }
+        let other = told(Some(23));
+        assert!(other.text.contains("23") && other.text.contains("0.1.0-pre.24") && other.page == v("0.1.0-pre.24"), "{}", other.text);
+        assert!(told(None).page.is_some() && !told(None).text.contains("{{"));
+        // It is told also when what was downloaded is gone.
+        assert_eq!(said(&Seen { waiting: None, ..of(None) }, Locale::En).line, "0.1.0-pre.24 could not be installed.");
+    }
+
     #[test]
     fn a_size_is_rounded_up_and_written_as_the_language_does() {
         let (en, de) = (Strings::new(Locale::En), Strings::new(Locale::De));
@@ -286,20 +453,32 @@ mod tests {
     #[test]
     fn the_words_are_in_the_catalogs() {
         let (older, running, newer) = (v("0.1.0-pre.22").unwrap(), v("0.1.0-pre.23").unwrap(), v("0.1.0-pre.24").unwrap());
-        let marks = [Mark::Ready(older), Mark::Ready(newer.clone()), Mark::Offered(newer.clone()), Mark::ByHand(newer.clone()), Mark::Unproven(newer)];
+        let of_newer = [Mark::Ready, Mark::Waiting, Mark::WithoutRights, Mark::Again, Mark::Offered, Mark::ByHand, Mark::Unproven];
+        let marks: Vec<_> = of_newer.map(|mark| mark(newer.clone())).into_iter().chain([Mark::Ready(older)]).collect();
         let ways = [WaitsFor::Core, WaitsFor::Tasks, WaitsFor::Answer, WaitsFor::Commands, WaitsFor::Windows, WaitsFor::Keys];
-        let marked = marks.iter().flat_map(|mark| [title(mark, &running), about(mark, Kind::Installed), about(mark, Kind::Unpacked)]);
+        let of = |kind: Kind| Seen::new(kind, running.clone(), Choice::ByItself);
+        let kinds = [Kind::Installed, Kind::Shared, Kind::Unpacked];
+        let marked = marks.iter().flat_map(|mark| kinds.map(|kind| about(mark, &of(kind))).into_iter().chain([title(mark, &running)]));
         let waits = ways.into_iter().flat_map(|way| [waiting(way), restart(Some(way))]);
-        let choices = [Choice::ByItself, Choice::Tell, Choice::Never].into_iter().flat_map(|of| [choice(of).0, choice(of).1]);
+        let choices = [Choice::ByItself, Choice::Tell, Choice::Never].into_iter();
+        let choices = choices.flat_map(|of| kinds.into_iter().flat_map(move |kind| <[_; 2]>::from(choice(of, kind))));
+        let places = kinds.into_iter().flat_map(|kind| [before(kind), after_going_back(kind)].into_iter().chain(for_whom(kind)));
+        // What waits for an administrator, in each state and on each system.
+        let states = [false, true].into_iter().flat_map(|a| [false, true].into_iter().flat_map(move |b| [false, true].map(|c| (a, b, c))));
+        let asked = states.map(|(putting_in, without_rights, windows)| installing(&Seen { putting_in, without_rights, windows, ..of(Kind::Shared) }));
         let alone = [
             "The disk has too little room for the update. Free {{size}} on the disk of {{folder}}, then try again.",
             "Restart",
+            "Install for all accounts",
+            "Installing…",
+            "Close",
             "Check now",
             "Cancel",
             "Download now",
             "Open the download page",
         ];
-        let all: Vec<_> = marked.chain(waits).chain(choices).chain(alone).collect();
+        let failed = [Some(12), Some(13), Some(14), Some(22), None].map(|code| why_not_put_in(code).0);
+        let all: Vec<_> = marked.chain(waits).chain(choices).chain(places).chain(asked).chain(failed).chain([AGAIN, BUSY]).chain(alone).collect();
         assert_eq!(crate::strings::tests::untranslated(all), [""; 0]);
     }
 }

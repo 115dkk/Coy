@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use coy_release::{Asked, Error, GitHub, Home, Progress, Release, Stop, Version, Work};
 
+use super::setup::Ended;
 use super::state::{Choice, Doing, Keeper, Kind, Lies, Now, Seen, Taken, Todo};
 
 /// While something is downloaded the screen hears of it this often at most.
@@ -19,7 +20,7 @@ const AGAIN: Duration = Duration::from_secs(5);
 const AGAIN_AT_MOST: Duration = Duration::from_secs(10 * 60);
 
 /// What the person or the window wants.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wish {
     /// To look now, and to download what is there if Coy does that by itself.
     Look,
@@ -30,6 +31,10 @@ pub enum Wish {
     Choose(Choice),
     /// To have the version before started from now on.
     GoBack,
+    /// Nothing else is to be done while Coy's setup puts in what waits. The window has started it, and [`Wish::PutIn`] follows.
+    PutsIn,
+    /// The setup that was to put this version in has ended.
+    PutIn(Version, Ended),
     /// The core took this version.
     Arrived,
     /// This start says nothing about the version, neither that it works nor that it does not.
@@ -44,6 +49,12 @@ pub enum News {
     Taken(Taken),
     /// The next start is of the version before.
     WentBack,
+    /// It is known what came of the setup.
+    SetupEnded,
+    /// The next start is of the version that the person has put in for all accounts.
+    PutIn,
+    /// Nobody was there with the rights for this version, which is to be kept as well.
+    WithoutRights(String),
 }
 
 /// What the thread works with: this computer and GitHub, or those of a test.
@@ -53,6 +64,8 @@ pub trait Machine {
     fn look(&mut self, running: &Version) -> Asked;
     fn take(&mut self, release: &Release, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error>;
     fn go_back(&mut self) -> Result<Option<Version>, Error>;
+    /// Throws away what was downloaded.
+    fn forget(&mut self);
     fn tidy(&mut self);
     fn arrived(&mut self, version: &Version) -> io::Result<()>;
     fn says_nothing(&mut self) -> io::Result<()>;
@@ -197,6 +210,8 @@ impl<M: Machine, T: FnMut(News)> Worker<M, T> {
                     Err(error) => self.keeper.not_gone_back(error),
                 }
             }
+            Wish::PutsIn => self.keeper.puts_in(),
+            Wish::PutIn(version, ended) => self.has_put_in(version, ended, now),
             Wish::Arrived | Wish::SaysNothing => {
                 if wish == Wish::Arrived {
                     self.keeper.reached(now);
@@ -211,6 +226,23 @@ impl<M: Machine, T: FnMut(News)> Worker<M, T> {
         // The screen may have shown a press before anything came of it.
         self.told = None;
         self.show();
+    }
+
+    fn has_put_in(&mut self, version: Version, ended: Ended, now: Now) {
+        let mut lies = self.machine.lies();
+        // The setup does this itself, unless another window works in this person's folder. Otherwise the same file would be offered again.
+        if matches!(ended, Ended::Damaged | Ended::Unproven) && lies.waiting.as_ref() == Some(&version) {
+            self.machine.forget();
+            lies = self.machine.lies();
+        }
+        let starts_again = self.keeper.has_put_in(version, ended, lies, now);
+        (self.tell)(News::SetupEnded);
+        if let Some(version) = self.keeper.without_rights().filter(|_| ended == Ended::NoRights) {
+            (self.tell)(News::WithoutRights(version.to_owned()));
+        }
+        if starts_again {
+            (self.tell)(News::PutIn);
+        }
     }
 
     /// Writes down how this start went. If that cannot be done, the starter would take the version for one that does not work, so it is tried
@@ -256,7 +288,10 @@ impl<M: Machine, T: FnMut(News)> Worker<M, T> {
         if let Err(error) = &taken {
             log::info!("updates: {}: {error}", release.version);
         }
-        self.keeper.took(release, taken, self.machine.now());
+        let now = self.machine.now();
+        self.keeper.took(release, taken, now);
+        // What has come is shown at once: until then nothing newer is known, and that would be said.
+        self.keeper.glanced(self.machine.lies(), now);
         self.show();
     }
 }
@@ -317,12 +352,12 @@ impl Machine for Computer {
     fn lies(&mut self) -> Lies {
         let Some((home, state)) = self.home.as_ref().and_then(|home| Some((home, home.state().ok()?))) else { return Lies::default() };
         let there = |version: Option<Version>| version.filter(|version| home.has(version));
-        Lies { current: there(state.current()), previous: there(state.previous()) }
+        Lies { current: there(state.current()), previous: there(state.previous()), waiting: Work::waiting(home) }
     }
 
     fn look(&mut self, running: &Version) -> Asked {
         match &self.home {
-            Some(home) if self.kind == Kind::Installed => self.github.ask(home, running),
+            Some(home) if self.kind.downloads() => self.github.ask(home, running),
             _ => self.github.ask_from(running, &[]),
         }
     }
@@ -333,6 +368,16 @@ impl Machine for Computer {
 
     fn go_back(&mut self) -> Result<Option<Version>, Error> {
         self.at_work(Work::go_back)
+    }
+
+    fn forget(&mut self) {
+        let forgotten = self.at_work(|work| {
+            work.forget_downloads();
+            Ok(())
+        });
+        if let Err(error) = forgotten {
+            log::info!("updates: what was downloaded stays: {error}");
+        }
     }
 
     fn tidy(&mut self) {
@@ -392,6 +437,8 @@ mod tests {
         locked: u32,
         /// Pulls the brake after the first piece.
         stops: Option<Brake>,
+        /// All accounts share the home, so what is downloaded waits.
+        shared: bool,
     }
 
     #[derive(Clone)]
@@ -439,7 +486,8 @@ mod tests {
             let mut given = self.0.borrow_mut();
             let taken = given.takes.pop_front().unwrap_or(Ok(()));
             if taken.is_ok() {
-                given.lies.current = Some(release.version.clone());
+                let there = if given.shared { &mut given.lies.waiting } else { &mut given.lies.current };
+                *there = Some(release.version.clone());
             }
             taken
         }
@@ -449,6 +497,10 @@ mod tests {
             let previous = given.lies.previous.take();
             given.lies.current = previous.clone().or(given.lies.current.take());
             Ok(previous)
+        }
+        fn forget(&mut self) {
+            self.done("forget");
+            self.0.borrow_mut().lies.waiting = None;
         }
         fn tidy(&mut self) {
             self.done("tidy");
@@ -474,7 +526,8 @@ mod tests {
     fn rig(choice: Choice, given: Given) -> Rig<impl FnMut(News)> {
         let (given, news, brake) = (Rc::new(RefCell::new(given)), News_::default(), Brake::default());
         let fake = Fake(given.clone());
-        let keeper = Keeper::new(Kind::Installed, v("0.1.0-pre.23"), UpdatePrefs { choice, taken: None }, fake.now());
+        let kind = if given.borrow().shared { Kind::Shared } else { Kind::Installed };
+        let keeper = Keeper::new(kind, v("0.1.0-pre.23"), UpdatePrefs { choice, ..UpdatePrefs::default() }, fake.now());
         let (to, wishes) = channel();
         let told = news.clone();
         let worker = Worker::new(fake, keeper, wishes, brake.clone(), move |news| told.borrow_mut().push(news));
@@ -565,7 +618,7 @@ mod tests {
 
     #[test]
     fn going_back_has_the_older_version_started_next() {
-        let lies = Lies { current: Some(v("0.1.0-pre.23")), previous: Some(v("0.1.0-pre.22")) };
+        let lies = Lies { current: Some(v("0.1.0-pre.23")), previous: Some(v("0.1.0-pre.22")), waiting: None };
         let mut rig = rig(Choice::ByItself, Given { lies, ..Given::default() });
         rig.to.send(Wish::GoBack).unwrap();
         rig.work_for(Duration::ZERO);
@@ -576,6 +629,79 @@ mod tests {
         rig.to.send(Wish::GoBack).unwrap();
         rig.work_for(Duration::ZERO);
         assert!(!rig.news.borrow().contains(&News::WentBack));
+    }
+
+    /// A home that all accounts share, with 0.1.0-pre.24 downloaded, and nothing told yet.
+    fn shared() -> Rig<impl FnMut(News)> {
+        let lies = Lies { current: Some(v("0.1.0-pre.23")), ..Lies::default() };
+        let mut rig = rig(Choice::ByItself, Given { shared: true, lies, answers: [Answer::Newer(release())].into(), ..Given::default() });
+        rig.to.send(Wish::Look).unwrap();
+        rig.work_for(Duration::ZERO);
+        assert_eq!(rig.done(), ["look from 0.1.0-pre.23", "take 0.1.0-pre.24"]);
+        rig
+    }
+
+    fn ends(ended: Ended) -> Wish {
+        Wish::PutIn(v("0.1.0-pre.24"), ended)
+    }
+
+    #[test]
+    fn what_was_downloaded_for_all_accounts_waits_and_nothing_is_called_the_newest_version_before() {
+        let rig = shared();
+        assert_eq!(rig.mark(), Some(Mark::Waiting(v("0.1.0-pre.24"))));
+        let news = rig.news.borrow();
+        let seen: Vec<_> = news.iter().filter_map(|news| if let News::Seen(seen) = news { Some(seen) } else { None }).collect();
+        let from = seen.iter().position(|seen| matches!(seen.doing, Doing::Downloading(_))).unwrap();
+        assert!(seen[from..].iter().all(|seen| seen.newer.is_some() || seen.waiting.is_some()), "{seen:?}");
+    }
+
+    #[test]
+    fn the_setup_puts_it_in_and_coy_starts_again() {
+        let mut rig = shared();
+        rig.news.borrow_mut().clear();
+        rig.to.send(Wish::PutsIn).unwrap();
+        rig.work_for(Duration::from_secs(24 * 60 * 60));
+        assert_eq!(rig.done(), [""; 0], "it waits for the setup, for as long as that takes");
+        rig.given.borrow_mut().lies = Lies { current: Some(v("0.1.0-pre.24")), previous: Some(v("0.1.0-pre.23")), waiting: None };
+        rig.to.send(ends(Ended::Well)).unwrap();
+        rig.work_for(Duration::ZERO);
+        assert_eq!(rig.mark(), Some(Mark::Ready(v("0.1.0-pre.24"))));
+        let news = rig.news.borrow();
+        let at = |what: &News| news.iter().position(|news| news == what);
+        assert!(at(&News::SetupEnded).unwrap() < at(&News::PutIn).unwrap());
+    }
+
+    #[test]
+    fn without_rights_that_is_kept_and_a_no_is_not() {
+        let mut rig = shared();
+        for (ended, kept) in [(Ended::No, false), (Ended::NoRights, true), (Ended::No, false)] {
+            rig.news.borrow_mut().clear();
+            rig.to.send(Wish::PutsIn).unwrap();
+            rig.to.send(ends(ended)).unwrap();
+            rig.work_for(Duration::ZERO);
+            let news = rig.news.borrow();
+            assert_eq!(news.contains(&News::WithoutRights("0.1.0-pre.24".into())), kept, "{ended:?}");
+            assert!(news.contains(&News::SetupEnded) && !news.contains(&News::PutIn));
+        }
+        assert_eq!(rig.done(), [""; 0]);
+    }
+
+    #[test]
+    fn a_download_of_no_use_goes_and_comes_again() {
+        let mut rig = shared();
+        rig.given.borrow_mut().answers = [Answer::Newer(release())].into();
+        rig.to.send(Wish::PutsIn).unwrap();
+        // The setup could not throw it away, because another window was at work in the same folder.
+        rig.to.send(ends(Ended::Damaged)).unwrap();
+        rig.work_for(Duration::ZERO);
+        assert_eq!(rig.done(), ["forget", "look from 0.1.0-pre.23", "take 0.1.0-pre.24"]);
+        assert_eq!(rig.mark(), Some(Mark::Waiting(v("0.1.0-pre.24"))));
+        // Another window has brought the next version since. That one stays.
+        rig.given.borrow_mut().lies.waiting = Some(v("0.1.0-pre.25"));
+        rig.to.send(Wish::PutsIn).unwrap();
+        rig.to.send(ends(Ended::Unproven)).unwrap();
+        rig.work_for(Duration::ZERO);
+        assert_eq!((rig.done(), rig.mark()), (vec![], Some(Mark::Waiting(v("0.1.0-pre.25")))));
     }
 
     #[test]

@@ -18,7 +18,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use coy_home::WINDOW;
 use coy_release::{FELL_BACK, Home, STARTER, Version, version};
 use mixdog_app_server_client::ctl::{CoreStatus, CtlClient};
 use mixdog_launch::ensure_core::{CoreHost, CoreView, EnsureOptions, SystemHost};
@@ -61,7 +60,7 @@ pub fn look_around(release: &str) -> &'static Here {
         let (home, found) = around.unzip();
         let built_as = version(release).unwrap_or(Version::new(0, 0, 0));
         Here {
-            kind: if home.is_some() { Kind::Installed } else { if_unpacked(unpacked) },
+            kind: kind(home.as_ref(), unpacked),
             version: found.unwrap_or(built_as),
             home,
             fell_back_from: fell_back_from(std::env::args_os().skip(1)),
@@ -72,8 +71,13 @@ pub fn look_around(release: &str) -> &'static Here {
     })
 }
 
-fn if_unpacked(unpacked: bool) -> Kind {
-    if unpacked { Kind::Unpacked } else { Kind::NoRelease }
+fn kind(home: Option<&Home>, unpacked: bool) -> Kind {
+    match home {
+        Some(home) if home.is_shared() => Kind::Shared,
+        Some(_) => Kind::Installed,
+        None if unpacked => Kind::Unpacked,
+        None => Kind::NoRelease,
+    }
 }
 
 /// `None` in a program that has not looked around: the pairing screen, and a test.
@@ -238,21 +242,18 @@ pub fn is_known() {
 /// The lock of this window.
 static OPEN: Mutex<Option<File>> = Mutex::new(None);
 
-fn lock_file(home: &Home) -> std::io::Result<File> {
-    File::options().read(true).write(true).create(true).truncate(false).open(home.root().join(WINDOW))
-}
-
 fn hold_window(home: &Home) {
-    let held = lock_file(home).and_then(|file| file.try_lock_shared().map_err(std::io::Error::from).map(|()| file));
+    let held = home.window_lock().and_then(|file| file.try_lock_shared().map_err(std::io::Error::from).map(|()| file));
     match held {
         Ok(file) => *OPEN.lock().unwrap_or_else(PoisonError::into_inner) = Some(file),
         Err(error) => log::info!("updates: other versions do not see this window: {error}"),
     }
 }
 
-/// Whether a window of Coy is open that belongs to this home, for a process that has none itself.
+/// Whether a window of Coy is open that belongs to this home, for a process that has none itself. In a shared home it is one of this person's: the
+/// others have a core of their own.
 fn a_window_is_open(home: &Home) -> bool {
-    lock_file(home).is_ok_and(|file| {
+    home.window_lock().is_ok_and(|file| {
         let alone = file.try_lock();
         let _ = file.unlock();
         matches!(alone, Err(TryLockError::WouldBlock))
@@ -385,13 +386,32 @@ mod tests {
         assert!(a_window_is_open(&home));
         assert!(!another_window_is_open(&home), "its own is not another one");
         assert!(a_window_is_open(&home), "and it has its lock back");
-        let second = lock_file(&home).unwrap();
+        let second = home.window_lock().unwrap();
         second.try_lock_shared().unwrap();
         assert!(another_window_is_open(&home));
         second.unlock().unwrap();
         assert!(!another_window_is_open(&home));
         drop(OPEN.lock().unwrap().take());
         assert!(!a_window_is_open(&home));
+    }
+
+    #[test]
+    fn in_a_shared_home_each_person_sees_their_own_windows_and_writes_nothing_there() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("Coy");
+        let mut held = Home::for_all_at(&root).hold(PATIENCE).unwrap();
+        held.state.switch_to(&v("0.1.0-pre.23"), None);
+        held.keep().unwrap();
+        drop(held);
+        let there = || std::fs::read_dir(&root).unwrap().count();
+        let before = there();
+        let [one, other] = ["one", "other"].map(|person| Home::at(&root).with_part(folder.path().join(person)));
+        assert_eq!((kind(Some(&one), true), kind(Some(&Home::at(folder.path())), true)), (Kind::Shared, Kind::Installed));
+        assert_eq!((kind(None, true), kind(None, false)), (Kind::Unpacked, Kind::NoRelease));
+        let window = one.window_lock().unwrap();
+        window.try_lock_shared().unwrap();
+        assert!(a_window_is_open(&one) && !a_window_is_open(&other));
+        assert_eq!(there(), before);
     }
 
     #[test]
