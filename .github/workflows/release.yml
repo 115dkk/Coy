@@ -609,7 +609,8 @@ jobs:
             sleep $((attempt * 45))
           done
           mv app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk "$RUNNER_TEMP/unsigned.apk"
-          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$RUNNER_TEMP/unsigned.apk" | head -n 1 | tee "$RUNNER_TEMP/badging"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$RUNNER_TEMP/unsigned.apk" > "$RUNNER_TEMP/badging"
+          grep '^package:' "$RUNNER_TEMP/badging"
           grep -qF "versionName='$VERSION'" "$RUNNER_TEMP/badging"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -657,7 +658,8 @@ jobs:
           fi
           app="coy-phone-$VERSION.apk"
           KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" "$tools/apksigner" sign --ks "$store" --ks-type PKCS12 --ks-pass env:KEYSTORE_PASSWORD --out "$app" unsigned.apk
-          signer=$("$tools/apksigner" verify --min-sdk-version 31 --print-certs "$app" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)
+          "$tools/apksigner" verify --min-sdk-version 31 --print-certs "$app" > certificates
+          signer=$(sed -n '/certificate SHA-256 digest: /{s/.*digest: //p;q}' certificates)
           [[ "$signer" =~ ^[0-9a-f]{64}$ ]]
           ls -l "$app"
           if [[ "$own" == true ]]; then
