@@ -1271,13 +1271,15 @@ fn schema_and_typescript_goldens_match() {
 }
 
 /// A page's token is for the desktop of this computer alone: no phone and no ssh client may ask for one, and no desktop window
-/// (ADR 0009). The request is answered by a claimant of the engine lane.
+/// (ADR 0009). None of them says that one is gone either. The request is answered by a claimant of the engine lane.
 #[test]
 fn a_page_of_the_engine_is_for_this_computers_desktop() {
     use mixdog_app_protocol::common::Origin;
-    let row = CLIENT_METHODS.iter().find(|row| row.method == "browser/surface/attach").unwrap();
-    assert_eq!(row.origins, [Origin::Local]);
-    assert!(mixdog_app_protocol::boundary::window_scope::allows(row.method).is_err());
+    for method in ["browser/surface/attach", "browser/surface/close"] {
+        let row = CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
+        assert_eq!(row.origins, [Origin::Local]);
+        assert!(mixdog_app_protocol::boundary::window_scope::allows(row.method).is_err());
+    }
     let asked = SERVER_REQUESTS.iter().find(|row| row.method == "host/browser/surface/attach").unwrap();
     assert_eq!(asked.requires, Some("host.browserEngine"));
 }

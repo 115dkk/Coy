@@ -3037,6 +3037,7 @@
     "request browser/command /input/button",
     "request browser/command /input/phase",
     "request browser/command /input/type",
+    "request browser/surface/attach /engine",
     "request browser/webrtcSignal /signal/source",
     "request browser/webrtcSignal /signal/type",
     "request channel/call /args/automationKind",
@@ -5178,7 +5179,8 @@
     "request voice/transcribeAudio /input/takeId",
     "request voice/transcribeAudio /opId",
     "request voice/transcribeAudio /threadId",
-    "request browser/surface/attach /pageId"
+    "request browser/surface/attach /pageId",
+    "request browser/surface/close /pageId"
    ]
   },
   {

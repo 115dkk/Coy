@@ -1,9 +1,28 @@
 //! `browser/surface/attach`: a desktop of this computer is given a page of the engine host (`coy-engine`, ADR 0009). The core starts
 //! the engine when it is needed, asks it with `host/browser/surface/attach`, and passes its answer on. Frames and input do not
-//! pass through the core: the desktop speaks to the engine at `address`, and shows `token` once.
+//! pass through the core: the desktop speaks to the engine at `address`, and shows `token` once. With `browser/surface/close` it says
+//! that the page is gone.
 
 use serde::Deserialize;
 use serde::Serialize;
+
+/// Which of the two engines a page comes from (ADR 0030). Each is a process with a profile of its own, and judges every address by it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserSurfaceEngine {
+    /// Shows the pages that this computer serves.
+    #[default]
+    Here,
+    /// Shows the web, and reaches neither this computer nor the network it is in.
+    Web,
+}
+
+impl BrowserSurfaceEngine {
+    fn is_here(&self) -> bool {
+        *self == Self::Here
+    }
+}
 
 /// The page a desktop wants, the same from the desktop to the core and from the core to the engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,8 +30,12 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "codegen", ts(optional_fields))]
 pub struct BrowserSurfaceAttachParams {
-    /// The address to open. The engine shows only pages this computer serves.
+    /// The address to open. An engine refuses one that is not its own to show.
     pub url: String,
+    /// Left out for the engine of this computer.
+    #[serde(default, skip_serializing_if = "BrowserSurfaceEngine::is_here")]
+    #[cfg_attr(feature = "codegen", ts(as = "Option<BrowserSurfaceEngine>"))]
+    pub engine: BrowserSurfaceEngine,
     /// The page an earlier attach gave, for a desktop that lost its link to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
@@ -37,6 +60,16 @@ impl std::fmt::Debug for BrowserSurfaceAttachResult {
     }
 }
 
+/// `browser/surface/close`: the page is gone for the person. The core ends an engine that no desktop has a page of. The page itself is
+/// closed over its link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserSurfaceCloseParams {
+    /// As the attach gave it. One the core does not know is no error.
+    pub page_id: String,
+}
+
 /// `host/browser/pages` (engine to core): how many pages the engine has open. It is sent whenever the number changes; the core
 /// ends an engine that has had none for a while.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,10 +87,19 @@ mod tests {
     #[test]
     fn the_wire_forms_are_camel_case() {
         let params: BrowserSurfaceAttachParams = serde_json::from_value(json!({ "url": "http://localhost:3000/" })).unwrap();
-        assert_eq!(params, BrowserSurfaceAttachParams { url: "http://localhost:3000/".into(), page_id: None });
+        assert_eq!(params, BrowserSurfaceAttachParams { url: "http://localhost:3000/".into(), engine: BrowserSurfaceEngine::Here, page_id: None });
         assert_eq!(serde_json::to_value(&params).unwrap(), json!({ "url": "http://localhost:3000/" }));
         let again = json!({ "url": "http://localhost:3000/", "pageId": "p1" });
         assert_eq!(serde_json::to_value(serde_json::from_value::<BrowserSurfaceAttachParams>(again.clone()).unwrap()).unwrap(), again);
+        let web = json!({ "url": "https://example.com/", "engine": "web" });
+        let params: BrowserSurfaceAttachParams = serde_json::from_value(web.clone()).unwrap();
+        assert_eq!(params.engine, BrowserSurfaceEngine::Web);
+        assert_eq!(serde_json::to_value(&params).unwrap(), web);
+        // Whoever names the engine of this computer means what one who names none means.
+        let here: BrowserSurfaceAttachParams = serde_json::from_value(json!({ "url": "http://localhost/", "engine": "here" })).unwrap();
+        assert_eq!(serde_json::to_value(&here).unwrap(), json!({ "url": "http://localhost/" }));
+        assert!(serde_json::from_value::<BrowserSurfaceAttachParams>(json!({ "url": "http://localhost/", "engine": "there" })).is_err());
+        assert_eq!(serde_json::to_value(BrowserSurfaceCloseParams { page_id: "p1".into() }).unwrap(), json!({ "pageId": "p1" }));
         let answer = json!({ "pageId": "p1", "address": "127.0.0.1:4000", "token": "t" });
         assert_eq!(serde_json::to_value(serde_json::from_value::<BrowserSurfaceAttachResult>(answer.clone()).unwrap()).unwrap(), answer);
         assert_eq!(serde_json::to_value(HostBrowserPagesParams { count: 2 }).unwrap(), json!({ "count": 2 }));

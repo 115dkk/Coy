@@ -5580,10 +5580,19 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
-    /// A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).
+    /// A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. `engine` names the one that shows the web. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).
     BrowserSurfaceAttach => "browser/surface/attach" {
         params: v2::browser_surface::BrowserSurfaceAttachParams,
         result: v2::browser_surface::BrowserSurfaceAttachResult,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
+    /// The page an attach gave is gone for the person. An engine that no desktop has a page of any more is ended after a while, whatever it says itself. A page the core does not know is no error.
+    BrowserSurfaceClose => "browser/surface/close" {
+        params: v2::browser_surface::BrowserSurfaceCloseParams,
+        result: v2::feed::EmptyResult,
         scope: none,
         class: C2,
         mutation: none,

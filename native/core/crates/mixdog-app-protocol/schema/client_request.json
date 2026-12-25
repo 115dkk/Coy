@@ -1397,6 +1397,14 @@
     "BrowserSurfaceAttachParams": {
       "description": "The page a desktop wants, the same from the desktop to the core and from the core to the engine.",
       "properties": {
+        "engine": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BrowserSurfaceEngine"
+            }
+          ],
+          "description": "Left out for the engine of this computer."
+        },
         "pageId": {
           "description": "The page an earlier attach gave, for a desktop that lost its link to it.",
           "type": [
@@ -1405,7 +1413,7 @@
           ]
         },
         "url": {
-          "description": "The address to open. The engine shows only pages this computer serves.",
+          "description": "The address to open. An engine refuses one that is not its own to show.",
           "type": "string"
         }
       },
@@ -1413,6 +1421,38 @@
         "url"
       ],
       "type": "object"
+    },
+    "BrowserSurfaceCloseParams": {
+      "description": "`browser/surface/close`: the page is gone for the person. The core ends an engine that no desktop has a page of. The page itself is closed over its link.",
+      "properties": {
+        "pageId": {
+          "description": "As the attach gave it. One the core does not know is no error.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId"
+      ],
+      "type": "object"
+    },
+    "BrowserSurfaceEngine": {
+      "description": "Which of the two engines a page comes from (ADR 0030). Each is a process with a profile of its own, and judges every address by it.",
+      "oneOf": [
+        {
+          "description": "Shows the pages that this computer serves.",
+          "enum": [
+            "here"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shows the web, and reaches neither this computer nor the network it is in.",
+          "enum": [
+            "web"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "BrowserTestTool": {
       "enum": [
@@ -30994,7 +31034,7 @@
       "type": "object"
     },
     {
-      "description": "A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).",
+      "description": "A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. `engine` names the one that shows the web. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"
@@ -31007,6 +31047,29 @@
         },
         "params": {
           "$ref": "#/definitions/BrowserSurfaceAttachParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The page an attach gave is gone for the person. An engine that no desktop has a page of any more is ended after a while, whatever it says itself. A page the core does not know is no error.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/surface/close"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserSurfaceCloseParams"
         }
       },
       "required": [
