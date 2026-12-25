@@ -6,6 +6,7 @@
 /// The name by which the systems know the desktop (ADR 0007, desktop identifiers).
 pub const APP_ID: &str = "io.github._115dkk.coy.desktop";
 
+pub mod about_you;
 pub mod account;
 pub mod agents;
 pub mod approval;
