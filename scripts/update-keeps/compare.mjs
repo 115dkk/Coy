@@ -19,7 +19,8 @@ const MOVES =
   /\/(activityAt|cache\/touchedAt|currentVersion|idleSince|lastMessagePreview|latestVersion|messageCount|promptHistoryList|updatedAt)$/;
 
 /** The core lays out the files that it ships in a folder named after what is in them: with a file that changes, all of them move. */
-const place = (value) => (typeof value === 'string' ? value.replace(/([\\/]shipped[\\/])[0-9a-f]{64}(?=[\\/])/g, '$1*') : value);
+const place = (value) =>
+  typeof value === 'string' ? value.replace(/([\\/]shipped[\\/])[0-9a-f]{64}(?=[\\/])/g, '$1*') : value;
 
 /** Things that have an id are compared by it: the lists stand in the order of the last use. */
 const byId = (value) =>
