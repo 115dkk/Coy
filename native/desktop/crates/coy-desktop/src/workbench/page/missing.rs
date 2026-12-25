@@ -26,7 +26,8 @@ pub fn words(why: Why) -> (&'static str, &'static str) {
         Why::OtherName => (UNSAFE, "The certificate of the site belongs to another address."),
         Why::UnknownIssuer => (
             UNSAFE,
-            "The certificate of the site comes from an unknown issuer. A company, a school or an antivirus program that inspects connections can also cause this.",
+            "The certificate of the site comes from an unknown issuer. \
+             A company, a school or an antivirus program that inspects connections can also cause this.",
         ),
         Why::Certificate => (UNSAFE, "The certificate of the site is not valid."),
         Why::Unencrypted => (UNSAFE, "The site did not agree on an encrypted connection."),
