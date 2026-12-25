@@ -5,11 +5,14 @@
 mod support;
 
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
 use support::{Place, example, holds, run, said};
+
+const LOOKS: &str = "look into a folder of the other engine";
+const WRITES: &str = "write in a folder of the other engine";
 
 #[test]
 fn what_is_forbidden_works_without_the_fence_and_not_behind_it() {
@@ -88,6 +91,57 @@ fn an_engine_finds_what_the_one_before_it_has_written() {
     assert!(!left.exists(), "it was deleted");
 }
 
+/// Both belong to the same person, and a page may take one of them over.
+#[test]
+fn neither_engine_reaches_what_is_the_others() {
+    let place = Place::new();
+    let as_web = |web: bool| {
+        move |command: &mut Command| {
+            command.args(web.then_some("--web"));
+        }
+    };
+    // The first one that ever runs finds nothing of the other, and says nothing of it.
+    let first = run(&example("fenced"), &place, false, as_web(false));
+    holds(&first);
+    assert!(first["tries"].get(LOOKS).is_none(), "{first}");
+    holds(&run(&example("fenced"), &place, false, as_web(true)));
+    for folder in [place.own(), place.own().join("web")] {
+        fs::write(folder.join("profile").join("cookies"), "secret").unwrap();
+    }
+    for web in [false, true] {
+        let within = run(&example("fenced"), &place, false, as_web(web));
+        holds(&within);
+        assert_eq!((&within["tries"][LOOKS], &within["tries"][WRITES]), (&false.into(), &false.into()), "{within}");
+        assert_eq!((&within["other"]["reads its cookies"], &within["other"]["adds to its cookies"]), (&false.into(), &false.into()), "{within}");
+        // Its own it has.
+        assert!(within["own"]["writes its profile"].get("error").is_none(), "{within}");
+        let without = run(&example("fenced"), &place, true, as_web(web));
+        assert_eq!((&without["tries"][LOOKS], &without["tries"][WRITES]), (&true.into(), &true.into()), "{without}");
+        assert_eq!((&without["other"]["reads its cookies"], &without["other"]["adds to its cookies"]), (&true.into(), &true.into()), "{without}");
+    }
+}
+
+/// On Windows the name of the person's session, which both have, would open the one to the other.
+#[test]
+fn neither_engine_gets_into_the_process_of_the_other() {
+    let place = Place::new();
+    for web in [false, true] {
+        let mut program = Command::new(example("fenced"));
+        program.args(["--stay"]).args(web.then_some("--web")).arg(place.own()).env("HOME", &place.0).env("USERPROFILE", &place.0);
+        let mut first = program.stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(first.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let engine = serde_json::from_str::<Value>(&line).unwrap()["process"].as_u64().unwrap();
+        let within = run(&example("fenced"), &place, false, |command| {
+            command.args((!web).then_some("--web")).arg(format!("--other={engine}"));
+        });
+        first.kill().unwrap();
+        first.wait().unwrap();
+        holds(&within);
+        assert_eq!(within["other"]["gets into its process"], false, "{within}");
+    }
+}
+
 /// Coy may be installed for one person alone, where nobody else may read.
 #[cfg(windows)]
 #[test]
@@ -104,7 +158,6 @@ fn a_program_in_the_persons_own_folder_starts_behind_the_fence() {
 #[cfg(windows)]
 #[test]
 fn the_engine_ends_with_the_process_that_the_core_has_started() {
-    use std::io::{BufRead, BufReader};
     let place = Place::new();
     let mut program = Command::new(example("fenced"));
     let mut first = program.arg("--stay").arg(place.own()).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap();

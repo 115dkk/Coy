@@ -30,7 +30,7 @@ pub fn confine(profile: &Path, read: &[u8]) -> io::Result<Confined> {
     for folder in [profile, &cache, &temp, &frames, &picked] {
         make_private(folder)?;
     }
-    let grounds = Grounds { read: vec![picked], write: vec![profile.into()], share: vec![frames.clone()] };
+    let grounds = Grounds { read: vec![picked], write: vec![profile.into()], share: vec![frames.clone()], ..Grounds::default() };
     let fence = enter_after(&grounds, read).map_err(|error| error.to_string()).and_then(|fenced| holds(&fenced));
     // One engine at a time has them, so what is there was left by one that was killed: a hundred megabytes for each page that it showed. It may have
     // been in the hands of a page, so this is done with no more rights than that one had.

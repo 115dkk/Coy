@@ -16,11 +16,30 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::System::SystemServices::SECURITY_DESCRIPTOR_REVISION;
 
+use crate::Kind;
+
 /// Everybody, the users of this computer, those who sit at it, the administrators, and the mark that every token has which other browsers give to
 /// their own processes behind a fence.
 pub const EVERYBODY: &str = "S-1-1-0";
 pub const USERS: &str = "S-1-5-32-545";
 pub const INTERACTIVE: &str = "S-1-5-4";
+
+/// The name of a kind of engine, the same at every start. It is in the list of that engine's token and opens nothing: it is there to be denied by what is
+/// the other engine's. `S-1-9` is where programs make up their own, and the three numbers behind it are the letters of "Coy". One that is made up
+/// for a start has four numbers that nobody can guess (`token.rs`).
+pub fn of_kind(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Here => "S-1-9-67-111-121-1",
+        Kind::Web => "S-1-9-67-111-121-2",
+    }
+}
+
+/// An entry that denies everything to the engine that `kind` is not, to stand before those that allow: for a folder and all that is in it
+/// (`"OICI;FA"`), or for a thing of another kind (`";GA"`).
+pub fn denies_the_other(kind: Kind, everything: &str) -> String {
+    let other = if kind == Kind::Here { Kind::Web } else { Kind::Here };
+    format!("(D;{everything};;;{})", of_kind(other))
+}
 
 /// The level at which a process can change nothing that has none.
 pub const LOW: &str = "S-1-16-4096";
@@ -213,6 +232,18 @@ mod tests {
         assert_eq!(entries(one), ["(A;OICI;FA;;;SY)", "(D;;GA;;;RC)", "(ML;;NW;;;LW)"]);
         assert_eq!(entries(one), entries(&one.replace("D:P", "D:PAI")));
         assert_ne!(entries(one), entries("D:P(A;OICI;FA;;;SY)S:(ML;;NW;;;LW)"));
+    }
+
+    #[test]
+    fn each_kind_of_engine_is_denied_by_what_is_the_others() {
+        let [here, web] = [Kind::Here, Kind::Web].map(of_kind);
+        for (kind, other) in [(Kind::Here, web), (Kind::Web, here)] {
+            let folder = format!("D:P{}(A;OICI;FA;;;SY)", denies_the_other(kind, "OICI;FA"));
+            let rights = Rights::parse(&folder).unwrap();
+            // As the system gives it back: that is how a folder is known to have its rights already.
+            assert_eq!(entries(&Rights::written(rights.given.0, rights.parts).unwrap()), [format!("(D;OICI;FA;;;{other})").as_str(), "(A;OICI;FA;;;SY)"]);
+            assert!(Rights::parse(&format!("D:{}(A;;GA;;;SY)", denies_the_other(kind, ";GA"))).is_ok());
+        }
     }
 
     #[test]
