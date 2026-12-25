@@ -34,7 +34,7 @@ use crate::settings::Category;
 use crate::strings::{self, I18n, elapsed, t};
 use crate::task_folder::{Own, chip::FolderChip, choice::FolderChoice};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 use crate::working_mark::WorkingMark;
 
 /// What an Enter press in the composer does.
@@ -107,13 +107,10 @@ impl Running {
         }
     }
 
-    /// The status line: what it does, and for how long it has worked.
-    pub fn line(&self, strings: &Strings, now_ms: i64) -> String {
-        let phrase = strings.t(self.phrase());
-        match elapsed(strings, self.activity.worked_ms(now_ms)) {
-            time if time.is_empty() => phrase.into_owned(),
-            time => format!("{phrase} \u{b7} {time}"),
-        }
+    /// The status line: what it does, and for how long it has worked once that is a second.
+    pub fn line(&self, strings: &Strings, now_ms: i64) -> (String, Option<String>) {
+        let time = elapsed(strings, self.activity.worked_ms(now_ms));
+        (strings.t(self.phrase()).into_owned(), Some(time).filter(|time| !time.is_empty()))
     }
 }
 
@@ -1098,13 +1095,14 @@ impl Composer {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
         let starting = if self.folder_choice.read(cx).is_own(cx) { "Making the folder of the task…" } else { "Starting session" };
-        let line = running.map_or_else(|| t(cx, starting), |running| running.line(&cx.global::<I18n>().0, now).into());
+        let (phrase, time) = running.map_or_else(|| (t(cx, starting).to_string(), None), |running| running.line(&cx.global::<I18n>().0, now));
+        let line = widgets::facts([fact(phrase).gives_way()].into_iter().chain(time.map(fact)));
         let mark = if running.is_some_and(|running| running.waits_for.is_some() && !running.stopping) {
             Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element()
         } else {
             WorkingMark::new(app.status_running).with_size(Size::XSmall).into_any_element()
         };
-        Some(h_flex().min_w_0().gap(px(6.)).text_size(app.font_meta).text_color(app.text_muted).child(mark).child(div().min_w_0().truncate().child(line)))
+        Some(h_flex().min_w_0().gap(px(6.)).text_size(app.font_meta).text_color(app.text_muted).child(mark).child(line))
     }
 }
 
@@ -1301,25 +1299,28 @@ mod tests {
     fn the_status_says_what_the_turn_does_and_for_how_long() {
         let activity = Activity { mode: "requesting".into(), since: 10_000, paused_since: None, quiet: false, retry: None };
         let running = |activity: Activity| Running { activity, waits_for: None, stopping: false };
-        let line = |running: &Running| running.line(&Strings::new(Locale::En), 75_000);
+        let line = |running: &Running| match running.line(&Strings::new(Locale::En), 75_000) {
+            (phrase, Some(time)) => format!("{phrase} | {time}"),
+            (phrase, None) => phrase,
+        };
         let with = |change: fn(&mut Activity)| {
             let mut changed = activity.clone();
             change(&mut changed);
             line(&running(changed))
         };
-        assert_eq!(running(activity.clone()).line(&Strings::new(Locale::En), 10_900), "Thinking", "no time under a second");
-        assert_eq!(with(|_| {}), "Thinking · 1m 05s");
-        assert_eq!(with(|a| a.mode = "tool-use".into()), "Working · 1m 05s");
-        assert_eq!(with(|a| (a.mode, a.quiet) = ("responding".into(), true)), "Still thinking · 1m 05s");
-        assert_eq!(with(|a| a.mode = "compacting".into()), "Compacting conversation · 1m 05s");
-        assert_eq!(with(|a| a.mode = "reconnecting".into()), "Thinking · 1m 05s", "the first retry is no news");
-        assert_eq!(with(|a| (a.mode, a.retry) = ("reconnecting".into(), Some("overloaded".into()))), "Provider overloaded… · 1m 05s");
-        assert_eq!(with(|a| (a.mode, a.retry) = ("reconnecting".into(), Some("other".into()))), "Reconnecting… · 1m 05s");
+        assert_eq!(running(activity.clone()).line(&Strings::new(Locale::En), 10_900), ("Thinking".into(), None), "no time under a second");
+        assert_eq!(with(|_| {}), "Thinking | 1m 05s");
+        assert_eq!(with(|a| a.mode = "tool-use".into()), "Working | 1m 05s");
+        assert_eq!(with(|a| (a.mode, a.quiet) = ("responding".into(), true)), "Still thinking | 1m 05s");
+        assert_eq!(with(|a| a.mode = "compacting".into()), "Compacting conversation | 1m 05s");
+        assert_eq!(with(|a| a.mode = "reconnecting".into()), "Thinking | 1m 05s", "the first retry is no news");
+        assert_eq!(with(|a| (a.mode, a.retry) = ("reconnecting".into(), Some("overloaded".into()))), "Provider overloaded… | 1m 05s");
+        assert_eq!(with(|a| (a.mode, a.retry) = ("reconnecting".into(), Some("other".into()))), "Reconnecting… | 1m 05s");
         // A wait on the person stops the time, and a stop is said before anything else.
         let waiting = Running { activity: Activity { paused_since: Some(22_000), ..activity }, waits_for: Some(Wait::Approval), stopping: false };
-        assert_eq!(line(&waiting), "Waiting for approval · 12s");
-        assert_eq!(line(&Running { waits_for: Some(Wait::Answer), ..waiting.clone() }), "Waiting for your answer · 12s");
-        assert_eq!(line(&Running { stopping: true, ..waiting }), "Stopping… · 12s");
+        assert_eq!(line(&waiting), "Waiting for approval | 12s");
+        assert_eq!(line(&Running { waits_for: Some(Wait::Answer), ..waiting.clone() }), "Waiting for your answer | 12s");
+        assert_eq!(line(&Running { stopping: true, ..waiting }), "Stopping… | 12s");
     }
 
     #[test]

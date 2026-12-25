@@ -176,18 +176,21 @@ pub fn long_text(text: &str) -> Option<Attachment> {
     (chars(text) > FIELD_CHARS).then(|| pasted_text(text))
 }
 
+/// How the name of a pasted text begins. The core reads the lines from it, and it is kept with messages and automations: it stays as it is.
+pub const PASTED: &str = "Pasted text \u{b7} ";
+
 /// A pasted text by the name that tells the core how many lines it has. Line ends at its end are not lines.
 fn pasted_text(text: &str) -> Attachment {
     let text = one_line_end(text);
-    let name = format!("Pasted text · {} lines", lines(&text)).into();
+    let name = format!("{PASTED}{} lines", lines(&text)).into();
     Attachment { name, content: Content::Text(text.into()) }
 }
 
 /// An attachment's name as a person reads it: that of a pasted text is Coy's own.
 pub fn label(name: &str, strings: &Strings) -> SharedString {
-    let count = name.strip_prefix("Pasted text · ").and_then(|rest| rest.strip_suffix(" lines")).and_then(|count| count.parse().ok());
+    let count = name.strip_prefix(PASTED).and_then(|rest| rest.strip_suffix(" lines")).and_then(|count| count.parse().ok());
     match count {
-        Some(count) => strings.t_with("Pasted text · {{count}} lines", &[("count", Arg::Int(count))]).into(),
+        Some(count) => format!("{} ({})", strings.t("Pasted text"), strings.t_with("{{count}} lines", &[("count", Arg::Int(count))])).into(),
         None => name.to_owned().into(),
     }
 }
@@ -488,7 +491,7 @@ mod tests {
         let log = "a line of a log\r\n".repeat(100);
         let pasted = long_text(&log).unwrap();
         assert_eq!(pasted.name, "Pasted text · 100 lines");
-        assert_eq!(label(&pasted.name, &Strings::new(Locale::Ko)), "붙여넣은 텍스트 · 100줄");
+        assert_eq!(label(&pasted.name, &Strings::new(Locale::Ko)), "붙여넣은 텍스트 (100줄)");
         assert_eq!(label("Pasted text · of mine", &Strings::new(Locale::Ko)), "Pasted text · of mine");
 
         let prompt = Prompt { text: "why?".into(), attachments: vec![pasted.clone()], lost: false };

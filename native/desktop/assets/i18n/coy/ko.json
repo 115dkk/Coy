@@ -374,7 +374,7 @@
   "Close without saving": "저장하지 않고 닫기",
   "Connect the phone to the same network (Wi-Fi) as this computer.": "휴대폰을 이 컴퓨터와 같은 네트워크(Wi-Fi)에 연결하세요.",
   "Connect your phone": "휴대폰 연결",
-  "Context tidied · {{before}} → {{after}} tokens": "컨텍스트를 덜어냄 · {{before}} → {{after}} 토큰",
+  "Context tidied: {{before}} → {{after}} tokens": "컨텍스트 축소: {{before}} → {{after}} 토큰",
   "Continue in a new task from here": "여기서부터 새 작업으로 이어가기",
   "Conversations and settings folder": "대화와 설정 폴더",
   "Copy hash": "해시 복사",

@@ -374,7 +374,7 @@
   "Close without saving": "Cerrar sin guardar",
   "Connect the phone to the same network (Wi-Fi) as this computer.": "Conecta el teléfono a la misma red Wi-Fi que este equipo.",
   "Connect your phone": "Conectar tu teléfono",
-  "Context tidied · {{before}} → {{after}} tokens": "Contexto aligerado · {{before}} → {{after}} tokens",
+  "Context tidied: {{before}} → {{after}} tokens": "Contexto aligerado: {{before}} → {{after}} tokens",
   "Continue in a new task from here": "Continuar desde aquí en una nueva tarea",
   "Conversations and settings folder": "Carpeta de conversaciones y configuración",
   "Copy hash": "Copiar hash",

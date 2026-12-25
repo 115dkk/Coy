@@ -374,7 +374,7 @@
   "Close without saving": "不保存并关闭",
   "Connect the phone to the same network (Wi-Fi) as this computer.": "将手机和这台电脑连到同一个 Wi-Fi 网络。",
   "Connect your phone": "连接手机",
-  "Context tidied · {{before}} → {{after}} tokens": "上下文已精简 · {{before}} → {{after}} 个 Token",
+  "Context tidied: {{before}} → {{after}} tokens": "上下文已精简：{{before}} → {{after}} 个 Token",
   "Continue in a new task from here": "在新任务中从这里继续",
   "Conversations and settings folder": "对话和设置文件夹",
   "Copy hash": "复制哈希值",

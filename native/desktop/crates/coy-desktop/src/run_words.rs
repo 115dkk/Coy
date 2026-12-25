@@ -14,8 +14,8 @@ use crate::strings::elapsed;
 /// As many characters of a result as the core sends. One of that length may go on.
 const RESULT_SENT: usize = 4_000;
 
-fn joined(parts: impl IntoIterator<Item = Option<String>>) -> String {
-    parts.into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
+fn known(facts: impl IntoIterator<Item = Option<String>>) -> Vec<String> {
+    facts.into_iter().flatten().filter(|fact| !fact.is_empty()).collect()
 }
 
 pub fn state(strings: &Strings, state: RunState) -> Cow<'static, str> {
@@ -37,20 +37,20 @@ pub fn failed(strings: &Strings, progress: Progress) -> Option<String> {
     (progress.failed > 0).then(|| strings.t_with("{{count}} failed", &[("count", Arg::Int(progress.failed.into()))]))
 }
 
-/// How a run stands: `Running · 5/12 · 1m 05s`, and once it has ended what it took, or why it has no result.
-pub fn outcome(strings: &Strings, run: &Run, stopping: bool, now_ms: i64) -> String {
+/// How a run stands: `Running`, `5/12`, `1m 05s`, and once it has ended what it took, or why it has no result.
+pub fn outcome(strings: &Strings, run: &Run, stopping: bool, now_ms: i64) -> Vec<String> {
     let progress = Progress::of_run(run);
     let time = took_ms(Some(run.started_at), run.ended_at, now_ms).map(|ms| elapsed(strings, ms));
     let word = state(strings, run.state).into_owned();
     if run.state == RunState::Running {
         let word = if stopping { strings.t("Stopping…").into_owned() } else { word };
-        return joined([Some(word), Some(share(progress)), time]);
+        return known([Some(word), Some(share(progress)), time]);
     }
     if let Some(why) = failure(strings, run) {
-        return joined([Some(word), Some(why.short)]);
+        return known([Some(word), Some(why.short)]);
     }
     let agents = (progress.all > 0).then(|| strings.t_with("{{count}} agents", &[("count", Arg::Int(progress.all.into()))]));
-    joined([Some(word), agents, failed(strings, progress), time, tokens(strings, run)])
+    known([Some(word), agents, failed(strings, progress), time, tokens(strings, run)])
 }
 
 /// What the run has spent, and how much it was given.
@@ -189,29 +189,30 @@ mod tests {
     #[test]
     fn a_run_says_how_far_it_is_and_what_it_took() {
         let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
+        let outcome = |strings: &Strings, run: &Run, stopping, now| outcome(strings, run, stopping, now).join(" | ");
         let going = run("running", &[("queued", 2), ("running", 4), ("done", 4), ("failed", 1), ("kept", 1)], json!({}));
-        assert_eq!(outcome(&en, &going, false, 66_000), "Running · 5/12 · 1m 05s");
-        assert_eq!(outcome(&en, &going, true, 66_000), "Stopping… · 5/12 · 1m 05s");
+        assert_eq!(outcome(&en, &going, false, 66_000), "Running | 5/12 | 1m 05s");
+        assert_eq!(outcome(&en, &going, true, 66_000), "Stopping… | 5/12 | 1m 05s");
         assert_eq!(outcome(&en, &run("running", &[], json!({})), false, 1_200), "Running");
         let ended = run("done", &[("done", 12)], json!({ "endedAt": 201_000 }));
-        assert_eq!(outcome(&en, &ended, false, 900_000), "Done · 12 agents · 3m 20s · 48,210 output tokens");
-        assert_eq!(outcome(&ko, &ended, false, 900_000), "완료 · 에이전트 12개 · 3분 20초 · 출력 토큰 48,210개");
+        assert_eq!(outcome(&en, &ended, false, 900_000), "Done | 12 agents | 3m 20s | 48,210 output tokens");
+        assert_eq!(outcome(&ko, &ended, false, 900_000), "완료 | 에이전트 12개 | 3분 20초 | 출력 토큰 48,210개");
         // Those that were stopped with the run have not failed.
         let short = run("stopped", &[("done", 3), ("failed", 1), ("stopped", 8)], json!({ "endedAt": 201_000, "budget": 100_000 }));
-        assert_eq!(outcome(&en, &short, false, 0), "Stopped · 12 agents · 1 failed · 3m 20s · 48,210 of 100,000 output tokens");
+        assert_eq!(outcome(&en, &short, false, 0), "Stopped | 12 agents | 1 failed | 3m 20s | 48,210 of 100,000 output tokens");
     }
 
     #[test]
     fn a_run_without_a_result_says_why() {
         let en = Strings::new(Locale::En);
-        let why = |state: &str, error: &str| outcome(&en, &run(state, &[], json!({ "endedAt": 9_000, "error": error })), false, 0);
-        assert_eq!(why("failed", "line 3: x is not defined"), "Failed · The script ended with an error.");
+        let why = |state: &str, error: &str| outcome(&en, &run(state, &[], json!({ "endedAt": 9_000, "error": error })), false, 0).join(" | ");
+        assert_eq!(why("failed", "line 3: x is not defined"), "Failed | The script ended with an error.");
         let opened = failure(&en, &run("failed", &[], json!({ "error": "line 3: x is not defined" }))).unwrap();
         assert_eq!(opened.whole, "The script ended with an error. Ask the agent to run it again. The answers that are already there are kept.");
         assert_eq!(opened.error.as_deref(), Some("line 3: x is not defined"));
-        assert_eq!(why("stopped", "Coy ended while the run was going."), "Stopped · Coy ended while the run was going.");
+        assert_eq!(why("stopped", "Coy ended while the run was going."), "Stopped | Coy ended while the run was going.");
         let refused = why("failed", "3 agents in a row failed for a reason of the provider's account, so no more were started: 401 invalid api key");
-        assert!(refused.starts_with("Failed · Provider authentication failed. Several agents"), "{refused}");
+        assert!(refused.starts_with("Failed | Provider authentication failed. Several agents"), "{refused}");
     }
 
     #[test]

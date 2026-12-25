@@ -374,7 +374,7 @@
   "Close without saving": "關閉但不儲存",
   "Connect the phone to the same network (Wi-Fi) as this computer.": "讓手機和這台電腦連上同一個 Wi-Fi 網路。",
   "Connect your phone": "連接手機",
-  "Context tidied · {{before}} → {{after}} tokens": "上下文已精簡 · {{before}} → {{after}} 個 Token",
+  "Context tidied: {{before}} → {{after}} tokens": "上下文已精簡：{{before}} → {{after}} 個 Token",
   "Continue in a new task from here": "在新任務中從這裡繼續",
   "Conversations and settings folder": "對話與設定資料夾",
   "Copy hash": "複製雜湊值",

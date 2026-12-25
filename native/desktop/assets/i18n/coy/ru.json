@@ -374,7 +374,7 @@
   "Close without saving": "Закрыть без сохранения",
   "Connect the phone to the same network (Wi-Fi) as this computer.": "Подключите телефон к той же сети Wi-Fi, что и этот компьютер.",
   "Connect your phone": "Подключение телефона",
-  "Context tidied · {{before}} → {{after}} tokens": "Контекст разгружен · {{before}} → {{after}} токенов",
+  "Context tidied: {{before}} → {{after}} tokens": "Контекст разгружен: {{before}} → {{after}} токенов",
   "Continue in a new task from here": "Продолжить отсюда в новой задаче",
   "Conversations and settings folder": "Папка бесед и настроек",
   "Copy hash": "Копировать хеш",

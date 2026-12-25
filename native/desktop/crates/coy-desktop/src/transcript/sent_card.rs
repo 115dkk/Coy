@@ -97,7 +97,7 @@ impl RowView {
         let name = name.child(self.marks.text(Part::File(at), file.name.clone(), app));
         let line = sent_words::line(&strings, file, standing);
         // The room is there before the core has said anything, so that nothing moves when it does.
-        let line = div().min_h(app.line_meta).text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(line);
+        let line = widgets::facts_in_lines(line.into_iter().map(fact)).min_h(app.line_meta).text_size(app.font_meta).line_height(app.line_meta);
         let bar = sent_words::has_bar(file, standing).then(|| bar(file, standing == Standing::Moving && reached, app));
         let failed = matches!(standing, Standing::Failed(_));
         let acts = [
@@ -124,7 +124,7 @@ impl RowView {
             .gap(px(8.))
             .py(px(4.))
             .child(div().h(app.line_ui).flex().items_center().flex_none().child(mark(standing, reached, app)))
-            .child(v_flex().min_w_0().flex_1().child(name).child(line).children(bar))
+            .child(v_flex().min_w_0().flex_1().child(name).child(line.text_color(app.text_muted)).children(bar))
             // The last picture stands under the mark of the header.
             .child(h_flex().flex_none().gap(px(2.)).mr(px(-5.)).children(buttons))
     }

@@ -374,7 +374,7 @@
   "Close without saving": "Đóng mà không lưu",
   "Connect the phone to the same network (Wi-Fi) as this computer.": "Kết nối điện thoại với cùng mạng Wi-Fi mà máy tính này đang dùng.",
   "Connect your phone": "Kết nối điện thoại",
-  "Context tidied · {{before}} → {{after}} tokens": "Đã thu gọn ngữ cảnh · {{before}} → {{after}} token",
+  "Context tidied: {{before}} → {{after}} tokens": "Đã thu gọn ngữ cảnh: {{before}} → {{after}} token",
   "Continue in a new task from here": "Tiếp tục từ đây trong tác vụ mới",
   "Conversations and settings folder": "Thư mục cuộc trò chuyện và cài đặt",
   "Copy hash": "Sao chép mã băm",

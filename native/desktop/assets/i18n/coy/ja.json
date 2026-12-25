@@ -374,7 +374,7 @@
   "Close without saving": "保存せずに閉じる",
   "Connect the phone to the same network (Wi-Fi) as this computer.": "スマートフォンをこのコンピューターと同じネットワーク（Wi-Fi）に接続します。",
   "Connect your phone": "スマートフォンを接続",
-  "Context tidied · {{before}} → {{after}} tokens": "コンテキストを整理しました · {{before}} → {{after}} トークン",
+  "Context tidied: {{before}} → {{after}} tokens": "コンテキストを整理しました: {{before}} → {{after}} トークン",
   "Continue in a new task from here": "ここから新規タスクで続ける",
   "Conversations and settings folder": "会話と設定のフォルダー",
   "Copy hash": "ハッシュをコピー",

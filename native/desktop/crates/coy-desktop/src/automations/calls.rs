@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::row::{AGENT, Row};
 use super::when::When;
-use crate::attachments::{Attachment, Kept};
+use crate::attachments::{self, Attachment, Kept};
 use crate::composer::RouteLabel;
 use crate::connection::Core;
 
@@ -84,7 +84,7 @@ pub fn kept_file(file: &Attachment) -> Value {
 pub fn files_of(kept: &Value) -> Vec<Attachment> {
     let read = |file: &Value| {
         let (name, mime, data) = (file["name"].as_str()?, file["mimeType"].as_str().unwrap_or("text/plain"), file["data"].as_str()?);
-        let is_pasted = name.starts_with("Pasted text · ");
+        let is_pasted = name.starts_with(attachments::PASTED);
         match file["kind"].as_str()? {
             "text" => Attachment::kept_as(name, if is_pasted { Kept::Text } else { Kept::TextFile }, mime, data.as_bytes().to_vec()),
             "image" => Attachment::kept_as(name, Kept::Picture, "", STANDARD.decode(data).ok()?),
