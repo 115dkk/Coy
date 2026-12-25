@@ -58,7 +58,7 @@ fn nothing_goes_without_a_state() {
 }
 
 /// Puts this program into the folder and starts it there, as the core of an older version that finishes a turn.
-fn runs_in(folder: &Path) -> std::process::Child {
+pub fn runs_in(folder: &Path) -> std::process::Child {
     let core = folder.join("core").join("coyd").with_extension(std::env::consts::EXE_EXTENSION);
     std::fs::create_dir_all(core.parent().unwrap()).unwrap();
     std::fs::copy(std::env::current_exe().unwrap(), &core).unwrap();

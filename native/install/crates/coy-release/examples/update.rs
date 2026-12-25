@@ -51,6 +51,7 @@ fn update(home: &Home, from: &coy_release::Version) -> Result<(), coy_release::E
     work.take(&release, &Stop::new(), &mut |progress| {
         let (name, done, of) = match progress {
             Progress::Downloading { done, of } => ("downloaded", done, of),
+            Progress::Copying { done, of } => ("copied", done, of),
             Progress::Checking { done, of } => ("compared with the proof", done, of),
             Progress::Unpacking { done, of } => ("unpacked", done, of),
         };
