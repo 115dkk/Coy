@@ -81,6 +81,8 @@ pub struct PolicySettings {
     /// setting is `false`.
     pub allow_all_actions: bool,
     pub auto_mode: std::sync::Arc<super::AutoModeSettings>,
+    /// The person's lists of commands that always run and that never run (ADR 0031). They count in every mode.
+    pub command_rules: std::sync::Arc<mixdog_protocol::command_rules::CommandRules>,
 }
 
 /// What a PreToolUse hook decided; `Block` is `Deny`, `Modify` is `Rewrite`.

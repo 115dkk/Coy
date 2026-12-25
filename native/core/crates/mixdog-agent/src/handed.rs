@@ -1001,9 +1001,9 @@ mod tests {
     #[async_trait::async_trait]
     impl ToolGate for AutoModeDenies {
         async fn check_call(&self, _: &str, _: &GateCall) -> GateDecision {
-            GateDecision::AutoModeDeny(Box::new(crate::env::Refusal {
+            GateDecision::Refuse(Box::new(crate::env::Refusal {
                 text: "Error: denied by auto mode.".to_owned(),
-                verdict: Some(Box::new(self.0.clone())),
+                verdict: Some(crate::env::RefusalVerdict::AutoMode(Box::new(self.0.clone()))),
             }))
         }
     }
@@ -1026,6 +1026,36 @@ mod tests {
         let meta: mixdog_protocol::ToolMeta = serde_json::from_value(denied.message.tool_meta.unwrap()).unwrap();
         assert_eq!((meta.code.as_str(), meta.verdict), (mixdog_protocol::AUTO_MODE_META, Some(Box::new(verdict))));
         assert_eq!(calls.judge("c2", "edit", &[json!({ "file_path": "a.txt" })]).await, Judged::Refused("Error: denied by auto mode.".to_owned()));
+    }
+
+    /// Refuses every call as the person's list of forbidden commands does.
+    struct Forbids(Option<&'static str>);
+
+    #[async_trait::async_trait]
+    impl ToolGate for Forbids {
+        async fn check_call(&self, _: &str, _: &GateCall) -> GateDecision {
+            let hit = mixdog_protocol::command_rules::CommandRuleHit { rule: "git push --force".to_owned(), message: self.0.map(str::to_owned) };
+            GateDecision::Refuse(Box::new(crate::env::Refusal {
+                text: "Error: this command is forbidden.".to_owned(),
+                verdict: Some(crate::env::RefusalVerdict::CommandRule(Box::new(hit))),
+            }))
+        }
+    }
+
+    /// The rule that forbids a command goes with the refused result as data, and the person's message with it.
+    #[tokio::test]
+    async fn the_rule_goes_with_the_result_of_the_command_it_forbids() {
+        for (message, stored) in [
+            (Some("Ask me."), json!({ "code": "command-rule", "rule": "git push --force", "message": "Ask me." })),
+            (None, json!({ "code": "command-rule", "rule": "git push --force" })),
+        ] {
+            let seen: Seen = Arc::default();
+            let calls = calls_with(&seen, Arc::new(Forbids(message)), Arc::default());
+            let refused = calls.call(ToolCall { id: "c1".into(), name: "edit".into(), arguments: json!({ "file_path": "a.txt" }), native_type: None }).await;
+            assert!(refused.failed && seen.lock().unwrap().iter().all(|step| !step.starts_with("run")), "nothing ran");
+            assert_eq!(refused.message.text(), "Error: this command is forbidden.");
+            assert_eq!(refused.message.tool_meta.unwrap(), stored);
+        }
     }
 
     /// Refuses every call on the session's surface, noting the file it names, and stops the turn as it refuses.

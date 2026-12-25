@@ -2086,6 +2086,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         mixdog_tools::policy::ToolPolicy::new(grants.clone(), connectors.clone())
             .with_hook(Arc::new(mixdog_mcp::pre_tool::BusPreToolHook::new(hook_bus.clone(), source)))
             .with_enricher(enricher)
+            .with_settings_file(config.path().to_path_buf())
     };
     // Mixy's heartbeat state file: the user-activity probe reads it, and it heads every bot's state (`heartbeat/<id>.json`) the checks and the `session` tool's suggestions share.
     let heartbeat_store = mixdog_services::bots::beat::HeartbeatStore::new(mixdog_services::bots::state_json::StateJson::new(
@@ -5378,6 +5379,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         b.tokens.interactive_io,
     )))?; // `statusline/read`: the footer's route status and limits (the one `GatewayUsage` the route spend is shared with)
     builder.register(Arc::new(mixdog_services::decisions::DecisionService::new(decisions.clone())))?; // `autoMode/models`: the same client the judge asks
+    builder.register(Arc::new(mixdog_tools::policy::command_rules::CommandRulesService(mixdog_tools::policy::command_rules::Reading::of_this_computer())))?; // `commandRules/check`
     builder.register(Arc::new(mixdog_tools::orch::status::ToolsService::new(tool_surface.clone())))?; // `tools/*`
     let scm_service = mixdog_scm::service::ScmService::new(
         scm.clone(),

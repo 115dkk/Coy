@@ -490,6 +490,13 @@ fn tool_meta(message: &Value) -> Option<Value> {
     {
         out["verdict"] = verdict.clone();
     }
+    if code == mixdog_protocol::COMMAND_RULE_META {
+        for key in ["rule", "message"] {
+            if let Some(text) = meta.get(key).and_then(Value::as_str) {
+                out[key] = json!(text);
+            }
+        }
+    }
     // Which ultracode run the call started, asked after or stopped.
     if code == mixdog_store::agent_mode::ULTRACODE
         && let Some(run) = meta.get("runId").and_then(Value::as_str).filter(|id| owner_session_id(id))

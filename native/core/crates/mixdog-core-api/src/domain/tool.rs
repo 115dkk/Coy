@@ -637,6 +637,8 @@ pub enum ToolErrorCode {
     DeniedByHook,
     /// Auto mode did not let the call run (ADR 0021).
     DeniedByAutoMode(Box<mixdog_protocol::AutoModeVerdict>),
+    /// The call's command is on the person's list of forbidden ones (ADR 0031).
+    DeniedByCommandRule(Box<mixdog_protocol::command_rules::CommandRuleHit>),
     Stale {
         expected: String,
         actual: String,
@@ -695,6 +697,25 @@ impl ToolError {
 }
 
 pub type ToolOutcome = Result<ToolOutput, ToolError>;
+
+/// The language that a shell reads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ShellLanguage {
+    Posix,
+    PowerShell,
+}
+
+/// A command line in a call ([`Tool::command_line`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CommandLine<'a> {
+    pub text: &'a str,
+    /// The languages it may be read in, where the shell is not known before the call.
+    pub languages: &'static [ShellLanguage],
+    /// The computer it runs on is one of Windows, where names know no capital letters.
+    pub windows: bool,
+    /// A shell of its own reads it. A line that is typed into a terminal is read by whatever runs there.
+    pub own_shell: bool,
+}
 
 /// What the call of a projecting tool stands for ([`Tool::projection`]).
 pub trait CallProjection: Send + Sync {
@@ -758,6 +779,12 @@ pub trait Tool: Send + Sync {
     /// What the call would do, in the core's own words and facts, where its name and arguments do not show it: a judge that weighs
     /// the call before it runs (auto mode) reads it beside them. It looks and changes nothing, and it asks nobody.
     async fn effect(&self, _cwd: &std::path::Path, _args: &JsonValue) -> Option<JsonValue> {
+        None
+    }
+
+    /// The line that a call with `args` hands to a shell, for a tool that takes one: the person's lists of commands judge it before
+    /// anything else does (ADR 0031).
+    fn command_line<'a>(&self, _args: &'a JsonValue) -> Option<CommandLine<'a>> {
         None
     }
 

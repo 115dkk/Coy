@@ -8059,7 +8059,7 @@
       "type": "object"
     },
     "ToolMeta": {
-      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, for a call that auto mode denied its verdict, for an `ultracode` call its run, and for a `send_to_phone` call what became of its files.",
+      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, for a call that auto mode denied its verdict, for one that the person's list of commands forbids the rule, for an `ultracode` call its run, and for a `send_to_phone` call what became of its files.",
       "properties": {
         "code": {
           "type": "string"
@@ -8070,6 +8070,13 @@
             "$ref": "#/definitions/ToolMetaFile"
           },
           "type": "array"
+        },
+        "message": {
+          "description": "Code `command-rule`: what the person wrote beside the rule.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "missing": {
           "default": [],
@@ -8093,6 +8100,13 @@
         },
         "phoneName": {
           "description": "Code `send-to-phone`: what that phone was called then.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "Code `command-rule`: the rule that forbids the command, as the person wrote it.",
           "type": [
             "string",
             "null"

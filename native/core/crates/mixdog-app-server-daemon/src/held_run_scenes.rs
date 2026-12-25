@@ -404,7 +404,7 @@ impl GateKit {
 fn present(call: &GateCall, decision: GateDecision) -> Value {
     match decision {
         GateDecision::Deny(text) => json!({ "denial": text }),
-        GateDecision::AutoModeDeny(refusal) => json!({ "denial": refusal.text }),
+        GateDecision::Refuse(refusal) => json!({ "denial": refusal.text }),
         GateDecision::Allow => json!({ "allowed": true, "name": call.name, "args": call.args }),
         GateDecision::Rewrite(rewritten) => json!({ "allowed": true, "name": rewritten.name, "args": rewritten.args }),
         GateDecision::Ask(_) => panic!("the policy gate answers an approval itself"),

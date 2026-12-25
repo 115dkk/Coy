@@ -21,7 +21,9 @@ use mixdog_core_api::domain::process::ProcessManager;
 use mixdog_core_api::domain::process::ProcessOwner;
 use mixdog_core_api::domain::process::SpawnRequest;
 use mixdog_core_api::domain::tool::BackgroundAsk;
+use mixdog_core_api::domain::tool::CommandLine;
 use mixdog_core_api::domain::tool::ProgressSink;
+use mixdog_core_api::domain::tool::ShellLanguage;
 use mixdog_core_api::domain::tool::Tool;
 use mixdog_core_api::domain::tool::ToolContext;
 use mixdog_core_api::domain::tool::ToolError;
@@ -265,6 +267,10 @@ impl Tool for ForeignShellTool {
 
     fn bot_outbound_kind(&self, args: &JsonValue) -> Option<ActionKind> {
         self.shell.outbound_kind_as(args, self.posix)
+    }
+
+    fn command_line<'a>(&self, args: &'a JsonValue) -> Option<CommandLine<'a>> {
+        self.shell.command_line_as(args, self.posix)
     }
 
     /// `adaptBash`: only the command is required; the other CLI's own extras (a description, a timeout in its unit) are
@@ -931,24 +937,36 @@ impl Tool for ShellTool {
         self.outbound_kind_as(args, false)
     }
 
+    fn command_line<'a>(&self, args: &'a JsonValue) -> Option<CommandLine<'a>> {
+        self.command_line_as(args, false)
+    }
+
     async fn call(&self, ctx: &ToolContext, args: JsonValue) -> ToolOutcome {
         self.call_as(ctx, args, false).await
     }
 }
 
 impl ShellTool {
-    /// `bot_outbound_kind` for a call that asks for the POSIX shell when `posix`, the command read in the shell it runs in. A
-    /// POSIX call runs in bash on Windows only when one resolves, which only the call probes, so there both readings count.
-    fn outbound_kind_as(&self, args: &JsonValue, posix: bool) -> Option<ActionKind> {
-        let command = args.get("command")?.as_str()?;
+    /// The line of a call that asks for the POSIX shell when `posix`, with the languages of the shell it runs in. A POSIX call runs
+    /// in bash on Windows only when one resolves, which only the call probes, so there both readings count.
+    fn command_line_as<'a>(&self, args: &'a JsonValue, posix: bool) -> Option<CommandLine<'a>> {
+        use ShellLanguage::{Posix, PowerShell};
+        let text = args.get("command")?.as_str()?;
         let config = &self.runtime.config;
-        let shells: &[bool] = match (config.powershell, posix) {
-            (false, _) => &[false],
-            (true, false) => &[true],
-            (true, true) if config.windows => &[true, false],
-            (true, true) => &[false],
+        let languages: &[ShellLanguage] = match (config.powershell, posix) {
+            (false, _) => &[Posix],
+            (true, false) => &[PowerShell],
+            (true, true) if config.windows => &[PowerShell, Posix],
+            (true, true) => &[Posix],
         };
-        super::guard::gh_outbound_kind(command, shells)
+        Some(CommandLine { text, languages, windows: config.windows, own_shell: true })
+    }
+
+    /// `bot_outbound_kind` for the line of [`Self::command_line_as`].
+    fn outbound_kind_as(&self, args: &JsonValue, posix: bool) -> Option<ActionKind> {
+        let line = self.command_line_as(args, posix)?;
+        let shells: Vec<bool> = line.languages.iter().map(|language| *language == ShellLanguage::PowerShell).collect();
+        super::guard::gh_outbound_kind(line.text, &shells)
     }
 
     /// The call, its misuse guards reading the command as POSIX syntax when `posix` and a bash resolves (`requestedShellType`: a call a foreign

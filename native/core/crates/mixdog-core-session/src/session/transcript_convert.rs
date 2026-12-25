@@ -887,6 +887,25 @@ mod tests {
         assert_eq!(serde_json::to_value(read).unwrap(), verdict);
     }
 
+    /// The rule that forbids a call's command is on its card with the person's message, and a rule of any other code is not.
+    #[test]
+    fn a_forbidden_commands_rule_reaches_its_card() {
+        let shown = |stored: Value| {
+            let mut state = SessionState::new(16);
+            commit(&mut state, "a1", call("s1", "shell", json!({ "command": "git push -f" })));
+            let mut row = result("s1", "Error: this command is forbidden by the user's command permissions and was not run.");
+            row["toolMeta"] = stored;
+            commit(&mut state, "t1", row);
+            let [card] = state.window.make_contiguous() else { panic!("one card") };
+            let ThreadItem::ToolCall { run, .. } = &*card.item else { panic!("a tool card") };
+            serde_json::to_value(run.tool_meta.as_ref().unwrap()).unwrap()
+        };
+        let stored = json!({ "code": "command-rule", "rule": "git push --force", "message": "Ask me." });
+        assert_eq!(shown(stored), json!({ "code": "command-rule", "missing": [], "rule": "git push --force", "message": "Ask me." }));
+        assert_eq!(shown(json!({ "code": "command-rule", "rule": "dd" })), json!({ "code": "command-rule", "missing": [], "rule": "dd" }));
+        assert_eq!(shown(json!({ "code": "other", "rule": "dd" })), json!({ "code": "other", "missing": [] }));
+    }
+
     #[test]
     fn turn_end_normalizes_display_name_quota_model_once_for_core_and_clients() {
         let ctx = Ctx { turn: Some("t1"), message: None, counts_prompt: false, source: None };

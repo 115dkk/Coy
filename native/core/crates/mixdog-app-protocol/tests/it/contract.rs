@@ -1239,6 +1239,21 @@ fn decision_models_are_listed_for_a_local_client_without_params() {
     assert!(decode(Some(json!({"provider": "openrouter"}))).is_err());
 }
 
+/// `commandRules/check` answers the Settings page of this machine: a phone has no such page, and it changes nothing.
+#[test]
+fn command_rules_are_checked_for_a_local_client_with_the_unsaved_section() {
+    use mixdog_app_protocol::common::Origin;
+    let row = CLIENT_METHODS.iter().find(|row| row.method == "commandRules/check").unwrap();
+    assert_eq!(row.origins, [Origin::Local]);
+    let decode = |params: Value| {
+        let method = "commandRules/check".into();
+        ClientRequest::from_jsonrpc(JsonRpcRequest { id: RequestId::Integer(1), method, params: Some(params), trace: None, lone_surrogates: Vec::new() })
+    };
+    let request = decode(json!({ "command": "npm test", "rules": { "allow": ["npm"], "deny": [] } })).unwrap();
+    assert!(request.op().is_none());
+    assert!(decode(json!({ "rules": {} })).is_err());
+}
+
 /// A phone does with ultracode what the desktop does: the switch, and a run's list, script and stop.
 #[test]
 fn a_phone_may_turn_ultracode_and_read_and_stop_its_runs() {

@@ -106,6 +106,17 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
+    /// What the person's lists of commands, saved or not, make of a command line on this computer (ADR 0031): the verdict, each
+    /// command in the line, and what an agent would read if it is forbidden. Runs nothing and reads no file. For the Settings
+    /// page of this machine.
+    CommandRulesCheck => "commandRules/check" {
+        params: CommandRulesCheckParams,
+        result: mixdog_protocol::command_rules::CommandCheck,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local],
+    },
     ReachRead => "reach/read" {
         params: Option<ReachReadParams>,
         result: ReachState,
