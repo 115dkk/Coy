@@ -41,7 +41,8 @@ class TestApp : CoyApp() {
 
     /** With a core that really runs the library's own. Its descriptors are copies: Android's way to give one away is a device's. */
     override fun desk(): FileDesk? {
-        if (System.getProperty("coy.pairing") == null) return fakeDesk
+        // A core that runs without a pairing passes no files, and its library takes none but its own.
+        if (System.getProperty("coy.pairing") == null) return fakeDesk.takeIf { System.getProperty("coy.core").isNullOrEmpty() }
         CallbackThreads.keep()
         val folder = SharedFolder(this, { null }, sources, handOver = { opened -> opened.use { Native.load("c", Machine::class.java).dup(it.fd) } })
         return FileDesk.open(filesDir.resolve("files").path, folder)

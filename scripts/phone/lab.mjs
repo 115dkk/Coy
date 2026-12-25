@@ -7,6 +7,7 @@
 //   3. A command waits for leave. The phone gives it, and the command runs once.
 //   4. The core stops and starts again, with a file on its way in each direction: the phone finds it, has the conversation, and both files
 //      arrive whole. The app has one shared by another app of the phone, is asked about one on mobile data, and says something about them.
+//      Then the agent sends one with its own tool, and the conversation has a card for it.
 //   5. The PC throws the phone out: it is out at once and does not get in again.
 //   6. The core is killed while the pairing screen is up: the person has their own desktop back. `--kills` does it that many times.
 // The phone is the software phone, or the app in an Android emulator, which loses the network and is thrown out of the memory on
@@ -47,13 +48,15 @@ import { HANG_MS, until } from './lib/until.mjs';
 const MODEL = 'scripted';
 const COUNT = '하나부터 여섯까지 세어 주세요';
 const BUILD = '빈 파일을 하나 만들어 주세요';
+const SEND = '결과 파일을 휴대폰으로 보내 주세요';
 const FIRST_HALF = '하나, 둘, 셋, ';
 const SECOND_HALF = '넷, 다섯, 여섯.';
 const BUILT = '파일을 **만들었습니다**.';
+const SENT = '파일을 **보냈습니다**.';
 
 const say = (text) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${text}`);
 
-/** The model. A reply to COUNT stops in its middle until `go()`; BUILD calls the shell. */
+/** The model. A reply to COUNT stops in its middle until `go()`; BUILD calls the shell, and SEND the tool that sends files to the phone. */
 async function playModel() {
   let go;
   const held = new Promise((done) => (go = done));
@@ -81,15 +84,18 @@ async function playModel() {
     const last = JSON.stringify(messages.filter(({ role }) => role === 'user').at(-1));
     const answersTool = messages.at(-1).role === 'tool';
     asked.push({ last, answersTool });
+    const use = (name, args) => {
+      const call = { name, arguments: JSON.stringify(args) };
+      event({ role: 'assistant', tool_calls: [{ index: 0, id: `call_${name}`, type: 'function', function: call }] });
+      return end('tool_calls');
+    };
     if (last.includes(COUNT)) {
       speak(FIRST_HALF);
       await held;
       speak(SECOND_HALF);
-    } else if (last.includes(BUILD) && !answersTool) {
-      const call = { name: 'shell', arguments: JSON.stringify({ command: 'echo made >> made.txt' }) };
-      event({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: call }] });
-      return end('tool_calls');
-    } else speak(BUILT);
+    } else if (last.includes(BUILD) && !answersTool) return use('shell', { command: 'echo made >> made.txt' });
+    else if (last.includes(SEND) && !answersTool) return use('send_to_phone', { paths: ['result.txt'] });
+    else speak(last.includes(SEND) ? SENT : BUILT);
     end('stop');
   });
   server.listen(0, '127.0.0.1');
@@ -302,13 +308,20 @@ async function holdWithTheApp({ core, phone, folder, root, model }) {
       await phone.takesOverMobileData('plan.txt');
       await allDone(next, 4);
       same(plan, await phone.landed('plan.txt', received));
-      await phone.emulator.network(true, ['wifi']);
+      await phone.backOnWifi();
       say('   on mobile data the phone asked first');
 
       await phone.saysOfFiles(['recording.wav', 'note.txt'], '이 녹음을 글로 옮겨 주세요', BUILT);
       await until('the word about the files', () => model.asked.length === 4);
       assert.match(model.asked.at(-1).last, /\.\/recording\.wav.*\.\/note\.txt/, 'the agent hears where the files lie');
       say('   and a message spoke of the files where they lie');
+
+      const result = join(folder, 'result.txt');
+      writeFileSync(result, 'sent by the agent itself');
+      await phone.getsFromAgent(SEND, 'result.txt', SENT);
+      await allDone(next, 5);
+      same(result, await phone.landed('result.txt', received));
+      say('   the agent sent one by itself, and its card leads to it');
     },
   };
 }
@@ -412,7 +425,8 @@ async function lab(options) {
         say(`   ${error.message}`);
       }
     );
-    assert.equal(model.asked.length, phone.files ? 3 : 4, 'the model was asked once for each step');
+    // Twice for a step that calls a tool.
+    assert.equal(model.asked.length, phone.files ? 3 : 6, 'the model was asked once for each step');
 
     say('6. the core is killed under the pairing screen');
     const first = core;

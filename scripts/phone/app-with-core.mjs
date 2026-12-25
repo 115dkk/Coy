@@ -3,7 +3,8 @@
 // what it asks for, reads the answer and writes again (native/phone/android, RealCoreTest). There is no device in it.
 // Usage: node scripts/phone/app-with-core.mjs --core <coyd> --library <folder of the host's libcoy_phone.so> [--pair] [--pictures <folder>] [-- <gradle options>]
 //   --pair: over the gateway in place of the loopback port. The app reads the code that the core shows, both show the digits, a file goes
-//   each way, and at the end the core throws the phone out. The script plays the pairing screen, as the program that the core starts for it.
+//   each way and one comes from the agent, and at the end the core throws the phone out. The script plays the pairing screen, as the program
+//   that the core starts for it.
 //   The library: cargo build -p coy-phone --lib in native/phone. ANDROID_HOME as for every build of the app.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -27,13 +28,15 @@ import { startCore } from '../rust-core/lib/core-session.mjs';
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'native', 'phone', 'android');
 
-/** A model that wants to run a command when it is asked to build, and says sixty pieces of text otherwise. */
+/** A model that runs a command when it is asked to build and sends the phone two files, one of them not there, when it is asked to send. */
 async function model(request, response) {
   let body = '';
   for await (const part of request) body += part;
   if (request.method !== 'POST') {
     response.writeHead(200, { 'content-type': 'application/json' });
-    return response.end(JSON.stringify({ object: 'list', data: [{ id: 'm', object: 'model' }] }));
+    return response.end(
+      JSON.stringify({ object: 'list', data: [{ id: 'm', object: 'model', context_length: 200_000 }] })
+    );
   }
   const { messages, tools } = JSON.parse(body);
   response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -42,17 +45,25 @@ async function model(request, response) {
       `data: ${JSON.stringify({ model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
     );
   const asked = JSON.stringify(messages.filter(({ role }) => role === 'user').at(-1));
-  if (tools?.length && asked.includes('Build') && messages.at(-1).role !== 'tool') {
-    const call = { name: 'shell', arguments: JSON.stringify({ command: 'echo made' }) };
-    say({ role: 'assistant', tool_calls: [{ index: 0, id: 'c', type: 'function', function: call }] });
+  const use = (name, args) => {
+    const call = { name, arguments: JSON.stringify(args) };
+    say({ role: 'assistant', tool_calls: [{ index: 0, id: `c-${name}`, type: 'function', function: call }] });
     say({}, 'tool_calls');
-  } else {
+  };
+  const begins = tools?.length && messages.at(-1).role !== 'tool';
+  if (begins && asked.includes('Build')) use('shell', { command: 'echo made' });
+  else if (begins && asked.includes('Send'))
+    use('send_to_phone', { paths: ['report.pdf', 'gone.txt'].map((name) => join(meeting, name)) });
+  else {
     for (let piece = 0; piece < 60; piece++) {
       say({ role: 'assistant', content: `${piece % 12 ? '' : '\n\n'}조각 ${piece} ` });
       await new Promise((done) => setTimeout(done, 10));
     }
     say({}, 'stop');
   }
+  // The core tells how full the context is once the provider has counted.
+  const usage = { prompt_tokens: 124_000, completion_tokens: 60, total_tokens: 124_060 };
+  response.write(`data: ${JSON.stringify({ model: 'm', choices: [], usage })}\n\n`);
   response.end('data: [DONE]\n\n');
 }
 
