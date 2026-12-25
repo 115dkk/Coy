@@ -3,8 +3,10 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use coy_desktop::assets::CoyAssets;
+use coy_desktop::last_window::{LEAST, LastWindow, USUAL};
 use coy_desktop::shell::Shell;
-use coy_desktop::{fonts, strings, theme, working_mark};
+use coy_desktop::updates::start;
+use coy_desktop::{APP_ID, fonts, smoke, strings, theme, working_mark};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
@@ -52,27 +54,42 @@ fn main() {
     }
     // `--smoke`: the release job's check of a packed desktop (smoke.rs).
     if std::env::args_os().skip(1).any(|arg| arg == "--smoke") {
-        coy_desktop::smoke::start();
+        smoke::start();
     }
     mixdog_rt::set_app_version(release_version());
+    // Which of the versions that lie here this is (docs/adr/0028). Arguments that it does not know, such as those of a later starter, are passed
+    // over.
+    let here = start::look_around(release_version());
+    if !smoke::active() {
+        start::end_when_stuck(here);
+        start::join_the_one_that_runs(here);
+    }
     let locale = strings::system_locale();
     gpui_kit::application().with_assets(CoyAssets).run(move |cx: &mut App| {
+        // Without a display it would run on, with a window that nobody can see. The check of a release wants no more than that.
+        if cx.graphical_environment().is_none() && !smoke::active() {
+            start::end_without_a_display();
+        }
         gpui_kit::init(cx);
         strings::install(locale, cx);
         working_mark::init(cx);
         // Windows shows the notifications of a program that it knows by an id and a name (ADR 0007, desktop identifiers).
-        cx.set_app_identity("io.github._115dkk.coy.desktop", "Coy");
+        cx.set_app_identity(APP_ID, "Coy");
         cx.set_global(coy_desktop::prefs::Prefs::load());
         cx.set_global(coy_desktop::drafts::Drafts::load());
         fonts::install(cx);
         theme::apply(coy_theme::Mode::Dark, cx);
-        let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+        let last = LastWindow::take(cx);
+        let monitors: Vec<_> = cx.displays().iter().map(|monitor| monitor.bounds()).collect();
+        let usual = || WindowBounds::Windowed(Bounds::centered(None, size(px(USUAL.0), px(USUAL.1)), cx));
         let base = TitleBar::window_options();
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(last.bounds(&monitors).unwrap_or_else(usual)),
             titlebar: Some(TitlebarOptions { title: Some("Coy".into()), ..TitleBar::title_bar_options() }),
             window_decorations: Some(WindowDecorations::Client),
-            window_min_size: Some(size(px(720.), px(480.))),
+            window_min_size: Some(size(px(LEAST.0), px(LEAST.1))),
+            // By this Linux knows the entry in the menu that the window belongs to, with its icon (`coy-setup` makes it).
+            app_id: Some(APP_ID.into()),
             ..base
         };
         cx.on_window_closed(|cx, _| {
@@ -81,7 +98,13 @@ fn main() {
             }
         })
         .detach();
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(window, cx))).detach();
+        let opening = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(last, window, cx)));
+        cx.spawn(async move |_| match opening.await {
+            Ok(_) => start::window_is_there(),
+            Err(error) => log::error!("the window did not open: {error:#}"),
+        })
+        .detach();
         cx.activate(true);
     });
+    start::end();
 }

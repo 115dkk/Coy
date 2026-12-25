@@ -18,6 +18,8 @@ fn nothing_is_left_but_conversations_and_settings() {
     std::fs::create_dir_all(trial.home().versions().join("0.1.0-pre.1").join("core")).unwrap();
     std::fs::create_dir_all(trial.home().downloads()).unwrap();
     std::fs::write(trial.home().downloads().join("coy-0.1.0-pre.3.sigstore.json"), b"").unwrap();
+    // A window was open.
+    std::fs::write(trial.home().root().join(coy_home::WINDOW), b"").unwrap();
     let left = remove(&trial, false, false).unwrap();
     assert_eq!(left, Left { folder: None, data: Some(data), data_gone: false });
     assert_eq!(trial.files(), ["person/.coy/data/sessions/1.json"]);

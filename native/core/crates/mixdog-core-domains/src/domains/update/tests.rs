@@ -20,11 +20,11 @@ const NEWER: &str = r#"[{"tag_name":"v9.9.9"}]"#;
 const OLDER: &str = r#"[{"tag_name":"v0.0.1"}]"#;
 
 fn releases_message() -> String {
-    format!("Coy does not update itself yet. New versions are published at {}", mixdog_brand::RELEASES_PAGE)
+    format!("An installed Coy updates itself, through its desktop app. New versions are published at {}", mixdog_brand::RELEASES_PAGE)
 }
 
 fn download_message() -> String {
-    format!("Coy does not update itself yet. Download 9.9.9 from {}", mixdog_brand::release_page("v9.9.9"))
+    format!("An installed Coy gets 9.9.9 by itself, through its desktop app. Otherwise download it from {}", mixdog_brand::release_page("v9.9.9"))
 }
 
 /// What a scripted registry answers: each request takes the next entry, the last one repeats.
@@ -261,6 +261,13 @@ async fn the_boot_check_respects_the_stored_switch_without_blocking_manual_check
     rig.service.start_boot_check().await.unwrap();
     assert_eq!(hits.load(AtomicOrdering::SeqCst), 2);
     assert_eq!(*installer.staged.lock().unwrap(), ["9.9.9"]);
+}
+
+#[test]
+fn a_desktop_says_that_it_looks_for_new_versions_itself() {
+    let set = |value: Option<&'static str>| move |name: &str| value.filter(|_| name == "COY_DESKTOP_LOOKS_FOR_UPDATES").map(str::to_owned);
+    assert!(desktop_looks(set(Some("1"))));
+    assert!(!desktop_looks(set(None)) && !desktop_looks(set(Some("0"))));
 }
 
 /// `startBootCheck()`: one forced check at boot fills the settings (`latestVersion`) that a

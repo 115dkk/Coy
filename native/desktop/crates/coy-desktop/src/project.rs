@@ -76,11 +76,12 @@ pub fn started_in() -> Option<Place> {
     let folder = std::env::current_dir().ok()?;
     let program = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
     let system = std::env::var_os("SystemRoot").map(PathBuf::from);
-    let taken = chosen(&folder, program.as_deref(), std::env::home_dir().as_deref(), system.as_deref());
+    let installed = crate::updates::start::here().and_then(|here| here.home.as_ref()).map(|home| home.root().to_owned());
+    let taken = chosen(&folder, installed.or(program).as_deref(), std::env::home_dir().as_deref(), system.as_deref());
     taken.then(|| Place::Folder(folder.display().to_string()))
 }
 
-/// A launcher starts a program in its own folder, the home folder, the root of a drive or the system's folder. The person chose
+/// A launcher starts a program in its own folder (for an installed Coy that is the one with all its versions, where the starter lies), the home folder, the root of a drive or the system's folder. The person chose
 /// none of these, and a task must not write into the first or the last.
 #[allow(clippy::disallowed_methods, reason = "asked once, before the first window")]
 fn chosen(folder: &Path, program: Option<&Path>, home: Option<&Path>, system: Option<&Path>) -> bool {

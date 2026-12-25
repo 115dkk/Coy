@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import test from 'node:test';
@@ -126,11 +126,21 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
   });
 }
 
-test('the release gates the exact build commit and only publishes after the build, desktop, engine, bundle and phone-lab jobs pass', () => {
-  const { main_gate: wait, gate: call, build, desktop, engine, bundle, publish, 'phone-lab': lab } = release.jobs;
+test('the release gates the exact build commit and only publishes after the build, desktop, engine, setup, bundle and phone-lab jobs pass', () => {
+  const {
+    main_gate: wait,
+    gate: call,
+    build,
+    desktop,
+    engine,
+    setup,
+    bundle,
+    publish,
+    'phone-lab': lab,
+  } = release.jobs;
   assert.equal(call.uses, './.github/workflows/ci.yml');
   assert.equal(call.with.ref, '${{ needs.plan.outputs.sha }}');
-  for (const job of [build, desktop, engine, bundle, lab]) {
+  for (const job of [build, desktop, engine, setup, bundle, lab]) {
     assert.equal(stepsOf(job).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
   }
   // A new tag is on main's tip, whose own run of ci.yml is waited for; the commit of any other publication gets a run here.
@@ -140,7 +150,7 @@ test('the release gates the exact build commit and only publishes after the buil
   const waiting = stepsOf(wait).find((step) => step.id === 'wait');
   assert.equal(waiting.env.SHA, call.with.ref);
   assert.deepEqual(gate.on.push.branches, ['main']);
-  for (const job of [build, desktop, engine]) assert.equal(job.if, "needs.plan.outputs.build == 'true'");
+  for (const job of [build, desktop, engine, setup]) assert.equal(job.if, "needs.plan.outputs.build == 'true'");
   assert.deepEqual(needsOf(publish).sort(), [
     'build',
     'bundle',
@@ -150,6 +160,7 @@ test('the release gates the exact build commit and only publishes after the buil
     'main_gate',
     'phone-lab',
     'plan',
+    'setup',
   ]);
   assert.equal(
     publish.if,
@@ -158,7 +169,9 @@ test('the release gates the exact build commit and only publishes after the buil
       "github.event_name != 'pull_request'",
       publishes,
       "(needs.main_gate.outputs.passed == 'true' || needs.gate.result == 'success')",
-      ...['build', 'desktop', 'engine', 'bundle', 'phone-lab'].map((job) => `needs.${job}.result == 'success'`),
+      ...['build', 'desktop', 'engine', 'setup', 'bundle', 'phone-lab'].map(
+        (job) => `needs.${job}.result == 'success'`
+      ),
     ].join(' && ')
   );
   // A phone is paired with the bundle that is published, not with a build of its own.
@@ -166,7 +179,7 @@ test('the release gates the exact build commit and only publishes after the buil
   // The bundle packs what the build jobs made. The app and the core come from checkouts stamped with one version; the engine learns the
   // core's from the core.
   assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'engine', 'plan']);
-  for (const job of [build, desktop]) {
+  for (const job of [build, desktop, setup]) {
     const stamp = stepsOf(job).find((step) => step.name === 'Stamp the version');
     assert.equal(stamp?.run, 'node scripts/set-core-version.mjs "$VERSION"');
     assert.equal(stamp.env.VERSION, '${{ needs.plan.outputs.version }}');
@@ -554,8 +567,10 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   // The engine host builds two of its crates by path.
   assert.deepEqual(selected(['native/desktop/crates/coy-page-link/src/link.rs']), ['desktop', 'engine', 'rustfmt']);
   assert.deepEqual(selected(['native/coy-engine/crates/coy-engine-host/src/host.rs']), ['engine', 'rustfmt']);
-  // Installing and updating shares nothing with the core or the desktop.
-  assert.deepEqual(selected(['native/install/crates/coy-release/src/lib.rs']), ['install', 'rustfmt']);
+  // The desktop brings itself up to date with two crates of the installing folder, and has its icon. The setup and the starter are their own.
+  assert.deepEqual(selected(['native/install/crates/coy-release/src/lib.rs']), ['desktop', 'install', 'rustfmt']);
+  assert.deepEqual(selected(['native/install/icon/coy.ico']), ['desktop', 'install']);
+  assert.deepEqual(selected(['native/install/crates/coy-setup/src/lib.rs']), ['install', 'rustfmt']);
   // The desktop job checks the desktop crates notice, so the notice and its generator select it.
   assert.ok(selected(['LICENSES/rust-crates-desktop-NOTICE.txt']).includes('desktop'));
   assert.ok(selected(['scripts/rust-crates-notice.mjs']).includes('desktop'));
@@ -1074,6 +1089,16 @@ test('ci.yml: DESKTOP_CORE_CRATES matches the core crates native/desktop builds 
   const actual = [...lock.matchAll(/^name = "(mixdog-[^"]+)"$/gm)].map(([, name]) => name).sort();
   assert.deepEqual(listed, actual);
   assert.match(pathsRun, /flag desktop "\^\(native\/desktop\/\|native\/core\/crates\/\$\{DESKTOP_CORE_CRATES\}\//);
+  // The other crates by path come from the desktop's own folder, or bring it up to date.
+  const own = readdirSync(new URL('native/desktop/crates/', ROOT));
+  const others = [...lock.matchAll(/^name = "(coy-[^"]+)"$/gm)]
+    .map(([, name]) => name)
+    .filter((name) => !own.includes(name));
+  assert.ok(others.length > 0);
+  for (const name of others) {
+    const path = `native/install/crates/${name}/src/lib.rs`;
+    assert.ok(selected([path]).includes('desktop'), path);
+  }
 });
 
 test('ci.yml: PHONE_CORE_CRATES matches the core crates native/phone builds by path', () => {

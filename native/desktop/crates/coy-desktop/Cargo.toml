@@ -16,6 +16,11 @@ path = "src/main.rs"
 [features]
 # The page tab on the web, for a trial by hand (coy-page-link). No release is built with it.
 the-web = ["coy-page-link/the-web"]
+# Another GitHub for newer versions, and what the page About shows from a file, for a trial by hand (src/updates/trial.rs). No release has it.
+updates-trial = ["coy-release/stand-in"]
+
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
 
 [dependencies]
 gpui-kit.workspace = true
@@ -36,6 +41,9 @@ mixdog-protocol = { path = "../../../core/crates/mixdog-protocol" }
 mixdog-view-model = { path = "../../../core/crates/mixdog-view-model" }
 # The patterns that the core searches files with, to replace what was found and nothing else.
 mixdog-js = { path = "../../../core/crates/mixdog-js" }
+# Where an installed Coy lies, and how it gets a newer version (docs/adr/0028).
+coy-home = { path = "../../../install/crates/coy-home" }
+coy-release = { path = "../../../install/crates/coy-release" }
 # The release version the core's version gate compares (`set_app_version`, as the core's own binaries do).
 mixdog-rt = { path = "../../../core/crates/mixdog-rt" }
 # The local time a turn ended at (the version GPUI already locks).

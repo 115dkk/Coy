@@ -211,7 +211,13 @@ pub(crate) fn step_document(by: isize, window: &mut Window, cx: &mut App) {
 
 /// Closes the window, once its documents can go.
 pub fn close_window(window: &mut Window, cx: &mut App) {
-    if workbench(cx).is_none_or(|workbench| Workbench::may_close(workbench, window, cx)) {
+    close_window_and(window, cx, || ());
+}
+
+/// The same, and does `then` once it is certain that the window closes. The person may think better of it when a document is asked.
+pub fn close_window_and(window: &mut Window, cx: &mut App, then: fn()) {
+    if workbench(cx).is_none_or(|workbench| Workbench::may_close(workbench, then, window, cx)) {
+        then();
         window.remove_window();
     }
 }
@@ -317,7 +323,7 @@ impl Workbench {
         cx.set_global(Here::default());
         keys::bind(cx);
         let this = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| this.upgrade().is_none_or(|workbench| Workbench::may_close(workbench, window, cx)));
+        window.on_window_should_close(cx, move |window, cx| this.upgrade().is_none_or(|workbench| Workbench::may_close(workbench, || (), window, cx)));
         let prefs = BenchPrefs::get(cx).clone();
         let side_keys = cx.focus_handle();
         let hears = vec![
@@ -600,8 +606,8 @@ impl Workbench {
         });
     }
 
-    /// Whether the window can close now. Otherwise the documents are asked one after another, and it closes when all of them can go.
-    fn may_close(workbench: Entity<Workbench>, window: &mut Window, cx: &mut App) -> bool {
+    /// Whether the window can close now. Otherwise the documents are asked one after another, and when all of them can go it does `then` and closes.
+    fn may_close(workbench: Entity<Workbench>, then: fn(), window: &mut Window, cx: &mut App) -> bool {
         let pages = workbench.read(cx).pages(cx);
         if pages.is_empty() {
             return true;
@@ -609,7 +615,7 @@ impl Workbench {
         use gpui_kit::component::WindowExt;
         // It asks already.
         if !window.has_active_dialog(cx) {
-            window.defer(cx, move |window, cx| Workbench::ask_all(workbench, pages, Rc::default(), window, cx));
+            window.defer(cx, move |window, cx| Workbench::ask_all(workbench, pages, Rc::default(), then, window, cx));
         }
         false
     }
@@ -620,7 +626,14 @@ impl Workbench {
     }
 
     /// Asks these pages one after another, and closes the window when all pages can go. `given_up` are those whose text the person does not want.
-    fn ask_all(workbench: Entity<Workbench>, pages: Vec<Entity<pane::Page>>, given_up: Rc<RefCell<HashSet<EntityId>>>, window: &mut Window, cx: &mut App) {
+    fn ask_all(
+        workbench: Entity<Workbench>,
+        pages: Vec<Entity<pane::Page>>,
+        given_up: Rc<RefCell<HashSet<EntityId>>>,
+        then: fn(),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let goes = {
             let given_up = given_up.clone();
             Rc::new(move |page: &Entity<pane::Page>, _: &mut Window, cx: &mut App| {
@@ -636,9 +649,10 @@ impl Workbench {
             let written = |page: &&Entity<pane::Page>| pane::holds_changes(page, cx) && !given_up.borrow().contains(&page.entity_id());
             let again: Vec<_> = all.iter().filter(written).cloned().collect();
             if !again.is_empty() {
-                return Workbench::ask_all(workbench, again, given_up, window, cx);
+                return Workbench::ask_all(workbench, again, given_up, then, window, cx);
             }
             all.iter().for_each(|page| pane::ended(page, window, cx));
+            then();
             // With the last window the program ends, and what they have told the core is to get there.
             let leaving = window.spawn(cx, async move |cx| {
                 cx.background_executor().timer(LEAVE).await;

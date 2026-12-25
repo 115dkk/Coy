@@ -181,7 +181,10 @@ fn the_update_row_points_to_manual_downloads_instead_of_an_install_command() {
         assert!(row.level == Level::Warn);
         assert_eq!(
             row.detail_text(),
-            format!("v1.5.0 · update available → v1.5.1 · Coy does not update itself yet. Download 1.5.1 from {}", mixdog_brand::release_page("v1.5.1"))
+            format!(
+                "v1.5.0 · update available → v1.5.1 · An installed Coy gets 1.5.1 by itself, through its desktop app. Otherwise download it from {}",
+                mixdog_brand::release_page("v1.5.1")
+            )
         );
         assert!(row.fix.is_none());
         update["updateAvailable"] = json!(false);
@@ -189,7 +192,10 @@ fn the_update_row_points_to_manual_downloads_instead_of_an_install_command() {
         assert!(row.level == Level::Ok);
         assert_eq!(
             row.detail_text(),
-            format!("v1.5.0 · up to date · Coy does not update itself yet. New versions are published at {}", mixdog_brand::RELEASES_PAGE)
+            format!(
+                "v1.5.0 · up to date · An installed Coy updates itself, through its desktop app. New versions are published at {}",
+                mixdog_brand::RELEASES_PAGE
+            )
         );
     }
 }

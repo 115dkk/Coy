@@ -27,6 +27,8 @@ mod net;
 mod proof;
 mod releases;
 mod room;
+#[cfg(any(test, feature = "stand-in"))]
+pub mod stand_in;
 mod unpack;
 mod work;
 

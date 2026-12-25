@@ -54,7 +54,7 @@ pub fn verdict(status: &LinkStatus) -> Verdict {
     match status {
         LinkStatus::Connecting | LinkStatus::Reconnecting { .. } | LinkStatus::Replacing { .. } => Verdict::Wait,
         LinkStatus::Ready => Verdict::Pass("the core accepted this desktop and the link is ready".to_owned()),
-        LinkStatus::Closed { reason } => Verdict::Fail(format!("the link closed: {reason}")),
+        LinkStatus::Closed { reason, .. } => Verdict::Fail(format!("the link closed: {reason}")),
         LinkStatus::Exited { exit } => Verdict::Fail(format!("the core ended: {exit}")),
         LinkStatus::OtherVersion { app, core } => Verdict::Fail(format!("the core is {core}, this desktop {app}")),
     }
@@ -67,7 +67,10 @@ pub fn observe(status: &LinkStatus) {
     }
     match verdict(status) {
         Verdict::Wait => {}
-        Verdict::Pass(why) => finish(0, &why),
+        Verdict::Pass(why) => {
+            crate::updates::arrived_in_a_check();
+            finish(0, &why)
+        }
         Verdict::Fail(why) => finish(1, &why),
     }
 }
@@ -81,7 +84,10 @@ mod tests {
         assert_eq!(verdict(&LinkStatus::Connecting), Verdict::Wait);
         assert_eq!(verdict(&LinkStatus::Reconnecting { attempt: 2 }), Verdict::Wait);
         assert!(matches!(verdict(&LinkStatus::Ready), Verdict::Pass(_)));
-        assert_eq!(verdict(&LinkStatus::Closed { reason: "coy: no core".to_owned() }), Verdict::Fail("the link closed: coy: no core".to_owned()));
+        assert_eq!(
+            verdict(&LinkStatus::Closed { reason: "coy: no core".to_owned(), own_core: false }),
+            Verdict::Fail("the link closed: coy: no core".to_owned())
+        );
         let refused = LinkStatus::OtherVersion { app: "1.5.8".to_owned(), core: "0.1.0".to_owned() };
         assert_eq!(verdict(&refused), Verdict::Fail("the core is 0.1.0, this desktop 1.5.8".to_owned()));
         assert!(matches!(verdict(&LinkStatus::Exited { exit: "exit code 2".to_owned() }), Verdict::Fail(_)));

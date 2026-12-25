@@ -14,6 +14,8 @@ use mixdog_app_protocol::v2::reach::{
 };
 use serde_json::{Value, json};
 
+use crate::widgets::Weight;
+
 pub const PORTS: std::ops::RangeInclusive<u16> = 1024..=65535;
 
 /// The core says of every removal that the disk does not have it yet, and takes it back once it has. That is no alarm before it lasts.
@@ -129,16 +131,6 @@ pub enum Said {
     },
     NotRenamed(String),
     NotSaved(String),
-}
-
-/// How much a notice asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Weight {
-    /// It is told, and that is all.
-    Quiet,
-    Warning,
-    /// Somebody could get in who should not.
-    Grave,
 }
 
 /// What the person can do about it right there.

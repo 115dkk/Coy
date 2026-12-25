@@ -43,11 +43,19 @@ Today a person downloads an archive, unpacks it into a new folder and starts the
 
 `coy-setup` installed the real pre.23 on Linux in 6 s, went on from 81 MB after it was broken off, and removed Coy with its core while both ran.
 
-- **Windows has no `VCRUNTIME140.dll` by itself.** The setup and the starter carry the C library. The programs of pre.23 do not, and the engine wants `MSVCP140.dll` as well: on a computer where nobody has installed Microsoft's redistributable, Coy is installed and does not start.
+- **Windows has no `VCRUNTIME140.dll` by itself.** The setup and the starter carry the C library. The programs of pre.23 do not, and the engine wants `MSVCP140.dll` as well: on a computer where nobody has installed Microsoft's redistributable, Coy is installed and does not start. The bundle has all of it since, and a release fails when a program lacks a library that Windows does not bring.
 - **The version under "Installed apps"** would grow old, since Coy updates itself without the setup. The version that arrives writes it there. Chrome, Squirrel and Velopack do so with each update.
 - **A program that removes itself.** Windows deletes no program that runs, and winget waits for the one that it started. So the program moves its own file out of the home, deletes the home, and ends with a number that is true. A copy deletes that file, and Windows the copy, as rustup does it.
 - **GitHub answers an address sixty times an hour**, and an Internet café has one. Then the setup puts in its own version, which it finds without asking for the list.
 - **The entry goes after the versions**, not before them. If removing breaks off, it can be begun again from "Installed apps".
+
+## Found with the desktop (2026-12-24)
+
+- **A second window stays with the version that runs.** The core takes only a desktop of its own version, so whoever starts Coy while a window is open or a task runs gets another window of the running version, also when a newer one is ready. An older core that nobody uses any more, as when it only waits for a phone, finishes what it does and is replaced without a question.
+- **What counts as arrived.** Only a core that has taken the desktop. A core that cannot be started, or ends while it starts, counts against a version that has never worked on this computer. Everything else says nothing about the version: a core that is slow or waits for a decision, another Coy in the way, a window that was closed before the core could answer.
+- **A desktop without a window ends after three minutes**, not counting the time that the computer sleeps.
+- **The core no longer asks GitHub at its start** when the desktop starts it, which was one more question at each start.
+- **After going back, a version between the two can come.** Whoever goes back from the third to the first gets the second as an update, if it was released with a proof.
 
 ## To be found out next
 

@@ -472,7 +472,7 @@ test('publishing makes a new tag at the built commit, and never publishes under 
     const work = mkdtempSync(join(base, 'work-'));
     copyTo(work, SCRIPTS);
     mkdirSync(join(work, 'dist'));
-    for (const file of ['notes.md', 'dist/a.tar.gz', 'dist/b.zip', 'dist/SHA256SUMS'])
+    for (const file of ['notes.md', 'dist/a.tar.gz', 'dist/b.zip', 'dist/coy-setup-c', 'dist/SHA256SUMS'])
       writeFileSync(join(work, file), '');
     const env = {
       TAG: tag,
@@ -500,7 +500,7 @@ test('publishing makes a new tag at the built commit, and never publishes under 
   };
   const created = (tag, at, kind) =>
     `release create ${tag} --repo owner/repo ${at} ${kind} --title Coy ${tag} ` +
-    `--notes-file notes.md dist/a.tar.gz dist/b.zip dist/SHA256SUMS dist/coy-${tag.slice(1)}.sigstore.json`;
+    `--notes-file notes.md dist/a.tar.gz dist/b.zip dist/coy-setup-c dist/SHA256SUMS dist/coy-${tag.slice(1)}.sigstore.json`;
   const pre = '--prerelease --latest=false';
   // A later merge that leaves the workflows alone changes nothing for this release.
   commit('third', 'native/core/b.rs');
@@ -517,7 +517,7 @@ test('publishing makes a new tag at the built commit, and never publishes under 
     // Each archive is held against the proof for what an installed Coy asks of it, before anything is published.
     assert.deepEqual(
       proved.map((line) => line.split(' ')[1]),
-      ['dist/a.tar.gz', 'dist/b.zip']
+      ['dist/a.tar.gz', 'dist/b.zip', 'dist/coy-setup-c']
     );
     // The run's own commit: for an existing tag that is main's tip, and not the commit that was built.
     for (const line of proved) assert.match(line, / --source-digest the-runs-own .*release\.yml@refs\/heads\/main/);
@@ -552,7 +552,7 @@ test('publishing makes a new tag at the built commit, and never publishes under 
 test('the notes name the version, what changed since the last one and the files', () => {
   const work = join(base, 'notes');
   mkdirSync(join(work, 'dist'), { recursive: true });
-  for (const file of ['a.tar.gz', 'b.zip']) writeFileSync(join(work, 'dist', file), file);
+  for (const file of ['a.tar.gz', 'b.zip', 'coy-setup-c']) writeFileSync(join(work, 'dist', file), file);
   const notes = (env) => {
     const { status, said } = run(scriptOf('publish', 'Write the checksums and the notes'), work, {
       TAG: 'v0.1.0-pre.2',
@@ -573,11 +573,11 @@ test('the notes name the version, what changed since the last one and the files'
   );
   assert.match(
     text,
-    /\(https:\/\/github\.com\/owner\/repo\/compare\/v0\.1\.0-pre\.1\.\.\.v0\.1\.0-pre\.2\)\n\n## Files\n\n- `coy-0\.1\.0-pre\.2-\*`/
+    /\(https:\/\/github\.com\/owner\/repo\/compare\/v0\.1\.0-pre\.1\.\.\.v0\.1\.0-pre\.2\)\n\n## Files\n\n- \*\*Start here:\*\* `coy-setup-win32-x64\.exe` .*\n- `coy-0\.1\.0-pre\.2-\*`/
   );
   assert.match(
     readFileSync(join(work, 'dist/SHA256SUMS'), 'utf8'),
-    /^[0-9a-f]{64} {2}a\.tar\.gz\n[0-9a-f]{64} {2}b\.zip\n$/
+    /^[0-9a-f]{64} {2}a\.tar\.gz\n[0-9a-f]{64} {2}b\.zip\n[0-9a-f]{64} {2}coy-setup-c\n$/
   );
   assert.match(
     notes({ TAG: 'v0.1.0', PRERELEASE: 'false', CHANGES: '' }),

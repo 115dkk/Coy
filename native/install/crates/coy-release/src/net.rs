@@ -128,8 +128,8 @@ pub(crate) struct Wire {
     /// In each `span` at least so many bytes have to come.
     pub span: Duration,
     pub least: u64,
-    #[cfg(test)]
-    pub here: Option<crate::tests::Here>,
+    #[cfg(any(test, feature = "stand-in"))]
+    pub here: Option<crate::stand_in::Here>,
 }
 
 impl Default for Wire {
@@ -140,7 +140,7 @@ impl Default for Wire {
             small: Duration::from_secs(60),
             span: Duration::from_secs(120),
             least: 64 * 1024,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "stand-in"))]
             here: None,
         }
     }
@@ -156,8 +156,8 @@ impl Wire {
             .unversioned_rustls_crypto_provider(cryptography)
             // The system's, as in the person's browser: the certificate of a company's proxy is among them.
             .root_certs(RootCerts::PlatformVerifier);
-        #[cfg(test)]
-        let tls = tls.root_certs(self.here.as_ref().map_or(RootCerts::PlatformVerifier, crate::tests::Here::roots));
+        #[cfg(any(test, feature = "stand-in"))]
+        let tls = tls.root_certs(self.here.as_ref().map_or(RootCerts::PlatformVerifier, crate::stand_in::Here::roots));
         let config = Agent::config_builder()
             .tls_config(tls.build())
             .https_only(true)
@@ -173,7 +173,7 @@ impl Wire {
             .timeout_recv_response(Some(self.silence))
             .timeout_per_read(Some(self.silence))
             .timeout_per_write(Some(self.silence));
-        #[cfg(test)]
+        #[cfg(any(test, feature = "stand-in"))]
         if let Some(here) = &self.here {
             return here.agent(config.proxy(None).build());
         }

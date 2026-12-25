@@ -23,7 +23,7 @@ The upstream CI (27 workflows, about 13,000 lines, with about 21,500 lines of sc
    - Pushing a pre-release tag is a publication, so it is the owner's decision.
 5. **What a pre-release carries for now:** the core's three programs (`mixdogd`, `mixdog`, `mixdog-askpass`) and the Office templates the core reads beside `mixdogd`.
    - Not an npm package: its name `mixdog` would replace an installed Mixdog (ADR 0007).
-   - The programs never update themselves, because the core's updater treats an install outside `node_modules` as a development install.
+   - The core never updates itself, because its updater treats an install outside `node_modules` as a development install. Since ADR 0028 the desktop does it, for a Coy that the setup installed.
    - The GPUI desktop and the spike programs join the build matrix as they exist.
 6. **Upstream assets:** the Postgres runtime that `core-pg` tests with is the upstream release asset named in `src/runtime/memory/data/runtime-manifest.json`, pinned by SHA-256. Tests keep using it until Coy builds its own runtime as part of the Brand move.
 7. **Dependency audit:** the root npm production dependencies and every `Cargo.lock`, weekly and on lockfile changes. Dependabot covers the root npm manifest, `packages/protocol-client`, the Cargo workspaces and the actions.

@@ -27,11 +27,15 @@ use tokio::runtime::{Handle, Runtime};
 use tokio::sync::{broadcast::error::RecvError, mpsc, oneshot, watch};
 
 use crate::attachments::{self, Prompt};
-use crate::idle;
+use crate::{idle, updates};
 
 /// The core's message to show a notification, and its question whether this desktop can.
 pub const SHOW_NOTIFICATION: &str = "host/notification/show";
 const NOTIFICATION_STATUS: &str = "host/notification/status";
+
+/// Tells a core that the desktop that starts it looks for newer versions, or that the person does not want anybody to: then it does not ask
+/// GitHub as well (`mixdog_core_domains::domains::update`).
+const LOOKS_FOR_UPDATES: &str = "COY_DESKTOP_LOOKS_FOR_UPDATES";
 
 /// How many sessions the side panel knows, archived ones and those of sub-agents among them (the newest first).
 const LIST_LIMIT: usize = 5000;
@@ -48,6 +52,8 @@ pub enum LinkStatus {
     /// Terminal: the core could not be found or started, or the client closed.
     Closed {
         reason: String,
+        /// It is this version's own core that cannot be started or ends at its start. The version before may do better.
+        own_core: bool,
     },
     /// Terminal: the core that runs is another version of Coy, and a core takes clients of its own version only. It goes on
     /// for whoever uses it until the person has it stopped ([`Begin::Replace`]).
@@ -77,9 +83,16 @@ impl LinkStatus {
             ClientError::VersionRefused { server_version, client_version, .. } => {
                 LinkStatus::OtherVersion { app: client_version.clone(), core: server_version.clone() }
             }
-            other => LinkStatus::Closed { reason: client_error_line(other) },
+            other => LinkStatus::Closed { reason: client_error_line(other), own_core: false },
         }
     }
+}
+
+/// Why there is no core. One that is not ready in time may only be slow, and one that waits for a decision of the person's would do so with any
+/// version.
+fn no_core(error: &EnsureError) -> LinkStatus {
+    let own_core = matches!(error, EnsureError::Spawn { .. } | EnsureError::EndedBeforeServing { .. });
+    LinkStatus::Closed { reason: error.to_string(), own_core }
 }
 
 /// What a new link does first.
@@ -248,14 +261,21 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
     };
     // The desktop owns the core it starts: an ordinary child, not a detached one. The host keeps that child's capture,
     // which `ensure_core` drops, so the desktop learns when the core it started ends.
-    let options = EnsureOptions { detached: false, log: Arc::new(|line: &str| log::info!("{line}")), ..EnsureOptions::default() };
+    let env = vec![(LOOKS_FOR_UPDATES.into(), "1".into())];
+    let options = EnsureOptions { detached: false, log: Arc::new(|line: &str| log::info!("{line}")), env, ..EnsureOptions::default() };
     let host = KeepCapture { inner: SystemHost::new(&options), capture: Mutex::new(None) };
+    let waiting = |running| send(LinkEvent::Status(LinkStatus::Replacing { running }));
     match begin {
+        // An update has left the core of the version before running, and nobody uses it any more.
+        Begin::Connect if left_over(&host) => {
+            if let Err(error) = stop_running(&host, waiting).await {
+                log::warn!("the core of the version before could not be ended: {error}");
+            }
+        }
         Begin::Connect => {}
         Begin::Replace => {
-            let waiting = |running| send(LinkEvent::Status(LinkStatus::Replacing { running }));
             if let Err(error) = stop_running(&host, waiting).await {
-                send(LinkEvent::Status(LinkStatus::Closed { reason: error.to_string() }));
+                send(LinkEvent::Status(LinkStatus::Closed { reason: error.to_string(), own_core: false }));
                 return;
             }
         }
@@ -265,7 +285,7 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
     let view = match wait_for_core(&host, options.ready_timeout, POLL).await {
         Ok(view) => view,
         Err(error) => {
-            send(LinkEvent::Status(LinkStatus::Closed { reason: error.to_string() }));
+            send(LinkEvent::Status(no_core(&error)));
             return;
         }
     };
@@ -333,6 +353,10 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
             Ok(_) => {}
         }
     }
+}
+
+fn left_over(host: &impl CoreHost) -> bool {
+    host.read_discovery().is_ok_and(|view| view.is_some_and(|view| host.runs(view.discovery.pid) && updates::start::is_left_over(&view)))
 }
 
 /// How often the desktop looks at a core that finishes its work.
@@ -1010,7 +1034,7 @@ pub(crate) mod tests {
         assert!(!state.offers(Begin::Connect), "the client reconnects on its own");
         assert!(state.on_status(1, LinkStatus::Exited { exit: "killed by signal SIGKILL".into() }));
         assert!(state.offers(Begin::Connect) && !state.offers(Begin::Replace), "no other core to stop");
-        assert!(!state.on_status(1, LinkStatus::Closed { reason: "coy: client closed".into() }), "an ended link keeps its first cause");
+        assert!(!state.on_status(1, LinkStatus::Closed { reason: "coy: client closed".into(), own_core: false }), "an ended link keeps its first cause");
         assert_eq!(state.status, LinkStatus::Exited { exit: "killed by signal SIGKILL".into() });
     }
 
@@ -1044,7 +1068,7 @@ pub(crate) mod tests {
     #[test]
     fn a_new_link_drops_the_old_one() {
         let mut state = LinkState::default();
-        state.on_status(1, LinkStatus::Closed { reason: "core is not ready".into() });
+        state.on_status(1, LinkStatus::Closed { reason: "core is not ready".into(), own_core: false });
         assert_eq!(state.begin(Begin::Connect), Some(2));
         assert_eq!(state.status, LinkStatus::Connecting);
         assert!(state.begin(Begin::Connect).is_none(), "once, until the new link ends");

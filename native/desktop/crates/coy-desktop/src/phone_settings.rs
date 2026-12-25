@@ -29,7 +29,7 @@ use crate::strings::{I18n, elapsed, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
-use state::{Ask, Notice, PORTS, Page, Refusal, Remedy, Step, Weight, beside, port_of};
+use state::{Ask, Notice, PORTS, Page, Refusal, Remedy, Step, beside, port_of};
 
 /// The pages of Windows' settings that Microsoft names for this (https://learn.microsoft.com/windows/apps/develop/launch/launch-settings):
 /// the firewall is behind the first, and whether a network is private behind the second.
@@ -393,11 +393,6 @@ impl PhonePanel {
     // ── what is on the page ──
 
     fn notice(&self, notice: &Notice, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let (wash, icon, ink) = match notice.weight {
-            Weight::Quiet => (app.hover, IconName::Info, app.icon_muted),
-            Weight::Warning => (app.warning_wash, IconName::TriangleAlert, app.warning),
-            Weight::Grave => (app.danger_wash, IconName::TriangleAlert, app.danger),
-        };
         let args: Vec<(&str, Arg<'_>)> = notice.args.iter().map(|(name, value)| (*name, Arg::Str(value.as_str()))).collect();
         let text = t_with(cx, notice.text, &args);
         let connected = self.core.is_some();
@@ -440,20 +435,8 @@ impl PhonePanel {
             let words = open.then(|| widgets::muted(detail, app).code_font(cx).pl(px(15.)).line_clamp(8));
             v_flex().w_full().min_w_0().child(h_flex().child(title)).children(words)
         });
-        let icon = div().h(app.line_ui).flex().items_center().flex_none().child(Icon::new(icon).size(px(16.)).text_color(ink));
-        let words = div().text_size(app.font_ui).line_height(app.line_ui).text_color(app.text).child(text);
-        h_flex()
-            .id(SharedString::from(format!("notice-{}", notice.id)))
-            .w_full()
-            .items_start()
-            .gap(px(10.))
-            .px(px(14.))
-            .py(px(12.))
-            .rounded(app.radius_lg)
-            .bg(wash)
-            .child(icon)
-            .child(v_flex().flex_1().min_w_0().gap(px(10.)).child(words).children(remedy).children(message))
-            .into_any_element()
+        let below = remedy.map(IntoElement::into_any_element).into_iter().chain(message.map(IntoElement::into_any_element));
+        widgets::notice(SharedString::from(format!("notice-{}", notice.id)), notice.weight, text, below, app).into_any_element()
     }
 
     /// What another port means for the phones that know this one.
