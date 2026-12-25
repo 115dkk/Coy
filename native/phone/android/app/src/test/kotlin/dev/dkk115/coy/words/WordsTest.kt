@@ -12,6 +12,7 @@ import dev.dkk115.coy.model.Work
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -118,6 +119,19 @@ class WordsTest {
     }
 
     @Test
+    fun `a size has a space before its unit in every language`() {
+        val sizes = listOf(0L, 35L, 999L, 33_600L, 999_500L, 340_200_000L, 1_240_000_000L)
+        assertEquals("0 B, 35 B, 999 B, 34 KB, 1 MB, 340 MB, 1.2 GB", sizes.joinToString { words("en-rUS").bytes(it) }.replace('\u00a0', ' '))
+        for (phone in listOf("ko-rKR", "de-rDE", "es-rES", "fr-rFR", "it-rIT", "ja-rJP", "pt-rBR", "ru-rRU", "vi-rVN", "zh-rCN", "zh-rTW")) {
+            for (size in sizes) assertTrue("$phone: ${words(phone).bytes(size)}", Regex("[0-9.,]+\u00a0\\p{L}{1,2}").matches(words(phone).bytes(size)))
+        }
+        assertEquals(
+            listOf("35\u00a0B", "1,2\u00a0GB", "35\u00a0o", "1,2\u00a0ГБ"),
+            listOf("ko-rKR" to 1, "de-rDE" to 6, "fr-rFR" to 1, "ru-rRU" to 6).map {
+                words(it.first).bytes(sizes[it.second])
+            },
+        )
+    }
     fun `times are short, and a day is told once it matters`() {
         val now = ZonedDateTime.of(2026, 12, 23, 14, 30, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
         val ko = words("ko-rKR")
