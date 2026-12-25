@@ -4,6 +4,7 @@
     <string name="about">정보</string>
     <string name="add_computer">컴퓨터 추가</string>
     <string name="add_to_message">메시지에 추가</string>
+    <string name="agents">에이전트</string>
     <string name="allow">허용</string>
     <string name="allow_agent">이 에이전트에 허용</string>
     <string name="allow_agent_means">이 에이전트가 같은 종류의 요청을 하면 앞으로 묻지 않고 허용합니다.</string>
@@ -741,6 +742,12 @@
     <string name="this_phone">이 휴대폰</string>
     <string name="thought">깊이 있게 고민함</string>
     <string name="to_end">맨 아래로</string>
+    <string name="todo">단계</string>
+    <string name="todo_all_done">모든 단계 완료</string>
+    <string name="todo_done">완료한 단계 %1$d개</string>
+    <string name="todo_done_of">단계 %2$s개 중 %1$s개 완료</string>
+    <string name="todo_dropped">그만둔 단계</string>
+    <string name="todo_stopped">멈춤</string>
     <string name="try_again">다시 시도</string>
     <string name="turn_cancelled">취소됨</string>
     <string name="turn_cancelled_after">%1$s 후 작업 취소됨</string>

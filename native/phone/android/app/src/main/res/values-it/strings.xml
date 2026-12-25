@@ -4,6 +4,7 @@
     <string name="about">Informazioni</string>
     <string name="add_computer">Aggiungi un computer</string>
     <string name="add_to_message">Aggiungi al messaggio</string>
+    <string name="agents">Agenti</string>
     <string name="allow">Consenti</string>
     <string name="allow_agent">Consenti per questo agente</string>
     <string name="allow_agent_means">Se questo agente fa altre richieste dello stesso tipo, saranno consentite senza chiederti conferma.</string>
@@ -821,6 +822,12 @@
     <string name="this_phone">Questo telefono</string>
     <string name="thought">Pensato</string>
     <string name="to_end">Vai alla fine</string>
+    <string name="todo">Passaggi</string>
+    <string name="todo_all_done">Tutti i passaggi completati</string>
+    <string name="todo_done">Passaggi completati: %1$d</string>
+    <string name="todo_done_of">Passaggi: %1$s di %2$s completati</string>
+    <string name="todo_dropped">Passaggio scartato</string>
+    <string name="todo_stopped">Fermo</string>
     <string name="try_again">Riprova</string>
     <string name="turn_cancelled">Annullato</string>
     <string name="turn_cancelled_after">Annullato dopo %1$s</string>

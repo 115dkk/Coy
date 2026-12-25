@@ -73,7 +73,11 @@ function catalog(language) {
     key,
     key.slice(key.indexOf(': ') + 2),
   ]);
-  const english = new Map(labels);
+  // The few that are said in other words than their key has.
+  const said = [
+    ...source.matchAll(/english\.insert\(\s*("(?:[^"\\]|\\.)*")\.into\(\),\s*("(?:[^"\\]|\\.)*")\.into\(\)/g),
+  ];
+  const english = new Map([...labels, ...said.map(([, key, text]) => [literals(key)[0], literals(text)[0]])]);
   for (const [key, singular] of rename(json(join(CATALOGS, 'ui-plurals.json')))) {
     english.set(`${key}_one`, singular);
     english.set(`${key}_other`, english.get(key) ?? key);

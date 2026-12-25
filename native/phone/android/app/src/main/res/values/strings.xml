@@ -4,6 +4,7 @@
     <string name="about">About</string>
     <string name="add_computer">Add a computer</string>
     <string name="add_to_message">Add to the message</string>
+    <string name="agents">Agents</string>
     <string name="allow">Allow</string>
     <string name="allow_agent">Allow for this agent</string>
     <string name="allow_agent_means">When this agent asks for the same kind of thing, it is allowed without asking you.</string>
@@ -781,6 +782,12 @@
     <string name="this_phone">This phone</string>
     <string name="thought">Thought</string>
     <string name="to_end">Jump to the end</string>
+    <string name="todo">Steps</string>
+    <string name="todo_all_done">All steps done</string>
+    <string name="todo_done">Steps done: %1$d</string>
+    <string name="todo_done_of">Steps done: %1$s of %2$s</string>
+    <string name="todo_dropped">Dropped step</string>
+    <string name="todo_stopped">Stopped</string>
     <string name="try_again">Try again</string>
     <string name="turn_cancelled">Cancelled</string>
     <string name="turn_cancelled_after">Cancelled after %1$s</string>
