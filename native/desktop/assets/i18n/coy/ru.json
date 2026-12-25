@@ -545,6 +545,7 @@
   "Skip setup?": "Пропустить настройку?",
   "Small letters a to z, digits and hyphens, at most 64.": "До 64 символов: строчные латинские буквы от a до z, цифры и дефисы.",
   "Some attachments could not be brought back. Attach them again.": "Не удалось вернуть некоторые вложения. Прикрепите их снова.",
+  "Spent this month: {{spent}} of {{limit}}": "Потрачено в этом месяце: {{spent}} из {{limit}}",
   "Split down": "Разделить вниз",
   "Split right": "Разделить вправо",
   "Stage this part": "Добавить фрагмент в индекс",

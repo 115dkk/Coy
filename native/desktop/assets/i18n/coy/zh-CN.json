@@ -545,6 +545,7 @@
   "Skip setup?": "跳过设置？",
   "Small letters a to z, digits and hyphens, at most 64.": "只能使用小写字母（a 到 z）、数字和连字符，最多 64 个字符。",
   "Some attachments could not be brought back. Attach them again.": "部分附件无法恢复，请重新附加。",
+  "Spent this month: {{spent}} of {{limit}}": "本月已使用：{{spent}}，上限 {{limit}}",
   "Split down": "向下拆分",
   "Split right": "向右拆分",
   "Stage this part": "暂存这部分更改",

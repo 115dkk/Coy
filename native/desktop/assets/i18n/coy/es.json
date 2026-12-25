@@ -545,6 +545,7 @@
   "Skip setup?": "¿Saltar la configuración?",
   "Small letters a to z, digits and hyphens, at most 64.": "Hasta 64 caracteres: letras minúsculas de la a a la z, dígitos y guiones.",
   "Some attachments could not be brought back. Attach them again.": "No se pudieron recuperar algunos adjuntos. Adjúntalos de nuevo.",
+  "Spent this month: {{spent}} of {{limit}}": "Gastado este mes: {{spent}} de {{limit}}",
   "Split down": "Dividir hacia abajo",
   "Split right": "Dividir a la derecha",
   "Stage this part": "Preparar esta parte",

@@ -545,6 +545,7 @@
   "Skip setup?": "Bỏ qua thiết lập?",
   "Small letters a to z, digits and hyphens, at most 64.": "Tối đa 64 ký tự, chỉ gồm chữ cái thường từ a đến z, chữ số và dấu gạch nối.",
   "Some attachments could not be brought back. Attach them again.": "Không khôi phục được một số tệp đính kèm. Hãy đính kèm lại.",
+  "Spent this month: {{spent}} of {{limit}}": "Đã dùng tháng này: {{spent}} trên {{limit}}",
   "Split down": "Chia xuống dưới",
   "Split right": "Chia sang phải",
   "Stage this part": "Đưa phần này vào vùng chờ",
