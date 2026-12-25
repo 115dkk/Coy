@@ -980,6 +980,8 @@ impl Shell {
             }
             PickerEvent::Default(route) => this.make_default(route.clone(), cx),
             PickerEvent::Providers => this.show_settings(Category::Providers, cx),
+            // A conversation always has a model.
+            PickerEvent::Unset => {}
         }));
         let strip = composer.read(cx).runs().clone();
         self._subscriptions.push(Self::follow_strip(&strip, window, cx));

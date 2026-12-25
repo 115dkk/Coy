@@ -32,7 +32,7 @@ impl InstructionsPage {
         let subscription = cx.subscribe(&layers, |_, _, event: &PickerEvent, cx| match event {
             PickerEvent::Opened => cx.emit(PickerEvent::Opened),
             PickerEvent::Providers => cx.emit(PickerEvent::Providers),
-            PickerEvent::Picked(_) | PickerEvent::Default(_) => {}
+            PickerEvent::Picked(_) | PickerEvent::Unset | PickerEvent::Default(_) => {}
         });
         InstructionsPage { base, layers, on_layers: false, scroll, _subscription: subscription }
     }

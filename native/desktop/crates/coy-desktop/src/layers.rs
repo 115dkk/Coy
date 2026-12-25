@@ -193,7 +193,7 @@ impl LayersPanel {
             cx.subscribe(&scope, |_, _, event: &PickerEvent, cx| match event {
                 PickerEvent::Opened => cx.emit(PickerEvent::Opened),
                 PickerEvent::Providers => cx.emit(PickerEvent::Providers),
-                PickerEvent::Picked(_) | PickerEvent::Default(_) => {}
+                PickerEvent::Picked(_) | PickerEvent::Unset | PickerEvent::Default(_) => {}
             }),
         ];
         name.update(cx, |name, cx| name.focus(window, cx));
