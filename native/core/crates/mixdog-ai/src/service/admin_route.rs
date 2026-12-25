@@ -88,10 +88,12 @@ pub fn context_window_range(provider: &str, context_window: Option<&Value>, max_
 }
 
 pub fn default_context_window(served: f64, max_window: f64) -> f64 {
-    if served <= DEFAULT_CONTEXT_WINDOW_CEILING || js_round(DEFAULT_CONTEXT_WINDOW_CEILING / max_window * 10.0) >= 10.0 {
+    // Coy: the person can set the ceiling for all models (`DEFAULT_CONTEXT_WINDOW_CEILING` until then).
+    let Some(ceiling) = super::common_context::ceiling() else { return max_window };
+    if served <= ceiling || js_round(ceiling / max_window * 10.0) >= 10.0 {
         return served;
     }
-    DEFAULT_CONTEXT_WINDOW_CEILING
+    ceiling
 }
 
 pub fn acp_context_is_default(route: &Obj) -> bool {

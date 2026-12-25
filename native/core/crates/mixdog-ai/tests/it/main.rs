@@ -15,6 +15,7 @@ mod claude_floors;
 mod client_version_parsing;
 mod closed_port;
 mod codex_roster_cache;
+mod common_context;
 mod compat_chat_stream_rules;
 mod compat_listing_rules;
 mod compat_responses_rules;

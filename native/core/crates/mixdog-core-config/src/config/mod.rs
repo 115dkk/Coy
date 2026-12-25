@@ -162,6 +162,8 @@ pub const PUBLISHED_SUBTREES: &[&str] = &[
     auto_mode::SECTION,
     // Coy: ultracode's defaults, bounds, guide and directives (ADR 0022), for the app's Settings page.
     ultracode::SECTION,
+    // Coy: the size of the context for all models, for the app's Settings page.
+    mixdog_ai::service::common_context::SECTION,
 ];
 
 #[derive(Debug)]
