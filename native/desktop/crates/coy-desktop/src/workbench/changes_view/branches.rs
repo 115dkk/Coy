@@ -62,7 +62,7 @@ enum Line {
 
 /// What was typed as a name that Git takes for a branch: spaces and the signs that it does not take become hyphens. `None` when nothing is
 /// left. The rules are those of `git check-ref-format --branch`.
-fn as_name(typed: &str) -> Option<String> {
+pub(crate) fn as_name(typed: &str) -> Option<String> {
     let taken = |sign: char| !sign.is_whitespace() && !sign.is_control() && !"~^:?*[\\".contains(sign);
     let part = |part: &str| {
         let words: Vec<&str> = part.split(|sign| !taken(sign)).filter(|word| !word.is_empty()).collect();

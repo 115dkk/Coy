@@ -2,12 +2,14 @@
 //! its documents and a file that is written in two ways is opened once.
 
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use gpui_kit::{App, SharedString};
 use mixdog_protocol::ThreadSummary;
 
 use crate::project;
 use crate::strings::t;
+use crate::task_folder::Own;
 
 /// A folder, with the session that it is looked at from. It is cheap to clone.
 #[derive(Clone, Debug)]
@@ -16,6 +18,8 @@ pub struct Folder {
     /// It is the core's own folder for the sessions without a project, whose name says nothing to a person.
     unnamed: bool,
     thread: Option<SharedString>,
+    /// It is one that a task has for itself.
+    own: Option<Arc<Own>>,
 }
 
 /// Which folder it is, however it is written and whatever session it is looked at from.
@@ -25,22 +29,33 @@ pub struct FolderId(String);
 impl Folder {
     /// `path` is absolute, as the core names it.
     pub fn new(path: impl Into<SharedString>, thread: Option<&str>) -> Folder {
-        Folder { path: path.into(), unnamed: false, thread: thread.map(|thread| SharedString::from(thread.to_owned())) }
+        Folder { path: path.into(), unnamed: false, thread: thread.map(|thread| SharedString::from(thread.to_owned())), own: None }
     }
 
     /// Where a session works; `None` when the core does not say.
     pub fn of(session: &ThreadSummary) -> Option<Folder> {
         let (cwd, project) = (session.cwd.trim(), session.project_path.as_deref().map(str::trim).filter(|project| !project.is_empty()));
         let path = works_in(cwd, project, cfg!(windows))?;
-        Some(Folder { unnamed: project::Place::of(session) == project::Place::NoProject, ..Folder::new(path.to_owned(), Some(session.id.as_str())) })
+        let (unnamed, own) = (project::Place::of(session) == project::Place::NoProject, Own::of(session).map(Arc::new));
+        Some(Folder { unnamed, own, ..Folder::new(path.to_owned(), Some(session.id.as_str())) })
     }
 
     pub fn path(&self) -> &str {
         &self.path
     }
 
+    /// That of a task's own folder is made by the core. The person knows the project, and the branch that stands beside it.
     pub fn name(&self, cx: &App) -> SharedString {
-        if self.unnamed { t(cx, "No project") } else { project::name(&self.path).into() }
+        match &self.own {
+            _ if self.unnamed => t(cx, "No project"),
+            Some(own) => own.branch.iter().fold(project::name(&own.project), |name, branch| format!("{name} \u{b7} {branch}")).into(),
+            None => project::name(&self.path).into(),
+        }
+    }
+
+    /// The task that has it for itself, with its project.
+    pub fn own(&self) -> Option<&Arc<Own>> {
+        self.own.as_ref()
     }
 
     /// The session that this was made for. Another one of the same folder may be shown by now: [`super::here`] knows it.

@@ -173,7 +173,7 @@ impl Editor {
                 }
                 cx.notify();
             }
-            PickerEvent::Default(_) => {}
+            PickerEvent::Default(_) | PickerEvent::Unset => {}
         }));
         let place = match &before {
             Some(row) => Some(row.folder.clone().map_or(Place::NoProject, Place::Folder)),

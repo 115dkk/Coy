@@ -27,6 +27,9 @@ pub struct BenchPrefs {
     /// Messages for a commit that was not made yet, by the folder.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub commit_messages: std::collections::BTreeMap<String, String>,
+    /// Whether the last task of a project had a folder of its own, by the project's folder.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub task_folders: std::collections::BTreeMap<String, bool>,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,

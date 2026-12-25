@@ -5,6 +5,7 @@ use super::*;
 use crate::confirm::{Question, ask, ask_name};
 use crate::found::{self, Needle};
 use crate::session_search::SessionSearch;
+use crate::task_folder::Own;
 use gpui_kit::assets::IconName as Lucide;
 
 mod said;
@@ -182,6 +183,7 @@ impl Shell {
         let delete = (!automation).then(|| t(cx, "Delete…"));
         let clock = automation.then(|| Icon::new(Lucide::CalendarClock).size(px(14.)).flex_none().text_color(app.icon_muted));
         let place = self.place_of(summary, cx).folder().map_or_else(|| t(cx, "No project"), |folder| SharedString::from(folder.to_owned()));
+        let own = Own::of(summary).map(|own| chip::words(&own, cx));
         let restore = archived.then(|| {
             let (thread, title) = (id.clone(), title.clone());
             band_button("restore", Lucide::ArchiveRestore, t(cx, "Restore"), app).on_click(cx.listener(move |this, _, window, cx| {
@@ -204,6 +206,7 @@ impl Shell {
             .hover(|style| style.bg(if selected { app.row_selected } else { app.row_hover }).text_color(app.row_title_active))
             .children(clock)
             .child(div().min_w_0().flex_1().truncate().child(said::marked(title.clone(), needles, app)))
+            .children(own.as_ref().map(|_| chip::mark(app)))
             .children(project.map(|project| div().max_w(px(88.)).flex_none().truncate().text_size(app.font_meta).text_color(app.text_muted).child(project)))
             .children(status)
             .children(restore)
@@ -211,10 +214,11 @@ impl Shell {
             .when(self.pressed.as_ref() != Some(&id), |row| {
                 let title = title.clone();
                 row.tooltip(move |window, cx| {
-                    let (title, place) = (title.clone(), place.clone());
+                    let (title, place, own) = (title.clone(), place.clone(), own.clone());
                     Tooltip::element(move |_, cx| {
                         let app = AppTheme::global(cx);
-                        v_flex().max_w(px(360.)).child(title.clone()).child(div().text_size(app.font_meta).text_color(app.text_muted).child(place.clone()))
+                        let lines = v_flex().text_size(app.font_meta).text_color(app.text_muted).child(place.clone()).children(own.clone());
+                        v_flex().max_w(px(360.)).child(title.clone()).child(lines)
                     })
                     .build(window, cx)
                 })
@@ -258,7 +262,10 @@ impl Shell {
         session_menu(cx.entity().downgrade(), thread.to_owned(), title, offers(working, automation, cx), delete)
     }
 
-    fn archive_session(&mut self, thread: String, _: SharedString, _: &mut Window, cx: &mut Context<Self>) {
+    fn archive_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        if self.archive_with_folder(&thread, &title, window, cx) {
+            return;
+        }
         self.change_session(|client| Core::archive(client, thread, true), cx);
     }
 
@@ -295,6 +302,9 @@ impl Shell {
     }
 
     fn delete_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        if self.delete_with_folder(&thread, &title, window, cx) {
+            return;
+        }
         let about = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&title))]);
         let delete = t(cx, "Delete");
         let shell = cx.entity().downgrade();

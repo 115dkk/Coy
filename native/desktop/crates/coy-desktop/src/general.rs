@@ -23,6 +23,7 @@ use crate::prompt_cache::CacheGroup;
 use crate::prompt_rail;
 use crate::retention::SessionsGroup;
 use crate::strings::t;
+use crate::task_folder::list::TaskFolders;
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use crate::workbench::page;
@@ -64,6 +65,7 @@ pub struct GeneralPanel {
     about: Option<Entity<AboutYou>>,
     /// Made when the page is first drawn.
     sessions: Option<Entity<SessionsGroup>>,
+    folders: Entity<TaskFolders>,
 }
 
 impl GeneralPanel {
@@ -71,7 +73,8 @@ impl GeneralPanel {
         let cache = cx.new(|cx| CacheGroup::new(None, cx));
         cx.observe(&cache, |_, _, cx| cx.notify()).detach();
         let sizes = cx.new(|cx| ContextSizes::new(None, cx));
-        let mut panel = GeneralPanel { core: None, data: SiteData::Kept, compaction: None, error: None, cache, sizes, about: None, sessions: None };
+        let folders = cx.new(|cx| TaskFolders::new(None, cx));
+        let mut panel = GeneralPanel { core: None, data: SiteData::Kept, compaction: None, error: None, cache, sizes, about: None, sessions: None, folders };
         panel.set_core(core, cx);
         panel
     }
@@ -85,6 +88,7 @@ impl GeneralPanel {
         }
         self.cache.update(cx, |cache, cx| cache.set_core(core.clone(), cx));
         self.sizes.update(cx, |sizes, cx| sizes.set_core(core.clone(), cx));
+        self.folders.update(cx, |folders, cx| folders.set_core(core.clone(), cx));
         self.core = core;
         self.compaction = None;
         self.compaction(None, cx);
@@ -117,6 +121,7 @@ impl GeneralPanel {
         self.cache.update(cx, |cache, cx| cache.read(cx));
         self.read_about(cx);
         self.sizes.update(cx, |sizes, cx| sizes.read(cx));
+        self.folders.update(cx, |folders, cx| folders.read(cx));
     }
 
     fn clear_site_data(&mut self, cx: &mut Context<Self>) {
@@ -243,6 +248,7 @@ impl Render for GeneralPanel {
             .child(self.sizes.clone())
             .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
             .child(sessions)
+            .child(self.folders.clone())
     }
 }
 
