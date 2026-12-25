@@ -966,7 +966,12 @@ impl Shell {
                 let thread = transcript.read(cx).thread_id().to_owned();
                 this.open_attachment(thread, id.clone(), cx);
             }
-            TranscriptEvent::ShowUsage => this.show_settings(Category::Usage, cx),
+            TranscriptEvent::ShowUsage => {
+                this.show_page(Page::Settings, cx);
+                if let Some(settings) = &this.settings {
+                    settings.update(cx, |settings, cx| settings.show_limits(cx));
+                }
+            }
             TranscriptEvent::GoBack(point) => this.go_back(transcript.read(cx).thread_id().to_owned(), point.clone(), false, window, cx),
             TranscriptEvent::BranchOff(point) => this.branch_off(transcript.read(cx).thread_id().to_owned(), point.clone(), window, cx),
             TranscriptEvent::ChangeTurn { end, checkpoint, again } => {
