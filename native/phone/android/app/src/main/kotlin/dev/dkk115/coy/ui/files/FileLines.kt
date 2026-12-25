@@ -136,10 +136,11 @@ internal fun GoingLine(
 }
 
 /**
- * Whether trying once more is worth a button: neither a conversation that is gone comes back by that, nor a share that is over.
+ * Whether trying once more is worth a button: neither a conversation that is gone comes back by that, nor a share that is over. With a computer
+ * that is too old nobody can, and what was sent to it goes by itself once that is updated.
  */
 internal val Parcel.mayTryAgain
-    get() = stage == Stage.Failed && why?.mayGoOn != false && why != Hitch.NoSession && (comes || why != Hitch.Unreadable)
+    get() = stage == Stage.Failed && why?.mayGoOn != false && why != Hitch.NoSession && why != Hitch.TooOld && (comes || why != Hitch.Unreadable)
 
 /** It lies on this phone, and can be opened. */
 internal val Parcel.hasLanded get() = comes && stage == Stage.Done && place != null

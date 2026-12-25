@@ -542,7 +542,7 @@
     <string name="file_take">Получить</string>
     <string name="file_take_now">Получить сейчас по мобильной сети</string>
     <string name="file_take_wifi">По Wi-Fi</string>
-    <string name="file_too_old">Версия Coy на компьютере слишком старая для файлов. Обновите её и попробуйте снова.</string>
+    <string name="file_too_old">Версия Coy на компьютере слишком старая для файлов. Обновите её на компьютере.</string>
     <string name="file_unheard">Будет отправлен, когда появится связь с компьютером</string>
     <string name="file_unknown_here">На телефоне больше нет записи об этом файле. Отправьте его снова.</string>
     <string name="file_unknown_there">На компьютере больше нет записи об этом файле. Отправьте его оттуда снова.</string>

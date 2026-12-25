@@ -8,6 +8,7 @@ import dev.dkk115.coy.store.textWith
 import dev.dkk115.coy.ui.conversation.SentShown
 import dev.dkk115.coy.ui.conversation.Standing
 import dev.dkk115.coy.ui.conversation.sentShown
+import dev.dkk115.coy.ui.files.mayTryAgain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -199,5 +200,11 @@ class FilesTest {
         assertEquals(setOf("a", "b"), of(there).files.keys)
         assertEquals(Turn.Ask, of(there).turns["b"])
         assertEquals(listOf(true, false, false), listOf(there, there.copy(link = Link.Ended(End.Removed)), null).map { of(it).known })
+    }
+
+    @Test
+    fun `with a computer that is too old nobody can try again`() {
+        fun may(why: Hitch, comes: Boolean = false) = file("a", Stage.Failed, comes = comes).copy(why = why).mayTryAgain
+        assertEquals(listOf(false, false, true), listOf(Hitch.TooOld, Hitch.NoSession, Hitch.NoSpace).map(::may))
     }
 }

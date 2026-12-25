@@ -514,7 +514,7 @@
     <string name="file_take">Receber</string>
     <string name="file_take_now">Receber agora usando dados móveis</string>
     <string name="file_take_wifi">No Wi-Fi</string>
-    <string name="file_too_old">O Coy no computador é antigo demais para arquivos. Atualize-o e tente novamente.</string>
+    <string name="file_too_old">O Coy no computador é antigo demais para arquivos. Atualize-o no computador.</string>
     <string name="file_unheard">Será enviado ao conectar com o computador</string>
     <string name="file_unknown_here">Este celular não tem mais registro do arquivo. Envie-o novamente.</string>
     <string name="file_unknown_there">O computador não tem mais registro do arquivo. Envie-o novamente de lá.</string>

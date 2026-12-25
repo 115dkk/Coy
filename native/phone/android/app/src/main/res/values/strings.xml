@@ -486,7 +486,7 @@
     <string name="file_take">Receive</string>
     <string name="file_take_now">Receive now over mobile data</string>
     <string name="file_take_wifi">On Wi-Fi</string>
-    <string name="file_too_old">Coy on the computer is too old for files. Update it, then try again.</string>
+    <string name="file_too_old">Coy on the computer is too old for files. Update it there.</string>
     <string name="file_unheard">Will be sent when connected to the computer</string>
     <string name="file_unknown_here">This phone has no record of the file any more. Send it again.</string>
     <string name="file_unknown_there">The computer has no record of the file any more. Send it again from there.</string>

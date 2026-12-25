@@ -62,6 +62,16 @@ test('the app calls a conversation by one word', () => {
     assert.deepEqual(said, [], language);
   }
 });
+
+test('nobody is told to try again with a computer that is too old', () => {
+  // Where trying again helps, the sentence for it is the last one: this one must not end like that.
+  for (const [language, texts] of strings) {
+    const [old, other] = ['file_too_old', 'file_protocol'].map((name) => [...texts.get(name)[0]].reverse());
+    const alike = old.findIndex((letter, at) => letter !== other[at]);
+    assert.ok(alike >= 0 && alike <= 5, `${language}: ${texts.get('file_too_old')}`);
+  }
+});
+
 test('a text is written as Android reads it', () => {
   assert.equal(
     resource("it's {{count}} of {{name}} <b> & 5%", ['name', 'count']),

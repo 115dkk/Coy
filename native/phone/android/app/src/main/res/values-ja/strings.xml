@@ -458,7 +458,7 @@
     <string name="file_take">受信</string>
     <string name="file_take_now">今すぐモバイルデータで受信</string>
     <string name="file_take_wifi">Wi-Fiで受信</string>
-    <string name="file_too_old">コンピューターのCoyが古く、ファイルに対応していません。更新してからもう一度お試しください。</string>
+    <string name="file_too_old">コンピューターのCoyが古く、ファイルに対応していません。コンピューターでCoyを更新してください。</string>
     <string name="file_unheard">コンピューターへの接続時に送信します</string>
     <string name="file_unknown_here">このスマートフォンにファイルの記録がありません。もう一度送信してください。</string>
     <string name="file_unknown_there">コンピューターにファイルの記録がありません。コンピューターからもう一度送信してください。</string>

@@ -486,7 +486,7 @@
     <string name="file_take">Empfangen</string>
     <string name="file_take_now">Jetzt über mobile Daten empfangen</string>
     <string name="file_take_wifi">Im WLAN</string>
-    <string name="file_too_old">Coy auf dem Computer ist zu alt für Dateien. Aktualisieren Sie es und versuchen Sie es erneut.</string>
+    <string name="file_too_old">Coy auf dem Computer ist zu alt für Dateien. Aktualisieren Sie es dort.</string>
     <string name="file_unheard">Wird gesendet, sobald der Computer verbunden ist</string>
     <string name="file_unknown_here">Dieses Smartphone kennt die Datei nicht mehr. Senden Sie sie erneut.</string>
     <string name="file_unknown_there">Der Computer kennt die Datei nicht mehr. Senden Sie sie dort erneut.</string>
