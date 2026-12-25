@@ -5,6 +5,7 @@ mod ask;
 mod crash;
 mod download;
 mod proof;
+mod shared;
 mod tidy;
 mod unpack;
 

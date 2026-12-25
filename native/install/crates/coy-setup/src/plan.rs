@@ -1,34 +1,40 @@
 //! Everything that an installed Coy has besides its versions, as plain data. What installs makes all of it, and what removes takes away the
 //! same: there is one list.
-use coy_home::{Home, STARTER, Version};
+use coy_home::{Home, SETUP, STARTER, Version};
 use std::path::{Path, PathBuf};
 
 /// The id that the desktop gives its windows (`coy-desktop`, main.rs). A shortcut with the same one has its windows and a pinned icon be one.
 pub const IDENTITY: &str = "io.github._115dkk.coy.desktop";
 /// This program in the home, for removing Coy.
-pub const COPY: &str = if cfg!(windows) { "coy-setup.exe" } else { "coy-setup" };
+pub const COPY: &str = SETUP;
+/// What a key of the registry begins with that is for all accounts. Any other one is below `HKEY_CURRENT_USER`.
+pub const COMPUTER: &str = r"HKEY_LOCAL_MACHINE\";
 /// Where a person gets Coy by hand.
 pub const PAGE: &str = "https://github.com/115dkk/Coy/releases";
 /// As the repository names itself. The program is not signed, so Windows shows this name and vouches for nothing.
 const PUBLISHER: &str = "115dkk";
 
-/// Where everything goes on this computer, for this person alone.
+/// Where everything goes on this computer, for this person alone or for all accounts. What is for all accounts has nothing of a person's in it, so
+/// that the program with an administrator's rights cannot touch any of that.
 #[derive(Clone, Debug)]
 pub struct Places {
     pub home: Home,
-    /// The person's part of the Start menu, or of the list of programs on Linux.
+    /// The person's part of the Start menu, or of the list of programs on Linux, or the one that everybody sees.
     pub menu: PathBuf,
     /// Where a shortcut on the desktop would lie. Linux has none.
     pub desktop: Option<PathBuf>,
-    /// The entry under "Installed apps", below `HKEY_CURRENT_USER`.
+    /// The entry under "Installed apps". For all accounts it begins with [`COMPUTER`].
     pub entry: Option<String>,
     /// What the desktop writes down so that Windows shows its notifications by name, in the same place.
     pub notifications: Option<String>,
     /// What else Coy may have put on this computer while it ran.
     pub leftovers: Vec<PathBuf>,
+    /// The person's own part of a Coy that all accounts share (coy-home).
+    pub part: Option<PathBuf>,
     /// Conversations, settings, and what was made in tasks that work in no project.
     pub data: Option<PathBuf>,
-    /// The person's own folder. Coy starts there: it takes any other for the project that the person wants to work in.
+    /// The person's own folder. Coy starts there: it takes any other for the project that the person wants to work in. A shortcut for all accounts
+    /// has a variable in its place, which Windows fills in for whoever uses it.
     pub person: PathBuf,
 }
 
@@ -108,6 +114,7 @@ impl Places {
     pub fn entry(&self, version: &Version, size: u64, day: Option<String>) -> Option<Entry> {
         let text = |path: PathBuf| path.display().to_string();
         let copy = text(self.copy());
+        let whose = if self.home.is_shared() { " --all-accounts" } else { "" };
         let mut values = vec![
             ("DisplayName", Value::Text("Coy".into())),
             // Coy changes its version by itself, and puts this right when it has (coy-home).
@@ -116,8 +123,8 @@ impl Places {
             ("DisplayIcon", Value::Text(text(self.icon()))),
             ("InstallLocation", Value::Text(text(self.home.root().to_owned()))),
             ("URLInfoAbout", Value::Text("https://github.com/115dkk/Coy".into())),
-            ("UninstallString", Value::Text(format!("\"{copy}\" --uninstall"))),
-            ("QuietUninstallString", Value::Text(format!("\"{copy}\" --uninstall --quiet"))),
+            ("UninstallString", Value::Text(format!("\"{copy}\" --uninstall{whose}"))),
+            ("QuietUninstallString", Value::Text(format!("\"{copy}\" --uninstall{whose} --quiet"))),
             // In kilobytes.
             ("EstimatedSize", Value::Number(u32::try_from(size / 1024).unwrap_or(u32::MAX))),
             ("NoModify", Value::Number(1)),

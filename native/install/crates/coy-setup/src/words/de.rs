@@ -6,7 +6,12 @@ pub const WORDS: Words = Words {
 
     install_title: "Coy installieren",
     remove_title: "Coy entfernen",
-    welcome: "Coy, ein KI-Agent zum Programmieren, wird nur für Ihr Konto installiert. Administratorrechte sind nicht nötig.",
+    welcome: "Coy, ein KI-Agent zum Programmieren, wird installiert.",
+    for_me: "Nur für mich",
+    for_all: "Für alle Konten dieses Computers",
+    no_rights_needed: "Installation und Updates brauchen keine Administratorrechte.",
+    rights_needed: "Installation und Updates brauchen Administratorrechte.",
+    gives_way: "Das Coy, das nur für Ihr Konto installiert ist, wird entfernt. Ihre Unterhaltungen und Einstellungen bleiben.",
     folder: "Ordner: {folder}",
     room: "Benötigter Speicherplatz: etwa {size}",
     shortcut_box: "Verknüpfung auf dem Desktop anlegen",
@@ -23,13 +28,19 @@ pub const WORDS: Words = Words {
     installed: "Coy ist installiert",
     in_menu: "Sie finden Coy im Startmenü.",
     in_list: "Sie finden Coy in der Liste Ihrer Anwendungen.",
+    second_window: "Wenn Windows um Erlaubnis bittet, wählen Sie „Ja“. Der Fortschritt erscheint dann in einem neuen Fenster.",
 
     there: "Coy ist bereits installiert",
+    there_for_all: "Es ist für alle Konten dieses Computers installiert.",
+    own_too: "Ein weiteres Coy ist nur für Ihr Konto installiert.",
     version: "Version: {version}",
     repair_means: "„Reparieren“ lädt die neueste Version noch einmal herunter, installiert sie und legt die Verknüpfungen neu an.",
     repair_ask: "Coy schließen und reparieren?",
     remove_ask: "Coy entfernen?",
     remove_means: "Das Programm und seine Verknüpfungen werden gelöscht.",
+    remove_for_all: "Das Programm und seine Verknüpfungen werden für alle Konten dieses Computers gelöscht. Unterhaltungen und Einstellungen der anderen \
+                     Konten bleiben.",
+    give_way_ask: "Coy schließen und zu dem für alle Konten wechseln?",
     closes: "Offene Fenster von Coy werden geschlossen.",
     work_ends: "Laufende Aufgaben, die abgebrochen werden: {count}",
     data_stays: "Ihre Unterhaltungen, Einstellungen und ohne Projekt erstellten Dateien bleiben in {data}.",
@@ -51,6 +62,9 @@ pub const WORDS: Words = Words {
     remove: "Entfernen",
     retry: "Erneut versuchen",
     open_page: "Downloadseite öffnen",
+    open_folder: "Installationsordner öffnen",
+    install_for_all: "Für alle Konten installieren",
+    give_way: "Nur meins entfernen",
     details: "Details",
 
     offline: [
@@ -90,6 +104,8 @@ pub const WORDS: Words = Words {
         "Coy ließ sich nicht starten",
         "Falls Ihr Virenschutz Coy blockiert hat, lassen Sie Coy zu. Führen Sie das Setup dann noch einmal aus und wählen Sie „Reparieren“.",
     ],
+    no_rights: ["Administratorrechte sind nötig", "Stimmen Sie zu, wenn Sie gefragt werden, oder führen Sie dieses Setup als Administrator aus."],
+    in_use: ["Ein anderes Konto benutzt Coy", "Schließen Sie Coy in den anderen Konten oder melden Sie diese ab, und versuchen Sie es erneut."],
 
     go_on: "Fortfahren? [y/N] ",
     needs_yes: "Das ist kein Terminal. Mit --yes geht es ohne Rückfrage weiter.",

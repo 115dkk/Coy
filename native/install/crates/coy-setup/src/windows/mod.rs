@@ -1,22 +1,24 @@
-//! Windows: the dialog, the shell with its shortcuts, the entry under "Installed apps", and how a program deletes itself.
+//! Windows: the dialog, the shell with its shortcuts, the entry under "Installed apps", an administrator's rights, and how a program deletes itself.
 mod dialog;
 mod leaving;
+mod rights;
 mod shell;
 
-pub use dialog::{Dialog, Watcher, press};
+pub use dialog::{Dialog, Watcher, choose, press};
 pub use shell::{ThisSystem, read_shortcut};
 
 use crate::arguments::Arguments;
-use crate::pages::{Pages, Wish};
+use crate::pages::{Job, Known, Pages, Wish};
 use crate::{Ending, Failure, Setup};
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt as _;
+use std::ffi::{OsStr, OsString};
+use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::core::PWSTR;
 
 /// What has to happen before anything else. `Some` if this process is only there to delete what the one before it could not.
@@ -38,15 +40,29 @@ pub fn after_all() {
     leaving::at_the_end();
 }
 
-pub fn run(setup: Setup, arguments: &Arguments) -> ExitCode {
-    let places = &setup.places;
+pub fn run(setup: Setup, arguments: &Arguments, for_all: bool) -> ExitCode {
     let wish = match (arguments.uninstall, arguments.repair) {
         (true, _) => Wish::Remove,
         (_, true) => Wish::Repair,
         _ => Wish::Any,
     };
-    let (pages, first) = Pages::new(setup.words, places.home.root().to_owned(), places.data.clone(), &setup.found(), wish);
+    let known = |setup: &Setup| Known { folder: setup.places.home.root().to_owned(), found: setup.found() };
+    let all = setup.for_the_computer().map(|computer| (known(&computer), !setup.system.is_administrator()));
+    let (pages, first) = Pages::with_choice(setup.words, known(&setup), all, setup.places.data.clone(), wish, for_all);
     code(&Dialog::new(Arc::new(setup), pages, first).show(None))
+}
+
+/// The computer's part, with an administrator's rights. The first program waits for the number that this one ends with.
+pub fn run_second(computer: Setup, arguments: &Arguments) -> ExitCode {
+    let end_work = arguments.end_work;
+    let job = match &arguments.take {
+        Some(folder) => Job::Take(folder.clone()),
+        None if arguments.uninstall => Job::Remove { with_data: false, end_work },
+        None if arguments.repair => Job::Repair { end_work },
+        None => Job::Install { on_desktop: arguments.desktop_shortcut },
+    };
+    let (pages, first) = Pages::of_the_second(computer.words, computer.places.home.root().to_owned(), job);
+    code(&Dialog::new(Arc::new(computer), pages, first).show(None))
 }
 
 /// How a window ends the program.
@@ -74,9 +90,13 @@ pub fn languages() -> Vec<String> {
     names.split(|unit| *unit == 0).filter(|name| !name.is_empty()).map(String::from_utf16_lossy).collect()
 }
 
-/// `C:\Windows`. Its programs are started by their whole path, and not by a name that something else can have.
+/// `C:\Windows`. Its programs are started by their whole path, and not by a name that something else can have. Windows itself says where that is: a
+/// person can set the variable to something else, also for the programs that get an administrator's rights.
 fn windows_folder() -> PathBuf {
-    std::env::var_os("SystemRoot").map(PathBuf::from).filter(|folder| folder.is_absolute()).unwrap_or_else(|| r"C:\Windows".into())
+    let mut path = [0_u16; 1024];
+    // SAFETY: Windows gets the size with the buffer.
+    let length = unsafe { GetSystemWindowsDirectoryW(Some(&mut path)) } as usize;
+    path.get(..length).filter(|path| !path.is_empty()).map_or_else(|| r"C:\Windows".into(), |path| OsString::from_wide(path).into())
 }
 
 /// As Windows wants a text: in units of 16 bits, with a zero at its end.

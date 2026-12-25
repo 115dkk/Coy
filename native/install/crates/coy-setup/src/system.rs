@@ -1,6 +1,8 @@
 //! What the setup asks of the system beyond files. Behind this seam there is Windows or Linux in a program, and in a test something that writes
 //! down what it was told, so that what is installed and removed can be tried on any computer.
 use crate::plan::{Entry, Shortcut};
+use coy_home::Home;
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -24,10 +26,24 @@ pub trait System: Send + Sync {
     /// Runs `coyd` with these arguments, and gives back what it writes.
     fn ask_core(&self, coyd: &Path, arguments: &[&str]) -> io::Result<String>;
 
+    /// Whether a program runs for the same account as this one.
+    fn is_own(&self, program: &Program) -> bool;
+
     /// Starts Coy as a click on the shortcut does, and is not there to see what becomes of it.
     fn start(&self, shortcut: &Shortcut) -> io::Result<()>;
+    /// Shows the person a folder, where the system has a program for that.
+    fn open(&self, folder: &Path) -> io::Result<()>;
     /// Takes this program out of the home, also when it runs from there.
-    fn leave(&self, copy: &Path) -> io::Result<()>;
+    fn leave(&self, copy: &Path, is_for_all: bool) -> io::Result<()>;
+
+    /// Whether this program may change what all accounts share.
+    fn is_administrator(&self) -> bool;
+    /// Starts this program once more with an administrator's rights, for which the system asks the person, and waits until that one has ended. Gives
+    /// back the number that it ended with, or `None` if the person has said no.
+    fn as_administrator(&self, program: &Path, arguments: &[OsString]) -> io::Result<Option<u8>>;
+    /// Makes sure that nobody but the administrator can write to a home for all accounts, before anything is put there. The error is what is wrong
+    /// with a folder that somebody else has made.
+    fn keep_for_the_administrator(&self, home: &Home) -> io::Result<()>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

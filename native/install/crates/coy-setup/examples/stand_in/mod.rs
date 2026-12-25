@@ -1,9 +1,10 @@
 //! What the tests put in the place of GitHub, of a person's folders and of the system. The examples use it, and the library's own tests.
 #![allow(dead_code, clippy::unwrap_used, reason = "each of them needs a part of it, and stops with a panic")]
 
-use coy_home::{Home, PROGRAM, Version, version};
+use coy_home::{Home, PROGRAM, SETUP, Version, version};
 use coy_release::{Asset, Error, Progress, Release, Stop, Work};
-use coy_setup::{Entry, Failure, Free, Places, Program, Shortcut, Source, System, Value};
+use coy_setup::{COMPUTER, Entry, Failure, Free, Places, Program, Shortcut, Source, System, Value};
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,7 +14,8 @@ pub fn v(text: &str) -> Version {
     version(text).unwrap()
 }
 
-/// Everything that belongs to a person, in one folder: `home`, `menu`, `desktop`, `person`. `key` is a key of the registry for this test alone.
+/// Everything that belongs to a person, in one folder: `programs`, `menu`, `desktop`, `person`, and `part`, which is their part of a Coy that all
+/// accounts share. `key` is a key of the registry for this test alone.
 pub fn places(root: &Path, key: &str) -> Places {
     let person = root.join("person");
     Places {
@@ -23,8 +25,25 @@ pub fn places(root: &Path, key: &str) -> Places {
         entry: Some(format!(r"Software\Coy tests\{key}\Uninstall\Coy")),
         notifications: Some(format!(r"Software\Coy tests\{key}\AppUserModelId\Coy")),
         leftovers: vec![root.join("left by Coy")],
+        part: Some(root.join("part")),
         data: Some(person.join(".coy")).filter(|data| data.join("data").is_dir()),
         person,
+    }
+}
+
+/// The same for all accounts of this computer.
+pub fn places_for_all(root: &Path, key: &str) -> Places {
+    let everybody = root.join("everybody");
+    Places {
+        home: Home::for_all_at(everybody.join("Coy")),
+        menu: everybody.join("menu"),
+        desktop: Some(everybody.join("desktop")),
+        entry: Some(format!(r"{COMPUTER}Software\Coy tests\{key}\Uninstall\Coy")),
+        notifications: None,
+        leftovers: Vec::new(),
+        part: None,
+        data: None,
+        person: if cfg!(windows) { "%USERPROFILE%".into() } else { "/".into() },
     }
 }
 
@@ -34,14 +53,25 @@ pub struct Shelf {
     /// What the desktop of the version is, and its core.
     pub desktop: Vec<u8>,
     pub core: Vec<u8>,
+    /// The setup that it brings along, which is what a home for all accounts gets.
+    pub setup: Option<Vec<u8>>,
     pub fails: Mutex<Vec<Error>>,
+    pub home_of_all: Option<Home>,
     /// How long each part of the work takes, so that somebody can look at it.
     pub takes: Duration,
 }
 
 impl Shelf {
     pub fn with(newest: &str) -> Self {
-        Self { newest: v(newest), desktop: b"the desktop".to_vec(), core: vec![7; 100_000], fails: Mutex::default(), takes: Duration::ZERO }
+        Self {
+            newest: v(newest),
+            desktop: b"the desktop".to_vec(),
+            core: vec![7; 100_000],
+            setup: None,
+            fails: Mutex::default(),
+            home_of_all: None,
+            takes: Duration::ZERO,
+        }
     }
 
     fn progress(&self, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error> {
@@ -67,7 +97,8 @@ impl Shelf {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(folder.join("core")).unwrap();
         let core = Path::new("core").join(format!("coyd{}", std::env::consts::EXE_SUFFIX));
-        for (program, bytes) in [(Path::new(PROGRAM), &self.desktop), (&core, &self.core)] {
+        let setup = self.setup.as_ref().map(|setup| (Path::new(SETUP), setup));
+        for (program, bytes) in [(Path::new(PROGRAM), &self.desktop), (&core, &self.core)].into_iter().chain(setup) {
             std::fs::write(folder.join(program), bytes).unwrap();
             #[cfg(unix)]
             std::fs::set_permissions(folder.join(program), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
@@ -105,6 +136,19 @@ impl Source for Shelf {
         self.put_in(home, &release.version);
         Ok(())
     }
+
+    /// The file `next` in the folder says which version it is.
+    fn take_from(&self, work: &Work, folder: &Path, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<Option<Version>, Error> {
+        let Ok(next) = std::fs::read_to_string(folder.join("next")) else { return work.take_from(folder, stop, seen) };
+        let home = self.home_of_all.as_ref().expect("a test says where it is");
+        let next = v(&next);
+        if home.state().unwrap().current().is_some_and(|current| current >= next) {
+            return Ok(None);
+        }
+        self.progress(stop, seen)?;
+        self.put_in(home, &next);
+        Ok(Some(next))
+    }
 }
 
 /// A system made of files: a shortcut is one that says where it leads, and so is each key of the registry. What runs is what the test says.
@@ -123,7 +167,15 @@ pub struct Runs {
     pub stubborn: bool,
     /// The commands that the core got.
     pub asked: Vec<String>,
+    /// Those of the programs that run for another account.
+    pub of_others: Vec<u32>,
+    /// This program has no administrator's rights, and what it was told when it asked for them. Without a word the person says no.
+    pub is_nobody: bool,
+    pub answers: Vec<Answer>,
 }
+
+/// The second program: gets the switches of the first one, and gives back the number that it ends with.
+pub type Answer = Box<dyn FnOnce(&[OsString]) -> Option<u8> + Send>;
 
 impl Paper {
     pub fn new(root: &Path) -> Self {
@@ -201,7 +253,33 @@ impl System for Paper {
         Ok(())
     }
 
-    fn leave(&self, copy: &Path) -> io::Result<()> {
+    fn open(&self, _: &Path) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn leave(&self, copy: &Path, _: bool) -> io::Result<()> {
         if copy.is_file() { std::fs::remove_file(copy) } else { Ok(()) }
+    }
+
+    fn is_own(&self, program: &Program) -> bool {
+        !self.runs.lock().unwrap().of_others.contains(&program.id)
+    }
+
+    fn is_administrator(&self) -> bool {
+        !self.runs.lock().unwrap().is_nobody
+    }
+
+    fn as_administrator(&self, _: &Path, arguments: &[OsString]) -> io::Result<Option<u8>> {
+        let mut answers = std::mem::take(&mut self.runs.lock().unwrap().answers);
+        if answers.is_empty() {
+            return Ok(None);
+        }
+        let answer = answers.remove(0);
+        self.runs.lock().unwrap().answers = answers;
+        Ok(answer(arguments))
+    }
+
+    fn keep_for_the_administrator(&self, _: &Home) -> io::Result<()> {
+        Ok(())
     }
 }

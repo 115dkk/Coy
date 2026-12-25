@@ -42,9 +42,13 @@ impl GitHub {
 
     /// What comes after the version that is to be started in `home`, which is the running one or an update that waits for the next start. A Coy
     /// that lies in no home has [`ask_from`](Self::ask_from).
+    ///
+    /// In a shared home it is what comes after the version of all accounts, also for somebody who went back from that: nothing older ever gets
+    /// there.
     pub fn ask(&mut self, home: &Home, running: &Version) -> Asked {
         let state = home.state().unwrap_or_default();
-        let from = state.current().filter(|current| home.has(current)).unwrap_or_else(|| running.clone());
+        let current = if home.is_shared() { home.for_everybody().unwrap_or_default().current() } else { state.current() };
+        let from = current.filter(|current| home.has(current)).unwrap_or_else(|| running.clone());
         self.ask_from(&from, &state.failed())
     }
 

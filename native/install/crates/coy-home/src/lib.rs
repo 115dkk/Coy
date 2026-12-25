@@ -10,14 +10,23 @@
 //!
 //! No version ever changes: a new one gets a folder of its own beside the others, and then `state.json` names it. So no running program is
 //! replaced, and what was there before is still there.
+//!
+//! A home can be shared by all accounts of a computer. Then nobody writes there but the setup with an administrator's rights, and its
+//! `state.json` says no more than which versions there are. How the last starts went, whether somebody went back, and what they download lies
+//! with each person ([`Home::part`]). [`Home::at`] is a home as the one sees it who uses Coy, in either kind, and [`Home::for_all`] the shared
+//! one as the setup sees it.
 mod disk;
 #[cfg(windows)]
 mod entry;
+#[cfg(windows)]
+mod place;
 mod running;
 mod state;
 
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 pub use disk::{lock, patiently, rename, sync_folder, write_whole};
@@ -29,34 +38,89 @@ pub use state::{Arrival, Held, Start, State};
 pub const PROGRAM: &str = if cfg!(windows) { "coy-desktop.exe" } else { "coy-desktop" };
 /// The starter, as it is called where it lies.
 pub const STARTER: &str = if cfg!(windows) { "Coy.exe" } else { "Coy" };
+/// The setup: in the home, for removing Coy, and beside the desktop in the folder of each version. A shared home takes no version without it.
+pub const SETUP: &str = if cfg!(windows) { "coy-setup.exe" } else { "coy-setup" };
 /// What the starter gives the desktop before all other arguments when it did not start the version that it should have, with that version
 /// after it.
 pub const FELL_BACK: &str = "--fell-back-from";
 
-/// Where Windows has what it shows of Coy under "Installed apps", for this person alone. The setup writes it.
+/// Where Windows has what it shows of Coy under "Installed apps", for this person alone or for all accounts. The setup writes it.
 pub const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Coy";
 
 /// How long somebody waits who wants to change the state while somebody else does. That takes a few milliseconds.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// In the home. Every window of the desktop holds it for reading, so whoever can have it alone knows that none is open.
+/// In the home, or in this person's part of a shared one. Every window of the desktop holds it for reading, so whoever can have it alone knows
+/// that none is open ([`Home::window_lock`]).
 pub const WINDOW: &str = "window.lock";
 
-/// The folder of an installed Coy.
+const STATE: &str = "state.json";
+
+/// The folder of an installed Coy, as the one sees it who asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Home {
     root: PathBuf,
+    side: Side,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Side {
+    /// Somebody who uses Coy, with the folder of their part of a shared home. This is never found out from what somebody may do: an
+    /// administrator uses Coy as well, and then writes to their own part.
+    Person(Option<PathBuf>),
+    /// The setup, which changes a home for all accounts.
+    Computer,
 }
 
 impl Home {
     pub fn at(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self { root: root.into(), side: Side::Person(usual_part()) }
+    }
+
+    /// With this person's part of a shared home in another folder than the usual one, for a trial.
+    pub fn with_part(self, part: impl Into<PathBuf>) -> Self {
+        Self { side: Side::Person(Some(part.into())), ..self }
+    }
+
+    /// The home that all accounts of this computer share, as the setup sees it that changes it: `C:\Program Files\Coy`, and `/opt/coy`. That
+    /// people cannot write there is what all of it rests on, so the place is always the same one. No variable names it, because a person can set
+    /// those.
+    pub fn for_all() -> Option<Self> {
+        #[cfg(windows)]
+        let root = place::program_files()?.join("Coy");
+        #[cfg(not(windows))]
+        let root = "/opt/coy";
+        Some(Self::for_all_at(root))
+    }
+
+    /// The same in another place, for a trial.
+    pub fn for_all_at(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into(), side: Side::Computer }
+    }
+
+    /// Whether all accounts share it. Whoever uses Coy changes no version there, but downloads one and has the setup put it in
+    /// ([`put_in_for_all`](Self::put_in_for_all)).
+    pub fn is_shared(&self) -> bool {
+        self.side == Side::Computer || self.for_everybody().is_ok_and(|state| state.is_shared())
+    }
+
+    /// Where this person's part of a shared home lies, whether this one is shared or not: `%LOCALAPPDATA%\Coy`, and `~/.local/state/coy` (or
+    /// what stands for `~/.local/state`). `None` if the system does not say where the person's files are.
+    pub fn part(&self) -> Option<&Path> {
+        if let Side::Person(part) = &self.side { part.as_deref() } else { None }
+    }
+
+    /// The folder that whoever asks may write to: the home itself, or in a shared one their part of it.
+    pub fn own(&self) -> &Path {
+        match &self.side {
+            Side::Person(Some(part)) if self.is_shared() => part,
+            _ => &self.root,
+        }
     }
 
     /// Where Coy lies when the person says nothing else: `%LOCALAPPDATA%\Programs\Coy`, and `~/.local/share/coy` (or what stands for
     /// `~/.local/share` on this computer). Nobody has to be an administrator to write there.
     pub fn usual() -> Option<Self> {
-        let set = |name| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
         if cfg!(windows) {
             set("LOCALAPPDATA").map(|local| Self::at(local.join("Programs").join("Coy")))
         } else {
@@ -94,7 +158,30 @@ impl Home {
     }
 
     pub fn downloads(&self) -> PathBuf {
-        self.root.join("downloads")
+        self.own().join("downloads")
+    }
+
+    /// The setup that a version brought along.
+    pub fn setup(&self, version: &Version) -> PathBuf {
+        self.version(version).join(SETUP)
+    }
+
+    /// What puts the version in for all accounts that this person has downloaded: the setup of the version that runs, or the one in the home if
+    /// that has none. It asks for an administrator's rights itself, and ends with 0 when the version is there, and with 3 when the person has
+    /// said no. No program has to end for it, and the caller starts Coy again when it suits. `None` if no setup is there.
+    pub fn put_in_for_all(&self, running: &Version) -> Option<Command> {
+        let setup = [self.setup(running), self.root.join(SETUP)].into_iter().find(|setup| setup.is_file())?;
+        let mut command = Command::new(setup);
+        command.args(["--all-accounts", "--take"]).arg(self.downloads());
+        Some(command)
+    }
+
+    /// The file that every window of the desktop holds for reading as long as it is open, among those of the same person. It is made if it is
+    /// not there.
+    pub fn window_lock(&self) -> io::Result<File> {
+        let own = self.own();
+        std::fs::create_dir_all(own)?;
+        File::options().read(true).write(true).create(true).truncate(false).open(own.join(WINDOW))
     }
 
     /// The program that is started for a version.
@@ -117,15 +204,40 @@ impl Home {
     }
 
     /// What is written down now. Somebody else may change it in the next moment: whoever wants to change it asks for [`hold`](Self::hold).
+    ///
+    /// In a shared home it is the person's own, which begins anew with each version that comes for all accounts. What cannot be read of it is as
+    /// if it were not there: the version that all accounts have can be started without it.
     pub fn state(&self) -> io::Result<State> {
+        let state = self.for_everybody()?;
+        let own = self.own();
+        if own == self.root {
+            return Ok(state);
+        }
+        let mut of_the_person = State::read(&own.join(STATE)).unwrap_or_default();
+        of_the_person.follow(&state);
+        Ok(of_the_person)
+    }
+
+    /// What `state.json` in the home itself says. In a shared one that is what an administrator has decided for all accounts.
+    pub fn for_everybody(&self) -> io::Result<State> {
         State::read(&self.state_file())
     }
 
     /// The state, and nobody else changes it until this is dropped. `wait` is for whoever is at it now.
     pub fn hold(&self, wait: Duration) -> io::Result<Held> {
-        std::fs::create_dir_all(&self.root)?;
-        let lock = lock(&self.root.join("state.lock"), wait)?;
-        Ok(Held::new(lock, self.state()?, self.state_file()))
+        let own = self.own().to_owned();
+        std::fs::create_dir_all(&own)?;
+        let lock = lock(&own.join("state.lock"), wait)?;
+        let mut state = State::read(&own.join(STATE))?;
+        if self.side == Side::Computer {
+            state.share();
+        } else if own != self.root {
+            state.follow(&self.for_everybody()?);
+        } else if state.is_shared() {
+            // Nobody knows where this person's part would lie, and what is one person's is never written down for all.
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Ok(Held::new(lock, state, own.join(STATE)))
     }
 
     /// The desktop of this version has reached its core: the version works. Every process of the desktop says so that gets to where it is of
@@ -145,9 +257,11 @@ impl Home {
         }
         held.state.arrive(now, std::process::id());
         held.keep()?;
-        // "Installed apps" shows a version, and Coy changes its own. Nothing depends on it.
+        // "Installed apps" shows a version, and Coy changes its own. Nothing depends on it. The entry for all accounts is the setup's.
         #[cfg(windows)]
-        let _ = entry::shows(ENTRY, &self.root, version);
+        if !self.is_shared() {
+            let _ = entry::shows(ENTRY, &self.root, version);
+        }
         Ok(())
     }
 
@@ -161,14 +275,28 @@ impl Home {
 
     /// Nobody knows any more which version is to be started. What is left of a home without its versions is gone after that.
     pub fn forget(&self) -> io::Result<()> {
-        ["state.json", "state.json.new", "state.lock", WINDOW].into_iter().try_for_each(|name| match std::fs::remove_file(self.root.join(name)) {
+        let own = self.own().to_owned();
+        [STATE, "state.json.new", "state.lock", WINDOW].into_iter().try_for_each(|name| match std::fs::remove_file(own.join(name)) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         })
     }
 
     fn state_file(&self) -> PathBuf {
-        self.root.join("state.json")
+        self.root.join(STATE)
+    }
+}
+
+/// A folder that a variable names, if it says where that is.
+fn set(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute())
+}
+
+fn usual_part() -> Option<PathBuf> {
+    if cfg!(windows) {
+        set("LOCALAPPDATA").map(|local| local.join("Coy"))
+    } else {
+        set("XDG_STATE_HOME").or_else(|| Some(std::env::home_dir()?.join(".local/state"))).map(|state| state.join("coy"))
     }
 }
 

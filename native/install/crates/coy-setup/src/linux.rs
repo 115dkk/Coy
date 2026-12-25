@@ -3,8 +3,10 @@ use crate::plan::{Entry, IDENTITY, Places, Shortcut};
 use crate::system::{Program, System};
 use crate::words;
 use coy_home::Home;
+use std::ffi::OsString;
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, IsTerminal as _};
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -33,11 +35,33 @@ impl Places {
             entry: None,
             notifications: None,
             leftovers: vec![share.join(EXTENSION)],
+            part: home.part().map(Path::to_owned),
             data: Self::data_of(&person),
             person,
             home,
         })
     }
+
+    pub fn for_all() -> Option<Self> {
+        Some(Self {
+            home: Home::for_all()?,
+            menu: "/usr/share/applications".into(),
+            desktop: None,
+            entry: None,
+            notifications: None,
+            leftovers: Vec::new(),
+            part: None,
+            data: None,
+            person: "/".into(),
+        })
+    }
+}
+
+/// Whatever is made from here on can be read by everybody and written to by nobody else, however careful or careless the administrator's own shell
+/// is with new files. It counts for all of the program, so it is said before anything else goes on.
+pub fn lets_everybody_read() {
+    // SAFETY: the call takes a number, and always succeeds.
+    unsafe { libc::umask(0o022) };
 }
 
 pub struct ThisSystem;
@@ -101,7 +125,61 @@ impl System for ThisSystem {
         Command::new(&shortcut.leads_to).current_dir(&shortcut.starts_in).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(drop)
     }
 
-    fn leave(&self, copy: &Path) -> io::Result<()> {
+    fn open(&self, folder: &Path) -> io::Result<()> {
+        Command::new("xdg-open").arg(folder).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(drop)
+    }
+
+    fn is_own(&self, program: &Program) -> bool {
+        // One that has ended by now is in nobody's way.
+        // SAFETY: the call takes nothing.
+        fs::metadata(format!("/proc/{}", program.id)).map_or(true, |process| process.uid() == unsafe { libc::geteuid() })
+    }
+
+    fn is_administrator(&self) -> bool {
+        // SAFETY: the call takes nothing.
+        unsafe { libc::geteuid() == 0 }
+    }
+
+    /// `sudo` asks in the terminal. Without one it is the program of the person's desktop that asks, as when Coy has started this.
+    fn as_administrator(&self, program: &Path, arguments: &[OsString]) -> io::Result<Option<u8>> {
+        let in_a_terminal = io::stdin().is_terminal();
+        let mut asks = if in_a_terminal { Command::new("sudo") } else { Command::new("pkexec") };
+        // For `sudo` this ends what it takes for itself. `pkexec` takes nothing that comes after the program.
+        asks.args(in_a_terminal.then_some("--")).arg(program).args(arguments);
+        let ended = asks.status()?;
+        match (in_a_terminal, ended.code()) {
+            // It asked, and the person has closed the question.
+            (false, Some(126)) => Ok(None),
+            // Neither of the two let the person do it. This program itself never ends with these.
+            (true, Some(1)) | (false, Some(127)) => Err(io::Error::new(ErrorKind::PermissionDenied, "nobody gave the rights")),
+            (_, Some(code)) => Ok(Some(u8::try_from(code).unwrap_or(u8::MAX))),
+            (_, None) => Err(io::Error::other(format!("it was ended: {ended}"))),
+        }
+    }
+
+    fn keep_for_the_administrator(&self, home: &Home) -> io::Result<()> {
+        fs::create_dir_all(home.root())?;
+        // SAFETY: the call takes nothing.
+        let this = unsafe { libc::geteuid() };
+        for folder in [home.root().to_owned(), home.versions(), home.downloads()] {
+            let there = match fs::symlink_metadata(&folder) {
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                there => there?,
+            };
+            if there.is_dir() && there.uid() == this && there.mode() & 0o022 == 0 {
+                continue;
+            }
+            // Whoever could write there may have put anything into it. An empty folder is made right.
+            if !there.is_dir() || fs::read_dir(&folder)?.next().is_some() {
+                return Err(io::Error::new(ErrorKind::InvalidData, format!("others than the administrator can write to {}", folder.display())));
+            }
+            std::os::unix::fs::lchown(&folder, Some(this), None)?;
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    }
+
+    fn leave(&self, copy: &Path, _: bool) -> io::Result<()> {
         // A program that runs keeps its file until it ends, and nobody else sees it any more.
         match fs::remove_file(copy) {
             Err(error) if error.kind() != ErrorKind::NotFound => Err(error),

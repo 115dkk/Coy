@@ -12,12 +12,22 @@
 //!   "failed": []
 //! }
 //! ```
+//!
+//! In a home that all accounts share it says only what an administrator has decided. `switched` is when that was, to the millionth of a second,
+//! so the same version put in once more is another decision. Each person has the rest in a file of their own, which says by `for` what it was
+//! made for:
+//!
+//! ```json
+//! { "shared": true, "current": "0.2.0", "previous": "0.1.0", "made": 1798135435, "switched": 1798139035123456 }
+//! { "for": { "current": "0.2.0", "switched": 1798139035123456 }, "current": "0.1.0", "failed": ["0.2.0"], "starts": [] }
+//! ```
 use crate::{Home, STARTER, disk, runs_in, version};
 use semver::Version;
 use serde_json::{Map, Value, json};
 use std::fs::File;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// So many starts in a row that did not arrive, and the version before is started instead.
 const ENOUGH: usize = 2;
@@ -90,23 +100,64 @@ impl State {
         self.set("setup", Some(version.clone()));
     }
 
+    /// Whether this is what an administrator has decided for all accounts.
+    pub fn is_shared(&self) -> bool {
+        self.0.get("shared").and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    pub(crate) fn share(&mut self) {
+        self.0.insert("shared".into(), true.into());
+    }
+
+    fn switched(&self) -> Option<u64> {
+        self.0.get("switched")?.as_u64()
+    }
+
+    /// Makes this the state of a person whose Coy an administrator keeps: if that has decided something new since, everything that is known here
+    /// is about something else, and it begins anew. Until then the person's own word counts, as when they went back.
+    pub(crate) fn follow(&mut self, everybody: &Self) {
+        let made_for = self.0.get("for");
+        let current = made_for.and_then(|made_for| version(made_for.get("current")?.as_str()?));
+        let switched = made_for.and_then(|made_for| made_for.get("switched")?.as_u64());
+        if made_for.is_some() && (current, switched) == (everybody.current(), everybody.switched()) {
+            return;
+        }
+        ["current", "previous", "made", "arrived", "starts", "failed"].into_iter().for_each(|name| drop(self.0.remove(name)));
+        for name in ["current", "previous", "made"] {
+            self.0.extend(everybody.0.get(name).map(|value| (name.to_owned(), value.clone())));
+        }
+        let current = everybody.current().map(|current| current.to_string());
+        self.0.insert("for".into(), json!({ "current": current, "switched": everybody.switched() }));
+    }
+
     /// `version` is the one to be started from now on. `made` is when it was made, as its proof says: a clock that shows less is wrong.
     pub fn switch_to(&mut self, version: &Version, made: Option<u64>) {
         let before = self.current().filter(|before| before != version);
-        // The way back leads to a version that worked. One that was never started, because the next one came first, is none.
-        if before.is_some() && (self.arrived().is_some() || self.previous().is_none()) {
+        // The way back leads to a version that worked. One that was never started, because the next one came first, is none. Where all accounts
+        // share a home, nobody can say either of a version, and the one before is the way back.
+        if before.is_some() && (self.is_shared() || self.arrived().is_some() || self.previous().is_none()) {
             self.set("previous", before);
         }
         self.begin(version);
         if let Some(made) = made {
             self.0.insert("made".into(), made.into());
         }
+        if self.is_shared() {
+            // Two decisions are never at the same time, whatever the clock says.
+            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_micros() as u64);
+            let switched = self.switched().map_or(now, |before| now.max(before + 1));
+            self.0.insert("switched".into(), switched.into());
+            return;
+        }
         let failed = self.failed().into_iter().filter(|failed| failed > version);
         self.set_failed(failed.collect());
     }
 
-    /// Nobody gets this version again without asking.
+    /// Nobody gets this version again without asking. In a shared home somebody always asks, and it says nothing of that.
     pub fn not_again(&mut self, version: &Version) {
+        if self.is_shared() {
+            return;
+        }
         let others = self.failed().into_iter().filter(|failed| failed != version);
         self.set_failed(others.chain([version.clone()]).collect());
     }

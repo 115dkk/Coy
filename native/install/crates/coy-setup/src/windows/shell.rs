@@ -1,6 +1,6 @@
 //! Shortcuts, the entry under "Installed apps", and the programs that run.
-use super::{leaving, wide, windows_folder};
-use crate::plan::{Entry, IDENTITY, Places, Shortcut, Value};
+use super::{leaving, rights, wide, windows_folder};
+use crate::plan::{COMPUTER, Entry, IDENTITY, Places, Shortcut, Value};
 use crate::system::{Program, System, answer};
 use coy_home::Home;
 use std::ffi::OsString;
@@ -21,14 +21,14 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
-    FOLDERID_Desktop, FOLDERID_Programs, IShellItem, IShellLinkW, IStartMenuPinnedList, IsUserAnAdmin, KF_FLAG_DEFAULT, SHCreateItemFromParsingName,
-    SHGetKnownFolderPath, ShellLink, StartMenuPin,
+    FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_PublicDesktop, IShellItem, IShellLinkW, IStartMenuPinnedList, KF_FLAG_DEFAULT,
+    SHCreateItemFromParsingName, SHGetKnownFolderPath, ShellLink, StartMenuPin,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
 };
 use windows::core::{BOOL, GUID, HSTRING, Interface as _, PCWSTR};
-use windows_registry::CURRENT_USER;
+use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 
 /// `System.AppUserModel.ID` (propkey.h).
 const APP_USER_MODEL_ID: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 5 };
@@ -37,8 +37,10 @@ impl Places {
     pub fn usual() -> Option<Self> {
         let person = std::env::home_dir().filter(|person| person.is_absolute())?;
         let set = std::env::var_os("COY_HOME").filter(|set| !set.is_empty()).map(PathBuf::from);
+        let home = Home::usual()?;
         Some(Self {
-            home: Home::usual()?,
+            part: home.part().map(Path::to_owned),
+            home,
             menu: known_folder(&FOLDERID_Programs)?,
             // It may lie in OneDrive, or somewhere else that the person has chosen.
             desktop: known_folder(&FOLDERID_Desktop),
@@ -49,6 +51,25 @@ impl Places {
             person,
         })
     }
+
+    pub fn for_all() -> Option<Self> {
+        Some(Self {
+            home: Home::for_all()?,
+            menu: known_folder(&FOLDERID_CommonPrograms)?,
+            desktop: known_folder(&FOLDERID_PublicDesktop),
+            entry: Some(format!("{COMPUTER}{}", coy_home::ENTRY)),
+            notifications: None,
+            leftovers: Vec::new(),
+            part: None,
+            data: None,
+            person: "%USERPROFILE%".into(),
+        })
+    }
+}
+
+/// Where a key lies, and its name there.
+fn hive(key: &str) -> (&'static Key, &str) {
+    key.strip_prefix(COMPUTER).map_or((CURRENT_USER, key), |key| (LOCAL_MACHINE, key))
 }
 
 fn known_folder(id: &GUID) -> Option<PathBuf> {
@@ -115,7 +136,8 @@ impl System for ThisSystem {
     }
 
     fn write_entry(&self, entry: &Entry) -> io::Result<()> {
-        let key = CURRENT_USER.create(&entry.key)?;
+        let (hive, key) = hive(&entry.key);
+        let key = hive.create(key)?;
         for (name, value) in &entry.values {
             match value {
                 Value::Text(text) => key.set_string(name, text)?,
@@ -126,11 +148,16 @@ impl System for ThisSystem {
     }
 
     fn has_key(&self, key: &str) -> bool {
-        CURRENT_USER.open(key).is_ok()
+        let (hive, key) = hive(key);
+        hive.open(key).is_ok()
     }
 
     fn remove_key(&self, key: &str) -> io::Result<()> {
-        if self.has_key(key) { Ok(CURRENT_USER.remove_tree(key)?) } else { Ok(()) }
+        if !self.has_key(key) {
+            return Ok(());
+        }
+        let (hive, key) = hive(key);
+        Ok(hive.remove_tree(key)?)
     }
 
     fn today(&self) -> Option<String> {
@@ -175,8 +202,7 @@ impl System for ThisSystem {
     fn start(&self, shortcut: &Shortcut) -> io::Result<()> {
         // Somebody may have started the setup as an administrator, out of habit. Coy runs what a model asks for, and is not to inherit that. The
         // Explorer that runs already opens the shortcut with the person's own rights.
-        // SAFETY: the call takes nothing.
-        if unsafe { IsUserAnAdmin() }.as_bool() && shortcut.path.is_file() {
+        if self.is_administrator() && shortcut.path.is_file() {
             return Command::new(windows_folder().join("explorer.exe")).arg(&shortcut.path).spawn().map(drop);
         }
         let coy = Command::new(&shortcut.leads_to).current_dir(&shortcut.starts_in).spawn()?;
@@ -186,8 +212,30 @@ impl System for ThisSystem {
         Ok(())
     }
 
-    fn leave(&self, copy: &Path) -> io::Result<()> {
-        leaving::leave(copy)
+    /// The Explorer that runs already opens it, whatever rights this program has.
+    fn open(&self, folder: &Path) -> io::Result<()> {
+        Command::new(windows_folder().join("explorer.exe")).arg(folder).spawn().map(drop)
+    }
+
+    fn leave(&self, copy: &Path, is_for_all: bool) -> io::Result<()> {
+        leaving::leave(copy, is_for_all)
+    }
+
+    fn is_own(&self, program: &Program) -> bool {
+        rights::is_own(program.id)
+    }
+
+    fn is_administrator(&self) -> bool {
+        rights::is_administrator()
+    }
+
+    fn as_administrator(&self, program: &Path, arguments: &[OsString]) -> io::Result<Option<u8>> {
+        rights::as_administrator(program, arguments)
+    }
+
+    /// Only an administrator makes a folder in `C:\Program Files`, and what is in one there has the rights that Windows gives to all of them.
+    fn keep_for_the_administrator(&self, _: &Home) -> io::Result<()> {
+        Ok(())
     }
 }
 
