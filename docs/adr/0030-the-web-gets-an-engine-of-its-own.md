@@ -23,6 +23,15 @@ The page tab shows pages of this computer. ADR 0029 fences the engine in, gives 
 
 All that Servo 0.9 connects is in `servo-net`: the connector and the loader of web sockets. WebRTC is switched off by default and comes with a media library that Coy does not build in. The server for developer tools is switched off by default. Whoever turns one of them on has to give it the rule first.
 
+On Windows the system connects as well. Asked to judge a certificate, it fetches what the certificate names (its issuer, whether it was withdrawn), from any address, and a page's server writes its own certificate. So the engine of the web has Servo's own judge there, with the authorities that Mozilla trusts. An authority that a company or a virus scanner has put into the system does not count in it, and a page behind one fails. The other way is a change to `rustls-platform-verifier`, so that Windows judges by what it has and fetches nothing.
+
+## Found in the first step, the engine (2026-12-25)
+
+- **A house with IPv6 has public addresses.** Every device in it has one, this computer too, and a page's server sees the one that it was asked from. By the number they are of the web. So the rule also asks from which address the system would send (nothing is sent for it), and refuses that one and, with IPv6, all that begin with the same 64 bits.
+- **Servo's page about a wrong certificate has a button that lets it pass.** The engine of the web refuses what the button asks for.
+- **What Servo has for place, camera, notifications and the like is switched off or not built in.** Where a page could still ask, no answer means no. The list is in `native/coy-engine/README.md`.
+- **A name that leads into the house gives an error in the tab** and does not go to the person's own browser by itself, as decision 2 has it: the engine learns of it only when it connects, and Servo tells the program nothing of a load that failed. A name that says so itself (`nas.local`, `wiki.corp`, a lone word) is told apart before.
+
 ## In which order
 
 1. The core and the engine: the two kinds, the rule, the names on Windows, the count of pages. A person sees no difference.
@@ -31,6 +40,8 @@ All that Servo 0.9 connects is in `servo-net`: the connector and the loader of w
 
 ## Known and left
 
+- **A tunnel that makes up addresses.** Some programs for a VPN or a proxy answer every name with an address from `198.18.0.0/15`, which is kept for measuring devices and is refused. Behind one the web stays closed in the tab.
+- **The router by the house's public IPv4 address.** Some routers answer there from inside with the page that they have for the house. No computer in it knows that address.
 - **Behind a proxy only names can be judged**, and those are judged by the proxy. A proxy on this computer lets a name through that leads to the house. An address that is written out is refused all the same.
 - **Names after a change of the network**, where `/etc/resolv.conf` is a file and no link: the core sees that it was replaced, and starts the engine of the web again for the next page. All of `/etc` stays closed, for the passwords in it.
 - **An engine that was taken over can end the desktop on Linux 5.13 to 6.1**, by making a frame file shorter. The conversation is the core's and goes on. The desktop could copy frames by reading instead of mapping them.

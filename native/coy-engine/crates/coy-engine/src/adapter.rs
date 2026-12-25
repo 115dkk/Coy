@@ -1,6 +1,7 @@
 //! Servo 0.9 behind the host's seam. Only CI compiles this, so it holds nothing that could be tested without Servo.
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -8,8 +9,10 @@ use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META, SHIFT};
 use coy_engine_host::self_test::metrics::Timings;
-use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Facts, Files, Menu, Page, Painted, Row, Size, Tell, pixels};
+use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Facts, Files, Menu, Page, Painted, Row, Shows, Size, Tell, pixels};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent as Wire};
+// Servo's own part that connects, in Coy's copy (../../../vendor/README.md).
+use net::address_rule;
 use servo::{
     ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
     DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, FilePicker, FilterPattern, Image, ImeEvent, InputEvent, Key,
@@ -24,8 +27,11 @@ use url::Url;
 const FIRST: (u32, u32) = (1280, 900);
 /// While a page moves, Servo has to be given a turn for every picture.
 const FRAME: Duration = Duration::from_millis(16);
-/// A proxy of the system is for the web. This computer's own servers are not behind it.
+/// A proxy of the system is for the web. This computer's own servers are not behind it. So the engine of the web asks the proxy for none of them
+/// either, and refuses them itself.
 const NO_PROXY: &str = "localhost,127.0.0.0/8,::1";
+/// The page of a view that has no other.
+const EMPTY: &str = "about:blank";
 /// Windows that were opened and have not said where they go. A script may open as many as it likes.
 const WINDOWS: usize = 8;
 /// How long a paste waits for the one before it. Servo asks for each in its turn, but for none that came as the page went.
@@ -78,13 +84,24 @@ impl EventLoopWaker for Wake {
 }
 
 pub struct ServoEngine {
+    shows: Shows,
     servo: Servo,
     scripts: Rc<UserContentManager>,
     pages: Vec<Weak<Seen>>,
 }
 
 impl ServoEngine {
-    pub fn new(profile: &Path, wake: impl Fn() + Send + Sync + 'static) -> Self {
+    /// Starts Servo, which a process can do once. The engine of the web does not reach this computer or the house.
+    pub fn new(shows: Shows, profile: &Path, wake: impl Fn() + Send + Sync + 'static) -> Result<Self, EngineError> {
+        Self::with_rule((shows == Shows::Web).then_some(coy_engine_reach::lets_through), shows, profile, wake)
+    }
+
+    /// The same with another rule for the addresses that a page may load from, or with none.
+    pub fn with_rule(rule: Option<fn(IpAddr) -> bool>, shows: Shows, profile: &Path, wake: impl Fn() + Send + Sync + 'static) -> Result<Self, EngineError> {
+        // Before Servo starts, which may connect from then on.
+        if rule.is_some_and(|rule| !address_rule::set_address_rule(rule)) {
+            return Err(EngineError("there is a rule for addresses already".into()));
+        }
         #[cfg_attr(not(feature = "the-web"), expect(unused_mut, reason = "a trial changes it"))]
         let mut opts = Opts { config_dir: Some(profile.to_owned()), ..Opts::default() };
         let mut prefs = Preferences::default();
@@ -92,10 +109,13 @@ impl ServoEngine {
         for_a_trial(&mut opts, &mut prefs);
         let others = std::mem::take(&mut prefs.network_http_no_proxy);
         prefs.network_http_no_proxy = if others.is_empty() { NO_PROXY.into() } else { format!("{others},{NO_PROXY}") };
+        // Asked whether a certificate is good, Windows fetches by itself what the certificate names, from any address: a page's server could have it
+        // ask one of this computer's. Servo's own judge asks nobody, and knows the authorities that Mozilla trusts and no others.
+        prefs.network_use_webpki_roots |= cfg!(windows) && shows == Shows::Web;
         let servo = ServoBuilder::default().opts(opts).preferences(prefs).event_loop_waker(Box::new(Wake(Arc::new(wake)))).build();
         let scripts = Rc::new(UserContentManager::new(&servo));
         scripts.add_script(Rc::new(UserScript::from(MENDS)));
-        Self { servo, scripts, pages: Vec::new() }
+        Ok(Self { shows, servo, scripts, pages: Vec::new() })
     }
 }
 
@@ -142,7 +162,7 @@ impl Engine for ServoEngine {
     type Page = ServoPage;
 
     fn open(&mut self, url: &Url, tell: Tell) -> Result<ServoPage, EngineError> {
-        let seen = Rc::new(Seen { tell, ..Seen::default() });
+        let seen = Rc::new(Seen { shows: self.shows, tell, ..Seen::default() });
         let (view, context) = view(&self.servo, &self.scripts, &seen, FIRST, url)?;
         view.hide();
         view.set_focused(false);
@@ -150,6 +170,10 @@ impl Engine for ServoEngine {
         self.pages.push(Rc::downgrade(&seen));
         let (servo, scripts, to) = (self.servo.clone(), self.scripts.clone(), url.clone());
         Ok(ServoPage { servo, scripts, view, context, seen, to, shown: false, focused: false, marked: None, times: Timings::default() })
+    }
+
+    fn connects(&mut self, url: &Url) -> Result<(), EngineError> {
+        address_rule::try_to_connect(url).map_err(|error| EngineError(error.to_string()))
     }
 
     fn turn(&mut self) {
@@ -415,6 +439,12 @@ impl Page for ServoPage {
         if held_up && let Some((to, _)) = self.seen.asked.take() {
             self.renew(&to);
         }
+        if self.seen.bare.take()
+            && let Ok(empty) = Url::parse(EMPTY)
+        {
+            self.to = empty.clone();
+            self.renew(&empty);
+        }
         if !self.seen.ready.replace(false) {
             return Ok(Painted::Nothing);
         }
@@ -525,6 +555,7 @@ struct Left {
 /// What Servo says of a page.
 #[derive(Default)]
 struct Seen {
+    shows: Shows,
     tell: Tell,
     /// There is something new to paint.
     ready: Cell<bool>,
@@ -553,6 +584,8 @@ struct Seen {
     sent: Cell<bool>,
     /// Nothing can be loaded into its view any more.
     closed: Cell<bool>,
+    /// Its first load came to nothing, so there is no page in it at all.
+    bare: Cell<bool>,
 }
 
 impl Seen {
@@ -561,6 +594,7 @@ impl Seen {
         self.moves.set(false);
         self.closed.set(false);
         self.sent.set(false);
+        self.bare.set(false);
         self.asked.take();
         self.begun.take();
         self.pasted.take();
@@ -576,6 +610,15 @@ impl Seen {
             self.tell.caret(None);
         }
         self.tell.facts(|facts| *facts = Facts { url: url.to_string(), loading: true, ..Facts::default() });
+    }
+
+    /// Servo is about to give up the load of the page, for the redirect that it met leads elsewhere. The page stays where it was, and one that was
+    /// nowhere yet is given the empty page.
+    fn goes_nowhere(&self, view: &WebView) {
+        self.begun.take();
+        self.sent.set(false);
+        self.bare.set(view.url().is_none());
+        self.tell.facts(|facts| facts.loading = !self.bare.get() && loads(view.load_status()));
     }
 
     /// A person goes to another entry of the history. What the page there had still to ask is shown now.
@@ -728,17 +771,26 @@ impl WebViewDelegate for Seen {
         }
     }
 
-    /// Every address the page itself is to be loaded from passes here before anyone is asked for it, but for a redirect's: there Servo 0.9 names
-    /// the address the redirect came from. The host judges where that one led once the page is there.
-    fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
+    /// Every address the page itself is to be loaded from passes here before anyone is asked for it. That of a redirect does too, for in Coy's copy of
+    /// `servo-net` it is named by where it leads.
+    fn load_web_resource(&self, view: WebView, load: WebResourceLoad) {
+        let (url, is_redirect) = (load.request().url.as_url().clone(), load.request().is_redirect);
+        // What Servo shows for a wrong certificate has a button that lets it pass all the same. On the web there is no way past it (docs/adr/0030).
+        if self.shows == Shows::Web && url.scheme() == "chrome" {
+            return load.intercept(WebResourceResponse::new(url)).cancel();
+        }
         if !load.request().is_for_main_frame {
             return;
         }
-        let url = load.request().url.as_url().clone();
         if self.tell.may_load(&url) {
             self.asked.borrow_mut().take_if(|(asked, _)| same(asked, &url));
-            self.begun.replace(Some((url, Instant::now())));
+            let begun = self.begun.take().filter(|_| is_redirect).map(|(first, _)| first);
+            // A redirect goes on with the load of the address that was asked for.
+            self.begun.replace(Some((begun.unwrap_or(url), Instant::now())));
         } else {
+            if is_redirect {
+                self.goes_nowhere(&view);
+            }
             // To an answer without content a page stays where it is. A load that is cancelled would show an error in its place.
             load.intercept(WebResourceResponse::new(url).status_code(http::StatusCode::NO_CONTENT)).finish();
         }

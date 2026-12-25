@@ -7,23 +7,26 @@ mod trial;
 use std::path::Path;
 use std::process::ExitCode;
 
-use coy_engine_host::{EngineError, self_test};
+use coy_engine_host::{EngineError, Shows, self_test};
+
+use adapter::ServoEngine;
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let result = match args.as_slice() {
-        [mode] if mode == "--serve" => coy_engine_host::serve(|start, waker| Ok(adapter::ServoEngine::new(&start.profile, move || waker.wake()))),
+        [mode] if mode == "--serve" => coy_engine_host::serve(|start, waker| ServoEngine::new(start.shows, &start.profile, move || waker.wake())),
         [mode, folder] if mode == "--self-test" => match self_test::run(Path::new(folder)) {
             Ok(true) => Ok(()),
             // The steps have said what failed.
             Ok(false) => return ExitCode::FAILURE,
             Err(error) => Err(error.into()),
         },
-        [mode, name, url, profile] if mode == "--guest" => {
+        [mode, shows, name, url, profile] if mode == "--guest" => {
             let (Some(name), Some(url)) = (name.to_str(), url.to_str()) else {
                 return ExitCode::FAILURE;
             };
-            guest::run(name, url, Path::new(profile)).map_err(|EngineError(error)| {
+            let shows = if shows == "web" { Shows::Web } else { Shows::Here };
+            guest::run(shows, name, url, Path::new(profile)).map_err(|EngineError(error)| {
                 self_test::metrics::emit(serde_json::json!({"error": error}));
                 error
             })

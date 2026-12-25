@@ -608,13 +608,15 @@ test('no release opens the web in its page tab', () => {
   for (const crate of [
     'native/desktop/crates/coy-page-link',
     'native/desktop/crates/coy-desktop',
-    'native/coy-engine/crates/coy-engine-host',
     'native/coy-engine/crates/coy-engine',
   ]) {
     const manifest = read(`${crate}/Cargo.toml`);
     assert.match(manifest, /^the-web = \[/m, crate);
     assert.doesNotMatch(manifest, /^default = /m, crate);
   }
+  // The core tells an engine what it shows (ADR 0030). What it is built with has no say in that: the feature brings the program's `--trial`.
+  assert.match(read('native/coy-engine/crates/coy-engine/Cargo.toml'), /^the-web = \[\]$/m);
+  assert.doesNotMatch(read('native/coy-engine/crates/coy-engine-host/Cargo.toml'), /the-web/);
 });
 
 // Behind the engine's fence no program can be started (ADR 0029). The feature that lets one through is for trying the rules by hand.
