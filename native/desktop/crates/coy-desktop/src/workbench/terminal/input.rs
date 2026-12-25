@@ -548,6 +548,11 @@ impl TerminalDocument {
             if matches!(&target, Target::Web(address) if page::shows(address, cx).is_some()) {
                 menu = menu.item(go("Open in browser", true));
             }
+            if let Target::Web(address) = &target
+                && let Some(url) = page::shows_web(address, cx)
+            {
+                menu = menu.item(PopupMenuItem::new(t(cx, "Open in a tab")).on_click(move |_, window, cx| page::open_tab(url.clone(), window, cx)));
+            }
             menu =
                 menu.item(PopupMenuItem::new(t(cx, copy)).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))).separator();
         }

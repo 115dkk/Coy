@@ -146,6 +146,11 @@ pub fn shows(address: &str, cx: &App) -> Option<Url> {
     Url::parse(address).ok().filter(|url| is_offered(cx) && at_home(url))
 }
 
+/// The address, if it is one of the web and a tab can show it for whoever wants that.
+pub fn shows_web(address: &str, cx: &App) -> Option<Url> {
+    Url::parse(address).ok().filter(|url| is_offered(cx) && engine_of(url, web_is_open()) == Some(Shows::Web))
+}
+
 /// Goes where a link leads: to a tab for a page of this computer, and else to the person's browser. With `elsewhere` it is the browser for
 /// every link.
 pub fn follow(link: &str, elsewhere: bool, window: &mut Window, cx: &mut App) {
