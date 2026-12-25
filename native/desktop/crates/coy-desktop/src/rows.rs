@@ -57,6 +57,8 @@ pub fn gap_before(previous: Option<Shape>, this: Shape) -> f32 {
         (None, _) => 24.0,
         // A jump to the second of two messages needs as much room above it as one to the first of a turn: the foot is not its own.
         (Some(Shape::User), Shape::User) => 20.0,
+        // A turn that a safeguard has stopped can end with what the core says about it, and no line of its own.
+        (Some(Shape::Notice), Shape::User) => 20.0,
         (Some(Shape::User), _) => 36.0 - MESSAGE_FOOT,
         (Some(Shape::TurnEnd), _) => 20.0,
         (_, Shape::TurnEnd) => 16.0,
@@ -330,6 +332,7 @@ mod tests {
         assert_eq!(gap_before(Some(Shape::Agent), Shape::Tool), 8.0);
         assert_eq!(gap_before(Some(Shape::Tool), Shape::TurnEnd), 16.0);
         assert_eq!(gap_before(Some(Shape::TurnEnd), Shape::User), 20.0);
+        assert_eq!(gap_before(Some(Shape::Notice), Shape::User), 20.0);
         assert_eq!(gap_before(Some(Shape::Agent), Shape::Divider), 24.0);
     }
 
