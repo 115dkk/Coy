@@ -114,7 +114,9 @@ they gave the second start says that the person wants it: `XDG_ACTIVATION_TOKEN`
 the time of the click. GPUI uses the first for its first window alone and does not know the second, so `Window::activate_window_by` takes
 either for a window that is there. On Windows the second start hands its right over itself (`AllowSetForegroundWindow`).
 
-Tried under a headless sway 1.9: the token of a start by sway reaches it, and one that nobody gave does nothing. KDE and GNOME are unmeasured.
+Tried under a headless sway 1.9: the token of a start by sway reaches it, and one that nobody gave does nothing. So the desktop sends the
+plain `activate_window` as well, since a program can have inherited an old token. Openbox brings the window to the front with an old time as
+with a new one. KDE and GNOME, which do keep the focus from being taken, are unmeasured.
 
 ## Kinds of files
 
