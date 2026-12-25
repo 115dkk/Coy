@@ -25,6 +25,8 @@ const LIMITS: [u32; 6] = [30, 60, 3 * 60, 8 * 60, 24 * 60, 0];
 const FIRST_LIMIT: u32 = 60;
 /// The longest that the core takes.
 const LONGEST: usize = 4000;
+/// Between the facts of the line, clearly wider than between words.
+const BETWEEN: f32 = 14.;
 /// Between two turns of a goal nothing works for a moment. Only after this the line says that it stands still.
 const STANDS_STILL: Duration = Duration::from_millis(2500);
 
@@ -64,8 +66,15 @@ pub struct GoalStrip {
 
 impl EventEmitter<GoalAct> for GoalStrip {}
 
-/// How a goal stands, without what it is.
-fn standing(strings: &Strings, goal: &SessionGoal, is_still: bool, now: i64) -> String {
+/// How a goal stands, without what it is: three facts, which the line keeps apart by space and ink.
+#[derive(Debug, PartialEq, Eq)]
+struct Standing {
+    state: String,
+    turns: Option<String>,
+    time: Option<String>,
+}
+
+fn standing(strings: &Strings, goal: &SessionGoal, is_still: bool, now: i64) -> Standing {
     let state = match &goal.state {
         GoalState::Active if is_still => "Stands still until you write",
         GoalState::Active => "Goal state: In progress",
@@ -84,7 +93,7 @@ fn standing(strings: &Strings, goal: &SessionGoal, is_still: bool, now: i64) -> 
         Some(limit) if goal.state != GoalState::Reached => format!("{worked} / {limit}"),
         _ => worked,
     });
-    [Some(strings.t(state).into_owned()), turns, time].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")
+    Standing { state: strings.t(state).into_owned(), turns, time }
 }
 
 fn limit_words(strings: &Strings, minutes: u32) -> String {
@@ -254,7 +263,10 @@ impl GoalStrip {
         let head = h_flex().w_full().min_h(px(30.)).gap(px(8.)).pl(px(8.)).text_size(app.font_meta).text_color(app.text_muted);
         let head = head.child(mark).child(div().flex_none().child(t(cx, "Goal"))).child(words);
         // The mark's steps draw the time anew.
-        let head = head.child(div().flex_none().child(standing(&strings, goal, is_still, now_ms()))).child(h_flex().flex_none().children(buttons));
+        let Standing { state, turns, time } = standing(&strings, goal, is_still, now_ms());
+        let mut facts = h_flex().flex_none().gap(px(BETWEEN)).child(div().font_weight(fonts::LABEL).text_color(app.text_soft).child(state));
+        facts.style().text.font_features = Some(fonts::figures());
+        let head = head.child(facts.children(turns).children(time)).child(h_flex().flex_none().children(buttons));
         let why = why.map(|why| {
             let line = div().id("why").w_full().pl(px(29.)).pr(px(8.)).pb(px(6.)).max_h(px(96.)).overflow_y_scroll();
             line.text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_soft).child(why)
@@ -280,21 +292,22 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use coy_presentation::{GoalState, SessionGoal};
 
-    use super::{LIMITS, limit_words, standing};
+    use super::{LIMITS, Standing, limit_words, standing};
 
     fn says(state: GoalState, is_still: bool) -> String {
         let goal = SessionGoal::for_test("All tests pass", state, 3, Some(3_600_000), 725_000);
-        standing(&Strings::new(Locale::Ko), &goal, is_still, 0)
+        let Standing { state, turns, time } = standing(&Strings::new(Locale::Ko), &goal, is_still, 0);
+        [Some(state), turns, time].into_iter().flatten().collect::<Vec<_>>().join(" | ")
     }
 
     #[test]
     fn a_goal_says_in_korean_how_it_stands() {
-        assert_eq!(says(GoalState::Active, false), "진행 중 · 3턴 · 12분 05초 / 1시간");
-        assert_eq!(says(GoalState::Active, true), "메시지를 보낼 때까지 멈춤 · 3턴 · 12분 05초 / 1시간");
-        assert_eq!(says(GoalState::Paused, true), "일시 중지됨 · 3턴 · 12분 05초 / 1시간");
-        assert_eq!(says(GoalState::Blocked("No key.".into()), true), "이루지 못하고 멈춤 · 3턴 · 12분 05초 / 1시간");
-        assert_eq!(says(GoalState::OutOfTime, true), "제한 시간이 끝남 · 3턴 · 12분 05초 / 1시간");
-        assert_eq!(says(GoalState::Reached, true), "목표를 이룸 · 3턴 · 12분 05초");
+        assert_eq!(says(GoalState::Active, false), "진행 중 | 3턴 | 12분 05초 / 1시간");
+        assert_eq!(says(GoalState::Active, true), "메시지를 보낼 때까지 멈춤 | 3턴 | 12분 05초 / 1시간");
+        assert_eq!(says(GoalState::Paused, true), "일시 중지됨 | 3턴 | 12분 05초 / 1시간");
+        assert_eq!(says(GoalState::Blocked("No key.".into()), true), "이루지 못하고 멈춤 | 3턴 | 12분 05초 / 1시간");
+        assert_eq!(says(GoalState::OutOfTime, true), "제한 시간이 끝남 | 3턴 | 12분 05초 / 1시간");
+        assert_eq!(says(GoalState::Reached, true), "목표를 이룸 | 3턴 | 12분 05초");
     }
 
     #[test]

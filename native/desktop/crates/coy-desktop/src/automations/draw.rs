@@ -20,6 +20,11 @@ use crate::widgets::{self, Look};
 use crate::workbench::side::{BAND, band_button, reachable, small_button};
 use crate::working_mark::WorkingMark;
 
+/// Phrases that say several things of one time, kept apart by space alone.
+pub(super) fn apart(words: Vec<String>) -> Div {
+    h_flex().flex_wrap().gap_x(px(12.)).children(words.into_iter().map(|words| div().flex_none().child(words)))
+}
+
 impl AutomationsView {
     /// What it stands under, and what somebody can do about that.
     fn state(&self, row: &Row, stands: Stands, app: &AppTheme, cx: &mut Context<Self>) -> Div {
@@ -71,7 +76,7 @@ impl AutomationsView {
         let title = div().min_w_0().truncate().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::LABEL).child(row.name.clone());
         let title = title.text_color(if row.on { app.text } else { app.text_muted });
         let when = match (row.when.words(&strings, now, row.zone), &row.when) {
-            (Some(words), _) => div().child(words),
+            (Some(words), _) => apart(words),
             (None, When::Line(line)) => div().code_font(cx).child(line.clone()),
             (None, _) => div(),
         };
