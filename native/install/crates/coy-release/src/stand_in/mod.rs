@@ -66,7 +66,7 @@ mod trial {
         let (proof_name, proof) = (proof(version), sigstore.prove(&run));
         let asset = |name: &str, bytes: &[u8]| serde_json::json!({ "name": name, "size": bytes.len(), "state": "uploaded" });
         let assets = [asset(&name, &archive), asset(&proof_name, &proof)];
-        let release = serde_json::json!({ "tag_name": format!("v{version}"), "draft": false, "prerelease": !version.pre.is_empty(), "assets": assets });
+        let release = serde_json::json!({ "tag_name": format!("v{version}"), "draft": false, "prerelease": crate::releases::tries(version), "assets": assets });
         let (one, list) = (release.to_string(), serde_json::json!([release]).to_string());
         let page = format!("/115dkk/Coy/releases/download/v{version}/");
         let server = Server::with(move |question: &Question| {

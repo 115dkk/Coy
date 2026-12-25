@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-20), amended (2026-12-22)
+status: accepted (2026-12-20), amended (2026-12-22, 2026-12-25)
 ---
 
 # CI runs on hosted Linux and Windows runners, and every release is a pre-release
@@ -81,3 +81,11 @@ The owner decided that Coy releases by itself, pre-releases now and stable relea
 - **Releases queue, and give way.** One release of main runs at a time, and a newer push takes the place of one that waits. Runs by hand stand outside that line, where they would take the place of a push. A release ends without publishing, and without failing, when a newer push cancelled its commit's gate, or when a later merge changed `.github/workflows` while it ran: GitHub would refuse its tag, and the later merge's own release carries its changes. Merges therefore no longer wait for a release. A release whose gate has passed is published even when main has moved on, since that commit is tested and the next version follows it.
 - **The last look is right before the release.** The publish job reads the published versions again, so a second run, or an old one started again after a newer version came out, fails instead of publishing a lower version. It never publishes from a pull request's run, whose plan is the pull request's own code.
 - **What a person checked by hand is a check now.** Nobody looks at a version before it is out, so the last of the acceptance runs of the first pre-release joined the build job: `scripts/check-archive-egress.mjs` runs the unpacked core in a network of its own and fails when it looks up a host that README.md's "Network use" does not name.
+
+## Amended: versions that rise, below 1.0.0 (2026-12-25)
+
+The owner asked on 2026-12-24 for an end to the growing row of `0.1.0-pre.N`, "at the moment you see that the product does its job": versions that rise, still marked as pre-releases. The judgement was left to whoever maintains Coy, and was held to two things. A real agent on a real account has done real work on Windows, from the sign-in to the changed files: the owner has worked with it since the setup exists. And nothing is known that loses a conversation or work.
+
+- **A stage between the two.** `preview` takes `v0.Y.Z`: the first is `v0.1.0`, a `feat:` raises Y, anything else Z, and so does a breaking change raise Y. The other two stages stay as they are, but `stable` starts at 1.0.0, so a number below it never says more than it means.
+- **Below 1.0.0 a release is a pre-release on GitHub, whatever its name.** An installed Coy goes by the same rule: whoever has a version below 1.0.0 is offered every newer one, also those that GitHub marks. Without that, nobody would come from 0.1.0 to 0.2.0, for the updater asked for stable versions alone as soon as a number had no `-pre`. Versions up to 0.1.0-pre.28 take 0.1.0 by the rule that they have.
+- **What stays the owner's decision** is 1.0.0, and with it the promise to change nothing without a warning.

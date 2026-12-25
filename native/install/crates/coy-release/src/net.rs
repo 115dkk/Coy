@@ -78,7 +78,7 @@ impl GitHub {
     fn without_the_list(&self, version: &Version) -> Result<Option<Release>, Error> {
         let archive = Asset { name: self.wire.system.archive(version), size: 0 };
         let proof = Asset { name: releases::proof(version), size: crate::work::PROOF_AT_MOST };
-        let mut release = Release { trial: !version.pre.is_empty(), archive, proof, version: version.clone() };
+        let mut release = Release { trial: releases::tries(version), archive, proof, version: version.clone() };
         let answer = self.wire.get(&self.wire.agent(), &release.address(&release.archive), &[("range", "bytes=0-0")], Some(self.wire.small))?;
         match (answer.status(), text(answer.headers(), "content-range").and_then(crate::work::content_range)) {
             (StatusCode::PARTIAL_CONTENT, Some((0, size))) => release.archive.size = size,
