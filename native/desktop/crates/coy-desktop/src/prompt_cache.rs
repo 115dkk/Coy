@@ -239,21 +239,6 @@ impl CacheGroup {
         }));
     }
 
-    /// A setting whose control goes under its title where the page is too narrow for both.
-    fn row(title: SharedString, help: SharedString, control: impl IntoElement, last: bool, app: &AppTheme) -> AnyElement {
-        let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title);
-        h_flex()
-            .w_full()
-            .flex_wrap()
-            .py(px(14.))
-            .gap_x(px(24.))
-            .gap_y(px(8.))
-            .when(!last, |row| row.border_b_1().border_color(app.border_muted))
-            .child(v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title).child(widgets::muted(help, app)))
-            .child(div().flex_none().max_w_full().child(control))
-            .into_any_element()
-    }
-
     /// A button for each choice, of which one is on.
     fn choices<T: Copy + PartialEq>(&self, choices: &Choices<T>, held: T, ready: bool, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let mut buttons = h_flex().flex_wrap().gap(px(6.));
@@ -299,16 +284,16 @@ impl Render for CacheGroup {
             "Coy prolongs the provider's cache while you are away, so that your next message stays cheap. It uses a little of your limit, at most as \
             much as losing the cache once.",
         );
-        let keep = Self::row(t(cx, "Keep the cache during breaks"), help, keep, false, &app);
+        let keep = widgets::wrapping_setting(t(cx, "Keep the cache during breaks"), help, keep, false, &app);
         let when = leads(&cx.global::<I18n>().0, &held, self.share);
-        let when = Self::row(t(cx, "When to act"), when.into(), self.slider(connected && on, &app, cx), false, &app);
+        let when = widgets::wrapping_setting(t(cx, "When to act"), when.into(), self.slider(connected && on, &app, cx), false, &app);
         let how = self.choices(&BEFORE, held.before, connected && on, &app, cx);
         // While nothing is done, nothing is done instead of it either.
         let help = if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE };
-        let how = Self::row(t(cx, "How"), t(cx, help), how, false, &app);
+        let how = widgets::wrapping_setting(t(cx, "How"), t(cx, help), how, false, &app);
         let gone = self.choices(&WHEN_GONE, held.when_gone, connected, &app, cx);
         let help = if held.when_gone_applies { WHEN_GONE.does(held.when_gone) } else { WHEN_GONE_IDLE };
-        let gone = Self::row(t(cx, "When the cache is gone"), t(cx, help), gone, true, &app);
+        let gone = widgets::wrapping_setting(t(cx, "When the cache is gone"), t(cx, help), gone, true, &app);
         group.child(widgets::group(t(cx, "Prompt cache"), None, vec![keep, when, how, gone], &app))
     }
 }

@@ -50,7 +50,7 @@ pub const ALL: [Entry; 20] = [
     Entry { command: Command::Settings, name: "settings", aliases: &["setting", "config"], about: "Open settings" },
     page(Category::Usage, "usage", &[], "Show token usage and subscription quota"),
     page(Category::Providers, "providers", &[], "Manage auth, API keys, OAuth, and local endpoints"),
-    page(Category::Layers, "instructions", &[], "Model instructions"),
+    page(Category::Instructions, "instructions", &[], "Instructions"),
     page(Category::AutoMode, "automode", &["auto-mode"], "Auto mode"),
     page(Category::Phone, "phone", &[], "Connect a phone, or remove one"),
     page(Category::Mcp, "mcp", &[], "Manage MCP servers and tools"),

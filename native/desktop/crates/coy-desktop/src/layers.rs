@@ -1,4 +1,4 @@
-//! Settings, Model instructions (ADR 0011, docs/prompt-layers.md): the person's own texts that follow Coy's instructions, for
+//! Settings, Instructions, Model instructions (ADR 0011, docs/prompt-layers.md): the person's own texts that follow Coy's instructions, for
 //! every model or for some. Each is a Markdown file in the core's `prompt-layers` folder. The core reads, orders, saves and
 //! matches them; this page shows what it answers.
 
@@ -376,7 +376,8 @@ mod tests {
     fn the_page_is_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
         for text in [
-            Category::Layers.label(),
+            Category::Instructions.label(),
+            "Model instructions",
             "Add model instruction",
             "Edit model instruction",
             "Instruction content",

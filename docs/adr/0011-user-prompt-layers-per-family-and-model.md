@@ -38,3 +38,12 @@ Removal of shipped text, which this ADR left to ADR 0006, now exists as a rule o
 - A new key, `enabled: false`, switches a layer off without losing its text. A present key with any other value than `true` is off too, as mistakes fail closed.
 - The page writes the four known keys anew and keeps every other line of the frontmatter. A save names the revision it read, so a file that was changed elsewhere is not overwritten.
 - The name a person gives a layer is its file name, in any script. It still decides the order within a group.
+
+## Amended with the tab for the base instructions (2026-12-25)
+
+The working rules that Coy ships looked hard-coded to the owner. The page is called Instructions now and has two tabs: Base instructions, with the shipped rules, and Model instructions, with the layers.
+
+- The first tab shows the shared rules, `lead/LEAD.md` and `agent/AGENT.md`, each under a title for people; a changed one is a rule override and one of the person's own a custom system rule, both of which the core had since Mixdog 1.5.8. The texts of single agents stay on the page Agents. `90-bot-mode.md` and Mixy's text are left out, since Coy shows no bots, and so is the model rule for Opus 5.5.
+- `lead/identity.md`, and the line that Anthropic's server demands from its sign-in, are shown and cannot be changed there.
+- Unlike a layer, a changed rule does not reach an open conversation with a change of its model: the switch rebuild finds BP1 by the shipped part as it reads now, and does not recognize one that was composed before the change. That conversation then also keeps the layers and the edit rule of its previous model until its prompt is rebuilt, for example after a compaction.
+- The core keeps no trace of the shipped text that an override was made from, so the page cannot say that an update brought another one. It would need the digest of that text beside the override.
