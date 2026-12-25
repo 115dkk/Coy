@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, relative } from 'node:path';
 import test from 'node:test';
 
-import { pruneTarget, packageNames, resolveVerifiedCacheRoot } from './prune-core-target.mjs';
+import { pruneTarget, packageNames, readLockfile, resolveVerifiedCacheRoot } from './prune-core-target.mjs';
 
 const H = '0123456789abcdef';
 const target = realpathSync(mkdtempSync(join(tmpdir(), 'prune-core-target-')));
@@ -67,6 +67,68 @@ test('only the third-party dependencies stay, and the removed bytes are counted'
   assert.ok(removed.entries > 0);
 });
 
+test('of the folders that cargo 1.100 keeps by package, those stay whose sources the lockfile has', () => {
+  const locked = readLockfile(
+    `version = 4
+
+[[package]]
+name = "coy-desktop"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "gpui"
+version = "0.3.0"
+
+[[package]]
+name = "serde"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00"
+
+[[package]]
+name = "kit"
+version = "0.1.0"
+source = "git+https://example.com/kit?rev=abcdef0#abcdef0123456789abcdef0123456789abcdef01"
+`.replaceAll('\n', '\r\n')
+  );
+  assert.deepEqual(locked.own, ['coy-desktop', 'gpui']);
+  const root = realpathSync(mkdtempSync(join(target, 'by-package-')));
+  const unit = (at, name, source) => {
+    put(join(relative(target, root), `debug/build/${at}/out/lib${name}.rlib`));
+    const paths = join(target, relative(target, root), `debug/build/${at}/out/${name}.d`);
+    writeFileSync(paths, `lib${name}.rlib: ${source}\n`);
+  };
+  const crates = '/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f';
+  unit('coy-desktop/1', 'coy_desktop', 'crates/coy-desktop/src/lib.rs');
+  unit('gpui/1', 'gpui', 'vendor/gpui/src/gpui.rs');
+  unit('serde/1', 'serde', `${crates}/serde-1.0.1/src/lib.rs`);
+  unit('serde/2', 'serde', `${crates}/serde-1.0.2/src/lib.rs`);
+  unit('serde/3', 'serde', 'D:\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\serde-1.0.2\\src\\lib.rs');
+  unit('serde/4', 'serde', 'D:\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\serde-1.0.1\\src\\lib.rs');
+  unit('kit/1', 'kit', '/home/runner/.cargo/git/checkouts/kit-00/abcdef0/src/lib.rs');
+  unit('kit/2', 'kit', '/home/runner/.cargo/git/checkouts/kit-00/1234567/src/lib.rs');
+  put(join(relative(target, root), 'debug/build/serde/5/run/invoked.timestamp'));
+  put(join(relative(target, root), 'debug/libcoy_desktop.rlib'));
+  put(join(relative(target, root), 'tmp/left-by-a-test'));
+  pruneTarget({ target: root, cacheRoot: root, profile: 'debug', packages: locked.own, locked });
+  const there = (path) => existsSync(join(root, path));
+  const kept = ['debug/build/serde/2', 'debug/build/serde/3', 'debug/build/serde/5', 'debug/build/kit/1'];
+  const gone = [
+    'debug/build/coy-desktop',
+    'debug/build/gpui',
+    'debug/build/serde/1',
+    'debug/build/serde/4',
+    'debug/build/kit/2',
+  ];
+  for (const path of kept) assert.ok(there(path), `${path} must stay`);
+  for (const path of [...gone, 'debug/libcoy_desktop.rlib', 'tmp']) assert.ok(!there(path), `${path} must go`);
+  rmSync(root, { recursive: true });
+  assert.throws(() => readLockfile('version = 4\n'), /not a lockfile/);
+});
+
 test('a target with nothing to remove, or no profile directory, is left alone', () => {
   assert.deepEqual(pruneTarget({ target, cacheRoot: target, profile: 'debug', packages: ['mixdog-core'] }), {
     bytes: 0,
@@ -106,6 +168,7 @@ test('the CLI splits package names on whitespace, never on the letter s', () => 
 test('resolveVerifiedCacheRoot allows only the reviewed CI checkout target roots', () => {
   const ws = join(tmpdir(), 'fake-ci-ws');
   assert.equal(resolveVerifiedCacheRoot(join(ws, 'native/core/target'), ws), join(ws, 'native/core/target'));
+  assert.equal(resolveVerifiedCacheRoot(join(ws, 'native/desktop/target'), ws), join(ws, 'native/desktop/target'));
   assert.equal(
     resolveVerifiedCacheRoot(join(ws, 'native/mixdog-spawn/target'), ws),
     join(ws, 'native/mixdog-spawn/target')
