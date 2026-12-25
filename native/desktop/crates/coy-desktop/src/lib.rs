@@ -16,6 +16,7 @@ pub mod auto_mode;
 pub mod awake;
 pub mod base_instructions;
 pub mod cache_line;
+pub mod command_rules;
 pub mod commands;
 pub mod composer;
 pub mod confirm;

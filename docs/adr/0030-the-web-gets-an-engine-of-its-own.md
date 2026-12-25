@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-24). The web stays closed until the trial at the end of this page has passed
+status: accepted (2026-12-24). The web stays closed until the trial at the end of this page has passed, but for whoever switches it on
 ---
 
 # The web gets an engine of its own
@@ -34,13 +34,20 @@ On Windows the system connects as well. Asked to judge a certificate, it fetches
 
 ## Found in the second step, the desktop (2026-12-25)
 
-- **The desktop opens the web when it is started with `COY_WEB_IN_TAB=1`**, for the trial. Without that the tab behaves as before, words included. One function says so (`web_is_open` in `workbench/page/leads.rs`), and it alone changes once the trial has passed. The feature `the-web` of the desktop and of the page link is gone.
+- **The desktop opens the web when it is started with `COY_WEB_IN_TAB=1`**, for the trial. Without that the tab behaves as before, words included. One function says so (`web_is_open` in `workbench/page/leads.rs`), and it alone changes once the trial has passed. Since the third step a switch in Settings, General, does the same ("Open websites in page tabs", off at first and marked as a trial), so that people can try their own sites on their own networks. The feature `the-web` of the desktop and of the page link is gone.
 - **Pages are kept at the core by the connection they were asked for on**, and the client comes back by itself after its connection was lost. So each page is asked for again then, by its name and with its engine. This held for pages of this computer before there was a second engine.
 - **Whoever is signed in already does nothing on the page that signs them in.** It sends them back at once, and nobody has clicked in it. So what the person did up to ten seconds before counts as well, but only for the server on this computer that they came from. For any other address of this computer the page of the web has to be clicked or typed in.
 - **A page that leads on by itself is no station.** Going back to it would lead on again. That is a page that nobody has touched and that has nothing to go back to within its engine.
 - **A tab that pages have sent to and fro more than five times in ten seconds stays where it is** until the person does something.
 - **A link that asks for a tab of its own gets one, whichever engine shows it.** The engine says `Open` for both (`coy-page-link`), and the page stays where it is. As long as the web is closed, such a link goes to the person's own browser, as any to the web.
 - **Within the web only the engine sees where a link leads.** When it is a site that is known not to work, the desktop learns of it with the address and stops the load. A request or two has gone out by then.
+
+## Found in the third step, the trial (2026-12-25)
+
+- **A page that could not be loaded was told of by Servo's own page**, in English and with the same words for a name that leads nowhere, a server that is off and a certificate that has expired. So `servo-net` has a fourth change: it tells the engine why (`vendor/README.md`). The engine does not paint Servo's page then, and the desktop says in its own words what has happened, with another try and the person's own browser beside it. For a wrong certificate there is no other way than that browser, which judges for itself. A name that leads into the house is told of in the same way.
+- **A sign-in goes to the web and comes back** with the cookies of both sides, tried with a server on this computer and a redirect on the web. When the person had typed the address and its server sent the tab to the web at once, the way back waited for a button, for nobody had clicked in a page. An address that was typed, a link elsewhere in Coy and loading anew count now like a click, for that one server on this computer and for the same ten seconds.
+- **Whoever tries sites wants to leave no sign-in behind**, above all on a computer that others use. A button in Settings, General throws away what pages have stored, for both engines (`browser/surface/clear`). The core does it, because an engine has its profile open for as long as it runs: it ends both, deletes their profiles, and lets nobody start one meanwhile. The tabs that were open load their pages anew.
+- **The page itself was tried only by addresses that say where they lead.** The self test of the engine lets it go by a name of the web that leads to this computer as well, and there the rule for addresses alone stands in its way.
 
 ## In which order
 

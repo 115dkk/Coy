@@ -83,6 +83,8 @@ import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.calmTaps
 import dev.dkk115.coy.ui.parts.name
+import dev.dkk115.coy.ui.parts.receiver
+import dev.dkk115.coy.ui.parts.why
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
@@ -198,15 +200,19 @@ fun RequestAwaited(computer: Computer, onBack: () -> Unit, modifier: Modifier = 
 @Composable
 private fun Leave(asks: Asks.Leave) {
     val target = asks.target
-    if (Action.of(asks.tool) == null) Text(asks.name(), style = Type.title)
-    if (target != null) {
-        // Every word of it can be read without scrolling sideways: this is what the person puts their name to.
-        SelectionContainer {
-            Text(
-                remember(target) { withoutDisguise(target) },
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Coy.colors.layer1).padding(14.dp),
-                style = Type.code.copy(fontSize = Type.body.fontSize, lineHeight = Type.body.lineHeight),
-            )
+    // The bar says that files are sent, and has no room for where to.
+    val above = if (Action.of(asks.tool) == null) asks.name() else asks.receiver
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (above != null) Text(above, style = Type.title)
+        if (target != null) {
+            // Every word of it can be read without scrolling sideways: this is what the person puts their name to.
+            SelectionContainer {
+                Text(
+                    remember(target) { withoutDisguise(target) },
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Coy.colors.layer1).padding(14.dp),
+                    style = Type.code.copy(fontSize = Type.body.fontSize, lineHeight = Type.body.lineHeight),
+                )
+            }
         }
     }
 }
@@ -217,19 +223,19 @@ private fun About(ask: Ask, actions: RequestActions) {
     val request = ask.request
     val resources = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        request.reason?.let { Fact(text(R.string.why)) { Text(it, style = Type.reading) } }
+        resources.why(request)?.let { Fact(text(R.string.why)) { Text(it, style = Type.reading) } }
         request.folder.takeIf { request.asks is Asks.Leave }?.let { Fact(text(R.string.folder)) { Text(it, style = Type.code) } }
         request.until?.let { Text(text(R.string.request_answerable_until, resources.clock(it)), color = Coy.colors.muted, style = Type.meta) }
         val session = ask.session
         if (session != null) {
-            Pressable({ actions.open(session.ref) }, Modifier.fillMaxWidth(), InnerShape, Coy.colors.plate, says = text(R.string.open_session)) {
+            Pressable({ actions.open(session.ref) }, Modifier.fillMaxWidth(), InnerShape, Coy.colors.plate, says = text(R.string.open_conversation)) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = TouchSize).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                     Arrangement.spacedBy(8.dp),
                     Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(text(R.string.open_session), color = Coy.colors.muted, style = Type.meta)
+                        Text(text(R.string.open_conversation), color = Coy.colors.muted, style = Type.meta)
                         Text(session.title.ifEmpty { text(R.string.new_task) }, style = Type.button, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Glyph(Icons.Right, size = 18.dp, tint = Coy.colors.muted)

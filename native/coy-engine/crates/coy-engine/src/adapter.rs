@@ -4,22 +4,23 @@ use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META, SHIFT};
 use coy_engine_host::self_test::metrics::Timings;
-use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Facts, Files, Menu, Page, Painted, Row, Shows, Size, Tell, pixels};
+use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Facts, Files, Gaps, Menu, Missing, Page, Painted, Row, Shows, Size, Tell, Why, pixels};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent as Wire};
 // Servo's own part that connects, in Coy's copy (../../../vendor/README.md).
 use net::address_rule;
+use net::failed_load::{self, FailedLoad, Fault, Reason};
 use servo::{
     ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
     DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, FilePicker, FilterPattern, Image, ImeEvent, InputEvent, Key,
     KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts, PixelFormat,
     Preferences, RenderingContext, SelectElement, SelectElementOption, SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog,
     SoftwareRenderingContext, StringRequest, TraversalId, UserContentManager, UserScript, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
-    WebViewDelegate, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
+    WebViewDelegate, WebViewId, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
 };
 use url::Url;
 
@@ -44,6 +45,8 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const ANSWERS: usize = 8;
 /// How many pages and frames that have asked something are known at a time.
 const ASKERS: usize = 8;
+/// How many loads that came to nothing are kept until their view is where they led to. One of a view that has gone stays until others push it out.
+const FAILURES: usize = 32;
 /// How many choices, files and menus may be open at a time. Each comes of something the person has pressed, and the desktop closes the one before.
 const CONTROLS: usize = 8;
 /// Runs in every page and every frame of one, for two things that Servo 0.9 leaves undone.
@@ -63,6 +66,42 @@ const MENDS: &str = r#"{
         if (isTrusted && field.localName === "input" && field.type === "file") field.dispatchEvent(new Refresh("coyrefresh"));
     }, true);
 }"#;
+
+/// The loads of pages that came to nothing, as Servo's threads for the network tell of them.
+static FAILED: Mutex<Vec<(WebViewId, Missing)>> = Mutex::new(Vec::new());
+
+fn has_failed(FailedLoad { view, url, reason }: FailedLoad) {
+    let why = match reason {
+        Reason::Name => Why::Name,
+        Reason::Refused => Why::Refused,
+        Reason::Silent => Why::Silent,
+        Reason::NoWay => Why::NoWay,
+        Reason::Rule => Why::Home,
+        Reason::Proxy => Why::Proxy,
+        Reason::Certificate(Fault::Expired) => Why::Expired,
+        Reason::Certificate(Fault::NotYetValid) => Why::NotYetValid,
+        Reason::Certificate(Fault::OtherName) => Why::OtherName,
+        Reason::Certificate(Fault::UnknownIssuer) => Why::UnknownIssuer,
+        Reason::Certificate(Fault::Other) => Why::Certificate,
+        Reason::Unencrypted => Why::Unencrypted,
+        Reason::Broken => Why::Broken,
+        Reason::Redirects => Why::Redirects,
+        Reason::Other => Why::Other,
+    };
+    let mut failed = FAILED.lock().unwrap_or_else(PoisonError::into_inner);
+    failed.retain(|(known, _)| *known != view);
+    if failed.len() >= FAILURES {
+        failed.remove(0);
+    }
+    failed.push((view, Missing { at: url.origin().ascii_serialization(), why }));
+}
+
+/// What was told last of a view, once.
+fn failure_of(view: WebViewId) -> Option<Missing> {
+    let mut failed = FAILED.lock().unwrap_or_else(PoisonError::into_inner);
+    let at = failed.iter().position(|(known, _)| *known == view)?;
+    Some(failed.remove(at).1)
+}
 
 fn failed(what: &'static str) -> impl Fn(&dyn std::fmt::Debug) -> EngineError {
     move |error| {
@@ -101,6 +140,11 @@ impl ServoEngine {
         // Before Servo starts, which may connect from then on.
         if rule.is_some_and(|rule| !address_rule::set_address_rule(rule)) {
             return Err(EngineError("there is a rule for addresses already".into()));
+        }
+        // Of a page of this computer the desktop finds out by itself whether anybody answers, and a wrong certificate there is one that its maker
+        // knows of: Servo's own page has the button that lets it pass.
+        if shows == Shows::Web && !failed_load::set_listener(has_failed) {
+            return Err(EngineError("somebody listens for failed loads already".into()));
         }
         #[cfg_attr(not(feature = "the-web"), expect(unused_mut, reason = "a trial changes it"))]
         let mut opts = Opts { config_dir: Some(profile.to_owned()), ..Opts::default() };
@@ -445,7 +489,8 @@ impl Page for ServoPage {
             self.to = empty.clone();
             self.renew(&empty);
         }
-        if !self.seen.ready.replace(false) {
+        // What Servo says of a page that is missing is not shown: the desktop has its own words for it.
+        if self.seen.missing.get() || !self.seen.ready.replace(false) {
             return Ok(Painted::Nothing);
         }
         self.context.make_current().map_err(|error| failed("make current")(&error))?;
@@ -586,6 +631,9 @@ struct Seen {
     closed: Cell<bool>,
     /// Its first load came to nothing, so there is no page in it at all.
     bare: Cell<bool>,
+    /// The places in the history whose page could not be loaded, and whether it is at one. Servo shows a page of its own there.
+    gaps: RefCell<Gaps>,
+    missing: Cell<bool>,
 }
 
 impl Seen {
@@ -595,6 +643,8 @@ impl Seen {
         self.closed.set(false);
         self.sent.set(false);
         self.bare.set(false);
+        self.gaps.take();
+        self.missing.set(false);
         self.asked.take();
         self.begun.take();
         self.pasted.take();
@@ -718,14 +768,19 @@ impl WebViewDelegate for Seen {
     }
 
     fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
-        self.begun.take();
+        let loaded = self.begun.take().is_some();
+        let missing = self.gaps.borrow_mut().at(current, entries.len(), loaded, failure_of(view.id()));
+        if self.missing.replace(missing.is_some()) {
+            // What was painted meanwhile was passed over.
+            self.ready.set(true);
+        }
         self.place.set(current);
         // The empty page is not fetched from anywhere.
         self.asked.borrow_mut().take_if(|(url, _)| entries.get(current).is_some_and(|here| same(url, here)));
         if self.sent.take() {
             self.tell.facts(|facts| facts.loading = loads(view.load_status()));
         }
-        self.tell.facts(|facts| (facts.back, facts.forward) = (current > 0, current + 1 < entries.len()));
+        self.tell.facts(|facts| (facts.back, facts.forward, facts.missing) = (current > 0, current + 1 < entries.len(), missing));
     }
 
     fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
@@ -784,6 +839,8 @@ impl WebViewDelegate for Seen {
         }
         if self.tell.may_load(&url) {
             self.asked.borrow_mut().take_if(|(asked, _)| same(asked, &url));
+            // What is still told of the load before this one is not meant.
+            drop(failure_of(view.id()));
             let begun = self.begun.take().filter(|_| is_redirect).map(|(first, _)| first);
             // A redirect goes on with the load of the address that was asked for.
             self.begun.replace(Some((begun.unwrap_or(url), Instant::now())));

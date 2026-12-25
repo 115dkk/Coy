@@ -213,6 +213,10 @@ fn serve(stream: TcpStream, config: Arc<rustls::ServerConfig>, asked: &Mutex<Vec
             stream.flush()?;
         }
         if reply.cut.is_some() || reply.endless || says_length {
+            // It hangs up after a whole answer, and a moment late: whoever asks again on this connection finds nobody.
+            if reply.cut.is_some_and(|cut| cut >= reply.body.len()) {
+                std::thread::sleep(Duration::from_millis(60));
+            }
             return Ok(());
         }
     }

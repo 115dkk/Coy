@@ -8,7 +8,11 @@
 //! or a script.
 //!
 //! If anything of that fails, a file is left in a folder that Windows clears out.
-use super::windows_folder;
+//!
+//! With an administrator's rights the folder for temporary files is none for this: it is a person's, and a program of theirs could put another file
+//! in the place of the copy before that is started. Then all of it goes on beside the home, where nobody else can write, and what cannot be deleted
+//! there goes when Windows starts the next time.
+use super::{wide, windows_folder};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::os::windows::fs::OpenOptionsExt as _;
@@ -17,8 +21,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
-use windows::Win32::Storage::FileSystem::{FILE_FLAG_DELETE_ON_CLOSE, FILE_SHARE_DELETE, FILE_SHARE_READ};
+use windows::Win32::Storage::FileSystem::{FILE_FLAG_DELETE_ON_CLOSE, FILE_SHARE_DELETE, FILE_SHARE_READ, MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows::core::PCWSTR;
 
 /// What the copy is started with.
 pub const LAST_STEP: &str = "--last-step";
@@ -32,7 +37,7 @@ const SCANNED: Duration = Duration::from_secs(10);
 /// Where the file of this program is, if it was moved.
 static MOVED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-pub fn leave(copy: &Path) -> io::Result<()> {
+pub fn leave(copy: &Path, is_for_all: bool) -> io::Result<()> {
     let runs_from_there = match (std::env::current_exe().and_then(|program| program.canonicalize()), copy.canonicalize()) {
         (Ok(program), Ok(copy)) => program == copy,
         _ => false,
@@ -48,7 +53,8 @@ pub fn leave(copy: &Path) -> io::Result<()> {
     let aside = |folder: PathBuf| folder.join(format!("{name}.exe"));
     // A new name is possible on the same disk only. The folder that the home lies in always is on it.
     let beside_the_home = copy.parent().and_then(Path::parent).map(|folder| aside(folder.to_owned()));
-    let mut places = [Some(aside(std::env::temp_dir())), beside_the_home].into_iter().flatten();
+    let temporary = (!is_for_all).then(|| aside(std::env::temp_dir()));
+    let mut places = [temporary, beside_the_home].into_iter().flatten();
     let moved = places.find(|place| fs::rename(copy, place).inspect_err(|error| log::info!("{}: {error}", place.display())).is_ok());
     let moved = moved.ok_or_else(|| io::Error::other("it cannot be moved out of its folder"))?;
     MOVED.lock().unwrap_or_else(PoisonError::into_inner).replace(moved);
@@ -84,10 +90,15 @@ pub fn last_step() -> ExitCode {
     let deleted = std::env::current_exe().and_then(|this| {
         let name = this.file_stem().and_then(|name| name.to_str()).and_then(|name| name.strip_suffix(COPY)).ok_or(ErrorKind::InvalidInput)?;
         let file = this.with_file_name(format!("{name}.exe"));
-        coy_home::patiently(ENDS, || match fs::remove_file(&file) {
+        let deleted = coy_home::patiently(ENDS, || match fs::remove_file(&file) {
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             removed => removed,
-        })
+        });
+        // The program that a person has started runs from the same file, for as long as its last page is open. Windows does this for an
+        // administrator only.
+        let file = wide(file);
+        // SAFETY: the path ends with a zero and outlives the call, and no new name means that the file is deleted.
+        deleted.or_else(|_| unsafe { MoveFileExW(PCWSTR(file.as_ptr()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT) }.map_err(io::Error::from))
     });
     // This one inherits the open file, and is over in a moment.
     let _ = Command::new(windows_folder().join("System32").join("net.exe"))

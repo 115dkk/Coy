@@ -16,6 +16,18 @@
 //! # }
 //! ```
 //!
+//! In a home that all accounts share the same calls only download, and the setup puts in what came. What has to be done is another thing then:
+//!
+//! ```no_run
+//! # use coy_release::{Home, Work};
+//! # let Some((home, running)) = Home::of_this_program() else { return };
+//! if let Some(version) = Work::waiting(&home) {
+//!     // The person has pressed the button. This waits for as long as Windows asks and the setup works.
+//!     let ended = home.put_in_for_all(&running).map(|mut setup| setup.status());
+//!     println!("{version}: {ended:?}");
+//! }
+//! ```
+//!
 //! Every call here blocks, some of them for minutes, so they belong on a thread of the caller's. The crate starts one thread itself: the system
 //! gives no way to end the lookup of a name, so that has a thread of its own, which is left behind when it takes too long.
 //!
@@ -33,7 +45,7 @@ mod unpack;
 mod work;
 
 pub use archive::Archive;
-pub use coy_home::{FELL_BACK, Home, PROGRAM, STARTER, State, Version, version};
+pub use coy_home::{FELL_BACK, Home, PROGRAM, SETUP, STARTER, State, Version, version};
 pub use error::Error;
 pub use net::{GitHub, Stop};
 pub use proof::{Checker, Proven};

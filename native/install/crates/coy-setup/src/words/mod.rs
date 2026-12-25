@@ -23,6 +23,13 @@ pub struct Words {
     pub install_title: &'static str,
     pub remove_title: &'static str,
     pub welcome: &'static str,
+    /// The two ways to install it, and what each means for the person.
+    pub for_me: &'static str,
+    pub for_all: &'static str,
+    pub no_rights_needed: &'static str,
+    pub rights_needed: &'static str,
+    /// What becomes of the Coy that is there for this account alone when there is one for all.
+    pub gives_way: &'static str,
     /// `{folder}`
     pub folder: &'static str,
     /// `{size}`
@@ -43,14 +50,21 @@ pub struct Words {
     pub in_menu: &'static str,
     /// The same on Linux.
     pub in_list: &'static str,
+    /// As long as Windows asks for an administrator's rights and the second program works. A terminal needs no such words.
+    pub second_window: &'static str,
 
     pub there: &'static str,
+    pub there_for_all: &'static str,
+    /// Beside the one for all accounts.
+    pub own_too: &'static str,
     /// `{version}`
     pub version: &'static str,
     pub repair_means: &'static str,
     pub repair_ask: &'static str,
     pub remove_ask: &'static str,
     pub remove_means: &'static str,
+    pub remove_for_all: &'static str,
+    pub give_way_ask: &'static str,
     pub closes: &'static str,
     /// `{count}`
     pub work_ends: &'static str,
@@ -78,6 +92,9 @@ pub struct Words {
     pub remove: &'static str,
     pub retry: &'static str,
     pub open_page: &'static str,
+    pub open_folder: &'static str,
+    pub install_for_all: &'static str,
+    pub give_way: &'static str,
     pub details: &'static str,
 
     /// What went wrong, and what to do.
@@ -99,6 +116,8 @@ pub struct Words {
     /// `{folder}`
     pub not_deleted: [&'static str; 2],
     pub not_started: [&'static str; 2],
+    pub no_rights: [&'static str; 2],
+    pub in_use: [&'static str; 2],
 
     /// In a terminal.
     pub go_on: &'static str,

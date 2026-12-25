@@ -1146,16 +1146,45 @@ pub enum GateDecision {
     Rewrite(GateCall),
     /// The model-visible denial text.
     Deny(String),
-    /// Auto mode's denial, with the verdict the transcript shows.
-    AutoModeDeny(Box<Refusal>),
+    /// The denial of auto mode or of the person's list of commands, with what the transcript shows of it.
+    Refuse(Box<Refusal>),
     Ask(Box<GateAsk>),
 }
 
-/// Why a call does not run: the model-visible text and, when auto mode denied it, its verdict.
+/// Why a call does not run: the model-visible text and, where the refusal has one, its verdict as data.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Refusal {
     pub text: String,
-    pub verdict: Option<Box<mixdog_protocol::AutoModeVerdict>>,
+    pub verdict: Option<RefusalVerdict>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum RefusalVerdict {
+    AutoMode(Box<mixdog_protocol::AutoModeVerdict>),
+    CommandRule(Box<mixdog_protocol::command_rules::CommandRuleHit>),
+}
+
+impl RefusalVerdict {
+    /// The refused result's `toolMeta`, stored with it and read again by `transcript_rows`.
+    pub(crate) fn tool_meta(self) -> JsonValue {
+        match self {
+            Self::AutoMode(verdict) => serde_json::json!({ "code": mixdog_protocol::AUTO_MODE_META, "verdict": verdict }),
+            Self::CommandRule(hit) => {
+                let mut meta = serde_json::json!({ "code": mixdog_protocol::COMMAND_RULE_META, "rule": hit.rule });
+                if let Some(message) = hit.message {
+                    meta["message"] = message.into();
+                }
+                meta
+            }
+        }
+    }
+
+    pub(crate) fn code(self) -> ToolErrorCode {
+        match self {
+            Self::AutoMode(verdict) => ToolErrorCode::DeniedByAutoMode(verdict),
+            Self::CommandRule(hit) => ToolErrorCode::DeniedByCommandRule(hit),
+        }
+    }
 }
 
 impl From<String> for Refusal {
@@ -1616,7 +1645,10 @@ impl PolicyGate {
             .await;
         match authorized {
             Err(ToolError { code: ToolErrorCode::DeniedByAutoMode(verdict), message_for_model: text, .. }) => {
-                GateDecision::AutoModeDeny(Box::new(Refusal { text, verdict: Some(verdict) }))
+                GateDecision::Refuse(Box::new(Refusal { text, verdict: Some(RefusalVerdict::AutoMode(verdict)) }))
+            }
+            Err(ToolError { code: ToolErrorCode::DeniedByCommandRule(hit), message_for_model: text, .. }) => {
+                GateDecision::Refuse(Box::new(Refusal { text, verdict: Some(RefusalVerdict::CommandRule(hit)) }))
             }
             Err(error) => GateDecision::Deny(error.message_for_model),
             Ok((authorized, connector_account)) => {

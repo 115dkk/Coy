@@ -2,6 +2,8 @@
 //! the arguments that it was given itself, and is gone. An update changes `state.json` and not this program, so it stays for years beside
 //! versions that are newer than it: it does as little as it can, and `coy-home` says what.
 //!
+//! In a home that all accounts share it is the same program. How this person's starts went is in their own part of it then (`coy-home`).
+//!
 //! It checks no proof. What lies in `versions` was checked before it got there, and whoever can write there can replace this program too.
 // Started from Explorer it opens no console window.
 #![cfg_attr(windows, windows_subsystem = "windows")]

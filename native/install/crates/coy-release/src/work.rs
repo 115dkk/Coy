@@ -1,8 +1,11 @@
 //! What changes a home: a version comes, is switched to, and the ones before it go.
+//!
+//! A home that all accounts share is changed by the setup alone, which has an administrator's rights. Whoever uses Coy there only downloads the
+//! next version, into their own part. From there the setup takes it, and believes nothing of what it finds ([`Work::take_from`]).
 use crate::error::writing;
 use crate::net::{Wire, text};
 use crate::room::Room;
-use crate::{Archive, Checker, Error, Home, Proven, Release, Stop, Version, releases, step, unpack, version};
+use crate::{Archive, Checker, Error, Home, Proven, Release, SETUP, Stop, Version, releases, step, unpack, version};
 use coy_home::{lock, now, rename, sync_folder, write_whole};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek as _, SeekFrom, Write as _};
@@ -27,16 +30,35 @@ const LOCK: &str = "work.lock";
 /// How far it is, in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
-    Downloading { done: u64, of: u64 },
-    Checking { done: u64, of: u64 },
-    Unpacking { done: u64, of: u64 },
+    Downloading {
+        done: u64,
+        of: u64,
+    },
+    /// Out of a person's folder into the home of all accounts, in place of a download.
+    Copying {
+        done: u64,
+        of: u64,
+    },
+    Checking {
+        done: u64,
+        of: u64,
+    },
+    Unpacking {
+        done: u64,
+        of: u64,
+    },
 }
 
 pub(crate) type Rename = fn(&Path, &Path, Duration) -> std::io::Result<()>;
 
 /// The right to change a home, which one program at a time has. Starting Coy and saying that it arrived need no such right.
+///
+/// For somebody who uses a shared home ([`Home::at`]) it is the right to change their own part of it: [`take`](Self::take) downloads and does no
+/// more, [`tidy`](Self::tidy) is about the downloads, and [`go_back`](Self::go_back) counts for this person alone.
 pub struct Work {
     home: Home,
+    /// It is a shared home, and this is somebody who uses it.
+    uses: bool,
     pub(crate) checker: Checker,
     pub(crate) wire: Wire,
     pub(crate) room: Room,
@@ -49,10 +71,12 @@ impl Work {
     /// `Busy` if somebody else has it, who can take as long as a download takes. This waits half a second and no longer: on Linux a process that
     /// this one is just starting has whatever this one has, until it is the other program.
     pub fn begin(home: &Home) -> Result<Self, Error> {
-        fs::create_dir_all(home.root()).map_err(writing(home.root()))?;
-        let path = home.root().join(LOCK);
+        let own = home.own();
+        fs::create_dir_all(own).map_err(writing(own))?;
+        let path = own.join(LOCK);
         let lock = lock(&path, Duration::from_millis(500)).map_err(writing(&path))?;
-        Ok(Self { home: home.clone(), checker: Checker::new(), wire: Wire::default(), room: Room::default(), rename, _lock: lock })
+        let uses = own != home.root();
+        Ok(Self { home: home.clone(), uses, checker: Checker::new(), wire: Wire::default(), room: Room::default(), rename, _lock: lock })
     }
 
     /// Whether somebody has begun to work in this folder before. Then it is a home, however far they came. A folder with files in it that is none
@@ -61,13 +85,40 @@ impl Work {
         home.root().join(LOCK).is_file()
     }
 
+    /// The version that this person has downloaded for a shared home and that waits for the setup to put it in ([`Home::put_in_for_all`]). It was
+    /// compared with its proof when it came. `None` when all accounts have it by now, and in a home that is not shared.
+    pub fn waiting(home: &Home) -> Option<Version> {
+        let current = Some(home).filter(|home| home.is_shared())?.for_everybody().ok()?.current();
+        Self::fetched(&home.downloads()).filter(|version| current.is_none_or(|current| *version > current))
+    }
+
+    /// The newest version that lies in a folder of downloads with its proof, by the names of the files. Whether they are what they are called
+    /// shows only when somebody takes them.
+    pub fn fetched(downloads: &Path) -> Option<Version> {
+        fetched(downloads, releases::System::HERE)
+    }
+
+    /// The version that everybody has who uses this home, if it can be started.
+    fn current(&self) -> Option<Version> {
+        self.home.for_everybody().unwrap_or_default().current().filter(|current| self.home.has(current))
+    }
+
+    /// Only the setup does this to a shared home.
+    fn may_change(&self) -> Result<(), Error> {
+        if self.uses { Err(writing(&self.home.versions())(ErrorKind::PermissionDenied.into())) } else { Ok(()) }
+    }
+
     /// Gets a release, checks it, unpacks it, and has it started from the next start on. What was done before is not done again, so this is also
     /// how to go on after it was stopped or broke off.
+    ///
+    /// For somebody who uses a shared home it ends when the release is checked. From then on it is [`waiting`](Self::waiting).
     pub fn take(&self, release: &Release, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error> {
-        let current = self.home.state().unwrap_or_default().current().filter(|current| self.home.has(current));
         // Another window was faster since the caller asked.
-        if current.is_some_and(|current| current >= release.version) {
+        if self.current().is_some_and(|current| current >= release.version) {
             return Ok(());
+        }
+        if self.uses {
+            return self.fetch_only(release, stop, seen);
         }
         if self.home.has(&release.version) {
             // It ended between the last two steps. The proof is still there, unless somebody has tidied up.
@@ -80,6 +131,91 @@ impl Work {
             self.clear_downloads(&[]);
         }
         put_in
+    }
+
+    /// Downloads a release and gives the archive its own name, which it has only when it is whole and proven.
+    fn fetch_only(&self, release: &Release, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error> {
+        let whole = self.home.downloads().join(&release.archive.name);
+        let part = self.home.downloads().join(releases::part(&release.archive.name));
+        // It may have come before. Then it is compared once more, and is gone if somebody has damaged it since.
+        if whole.is_file() {
+            (self.rename)(&whole, &part, PATIENCE).map_err(writing(&whole))?;
+        }
+        drop(self.download(release, stop, seen)?);
+        (self.rename)(&part, &whole, SCANNED).map_err(writing(&whole))?;
+        step("fetched");
+        Ok(())
+    }
+
+    /// Puts in what a person has downloaded for all accounts into `folder`, and gives back the version. `None` if nothing there is newer than
+    /// what all accounts have: another account was faster, or somebody wants an old version put in.
+    ///
+    /// Whatever is in that folder may be changed by a program of the person while this works, which has rights that the person has not. So the
+    /// archive is copied first to where nobody else can write, and only the copy is compared with its proof and unpacked. Until then nobody else
+    /// can read it either: somebody may have put a name there that leads to a file which is not theirs to see.
+    pub fn take_from(&self, folder: &Path, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<Option<Version>, Error> {
+        self.may_change()?;
+        let current = self.home.for_everybody().unwrap_or_default().current();
+        // The same one is of use if a virus scanner took the program out of it. An older one never is, whatever became of the current one.
+        let newer = |version: &Version| current.as_ref().is_none_or(|current| version > current || version == current && !self.home.has(current));
+        let Some(version) = fetched(folder, self.wire.system).filter(newer) else { return Ok(None) };
+        let not_right = |path: &Path| {
+            let path = path.to_owned();
+            move |error: std::io::Error| {
+                log::warn!("{}: {error}", path.display());
+                Error::Damaged
+            }
+        };
+        let (archive, proof) = (self.wire.system.archive(&version), folder.join(releases::proof(&version)));
+        let mut said = Vec::new();
+        open_theirs(&proof).and_then(|proof| proof.take(PROOF_AT_MOST).read_to_end(&mut said)).map_err(not_right(&proof))?;
+        let proven = self.prove(&said, &version)?;
+        let theirs = folder.join(&archive);
+        let mut from = open_theirs(&theirs).map_err(not_right(&theirs))?;
+        let size = from.metadata().map_err(not_right(&theirs))?.len();
+        if size > unpack::LARGE {
+            log::warn!("{} has {size} bytes", theirs.display());
+            return Err(Error::Unfit);
+        }
+
+        let downloads = self.home.downloads();
+        fs::create_dir_all(&downloads).map_err(writing(&downloads))?;
+        self.clear_downloads(&[]);
+        let copy = downloads.join(releases::part(&archive));
+        self.room.is_there(&downloads, size.saturating_mul(1 + UNPACKED))?;
+        let mut options = File::options();
+        options.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut to = options.open(&copy).map_err(writing(&copy))?;
+        let taken = (|| {
+            let (mut buffer, mut done) = (vec![0; 256 * 1024], 0);
+            // One that grows or shrinks meanwhile is not what was proven, and that shows when it is compared.
+            while done < size {
+                stop.check()?;
+                let read = (&mut from).take(size - done).read(&mut buffer).map_err(not_right(&theirs))?;
+                if read == 0 {
+                    break;
+                }
+                self.room.is_still_there(&downloads, done, read as u64, size - done - read as u64)?;
+                to.write_all(&buffer[..read]).map_err(writing(&copy))?;
+                step("in the middle of the copy");
+                done += read as u64;
+                seen(Progress::Copying { done, of: size });
+            }
+            to.sync_data().map_err(writing(&copy))?;
+            step("copied");
+            let archive = Archive::compare(proven, to, stop, &mut |done| seen(Progress::Checking { done, of: size }))?;
+            self.put_in(archive, stop, seen)
+        })();
+        // Nobody goes on from a copy.
+        self.clear_downloads(&[]);
+        taken.map(|()| Some(version))
+    }
+
+    /// Throws away what was downloaded, because whoever was to put it in found something wrong with it.
+    pub fn forget_downloads(&self) {
+        self.clear_downloads(&[]);
     }
 
     /// Downloads a release and compares it with its proof. The proof comes first: nothing is downloaded that would not be taken.
@@ -130,6 +266,7 @@ impl Work {
     /// Unpacks an archive that was compared with its proof, and has its version started from the next start on. The installer comes in here,
     /// with the archive that it carries.
     pub fn put_in(&self, archive: Archive, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error> {
+        self.may_change()?;
         let (version, made) = (archive.proven().version.clone(), archive.proven().made);
         let (versions, folder) = (self.home.versions(), self.home.version(&version));
         fs::create_dir_all(&versions).map_err(writing(&versions))?;
@@ -145,11 +282,11 @@ impl Work {
         [&new, &ready].into_iter().try_for_each(|left| remove(left).map_err(writing(left)))?;
         fs::create_dir(&new).map_err(writing(&new))?;
         let unpacked = unpack::unpack(archive, &new, self.room, stop, &mut |done, of| seen(Progress::Unpacking { done, of }));
+        // Without its setup nobody could ever bring a shared home up to date again, or take it away.
+        let needed: &[_] = if self.home.is_shared() { &[crate::PROGRAM, SETUP] } else { &[crate::PROGRAM] };
         let whole = unpacked.and_then(|()| {
-            if new.join(crate::PROGRAM).is_file() {
-                return Ok(());
-            }
-            log::warn!("the archive of {version} has no {}", crate::PROGRAM);
+            let Some(lacks) = needed.iter().find(|name| !new.join(name).is_file()) else { return Ok(()) };
+            log::warn!("the archive of {version} has no {lacks}");
             Err(Error::Unfit)
         });
         if let Err(error) = whole {
@@ -194,8 +331,17 @@ impl Work {
     ///
     /// Gives back what should be gone and is not. That is no error: the next time tries it again. Once when Coy has arrived and then every few
     /// hours is often enough.
+    ///
+    /// The setup does it to a shared home when it has put a version in. There the version before stays until the next one comes.
     pub fn tidy(&self) -> Result<Vec<PathBuf>, Error> {
         let mut left = Vec::new();
+        if self.uses {
+            // What all accounts have by now, or something newer, waits for nobody any more.
+            let current = self.current();
+            let is_old = |name: &str| releases::download_of(name, self.wire.system).is_some_and(|version| current.as_ref() >= Some(&version));
+            self.clear(is_old);
+            return Ok(left);
+        }
         let state = self.home.state().map_err(writing(self.home.root()))?;
         let Some(current) = state.current() else { return Ok(left) };
         for version in self.home.all() {
@@ -237,6 +383,7 @@ impl Work {
     /// Takes every version away with all that Coy knew of them. What a person has put there stays, with the folders that it lies in. As long as
     /// something is left of Coy's, the folder stays a home, so that this can be done once more. Nothing goes while a program runs from there.
     pub fn take_away(self) -> Result<(), Error> {
+        self.may_change()?;
         let is_ours = |name: &str| version(name).is_some() || name.starts_with(NOT_YET) || name.starts_with(GONE);
         let folders: Vec<_> = entries(&self.home.versions()).into_iter().filter(|(_, name)| is_ours(name)).collect();
         if let Some((busy, _)) = folders.iter().find(|(folder, _)| in_use(folder)) {
@@ -264,7 +411,7 @@ impl Work {
     }
 
     fn change<T>(&self, change: impl FnOnce(&mut crate::State) -> T) -> Result<T, Error> {
-        let state = self.home.root().join("state.json");
+        let state = self.home.own().join("state.json");
         let mut held = self.home.hold(PATIENCE).map_err(writing(&state))?;
         let changed = change(&mut held.state);
         held.keep().map_err(writing(&state))?;
@@ -286,7 +433,10 @@ impl Work {
     /// Only what Coy put there: a home can lie in a folder of the person's that has `downloads` already. Nothing depends on it, so what cannot
     /// be deleted stays until the next time.
     fn clear_downloads(&self, but: &[&str]) {
-        let is_old = |name: &str| releases::is_a_download(name, self.wire.system) && !but.contains(&name);
+        self.clear(|name| releases::download_of(name, self.wire.system).is_some() && !but.contains(&name));
+    }
+
+    fn clear(&self, is_old: impl Fn(&str) -> bool) {
         for (path, _) in entries(&self.home.downloads()).into_iter().filter(|(_, name)| is_old(name)) {
             if let Err(error) = fs::remove_file(&path) {
                 log::info!("{} cannot be deleted yet: {error}", path.display());
@@ -312,7 +462,9 @@ impl Work {
             file.set_len(0).map_err(writing(path))?;
             done = 0;
         }
-        self.room.is_there(path.parent().unwrap_or(path), size - done + size * UNPACKED)?;
+        // It is unpacked beside itself, but in a shared home, where the setup looks after that.
+        let unpacked = if self.uses { 0 } else { size * UNPACKED };
+        self.room.is_there(path.parent().unwrap_or(path), size - done + unpacked)?;
         // Each round is one connection. One that brings something is followed by another, however often they break off. But it begins anew only
         // once: a proxy that knows no parts and breaks off each time would bring the same beginning for ever.
         let mut anew = false;
@@ -411,6 +563,27 @@ impl Work {
 pub(crate) fn content_range(value: &str) -> Option<(u64, u64)> {
     let (range, whole) = value.strip_prefix("bytes ")?.split_once('/')?;
     Some((range.split_once('-')?.0.parse().ok()?, whole.parse().ok()?))
+}
+
+/// The newest version whose archive and proof lie in `folder`.
+fn fetched(folder: &Path, system: releases::System) -> Option<Version> {
+    let names: Vec<_> = entries(folder).into_iter().map(|(_, name)| name).collect();
+    let is_there = |name: String| names.contains(&name);
+    let versions = names.iter().filter_map(|name| releases::download_of(name, system));
+    versions.filter(|version| is_there(system.archive(version)) && is_there(releases::proof(version))).max()
+}
+
+/// Opens a file in a folder that somebody else can write to. It has to be a file itself: no link to another one, and no pipe, at which this
+/// would wait for ever.
+fn open_theirs(path: &Path) -> std::io::Result<File> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    let file = options.open(path)?;
+    if file.metadata()?.is_file() { Ok(file) } else { Err(std::io::Error::new(ErrorKind::InvalidInput, "it is no file")) }
 }
 
 /// What is in a folder, or nothing if it is not there.

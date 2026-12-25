@@ -1,12 +1,25 @@
 //! What the providers report of an account's limits, credits and balance (`usage/getUsageDashboard`, and the `usage` section's
-//! `dashboard`, which the core sends by itself), and which part of it is about the model that a conversation runs on.
+//! `dashboard`, which the core sends by itself), which part of it is about the model that a conversation runs on, and when the core is asked.
+//! The desktop and the phone's app word it, each in its own catalogs, so what is said of a limit is decided here for both.
 
-use serde_json::Value;
+use std::time::Duration;
 
-use crate::models::provider_label;
+use serde_json::{Value, json};
+
+use crate::models::{is_local, provider_label};
 
 /// With so little left, in percent, a limit is nearly used up.
 pub const NEARLY_USED_UP: i64 = 10;
+
+/// For so long an answer is a new one.
+pub const RECENT: Duration = Duration::from_secs(120);
+
+/// The part of the section `usage` that the core sends the answer in.
+pub const DASHBOARD: &str = "dashboard";
+
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
 
 /// A limit of a month past the plan. What an account has in credits says it, and it is none that a request runs into by itself.
 const MONTH_PAST_THE_PLAN: &str = "EXTRA";
@@ -48,6 +61,91 @@ pub enum Holds {
     Money(f64),
 }
 
+/// What is left beside the limits, in the order in which it is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Amount {
+    /// What somebody has paid in, in dollars.
+    Balance(f64),
+    /// What a plan still has in dollars.
+    Remaining(f64),
+    Credits(Holds),
+}
+
+/// How long a limit runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Span<'a> {
+    /// In milliseconds.
+    Time(u64),
+    /// The provider's own word for it.
+    Named(&'a str),
+}
+
+/// How the core is asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// For what it has.
+    Known,
+    /// Every provider is asked anew, or this one.
+    Anew(Option<String>),
+}
+
+impl Ask {
+    /// The options of `usage/getUsageDashboard`.
+    pub fn options(&self) -> Value {
+        match self {
+            Ask::Known => json!({ "refresh": false }),
+            Ask::Anew(None) => json!({ "refresh": true }),
+            Ask::Anew(Some(provider)) => json!({ "refresh": true, "refreshSetup": false, "refreshProviders": [provider] }),
+        }
+    }
+}
+
+/// Whether what was said `at` is a new answer still.
+pub fn is_recent(at: i64, now: i64) -> bool {
+    now - at < RECENT.as_millis() as i64
+}
+
+/// Whether the core is asked for somebody who looks: what it has `told` is old or nothing, and so is the last question.
+pub fn is_due(told: Option<i64>, asked: Option<Duration>, now: i64) -> bool {
+    told.is_none_or(|at| !is_recent(at, now)) && asked.is_none_or(|ago| ago >= RECENT)
+}
+
+/// Whether the person has signed in to the provider with an account that has a plan. Others are paid by use, or run on this computer.
+pub fn has_plan(provider: &str) -> bool {
+    provider.ends_with("-oauth") || provider.starts_with("acp-")
+}
+
+/// Whether there is anything to ask for. An endpoint of the person's own, and what runs on the computer, have no limits.
+pub fn may_tell(provider: &str) -> bool {
+    !provider.is_empty() && !provider.starts_with("custom-") && !is_local(provider)
+}
+
+/// An amount of money, in dollars when nobody says otherwise.
+pub fn money(amount: f64, currency: Option<&str>) -> String {
+    match currency {
+        None | Some("USD") => format!("${amount:.2}"),
+        Some(currency) => format!("{amount:.2} {currency}"),
+    }
+}
+
+/// A count with a comma between the thousands.
+pub fn grouped(count: u64) -> String {
+    let digits = count.to_string();
+    let parts: Vec<&str> = digits.as_bytes().rchunks(3).rev().filter_map(|part| std::str::from_utf8(part).ok()).collect();
+    parts.join(",")
+}
+
+impl Holds {
+    /// It as a person reads it: a whole count, or money. `None` for what has no end.
+    pub fn amount(self, currency: Option<&str>) -> Option<String> {
+        match self {
+            Holds::Unlimited => None,
+            Holds::Count(count) => Some(grouped(count)),
+            Holds::Money(amount) => Some(money(amount, currency)),
+        }
+    }
+}
+
 /// What one provider reports for the account in use.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Limits {
@@ -74,6 +172,12 @@ pub struct Left<'a> {
 impl Left<'_> {
     pub fn is_empty(&self) -> bool {
         self.limits.is_empty() && self.credits.is_none() && self.balance.is_none()
+    }
+
+    /// What there is beside the limits at `provider`. What a plan still has in money is no balance that somebody has paid in.
+    pub fn amounts(&self, provider: &str) -> Vec<Amount> {
+        let balance = self.balance.map(if has_plan(provider) { Amount::Remaining } else { Amount::Balance });
+        balance.into_iter().chain(self.credits.map(Amount::Credits)).collect()
     }
 
     /// The limits that are nearly used up.
@@ -117,6 +221,29 @@ impl Limit {
     /// How long it runs, in the provider's words, and the models that its label names behind that.
     pub fn parts(&self) -> (&str, &str) {
         self.label.split_once(' ').filter(|(span, _)| span.starts_with(|c: char| c.is_ascii_digit())).unwrap_or((&self.label, ""))
+    }
+
+    pub fn span(&self) -> Span<'_> {
+        let (span, _) = self.parts();
+        let label = span.to_ascii_lowercase();
+        let count = |unit: char| label.strip_suffix(unit).and_then(|count| count.parse::<u64>().ok());
+        let hours = match label.as_str() {
+            "w" | "wk" | "week" | "weekly" => Some(7 * 24),
+            _ => count('h').or_else(|| count('d').map(|days| days * 24)),
+        };
+        hours.map_or(Span::Named(span), |hours| Span::Time(hours * HOUR.unsigned_abs()))
+    }
+
+    /// The models it is for, in the provider's words; none for a limit for all of them.
+    pub fn named(&self) -> impl Iterator<Item = &str> {
+        [self.parts().1, &self.models].into_iter().filter(|part| !part.is_empty())
+    }
+
+    /// In how many milliseconds it starts anew: whole minutes, or whole hours from a day on. 0 when that is due.
+    pub fn resets_in(&self, now: i64) -> Option<u64> {
+        let left = (self.resets_at? - now).max(0);
+        let step = if left >= DAY { HOUR } else { MINUTE };
+        Some(((left + step - 1) / step * step).unsigned_abs())
     }
 
     /// Whether it is for some models, of which `model` is one; `None` for a limit for all. The core's names go before the label's, which are
@@ -215,15 +342,80 @@ impl Limits {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use serde_json::{Value, json};
 
-    use super::{Credits, Holds, Limit, Limits, moment};
+    use super::{Amount, Ask, Credits, DAY, Holds, Limit, Limits, MINUTE, RECENT, Span, grouped, has_plan, is_due, is_recent, may_tell, moment};
 
     fn row(fields: Value) -> Option<Limits> {
         let mut row =
             json!({ "id": "openai-oauth", "label": "OpenAI OAuth", "authenticated": true, "windows": [], "remainingUsd": null, "updatedAt": 1_790_000_000 });
         row.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
         Limits::read(&row)
+    }
+
+    fn limit(label: &str, models: &str, resets_at: Option<i64>) -> Limit {
+        Limit { label: label.into(), models: models.into(), counts: None, leaves_out: Vec::new(), used: None, resets_at }
+    }
+
+    #[test]
+    fn a_limit_says_how_long_it_runs_and_for_which_models() {
+        let hours = |hours: u64| Span::Time(hours * 3_600_000);
+        let said = |label: &'static str, models: &'static str| {
+            let limit: &'static Limit = Box::leak(Box::new(limit(label, models, None)));
+            (limit.span(), limit.named().collect::<Vec<_>>())
+        };
+        assert_eq!(
+            [said("5h", ""), said("weekly", "Opus"), said("7D Fable", "")],
+            [(hours(5), vec![]), (hours(168), vec!["Opus"]), (hours(168), vec!["Fable"])]
+        );
+        assert_eq!([said("7D Claude code", ""), said("24H", "")], [(hours(168), vec!["Claude code"]), (hours(24), vec![])]);
+        assert_eq!([said("MONTH", ""), said("GEMINI PRO", "")], [(Span::Named("MONTH"), vec![]), (Span::Named("GEMINI PRO"), vec![])]);
+    }
+
+    #[test]
+    fn a_limit_starts_anew_in_whole_minutes_and_from_a_day_on_in_whole_hours() {
+        let resets = |left: i64| limit("5H", "", Some(1_000 + left)).resets_in(1_000).unwrap() as i64;
+        assert_eq!([resets(-1), resets(0), resets(1)], [0, 0, MINUTE], "a begun minute counts");
+        assert_eq!([resets(10 * MINUTE - 5_000), resets(134 * MINUTE)], [10 * MINUTE, 134 * MINUTE]);
+        assert_eq!([resets(DAY - MINUTE), resets(DAY), resets(DAY + MINUTE)], [DAY - MINUTE, DAY, DAY + 60 * MINUTE]);
+        assert_eq!(limit("5H", "", None).resets_in(0), None);
+    }
+
+    #[test]
+    fn an_amount_is_written_as_the_account_counts_it() {
+        assert_eq!([Holds::Count(8_938).amount(None), Holds::Unlimited.amount(None)], [Some("8,938".into()), None]);
+        assert_eq!([Holds::Money(12.5).amount(None), Holds::Money(2.5).amount(Some("EUR"))], [Some("$12.50".into()), Some("2.50 EUR".into())]);
+        assert_eq!([0, 999, 1_000, 1_234_567].map(grouped), ["0", "999", "1,000", "1,234,567"]);
+    }
+
+    #[test]
+    fn a_plan_has_something_remaining_and_a_key_a_balance() {
+        let both = row(json!({ "remainingUsd": 4.0 })).unwrap();
+        assert_eq!(both.left("m").amounts("cursor-oauth"), [Amount::Remaining(4.0)]);
+        assert_eq!(both.left("m").amounts("deepseek"), [Amount::Balance(4.0)]);
+        let credits = row(json!({ "remainingUsd": 12.5, "credits": { "unit": "usd", "balance": 12.5 } })).unwrap();
+        assert_eq!(credits.left("m").amounts("anthropic-oauth"), [Amount::Credits(Holds::Money(12.5))], "said once");
+        assert_eq!(["anthropic-oauth", "acp-antigravity", "anthropic", "mixdog-local"].map(has_plan), [true, true, false, false]);
+        assert_eq!(["anthropic", "", "custom-scripted", "mixdog-local", "local"].map(may_tell), [true, false, false, false, false]);
+    }
+
+    #[test]
+    fn whoever_looks_again_and_again_asks_once() {
+        let (now, second) = (10 * MINUTE, Duration::from_secs(1));
+        assert_eq!([is_recent(0, 119_999), is_recent(0, 120_000)], [true, false]);
+        assert!(is_due(None, None, now) && is_due(Some(now - 3 * MINUTE), None, now) && is_due(Some(now - 3 * MINUTE), Some(RECENT), now));
+        assert!(!is_due(Some(now - MINUTE), None, now), "the core has told of it by itself");
+        assert!(!is_due(None, Some(second), now) && !is_due(Some(0), Some(second), now), "it has nothing newer");
+    }
+
+    /// The core looks for the providers again as well when all are asked, and for one it asks that one alone.
+    #[test]
+    fn a_provider_is_asked_anew_only_when_the_person_wants_it() {
+        assert_eq!(Ask::Known.options(), json!({ "refresh": false }));
+        assert_eq!(Ask::Anew(None).options(), json!({ "refresh": true }));
+        assert_eq!(Ask::Anew(Some("p".into())).options(), json!({ "refresh": true, "refreshSetup": false, "refreshProviders": ["p"] }));
     }
 
     #[test]

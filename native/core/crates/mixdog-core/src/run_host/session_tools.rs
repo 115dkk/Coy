@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use mixdog_core_api::domain::approval::ActionKind;
-use mixdog_core_api::domain::tool::{Freeform, StoredTool, Tool, ToolContext, ToolOutcome, ToolSpec};
+use mixdog_core_api::domain::tool::{CommandLine, Freeform, StoredTool, Tool, ToolContext, ToolOutcome, ToolSpec};
 use mixdog_js::{JsRegex, js_trim};
 use mixdog_mcp::McpHub;
 use mixdog_mcp::hub::normalize_scope;
@@ -256,6 +256,10 @@ impl Tool for EditDialect {
 
     async fn effect(&self, cwd: &Path, args: &Value) -> Option<Value> {
         self.inner.effect(cwd, args).await
+    }
+
+    fn command_line<'a>(&self, args: &'a Value) -> Option<CommandLine<'a>> {
+        self.inner.command_line(args)
     }
 
     async fn call(&self, ctx: &ToolContext, args: Value) -> ToolOutcome {
@@ -564,6 +568,10 @@ impl Tool for Retained {
 
     async fn effect(&self, cwd: &Path, args: &Value) -> Option<Value> {
         self.handler.as_ref()?.effect(cwd, args).await
+    }
+
+    fn command_line<'a>(&self, args: &'a Value) -> Option<CommandLine<'a>> {
+        self.handler.as_ref().and_then(|tool| tool.command_line(args))
     }
 
     fn runnable(&self) -> bool {

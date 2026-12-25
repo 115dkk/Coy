@@ -20,9 +20,9 @@ pub(super) fn check_sent(frame: &Value) {
         }
         if let Some(fields) = value.as_object() {
             for (key, child) in fields {
-                // Paste numbers are keys of a map, not field names.
+                // Paste numbers are keys of a map, not field names, and so are the ids of what a model can be given.
                 let number = prefix.ends_with(".pastedImages.") || prefix.ends_with(".pastedTexts.");
-                let key = if number && key.parse::<usize>().is_ok() { "*" } else { key };
+                let key = if number && key.parse::<usize>().is_ok() || prefix.ends_with(".modelParameters.") { "*" } else { key };
                 let path = format!("{prefix}{key}");
                 assert!(SENDS["fields"][method].as_array().unwrap().contains(&json!(path)), "unrecorded phone field {method} {path}");
                 if path != "draft.route" {

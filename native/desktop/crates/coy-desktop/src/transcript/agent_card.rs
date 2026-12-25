@@ -23,6 +23,17 @@ impl RowView {
         let named = if replied { t_with(cx, "Reply from {{agent}}", &[("agent", Arg::Str(&named))]) } else { named };
         let tag = Some(agent.tag.clone()).filter(|tag| !tag.is_empty() && !agent.name.is_empty());
         let icon = if job.report { Icon::new(gpui_kit::assets::IconName::MessageSquare) } else { Icon::new(IconName::Bot) };
+        let fallback = job.fallback.clone().map(|model| {
+            let why = t(cx, "The agent's own model could not be used, so its fallback model took over.");
+            div()
+                .id("fallback")
+                .flex_none()
+                .max_w(relative(0.35))
+                .truncate()
+                .text_color(app.text_muted)
+                .child(t_with(cx, "Fallback model {{model}}", &[("model", Arg::Str(&model))]))
+                .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
+        });
         let session = agent.session.clone().map(|session| {
             let label = t(cx, "Open session");
             Button::new("open-session")
@@ -64,6 +75,7 @@ impl RowView {
                     .text_color(app.text_soft)
                     .child(self.marks.text(Part::Summary, card.summary_text.clone(), app)),
             )
+            .children(fallback)
             .children(outcome.map(|outcome| outcome_line(outcome, state, app)))
             .children(state_mark(state, app).map(|mark| div().flex_none().child(mark)))
             .children(session)

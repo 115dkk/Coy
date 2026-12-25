@@ -2,21 +2,33 @@ package dev.dkk115.coy.words
 
 import android.content.res.Resources
 import dev.dkk115.coy.R
+import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Doing
 import dev.dkk115.coy.model.Failure
+import dev.dkk115.coy.model.Plan
+import dev.dkk115.coy.model.PlanAmount
+import dev.dkk115.coy.model.PlanLimit
+import dev.dkk115.coy.model.Request
+import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.ToolState
 import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
+import dev.dkk115.coy.ui.parts.SECRET_QUESTION
+import dev.dkk115.coy.ui.parts.why
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 
@@ -115,6 +127,65 @@ class WordsTest {
         assertEquals(true, ko.notice(notice).contains("Opus로"))
         assertEquals("one without a name that the phrase needs", notice.text, ko.notice(notice.copy(names = emptyMap())))
         assertEquals("text", ko.notice(Content.Notice(Tone.Info, "text", "nobody-knows", emptyMap())))
+    }
+
+    @Test
+    fun `a size has a space before its unit in every language`() {
+        val sizes = listOf(0L, 35L, 999L, 33_600L, 999_500L, 340_200_000L, 1_240_000_000L)
+        assertEquals("0 B, 35 B, 999 B, 34 KB, 1 MB, 340 MB, 1.2 GB", sizes.joinToString { words("en-rUS").bytes(it) }.replace('\u00a0', ' '))
+        for (phone in listOf("ko-rKR", "de-rDE", "es-rES", "fr-rFR", "it-rIT", "ja-rJP", "pt-rBR", "ru-rRU", "vi-rVN", "zh-rCN", "zh-rTW")) {
+            for (size in sizes) assertTrue("$phone: ${words(phone).bytes(size)}", Regex("[0-9.,]+\u00a0\\p{L}{1,2}").matches(words(phone).bytes(size)))
+        }
+        assertEquals(
+            listOf("35\u00a0B", "1,2\u00a0GB", "35\u00a0o", "1,2\u00a0ГБ"),
+            listOf("ko-rKR" to 1, "de-rDE" to 6, "fr-rFR" to 1, "ru-rRU" to 6).map {
+                words(it.first).bytes(sizes[it.second])
+            },
+        )
+    }
+
+    @Test
+    fun `what the core asks about secrets is asked in the person's language`() {
+        val source = File("../../../core/crates/mixdog-tools/src/orch/send_to_phone.rs").readText()
+        assertTrue("the core asks it in these words", "pub const SECRET_QUESTION: &str = \"$SECRET_QUESTION\";" in source)
+        fun why(phone: String, reason: String?) =
+            words(phone).why(Request(RequestRef("pc", "r"), SessionRef("pc", "s"), Asks.Leave("send_to_phone", "/w/.env", null), reason, null, 0, null))
+        assertEquals(SECRET_QUESTION, why("en-rUS", SECRET_QUESTION))
+        for (phone in listOf("ko-rKR", "de-rDE", "zh-rCN")) assertNotEquals(phone, SECRET_QUESTION, why(phone, SECRET_QUESTION))
+        assertEquals("an agent's own words stay", listOf("It is needed.", null), listOf("It is needed.", null).map { why("ko-rKR", it) })
+    }
+
+    @Test
+    fun `why a file was kept back has words for every code that the core has`() {
+        val en = words("en-rUS")
+        val tool = File("../../../core/crates/mixdog-tools/src/orch/send_to_phone.rs").readText()
+        val codes = Regex("NotSent::new\\(\\s*\"(\\w+)\"").findAll(tool).mapTo(HashSet()) { it.groupValues[1] } + listOf("tooMany", "noSuchPhone", "storage")
+        assertTrue("$codes", codes.containsAll(listOf("noSuchFile", "folder", "refused", "declined", "nobodyToAsk", "stopped")))
+        // The core cannot look at its files when it ends, which is over by the time that somebody reads it.
+        for (code in codes - "stopping") assertNotEquals(code, en.keptWords("another"), en.keptWords(code))
+    }
+
+    @Test
+    fun `what is left at a provider is said as the desktop says it`() {
+        val ko = words("ko-rKR")
+        val now = 1_000_000_000_000L
+        val hour = 3_600_000L
+        val week = PlanLimit(168 * hour, "", listOf("Fable"), 7, nearlyUsedUp = true, resetsAt = now + 76 * hour)
+        val month = PlanLimit(null, "MONTH", emptyList(), 100, resetsAt = now)
+        assertEquals(listOf("7일\u00a0\u00b7 Fable", "MONTH"), listOf(week, month).map(ko::limitName))
+        val said = listOf(ko.leftWords(week), ko.resetWords(week, now), ko.resetWords(month, now))
+        assertEquals(listOf("7% 남음", "3일 4시간 뒤 초기화", "초기화 예정"), said)
+        val amounts = listOf(PlanAmount.Kind.Credits to "\$12.50", PlanAmount.Kind.Credits to null, PlanAmount.Kind.Balance to "\$8.42")
+        assertEquals(
+            listOf("크레딧: \$12.50 남음", "크레딧: 무제한", "잔액: \$8.42"),
+            amounts.map { (kind, left) ->
+                PlanAmount(kind, left).let { "${ko.amountName(it)}: ${ko.amountWords(it)}" }
+            },
+        )
+        val plan = Plan(listOf(week), emptyList(), at = now - 47 * 60_000L)
+        assertEquals(listOf("47분 전 업데이트됨", null), listOf(ko.ageWords(plan, now), ko.ageWords(plan.copy(at = now - 60_000L), now)))
+        assertEquals("거의 다 쓴 한도: 7일\u00a0\u00b7 Fable (7% 남음)", ko.warningWords(plan, now))
+        assertNull(ko.warningWords(null, now))
     }
 
     @Test

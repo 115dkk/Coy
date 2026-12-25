@@ -128,7 +128,7 @@ impl PipelineDispatcher {
             // Whatever the hook wants read in its place, it is not this file as it is.
             GateDecision::Rewrite(_) => Err("a hook changes how this file is read".to_owned()),
             GateDecision::Deny(text) => Err(text),
-            GateDecision::AutoModeDeny(refusal) => Err(refusal.text),
+            GateDecision::Refuse(refusal) => Err(refusal.text),
             GateDecision::Ask(ask) => Err(ask.reason),
         }
     }

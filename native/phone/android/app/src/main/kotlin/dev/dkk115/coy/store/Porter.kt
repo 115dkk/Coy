@@ -340,6 +340,12 @@ class Porter(
         return back
     }
 
+    /** The person wants none of those that are still got ready to go to [computer]. Answers which those were. */
+    fun giveUpReadying(computer: String): Set<String> {
+        val its = readying.value.filterValues { it == computer }.keys
+        return takeBack { it in its }
+    }
+
     /** Takes files off the list. They stay where they are, and one that failed is given up: it could go on by itself otherwise. */
     fun hide(files: List<FileRef>) {
         hidden.update { all -> all + files.map { it.id } }

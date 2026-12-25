@@ -2,12 +2,13 @@
 //!
 //! Windows calls [`called`] for everything that happens, in the one thread that has the window. The work is done in another one, which only
 //! leaves word; the dialog looks for that five times a second. So no message ever comes from elsewhere, and the pages need no lock.
-use super::wide;
+use super::{rights, wide};
 use crate::pages::{Act, Bar, Button, Ending, Heard, Job, Pages, Tone, View};
 use crate::{Failure, PAGE, Setup, log};
 use coy_release::Stop;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -96,11 +97,22 @@ impl Dialog {
             Act::Nothing => {}
             Act::Begin(job) => self.begin(job),
             Act::Look { repair } => {
-                let open = self.setup.is_open();
+                let computer = if self.pages.is_for_all() { self.setup.for_the_computer() } else { None };
+                let open = computer.as_ref().unwrap_or(&self.setup).is_open();
                 let next = self.pages.ask(repair, open);
                 self.act(next);
             }
-            Act::Start => match self.setup.start() {
+            Act::LookAtOwn => {
+                let next = self.pages.ask_to_give_way(self.setup.is_open());
+                self.act(next);
+            }
+            Act::OpenFolder => {
+                let places = self.setup.for_all.as_ref().filter(|_| self.pages.is_for_all()).unwrap_or(&self.setup.places);
+                if let Err(error) = self.setup.system.open(places.home.root()) {
+                    ::log::warn!("{} cannot be shown: {error}", places.home.root().display());
+                }
+            }
+            Act::Start => match self.setup.start(self.pages.is_for_all()) {
                 Ok(()) => self.ended = Some(Ending::Done),
                 Err(error) => {
                     ::log::warn!("Coy does not start: {error}");
@@ -128,10 +140,16 @@ impl Dialog {
 
     /// Something has happened. Gives back what is to be told to the window, which must not be done from here: Windows calls back at once.
     fn on(&mut self, message: TASKDIALOG_NOTIFICATIONS, wparam: usize) -> Vec<Tell> {
+        // How it ends is known, and the click that closes the window means nothing else.
+        if self.ended.is_some() {
+            return Vec::new();
+        }
         let mut is_other = false;
         match message {
             TDN_CREATED | TDN_NAVIGATED => return self.prepare(),
             TDN_VERIFICATION_CLICKED => self.pages.check(wparam != 0),
+            // The page stays, and what it says of the choice is another text. Windows sends this also for the one that a page begins with.
+            TDN_RADIO_BUTTON_CLICKED => self.pages.choose(wparam == FOR_ALL as usize),
             TDN_BUTTON_CLICKED => {
                 let act = match button(wparam) {
                     Some(button) => self.pages.press(button),
@@ -152,7 +170,8 @@ impl Dialog {
             _ => return Vec::new(),
         }
         if self.ended.is_some() {
-            return Vec::new();
+            // Only a button closes the window. Without one, as when the second program is through, this presses it.
+            return if message == TDN_BUTTON_CLICKED { Vec::new() } else { vec![Tell::Close] };
         }
         let mut view = self.pages.view();
         std::mem::swap(&mut view, &mut self.view);
@@ -163,6 +182,9 @@ impl Dialog {
         let mut tells = Vec::new();
         if before.text != now.text {
             tells.push(Tell::Text(wide(&now.text)));
+        }
+        if before.shields != now.shields {
+            tells.extend(shields(now));
         }
         if before.bar != now.bar {
             tells.extend(bar(now.bar, before.bar == Some(Bar::Moving)));
@@ -176,12 +198,20 @@ impl Dialog {
     /// A page is there, without what cannot be said when it is made.
     fn prepare(&self) -> Vec<Tell> {
         let mut tells = vec![Tell::Icons];
+        tells.extend(shields(&self.view).into_iter().filter(|_| !self.view.shields.is_empty()));
         tells.extend(bar(self.view.bar, self.view.bar.is_some_and(|bar| bar != Bar::Moving)));
         if !self.view.leaves {
             tells.push(Tell::Message(TDM_ENABLE_BUTTON, IDCANCEL.0 as usize, 0));
         }
         tells
     }
+}
+
+/// Each button gets Windows' shield or loses it.
+fn shields(view: &View) -> Vec<Tell> {
+    let shield =
+        |(button, _): &(Button, String)| Tell::Message(TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE, id(*button) as usize, view.shields.contains(button).into());
+    view.buttons.iter().map(shield).collect()
 }
 
 /// Whether it is another page, and not the same one with other numbers on it.
@@ -209,6 +239,7 @@ enum Tell {
     Text(Vec<u16>),
     Message(TASKDIALOG_MESSAGES, usize, isize),
     Icons,
+    Close,
 }
 
 /// The dialog while it is there, as Windows hands it back with each call.
@@ -240,6 +271,11 @@ impl Window<'_> {
                 Tell::Message(message, wparam, lparam) => send(message, wparam, lparam),
                 Tell::Text(text) => send(TDM_SET_ELEMENT_TEXT, TDE_CONTENT.0 as usize, text.as_ptr() as isize),
                 Tell::Icons => icons(window),
+                Tell::Close => {
+                    // One that is grey hears nothing.
+                    send(TDM_ENABLE_BUTTON, IDCANCEL.0 as usize, 1);
+                    press(window.0.expose_provenance() as isize, Button::Close);
+                }
                 Tell::Page(page) => {
                     self.ready.set(false);
                     let before = self.page.take();
@@ -258,6 +294,7 @@ unsafe extern "system" fn called(window: HWND, message: u32, wparam: WPARAM, _: 
     let message = TASKDIALOG_NOTIFICATIONS(message as i32);
     if message == TDN_CREATED || message == TDN_NAVIGATED {
         this.ready.set(true);
+        rights::WINDOW.store(window.0.expose_provenance() as isize, Ordering::Relaxed);
     }
     // A click that came while the pages changed belonged to the one before.
     if !this.ready.get() {
@@ -288,10 +325,13 @@ struct Shown {
     note: Option<Vec<u16>>,
     check: Option<(Vec<u16>, bool)>,
     details: Option<(Vec<u16>, Vec<u16>)>,
-    /// Kept for `buttons`, which points to them.
+    /// Kept for `buttons` and `choice`, which point to them.
     _names: Vec<Vec<u16>>,
     buttons: Vec<TASKDIALOG_BUTTON>,
     default: i32,
+    /// The two ways to install Coy, and the number of the one that is chosen.
+    choice: Vec<TASKDIALOG_BUTTON>,
+    chosen: i32,
     tone: Tone,
     bar: bool,
 }
@@ -299,9 +339,17 @@ struct Shown {
 impl Shown {
     /// `details` are folded away behind a word.
     fn new(view: &View, details: Option<(Vec<u16>, Vec<u16>)>) -> Self {
-        let names: Vec<_> = view.buttons.iter().map(|(_, name)| wide(name)).collect();
-        let buttons = view.buttons.iter().zip(&names);
-        let buttons = buttons.map(|((button, _), name)| TASKDIALOG_BUTTON { nButtonID: id(*button), pszButtonText: PCWSTR(name.as_ptr()) }).collect();
+        let ways = view.choice.iter().flat_map(|(names, _)| [FOR_ME, FOR_ALL].into_iter().zip(names));
+        let all = view.buttons.iter().map(|(button, name)| (id(*button), name)).chain(ways);
+        let (names, mut buttons): (Vec<_>, Vec<_>) = all
+            .map(|(number, name)| {
+                let name = wide(name);
+                // What it points to stays where it is when the list of the names is moved.
+                let button = TASKDIALOG_BUTTON { nButtonID: number, pszButtonText: PCWSTR(name.as_ptr()) };
+                (name, button)
+            })
+            .unzip();
+        let choice = buttons.split_off(view.buttons.len());
         Self {
             title: wide(&view.title),
             heading: wide(&view.heading),
@@ -312,6 +360,8 @@ impl Shown {
             buttons,
             _names: names,
             default: id(view.default),
+            choice,
+            chosen: if view.choice.as_ref().is_some_and(|(_, for_all)| *for_all) { FOR_ALL } else { FOR_ME },
             tone: view.tone,
             bar: view.bar.is_some(),
         }
@@ -345,6 +395,9 @@ impl Shown {
             cButtons: self.buttons.len() as u32,
             pButtons: self.buttons.as_ptr(),
             nDefaultButton: self.default,
+            cRadioButtons: self.choice.len() as u32,
+            pRadioButtons: self.choice.as_ptr(),
+            nDefaultRadioButton: self.chosen,
             pszVerificationText: maybe(self.check.as_ref().map(|(text, _)| text)),
             pszExpandedInformation: maybe(details.map(|(details, _)| details)),
             pszExpandedControlText: maybe(details.map(|(_, more)| more)),
@@ -365,6 +418,18 @@ pub fn press(window: isize, button: Button) {
     let _ = unsafe { PostMessageW(Some(window), TDM_CLICK_BUTTON.0 as u32, WPARAM(id(button) as usize), LPARAM(0)) };
 }
 
+/// Chooses one of the two ways to install Coy, for a [`Watcher`].
+pub fn choose(window: isize, for_all: bool) {
+    let window = HWND(std::ptr::with_exposed_provenance_mut(window as usize));
+    let number = if for_all { FOR_ALL } else { FOR_ME };
+    // SAFETY: the message carries a number and no pointer.
+    let _ = unsafe { PostMessageW(Some(window), TDM_CLICK_RADIO_BUTTON.0 as u32, WPARAM(number as usize), LPARAM(0)) };
+}
+
+/// The numbers of the two ways to install Coy.
+const FOR_ME: i32 = 201;
+const FOR_ALL: i32 = 202;
+
 /// The number of a button. Whatever leaves the page is Windows' own number for that, so that Escape and the cross do the same.
 fn id(button: Button) -> i32 {
     match button {
@@ -375,11 +440,15 @@ fn id(button: Button) -> i32 {
         Button::Remove => 104,
         Button::Retry => 105,
         Button::OpenPage => 106,
+        Button::OpenFolder => 107,
+        Button::ForAll => 108,
+        Button::GiveWay => 109,
     }
 }
 
 fn button(number: usize) -> Option<Button> {
-    let all = [Button::Install, Button::Start, Button::Repair, Button::Remove, Button::Retry, Button::OpenPage];
+    use Button::*;
+    let all = [Install, Start, Repair, Remove, Retry, OpenPage, OpenFolder, ForAll, GiveWay];
     all.into_iter().find(|button| id(*button) as usize == number)
 }
 

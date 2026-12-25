@@ -76,6 +76,35 @@ fn after_a_crash_at_any_step_the_next_program_goes_on() {
     }
 }
 
+/// What the setup does for all accounts, from a folder that a person has. It is the same work in a home of one's own.
+#[test]
+fn after_a_crash_while_it_takes_from_a_folder_the_next_one_goes_on() {
+    let outside = Outside::new();
+    for (step, after) in [
+        ("in the middle of the copy", "0.1.0"),
+        ("copied", "0.1.0"),
+        ("in the middle of a file", "0.1.0"),
+        ("out of the way", "0.1.0"),
+        ("named", "0.1.0"),
+        ("switched", "0.2.0"),
+    ] {
+        let trial = Trial::with(&["0.1.0"]);
+        let folder = trial.0.root().join("theirs");
+        std::fs::create_dir(&folder).unwrap();
+        let theirs = [(&outside.released.release.archive.name, &outside.released.archive), (&outside.released.release.proof.name, &outside.released.proof)];
+        theirs.iter().for_each(|(name, bytes)| std::fs::write(folder.join(name), bytes).unwrap());
+        outside.crashes(&trial.0, "takes_from", step);
+        assert_eq!(trial.current(), Some(v(after)), "{step}");
+        assert!(trial.0.has(&v(after)), "{step}: what is to be started has to be there");
+        assert!(outside.ends_well(&trial.0, "takes_from"), "{step}");
+        work(&trial.0, &outside.server.here, &outside.sigstore).tidy().unwrap();
+        assert_eq!((trial.current(), trial.versions()), (Some(v("0.2.0")), vec!["0.1.0".into(), "0.2.0".into()]), "{step}");
+        // The one that has nothing to do any more leaves the copy to the next.
+        assert!(trial.downloads().is_empty() || step == "switched", "{step}: {:?}", trial.downloads());
+        assert_eq!(names(&folder).len(), 2, "{step}: what is the person's stays");
+    }
+}
+
 /// The version is there already, without its desktop. Its folder has gone out of the way, and the new one has not got the name yet.
 #[test]
 fn after_a_crash_between_the_old_folder_and_the_new_one_it_goes_on() {
@@ -188,6 +217,14 @@ fn there() -> (Work, Release) {
 fn takes() {
     let (work, release) = there();
     take(&work, &release).unwrap();
+}
+
+#[test]
+#[ignore = "another test runs it as a program of its own"]
+fn takes_from() {
+    let (work, _) = there();
+    let folder = std::path::PathBuf::from(std::env::var_os("COY_TEST_HOME").unwrap()).join("theirs");
+    work.take_from(&folder, &Stop::new(), &mut |_| ()).unwrap();
 }
 
 #[test]

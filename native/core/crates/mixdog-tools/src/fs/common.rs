@@ -644,7 +644,7 @@ pub(crate) fn resolve_path(cwd: &AbsPath, raw: &str) -> Result<AbsPath, ToolErro
 }
 
 #[allow(clippy::result_large_err, reason = "preserve the canonical ToolError/FsError payload and exact filesystem-tool error contract without API boxing")]
-pub(super) fn lexical_path(cwd: &AbsPath, raw: &str) -> Result<AbsPath, ToolError> {
+pub(crate) fn lexical_path(cwd: &AbsPath, raw: &str) -> Result<AbsPath, ToolError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(invalid("path", "empty", "Error: path must not be empty"));

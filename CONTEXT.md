@@ -108,6 +108,18 @@ The user's four lists for the Judge: environment, allow, soft deny and hard deny
 **Judge failure policy**:
 The user's choice of what a call does when the Judge cannot answer (refusal, timeout, network error, spent quota, unparsable answer): pass, the default, or block.
 
+### Command permissions
+
+**Command permissions**:
+The user's two lists of shell commands that decide before hooks, auto mode and approvals: the ones that always run and the ones that never run (ADR 0031).
+_Avoid_: whitelist, blacklist, Rule lists (the Judge's)
+
+**Command rule**:
+One entry of them: the words of a single command, with `*` for any characters within a word. The two lists read it differently, each toward the safe side.
+
+**Carrier**:
+A program that runs another command, like `sudo`, `xargs` or `bash -c`. The allowed list wants a rule for it and for what it runs.
+
 ### Ultracode
 
 **Ultracode**:
@@ -178,12 +190,16 @@ _Avoid_: push service (there is no push server)
 The folder that an installed Coy lies in, with a folder for each version, `state.json` and the Starter (ADR 0028). A Coy that somebody unpacked by hand lies in none, and only tells of a new version. The person's data are not in it.
 _Avoid_: data folder (`~/.coy`), install prefix
 
+**Shared home**:
+A home for all accounts of a computer, in `C:\Program Files\Coy` or `/opt/coy`. Only the setup changes it, with an administrator's rights. Each person has a Part of it, `%LOCALAPPDATA%\Coy` or `~/.local/state/coy`: how the version starts for them, whether they went back, and what their Coy has downloaded.
+_Avoid_: system-wide install, machine install
+
 **Starter**:
 The one program that a shortcut names, called `Coy` where it lies. It starts the version that `state.json` names, or the one before when that one did not arrive twice in a row, and is gone.
 _Avoid_: launcher (that is `mixdog-launch`, which starts the core), updater
 
 **Setup**:
-The one file that a person downloads (`coy-setup`). It installs Coy into the home, repairs it and removes it, and leaves a copy of itself in the home for that.
+The one file that a person downloads (`coy-setup`). It installs Coy into the home, repairs it and removes it, and leaves a copy of itself in the home for that. Each version brings its own, which puts the next one into a shared home.
 _Avoid_: installer (Windows Installer and the updates of the desktop are something else)
 
 **Arrive**:

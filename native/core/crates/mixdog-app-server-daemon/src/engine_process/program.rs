@@ -22,6 +22,7 @@ use mixdog_core_base::support::on_lane_wait;
 use mixdog_fsio::ReadProof;
 use mixdog_rt::CancellationToken;
 use mixdog_rt::InteractiveIo;
+use mixdog_rt::MaintenanceIo;
 use mixdog_spawn::owned::OwnedChild;
 use mixdog_spawn::owned::OwnedCommand;
 use mixdog_spawn::owned::OwnedPipes;
@@ -49,11 +50,12 @@ pub struct EngineProgram {
     paths: Arc<NativeToolPaths>,
     proxy: Arc<NetworkProxy>,
     io: InteractiveIo,
+    writes: MaintenanceIo,
 }
 
 impl EngineProgram {
-    pub fn new(paths: Arc<NativeToolPaths>, proxy: Arc<NetworkProxy>, io: InteractiveIo) -> Self {
-        Self { paths, proxy, io }
+    pub fn new(paths: Arc<NativeToolPaths>, proxy: Arc<NetworkProxy>, io: InteractiveIo, writes: MaintenanceIo) -> Self {
+        Self { paths, proxy, io, writes }
     }
 }
 
@@ -69,6 +71,16 @@ impl Launcher for EngineProgram {
 
     fn proxies(&self) -> u64 {
         self.proxy.epoch()
+    }
+
+    /// Of a link in there the link goes, and not what it leads to: the program may have been in the hands of a page.
+    async fn throw_away(&self, profile: &Path) -> Result<(), String> {
+        let profile = profile.to_owned();
+        let thrown = on_lane_wait(self.writes, &CancellationToken::new(), move |lane| mixdog_fsio::remove_dir_all(lane, profile)).await;
+        match thrown.map_err(|error| error.to_string())? {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        }
     }
 
     async fn start(&self, program: &Path, line: StartLine) -> Result<Box<dyn Started>, String> {

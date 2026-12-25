@@ -1,10 +1,7 @@
 package dev.dkk115.coy.words
 
 import android.content.res.Resources
-import android.icu.text.MeasureFormat
 import android.icu.text.NumberFormat
-import android.icu.util.Measure
-import android.icu.util.MeasureUnit
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.FileQuestion
 import dev.dkk115.coy.model.Hitch
@@ -12,19 +9,22 @@ import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.ui.parts.withoutDisguise
 
-private val UNITS = listOf(MeasureUnit.BYTE, MeasureUnit.KILOBYTE, MeasureUnit.MEGABYTE, MeasureUnit.GIGABYTE, MeasureUnit.TERABYTE)
+/** The units of a size, from the byte on, where a language has signs of its own for them. */
+private val UNITS = mapOf("fr" to listOf("o", "Ko", "Mo", "Go", "To"), "ru" to listOf("Б", "КБ", "МБ", "ГБ", "ТБ"))
+private val USUAL = listOf("B", "KB", "MB", "GB", "TB")
 
-/** A size as the phone's own settings write it, by thousands: `1.2 GB`, `340 MB`. */
+/** A size by thousands, as the desktop writes it: `35 B`, `1.2 GB`. The number and its unit stay on one line. */
 fun Resources.bytes(count: Long): String {
     var amount = count.toDouble()
     var unit = 0
     // What would be written as 1000 is one of the next unit.
-    while (amount >= 999.5 && unit < UNITS.lastIndex) {
+    while (amount >= 999.5 && unit < USUAL.lastIndex) {
         amount /= 1_000
         unit++
     }
-    val numbers = NumberFormat.getInstance(written).apply { maximumFractionDigits = if (unit > 1 && amount < 9.95) 1 else 0 }
-    return MeasureFormat.getInstance(written, MeasureFormat.FormatWidth.SHORT, numbers).format(Measure(amount, UNITS[unit])).replace(' ', '\u00a0')
+    val number = NumberFormat.getInstance(written).apply { maximumFractionDigits = if (unit > 1 && amount < 9.95) 1 else 0 }.format(amount)
+    // The phone's own words for it leave the space out in some languages: `35byte`.
+    return "$number\u00a0${(UNITS[language] ?: USUAL)[unit]}"
 }
 
 /** How much has passed: `340 MB of 1.2 GB`. */
@@ -70,6 +70,24 @@ fun Resources.questionWords(question: FileQuestion, session: String?, computer: 
         }
     return QuestionWords(text(title), listOf(what, left).joinToString(CoreText.AND), why, one?.note)
 }
+
+/** Why an agent's file was not sent, by the core's word for it (`files/send`, and the tool). */
+fun Resources.keptWords(why: String): String = text(
+    when (why) {
+        "noSuchFile" -> R.string.kept_no_file
+        "notAFile" -> R.string.kept_not_a_file
+        "folder" -> R.string.kept_folder
+        "unreadable" -> R.string.kept_unreadable
+        "refused" -> R.string.kept_refused
+        "declined" -> R.string.kept_declined
+        "nobodyToAsk" -> R.string.kept_nobody
+        "stopped" -> R.string.kept_stopped
+        "tooMany" -> R.string.kept_too_many
+        "noSuchPhone" -> R.string.kept_no_phone
+        "storage" -> R.string.kept_storage
+        else -> R.string.kept_other
+    },
+)
 
 /** Why a file did not get through, and what helps. */
 fun Resources.hitchWords(why: Hitch?, comes: Boolean): String = text(

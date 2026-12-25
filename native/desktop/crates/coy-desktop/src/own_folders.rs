@@ -13,7 +13,7 @@ use crate::fonts::{self, CodeText};
 use crate::import_gate::Folders;
 use crate::strings::t;
 use crate::theme::AppTheme;
-use crate::updates::start;
+use crate::updates::{start, words};
 use crate::widgets::{self, Look};
 
 /// The folder of the installation, with all of its versions; that of the program where somebody unpacked it by hand.
@@ -33,9 +33,11 @@ static FOUND: LazyLock<(Option<PathBuf>, Option<PathBuf>)> = LazyLock::new(|| {
     (of_program(installed, std::env::current_exe().ok().as_deref()), Folders::from_process().map(of_data))
 });
 
-fn row(id: &'static str, title: SharedString, folder: &Path, last: bool, app: &AppTheme, cx: &App) -> AnyElement {
+fn row(id: &'static str, title: SharedString, whose: Option<SharedString>, folder: &Path, last: bool, app: &AppTheme, cx: &App) -> AnyElement {
     let shown = SharedString::from(folder.display().to_string());
     let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title);
+    let whose = whose.map(|whose| widgets::muted(whose, app).line_height(app.line_ui).text_color(app.text_soft));
+    let title = h_flex().flex_wrap().gap_x(px(8.)).child(title).children(whose);
     // A long one goes on in the next line, where it can still be read to its end.
     let path = div().w_full().text_size(app.font_code).line_height(app.line_meta).code_font(cx).text_color(app.text_muted).child(shown.clone());
     let copy = CopyButton::new(SharedString::from(format!("copy-{id}")), t(cx, "Copy path"), move |_| Some(shown.to_string())).says_nothing();
@@ -59,7 +61,10 @@ pub fn group(app: &AppTheme, cx: &App) -> Option<Div> {
     let folders = [("program-folder", "Program folder", program), ("data-folder", "Conversations and settings folder", data)];
     let known: Vec<_> = folders.into_iter().filter_map(|(id, title, folder)| Some((id, title, folder.as_deref()?))).collect();
     let last = known.len();
-    let rows: Vec<_> = known.into_iter().enumerate().map(|(at, (id, title, folder))| row(id, t(cx, title), folder, at + 1 == last, app, cx)).collect();
+    // The program is there for one account or for all. What people write lies with each of them.
+    let for_whom = |id: &str| start::here().and_then(|here| words::for_whom(here.kind)).filter(|_| id == "program-folder").map(|whom| t(cx, whom));
+    let rows = known.into_iter().enumerate();
+    let rows: Vec<_> = rows.map(|(at, (id, title, folder))| row(id, t(cx, title), for_whom(id), folder, at + 1 == last, app, cx)).collect();
     (!rows.is_empty()).then(|| widgets::group(t(cx, "Folders"), None, rows, app))
 }
 

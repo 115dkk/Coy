@@ -33,6 +33,7 @@ use mixdog_core_api::ids::ThreadId;
 use mixdog_core_config::config::hidden_agents::hidden_agent_stall_cap_idle_seconds;
 use mixdog_core_config::config::hidden_agents::hidden_agent_traits;
 use mixdog_core_run::run_host::progress::WaitedJobs;
+use mixdog_core_run::run_host::route_chain::route_fallback_hopped;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
@@ -238,6 +239,13 @@ pub struct JobStatus<'a> {
     pub now: i64,
 }
 
+/// The model a working agent has gone over to because its own could not serve: `{ provider, model }`, else none. The job keeps
+/// naming the one that it was started with.
+fn fallback_of(session: &Row) -> Option<Value> {
+    let marks = ["routeFallbackIndex", "routeFallbackFailures"].into_iter().filter_map(|key| Some((key.to_owned(), session.get(key)?.clone())));
+    route_fallback_hopped(&Value::Object(marks.collect())).then(|| json!({ "provider": or_null(session, "provider"), "model": or_null(session, "model") }))
+}
+
 fn is_terminal(status: &str) -> bool {
     matches!(mixdog_js::js_trim(status).to_lowercase().as_str(), "completed" | "failed" | "cancelled" | "canceled")
 }
@@ -291,6 +299,9 @@ pub fn job_status_row(input: &JobStatus<'_>) -> Map<String, Value> {
             row.insert("awaitingTask".into(), json!("wait"));
         }
         row.insert("clientHostPid".into(), or_null(session, "clientHostPid"));
+        if let Some(fallback) = fallback_of(session) {
+            row.insert("fallback".into(), fallback);
+        }
     }
     let progress = progress_of(session_status.as_deref(), input.live, Some(&job.status), input.now);
     put_progress(&mut row, &progress);
@@ -436,4 +447,19 @@ pub(crate) fn agent_scope(thread: &ThreadId, header: &Map<String, Value>) -> Val
         return json!({ "sessionId": thread.as_str() });
     }
     json!({ "clientHostPid": positive_int(header.get("clientHostPid")).unwrap_or_else(|| u64::from(std::process::id())) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_that_has_left_its_model_says_which_one_it_is_at_now() {
+        let of = |session: Value| fallback_of(session.as_object().unwrap());
+        assert_eq!(of(json!({ "provider": "a", "model": "own" })), None);
+        assert_eq!(of(json!({ "provider": "a", "model": "own", "routeFallbackIndex": 0, "routeFallbackFailures": [] })), None);
+        let failures = json!([{ "provider": "a", "model": "own", "kind": "quota_exhausted" }]);
+        let hopped = json!({ "provider": "b", "model": "other", "routeFallbackIndex": 1, "routeFallbackFailures": failures });
+        assert_eq!(of(hopped), Some(json!({ "provider": "b", "model": "other" })));
+    }
 }

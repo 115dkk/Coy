@@ -28,6 +28,7 @@ use net_traits::filemanager_thread::FileTokenCheck;
 use net_traits::request::{Referrer, Request, RequestBuilder};
 use net_traits::response::Response;
 use parking_lot::RwLock;
+use servo_base::id::WebViewId;
 use servo_url::ServoUrl;
 
 /// Servo's lists and pages, which no load here needs. Empty is allowed.
@@ -105,10 +106,16 @@ pub fn context(embedder: crossbeam_channel::Sender<NetToEmbedderMsg>) -> FetchCo
 }
 
 /// A request of a page of the same server.
+#[allow(dead_code, reason = "each test uses a part of this")]
 pub fn request(url: &str) -> RequestBuilder {
+    request_of(None, url)
+}
+
+/// The same for a view of the program.
+pub fn request_of(view: Option<WebViewId>, url: &str) -> RequestBuilder {
     let url = ServoUrl::parse(url).unwrap();
     let origin = url.origin();
-    RequestBuilder::new(None, UrlWithBlobClaim::new(url, None), Referrer::NoReferrer)
+    RequestBuilder::new(view, UrlWithBlobClaim::new(url, None), Referrer::NoReferrer)
         .policy_container(Default::default())
         .origin(origin)
 }

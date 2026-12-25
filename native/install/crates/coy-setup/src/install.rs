@@ -34,6 +34,8 @@ pub enum Step {
     Finishing,
     Closing,
     Deleting,
+    /// The system asks for an administrator's rights, and then a second program does the work.
+    InAnotherWindow,
 }
 
 /// What the folder for Coy holds.
@@ -55,6 +57,10 @@ pub trait Source: Send + Sync {
     fn take(&self, work: &Work, home: &Home, release: &Release, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Error>;
     /// Puts it in also if it is there. `free` has the programs closed that run from its folder.
     fn take_again(&self, work: &Work, home: &Home, release: &Release, free: Free, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<(), Failure>;
+    /// Puts in what lies in a folder, if that is newer than what is there.
+    fn take_from(&self, work: &Work, folder: &Path, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<Option<Version>, Error> {
+        work.take_from(folder, stop, seen)
+    }
 }
 
 pub type Free<'a> = &'a mut dyn FnMut() -> Result<(), Failure>;
@@ -100,50 +106,92 @@ impl Setup {
         current.filter(|_| whole).map_or(Found::Unfinished, Found::There)
     }
 
+    /// Whether this is about the Coy that all accounts share.
+    pub(crate) fn is_for_all(&self) -> bool {
+        self.places.home.is_shared()
+    }
+
     /// Brings the newest version and makes the rest. If it is there already, only the rest is made. `on_desktop` is whether there is to be a
     /// shortcut on the desktop; without a word on it, one that is there is made anew.
     pub fn install(&self, on_desktop: Option<bool>, stop: &Stop, seen: &mut dyn FnMut(Step)) -> Result<Version, Failure> {
-        self.bring(on_desktop, stop, seen, &mut |work, release, stop, seen| {
-            Ok(self.source.take(work, &self.places.home, release, stop, &mut |progress| seen(Step::Bringing(progress)))?)
+        self.bring(on_desktop, seen, &mut |work, seen| {
+            seen(Step::Asking);
+            let release = self.find(stop)?;
+            Ok(self.source.take(work, &self.places.home, &release, stop, &mut |progress| seen(Step::Bringing(progress)))?)
         })
     }
 
     /// The same, and the version comes anew also if it is there. `end_work` is whether Coy's running tasks may be stopped for that.
     pub fn repair(&self, end_work: bool, stop: &Stop, seen: &mut dyn FnMut(Step)) -> Result<Version, Failure> {
-        self.bring(None, stop, seen, &mut |work, release, stop, seen| {
-            let is_there = self.places.home.version(&release.version).exists();
-            let mut free = || if is_there { self.close(end_work) } else { Ok(()) };
-            self.source.take_again(work, &self.places.home, release, &mut free, stop, &mut |progress| seen(Step::Bringing(progress)))
+        self.bring(None, seen, &mut |work, seen| {
+            seen(Step::Asking);
+            let release = self.find(stop)?;
+            let folder = self.places.home.version(&release.version);
+            let is_there = folder.exists();
+            // Before the download, too: nobody waits for that to hear of this.
+            self.nobody_else_runs(&folder)?;
+            let mut free = || if is_there { self.nobody_else_runs(&folder).and_then(|()| self.close(end_work)) } else { Ok(()) };
+            self.source.take_again(work, &self.places.home, &release, &mut free, stop, &mut |progress| seen(Step::Bringing(progress)))
         })
     }
 
-    #[allow(clippy::type_complexity, reason = "it is the one part in which the two above differ")]
+    /// Puts in what a person's Coy has downloaded into `folder`, for all accounts. If nothing there is newer than what is there, that is done
+    /// already: another account was faster.
+    pub fn take(&self, folder: &Path, stop: &Stop, seen: &mut dyn FnMut(Step)) -> Result<Version, Failure> {
+        self.bring(None, seen, &mut |work, seen| {
+            let taken = self.source.take_from(work, folder, stop, &mut |progress| seen(Step::Bringing(progress)))?;
+            let is_there = self.places.home.state().unwrap_or_default().current().is_some();
+            if taken.is_some() || is_there { Ok(()) } else { Err(Failure::NoVersion) }
+        })
+    }
+
+    #[allow(clippy::type_complexity, reason = "it is the one part in which the three above differ")]
     fn bring(
         &self,
         on_desktop: Option<bool>,
-        stop: &Stop,
         seen: &mut dyn FnMut(Step),
-        take: &mut dyn FnMut(&Work, &Release, &Stop, &mut dyn FnMut(Step)) -> Result<(), Failure>,
+        take: &mut dyn FnMut(&Work, &mut dyn FnMut(Step)) -> Result<(), Failure>,
     ) -> Result<Version, Failure> {
+        let home = &self.places.home;
         if self.starter.is_empty() {
             return Err(Failure::NoStarter);
         }
+        self.may_change()?;
         if self.found() == Found::SomebodyElses {
-            return Err(Failure::NotOurs(self.places.home.root().to_owned()));
+            return Err(Failure::NotOurs(home.root().to_owned()));
         }
-        seen(Step::Asking);
+        if self.is_for_all() {
+            self.system.keep_for_the_administrator(home).map_err(|error| match error.kind() {
+                ErrorKind::InvalidData => {
+                    log::warn!("{}: {error}", home.root().display());
+                    Failure::NotOurs(home.root().to_owned())
+                }
+                _ => writing(home.root())(error),
+            })?;
+        }
         let work = self.begin()?;
-        let taken = self.find(stop).and_then(|release| take(&work, &release, stop, seen).map(|()| release.version));
-        let version = taken.inspect_err(|_| {
+        take(&work, seen).map_err(|failure| self.who_runs(failure)).inspect_err(|_| {
             // Nothing is left of an attempt but what was downloaded.
-            let _ = fs::remove_dir(self.places.home.versions());
+            let _ = fs::remove_dir(home.versions());
         })?;
-        // Another version may be the one to be started: the person had a newer one than there is now.
-        let version = self.places.home.state().unwrap_or_default().current().unwrap_or(version);
+        // It may be another version than the one that was found: the person had a newer one than there is now.
+        let version = home.state().unwrap_or_default().current().ok_or(Failure::NoVersion)?;
         seen(Step::Finishing);
         step("the version is in");
         self.make(&version, on_desktop)?;
+        // In a home for one account Coy does this itself, a day after.
+        if self.is_for_all() {
+            match work.tidy() {
+                Ok(left) => left.iter().for_each(|left| log::info!("{} stays until the next time", left.display())),
+                Err(error) => log::warn!("nothing was tidied up: {error}"),
+            }
+        }
         Ok(version)
+    }
+
+    /// What all accounts share is changed with an administrator's rights or not at all.
+    pub(crate) fn may_change(&self) -> Result<(), Failure> {
+        if self.is_for_all() && !self.system.is_administrator() { Err(Failure::NoRights) } else { Ok(()) }
     }
 
     fn find(&self, stop: &Stop) -> Result<Release, Failure> {
@@ -174,11 +222,12 @@ impl Setup {
         let files = self.places.files();
         let there = home.state().unwrap_or_default().setup();
         // An old setup from the downloads folder leaves what a newer one has put there.
-        if there.is_none_or(|there| there <= self.version) || !files.iter().all(|file| file.path.is_file()) {
-            for file in &files {
-                self.write(file).map_err(writing(&file.path))?;
-                step("a file is there");
-            }
+        let is_newer = there.is_none_or(|there| there <= self.version) || !files.iter().all(|file| file.path.is_file());
+        for file in files.iter().filter(|file| is_newer || self.is_for_all() && file.holds == Holds::Setup) {
+            self.write(file, version).map_err(writing(&file.path))?;
+            step("a file is there");
+        }
+        if is_newer {
             let mut held = home.hold(Duration::from_secs(10)).map_err(writing(home.root()))?;
             held.state.set_setup(&self.version);
             held.keep().map_err(writing(home.root()))?;
@@ -203,7 +252,7 @@ impl Setup {
         Ok(())
     }
 
-    fn write(&self, file: &File) -> io::Result<()> {
+    fn write(&self, file: &File, version: &Version) -> io::Result<()> {
         let own;
         let bytes = match file.holds {
             Holds::Starter => &self.starter[..],
@@ -211,8 +260,11 @@ impl Setup {
             Holds::Icon => ICON,
             // It is read and written, not copied by the system: that would take the mark along that Windows gives to what comes from the
             // Internet, and it would warn of this program each time.
+            //
+            // For all accounts it is the one that the version has brought along, whose proof was looked at. This program lies in a folder of a
+            // person's, who could put another file in its place by now, and that one would get an administrator's rights the next time.
             Holds::Setup => {
-                own = fs::read(&self.program)?;
+                own = if self.is_for_all() { fs::read(self.places.home.setup(version))? } else { fs::read(&self.program)? };
                 &own
             }
         };

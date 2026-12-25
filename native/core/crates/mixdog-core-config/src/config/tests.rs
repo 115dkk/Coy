@@ -137,6 +137,30 @@ fn auto_mode_round_trips_as_one_section() {
 }
 
 #[test]
+fn command_rules_round_trip_as_one_section_and_a_broken_rule_switches_no_other_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let section = json!({
+        "allow": ["npm test", 7, "npm test && ls"],
+        "deny": [{"command": "git push --force", "message": "Ask me."}, {"message": "no command"}, {"command": "rm -rf"}],
+    });
+    let (config, publisher) = open(&dir, None);
+    config.write("commandRules", section.clone(), replace()).unwrap();
+    assert_eq!(on_disk(&dir)["commandRules"], section, "as the person wrote it, for the page to show");
+    assert_eq!(published(&publisher), ["commandRules"], "the app's Settings page reads it");
+    let (reloaded, _) = open(&dir, None);
+    let rules = command_rules::settings(&reloaded.full());
+    assert_eq!(rules.allow, ["npm test"]);
+    let forbidden = |command: &str, message: Option<&str>| mixdog_protocol::command_rules::ForbiddenCommand {
+        command: command.into(),
+        message: message.map(str::to_owned),
+    };
+    assert_eq!(rules.deny, [forbidden("git push --force", Some("Ask me.")), forbidden("rm -rf", None)]);
+    let alone = command_rules::forbidden(&reloaded.full());
+    assert_eq!((alone.allow.len(), alone.deny.len()), (0, 2));
+    assert_eq!(command_rules::settings(&Doc::new()), Default::default());
+}
+
+#[test]
 fn writes_keep_the_whole_document_secrets_included() {
     let dir = tempfile::tempdir().unwrap();
     let initial = json!({ "providers": { "openai": { "apiKey": "sk-secret" } }, "desktop": {} });

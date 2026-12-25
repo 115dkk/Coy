@@ -18,6 +18,9 @@ class FakeCore {
     var onOpen: suspend (String) -> Unit = {}
     var onNetwork: () -> Unit = {}
 
+    var onPlan: suspend () -> Unit = {}
+    var onSize: suspend (Long) -> Unit = {}
+
     /** The files of each connection, the last one's at the end. */
     val files = ArrayList<FakeFiles>()
 
@@ -102,6 +105,20 @@ class FakeCore {
 
         override suspend fun setModel(session: String, choice: ModelChoice) = Unit
 
+        override suspend fun askPlan(session: String, anew: Boolean) {
+            asked += if (anew) "plan $session anew" else "plan $session"
+            onPlan()
+        }
+
+        override suspend fun readSizes(session: String) {
+            asked += "sizes $session"
+        }
+
+        override suspend fun setContextSize(session: String, tokens: Long) {
+            asked += "size $session $tokens"
+            onSize(tokens)
+        }
+
         override suspend fun setUltracode(session: String, on: Boolean) = Unit
 
         override suspend fun stopRun(session: String, runId: String) = Unit
@@ -134,12 +151,18 @@ class FakeCore {
 
         fun person(id: String, text: String, vararg names: String, at: Long? = null) = RowItem(id, at, RowContent.Person(text, names.toList(), emptyList()))
 
+        /** Files that an agent has sent: a name and the id of its transfer, or why it was kept back. */
+        fun sent(id: String, vararg files: SentFile, here: Boolean = true, phone: String? = "Pixel") =
+            RowItem(id, null, RowContent.Sent(here, phone, files.toList()))
+
+        fun sentFile(name: String, transfer: String? = null, kept: String? = null, size: Long? = 1_000) = SentFile(name, size, transfer, kept)
+
         fun rowsAt(at: Int, remove: Int, vararg rows: RowItem) = RowEdit.Splice(at.toUInt(), remove.toUInt(), rows.toList())
 
         fun row(at: Int, row: RowItem) = RowEdit.Replace(at.toUInt(), row)
 
         fun request(id: String, session: String, at: Long = 0) =
-            Request(id, session, RequestKind.Tool("bash", "ls", Lasting.SESSION, null), null, "/w", at, null)
+            Request(id, session, RequestKind.Tool("bash", "ls", Lasting.SESSION, null, null), null, "/w", at, null)
 
         fun file(
             id: String,
@@ -158,8 +181,8 @@ class FakeCore {
             told: Boolean = true,
         ) = FileItem(id, if (comes) FileWay.TO_PHONE else FileWay.TO_COMPUTER, name, size, agent, note, session, state, why, told, held, place, at, changedAt)
 
-        fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList()) =
-            ConversationState("A title", working, null, waiting, null, null, null, null, null, emptyList())
+        fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList(), use: ContextUse? = null, plan: Plan? = null) =
+            ConversationState("A title", working, null, waiting, null, null, null, use, plan, null, emptyList())
     }
 }
 

@@ -7,9 +7,10 @@
 //
 // - A push to main publishes by itself, when something that goes into a release has changed since the last one published
 //   (SHIPS_NOTHING). The version follows from `.github/release.json`:
-//     stage    "pre" for vX.Y.Z-pre.N, "stable" for vX.Y.Z;
-//     version  the lowest X.Y.Z the next release may take. It is never below the last pre-release's, and once a stable version
-//              is out, never below that one raised by the strongest change merged since, read from the pull requests' titles.
+//     stage    "pre" for vX.Y.Z-pre.N, "preview" for v0.Y.Z, "stable" for vX.Y.Z from 1.0.0 on. A release below 1.0.0 is a
+//              pre-release on GitHub whatever its name, and an installed Coy takes it for one;
+//     version  the lowest X.Y.Z the next release may take. It is never below the last pre-release's, and once a version without
+//              -pre is out, never below that one raised by the strongest change merged since, read from the pull requests' titles.
 //   A run that finds nothing to publish builds nothing either.
 // - A tag named in a manual run on main publishes that version: the commit the tag is on, or main's tip for a new tag. No other
 //   run publishes, a pushed tag's neither: a release proves that this workflow on main made it, and an installed Coy takes no
@@ -69,6 +70,9 @@ export function compareVersions(a, b) {
 const newest = (versions) =>
   versions.reduce((best, one) => (!best || compareVersions(one, best) > 0 ? one : best), null);
 
+/** Whether GitHub is told that a version is a pre-release. coy-release (native/install) asks for the next version by the same rule. */
+export const isPrerelease = ({ core, pre }) => Boolean(pre) || core[0] === 0;
+
 /** Why a version cannot be published any more, or null. A release is never replaced, and none comes after a newer one. */
 export function tooLate(tag, published) {
   if (published.includes(tag)) return `${tag} is published already, and a release is never replaced`;
@@ -95,6 +99,9 @@ export function raise([major, minor, patch], kinds) {
   return [major, minor, patch + 1];
 }
 
+/** The stages of Coy, and which versions each may have. */
+const STAGES = { pre: () => true, preview: ([major]) => major === 0, stable: ([major]) => major > 0 };
+
 /**
  * The tag a push to main publishes next.
  * @param {{stage: string, version: string}} line `.github/release.json`
@@ -104,16 +111,20 @@ export function raise([major, minor, patch], kinds) {
  */
 export function nextTag({ stage, version }, { published, tags, kindsSince }) {
   const floor = parseTag(`v${version}`);
-  if (!['pre', 'stable'].includes(stage) || !floor || floor.pre)
-    throw new Error('.github/release.json needs "stage" ("pre" or "stable") and "version" (X.Y.Z)');
+  if (!Object.hasOwn(STAGES, stage) || !floor || floor.pre)
+    throw new Error('.github/release.json needs "stage" ("pre", "preview" or "stable") and "version" (X.Y.Z)');
   const out = published.map(parseTag).filter(Boolean);
-  const stable = newest(out.filter((one) => !one.pre));
+  const whole = newest(out.filter((one) => !one.pre));
   const cores = [floor.core];
   if (out.length) cores.push(newest(out).core);
-  if (stable) cores.push(raise(stable.core, kindsSince(stable.tag)));
+  if (whole) cores.push(raise(whole.core, kindsSince(whole.tag)));
   let { core } = newest(cores.map((one) => ({ core: one, pre: null })));
+  if (!STAGES[stage](core))
+    throw new Error(
+      `the next version is ${core.join('.')}, and the stage "${stage}" in .github/release.json is for ${stage === 'preview' ? 'those below 1.0.0' : 'those from 1.0.0 on'}`
+    );
   let next;
-  if (stage === 'stable') {
+  if (stage !== 'pre') {
     while (tags.includes(`v${core.join('.')}`)) core = raise(core, []);
     next = `v${core.join('.')}`;
   } else {
@@ -195,8 +206,9 @@ async function plan(published) {
   if (EVENT_NAME === 'push' && !onMain) tag = REF_NAME;
   if (EVENT_NAME === 'push' && onMain) {
     const last = lastBefore(head);
-    // The first stable release may change nothing but the stage: it is the last pre-release under its final name.
-    const promoted = line.stage === 'stable' && last && parseTag(last).pre;
+    // The first release of a later stage may change nothing but the stage: it is the last one before under a new name.
+    const before = last && parseTag(last);
+    const promoted = before && { preview: before.pre, stable: isPrerelease(before) }[line.stage];
     if (last && !promoted && !changedPaths(last, head).some(ships)) {
       console.log(`::notice::Nothing that goes into a release has changed since ${last}: nothing to publish.`);
       return { build: false, publish: false };
@@ -221,10 +233,12 @@ async function plan(published) {
   }
 
   const wanted = parseTag(tag);
-  if (!wanted) refuse(`${tag} is not a version tag (vX.Y.Z-pre.N, or vX.Y.Z for a stable release)`);
+  if (!wanted) refuse(`${tag} is not a version tag (vX.Y.Z, or vX.Y.Z-pre.N)`);
   if (!onMain) refuse(`only a run on main publishes: start this workflow by hand on main, with ${tag} as its tag`);
-  if (!wanted.pre && line.stage !== 'stable')
-    refuse(`${tag} is a stable version, and .github/release.json says that Coy publishes pre-releases`);
+  if (!wanted.pre && line.stage === 'pre')
+    refuse(`${tag} has no -pre.N, and .github/release.json says that Coy publishes pre-releases`);
+  if (!isPrerelease(wanted) && line.stage !== 'stable')
+    refuse(`${tag} is a stable version, and .github/release.json says that Coy publishes previews below 1.0.0`);
   const late = tooLate(tag, published);
   if (late) refuse(late);
   const isNew = !tags.includes(tag);
@@ -236,7 +250,7 @@ async function plan(published) {
     publish: true,
     tag,
     new_tag: isNew,
-    prerelease: Boolean(wanted.pre),
+    prerelease: isPrerelease(wanted),
     version: tag.slice(1),
     sha,
     previous,

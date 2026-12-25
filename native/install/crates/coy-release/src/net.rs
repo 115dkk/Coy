@@ -42,9 +42,13 @@ impl GitHub {
 
     /// What comes after the version that is to be started in `home`, which is the running one or an update that waits for the next start. A Coy
     /// that lies in no home has [`ask_from`](Self::ask_from).
+    ///
+    /// In a shared home it is what comes after the version of all accounts, also for somebody who went back from that: nothing older ever gets
+    /// there.
     pub fn ask(&mut self, home: &Home, running: &Version) -> Asked {
         let state = home.state().unwrap_or_default();
-        let from = state.current().filter(|current| home.has(current)).unwrap_or_else(|| running.clone());
+        let current = if home.is_shared() { home.for_everybody().unwrap_or_default().current() } else { state.current() };
+        let from = current.filter(|current| home.has(current)).unwrap_or_else(|| running.clone());
         self.ask_from(&from, &state.failed())
     }
 
@@ -74,7 +78,7 @@ impl GitHub {
     fn without_the_list(&self, version: &Version) -> Result<Option<Release>, Error> {
         let archive = Asset { name: self.wire.system.archive(version), size: 0 };
         let proof = Asset { name: releases::proof(version), size: crate::work::PROOF_AT_MOST };
-        let mut release = Release { trial: !version.pre.is_empty(), archive, proof, version: version.clone() };
+        let mut release = Release { trial: releases::tries(version), archive, proof, version: version.clone() };
         let answer = self.wire.get(&self.wire.agent(), &release.address(&release.archive), &[("range", "bytes=0-0")], Some(self.wire.small))?;
         match (answer.status(), text(answer.headers(), "content-range").and_then(crate::work::content_range)) {
             (StatusCode::PARTIAL_CONTENT, Some((0, size))) => release.archive.size = size,
@@ -168,6 +172,9 @@ impl Wire {
             // GitHub answers nobody without a name. This one is the same for everybody.
             .user_agent("Coy")
             .accept_encoding("identity")
+            // Each question has a connection of its own. Whoever sends a whole answer and hangs up without a word leaves one that looks alive for a
+            // moment, and the next question would be lost on it.
+            .max_idle_connections(0)
             .timeout_resolve(Some(Duration::from_secs(20)))
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(self.silence))

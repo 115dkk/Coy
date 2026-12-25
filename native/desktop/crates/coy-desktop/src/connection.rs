@@ -633,12 +633,17 @@ impl Core {
         client.call_raw(method, params, CallOptions::default()).await
     }
 
+    /// Throws away what the pages in page tabs have stored. The engines that show them end for it.
+    pub async fn clear_site_data(client: Arc<Client>) -> Result<(), ClientError> {
+        client.call_raw("browser/surface/clear", json!({}), CallOptions::default()).await.map(drop)
+    }
+
     /// `config/value/write`: one section of the core's configuration, whole.
     pub async fn write_config(client: Arc<Client>, section: &'static str, value: Value) -> Result<(), ClientError> {
         client.call_raw("config/value/write", json!({ "path": section, "value": value }), CallOptions::default()).await.map(drop)
     }
 
-    /// `usage/getUsageDashboard`: what the providers report of their limits ([`crate::limits::Ask`]).
+    /// `usage/getUsageDashboard`: what the providers report of their limits ([`coy_presentation::limits::Ask`]).
     pub async fn usage(client: Arc<Client>, options: Value) -> Result<Value, ClientError> {
         client.call_raw("usage/getUsageDashboard", json!({ "options": options }), CallOptions::default()).await
     }

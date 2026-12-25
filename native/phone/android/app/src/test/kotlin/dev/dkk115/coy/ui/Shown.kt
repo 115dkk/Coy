@@ -1,9 +1,12 @@
 package dev.dkk115.coy.ui
 
+import dev.dkk115.coy.core.AmountKind
 import dev.dkk115.coy.core.Attachment
 import dev.dkk115.coy.core.Change
 import dev.dkk115.coy.core.ChangeLine
 import dev.dkk115.coy.core.Closing
+import dev.dkk115.coy.core.ContextSize
+import dev.dkk115.coy.core.ContextUse
 import dev.dkk115.coy.core.ConversationState
 import dev.dkk115.coy.core.CoreInfo
 import dev.dkk115.coy.core.CoreOnly
@@ -13,6 +16,8 @@ import dev.dkk115.coy.core.Ending
 import dev.dkk115.coy.core.Failure
 import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.file
+import dev.dkk115.coy.core.FakeCore.Companion.sent
+import dev.dkk115.coy.core.FakeCore.Companion.sentFile
 import dev.dkk115.coy.core.FileItem
 import dev.dkk115.coy.core.FileProblem
 import dev.dkk115.coy.core.FileState
@@ -25,6 +30,9 @@ import dev.dkk115.coy.core.NoticeTone
 import dev.dkk115.coy.core.Paired
 import dev.dkk115.coy.core.PhoneKey
 import dev.dkk115.coy.core.PhoneUpdate
+import dev.dkk115.coy.core.Plan
+import dev.dkk115.coy.core.PlanAmount
+import dev.dkk115.coy.core.PlanLimit
 import dev.dkk115.coy.core.Question
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
@@ -58,9 +66,11 @@ import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
+import dev.dkk115.coy.ui.conversation.sentShown
 import dev.dkk115.coy.ui.files.FilesShown
 import dev.dkk115.coy.ui.files.Share
 import dev.dkk115.coy.ui.files.filesShown
+import dev.dkk115.coy.ui.parts.SECRET_QUESTION
 import dev.dkk115.coy.ui.settings.ComputerLine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -157,7 +167,7 @@ class Shown(private val korean: Boolean) {
     private fun approval(id: String = "r1", session: String = "notes", minutes: Long = 2) = Request(
         id,
         session,
-        RequestKind.Tool("bash", command, Lasting.SESSION, null),
+        RequestKind.Tool("bash", command, Lasting.SESSION, null, null),
         say("노트를 확인했으니 시험판으로 게시합니다.", "Die Notizen sind geprüft und werden als Vorabversion veröffentlicht."),
         "/home/mina/work/coy",
         NOW - minutes * MINUTE,
@@ -197,7 +207,7 @@ class Shown(private val korean: Boolean) {
         )
 
     private fun edit() =
-        Request("r3", "fonts", RequestKind.Tool("edit", "src/settings/fonts.rs", Lasting.ALWAYS, edit), null, "/home/mina/work/coy", NOW - MINUTE, null)
+        Request("r3", "fonts", RequestKind.Tool("edit", "src/settings/fonts.rs", Lasting.ALWAYS, edit, null), null, "/home/mina/work/coy", NOW - MINUTE, null)
 
     private fun question(id: String = "q1", session: String = "flaky") = Request(
         id,
@@ -565,7 +575,149 @@ class Shown(private val korean: Boolean) {
         RowItem(id, NOW - 2 * MINUTE, RowContent.TurnEnd(ending, ms.toULong(), null, files.toUInt(), failure))
 
     private fun state(working: Boolean, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList()) =
-        ConversationState(sessions[0].title, working, doing, waiting, null, "Claude Opus 5.6", null, 34u, null, emptyList())
+        ConversationState(sessions[0].title, working, doing, waiting, "anthropic-oauth", "claude-opus-5-6", "high", use, plan, null, emptyList())
+
+    // What a conversation uses, as the library tells it.
+
+    private var use: ContextUse? = ContextUse("68k", "200k", 34u, false, emptyList(), null, byPlan = true, compacts = true)
+
+    private fun limit(hours: Long, left: Int, minutes: Long, vararg models: String) =
+        PlanLimit(hours * 60 * MINUTE, "", models.toList(), left.toUInt(), nearlyUsedUp = left <= 10, resetsAt = NOW + minutes * MINUTE)
+
+    private var plan: Plan? =
+        Plan(
+            listOf(limit(5, 62, 134), limit(168, 45, 76 * 60), limit(168, 29, 76 * 60, "Fable")),
+            listOf(PlanAmount(AmountKind.CREDITS, "\$12.50")),
+            NOW - MINUTE,
+        )
+
+    private fun size(tokens: Long, said: String, tight: Boolean = false, chosen: Boolean = false) =
+        ContextSize(tokens, said, byDefault = tokens == 500_000L, chosen, tight)
+
+    private val sizes =
+        listOf(
+            size(200_000, "200k", tight = true),
+            size(300_000, "300k", tight = true),
+            size(500_000, "500k", chosen = true),
+            size(750_000, "750k"),
+            size(1_000_000, "1M"),
+        )
+
+    /** A plan with everything that it can have. */
+    fun talkPlan(): Talk {
+        use = ContextUse("310k", "500k", 62u, false, sizes, null, byPlan = true, compacts = true)
+        return talkDone()
+    }
+
+    /** One that is nearly used up, as it was heard some time ago, with a larger context from the next message on. */
+    fun talkLow(): Talk {
+        use = ContextUse("172k", "200k", 86u, nearlyFull = true, sizes.map { it.copy(chosen = it.said == "1M") }, "1M", byPlan = true, compacts = true)
+        val limits = listOf(limit(5, 7, 41), limit(168, 36, 76 * 60), limit(168, 0, 76 * 60, "Fable"))
+        plan = Plan(limits, listOf(PlanAmount(AmountKind.CREDITS, null)), NOW - 47 * MINUTE)
+        return talkDone()
+    }
+
+    fun talkKey(): Talk {
+        use = ContextUse("41k", "256k", 16u, false, emptyList(), null, false, true)
+        plan = Plan(emptyList(), listOf(PlanAmount(AmountKind.BALANCE, "\$8.42")), NOW)
+        return talkDone()
+    }
+
+    fun talkLocal(): Talk {
+        use = ContextUse("9k", "32k", 28u, false, emptyList(), null, false, true)
+        plan = null
+        return talkDone()
+    }
+
+    private val build = "coy-0.3.22-arm64-v8a.apk"
+    private val symbols = say("디버그 기호.zip", "Debugsymbole.zip")
+
+    /** What an agent has sent, and what the phone knows of it. */
+    private fun talkSent(card: RowItem, all: Passing = passing(), steady: Long? = null): Talk {
+        online()
+        val asked = person("u1", say("새 빌드와 시연 영상을 휴대폰으로 보내 주세요.", "Schick mir den neuen Build und das Video aufs Smartphone."))
+        val answer = reply("a1", say("보냈습니다. 빌드에는 서명이 되어 있습니다.", "Gesendet. Der Build ist bereits signiert."))
+        val talk = talk(listOf(asked, steps[1], card, answer, end("e1")), state(working = false))
+        val ids = (card.content as RowContent.Sent).files.mapNotNullTo(HashSet()) { it.transfer }
+        return talk.copy(sent = sentShown(all, { steady.takeIf { _ -> it.stage == Stage.Moving } }, talk.computer, ids))
+    }
+
+    private val two get() = sent("s1", sentFile(build, "f2", size = 48_200_000), sentFile(film, "f1", size = 1_240_000_000))
+
+    /** One is there, and the other on its way. */
+    fun sentMoving() = talkSent(
+        two,
+        passing(
+            moving("f1", film, 1_240_000_000, 340_000_000),
+            file("f2", FileState.DONE, name = build, size = 48_200_000, place = "content://media/1", changedAt = NOW - MINUTE),
+        ),
+        steady = 23_400_000,
+    )
+
+    /** On mobile data the person is asked right there. */
+    fun sentAsked() = talkSent(two, passing(offered("f1", film, 1_240_000_000), offered("f2", build, 48_200_000), net = Net.Metered))
+
+    private fun offered(id: String, name: String, size: Long) = file(id, FileState.OFFERED, name = name, size = size, at = NOW)
+
+    /** Paused, waiting for Wi-Fi, failed, refused. */
+    fun sentHeld() = talkSent(
+        sent("s1", sentFile(film, "f1"), sentFile(build, "f2"), sentFile(symbols, "f3"), sentFile("core.bin", "f4")),
+        passing(
+            moving("f1", film, 1_240_000_000, 340_000_000, state = FileState.PAUSED),
+            moving("f2", build, 48_200_000, 0, state = FileState.WAITING),
+            file("f3", FileState.FAILED, name = symbols, size = 6_100_000_000, why = FileProblem.NO_SPACE, changedAt = NOW - 4 * MINUTE),
+            file("f4", FileState.REFUSED, name = "core.bin", size = 9_000_000_000, changedAt = NOW - 3 * MINUTE),
+            net = Net.Metered,
+            words = mapOf("f2" to Word.WifiOnly),
+        ),
+    )
+
+    /** What was not sent, for each kind of reason, and one that the computer has forgotten. */
+    fun sentKept() = talkSent(
+        sent(
+            "s1",
+            sentFile(".env", kept = "declined", size = null),
+            sentFile("dist", kept = "folder", size = null),
+            sentFile(build, "gone", size = 48_200_000),
+        ),
+    )
+
+    fun sentElsewhere() = talkSent(
+        sent(
+            "s1",
+            sentFile(build, "f2", size = 48_200_000),
+            sentFile("dist", kept = "folder", size = null),
+            here = false,
+            phone = say("갤럭시 탭", "Galaxy Tab"),
+        ),
+    )
+
+    /** More than a card names at once. */
+    fun sentMany() = talkSent(
+        sent("s1", *Array(9) { sentFile("screen-$it.png", "f$it", size = 340_000) }),
+        passing(*Array(9) { file("f$it", FileState.DONE, name = "screen-$it.png", size = 340_000, place = "content://media/$it", changedAt = NOW - MINUTE) }),
+    )
+
+    /** Files that the person has sent, in the message that speaks of them. */
+    fun talkNamed(): Talk {
+        online()
+        val text = shareWords + "\n\n`./$voice`\n`./IMG_20261224_1102.jpg`"
+        val answer = reply("a1", say("녹음을 `recording.md`로 옮겨 적었습니다.", "Die Aufnahme steht jetzt in `recording.md`."))
+        return talk(listOf(person("u1", text), answer, end("e1")), state(working = false))
+    }
+
+    fun requestSecret() = ask(
+        Request(
+            "s1",
+            "notes",
+            RequestKind.Tool("send_to_phone", "/home/mina/work/coy/.env\n/home/mina/work/coy/keys/release.p12", null, null, "Pixel 9"),
+            SECRET_QUESTION,
+            "/home/mina/work/coy",
+            NOW - MINUTE,
+            null,
+        ),
+        "notes",
+    )
 
     private fun talk(rows: List<RowItem>, state: ConversationState, outgoing: List<Outgoing> = emptyList()): Talk {
         listed()
@@ -843,6 +995,7 @@ class Shown(private val korean: Boolean) {
                     "bash",
                     "gh release create v1.4.0-pre.3 \\\n  --prerelease \\\n  --title \"Coy 1.4.0-pre.3\" \\\n  --notes-file out/notes-ko.md \\\n  dist/coy-linux-x64.tar.zst dist/coy-windows-x64.zip dist/SHA256SUMS",
                     Lasting.SESSION,
+                    null,
                     null,
                 ),
             expiresAt = NOW + 28 * MINUTE,

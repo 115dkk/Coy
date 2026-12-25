@@ -1,5 +1,5 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
-//! area. Instructions, Auto mode, Ultracode and Phone are Coy's own; those of Mixdog's that are missing come later and are not shown.
+//! area. Instructions, Auto mode, Command permissions, Ultracode and Phone are Coy's own; those of Mixdog's that are missing come later and are not shown.
 
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -11,6 +11,7 @@ use mixdog_app_server_client::{ProtocolClient, RpcNotification};
 
 use crate::agents::AgentsPanel;
 use crate::auto_mode::AutoModePanel;
+use crate::command_rules::CommandRulesPanel;
 use crate::connection::Core;
 use crate::extensions::ExtensionsPage;
 use crate::font_settings::FontsPanel;
@@ -40,6 +41,7 @@ pub enum Category {
     Usage,
     Instructions,
     AutoMode,
+    CommandRules,
     Ultracode,
     Phone,
     Mcp,
@@ -51,12 +53,13 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 13] = [
+    pub const ALL: [Category; 14] = [
         Category::General,
         Category::Providers,
         Category::Usage,
         Category::Instructions,
         Category::AutoMode,
+        Category::CommandRules,
         Category::Ultracode,
         Category::Phone,
         Category::Mcp,
@@ -74,6 +77,7 @@ impl Category {
             Category::Usage => "Usage",
             Category::Instructions => "Instructions",
             Category::AutoMode => "Auto mode",
+            Category::CommandRules => "Command permissions",
             Category::Ultracode => "Ultracode",
             Category::Phone => "Phone",
             Category::Mcp => "MCP",
@@ -92,6 +96,7 @@ impl Category {
             Category::Usage => gpui_kit::assets::IconName::Gauge,
             Category::Instructions => gpui_kit::assets::IconName::ScrollText,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
+            Category::CommandRules => gpui_kit::assets::IconName::ListChecks,
             Category::Ultracode => gpui_kit::assets::IconName::Network,
             Category::Phone => gpui_kit::assets::IconName::Smartphone,
             Category::Mcp => gpui_kit::assets::IconName::Plug,
@@ -164,6 +169,8 @@ pub struct SettingsView {
     /// Made when it is first shown.
     auto_mode: Option<Entity<AutoModePanel>>,
     /// Made when it is first shown.
+    command_rules: Option<Entity<CommandRulesPanel>>,
+    /// Made when it is first shown.
     ultracode: Option<Entity<UltracodePanel>>,
     /// Made when it is first shown.
     phone: Option<Entity<PhonePanel>>,
@@ -200,6 +207,7 @@ impl SettingsView {
             usage: None,
             instructions: None,
             auto_mode: None,
+            command_rules: None,
             ultracode: None,
             phone: None,
             mcp: None,
@@ -216,6 +224,9 @@ impl SettingsView {
         self.core = core.clone();
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
+        }
+        if let Some(panel) = &self.command_rules {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
         if let Some(panel) = &self.ultracode {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
@@ -254,6 +265,9 @@ impl SettingsView {
     pub fn config_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.section_changed(window, cx));
+        }
+        if let Some(panel) = &self.command_rules {
+            panel.update(cx, |panel, cx| panel.read(cx));
         }
         if let Some(panel) = &self.ultracode {
             panel.update(cx, |panel, cx| panel.read(window, cx));
@@ -329,6 +343,17 @@ impl SettingsView {
         let (models, names) = self.models.clone();
         panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
         self.auto_mode.insert(panel).clone()
+    }
+
+    fn command_rules(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<CommandRulesPanel> {
+        let (core, scroll) = (self.core.clone(), self.scroll.clone());
+        self.command_rules.get_or_insert_with(|| cx.new(|cx| CommandRulesPanel::new(core, scroll, window, cx))).clone()
+    }
+
+    /// Shows a rule that forbids a command, for whoever comes from the card of a call that it blocked.
+    pub fn show_command_rule(&mut self, rule: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(Category::CommandRules, cx);
+        self.command_rules(window, cx).update(cx, |panel, cx| panel.show_rule(rule, cx));
     }
 
     fn ultracode(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<UltracodePanel> {
@@ -414,6 +439,9 @@ impl SettingsView {
     pub fn left(&mut self, cx: &mut Context<Self>) {
         if let (Category::Phone, Some(panel)) = (self.category, &self.phone) {
             panel.update(cx, |panel, cx| panel.left(cx));
+        }
+        if let (Category::CommandRules, Some(panel)) = (self.category, &self.command_rules) {
+            panel.update(cx, |panel, _| panel.left());
         }
     }
 
@@ -554,6 +582,7 @@ impl Render for SettingsView {
             Category::Usage => self.usage.get_or_insert_with(|| cx.new(UsagePanel::new)).clone().into_any_element(),
             Category::Instructions => self.instructions(window, cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
+            Category::CommandRules => self.command_rules(window, cx).into_any_element(),
             Category::Ultracode => self.ultracode(window, cx).into_any_element(),
             Category::Phone => self.phone(window, cx).into_any_element(),
             Category::Mcp => {
@@ -651,6 +680,7 @@ mod tests {
                 "Usage",
                 "Instructions",
                 "Auto mode",
+                "Command permissions",
                 "Ultracode",
                 "Phone",
                 "MCP",

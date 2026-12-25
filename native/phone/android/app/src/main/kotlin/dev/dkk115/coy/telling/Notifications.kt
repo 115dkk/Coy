@@ -28,6 +28,8 @@ import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.files.isApp
 import dev.dkk115.coy.ui.files.viewing
 import dev.dkk115.coy.ui.parts.about
+import dev.dkk115.coy.ui.parts.receiver
+import dev.dkk115.coy.ui.parts.why
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.words
 import dev.dkk115.coy.words.Action
@@ -150,7 +152,8 @@ class Notifications(
                     resources.text(R.string.permission_request)
                 }
             }
-        val words = listOfNotNull(resources.text(R.string.decision_failed).takeIf { fate == Fate.Failed }, request.words().ifEmpty { null }, request.reason)
+        val words =
+            listOfNotNull(resources.text(R.string.decision_failed).takeIf { fate == Fate.Failed }, request.words().ifEmpty { null }, resources.why(request))
         says(name, words.joinToString("\n"))
         val asks = request.asks
         if (asks is Asks.Leave && fate == null && asks.fits() && !locked()) {
@@ -162,7 +165,7 @@ class Notifications(
     }
 
     private fun dev.dkk115.coy.model.Request.words(): String = when (val asks = asks) {
-        is Asks.Leave -> asks.target?.let(::withoutDisguise) ?: asks.tool
+        is Asks.Leave -> listOfNotNull(asks.target?.let(::withoutDisguise) ?: asks.tool, asks.receiver).joinToString("\n")
         is Asks.Questions -> asks.questions.joinToString("\n") { it.text }
         is Asks.AtTheComputer -> asks.about(resources)
     }

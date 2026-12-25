@@ -90,12 +90,13 @@ pub(crate) fn part(archive: &str) -> String {
     format!("{archive}.part")
 }
 
-/// Whether a file in `downloads` has a name that only Coy gives there, for whichever version.
-pub(crate) fn is_a_download(name: &str, system: System) -> bool {
-    let Some(rest) = name.strip_prefix("coy-") else { return false };
-    let is = |ending: &str| rest.strip_suffix(ending).is_some_and(|text| version(text).is_some());
+/// The version that a file in `downloads` belongs to, if it has a name that only Coy gives there.
+pub(crate) fn download_of(name: &str, system: System) -> Option<Version> {
+    let rest = name.strip_prefix("coy-")?;
+    let archive = format!("-{}.{}", system.key, system.ending);
     // The last one is a proof while it is written down.
-    is(&part(&format!("-{}.{}", system.key, system.ending))) || is(".sigstore.json") || is(".sigstore.json.new")
+    let endings = [&part(&archive), &archive, ".sigstore.json", ".sigstore.json.new"];
+    endings.into_iter().find_map(|ending| version(rest.strip_suffix(ending)?))
 }
 
 /// A release as GitHub lists it.
@@ -115,9 +116,15 @@ struct ListedAsset {
     state: String,
 }
 
+/// Whether this version is on trial, and whoever has it tries the others that are. All below 1.0.0 are, as release-plan.mjs has it, though from
+/// 0.1.0 on their numbers do not say so.
+pub(crate) fn tries(from: &Version) -> bool {
+    !from.pre.is_empty() || from.major == 0
+}
+
 /// Where GitHub says what can follow on `from`.
 pub(crate) fn asked_at(from: &Version) -> &'static str {
-    if from.pre.is_empty() { LATEST } else { LIST }
+    if tries(from) { LIST } else { LATEST }
 }
 
 /// The versions in GitHub's answer from `address` that somebody on this system can get. An entry that cannot be read is passed over, because
@@ -152,6 +159,6 @@ pub(crate) fn next<'a>(releases: &'a [Release], from: &Version, failed: &[Versio
     releases
         .iter()
         .filter(|release| release.version > *from && !failed.contains(&release.version))
-        .filter(|release| !from.pre.is_empty() || stable(release))
+        .filter(|release| tries(from) || stable(release))
         .max_by(|a, b| a.version.cmp(&b.version))
 }

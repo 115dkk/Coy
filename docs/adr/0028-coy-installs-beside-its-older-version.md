@@ -19,7 +19,7 @@ Today a person downloads an archive, unpacks it into a new folder and starts the
 2. **The version before stays** until the new one has started, reached its core and run for a day. If a new version does not get that far twice in a row, the small program starts the one before and says so. A person can go back by hand in Settings.
 3. **An update is taken only if this repository's release workflow made it.** The workflow attests each archive (GitHub's artifact attestations: a certificate for the run, kept in a public log, with no key of ours to lose or leak). Coy checks the certificate's identity (`115dkk/Coy`, `release.yml`, `main`), GitHub's number of the repository, which nobody gets who takes over the name one day, and the digest before it unpacks, with roots that it carries. The name of the archive, with its version, is part of what is attested, so an older archive cannot be passed off as a new one. If the check fails, nothing is unpacked, and Coy says where to get it by hand. `SHA256SUMS` alone is no proof: whoever can change the archive can change the sums.
 4. **It downloads by itself and changes when it suits the person.** Coy looks after its start and every few hours, downloads in the background, and shows one quiet mark. By itself it downloads once a day at most, since there are days with eight pre-releases of 120 to 200 MB; whoever wants the newest at once asks for it by hand. The change happens at the next start, or when the person presses the button. A running turn is never interrupted. Settings has: by itself (the default), only tell me, never. The only address asked is GitHub's.
-5. **Which releases a person gets** follows what they run: a pre-release leads to the next pre-release and to a stable version, a stable version only to stable ones.
+5. **Which releases a person gets** follows what they run: a pre-release leads to the next pre-release and to a stable version, a stable version only to stable ones. Every version below 1.0.0 counts as a pre-release, whether its number has a `-pre` or not (ADR 0014, amended 2026-12-25).
 6. **The installer is the same code.** `coy-setup` unpacks its version as an update would, makes the shortcut and the entry in "Installed apps", and takes both away again. It never touches `~/.coy` unless the person ticks that box. The archives stay for those who want them, and a Coy started from an unpacked archive only tells of a new version.
 7. **What a version wrote, the next one reads.** Before the first stable release, and not earlier, CI gets a set of data folders, one written by each released version, and opens each with the new one. A change of a format needs a step that carries the old one over and a copy from before it, which is also what makes decision 2 safe. The check runs on merges from upstream as well.
 
@@ -57,7 +57,50 @@ Today a person downloads an archive, unpacks it into a new folder and starts the
 - **The core no longer asks GitHub at its start** when the desktop starts it, which was one more question at each start.
 - **After going back, a version between the two can come.** Whoever goes back from the third to the first gets the second as an update, if it was released with a proof.
 
+## For all accounts of a computer (2026-12-25)
+
+The owner asked for it after the first installation, and for a way into the installed folder, since Windows hides `AppData`. It is a choice in the setup. "Only for me" stays the default, because it needs no administrator and updates without a question.
+
+1. **It lies in `C:\Program Files\Coy`, on Linux in `/opt/coy`,** and nowhere else. That people cannot write there is what all of this rests on. The path comes from Windows itself and never from a variable, which a person's own settings can change.
+2. **What each person's Coy writes lies with the person.** In the home for one account, `state.json` holds which version is current and also how the last starts went, which ones failed and whether the person went back. In a shared home it holds only what an administrator decides (`current`, `previous`, `made`, `setup`, `"shared": true`). The rest goes into `%LOCALAPPDATA%\Coy`, on Linux `~/.local/state/coy`: a state like today's, which begins anew whenever the shared home names another version than the one it was made for. So the starter and the desktop keep their rules, and one person's trouble with a version does not take it away from the others.
+3. **One program changes a shared home: `coy-setup` with an administrator's rights,** and each version brings its own in its folder. A setup that is years old never has to understand a new release.
+4. **An update is applied when a person presses the button, and never by itself.** The desktop looks and downloads as today, into the person's folder. The button starts the setup of the version that runs, and Windows asks. That question names an unknown publisher as long as nothing is signed. Whoever has no administrator's password is told once, quietly, that somebody else has to update, and works on.
+5. **The program with the rights believes nothing that it is given.** It copies the archive and the proof out of the person's folder into the shared home first, proves the copy, refuses what is not newer than the current version, and only then unpacks. What a program of the person changes in their folder meanwhile changes nothing.
+6. **The version before stays until the next update,** and not until a day has passed: nobody can say that it has worked for everybody. Programs of other accounts may run from any version, so tidying takes only folders from which nothing runs.
+7. **The window that a person started never gets the rights.** It closes that person's Coy, starts the setup once more as an administrator, waits, starts Coy with the person's own rights, and takes away a Coy that was installed for this account alone, whose conversations and settings stay. The second program does the computer's part: the home, the entry for all, the common Start menu and desktop. Removing works the same way, and never touches the files of other people.
+8. **Other people's programs cannot be asked to end.** An update does not need that. Repairing and removing say that another account uses Coy.
+
+### Found with it (2026-12-25)
+
+Tried on Linux in `/opt/coy` with two accounts, and on Windows' side with wine: the pages, the entry, the common folders, an update, and a program that removes itself from there.
+
+- **For an update nothing is closed, and the desktop starts itself again.** Decision 7 has the window that a person started close their Coy. That holds for repairing, removing, and the Coy that gives way. An update replaces nothing that runs, and the desktop knows better than the setup when no task and no open question is in the way. So it starts the setup, waits for the number that this ends with, and then does what it does after any update. Whoever says no to Windows still has Coy open.
+- **The same version can be another decision.** A repair, or Coy removed and installed again, names the version that was there before. What a person's part says of it is then about files that are gone, as that it does not start. So the shared home also says when it was switched to, and the part begins anew with that.
+- **Whoever went back is offered what follows on the version of all accounts,** and not what lies between the two. Decision 5 would refuse that.
+- **The program with the rights does not read its own file.** It lies in the downloads folder, where a program of the person can put another one in its place while it runs. The copy for removing would then be that one, and get an administrator's rights the next time. So the copy is the one that the version brought along, whose proof was looked at. A shared home takes no version without its setup.
+- **A program that removes itself did it by way of the folder for temporary files.** That is the person's, also for a program with an administrator's rights, and a copy of the setup was started from there. For all accounts it goes on beside the home, where nobody else can write. What a window of the person's still holds after a minute, Windows deletes when it starts the next time.
+- **Linux lets whoever can read a file lock it.** Nobody but root can open the locks of a shared home, or any account could keep it from being changed. On Windows everybody can hold a file in `C:\Program Files` open, and an update or a removal then breaks off and has to be tried again.
+- **An `/opt/coy` that somebody else has made** is taken if it is empty, and then belongs to root. With files in it, or if others can write to it, it is refused.
+- **On Linux the setup asks for the rights itself,** by `sudo` in a terminal and by `pkexec` where Coy has started it. Whoever runs it as root from the start gets the computer's part and nothing else: nobody knows whose Coy would have to give way.
+- **Conversations are deleted only with a person's own rights.** `--with-data` is refused where an administrator's rights are there already.
+
+### Found with the desktop there (2026-12-25)
+
+Tried on Linux in `/opt/coy` by an ordinary account and by root. Desktop and setup were built for the trial, so that they trust a GitHub on the same computer and its proofs. A stand-in for `pkexec` gave the answers of a person.
+
+- **What waits is a state of its own.** A version that is ready changes Coy at the next start. One that waits for an administrator does not, so the mark, the page About and the setting say what the system will ask and why. If another account has put a version in, that is ready, and nobody is asked anything.
+- **While the setup works, the desktop downloads nothing.** A download begins by clearing the folder that the setup copies from.
+- **Whoever has no administrator's rights is told once for each version.** `desktop.json` keeps for which one (`withoutRights`). The mark goes, and About keeps the button for somebody who comes by. Whoever closes the question is not taken for that: the button is there again.
+- **A download that the setup cannot use is fetched again at once,** because the person has just asked for the version, and three times at most.
+- **A press can find the work done.** Whatever number the setup ends with, Coy starts again if the version is there by then, since the person wanted it.
+- **After the setup the person may be writing again.** The restart after it waits for that, too, besides tasks and open questions.
+- **The way back stays until the next update,** and not for a day. It counts for one account, until the next version is there for all of them.
+
 ## To be found out next
+
+- Whether Windows warns once more when the setup from the downloads folder starts itself as an administrator, and whether its question comes to the front.
+- Whether that question comes to the front for an update, where the desktop starts the setup without a window and lets it come to the front (`AllowSetForegroundWindow`). Until that is known, the desktop says to look in the taskbar.
+- What the question of Windows shows to somebody who is no administrator and types another account's password: the second program then speaks the language of that account.
 
 - What Windows' SmartScreen and Defender say about a program that Coy itself downloaded and unpacked.
 - Whether one firewall rule for the port, made with one administrator's prompt when the phone is turned on, spares a person the question of Windows after each update. The rule that Windows itself makes holds the path of `coyd`, which is another one with each version. An entry for "start with Windows" names the small program.

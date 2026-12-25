@@ -16,8 +16,11 @@ data class Request(
 )
 
 sealed interface Asks {
-    /** [target] is what the tool would do: the command, the file. [lasting]: how long an allowance can hold beyond this once. */
-    data class Leave(val tool: String, val target: String?, val lasting: Lasting?, val change: Change? = null) : Asks
+    /**
+     * [target] is what the tool would do: the command, the file. [lasting]: how long an allowance can hold beyond this once. [phone]: what the
+     * phone is called that the files of [target] are for.
+     */
+    data class Leave(val tool: String, val target: String?, val lasting: Lasting?, val change: Change? = null, val phone: String? = null) : Asks
 
     data class Questions(val questions: List<Question>) : Asks
 

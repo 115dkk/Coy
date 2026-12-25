@@ -20,6 +20,10 @@ pub enum Failure {
     NotStarted,
     /// This setup was built without a starter, as those of the tests are. It installs nothing.
     NoStarter,
+    /// What all accounts share takes an administrator's rights, and this program has none and got none.
+    NoRights,
+    /// Coy runs in another account, whose programs nobody can ask to end from here.
+    InUse,
 }
 
 impl From<Error> for Failure {
@@ -55,6 +59,8 @@ impl Failure {
             Self::Working(count) => [words.still_open[0].into(), fill(words.work_ends, &[("count", &count.to_string())])],
             Self::StillOpen => words.still_open.map(Into::into),
             Self::NotStarted => words.not_started.map(Into::into),
+            Self::NoRights => words.no_rights.map(Into::into),
+            Self::InUse => words.in_use.map(Into::into),
             Self::NoStarter => ["This setup installs nothing".into(), format!("It was built without the program that starts Coy. Get one from {PAGE}.")],
         }
     }
@@ -89,6 +95,8 @@ impl Failure {
             Self::NotDeleted(_) => 23,
             Self::NotStarted => 24,
             Self::NoStarter => 25,
+            Self::NoRights => 26,
+            Self::InUse => 27,
         }
     }
 }

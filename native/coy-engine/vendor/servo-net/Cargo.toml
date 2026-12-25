@@ -54,6 +54,10 @@ name = "address_rule"
 path = "tests/address_rule.rs"
 
 [[test]]
+name = "failed_load"
+path = "tests/failed_load.rs"
+
+[[test]]
 name = "redirect"
 path = "tests/redirect.rs"
 

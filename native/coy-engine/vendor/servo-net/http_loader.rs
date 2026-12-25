@@ -93,6 +93,8 @@ use crate::devtools::{
     send_early_httprequest_to_devtools, send_response_to_devtools, send_security_info_to_devtools,
 };
 use crate::embedder::NetToEmbedderMsg;
+// Coy: see failed_load.rs.
+use crate::failed_load;
 use crate::fetch::cors_cache::CorsCache;
 use crate::fetch::fetch_params::FetchParams;
 use crate::fetch::headers::{SecFetchDest, SecFetchMode, SecFetchSite, SecFetchUser};
@@ -551,6 +553,8 @@ async fn obtain_response(
         )
     };
 
+    // Coy: None unless this is a page itself.
+    let watched = failed_load::watch(&fetch_params.request, url);
     let method = &fetch_params.request.method;
     let source_is_null = fetch_params
         .request
@@ -733,6 +737,10 @@ async fn obtain_response(
         })
         .map_err(move |error| {
             warn!("network error: {error:?}");
+            // Coy: the program hears why.
+            if let Some(watched) = watched {
+                watched.failed(&error);
+            }
             NetworkError::from_hyper_error(
                 &error,
                 override_manager.remove_certificate_failing_verification(host.as_str()),

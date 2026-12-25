@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first three slices stand: files pass both ways between the core and the app. Of the fourth the agent's tool and the card in the desktop's conversation stand, and the card on the phone is to come
+status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first four slices stand: files pass both ways between the core and the app, an agent sends them with a tool, and the conversation has a card for them on the desktop and on the phone
 ---
 
 # Files pass between the phone and the computer, whoever sends them
@@ -31,7 +31,7 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 1. _Done._ The crate with its messages (`mixdog-parcel`), and a file that is sent and a folder that receives for the computer (`mixdog-parcel-folder`). Cut after every byte count in both directions, with and without a crash of the receiver, a transfer ends with the file that was sent. 20 GiB went through in under 9 MB of memory. The phone gets a store of its own, held to the same kit of checks.
 2. _Done._ The core's door (`coy-files/1`, at most four connections for each phone), the book of transfers (`mixdog-parcel-book`; what ended stays 30 days, and the newest 200 of each phone, so that no phone can make the core forget another's), the methods `files/…`, and the phone's core with the software phone, both ways. A transfer goes on after a restart of the core and of the phone's program.
 3. _Done, but for what only a phone shows._ The app: receive, the question on mobile data, the setting, and "share to Coy" from other apps.
-4. The agent's tool and the card in the desktop's conversation (_done_), and the card on the phone.
+4. _Done, but for what only a phone shows._ The agent's tool, and the card in the conversation on the desktop and on the phone.
 5. The other direction for an agent on the phone, with issue #41.
 
 ## The agent's tool
@@ -54,6 +54,8 @@ The call is over at once, and its card follows the files for as long as they tak
 2. **The card says when the core has forgotten a file.** Its name, its size and the phone's name are in the call itself. How it fared is not, and the card does not guess.
 3. **A file that waits says what for**: access that is off, a phone that is not connected, other files before it, or the person. The core does not hear whether a phone asks because of mobile data or because it always asks. So the card says what is true of both: on mobile data the phone asks first, and the answer is given there. A phone that is there gets three seconds before the card says so, for on Wi-Fi it answers by itself.
 4. **What did not go says why and what helps**, in the words that the phone's app has for the same case. "Try again" is offered only where the core would go on.
+5. **On the phone that is meant, the card is a way to the file.** What it says comes from the phone's own list of files, which knows more than the core: that the person is asked, that a file waits for Wi-Fi, where it landed. So the card asks, pauses, opens and shares as the page of the files does.
+6. **Of another phone's files a phone hears nothing.** The core lists for each phone its own transfers and takes no word about any other, and it tells no phone which others there are. So the card there names the files and what was not sent, says where to look for the rest, and has no buttons.
 
 ## On Android
 

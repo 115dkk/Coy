@@ -2516,6 +2516,189 @@
       ],
       "type": "object"
     },
+    "CommandCheck": {
+      "description": "The answer of `commandRules/check`.",
+      "properties": {
+        "ignored": {
+          "description": "The rules that count for nothing.",
+          "items": {
+            "$ref": "#/definitions/IgnoredRule"
+          },
+          "type": "array"
+        },
+        "parts": {
+          "description": "The commands in the line, each followed by the ones it runs.",
+          "items": {
+            "$ref": "#/definitions/CommandPart"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "A forbidden line's: what the agent would read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verdict": {
+          "$ref": "#/definitions/CommandVerdict"
+        }
+      },
+      "required": [
+        "ignored",
+        "parts",
+        "verdict"
+      ],
+      "type": "object"
+    },
+    "CommandDoubt": {
+      "description": "Why the allowed list cannot answer for a command.",
+      "oneOf": [
+        {
+          "description": "A quote, a bracket or the line itself ends in the middle.",
+          "enum": [
+            "unfinished"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The program is named by a variable, a pattern or another command.",
+          "enum": [
+            "program"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "It writes into a file.",
+          "enum": [
+            "output"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "It sets variables, for itself or for what follows.",
+          "enum": [
+            "variables"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A loop, a condition, a function, a script block or an expression.",
+          "enum": [
+            "construct"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "It runs something that is not in the line, or with options that are not known here.",
+          "enum": [
+            "hidden"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CommandList": {
+      "enum": [
+        "allow",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "CommandPart": {
+      "description": "One of the commands in a line.",
+      "properties": {
+        "rule": {
+          "description": "The rule that allows or forbids it, as the person wrote it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/definitions/CommandPartState"
+        },
+        "text": {
+          "type": "string"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CommandDoubt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "text"
+      ],
+      "type": "object"
+    },
+    "CommandPartState": {
+      "oneOf": [
+        {
+          "enum": [
+            "allowed",
+            "forbidden",
+            "neither"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Not sure enough for the allowed list, whatever is on it. [`CommandPart::why`] says what stands in the way.",
+          "enum": [
+            "unreadable"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CommandRulesCheckParams": {
+      "description": "Params of `commandRules/check`.",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "rules": {
+          "description": "The `commandRules` section as the page has it now. A rule in it that does not read is named in the answer."
+        }
+      },
+      "required": [
+        "command",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "CommandVerdict": {
+      "description": "What the lists make of a command line.",
+      "oneOf": [
+        {
+          "description": "Every command in it is on the allowed list: nobody is asked.",
+          "enum": [
+            "allowed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "One command in it is on the forbidden list: none runs.",
+          "enum": [
+            "forbidden"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Auto mode and the approvals decide, as without lists.",
+          "enum": [
+            "neither"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "CompactionStatus": {
       "description": "How a compaction ended (the `status` of its divider row).",
       "enum": [
@@ -7746,6 +7929,31 @@
           "type": "object"
         }
       ]
+    },
+    "IgnoredRule": {
+      "description": "A rule that counts for nothing, by its place in its list. It switches no other off.",
+      "properties": {
+        "index": {
+          "description": "Counted from 0; without one the whole list does not read.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "list": {
+          "$ref": "#/definitions/CommandList"
+        },
+        "why": {
+          "$ref": "#/definitions/RuleFault"
+        }
+      },
+      "required": [
+        "list",
+        "why"
+      ],
+      "type": "object"
     },
     "ImageChip": {
       "description": "Byte-free image metadata of a user row (`images`): its chip.",
@@ -18702,6 +18910,39 @@
       ],
       "type": "object"
     },
+    "RuleFault": {
+      "description": "Why a rule counts for nothing.",
+      "oneOf": [
+        {
+          "description": "It is no text, or the section or list around it is none of its kind.",
+          "enum": [
+            "shape"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A quote in it has no end.",
+          "enum": [
+            "openQuote"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "It joins commands, redirects one or runs one within another: a rule is the words of a single command.",
+          "enum": [
+            "notOneCommand"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "It begins with a variable or an option, and no command is known by one.",
+          "enum": [
+            "noProgram"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "ScreenDisplaysParams": {
       "additionalProperties": false,
       "description": "Params of `browser/screenDisplays` (a granted phone's request, Node's `browserRemoteScreenDisplays`) and of `host/screen/displays` (core → host): none. Both answer `RemoteScreenDisplaySummary[]`, unchanged.",
@@ -25257,7 +25498,7 @@
       "type": "object"
     },
     "ToolMeta": {
-      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, for a call that auto mode denied its verdict, for an `ultracode` call its run, and for a `send_to_phone` call what became of its files.",
+      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, for a call that auto mode denied its verdict, for one that the person's list of commands forbids the rule, for an `ultracode` call its run, and for a `send_to_phone` call what became of its files.",
       "properties": {
         "code": {
           "type": "string"
@@ -25268,6 +25509,13 @@
             "$ref": "#/definitions/ToolMetaFile"
           },
           "type": "array"
+        },
+        "message": {
+          "description": "Code `command-rule`: what the person wrote beside the rule.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "missing": {
           "default": [],
@@ -25291,6 +25539,13 @@
         },
         "phoneName": {
           "description": "Code `send-to-phone`: what that phone was called then.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "Code `command-rule`: the rule that forbids the command, as the person wrote it.",
           "type": [
             "string",
             "null"
@@ -29384,6 +29639,14 @@
         "$ref": "#/definitions/BrowserSurfaceAttachResult"
       }
     },
+    "browser/surface/clear": {
+      "params": {
+        "$ref": "#/definitions/ConnectionsNoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
     "browser/surface/close": {
       "params": {
         "$ref": "#/definitions/BrowserSurfaceCloseParams"
@@ -29489,6 +29752,14 @@
         "$ref": "#/definitions/ChannelTestWebhookParams"
       },
       "result": true
+    },
+    "commandRules/check": {
+      "params": {
+        "$ref": "#/definitions/CommandRulesCheckParams"
+      },
+      "result": {
+        "$ref": "#/definitions/CommandCheck"
+      }
     },
     "computer/bridge/abort": {
       "params": {

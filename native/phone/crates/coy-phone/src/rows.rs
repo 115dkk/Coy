@@ -3,7 +3,7 @@
 
 use coy_phone_core::Row;
 use coy_phone_core::presentation::reading;
-use coy_phone_core::presentation::{self, Notice, SessionChange, ToolCard};
+use coy_phone_core::presentation::{self, Notice, SentCard, SessionChange, Standing, ToolCard};
 use mixdog_protocol::{AutoModeDecision, AutoModeVerdict, CompactionStatus, ItemStatus, TurnEndStatus};
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -49,6 +49,9 @@ pub enum RowContent {
         /// The work was given to a sub-agent.
         agent: Option<Agent>,
     },
+    /// Files that an agent has sent to a phone, or meant to. `here`: to this one, and the list of files says how each stands under its
+    /// `transfer`. Of the files of another phone the core tells this one nothing more. `phone`: its name, when it is known.
+    Sent { here: bool, phone: Option<String>, files: Vec<SentFile> },
     /// The end of a turn, and how long it worked.
     TurnEnd { ending: Ending, worked_ms: u64, tools: Option<u64>, changed_files: u32, failure: Option<Failure> },
     /// The conversation before this was summed up to make room.
@@ -61,6 +64,15 @@ pub enum RowContent {
     Notice { tone: NoticeTone, text: String, code: Option<String>, params: std::collections::HashMap<String, String> },
     /// Anything else, as one quiet line.
     Line { text: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SentFile {
+    pub name: String,
+    pub size: Option<i64>,
+    /// The id of its transfer. None for one that was not sent, for the reason `kept`: the word of the core or of the tool for it.
+    pub transfer: Option<String>,
+    pub kept: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -122,8 +134,10 @@ fn filled(text: &str) -> Option<String> {
 }
 
 impl RowItem {
-    pub(crate) fn of(row: &Row) -> Self {
-        Self { id: row.id().to_owned(), at: row.meta().at, content: RowContent::of(row) }
+    /// `phone`: what the core knows this phone by.
+    pub(crate) fn of(row: &Row, phone: &str) -> Self {
+        let content = row.sent().map_or_else(|| RowContent::of(row), |sent| RowContent::sent(sent, phone));
+        Self { id: row.id().to_owned(), at: row.meta().at, content }
     }
 }
 
@@ -199,6 +213,17 @@ impl RowContent {
             }),
             agent: agent.map(|agent| Agent { name: agent.name.clone(), tag: filled(&agent.tag), session: agent.session.clone() }),
         }
+    }
+
+    fn sent(card: &SentCard, phone: &str) -> Self {
+        let file = |file: &presentation::SentFile| SentFile {
+            name: file.name.clone(),
+            size: file.size().and_then(|size| i64::try_from(size).ok()),
+            transfer: file.transfer().map(str::to_owned),
+            // That it was kept back does not change with the time. The rest is said by the list of files.
+            kept: if let Standing::NotSent(why) = card.standing(file, 0) { Some(why.to_owned()) } else { None },
+        };
+        Self::Sent { here: card.phone == phone, phone: card.name().and_then(filled), files: card.files.iter().map(file).collect() }
     }
 
     fn notice(notice: &Notice) -> Self {

@@ -21,8 +21,8 @@ fn read(list: Value) -> Vec<Release> {
 
 #[test]
 fn what_follows_depends_on_what_the_person_has() {
-    let trials = ["v0.1.0-pre.9", "v0.1.0-pre.10", "v0.1.0-pre.2", "v0.3.0-pre.1"].map(|tag| listed(tag, true));
-    let stable = ["v0.1.0", "v0.2.0", "v0.1.1"].map(|tag| listed(tag, false));
+    let trials = ["v0.1.0-pre.9", "v0.1.0-pre.10", "v0.1.0-pre.2", "v1.3.0-pre.1"].map(|tag| listed(tag, true));
+    let stable = ["v1.1.0", "v1.2.0", "v1.1.1"].map(|tag| listed(tag, false));
     let all = read(json!([&trials[..], &stable[..]].concat()));
     let only_trials = read(json!(trials[..3]));
     let next = |releases: &[Release], from: &str, failed: &[&str]| {
@@ -35,13 +35,21 @@ fn what_follows_depends_on_what_the_person_has() {
     assert_eq!(next(&only_trials, "0.1.0-pre.10", &[]), None, "never back");
     assert_eq!(next(&only_trials, "0.1.0-pre.11", &[]), None);
     assert_eq!(next(&only_trials, "0.1.0-pre.2", &["0.1.0-pre.10"]), is("0.1.0-pre.9"), "one that failed here is none");
-    assert_eq!(next(&all, "0.1.0-pre.10", &[]), is("0.3.0-pre.1"));
-    assert_eq!(next(&all, "0.1.0-pre.10", &["0.3.0-pre.1"]), is("0.2.0"), "from a trial to a stable one");
-    assert_eq!(next(&all, "0.1.0", &[]), is("0.2.0"), "from a stable one to stable ones only");
-    assert_eq!(next(&all, "0.2.0", &[]), None);
+    assert_eq!(next(&all, "0.1.0-pre.10", &[]), is("1.3.0-pre.1"));
+    assert_eq!(next(&all, "0.1.0-pre.10", &["1.3.0-pre.1"]), is("1.2.0"), "from a trial to a stable one");
+    assert_eq!(next(&all, "1.1.0", &[]), is("1.2.0"), "from a stable one to stable ones only");
+    assert_eq!(next(&all, "1.2.0", &[]), None);
     // The owner took a stable one back by calling it a trial.
-    let back = read(json!([listed("v0.2.0", false), listed("v0.2.1", true)]));
-    assert_eq!(next(&back, "0.1.0", &[]), is("0.2.0"));
+    let back = read(json!([listed("v1.2.0", false), listed("v1.2.1", true)]));
+    assert_eq!(next(&back, "1.1.0", &[]), is("1.2.0"));
+    // Below 1.0.0 all of them are trials, with -pre or without, and nobody is left behind on one.
+    let early = read(json!(["v0.1.0-pre.28", "v0.1.0", "v0.2.0"].map(|tag| listed(tag, true))));
+    for from in ["0.1.0-pre.28", "0.1.0", "0.1.1"] {
+        assert_eq!(next(&early, from, &[]), is("0.2.0"), "{from}");
+    }
+    assert_eq!(next(&all, "0.2.0", &["1.3.0-pre.1"]), is("1.2.0"));
+    let asked = |from: &str| releases::asked_at(&v(from)).ends_with("/latest");
+    assert_eq!(["0.1.0-pre.28", "0.2.0", "1.0.0-pre.1", "1.0.0"].map(asked), [false, false, false, true]);
 }
 
 #[test]
@@ -109,7 +117,7 @@ fn it_asks_once_and_then_only_whether_something_changed() {
 #[test]
 fn a_setup_puts_in_the_newest_version_or_its_own() {
     let trials = json!([listed("v0.1.0-pre.2", true), listed("v0.1.0-pre.3", true), listed("v0.1.0-pre.4", true)]).to_string();
-    let server = Server::with(move |question| if question.path.ends_with("/latest") { ok(listed("v0.2.0", false).to_string()) } else { ok(trials.clone()) });
+    let server = Server::with(move |question| if question.path.ends_with("/latest") { ok(listed("v1.2.0", false).to_string()) } else { ok(trials.clone()) });
     let mut github = github(&server);
     let mut puts_in = |own: &str, failed: &[&str]| {
         let failed: Vec<_> = failed.iter().map(|failed| v(failed)).collect();
@@ -118,8 +126,8 @@ fn a_setup_puts_in_the_newest_version_or_its_own() {
     assert_eq!(puts_in("0.1.0-pre.2", &[]).as_deref(), Some("0.1.0-pre.4"));
     assert_eq!(puts_in("0.1.0-pre.4", &[]).as_deref(), Some("0.1.0-pre.4"), "nothing is newer than its own");
     assert_eq!(puts_in("0.1.0-pre.3", &["0.1.0-pre.4"]).as_deref(), Some("0.1.0-pre.3"), "the newer one did not work here");
-    assert_eq!(puts_in("0.1.0", &[]).as_deref(), Some("0.2.0"));
-    assert_eq!(puts_in("0.2.0", &[]).as_deref(), Some("0.2.0"));
+    assert_eq!(puts_in("1.1.0", &[]).as_deref(), Some("1.2.0"));
+    assert_eq!(puts_in("1.2.0", &[]).as_deref(), Some("1.2.0"));
     assert_eq!(puts_in("0.1.0-pre.9", &[]), None, "its own was withdrawn");
 }
 
@@ -142,8 +150,8 @@ fn a_setup_finds_its_own_version_when_github_takes_no_more_questions() {
 #[test]
 fn from_a_stable_version_only_the_newest_stable_one_is_asked_for() {
     let server = Server::with(|question| match (&*question.path, question.header("if-none-match")) {
-        ("/repos/115dkk/Coy/releases/latest", None) => ok(listed("v0.2.0", false).to_string()),
-        ("/repos/115dkk/Coy/releases?per_page=30", None) => ok(json!([listed("v0.3.0-pre.40", true)]).to_string()),
+        ("/repos/115dkk/Coy/releases/latest", None) => ok(listed("v1.2.0", false).to_string()),
+        ("/repos/115dkk/Coy/releases?per_page=30", None) => ok(json!([listed("v1.3.0-pre.40", true)]).to_string()),
         // It would be the other answer.
         _ => status(304),
     });
@@ -155,9 +163,9 @@ fn from_a_stable_version_only_the_newest_stable_one_is_asked_for() {
             None
         }
     };
-    assert_eq!(next("0.1.0", &[]).as_deref(), Some("0.2.0"));
-    assert_eq!(next("0.3.0-pre.1", &[]).as_deref(), Some("0.3.0-pre.40"));
-    assert_eq!(next("0.2.0-pre.9", &[]).as_deref(), Some("0.3.0-pre.40"));
+    assert_eq!(next("1.1.0", &[]).as_deref(), Some("1.2.0"));
+    assert_eq!(next("1.3.0-pre.1", &[]).as_deref(), Some("1.3.0-pre.40"));
+    assert_eq!(next("0.2.0", &[]).as_deref(), Some("1.3.0-pre.40"));
 }
 
 #[test]

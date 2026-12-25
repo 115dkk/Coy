@@ -78,6 +78,10 @@ import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Waiting
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.namedIn
+import dev.dkk115.coy.ui.files.FilesActions
+import dev.dkk115.coy.ui.files.FilesTrouble
+import dev.dkk115.coy.ui.files.TroubleOfFile
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
@@ -126,6 +130,11 @@ data class Talk(
     val states: Map<String, PieceState> = emptyMap(),
     /** What is sent goes over mobile data. */
     val metered: Boolean = false,
+    /** The files that agents have sent to this phone, for the cards that are about them. */
+    val sent: SentShown = SentShown(),
+    /** One of them could not be opened. */
+    val trouble: FilesTrouble? = null,
+    val usage: UsageAsked = UsageAsked(),
 ) {
     val working: Boolean get() = conversation?.about?.working == true
 }
@@ -148,6 +157,9 @@ data class TalkActions(
     val files: () -> Unit = {},
     /** Sends a message although a file of it is not there. */
     val withoutFiles: (String) -> Unit = {},
+    /** What can be done with the files that agents have sent. */
+    val sent: FilesActions = FilesActions(),
+    val usage: UsageActions = UsageActions(),
 )
 
 /**
@@ -190,6 +202,8 @@ fun ConversationScreen(
 ) {
     val colors = Coy.colors
     var step by remember { mutableStateOf<Row?>(null) }
+    var uses by remember { mutableStateOf(false) }
+    val about = talk.conversation?.about
     val send = {
         following.follows = true
         actions.send()
@@ -212,6 +226,13 @@ fun ConversationScreen(
                 } else if (place.isNotEmpty()) {
                     Text(place, color = colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            },
+            end = {
+                val look = {
+                    uses = true
+                    actions.usage.look()
+                }
+                UsageRing(about?.use, about?.plan, look)
             },
         )
         Hairline()
@@ -256,6 +277,7 @@ fun ConversationScreen(
         val now = remember(talk.cells, opened) { talk.cells.firstRow(opened.id) ?: opened }
         StepSheet(now, onClose = { step = null })
     }
+    if (uses) UsageSheet(about?.use, about?.plan, talk.usage, actions.usage) { uses = false }
 }
 
 private fun List<Cell>.firstRow(id: String): Row? = firstNotNullOfOrNull { cell ->
@@ -293,7 +315,12 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
     ) {
         itemsIndexed(cells, key = { _, cell -> cell.key }, contentType = { _, cell -> cell::class }) { place, cell ->
             val gap = remember(cells.getOrNull(place - 1), cell) { gapAbove(cells.getOrNull(place - 1), cell) }
-            CellView(cell, onStep, actions.open, Modifier.widthIn(max = ReadingColumn).padding(horizontal = Edge).padding(top = gap.dp))
+            val place = Modifier.widthIn(max = ReadingColumn).padding(horizontal = Edge).padding(top = gap.dp)
+            if (cell is Cell.Sent) {
+                SentCard(cell.sent, talk.sent, talk.computer?.there == true, actions.sent, place.calmTaps(list))
+            } else {
+                CellView(cell, onStep, actions.open, place)
+            }
         }
         itemsIndexed(talk.outgoing, key = { _, one -> "outgoing/${one.id}" }) { place, one ->
             val gap = if (place == 0 && cells.lastOrNull() !is Cell.Bubble) 28 else 10
@@ -392,6 +419,7 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         if (ask != null) {
             if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
         }
+        talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
         Composer(
             field,
             text(R.string.message_hint),
@@ -430,9 +458,10 @@ private fun Later(waiting: List<Waiting>) {
     Column(Modifier.widthIn(max = FOOT).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp), Arrangement.spacedBy(4.dp)) {
         Text(text(R.string.later_messages), color = colors.muted, style = Type.label)
         waiting.take(3).forEach { one ->
+            val (words, files) = remember(one) { namedIn(one.text.trim()) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BesideLine(Type.body) { Glyph(Icons.Clock, size = 16.dp, tint = colors.muted) }
-                Text(one.text, Modifier.weight(1f), style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(words.ifEmpty { files.joinToString(", ") }, Modifier.weight(1f), style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (waiting.size > 3) Text("+${waiting.size - 3}", color = colors.muted, style = Type.meta)

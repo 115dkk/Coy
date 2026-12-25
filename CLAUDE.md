@@ -21,14 +21,14 @@ and CI mechanics in `docs/testing.md`.
 
 ## Releases
 
-- A merge to `main` publishes by itself, pre-releases now and stable releases later (ADR 0014). The owner decided this on
+- A merge to `main` publishes by itself, previews below 1.0.0 now and stable releases later (ADR 0014). The owner decided this on
   2026-12-22, for both kinds, as in the owner's other repositories. Do not ask before a version is published, and do not
   start a release by hand.
 - A release goes out when something that ships has changed since the last one. `scripts/ci/release-plan.mjs` decides that
-  from the paths, and the version from `.github/release.json`. That file is the owner's to change: its `stage` makes the
-  releases stable, and its `version` is the lowest the next one may take.
+  from the paths, and the version from `.github/release.json`: its `stage` says which kind of version comes next, and its
+  `version` is the lowest it may take. To make the releases stable is the owner's decision.
 - Title every pull request `feat: …`, `fix: …` or another type, with `!` for a breaking change. The titles are the release
-  notes, and once Coy is stable they decide how far the version goes up. Write them for a person who uses Coy. A title with
+  notes, and they decide how far the version goes up. Write them for a person who uses Coy. A title with
   `[skip ci]` in it would keep both `CI` and the release from starting on `main`.
 - The work ends when the release is out: after a merge that ships something, check that the version is on the Releases page with
   its ten files.
@@ -37,7 +37,7 @@ and CI mechanics in `docs/testing.md`.
   then the release's `main_gate`.
 - To publish a version by name, run `release.yml` with it:
 
-  `gh api -X POST repos/115dkk/Coy/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[tag]=vX.Y.Z-pre.N'`
+  `gh api -X POST repos/115dkk/Coy/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[tag]=vX.Y.Z'`
 
 ## Before pushing a change to the Rust core
 

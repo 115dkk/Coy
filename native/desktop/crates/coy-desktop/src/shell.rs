@@ -24,6 +24,7 @@ use crate::approval::{self, PlateIcon};
 use crate::attachments::{self, Prompt, Thumbnails};
 use crate::auto_mode;
 use crate::awake::{Awake, Work};
+use crate::command_rules;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
 use crate::context_settings;
@@ -66,7 +67,8 @@ mod update_mark;
 mod was_open;
 
 /// The sections of the core's configuration that a page of Settings shows.
-const SHOWN_IN_SETTINGS: [&str; 5] = [auto_mode::SECTION, context_settings::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION];
+const SHOWN_IN_SETTINGS: [&str; 6] =
+    [auto_mode::SECTION, command_rules::SECTION, context_settings::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION];
 
 struct Tab {
     /// The session, once the tab has one; a new task's tab has none until its first prompt starts it.
@@ -1024,6 +1026,12 @@ impl Shell {
             TranscriptEvent::ReadRun(run) => this.read_run(transcript.clone(), run.clone(), cx),
             TranscriptEvent::FileAct { transfer, act } => this.act_on_file(transfer.clone(), *act, cx),
             TranscriptEvent::ShowPhones => this.show_settings(Category::Phone, cx),
+            TranscriptEvent::ShowCommandRule(rule) => {
+                this.show_page(Page::Settings, cx);
+                if let Some(settings) = &this.settings {
+                    settings.update(cx, |settings, cx| settings.show_command_rule(rule.clone(), window, cx));
+                }
+            }
             TranscriptEvent::Daybreak => {
                 if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();

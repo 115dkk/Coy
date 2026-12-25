@@ -3,13 +3,14 @@
 //! limit starts anew. It is asked besides when somebody looks, and it asks a provider for that only where it has nothing yet, or
 //! when the person wants it to.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use coy_i18n::{Arg, Strings};
-use coy_presentation::limits::{Holds, Limit, Limits};
+pub use coy_presentation::limits::{Ask, DASHBOARD, grouped, is_recent, money};
+use coy_presentation::limits::{Holds, Limit, Limits, Span, is_due, may_tell};
 use gpui_kit::{App, AppContext, Context, Entity, Global, Hsla, SharedString};
 use mixdog_protocol::SectionName;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::account::error_text;
 use crate::connection::Core;
@@ -17,60 +18,27 @@ use crate::strings::elapsed;
 use crate::theme::AppTheme;
 
 pub const MINUTE: i64 = 60_000;
-pub const DAY: i64 = 24 * 60 * MINUTE;
-
-/// For so long an answer is a new one.
-pub const RECENT: Duration = Duration::from_secs(120);
-
-/// The part of the section `usage` that the core sends the answer in.
-pub const DASHBOARD: &str = "dashboard";
 
 /// How long the limit runs, and the models it is for when it is not for all of the provider's.
 pub fn name(limit: &Limit, strings: &Strings) -> String {
-    let (span, named) = limit.parts();
-    let label = span.to_ascii_lowercase();
-    let count = |unit: char| label.strip_suffix(unit).and_then(|count| count.parse::<u64>().ok());
-    let hours = match label.as_str() {
-        "w" | "wk" | "week" | "weekly" => Some(7 * 24),
-        _ => count('h').or_else(|| count('d').map(|days| days * 24)),
+    let span = match limit.span() {
+        Span::Time(ms) => elapsed(strings, ms),
+        Span::Named(name) => name.to_owned(),
     };
-    let span = hours.map_or_else(|| span.to_owned(), |hours| elapsed(strings, hours * 3_600_000));
-    [span.as_str(), named, &limit.models].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
+    [span.as_str()].into_iter().filter(|span| !span.is_empty()).chain(limit.named()).collect::<Vec<_>>().join(" · ")
 }
 
-/// When it starts anew: whole minutes, or whole hours from a day on.
+/// When it starts anew.
 pub fn resets(limit: &Limit, strings: &Strings, now: i64) -> Option<String> {
-    let left = limit.resets_at? - now;
-    if left <= 0 {
-        return Some(strings.t("Reset due").into_owned());
-    }
-    let step = if left >= DAY { 60 * MINUTE } else { MINUTE };
-    let time = elapsed(strings, ((left + step - 1) / step * step).unsigned_abs());
-    Some(strings.t_with("Resets in {{time}}", &[("time", Arg::Str(&time))]))
-}
-
-/// An amount of money, in dollars when nobody says otherwise.
-pub fn money(amount: f64, currency: Option<&str>) -> String {
-    match currency {
-        None | Some("USD") => format!("${amount:.2}"),
-        Some(currency) => format!("{amount:.2} {currency}"),
-    }
-}
-
-/// A count with a comma between the thousands.
-pub fn grouped(count: u64) -> String {
-    let digits = count.to_string();
-    let parts: Vec<&str> = digits.as_bytes().rchunks(3).rev().filter_map(|part| std::str::from_utf8(part).ok()).collect();
-    parts.join(",")
+    Some(match limit.resets_in(now)? {
+        0 => strings.t("Reset due").into_owned(),
+        left => strings.t_with("Resets in {{time}}", &[("time", Arg::Str(&elapsed(strings, left)))]),
+    })
 }
 
 /// What an account holds: a whole count, or money.
 pub fn holds(left: Holds, currency: Option<&str>, strings: &Strings) -> String {
-    match left {
-        Holds::Unlimited => strings.t("Unlimited").into_owned(),
-        Holds::Count(count) => grouped(count),
-        Holds::Money(amount) => money(amount, currency),
-    }
+    left.amount(currency).unwrap_or_else(|| strings.t("Unlimited").into_owned())
 }
 
 /// How old an answer is, in whole minutes.
@@ -85,26 +53,6 @@ pub fn ink(used: f64, app: &AppTheme) -> Hsla {
         used if used >= 90. => app.danger,
         used if used >= 70. => app.warning,
         _ => app.accent_bg,
-    }
-}
-
-/// How the core is asked.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Ask {
-    /// For what it has.
-    Known,
-    /// Every provider is asked anew, or this one.
-    Anew(Option<String>),
-}
-
-impl Ask {
-    /// The options of `usage/getUsageDashboard`.
-    fn options(&self) -> Value {
-        match self {
-            Ask::Known => json!({ "refresh": false }),
-            Ask::Anew(None) => json!({ "refresh": true }),
-            Ask::Anew(Some(provider)) => json!({ "refresh": true, "refreshSetup": false, "refreshProviders": [provider] }),
-        }
     }
 }
 
@@ -184,6 +132,9 @@ impl Quotas {
 
     /// Somebody looks at what is left at `provider`: the core is asked unless it was a moment ago, or has told of it since.
     pub fn look(&mut self, provider: &str, now: i64, cx: &mut Context<Self>) {
+        if !may_tell(provider) {
+            return;
+        }
         let told = self.of(provider).and_then(|limits| limits.updated_at);
         if is_due(told, self.asked.map(|at| at.elapsed()), now) {
             self.ask(Ask::Known, cx);
@@ -246,24 +197,13 @@ impl Quotas {
     }
 }
 
-/// Whether what was said `at` is a new answer still.
-pub fn is_recent(at: i64, now: i64) -> bool {
-    now - at < RECENT.as_millis() as i64
-}
-
-/// Whether the core is asked for somebody who looks: what it has `told` is old or nothing, and so is the last question.
-fn is_due(told: Option<i64>, asked: Option<Duration>, now: i64) -> bool {
-    told.is_none_or(|at| !is_recent(at, now)) && asked.is_none_or(|ago| ago >= RECENT)
-}
-
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI has a `test` of its own.
     use coy_i18n::{Locale, Strings};
     use coy_presentation::limits::{Holds, Limit};
-    use serde_json::json;
 
-    use super::{Ask, DAY, MINUTE, RECENT, grouped, holds, is_due, is_recent, name, resets, updated};
+    use super::{MINUTE, holds, name, resets, updated};
     use crate::strings::tests::untranslated;
 
     fn limit(label: &str, models: &str, resets_at: Option<i64>) -> Limit {
@@ -285,8 +225,6 @@ mod tests {
         let resets = |left: i64| resets(&limit("5H", "", Some(1_000 + left)), &ko, 1_000).unwrap();
         assert_eq!(resets(-1), "초기화 예정");
         assert_eq!(resets(10 * MINUTE - 5_000), resets(10 * MINUTE), "a begun minute counts");
-        assert_eq!(resets(DAY + MINUTE), resets(DAY + 60 * MINUTE), "from a day on, hours");
-        assert_ne!(resets(DAY), resets(DAY - MINUTE));
     }
 
     #[test]
@@ -295,30 +233,12 @@ mod tests {
         assert_eq!(holds(Holds::Count(8_938), None, &ko), "8,938");
         assert_eq!([holds(Holds::Money(12.5), None, &ko), holds(Holds::Money(2.5), Some("EUR"), &ko)], ["$12.50", "2.50 EUR"]);
         assert_eq!(holds(Holds::Unlimited, None, &ko), "무제한");
-        assert_eq!([0, 999, 1_000, 1_234_567].map(grouped), ["0", "999", "1,000", "1,234,567"]);
     }
 
     #[test]
-    fn an_answer_is_new_for_two_minutes_and_then_says_its_age() {
+    fn an_answer_that_is_no_new_one_says_its_age() {
         let en = Strings::new(Locale::En);
-        assert_eq!([is_recent(0, 119_999), is_recent(0, 120_000)], [true, false]);
         assert_eq!([updated(0, &en, 20_000), updated(0, &en, 185_000)], ["updated 1m ago", "updated 3m ago"]);
         assert_eq!(untranslated(["updated {{time}} ago", "Unlimited", "Reset due", "Resets in {{time}}"]), [] as [String; 0]);
-    }
-
-    #[test]
-    fn whoever_looks_again_and_again_asks_once() {
-        let (now, second) = (10 * MINUTE, std::time::Duration::from_secs(1));
-        assert!(is_due(None, None, now) && is_due(Some(now - 3 * MINUTE), None, now) && is_due(Some(now - 3 * MINUTE), Some(RECENT), now));
-        assert!(!is_due(Some(now - MINUTE), None, now), "the core has told of it by itself");
-        assert!(!is_due(None, Some(second), now) && !is_due(Some(0), Some(second), now), "it has nothing newer");
-    }
-
-    /// The core looks for the providers again as well when all are asked, and for one it asks that one alone.
-    #[test]
-    fn a_provider_is_asked_anew_only_when_the_person_wants_it() {
-        assert_eq!(Ask::Known.options(), json!({ "refresh": false }));
-        assert_eq!(Ask::Anew(None).options(), json!({ "refresh": true }));
-        assert_eq!(Ask::Anew(Some("p".into())).options(), json!({ "refresh": true, "refreshSetup": false, "refreshProviders": ["p"] }));
     }
 }

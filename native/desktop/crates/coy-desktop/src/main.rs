@@ -76,6 +76,7 @@ fn main() {
         // Windows shows the notifications of a program that it knows by an id and a name (ADR 0007, desktop identifiers).
         cx.set_app_identity(APP_ID, "Coy");
         cx.set_global(coy_desktop::prefs::Prefs::load());
+        coy_desktop::workbench::page::open_the_web(coy_desktop::prefs::Prefs::get(cx).web_in_tab);
         cx.set_global(coy_desktop::drafts::Drafts::load());
         fonts::install(cx);
         theme::apply(coy_theme::Mode::Dark, cx);

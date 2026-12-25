@@ -511,8 +511,9 @@ pub struct ToolAggregate {
 
 /// A result's side channel: a stable code, the missing capability names, for a
 /// `visualize` call run for another session's work that owner session, for a call
-/// that auto mode denied its verdict, for an `ultracode` call its run, and for a
-/// `send_to_phone` call what became of its files.
+/// that auto mode denied its verdict, for one that the person's list of commands
+/// forbids the rule, for an `ultracode` call its run, and for a `send_to_phone`
+/// call what became of its files.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -526,6 +527,12 @@ pub struct ToolMeta {
     /// Code `auto-mode`: why auto mode did not let the call run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Box<AutoModeVerdict>>,
+    /// Code `command-rule`: the rule that forbids the command, as the person wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    /// Code `command-rule`: what the person wrote beside the rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
     /// Code `ultracode`: the run the call is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
@@ -566,6 +573,9 @@ pub struct ToolMetaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
 }
+
+/// The [`ToolMeta::code`] of a call whose command is on the person's list of forbidden ones.
+pub const COMMAND_RULE_META: &str = "command-rule";
 
 /// Why auto mode did not let a call run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

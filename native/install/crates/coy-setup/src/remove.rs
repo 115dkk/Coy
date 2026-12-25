@@ -5,7 +5,7 @@ use crate::plan::Holds;
 use crate::system::Program;
 use crate::{Failure, Setup, Step, step};
 use coy_home::patiently;
-use coy_release::Error;
+use coy_release::{Error, Home, Work};
 use serde_json::Value;
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -47,9 +47,33 @@ impl Core {
 }
 
 impl Setup {
-    /// The programs of Coy that run from the home. One that somebody has unpacked by hand is none of them.
+    /// The programs of Coy that run from the home. One that somebody has unpacked by hand is none of them. In a home that all accounts share they
+    /// are those of this account: the core of another one hears nothing of what this one says.
     fn running(&self) -> Vec<Program> {
-        self.system.running(&self.places.home.versions())
+        let mut running = self.system.running(&self.places.home.versions());
+        if self.is_for_all() {
+            // The setup itself can lie in the folder of a version.
+            running.retain(|program| self.system.is_own(program) && !program.is("coy-setup"));
+        }
+        running
+    }
+
+    /// `InUse` if a program of another account runs from this folder of a shared home. Nobody can ask it to end from here. Only an administrator
+    /// sees such programs, and whoever is none changes nothing there.
+    pub(crate) fn nobody_else_runs(&self, folder: &Path) -> Result<(), Failure> {
+        let is_somebody_elses = |program: &Program| !self.system.is_own(program);
+        match self.system.running(folder).iter().find(|program| self.is_for_all() && is_somebody_elses(program)) {
+            Some(program) => {
+                log::warn!("{} runs for another account ({})", program.path.display(), program.id);
+                Err(Failure::InUse)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Something still runs from a shared home. If nothing of this account does, it belongs to another one.
+    pub(crate) fn who_runs(&self, failure: Failure) -> Failure {
+        if failure == Failure::StillOpen && self.is_for_all() && self.running().is_empty() { Failure::InUse } else { failure }
     }
 
     /// Whether a program of Coy runs, and how many tasks it works on.
@@ -115,13 +139,17 @@ impl Setup {
 
     /// Takes away all that was installed, and only `with_data` also what the person has of their own in Coy's data folder.
     pub fn remove(&self, with_data: bool, end_work: bool, seen: &mut dyn FnMut(Step)) -> Result<Left, Failure> {
+        self.may_change()?;
         seen(Step::Closing);
+        self.nobody_else_runs(&self.places.home.versions())?;
         self.close(end_work)?;
         seen(Step::Deleting);
         let home = &self.places.home;
         let is_ours = self.found() != Found::SomebodyElses;
         // Without a home there is nothing to hold, and holding one makes it.
         let work = if is_ours && home.root().is_dir() { Some(self.begin()?) } else { None };
+        // Whoever has started Coy since keeps all of it, and not only the versions.
+        self.nobody_else_runs(&home.versions())?;
         for shortcut in self.places.shortcuts() {
             self.system.remove_shortcut(&shortcut).map_err(deleting(&shortcut.path))?;
             step("a shortcut is gone");
@@ -132,17 +160,11 @@ impl Setup {
                 [&file.path, &beside(&file.path)].into_iter().try_for_each(|path| remove(path).map_err(deleting(path)))?;
             }
             step("the starter is gone");
-            work.take_away().map_err(|error| match error.into() {
-                Failure::Getting(Error::NotWritable { path, .. }) => Failure::NotDeleted(path),
-                failure => failure,
-            })?;
+            work.take_away().map_err(not_taken_away).map_err(|failure| self.who_runs(failure))?;
         }
         step("the versions are gone");
         self.places.leftovers.iter().try_for_each(|path| remove(path).map_err(deleting(path)))?;
-        let data = self.places.data.as_ref().filter(|data| data.is_dir());
-        if let Some(data) = data.filter(|_| with_data) {
-            remove(data).map_err(deleting(data))?;
-        }
+        let mut left = self.forget_the_data(with_data)?;
         step("the data are gone");
         for key in [&self.places.notifications, &self.places.entry].into_iter().flatten() {
             self.system.remove_key(key).map_err(deleting(Path::new(key)))?;
@@ -151,16 +173,49 @@ impl Setup {
         if is_ours {
             let copy = self.places.copy();
             let _ = remove(&beside(&copy));
-            self.system.leave(&copy).map_err(deleting(&copy))?;
+            self.system.leave(&copy, self.is_for_all()).map_err(deleting(&copy))?;
             // Only if it is empty.
             let _ = patiently(SCANNED, || fs::remove_dir(home.root()));
         }
-        Ok(Left {
-            // An empty one that somebody looks into just now is no matter.
-            folder: fs::read_dir(home.root()).ok().and_then(|mut entries| entries.next()).map(|_| home.root().to_owned()),
-            data: data.filter(|_| !with_data).cloned(),
-            data_gone: with_data && data.is_some(),
-        })
+        left.folder = what_is_left(home.root());
+        Ok(left)
+    }
+
+    /// What the person has done with Coy goes only `with_data`.
+    fn forget_the_data(&self, with_data: bool) -> Result<Left, Failure> {
+        let data = self.places.data.as_ref().filter(|data| data.is_dir());
+        if let Some(data) = data.filter(|_| with_data) {
+            remove(data).map_err(deleting(data))?;
+        }
+        Ok(Left { folder: None, data: data.filter(|_| !with_data).cloned(), data_gone: with_data && data.is_some() })
+    }
+
+    /// The Coy of all accounts is gone from `home`, and this takes away what this person had of it. What other people have stays with them.
+    pub(crate) fn forget_what_was_shared(&self, home: &Path, with_data: bool) -> Result<Left, Failure> {
+        if let Some(part) = self.places.part.as_ref().filter(|part| part.is_dir()) {
+            // It has the form of a home without versions, and goes as one does.
+            let work = Work::begin(&Home::at(part))?;
+            work.take_away().map_err(not_taken_away)?;
+            let _ = patiently(SCANNED, || fs::remove_dir(part));
+        }
+        // A Coy that this person has for themselves alone goes on with these.
+        if !self.has_its_own() {
+            self.places.leftovers.iter().try_for_each(|path| remove(path).map_err(deleting(path)))?;
+            self.places.notifications.iter().try_for_each(|key| self.system.remove_key(key).map_err(deleting(Path::new(key))))?;
+        }
+        Ok(Left { folder: what_is_left(home), ..self.forget_the_data(with_data)? })
+    }
+}
+
+/// The folder, if somebody has put something into it that is not Coy's. An empty one that somebody looks into just now is no matter.
+fn what_is_left(folder: &Path) -> Option<PathBuf> {
+    fs::read_dir(folder).ok().and_then(|mut entries| entries.next()).map(|_| folder.to_owned())
+}
+
+fn not_taken_away(error: Error) -> Failure {
+    match error.into() {
+        Failure::Getting(Error::NotWritable { path, .. }) => Failure::NotDeleted(path),
+        failure => failure,
     }
 }
 

@@ -202,6 +202,24 @@
     },
     {
       "class": "C1",
+      "method": "commandRules/check",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "CommandRulesCheckParams",
+      "result": "mixdog_protocol::command_rules::CommandCheck",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
       "method": "reach/read",
       "mutation": {
         "kind": "none"
@@ -13380,6 +13398,24 @@
         "local"
       ],
       "params": "v2::browser_surface::BrowserSurfaceCloseParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/surface/clear",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConnectionsNoParams",
       "result": "v2::feed::EmptyResult",
       "scope": {
         "kind": "none"

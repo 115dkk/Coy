@@ -43,6 +43,8 @@ pub enum RequestKind {
         lasting: Option<ApprovalRemember>,
         /// Only for a call that supplies the edit itself.
         change: Option<crate::Change>,
+        /// The name of the phone that the files of `target` are for.
+        phone: Option<String>,
     },
     Questions(Vec<Question>),
     /// Something that is allowed at the core alone (a secret to type, its screen to take over): the phone can refuse it.
@@ -86,7 +88,7 @@ impl Request {
             ApprovalKind::Tool { tool, .. } => {
                 let change = crate::Change::read(tool, body);
                 let target = approval.target.clone().or_else(|| change.as_ref().map(|change| change.path.clone()));
-                RequestKind::Tool { tool: tool.clone(), target, lasting: approval.lasting(), change }
+                RequestKind::Tool { tool: tool.clone(), target, lasting: approval.lasting(), change, phone: approval.phone.clone() }
             }
             ApprovalKind::Question(questions) => RequestKind::Questions(questions.clone()),
             ApprovalKind::Permissions { scopes } => RequestKind::AtTheCore { what: CoreOnly::Other { word: scopes.join(", ") } },

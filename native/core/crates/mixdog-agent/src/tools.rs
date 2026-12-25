@@ -39,7 +39,6 @@ use mixdog_core_api::domain::tool::ToolOutcome;
 use mixdog_core_api::domain::tool::ToolOutput;
 use mixdog_core_api::domain::tool::ToolPart;
 use mixdog_core_api::domain::tool::ToolSpec;
-use mixdog_protocol::AUTO_MODE_META;
 use mixdog_protocol::ApprovalResolution;
 use mixdog_protocol::JsonValue;
 use mixdog_protocol::ThreadId;
@@ -64,7 +63,7 @@ use crate::env::ToolBatchCall;
 use crate::env::ToolGate;
 use crate::env::TurnGuards;
 use crate::env::or_cancelled;
-use crate::env::{GateDecision, Refusal};
+use crate::env::{GateDecision, Refusal, RefusalVerdict};
 use crate::interrupt::AbortReason;
 use crate::limits;
 use crate::message::AgentMessage;
@@ -218,10 +217,10 @@ impl Executed {
         Self { returned: true, ..Self::error(call_id, text) }
     }
 
-    /// A call the gate refused. Auto mode's verdict goes with the result, for the transcript.
+    /// A call the gate refused. The verdict of auto mode or of the person's list of commands goes with the result, for the transcript.
     fn refused(call_id: &str, refusal: Refusal) -> Self {
         let mut refused = Self::returned(call_id, refusal.text);
-        refused.message.tool_meta = refusal.verdict.map(|verdict| serde_json::json!({ "code": AUTO_MODE_META, "verdict": verdict }));
+        refused.message.tool_meta = refusal.verdict.map(RefusalVerdict::tool_meta);
         refused
     }
 }
@@ -1239,7 +1238,7 @@ async fn finish_authorize(
         GateDecision::Allow => {}
         GateDecision::Rewrite(rewritten) => target = rewritten,
         GateDecision::Deny(text) => return Err(text.into()),
-        GateDecision::AutoModeDeny(refusal) => return Err(*refusal),
+        GateDecision::Refuse(refusal) => return Err(*refusal),
         GateDecision::Ask(ask) => {
             let GateAsk { reason, ask, call: rewritten } = *ask;
             if let Some(rewritten) = rewritten {
@@ -1291,7 +1290,7 @@ pub async fn run_nested(
 ) -> ToolOutcome {
     let refused = |refusal: Refusal| {
         let code = match refusal.verdict {
-            Some(verdict) => ToolErrorCode::DeniedByAutoMode(verdict),
+            Some(verdict) => verdict.code(),
             None => ToolErrorCode::DeniedByPolicy { rule: "pipeline".to_owned() },
         };
         ToolError::new(code, refusal.text)

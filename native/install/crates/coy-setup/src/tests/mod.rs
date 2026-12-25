@@ -1,5 +1,6 @@
 //! The setup with a GitHub and a system of the tests' own (`examples/stand_in`). What Windows and Linux make of it is in `tests/`.
 mod crash;
+mod for_all;
 mod installing;
 mod pages;
 mod removing;
@@ -11,6 +12,7 @@ use coy_home::{Home, Version};
 use coy_release::{Error, Stop, Work};
 use stand_in::{Paper, Shelf, places, v};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -98,8 +100,9 @@ fn setup(root: &Path, paper: &Paper, own: &str, newest: &str) -> Setup {
         starter: format!("the starter of {own}").into_bytes().into(),
         program,
         places: places(root, "trial"),
-        source: Box::new(Shelf::with(newest)),
-        system: Box::new(paper.clone()),
+        for_all: None,
+        source: Arc::new(Shelf::with(newest)),
+        system: Arc::new(paper.clone()),
         words: negotiate(["ko"]),
     }
 }

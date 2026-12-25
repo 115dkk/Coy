@@ -107,7 +107,9 @@ impl Drop for Computer {
             let _ = (program.kill(), program.wait());
         }
         #[cfg(windows)]
-        let _ = windows_registry::CURRENT_USER.remove_tree(format!(r"Software\Coy tests\{}", self.key));
+        for hive in [windows_registry::CURRENT_USER, windows_registry::LOCAL_MACHINE] {
+            let _ = hive.remove_tree(format!(r"Software\Coy tests\{}", self.key));
+        }
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -213,6 +215,53 @@ fn a_switch_that_is_not_known_is_said_and_nothing_is_done() {
     assert!(String::from_utf8(output.stderr).unwrap().contains("--unistall is not known"));
     assert_ended(&computer.setup(&["--help"]), 0);
     assert_eq!(computer.files(), [""; 0]);
+}
+
+/// Whoever runs the tests may be an administrator, as on GitHub's Windows, or none, as on its Linux. Each finds out a part of it.
+#[test]
+fn for_all_accounts_it_takes_an_administrators_rights() {
+    let _one = ONE_AT_A_TIME.lock();
+    let computer = Computer::new();
+    let everybody = computer.root.join("everybody").join("Coy");
+    let install = computer.setup(&["--all-accounts", "--quiet", "--desktop-shortcut"]);
+    if !is_administrator(&computer) {
+        assert_ended(&install, 26);
+        assert!(String::from_utf8(install.stderr).unwrap().contains("관리자 권한이 필요합니다"));
+        assert_eq!(computer.files(), [""; 0], "nothing was changed");
+        return;
+    }
+    assert_ended(&install, 0);
+    let there = computer.files();
+    for file in [
+        format!("everybody/menu/{SHORTCUT}"),
+        format!("everybody/Coy/{}", exe("Coy")),
+        format!("everybody/Coy/{}", exe("coy-setup")),
+        format!("everybody/Coy/versions/{VERSION}/{}", exe("coy-setup")),
+    ] {
+        assert!(there.contains(&file), "{file} is not among {there:?}");
+    }
+    assert!(there.iter().all(|file| file.starts_with("everybody/")), "something is a person's: {there:?}");
+    // Without a word about it the setup is about that one now.
+    assert_ended(&computer.setup(&["--repair", "--quiet"]), 0);
+    // Nobody deletes a person's conversations with these rights.
+    assert_ended(&computer.setup(&["--uninstall", "--quiet", "--with-data"]), 2);
+    // As winget does it, with the text of the entry under "Installed apps".
+    assert_ended(&computer.run(&everybody.join(exe("coy-setup")), &["--uninstall", "--all-accounts", "--quiet"]), 0);
+    assert!(until(|| computer.files().is_empty()), "{:?}", computer.files());
+    assert!(!everybody.exists());
+    // What the program was called when it had left its folder, and its copy. Both lay beside the home, and none in the folder for temporary files.
+    assert!(until(|| std::fs::read_dir(computer.root.join("everybody")).unwrap().all(|entry| entry.unwrap().path().is_dir())));
+}
+
+#[cfg(unix)]
+fn is_administrator(computer: &Computer) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::metadata(&computer.root).unwrap().uid() == 0
+}
+
+#[cfg(windows)]
+fn is_administrator(computer: &Computer) -> bool {
+    windows_registry::LOCAL_MACHINE.create(format!(r"Software\Coy tests\{}", computer.key)).is_ok()
 }
 
 /// The very program that a person downloads, and not the one of these tests. It is built without a starter here.
@@ -325,7 +374,7 @@ mod windows {
         let ended: Option<ExitStatus> = loop {
             match walks.try_wait().unwrap() {
                 Some(ended) => break Some(ended),
-                None if begun.elapsed() > Duration::from_secs(300) => break None,
+                None if begun.elapsed() > Duration::from_secs(600) => break None,
                 None => std::thread::sleep(Duration::from_millis(200)),
             }
         };
@@ -334,6 +383,6 @@ mod windows {
         }
         assert!(ended.is_some_and(|ended| ended.success()), "{ended:?}");
         let pictures = std::fs::read_dir(&folder).unwrap().count();
-        assert!(pictures >= 3 * 22, "there are {pictures} pictures");
+        assert!(pictures >= 3 * 38, "there are {pictures} pictures");
     }
 }

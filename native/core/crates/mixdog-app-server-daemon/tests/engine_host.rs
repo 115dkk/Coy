@@ -164,6 +164,10 @@ impl Launcher for Engines {
         Some(PathBuf::from("coy-engine"))
     }
 
+    async fn throw_away(&self, _: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
     async fn start(&self, _: &Path, line: StartLine) -> Result<Box<dyn Started>, String> {
         self.lines.lock().unwrap().push(line.clone());
         let (tell, gone) = watch::channel(false);

@@ -13,8 +13,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { workspaceVersion } from './check-release-version.mjs';
 
 const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-// MAJOR.MINOR.PATCH with an optional semver pre-release (`0.1.0-pre.1`): Coy publishes pre-releases only for now
-// (.github/workflows/release.yml, docs/adr/0014-ci-and-pre-releases.md).
+// MAJOR.MINOR.PATCH with an optional semver pre-release (`0.1.0-pre.1`), as .github/workflows/release.yml publishes them
+// (docs/adr/0014-ci-and-pre-releases.md).
 const IDENT = '(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)';
 const STRICT = new RegExp(`^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-${IDENT}(?:\\.${IDENT})*)?$`);
 // Every lock that carries workspace-versioned crates: only `native/core/Cargo.lock` carries `mixdog-cli` and

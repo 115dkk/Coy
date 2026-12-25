@@ -1,17 +1,20 @@
 //! Settings, General: what holds for the whole program. What Coy knows of the person (`about_you.rs`), whether the computer stays awake
-//! while Coy works on it, whether dots beside a conversation stand for the person's messages, what becomes of the provider's cache
-//! (`prompt_cache.rs`), how large a context is (`context_settings.rs`), whether the core compacts a conversation by itself, and how long
+//! while Coy works on it, whether dots beside a conversation stand for the person's messages, whether page tabs open the web and what is stored there, what becomes of
+//! the provider's cache (`prompt_cache.rs`), how large a context is (`context_settings.rs`), whether the core compacts a conversation by itself, and how long
 //! it keeps sessions (`retention.rs`). To compact is to put a summary in place of what was said, so a person who wants to choose the
 //! moment switches it off and compacts from the composer's context button.
 
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable, v_flex};
+use gpui_kit::component::{Disableable, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Value, json};
 
 use crate::about_you::AboutYou;
 use crate::account::error_text;
 use crate::awake;
+use crate::confirm::{self, Question};
 use crate::connection::Core;
 use crate::context_settings::ContextSizes;
 use crate::model_picker::{Models, Names};
@@ -21,7 +24,8 @@ use crate::prompt_rail;
 use crate::retention::SessionsGroup;
 use crate::strings::t;
 use crate::theme::AppTheme;
-use crate::widgets;
+use crate::widgets::{self, Look};
+use crate::workbench::page;
 
 /// The switches of the core's compaction settings: the field, the title and what it does. Both are on when they were never set.
 const COMPACTION: [(&str, &str, &str); 2] = [
@@ -29,8 +33,28 @@ const COMPACTION: [(&str, &str, &str); 2] = [
     ("onModelChange", "Auto-compact on model change", "Compacts before switching models if usage remains."),
 ];
 
+/// Whether the page tab opens the web: the title and what it does.
+const WEB: (&str, &str) = (
+    "Open websites in page tabs (trial)",
+    "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.",
+);
+
+/// What clears it: the title, what goes, the button, and the question before it.
+const CLEAR: (&str, &str, &str) =
+    ("Cookies and site data", "Removes sign-ins and all else that pages have stored in page tabs. Open pages are loaded again.", "Clear");
+const CLEAR_QUESTION: (&str, &str) = ("Clear cookies and site data", "You will be signed out of the sites and apps that you have opened in page tabs.");
+
+/// How it stands with what pages have stored.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SiteData {
+    Kept,
+    Goes,
+    Gone,
+}
+
 pub struct GeneralPanel {
     core: Option<Core>,
+    data: SiteData,
     /// `config/getCompactionSettings`; `None` until it was read.
     compaction: Option<Value>,
     error: Option<SharedString>,
@@ -47,7 +71,7 @@ impl GeneralPanel {
         let cache = cx.new(|cx| CacheGroup::new(None, cx));
         cx.observe(&cache, |_, _, cx| cx.notify()).detach();
         let sizes = cx.new(|cx| ContextSizes::new(None, cx));
-        let mut panel = GeneralPanel { core: None, compaction: None, error: None, cache, sizes, about: None, sessions: None };
+        let mut panel = GeneralPanel { core: None, data: SiteData::Kept, compaction: None, error: None, cache, sizes, about: None, sessions: None };
         panel.set_core(core, cx);
         panel
     }
@@ -86,10 +110,63 @@ impl GeneralPanel {
 
     /// The page comes on the screen. The core tells nobody when an agent changed one of these by a tool.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
+        if self.data == SiteData::Gone {
+            self.data = SiteData::Kept;
+        }
         self.compaction(None, cx);
         self.cache.update(cx, |cache, cx| cache.read(cx));
         self.read_about(cx);
         self.sizes.update(cx, |sizes, cx| sizes.read(cx));
+    }
+
+    fn clear_site_data(&mut self, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        page::data_is_cleared(cx);
+        (self.data, self.error) = (SiteData::Goes, None);
+        let asked = core.spawn(Core::clear_site_data(core.client.clone()));
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await;
+            let _ = this.update(cx, |panel, cx| {
+                panel.data = SiteData::Kept;
+                match answer {
+                    Some(Ok(())) => panel.data = SiteData::Gone,
+                    Some(Err(error)) => {
+                        log::warn!("the data of sites: {error}");
+                        panel.error = Some(error_text(&error).into());
+                    }
+                    None => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The page tab: whether it opens the web, and what its pages have stored.
+    fn page_tab(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let switch = Switch::new("web-in-tab").checked(Prefs::get(cx).web_in_tab).on_click(cx.listener(|_, on: &bool, _, cx| {
+            Prefs::update(cx, |prefs| prefs.web_in_tab = *on);
+            page::open_the_web(*on);
+            cx.notify();
+        }));
+        let (title, help, clear) = CLEAR;
+        let ready = self.core.is_some() && self.data != SiteData::Goes;
+        let button = widgets::button("clear-site-data", t(cx, clear), Look::Plain, ready, app).when(ready, |button| {
+            button.on_click(cx.listener(|_, _, window, cx| {
+                let panel = cx.entity().downgrade();
+                let (title, about) = CLEAR_QUESTION;
+                let question = Question { title: t(cx, title), about: t(cx, about), confirm: t(cx, CLEAR.2), look: ButtonVariant::Danger };
+                confirm::ask(question, window, cx, move |_, cx| {
+                    let _ = panel.update(cx, |panel, cx| panel.clear_site_data(cx));
+                });
+            }))
+        });
+        let said = (self.data == SiteData::Gone).then(|| div().text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "Cleared")));
+        let button = h_flex().gap(px(10.)).children(said).child(button);
+        let rows =
+            vec![widgets::setting(t(cx, WEB.0), Some(t(cx, WEB.1)), switch, false, app), widgets::setting(t(cx, title), Some(t(cx, help)), button, true, app)];
+        widgets::group(t(cx, "Page tab"), None, rows, app)
     }
 
     /// Reads the compaction settings, or writes those that `changed` names. The answer is what holds then.
@@ -138,6 +215,8 @@ impl Render for GeneralPanel {
         }));
         let (title, help) = prompt_rail::SETTING;
         let rail = widgets::setting(t(cx, title), Some(t(cx, help)), rail, true, &app);
+        // Without the part that shows pages there is no such tab.
+        let web = page::is_offered(cx).then(|| self.page_tab(&app, cx));
         let compaction = COMPACTION.iter().enumerate().map(|(at, (field, title, help))| {
             let on = self.compaction.as_ref().map(|settings| settings[*field] != false);
             // While nothing is compacted automatically, a change of the model does not do it either.
@@ -159,6 +238,7 @@ impl Render for GeneralPanel {
             .child(about)
             .child(widgets::card(vec![awake], &app))
             .child(widgets::group(t(cx, "Conversation"), None, vec![rail], &app))
+            .children(web)
             .children((!self.cache.read(cx).is_empty()).then(|| self.cache.clone()))
             .child(self.sizes.clone())
             .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
@@ -170,12 +250,24 @@ impl Render for GeneralPanel {
 mod tests {
     use coy_i18n::{Locale, Strings};
 
-    use super::COMPACTION;
+    use super::{CLEAR, CLEAR_QUESTION, COMPACTION, WEB};
 
     #[test]
     fn the_switches_are_named_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
-        for text in COMPACTION.iter().flat_map(|(_, title, help)| [*title, *help]).chain(["Compaction", "Conversation"]) {
+        for text in COMPACTION.iter().flat_map(|(_, title, help)| [*title, *help]).chain([
+            "Compaction",
+            "Conversation",
+            "Page tab",
+            WEB.0,
+            WEB.1,
+            CLEAR.0,
+            CLEAR.1,
+            CLEAR.2,
+            CLEAR_QUESTION.0,
+            CLEAR_QUESTION.1,
+            "Cleared",
+        ]) {
             assert_ne!(ko.t(text), text);
         }
     }

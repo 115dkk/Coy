@@ -99,6 +99,7 @@ pub(crate) fn registry() -> Vec<Key> {
         key("agents.greeted", Kind::Any, None),
         key("autoMode", Kind::Any, None),
         key("contextWindow", Kind::Any, None),
+        key("commandRules", Kind::Any, None),
         key("quotaAutoResume", Kind::Any, None),
         key("ultracode", Kind::Any, None),
         key("remote.enabled", Kind::Bool, None),

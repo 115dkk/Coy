@@ -238,6 +238,25 @@ async fn a_call_that_auto_mode_denied_carries_its_verdict() {
 }
 
 #[tokio::test]
+async fn a_command_that_a_list_forbids_carries_the_rule_and_the_message() {
+    let mut peer = Peer::open().await;
+    let call = |id: &str, meta: Value| {
+        json!({"type":"toolCall","id":id,"name":"shell","input":{"command":"git push -f"},
+            "run":{"result":"Error: this command is forbidden","isError":true,"toolMeta":meta}})
+    };
+    let told = call("told", json!({"code":"command-rule","missing":[],"rule":"git push --force","message":"Ask me."}));
+    let bare = call("bare", json!({"code":"command-rule","missing":[],"rule":"dd"}));
+    let other = call("other", json!({"code":"other","missing":[],"rule":"dd"}));
+    peer.snapshot(json!([told, bare, other])).await;
+    let of = |id: &str| match peer.model.row("t", id).unwrap().as_ref() {
+        Row::ToolCall { card, verdict: None, .. } => card.forbidden.as_ref().map(|hit| (hit.rule.clone(), hit.message.clone())),
+        _ => panic!("a tool row without a verdict"),
+    };
+    assert_eq!(of("told"), Some(("git push --force".into(), Some("Ask me.".into()))));
+    assert_eq!((of("bare"), of("other")), (Some(("dd".into(), None)), None));
+}
+
+#[tokio::test]
 async fn snapshots_streaming_completion_and_history_reset_share_unchanged_rows() {
     let mut peer = Peer::open().await;
     let tool = json!({"type":"toolCall","id":"c","name":"bash","input":{"command":"ls"},"run":{"result":"[exit code: 0]\nx"}});
@@ -482,6 +501,29 @@ async fn an_approval_lists_the_remember_scopes_it_offers_and_its_folder() {
     assert_eq!(approval.remember, [ApprovalRemember::Session, ApprovalRemember::Always]);
     assert_eq!(approval.folder.as_deref(), Some("/w"));
     assert_eq!(approval.target.as_deref(), Some("ls"));
+}
+
+/// The core names a target for what it asks about by itself, and not for what a hook asks about.
+#[tokio::test]
+async fn what_a_hook_asks_about_says_which_files_it_is() {
+    let mut peer = Peer::open().await;
+    let calls = [
+        (json!({ "args": { "path": "notes.md" } }), Some("notes.md")),
+        (json!({ "args": { "paths": ["a.apk", "", "dist/b.zip"] } }), Some("a.apk\ndist/b.zip")),
+        (json!({ "args": { "path": "notes.md" }, "target": "/w/notes.md" }), Some("/w/notes.md")),
+        (json!({ "args": { "paths": [] } }), None),
+    ];
+    for (index, (body, target)) in calls.into_iter().enumerate() {
+        let mut request = approval();
+        request["id"] = json!(format!("call-{index}"));
+        request["params"]["order"] = json!(index);
+        request["params"]["request"] = body;
+        peer.conn.server_send(&request);
+        assert!(peer.change().await.approvals_changed);
+        let targets: Vec<_> = peer.model.approvals().into_iter().map(|approval| approval.target).collect();
+        assert_eq!(targets.len(), index + 1);
+        assert_eq!(targets[index].as_deref(), target);
+    }
 }
 
 #[tokio::test]
@@ -793,17 +835,24 @@ async fn an_agents_card_follows_its_work_from_the_call_to_the_answer() {
     assert_eq!(peer.change().await.updated, ["spawn"]);
     assert!(peer.job("spawn").waits);
 
+    // Its model has nothing left, and the core names the one that it goes on with while it works.
+    assert_eq!(peer.job("spawn").fallback, None);
+    let hopped = json!({"model":"own","fallback":{"provider":"openai-oauth","model":"astra"}});
+    peer.send("t", 7, "thread/agents/updated", json!({"threadId":"t","value":work::agents("running", hopped)}));
+    assert_eq!(peer.change().await.updated, ["spawn"]);
+
     let over = json!({"finishedAt":"1970-01-01T00:00:06.500Z"});
-    peer.send("t", 7, "thread/agents/updated", json!({"threadId":"t","value":work::agents("completed", over)}));
+    peer.send("t", 8, "thread/agents/updated", json!({"threadId":"t","value":work::agents("completed", over)}));
     peer.change().await;
     let job = peer.job("spawn");
     assert_eq!((job.state, job.waits, job.elapsed_ms(99_000)), (Some(JobState::Done), false, Some(5_500)));
 
-    peer.send("t", 8, "item/completed", json!({"item":work::told("report", "agent", "task_1", "completed", "Done.\n\n- one", json!({"tag":"settings-page"}))}));
+    peer.send("t", 9, "item/completed", json!({"item":work::told("report", "agent", "task_1", "completed", "Done.\n\n- one", json!({"tag":"settings-page"}))}));
     assert_eq!(peer.change().await.inserted, ["report"]);
     let (card, job) = (peer.card("report"), peer.job("report"));
     assert_eq!((card.summary_text.as_str(), card.displayed_result_body_text.as_str()), ("Done. one", "Done.\n\n- one"));
     assert_eq!((job.report, job.elapsed_ms(0), job.agent), (true, Some(5_500), Some(agent)), "the report knows whose it is and how long it took");
+    assert_eq!((job.fallback.as_deref(), peer.job("spawn").fallback.as_deref()), (Some("astra"), Some("astra")), "and what answered");
 }
 
 /// The lead closes an agent and gives its tag to a new one, which the core says the session of a moment later.
