@@ -66,7 +66,7 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `reconnect_mcp` — Reconnect an MCP server
 - `set_disabled_skills` — Replace the disabled skill list, or make skills user-invoked only (`userOnly`)
 - `set_extension_scope` — Limit a skill, MCP server, or plugin to Projects
-- `set_plugin_agents` — Say which agents have a plugin
+- `set_plugin_agents` — Which agents have a plugin
 - `add_plugin` — Register a plugin
 - `update_plugin` — Refresh a plugin checkout
 - `set_plugin_enabled` — Enable or disable a plugin
@@ -102,10 +102,11 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `continue_in_model` — Switch a session whose last turn stopped on a usage limit onto another model (`sessionId`, `route`)
 - `schedule_quota_resume`, `cancel_quota_resume` — Resend a usage-limit-stopped turn of a session at its reset time, or drop that pending resume
 - `set_cache_warming_enabled` — Prompt-cache warming on/off (`status compaction` `promptCacheWarming`)
-- `set_prompt_cache` — Keep the prompt cache of a resting conversation, from which share of its lifetime on, and what happens once it is gone (`status compaction` `promptCache`)
+- `set_prompt_cache` — The prompt cache of a resting conversation (`status compaction` `promptCache`)
 - `read_rules` — Read auto mode and command permissions
 - `set_auto_mode` — Auto mode: on or off, its judges and rules
 - `set_command_rules` — Shell commands that always or never run
+- `set_when_stopped` — Who goes on after a safeguard's stop (`status model`)
 - `read_agent_settings` — Read an agent's action permissions, connector switches and always-allowed tools
 - `read_project_connectors` — Read a Project's connector switches
 - `set_agent_permission` — An agent's action permission (block/ask per action kind)
@@ -263,19 +264,21 @@ key's source.
   disable it.
 - `set_prompt_cache` takes `promptCache` with any of `keep`, `share` (2 to 20
   percent), `before` (`refresh` | `summary`) and `whenGone` (`headEdits` |
-  `summarise` | `leave`, the default). It decides for Lead sessions and chats, where idle
-  clearing no longer does; bots, headless runs and heartbeats keep the idle
-  rule. `summary` and `summarise` need Auto-compact: the answer's
-  `beforeApplies` and `whenGoneApplies` say whether a choice does anything.
+  `summarise` | `leave`, the default). It decides for Lead sessions and chats;
+  bots, headless runs and heartbeats keep idle clearing. `summary` and
+  `summarise` need Auto-compact: `beforeApplies` and `whenGoneApplies` in the
+  answer say whether a choice counts.
 - `set_auto_mode` takes `autoMode`: `enabled`, `stages` (2 = a quick judge
   first), `judge`, `firstJudge`, `onJudgeFailure` and `rules`, a sentence each:
   `environment` (what the judge should know), `allow`, `softDeny` (blocked
   unless the user asked for it), `hardDeny` (always blocked).
+- `set_when_stopped` takes `whenStopped`: `by` (`provider`, the default |
+  `model` | `nobody`) and `route` (`provider`, `model`, `effort`).
 - `set_command_rules` takes `commandRules`: `allow` (the words a command begins
   with) and `deny` (`{command, message}`: program, subcommands and options in
   any order, and what the agent is told). One command each, no `&&` or `|`.
-- For both, `read_rules` first: a list replaces the whole list. The answer
-  counts each list now and `before`: compare. They hold from the next tool call.
+- For both, `read_rules` first: a list replaces the whole list. Compare
+  the counts in the answer with `before`.
 - Compaction supports `enabled` and a `compaction` object with either
   `mainBufferTokens` or `mainBufferPercent` (changing representation replaces
   the previous budget), `onModelChange` (compact before switching models) and

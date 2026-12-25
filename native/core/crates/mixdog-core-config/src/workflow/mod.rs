@@ -26,10 +26,12 @@ mod tests;
 pub mod thread_settings;
 #[cfg(test)]
 mod thread_settings_feature_tests;
+mod when_stopped;
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use mixdog_ai::service::when_stopped::WhenStopped;
 use mixdog_core_api::CoreError;
 use mixdog_core_api::CoreRequest;
 use mixdog_core_api::DomainService;
@@ -66,7 +68,7 @@ use mixdog_core_base::support::wrong_method;
 const DOMAIN: &str = "config";
 
 /// The methods this service answers.
-pub const METHODS: [&str; 10] = [
+pub const METHODS: [&str; 12] = [
     "config/getWorkflowPack",
     "config/saveWorkflowPack",
     "config/createWorkflow",
@@ -74,6 +76,8 @@ pub const METHODS: [&str; 10] = [
     "config/getOrchestrationMode",
     "config/getConfiguredOrchestrationMode",
     "config/setWebSearchRoute",
+    "config/getWhenStopped",
+    "config/setWhenStopped",
     "config/setModelPreferences",
     "config/skipOnboarding",
     "config/completeOnboarding",
@@ -207,6 +211,8 @@ impl WorkflowConfig {
                 Ok(Reply::Value(Value::String(configured_orchestration_mode(&self.config.agent()))))
             }
             "config/setWebSearchRoute" => self.set_web_search_route(req).await,
+            "config/getWhenStopped" => Ok(Reply::Value(WhenStopped::view(&self.config.agent()))),
+            "config/setWhenStopped" => self.set_when_stopped(req).await,
             "config/setModelPreferences" => self.set_model_preferences(req).await,
             "config/skipOnboarding" => self.skip_onboarding(req).await,
             "config/completeOnboarding" => self.complete_onboarding(req).await,
@@ -336,6 +342,27 @@ impl WorkflowConfig {
                     Ok(saved)
                 },
                 || async { search::normalized(self.config.agent().get("webSearchRoute")).map_err(thrown) },
+            )
+            .await
+    }
+
+    /// Coy: who goes on when a safeguard has stopped an answer (ADR 0037).
+    async fn set_when_stopped(&self, req: &CoreRequest) -> Result<Reply, CoreError> {
+        let input = req.params.get("input").cloned().unwrap_or(Value::Null);
+        let view = || WhenStopped::view(&self.config.agent());
+        self.ops
+            .run(
+                req,
+                None,
+                || async {
+                    let stored = when_stopped::plan(&self.config.agent(), &input, &*self.host).await.map_err(thrown)?;
+                    let before = self.config.agent();
+                    let mut after = before.clone();
+                    after.insert(mixdog_ai::service::when_stopped::KEY.into(), stored);
+                    self.save(&before, &after).await?;
+                    Ok(view())
+                },
+                || async { Ok(view()) },
             )
             .await
     }

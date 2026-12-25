@@ -10,5 +10,6 @@ pub mod op;
 pub mod params;
 pub mod reach;
 pub mod statusline;
+pub mod stopped;
 pub mod thread;
 pub mod ultracode;

@@ -4315,6 +4315,26 @@
     },
     {
       "class": "C1",
+      "method": "config/getWhenStopped",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConfigGetWhenStoppedParams",
+      "result": "v2::stopped::WhenStoppedSettings",
+      "scope": {
+        "field": "threadId",
+        "key": "config",
+        "kind": "threadOrSharedRead"
+      }
+    },
+    {
+      "class": "C1",
       "method": "config/getCompactionSettings",
       "mutation": {
         "kind": "none"
@@ -4820,6 +4840,29 @@
       ],
       "params": "ConfigSetPromptCacheSettingsParams",
       "result": "v2::cache::PromptCacheSettings",
+      "scope": {
+        "field": "threadId",
+        "key": "config",
+        "kind": "threadOrGlobal"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "config/setWhenStopped",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConfigSetWhenStoppedParams",
+      "result": "v2::stopped::WhenStoppedSettings",
       "scope": {
         "field": "threadId",
         "key": "config",

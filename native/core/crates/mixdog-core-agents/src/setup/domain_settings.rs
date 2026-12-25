@@ -33,6 +33,7 @@ pub struct DomainSettings {
 
 const ACTIONS: &[&str] = &[
     "set_web_search_route",
+    "set_when_stopped",
     "set_model_preferences",
     "set_compaction",
     "set_autoclear",
@@ -189,6 +190,10 @@ impl SetupActions for DomainSettings {
                 let next = route_input(args.get("route"))?;
                 Ok(json!({ "route": self.call("config/setWebSearchRoute", json!({ "next": next })).await? }))
             }
+            "set_when_stopped" => {
+                let input = args.get("whenStopped").cloned().unwrap_or(Value::Null);
+                Ok(json!({ "whenStopped": self.call("config/setWhenStopped", json!({ "input": input })).await? }))
+            }
             "set_model_preferences" => self.call("config/setModelPreferences", Self::model_preferences(args)?).await,
             "set_compaction" => {
                 let input = Self::compaction(args)?;
@@ -270,5 +275,31 @@ mod tests {
         assert_eq!(out, json!({ "localProvider": { "enabled": true, "installed": true, "contextWindow": 32768 } }));
         assert!(out.get("memory").is_none());
         assert!(out.get("git").is_none());
+    }
+
+    /// The domain saves it, with the checks that Settings has: a route that is not known is refused there.
+    #[tokio::test]
+    async fn who_goes_on_is_saved_by_the_domain_and_its_refusal_is_told() {
+        struct Config;
+        #[async_trait]
+        impl DomainCalls for Config {
+            async fn call(&self, method: &'static str, params: Value) -> Result<Value, CoreError> {
+                assert_eq!(method, "config/setWhenStopped");
+                if params["input"]["by"] == "model" {
+                    let message = Some("unknown provider \"nowhere\"".into());
+                    return Err(CoreError::DomainError { domain: "config".into(), code: None, message, detail: None });
+                }
+                Ok(json!({ "by": params["input"]["by"], "unread": false }))
+            }
+        }
+        let domain = DomainSettings::new(Arc::new(Config));
+        let thread = ThreadId::from("sess_1");
+        let call = async |input: Value| {
+            let args = json!({ "action": "set_when_stopped", "whenStopped": input });
+            domain.run(&SetupCall { action: "set_when_stopped", args: &args, thread: &thread }).await
+        };
+        assert_eq!(call(json!({ "by": "nobody" })).await.unwrap(), json!({ "whenStopped": { "by": "nobody", "unread": false } }));
+        let refused = call(json!({ "by": "model", "route": { "provider": "nowhere", "model": "m" } })).await.unwrap_err();
+        assert!(refused.to_string().contains("unknown provider \"nowhere\""), "{refused}");
     }
 }

@@ -60,6 +60,7 @@
  "read_rules": "",
  "set_auto_mode": "autoMode",
  "set_command_rules": "commandRules",
+ "set_when_stopped": "whenStopped",
  "read_agent_settings": "agent",
  "read_project_connectors": "projectPath",
  "set_agent_permission": "agent actionKind permissionMode",

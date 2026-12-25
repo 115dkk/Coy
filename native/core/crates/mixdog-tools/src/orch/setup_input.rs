@@ -272,6 +272,7 @@ mod tests {
                 "promptCache" => json!({"share": 10}),
                 "autoMode" => json!({"rules": {"softDeny": ["posting"]}, "judge": {"model": null}}),
                 "commandRules" => json!({"deny": [{"command": "git push --force"}]}),
+                "whenStopped" => json!({"by": "nobody"}),
                 "actionKind" => json!("comment"),
                 "permissionMode" => json!("ask"),
                 "permission" => json!("auto"),

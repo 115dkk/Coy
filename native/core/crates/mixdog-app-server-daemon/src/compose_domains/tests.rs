@@ -70,7 +70,7 @@ use crate::compose::compose;
 use adapters::DoctorHost;
 use mixdog_core_domains::domains::diagnostics::Probe;
 
-const EXPECTED_SETUP_ACTIONS: [&str; 31] = [
+const EXPECTED_SETUP_ACTIONS: [&str; 32] = [
     "install_local_model",
     "start_local_installation",
     "cancel_local_installation",
@@ -82,6 +82,7 @@ const EXPECTED_SETUP_ACTIONS: [&str; 31] = [
     "maintain_local_model",
     "delete_local_model",
     "set_web_search_route",
+    "set_when_stopped",
     "set_model_preferences",
     "set_compaction",
     "set_autoclear",
