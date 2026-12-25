@@ -72,7 +72,9 @@ mod ultracode_switch;
 mod update_mark;
 mod was_open;
 
-pub use task_folders::{delete_task_folder, folder_settings_changed, go_on_with, look_at_project, open_session, session_in, title_of_folder, worker_of};
+pub use task_folders::{
+    delete_task_folder, folder_settings_changed, go_on_with, look_at_project, open_session, open_worked_session, session_in, title_of_folder, worker_of,
+};
 
 /// The sections of the core's configuration that a page of Settings shows.
 const SHOWN_IN_SETTINGS: [&str; 6] =

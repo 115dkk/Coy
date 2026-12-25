@@ -1,4 +1,4 @@
-//! Settings, Usage, the second tab: what was used in a period (UsageStatsSurface.tsx, UsageTrend.tsx): how many tokens, by which
+//! Settings, Usage, the second tab: what was used in a period (UsageStatsSurface.tsx, UsageTrend.tsx, UsageRequestLog.tsx): how many tokens, by which
 //! model and on which day, how much of the input the cache had, and what was paid for it. Money is only what an API key was charged for: what a
 //! plan covers is said in words, and its worth at API prices beside it as the estimate that it is.
 //!
@@ -25,10 +25,12 @@ use crate::working_mark::WorkingMark;
 
 mod bars;
 mod figures;
+mod requests;
 mod table;
 mod words;
 
 use figures::{Colors, Order, Period, Use, Used};
+use requests::RequestLog;
 
 /// An answer that is there sooner comes without a mark that somebody works on it.
 const SOON: Duration = Duration::from_millis(250);
@@ -75,6 +77,7 @@ pub struct UsedPanel {
     order: Order,
     /// The bar that says its numbers.
     pointed: Option<usize>,
+    log: Entity<RequestLog>,
     error: Option<SharedString>,
     reading: Option<Task<()>>,
     /// It takes long enough to say so.
@@ -91,6 +94,7 @@ impl UsedPanel {
             colors: Colors::default(),
             order: Order::default(),
             pointed: None,
+            log: cx.new(|_| RequestLog::default()),
             error: None,
             reading: None,
             works: false,
@@ -99,8 +103,9 @@ impl UsedPanel {
     }
 
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
-        // Another core has other figures.
-        (self.core, self.known, self.pointed, self.error, self.reading) = (core, None, None, None, None);
+        // Another core has other figures, and other requests.
+        self.log = cx.new(|_| RequestLog::default());
+        (self.core, self.known, self.pointed, self.error, self.reading, self.works) = (core, None, None, None, None, false);
         cx.notify();
     }
 
@@ -128,7 +133,7 @@ impl UsedPanel {
             let _ = this.update(cx, |panel, cx| {
                 (panel.reading, panel.works) = (None, false);
                 match answer {
-                    Some(Ok(used)) => panel.take(used),
+                    Some(Ok(used)) => panel.take(used, cx),
                     Some(Err(error)) => {
                         log::warn!("reading what was used: {error}");
                         panel.error = Some(error_text(&error).into());
@@ -140,12 +145,14 @@ impl UsedPanel {
         }));
     }
 
-    fn take(&mut self, used: Used) {
+    fn take(&mut self, used: Used, cx: &mut Context<Self>) {
         self.colors.give(&used.named);
         // Another period has other bars.
         if self.known.as_ref().is_none_or(|known| known.period != used.period) {
             self.pointed = None;
         }
+        let (core, period) = (self.core.clone(), used.period.options(used.today));
+        self.log.update(cx, |log, cx| log.show(core, period, cx));
         self.known = Some(used);
     }
 
@@ -212,6 +219,7 @@ impl Render for UsedPanel {
         page.child(widgets::card(vec![Self::sums(&used, &strings, &app).into_any_element()], &app))
             .child(widgets::card(vec![bars.into_any_element()], &app))
             .child(widgets::card(vec![self.table(&used, window.viewport_size().width >= WIDE, &app, cx)], &app).pb(px(4.)))
+            .child(div().pt(px(8.)).child(self.log.clone()))
             .when(self.works, |page| page.opacity(0.6))
     }
 }

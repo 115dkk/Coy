@@ -1,6 +1,6 @@
 //! What the page says of the use of a period: counts, money, and times.
 
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, Local, NaiveDate, TimeZone};
 use coy_i18n::{Arg, Strings};
 use coy_presentation::limits::grouped;
 use coy_presentation::reading::short_tokens;
@@ -85,6 +85,11 @@ impl Bill {
 pub fn date(day: NaiveDate, strings: &Strings) -> String {
     let (month, day) = (day.month().to_string(), day.day().to_string());
     strings.t_with("{{month}}/{{day}}", &[("month", Arg::Str(&month)), ("day", Arg::Str(&day))])
+}
+
+/// The day of a moment, on this computer's clock.
+pub fn day_of(at_ms: i64, strings: &Strings) -> String {
+    Local.timestamp_millis_opt(at_ms).single().map(|at| date(at.date_naive(), strings)).unwrap_or_default()
 }
 
 /// Below the scale: where a bar begins.
