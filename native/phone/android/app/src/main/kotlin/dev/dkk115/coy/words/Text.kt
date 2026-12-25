@@ -24,6 +24,9 @@ fun Resources.counted(
     vararg names: Any,
 ): String = fitted(getQuantityString(id, count, count, *names))
 
+/** Facts or names where there is one text for them and nothing else: a notification, what a screen reader says, a sentence. */
+fun Resources.listed(facts: List<String>): String = facts.joinToString(if (language == "ja" || language.startsWith("zh")) "\u3001" else ", ")
+
 private fun Resources.fitted(text: String) = if (language == "ko") fitParticles(text) else text
 
 @Composable
