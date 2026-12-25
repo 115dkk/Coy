@@ -5,6 +5,7 @@ import dev.dkk115.coy.core.FileState
 import dev.dkk115.coy.core.toModel
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.HowFar
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.Parcels
@@ -52,6 +53,18 @@ class StayTest {
         assertNull("nor does one hold it for ever of which nobody knows whether it arrived", stay(gone, outgoing = listOf(message(Outgoing.State.Unsure))))
         assertNotNull("an answer waits for the connection", stay(gone, deciding = true))
         assertNotNull("the person is at the computer with the digits", stay(pairing = true))
+    }
+
+    @Test
+    fun `one task that works alone says how far it is`() {
+        val far = HowFar(2, 7, "Write")
+        val works = computer(working = true).let { it.copy(sessions = listOf(it.sessions[0].copy(far = far, title = "Release\nof today"))) }
+        assertEquals(Stay.Task("Release", far), stay(works)?.task)
+        assertNull("it keeps no list", stay(computer(working = true))?.task)
+        assertNull("its number would be the number of all", stay(works.copy(sessions = works.sessions + works.sessions))?.task)
+        assertNull("the digits come first", stay(works, pairing = true)?.task)
+        val lost = works.copy(link = Link.Reconnecting(1), lastThere = now)
+        assertNull("nobody knows how far it is by now", stay(lost)?.task)
     }
 
     @Test

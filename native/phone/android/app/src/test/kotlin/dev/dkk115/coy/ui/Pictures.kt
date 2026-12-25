@@ -484,6 +484,13 @@ class Pictures(private val name: String, private val held: Held) {
                         )
                     },
                 "note-facts" to notes { all -> listOf(all.staying(Stay(listOf(name to true), working = 3, waiting = 2))) },
+                "note-steps" to
+                    notes { all ->
+                        val works = progress().computers[0].sessions.first { it.far?.inHand != null }
+                        val stay = Stay(listOf(name to true), working = 1, waiting = 0, task = Stay.Task(works.title, works.far!!))
+                        val less = stay.copy(task = Stay.Task(works.title, works.far.copy(inHand = null)))
+                        listOf(all.staying(stay), all.staying(less), all.staying(stay).publicVersion)
+                    },
                 "note-files-more" to
                     notes { all ->
                         listOf(

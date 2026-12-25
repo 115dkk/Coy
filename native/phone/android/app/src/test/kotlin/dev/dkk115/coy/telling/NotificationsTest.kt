@@ -24,6 +24,7 @@ import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.HowFar
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Stage
 import kotlinx.coroutines.CompletableDeferred
@@ -234,5 +235,26 @@ class NotificationsTest {
         for (text in texts.map { it.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }) {
             assertTrue(text, Regex("[^,]+, [^,]+").matches(text) && '\u00b7' !in text)
         }
+    }
+
+    private fun Notification.says(key: String) = extras.getCharSequence(key)?.toString()
+
+    @Test
+    fun `what works alone says how far it is, and its words only where they may stand`() {
+        val stay = Stay(listOf("Office" to true), working = 1, waiting = 0, task = Stay.Task("Release", HowFar(2, 7, "Write the notes")))
+        val open = Notifications(app, { false }, { false }).staying(stay)
+        assertEquals("Release" to "2/7, Write the notes", open.says(Notification.EXTRA_TITLE) to open.says(Notification.EXTRA_TEXT))
+        assertEquals(2 to 7, open.extras.getInt(Notification.EXTRA_PROGRESS) to open.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertEquals(Notification.VISIBILITY_PRIVATE, open.visibility)
+        val without = listOf(open.publicVersion, Notifications(app, { true }, { false }).staying(stay), Notifications(app, { true }, { true }).staying(stay))
+        for (note in without) {
+            val words = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT).map { note.says(it).orEmpty() }
+            assertTrue("$words", words.none { "Release" in it || "Write" in it } && words[1].endsWith("Steps done: 2 of 7"))
+            assertEquals(2, note.extras.getInt(Notification.EXTRA_PROGRESS))
+            assertNull(note.publicVersion)
+        }
+        assertEquals("the same channel, or the person would be asked anew", manager.getNotificationChannel(open.channelId).id, without[0].channelId)
+        val more = Notifications(app, { false }, { false }).staying(stay.copy(working = 2, task = null))
+        assertEquals("there is no bar for two", 0, more.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
     }
 }
