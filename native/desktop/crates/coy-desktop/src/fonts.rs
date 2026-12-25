@@ -145,6 +145,11 @@ impl Fonts {
         Font { weight, features: as_written(), fallbacks: self.interface_rest.clone(), ..font(self.interface.clone()) }
     }
 
+    /// The interface font with figures that are all as wide as each other, for text that is measured.
+    pub fn figures(&self, weight: FontWeight) -> Font {
+        Font { features: figures(), ..self.interface_font(weight) }
+    }
+
     pub fn scales(&self) -> &[(&'static str, String)] {
         &self.scales
     }
@@ -154,6 +159,13 @@ impl Fonts {
 /// (Pretendard in two of them), and what a script cannot do without is in none.
 pub fn as_written() -> FontFeatures {
     FontFeatures(Arc::new(["calt", "clig", "liga"].map(|feature| (feature.to_owned(), 0)).to_vec()))
+}
+
+/// The same, with figures that are all as wide as each other: a number that counts does not move what stands beside it.
+pub fn figures() -> FontFeatures {
+    let mut features = as_written().0.to_vec();
+    features.push(("tnum".to_owned(), 1));
+    FontFeatures(Arc::new(features))
 }
 
 /// The font files the program carries.

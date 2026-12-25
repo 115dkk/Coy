@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 
 use coy_i18n::{Arg, Locale, Strings};
+use coy_presentation::steps::Kind;
 
 use crate::strings::elapsed;
 
@@ -264,6 +265,24 @@ pub fn header(strings: &Strings, tool: &str, label: &str) -> String {
     let parts: Vec<_> = label.split(", ").map(|text| part(strings, &name, text)).collect();
     // A list of names is not a list of counted parts.
     if parts.iter().all(|part| matches!(part, Cow::Borrowed(_))) { label.to_owned() } else { parts.join(separator) }
+}
+
+/// All the work of one kind in a stretch, in the words of its cards: `파일 4개 읽기`.
+pub fn kind(strings: &Strings, kind: &Kind) -> String {
+    let Kind { deed, calls } = kind;
+    let (tool, calls) = (plain(&deed.tool), *calls as i64);
+    let named = |name: Cow<'_, str>| times(strings, name, calls);
+    match (deed.category.as_str(), OF_TOOL.iter().find(|(known, _)| *known == tool)) {
+        // For a pattern, by a name, through a folder: it is all a search.
+        ("Search", _) => return strings.t_with("Searched {{count}} times", &[("count", Arg::Int(calls))]),
+        // Their cards name what was loaded.
+        ("Load" | "Skill", _) => return named(strings.t(if deed.category == "Load" { "Tool loading" } else { "Skill" })),
+        ("Other", Some((_, words))) => return named(strings.t(words)),
+        ("Other", None) => return named(Cow::Borrowed(deed.tool.strip_prefix("functions.").unwrap_or(&deed.tool))),
+        _ => {}
+    }
+    let label = format!("{} {} {}", deed.done, deed.count, if deed.count == 1 { &deed.noun } else { &deed.nouns });
+    if strings.locale() == Locale::En { label } else { part(strings, &tool, &label).into_owned() }
 }
 
 fn is_shell(tool: &str) -> bool {
@@ -665,8 +684,20 @@ mod tests {
                             continue;
                         }
                         let shown = words(&ko, tool, &card);
-                        if shown.iter().any(|text| !english(text).is_empty()) {
-                            left.push(format!("{tool} {action:?}: {shown:?} from {:?} / {:?} / {:?}", card.label_text, card.summary_text, card.detail_line));
+                        // The same work in the line of a stretch, once and several times.
+                        let line = card.deeds.iter().flat_map(|deed| {
+                            [1, 2].map(|calls| {
+                                let mut deed = deed.clone();
+                                deed.count = calls;
+                                kind(&ko, &Kind { deed, calls })
+                            })
+                        });
+                        let line: Vec<String> = line.collect();
+                        if shown.iter().chain(&line).any(|text| !english(text).is_empty()) {
+                            left.push(format!(
+                                "{tool} {action:?}: {shown:?} {line:?} from {:?} / {:?} / {:?}",
+                                card.label_text, card.summary_text, card.detail_line
+                            ));
                         }
                     }
                 }

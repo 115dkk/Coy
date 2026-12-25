@@ -89,14 +89,15 @@ impl When {
         self.line().is_none_or(|line| CronExpr::parse(&line).is_ok())
     }
 
-    /// In words, as a list has it. `None` for a line that is too much of its own for a few words.
-    pub fn words(&self, strings: &Strings, now: DateTime<Utc>, zone: ScheduleZone) -> Option<String> {
-        match self {
-            When::Once(at) => Some(day_and_time(strings, *at, now, zone)),
-            When::Days { days, hour, minute } => Some(on_days(strings, days, &strings.time_of_day(*hour, *minute))),
-            When::Hours { every, minute } => Some(every_hours(strings, *every, *minute)),
-            When::Line(line) => described(strings, line),
-        }
+    /// In words, as a list has it: most often one phrase. Those of a line that says several things stand beside each other. `None` for a line that
+    /// is too much of its own for a few words.
+    pub fn words(&self, strings: &Strings, now: DateTime<Utc>, zone: ScheduleZone) -> Option<Vec<String>> {
+        Some(vec![match self {
+            When::Once(at) => day_and_time(strings, *at, now, zone),
+            When::Days { days, hour, minute } => on_days(strings, days, &strings.time_of_day(*hour, *minute)),
+            When::Hours { every, minute } => every_hours(strings, *every, *minute),
+            When::Line(line) => return described(strings, line),
+        }])
     }
 }
 
@@ -171,7 +172,7 @@ fn numbers(field: &str, least: u32, most: u32) -> Option<Vec<u32>> {
 const TIMES: usize = 4;
 
 /// What a cron line says, where a few words can say it.
-fn described(strings: &Strings, line: &str) -> Option<String> {
+fn described(strings: &Strings, line: &str) -> Option<Vec<String>> {
     let fields: Vec<&str> = line.split_whitespace().collect();
     let [minute, hour, month_day, "*", week_day] = (if fields.len() == 6 && fields[0] == "0" { &fields[1..] } else { &fields[..] }) else { return None };
     CronExpr::parse(line).ok()?;
@@ -188,15 +189,14 @@ fn described(strings: &Strings, line: &str) -> Option<String> {
         }
     };
     let days = || of_month.clone().or_else(|| (week != ALL_DAYS).then(|| named_days(strings, &week)));
-    let together = |parts: [Option<String>; 3]| parts.into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
     let (minutes, hours) = (numbers(minute, 0, 59)?, numbers(hour, 0, 23)?);
     if minutes.len() * hours.len() <= TIMES {
         let times = hours.iter().flat_map(|hour| minutes.iter().map(|minute| strings.time_of_day(*hour, *minute)));
         let times = times.collect::<Vec<_>>().join(", ");
-        return Some(match of_month {
+        return Some(vec![match of_month {
             Some(days) => strings.t_with("{{day}} at {{time}}", &[("day", Arg::Str(&days)), ("time", Arg::Str(&times))]),
             None => on_days(strings, &week, &times),
-        });
+        }]);
     }
     let step = |values: &[u32]| values.windows(2).map(|pair| pair[1] - pair[0]).reduce(|one, other| if one == other { one } else { 0 }).unwrap_or(0);
     let without_a_gap = step(&hours) == 1;
@@ -218,7 +218,7 @@ fn described(strings: &Strings, line: &str) -> Option<String> {
         _ if minutes.len() == 1 => None,
         _ => return None,
     };
-    Some(together([days(), Some(how_often), within]))
+    Some([days(), Some(how_often), within].into_iter().flatten().collect())
 }
 
 fn every_hours(strings: &Strings, every: u32, minute: u32) -> String {
@@ -255,7 +255,6 @@ fn named_days(strings: &Strings, days: &Week) -> String {
         (_, [day]) => strings.t(DAYS[*day]).into_owned(),
         _ => {
             let between = match strings.locale() {
-                Locale::Ko => "\u{b7}",
                 Locale::Ja => "\u{30fb}",
                 Locale::ZhCn | Locale::ZhTw => "\u{3001}",
                 _ => ", ",
@@ -337,7 +336,7 @@ mod tests {
     }
 
     fn says(locale: Locale, line: &str) -> Option<String> {
-        When::of_line(line).words(&Strings::new(locale), at("2026-12-25T03:00:00Z"), seoul())
+        When::of_line(line).words(&Strings::new(locale), at("2026-12-25T03:00:00Z"), seoul()).map(|words| words.join(" | "))
     }
 
     #[test]
@@ -369,19 +368,19 @@ mod tests {
             ("30 8 * * 1-5", "평일 오전 8:30"),
             ("0 10 * * 0,6", "주말 오전 10:00"),
             ("0 9 * * 1", "매주 월요일 오전 9:00"),
-            ("0 14 * * 1,3,5", "월·수·금 오후 2:00"),
+            ("0 14 * * 1,3,5", "월, 수, 금 오후 2:00"),
             ("15 * * * *", "매시간 15분"),
             ("0 * * * *", "매시간"),
             ("0 */3 * * *", "3시간마다"),
             ("5 */3 * * *", "3시간마다 05분"),
-            ("*/15 9-18 * * mon-fri", "평일 · 15분마다 · 오전 9:00~오후 6:45"),
+            ("*/15 9-18 * * mon-fri", "평일 | 15분마다 | 오전 9:00~오후 6:45"),
             ("*/10 * * * *", "10분마다"),
             ("* * * * *", "1분마다"),
             ("0 9,13 * * *", "매일 오전 9:00, 오후 1:00"),
             ("0 9 1,15 * *", "매달 1, 15일 오전 9:00"),
             ("0 18 L * *", "매달 마지막 날 오후 6:00"),
             ("0 0 9 * * *", "매일 오전 9:00"),
-            ("30 9-17 * * *", "매시간 30분 · 오전 9:30~오후 5:30"),
+            ("30 9-17 * * *", "매시간 30분 | 오전 9:30~오후 5:30"),
         ];
         for (line, words) in korean {
             assert_eq!(says(Locale::Ko, line).as_deref(), Some(words), "{line}");
@@ -397,7 +396,7 @@ mod tests {
     fn a_near_day_has_its_name_and_a_far_one_its_date() {
         let ko = Strings::new(Locale::Ko);
         let now = at("2026-12-25T14:50:00Z"); // 23:50 in Seoul, a Friday.
-        let said = |time: &str| When::Once(at(time)).words(&ko, now, seoul()).unwrap();
+        let said = |time: &str| When::Once(at(time)).words(&ko, now, seoul()).unwrap().concat();
         assert_eq!(said("2026-12-25T14:55:00Z"), "오늘 오후 11:55");
         assert_eq!(said("2026-12-25T15:05:00Z"), "내일 오전 12:05");
         assert_eq!(said("2026-12-24T05:00:00Z"), "어제 오후 2:00");

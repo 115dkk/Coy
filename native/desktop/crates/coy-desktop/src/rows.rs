@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
-pub use coy_presentation::reading::{ToolState, reasoning_summary, reasoning_text, tool_has_body, tool_outcome, tool_state};
+pub use coy_presentation::reading::{ToolState, goal_ended, reasoning_summary, reasoning_text, tool_has_body, tool_outcome, tool_state};
 use coy_presentation::{ContextEdit, Failure, Job, JobState, Row, SessionChange, TakenOut};
 use mixdog_protocol::item::TurnEndChangeState;
 use mixdog_protocol::{CompactionStatus, ContextEditKind, ItemStatus, TurnEndChanges, TurnEndStatus};
@@ -305,8 +305,7 @@ mod tests {
             job: None,
             file: None,
             run: None,
-            sent: None,
-            forbidden: None,
+            ..ToolCard::default()
         }
     }
 
