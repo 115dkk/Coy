@@ -8,10 +8,10 @@
     <string name="allow_agent">Für diesen Agenten erlauben</string>
     <string name="allow_agent_means">Solche Anfragen dieses Agenten werden künftig ohne Rückfrage zugelassen.</string>
     <string name="allow_always">Immer erlauben</string>
-    <string name="allow_always_means">Solche Anfragen werden in allen Sitzungen ohne Rückfrage zugelassen.</string>
+    <string name="allow_always_means">Solche Anfragen werden in allen Unterhaltungen ohne Rückfrage zugelassen.</string>
     <string name="allow_once">Einmal zulassen</string>
-    <string name="allow_session">Für diese Sitzung erlauben</string>
-    <string name="allow_session_means">Solche Anfragen werden in dieser Sitzung ohne weitere Rückfrage zugelassen.</string>
+    <string name="allow_session">Für diese Unterhaltung erlauben</string>
+    <string name="allow_session_means">Solche Anfragen werden in dieser Unterhaltung ohne weitere Rückfrage zugelassen.</string>
     <string name="allowed">Zugelassen</string>
     <string name="answer">Antworten</string>
     <string name="answered">Geantwortet</string>
@@ -60,6 +60,7 @@
     <string name="connecting">Verbinden…</string>
     <string name="connection_failed">Keine Verbindung zu %1$s möglich</string>
     <string name="connection_failed_why">Prüfen Sie, ob Coy auf dem Computer läuft. Verbinden Sie sich dann erneut.</string>
+    <string name="conversation_forked">Aus einer anderen Unterhaltung kopiert</string>
     <string name="conversation_gone">Diese Unterhaltung wurde auf dem Computer archiviert oder gelöscht</string>
     <string name="conversation_refused">Die Unterhaltung konnte nicht geöffnet werden</string>
     <string name="copied">Kopiert</string>
@@ -587,7 +588,7 @@
     <string name="notify_offer">Sie können sich benachrichtigen lassen, sobald eine Aufgabe endet oder Ihre Antwort benötigt wird.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Ältere Aufgaben</string>
-    <string name="open_session">Sitzung öffnen</string>
+    <string name="open_conversation">Unterhaltung öffnen</string>
     <string name="opening">Unterhaltung wird geöffnet</string>
     <string name="other_choices">Weitere Optionen</string>
     <string name="other_version">Auf %1$s läuft eine andere Version von Coy</string>
@@ -672,7 +673,6 @@
     <string name="send_unsure">Zustellung nicht bestätigt</string>
     <string name="sending">Wird gesendet</string>
     <string name="sends_later">Wird gesendet, sobald die Verbindung steht</string>
-    <string name="session_forked">Sitzung abgezweigt</string>
     <string name="settings">Einstellungen</string>
     <string name="share_computer">Zielcomputer</string>
     <string name="share_downloads">Download-Ordner</string>

@@ -8,10 +8,10 @@
     <string name="allow_agent">このエージェントに許可</string>
     <string name="allow_agent_means">今後、このエージェントからの同じ種類のリクエストは、確認せずに許可します。</string>
     <string name="allow_always">常に許可</string>
-    <string name="allow_always_means">すべてのセッションで、同じ種類のリクエストを確認せずに許可します。</string>
+    <string name="allow_always_means">すべての会話で、同じ種類のリクエストを確認せずに許可します。</string>
     <string name="allow_once">今回のみ許可</string>
-    <string name="allow_session">このセッションで許可</string>
-    <string name="allow_session_means">このセッションでは、同じ種類のリクエストを次回から確認せずに許可します。</string>
+    <string name="allow_session">この会話で許可</string>
+    <string name="allow_session_means">この会話では、同じ種類のリクエストを次回から確認せずに許可します。</string>
     <string name="allowed">許可しました</string>
     <string name="answer">回答する</string>
     <string name="answered">回答しました</string>
@@ -59,6 +59,7 @@
     <string name="connecting">接続中…</string>
     <string name="connection_failed">%1$s に接続できません</string>
     <string name="connection_failed_why">コンピューターで Coy が起動していることを確認してから、もう一度接続してください。</string>
+    <string name="conversation_forked">別の会話からコピー</string>
     <string name="conversation_gone">この会話はコンピューターでアーカイブまたは削除されました</string>
     <string name="conversation_refused">会話を開けませんでした</string>
     <string name="copied">コピーしました</string>
@@ -554,7 +555,7 @@
     <string name="notify_offer">タスクが終了したときや、確認が必要なときに通知を受け取れます。</string>
     <string name="ok">OK</string>
     <string name="older_tasks">以前のタスクを表示</string>
-    <string name="open_session">セッションを開く</string>
+    <string name="open_conversation">会話を開く</string>
     <string name="opening">会話を開いています</string>
     <string name="other_choices">その他の選択肢</string>
     <string name="other_version">%1$s の Coy とバージョンが異なります</string>
@@ -637,7 +638,6 @@
     <string name="send_unsure">メッセージが届いたか確認できません</string>
     <string name="sending">送信中</string>
     <string name="sends_later">接続時に送信します</string>
-    <string name="session_forked">セッションを分割しました</string>
     <string name="settings">設定</string>
     <string name="share_computer">送信先のコンピューター</string>
     <string name="share_downloads">ダウンロードフォルダー</string>

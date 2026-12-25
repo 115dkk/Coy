@@ -8,10 +8,10 @@
     <string name="allow_agent">이 에이전트에 허용</string>
     <string name="allow_agent_means">이 에이전트가 같은 종류의 요청을 하면 앞으로 묻지 않고 허용합니다.</string>
     <string name="allow_always">항상 허용</string>
-    <string name="allow_always_means">같은 종류의 요청을 모든 세션에서 묻지 않고 허용합니다.</string>
+    <string name="allow_always_means">같은 종류의 요청을 모든 대화에서 묻지 않고 허용합니다.</string>
     <string name="allow_once">이번만 허용</string>
-    <string name="allow_session">이 세션에서 허용</string>
-    <string name="allow_session_means">이 세션에서 같은 종류의 요청은 더 묻지 않고 허용합니다.</string>
+    <string name="allow_session">이 대화에서 허용</string>
+    <string name="allow_session_means">이 대화에서 같은 종류의 요청은 더 묻지 않고 허용합니다.</string>
     <string name="allowed">허용했습니다</string>
     <string name="answer">답하기</string>
     <string name="answered">답했습니다</string>
@@ -59,6 +59,7 @@
     <string name="connecting">연결하는 중…</string>
     <string name="connection_failed">%1$s에 연결할 수 없습니다</string>
     <string name="connection_failed_why">컴퓨터의 Coy가 실행 중인지 확인한 뒤 다시 연결하세요.</string>
+    <string name="conversation_forked">다른 대화에서 복사됨</string>
     <string name="conversation_gone">컴퓨터에서 보관하거나 삭제한 대화입니다</string>
     <string name="conversation_refused">대화를 열지 못했습니다</string>
     <string name="copied">복사됨</string>
@@ -554,7 +555,7 @@
     <string name="notify_offer">작업이 끝나거나 확인이 필요할 때 알림을 받을 수 있습니다.</string>
     <string name="ok">확인</string>
     <string name="older_tasks">이전 작업 더 보기</string>
-    <string name="open_session">세션 열기</string>
+    <string name="open_conversation">대화 열기</string>
     <string name="opening">대화를 여는 중</string>
     <string name="other_choices">다른 선택</string>
     <string name="other_version">%1$s의 Coy와 버전이 다릅니다</string>
@@ -637,7 +638,6 @@
     <string name="send_unsure">전달되었는지 확인할 수 없습니다</string>
     <string name="sending">보내는 중</string>
     <string name="sends_later">연결되면 보냅니다</string>
-    <string name="session_forked">세션 분할</string>
     <string name="settings">설정</string>
     <string name="share_computer">보낼 컴퓨터</string>
     <string name="share_downloads">다운로드 폴더</string>

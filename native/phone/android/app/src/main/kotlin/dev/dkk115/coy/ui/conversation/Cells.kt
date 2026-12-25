@@ -410,7 +410,7 @@ private fun Helper(cell: Cell.Helper, onStep: (Row) -> Unit, onOpen: (SessionRef
         modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         plate = colors.plate.copy(alpha = colors.plate.alpha * 0.7f),
-        says = text(if (agent.session != null) R.string.open_session else R.string.details),
+        says = text(if (agent.session != null) R.string.open_conversation else R.string.details),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (tool.state == ToolState.Running) WorkingMark(size = 17.dp, color = colors.muted) else Glyph(Icons.Agent, tint = colors.muted)
@@ -556,7 +556,7 @@ private fun Break(content: Content, modifier: Modifier) {
             }
 
             Content.Forked -> {
-                text(R.string.session_forked)
+                text(R.string.conversation_forked)
             }
 
             else -> {

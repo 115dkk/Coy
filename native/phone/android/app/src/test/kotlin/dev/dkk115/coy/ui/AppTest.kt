@@ -143,10 +143,10 @@ class AppTest {
         rule.onNodeWithText("Run a command").performTouchInput { click() }
         settle()
         rule.onNodeWithText("Approval: Run a command").assertIsDisplayed()
-        assertEquals(false, shows("Allow for this session"))
+        assertEquals(false, shows("Allow for this conversation"))
         rule.onNodeWithText("More choices").performClick()
         settle()
-        rule.onNodeWithText("Allow for this session").performClick()
+        rule.onNodeWithText("Allow for this conversation").performClick()
         settle()
         assertEquals(listOf("r" to Answer.AllowAlways), core.answers)
     }

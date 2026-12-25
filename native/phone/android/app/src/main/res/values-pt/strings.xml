@@ -8,10 +8,10 @@
     <string name="allow_agent">Permitir para este agente</string>
     <string name="allow_agent_means">Se este agente fizer outras solicitações desse tipo, elas serão permitidas sem pedir sua confirmação.</string>
     <string name="allow_always">Permitir sempre</string>
-    <string name="allow_always_means">Solicitações desse tipo serão permitidas automaticamente em todas as sessões.</string>
+    <string name="allow_always_means">Solicitações desse tipo serão permitidas automaticamente em todas as conversas.</string>
     <string name="allow_once">Permitir uma vez</string>
-    <string name="allow_session">Permitir nesta sessão</string>
-    <string name="allow_session_means">Nesta sessão, as próximas solicitações desse tipo serão permitidas automaticamente.</string>
+    <string name="allow_session">Permitir nesta conversa</string>
+    <string name="allow_session_means">Nesta conversa, as próximas solicitações desse tipo serão permitidas automaticamente.</string>
     <string name="allowed">Permitida</string>
     <string name="answer">Responder</string>
     <string name="answered">Respondida</string>
@@ -61,6 +61,7 @@
     <string name="connecting">Conectando…</string>
     <string name="connection_failed">Não foi possível conectar a %1$s</string>
     <string name="connection_failed_why">Confira se o Coy está em execução no computador e tente se conectar novamente.</string>
+    <string name="conversation_forked">Copiada de outra conversa</string>
     <string name="conversation_gone">Esta conversa foi arquivada ou excluída no computador</string>
     <string name="conversation_refused">Não foi possível abrir a conversa</string>
     <string name="copied">Copiado</string>
@@ -620,7 +621,7 @@
     <string name="notify_offer">Você pode receber um aviso quando uma tarefa terminar ou precisar da sua atenção.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Ver tarefas anteriores</string>
-    <string name="open_session">Abrir sessão</string>
+    <string name="open_conversation">Abrir conversa</string>
     <string name="opening">Abrindo a conversa</string>
     <string name="other_choices">Mais opções</string>
     <string name="other_version">%1$s usa outra versão do Coy</string>
@@ -707,7 +708,6 @@
     <string name="send_unsure">Não dá para saber se a mensagem chegou</string>
     <string name="sending">Enviando</string>
     <string name="sends_later">Envio assim que a conexão voltar</string>
-    <string name="session_forked">Sessão ramificada</string>
     <string name="settings">Configurações</string>
     <string name="share_computer">Computador de destino</string>
     <string name="share_downloads">Pasta de downloads</string>

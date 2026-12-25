@@ -51,6 +51,17 @@ test('no language was left in English', () => {
   }
 });
 
+test('the app calls a conversation by one word', () => {
+  // What the core tells of its sessions stays in the desktop's words (`core_…`).
+  const words = { en: /\bsessions?\b/i, de: /Sitzung/i, ko: /\uc138\uc158/, ja: /\u30bb\u30c3\u30b7\u30e7\u30f3/ };
+  for (const [language, word] of Object.entries(words)) {
+    const texts = strings.find(([other]) => other === language)[1];
+    const said = [...texts].filter(
+      ([name, forms]) => !name.startsWith('core_') && forms.some((text) => word.test(text))
+    );
+    assert.deepEqual(said, [], language);
+  }
+});
 test('a text is written as Android reads it', () => {
   assert.equal(
     resource("it's {{count}} of {{name}} <b> & 5%", ['name', 'count']),

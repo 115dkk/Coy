@@ -8,10 +8,10 @@
     <string name="allow_agent">Autoriser pour cet agent</string>
     <string name="allow_agent_means">Si cet agent refait une demande de ce type, elle sera autorisée sans vous consulter.</string>
     <string name="allow_always">Toujours autoriser</string>
-    <string name="allow_always_means">Les demandes de ce type seront automatiquement autorisées dans toutes les sessions.</string>
+    <string name="allow_always_means">Les demandes de ce type seront automatiquement autorisées dans toutes les conversations.</string>
     <string name="allow_once">Autoriser une fois</string>
-    <string name="allow_session">Autoriser pour cette session</string>
-    <string name="allow_session_means">Dans cette session, les prochaines demandes de ce type seront automatiquement autorisées.</string>
+    <string name="allow_session">Autoriser pour cette conversation</string>
+    <string name="allow_session_means">Dans cette conversation, les prochaines demandes de ce type seront automatiquement autorisées.</string>
     <string name="allowed">Autorisée</string>
     <string name="answer">Répondre</string>
     <string name="answered">Réponse donnée</string>
@@ -61,6 +61,7 @@
     <string name="connecting">Connexion…</string>
     <string name="connection_failed">Connexion impossible à %1$s</string>
     <string name="connection_failed_why">Vérifiez que Coy fonctionne sur l’ordinateur, puis reconnectez-vous.</string>
+    <string name="conversation_forked">Copiée d’une autre conversation</string>
     <string name="conversation_gone">Cette conversation a été archivée ou supprimée sur l’ordinateur</string>
     <string name="conversation_refused">Impossible d’ouvrir la conversation</string>
     <string name="copied">Copié</string>
@@ -620,7 +621,7 @@
     <string name="notify_offer">Vous pouvez recevoir une notification quand une tâche se termine ou nécessite votre intervention.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Voir les tâches précédentes</string>
-    <string name="open_session">Ouvrir la session</string>
+    <string name="open_conversation">Ouvrir la conversation</string>
     <string name="opening">Ouverture de la conversation</string>
     <string name="other_choices">Autres options</string>
     <string name="other_version">La version de Coy sur %1$s est différente</string>
@@ -707,7 +708,6 @@
     <string name="send_unsure">Impossible de savoir si le message est arrivé</string>
     <string name="sending">Envoi en cours</string>
     <string name="sends_later">Envoi dès la reconnexion</string>
-    <string name="session_forked">Session bifurquée</string>
     <string name="settings">Réglages</string>
     <string name="share_computer">Ordinateur de destination</string>
     <string name="share_downloads">Dossier de téléchargements</string>

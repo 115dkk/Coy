@@ -8,10 +8,10 @@
     <string name="allow_agent">允许此代理</string>
     <string name="allow_agent_means">以后这个代理再发出同类请求时，系统会自动允许，不再询问你。</string>
     <string name="allow_always">始终允许</string>
-    <string name="allow_always_means">在所有会话中，系统都会自动允许同类请求，不再询问你。</string>
+    <string name="allow_always_means">在所有对话中，系统都会自动允许同类请求，不再询问你。</string>
     <string name="allow_once">允许一次</string>
-    <string name="allow_session">本次会话允许</string>
-    <string name="allow_session_means">在本次会话中，系统会自动允许后续的同类请求，不再询问你。</string>
+    <string name="allow_session">在此对话中允许</string>
+    <string name="allow_session_means">在此对话中，系统会自动允许后续的同类请求，不再询问你。</string>
     <string name="allowed">已允许</string>
     <string name="answer">回答</string>
     <string name="answered">已回答</string>
@@ -59,6 +59,7 @@
     <string name="connecting">正在连接…</string>
     <string name="connection_failed">无法连接到 %1$s</string>
     <string name="connection_failed_why">请确认电脑上的 Coy 正在运行，然后重新连接。</string>
+    <string name="conversation_forked">复制自另一个对话</string>
     <string name="conversation_gone">此对话已在电脑上归档或删除</string>
     <string name="conversation_refused">无法打开对话</string>
     <string name="copied">已复制</string>
@@ -554,7 +555,7 @@
     <string name="notify_offer">任务结束或需要你确认时，你可以收到通知。</string>
     <string name="ok">好的</string>
     <string name="older_tasks">查看更早的任务</string>
-    <string name="open_session">打开会话</string>
+    <string name="open_conversation">打开对话</string>
     <string name="opening">正在打开对话</string>
     <string name="other_choices">更多选项</string>
     <string name="other_version">%1$s 上的 Coy 版本与此应用不同</string>
@@ -637,7 +638,6 @@
     <string name="send_unsure">无法确认消息是否已送达</string>
     <string name="sending">正在发送</string>
     <string name="sends_later">连接后发送</string>
-    <string name="session_forked">会话已拆分</string>
     <string name="settings">设置</string>
     <string name="share_computer">目标电脑</string>
     <string name="share_downloads">下载文件夹</string>

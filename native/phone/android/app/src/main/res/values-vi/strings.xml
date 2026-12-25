@@ -8,10 +8,10 @@
     <string name="allow_agent">Cho phép cho agent này</string>
     <string name="allow_agent_means">Từ giờ, Coy sẽ tự động cho phép các yêu cầu cùng loại của agent này mà không hỏi lại bạn.</string>
     <string name="allow_always">Luôn cho phép</string>
-    <string name="allow_always_means">Coy sẽ tự động cho phép các yêu cầu cùng loại trong mọi phiên mà không hỏi bạn.</string>
+    <string name="allow_always_means">Coy sẽ tự động cho phép các yêu cầu cùng loại trong mọi cuộc trò chuyện mà không hỏi bạn.</string>
     <string name="allow_once">Cho phép một lần</string>
-    <string name="allow_session">Cho phép trong phiên này</string>
-    <string name="allow_session_means">Trong phiên này, Coy sẽ cho phép các yêu cầu cùng loại mà không hỏi lại bạn.</string>
+    <string name="allow_session">Cho phép trong cuộc trò chuyện này</string>
+    <string name="allow_session_means">Trong cuộc trò chuyện này, Coy sẽ cho phép các yêu cầu cùng loại mà không hỏi lại bạn.</string>
     <string name="allowed">Đã cho phép</string>
     <string name="answer">Trả lời</string>
     <string name="answered">Đã trả lời</string>
@@ -59,6 +59,7 @@
     <string name="connecting">Đang kết nối…</string>
     <string name="connection_failed">Không thể kết nối với %1$s</string>
     <string name="connection_failed_why">Kiểm tra xem Coy có đang chạy trên máy tính không, rồi kết nối lại.</string>
+    <string name="conversation_forked">Sao chép từ cuộc trò chuyện khác</string>
     <string name="conversation_gone">Cuộc trò chuyện này đã được lưu trữ hoặc xóa trên máy tính</string>
     <string name="conversation_refused">Không thể mở cuộc trò chuyện</string>
     <string name="copied">Đã sao chép</string>
@@ -554,7 +555,7 @@
     <string name="notify_offer">Bạn có thể nhận thông báo khi tác vụ kết thúc hoặc cần bạn xác nhận.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Xem các tác vụ trước</string>
-    <string name="open_session">Mở phiên</string>
+    <string name="open_conversation">Mở cuộc trò chuyện</string>
     <string name="opening">Đang mở cuộc trò chuyện</string>
     <string name="other_choices">Lựa chọn khác</string>
     <string name="other_version">%1$s đang dùng phiên bản Coy khác</string>
@@ -637,7 +638,6 @@
     <string name="send_unsure">Không thể xác nhận tin nhắn đã đến nơi hay chưa</string>
     <string name="sending">Đang gửi</string>
     <string name="sends_later">Sẽ gửi khi kết nối lại</string>
-    <string name="session_forked">Đã tách phiên</string>
     <string name="settings">Cài đặt</string>
     <string name="share_computer">Máy tính nhận</string>
     <string name="share_downloads">Thư mục tải xuống</string>

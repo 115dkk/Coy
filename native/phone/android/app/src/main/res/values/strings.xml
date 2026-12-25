@@ -8,10 +8,10 @@
     <string name="allow_agent">Allow for this agent</string>
     <string name="allow_agent_means">When this agent asks for the same kind of thing, it is allowed without asking you.</string>
     <string name="allow_always">Always allow</string>
-    <string name="allow_always_means">The same kind of request is allowed in every session without asking you.</string>
+    <string name="allow_always_means">The same kind of request is allowed in every conversation without asking you.</string>
     <string name="allow_once">Allow just once</string>
-    <string name="allow_session">Allow for this session</string>
-    <string name="allow_session_means">The same kind of request is allowed in this session without asking you again.</string>
+    <string name="allow_session">Allow for this conversation</string>
+    <string name="allow_session_means">The same kind of request is allowed in this conversation without asking you again.</string>
     <string name="allowed">Allowed</string>
     <string name="answer">Answer</string>
     <string name="answered">Answered</string>
@@ -60,6 +60,7 @@
     <string name="connecting">Connecting…</string>
     <string name="connection_failed">Can’t connect to %1$s</string>
     <string name="connection_failed_why">Check that Coy is running on the computer, then connect again.</string>
+    <string name="conversation_forked">Copied from another conversation</string>
     <string name="conversation_gone">This conversation was archived or deleted on the computer</string>
     <string name="conversation_refused">The conversation could not be opened</string>
     <string name="copied">Copied</string>
@@ -587,7 +588,7 @@
     <string name="notify_offer">You can be notified when a task finishes or waits for you.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Show older tasks</string>
-    <string name="open_session">Open session</string>
+    <string name="open_conversation">Open conversation</string>
     <string name="opening">Opening the conversation</string>
     <string name="other_choices">More choices</string>
     <string name="other_version">%1$s runs another version of Coy</string>
@@ -672,7 +673,6 @@
     <string name="send_unsure">It’s unclear whether this was delivered</string>
     <string name="sending">Sending</string>
     <string name="sends_later">Will be sent when connected</string>
-    <string name="session_forked">Session forked</string>
     <string name="settings">Settings</string>
     <string name="share_computer">Computer to send to</string>
     <string name="share_downloads">Downloads folder</string>
