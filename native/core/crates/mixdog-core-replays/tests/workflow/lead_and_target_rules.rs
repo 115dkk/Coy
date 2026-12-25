@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use mixdog_app_protocol::v2::thread::ToolProfile;
+use mixdog_core::run_host::session_plugins::AllottedPlugins;
 use mixdog_core::run_host::workflow_surface::FeatureFacts;
 use mixdog_core::run_host::workflow_surface::FeatureProbes;
 use mixdog_core::run_host::workflow_surface::RunWorkflowSurface;
@@ -62,11 +63,22 @@ async fn installed(root: &Value, data: &Value) -> (World, LeadPrompt) {
 }
 
 fn surface(world: &World) -> RunWorkflowSurface {
+    let plugins = AllottedPlugins {
+        config: world.config.clone(),
+        agents: world.agents.clone(),
+        lane: mixdog_rt::testing::tokens().maintenance_io,
+        data: world.data.clone(),
+    };
+    surface_with(world, Arc::new(plugins))
+}
+
+pub(crate) fn surface_with(world: &World, plugins: Arc<AllottedPlugins>) -> RunWorkflowSurface {
     RunWorkflowSurface::new(SurfaceParts {
         lane: mixdog_rt::testing::tokens().interactive_io,
         paths: WorkflowPaths { root: world.root.clone(), data: world.data.clone() },
         config: world.config.clone(),
         agents: world.agents.clone(),
+        plugins,
         probes: Arc::new(Facts),
         env: Arc::new(|_| None),
         tool_profile: ToolProfile::Interactive,

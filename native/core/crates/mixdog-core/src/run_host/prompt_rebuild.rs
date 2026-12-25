@@ -64,6 +64,8 @@ pub struct RebuildRequest {
     pub project: Option<String>,
     /// A harness preview's composition, which must not move the shared startup observations.
     pub preview: bool,
+    /// The plugins whose skills the prompt does not list ([`super::session_plugins::unlisted`]).
+    pub unlisted: Vec<String>,
 }
 
 /// Composes a thread's prompt from the settings as they stand.
@@ -79,10 +81,11 @@ pub trait PromptRebuild: Send + Sync + 'static {
     }
 }
 
-/// `buildSkillManifest(collectPromptSkillsCached(cwd, config))`: the manifest of the skills a session working in `cwd` may see.
+/// `buildSkillManifest(collectPromptSkillsCached(cwd, config))`: the manifest of the skills a session working in `cwd` may see,
+/// without those of the plugins `unlisted`.
 #[async_trait]
 pub trait PromptSkills: Send + Sync + 'static {
-    async fn manifest(&self, cwd: &str) -> Result<String, String>;
+    async fn manifest(&self, cwd: &str, unlisted: &[String]) -> Result<String, String>;
 }
 
 /// [`PromptSkills`] over the skill catalog: the skills not switched off, with their feature available
@@ -92,8 +95,8 @@ pub struct CatalogPromptSkills(pub Arc<SkillCatalog>);
 
 #[async_trait]
 impl PromptSkills for CatalogPromptSkills {
-    async fn manifest(&self, cwd: &str) -> Result<String, String> {
-        let visible = self.0.model_skills(Path::new(cwd)).await.map_err(|error| error.to_string())?;
+    async fn manifest(&self, cwd: &str, unlisted: &[String]) -> Result<String, String> {
+        let visible = self.0.model_skills(Path::new(cwd), unlisted).await.map_err(|error| error.to_string())?;
         let listed: Vec<&Skill> = visible.iter().map(Arc::as_ref).collect();
         Ok(build_manifest(&listed))
     }
@@ -232,7 +235,7 @@ impl ComposedPrompt {
                 Ok(cwd.clone())
             }
         };
-        let skill_manifest_fut = async { if no_tools { Ok(String::new()) } else { self.skills.manifest(&cwd).await } };
+        let skill_manifest_fut = async { if no_tools { Ok(String::new()) } else { self.skills.manifest(&cwd, &request.unlisted).await } };
         let (core_memory, prompt_cwd, skill_manifest) = tokio::join!(core_memory_fut, prompt_cwd_fut, skill_manifest_fut);
         let prompt_cwd = prompt_cwd?;
         let skill_manifest = skill_manifest?;
@@ -381,7 +384,7 @@ pub(crate) mod tests {
     struct NoSkills;
     #[async_trait]
     impl PromptSkills for NoSkills {
-        async fn manifest(&self, _: &str) -> Result<String, String> {
+        async fn manifest(&self, _: &str, _: &[String]) -> Result<String, String> {
             Ok(String::new())
         }
     }
@@ -460,6 +463,7 @@ pub(crate) mod tests {
             git_context: false,
             project: None,
             preview: false,
+            unlisted: Vec::new(),
         }
     }
 

@@ -42,6 +42,7 @@
  "reconnect_mcp": "name?",
  "set_disabled_skills": "skills? userOnly?",
  "set_extension_scope": "kind name projects",
+ "set_plugin_agents": "name agents",
  "add_plugin": "source",
  "update_plugin": "name",
  "set_plugin_enabled": "name enabled",

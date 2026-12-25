@@ -14,6 +14,7 @@ use mixdog_mcp::skill_catalog::SkillSettingsSource;
 use mixdog_mcp::skill_deps::SkillToolDependencies;
 use mixdog_mcp::skill_port::CatalogSkillPort;
 use mixdog_mcp::skill_port::DeferredToolArm;
+use mixdog_mcp::skill_port::SessionPlugins;
 use mixdog_mcp::skill_port::TranscriptTexts;
 use mixdog_mcp::skill_port::UserInvocations;
 use mixdog_mcp::skills::SkillGate;
@@ -42,6 +43,26 @@ struct NoArm;
 impl DeferredToolArm for NoArm {
     async fn arm(&self, _: &ThreadId, _: &SkillToolDependencies) -> Result<ArmNotice, PortError> {
         Ok(ArmNotice::default())
+    }
+}
+
+/// A session that goes without the plugins held here until its user opens one.
+#[derive(Default)]
+struct Without(Mutex<Vec<String>>);
+
+#[async_trait]
+impl SessionPlugins for Without {
+    async fn withheld(&self, _: &ThreadId) -> Result<Vec<String>, PortError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    async fn open(&self, _: &ThreadId, plugin: &str) -> Result<(), PortError> {
+        self.0.lock().unwrap().retain(|held| held != plugin);
+        Ok(())
+    }
+
+    async fn elsewhere(&self, _: &ThreadId, skill: &str, plugin: &str) -> Result<String, PortError> {
+        Ok(format!("{skill} of {plugin} is the worker's"))
     }
 }
 
@@ -101,7 +122,7 @@ fn port_with(base: &Path, gate: SkillGate, transcript: Arc<dyn TranscriptTexts>,
     let tokens = mixdog_rt::testing::tokens();
     let catalog =
         SkillCatalog::new(base.join("data"), tokens.maintenance_io, Arc::new(move |_| vec![root.clone()]), Arc::new(Settings(settings)), &SkillsWatch::new());
-    CatalogSkillPort::new(catalog, Arc::new(NoArm), transcript, invocations)
+    CatalogSkillPort::new(catalog, Arc::new(NoArm), transcript, invocations, Arc::new(Without::default()))
 }
 
 async fn look_up(port: &CatalogSkillPort, base: &Path, name: &str) -> SkillLookup {
@@ -203,10 +224,70 @@ async fn command_invocation_flags_use_the_skill_port_in_both_directions() {
         Arc::new(Settings(Default::default())),
         &SkillsWatch::new(),
     );
-    let port = CatalogSkillPort::new(catalog, Arc::new(NoArm), Arc::new(NoTranscript), Arc::new(Invoked::default()));
+    let port = CatalogSkillPort::new(catalog, Arc::new(NoArm), Arc::new(NoTranscript), Arc::new(Invoked::default()), Arc::new(Without::default()));
     for (name, user) in [("test:explicit", true), ("test:private", false)] {
         assert!(matches!(load_as(&port, dir.path(), name, !user).await, SkillLookup::Refused(_)));
         assert!(matches!(load_as(&port, dir.path(), name, user).await, SkillLookup::Loaded(_)));
     }
     assert!(matches!(load_as(&port, dir.path(), "test:explicit", false).await, SkillLookup::Loaded(_)));
+}
+
+/// Two plugins and the user's own folder, all with skills; the user's `notes` and the second plugin's `shared` go by names
+/// that the first plugin has too.
+fn plugin_catalog(base: &Path, scopes: serde_json::Value) -> Arc<SkillCatalog> {
+    let mut roots = Vec::new();
+    for (folder, source, plugin, skills) in [
+        ("own", SkillSource::Global, None, vec!["notes"]),
+        ("pdf", SkillSource::Plugin, Some("pdf"), vec!["pdf-forms", "shared", "notes"]),
+        ("office", SkillSource::Plugin, Some("office"), vec!["slides", "shared"]),
+    ] {
+        for name in skills {
+            let at = base.join(folder).join(name);
+            std::fs::create_dir_all(&at).unwrap();
+            let front = if name == "slides" { "disable-model-invocation: true\n" } else { "" };
+            std::fs::write(at.join("SKILL.md"), format!("---\nname: {name}\ndescription: {folder} {name}.\n{front}---\n\nThe text of {folder}.\n")).unwrap();
+        }
+        roots.push(SkillRoot { dir: base.join(folder), source, plugin: plugin.map(str::to_owned) });
+    }
+    let settings = SkillSettings { gate: SkillGate::default(), scopes: ExtensionScopes::from_config(&scopes) };
+    let lane = mixdog_rt::testing::tokens().maintenance_io;
+    SkillCatalog::new(base.to_owned(), lane, Arc::new(move |_| roots.clone()), Arc::new(Settings(settings)), &SkillsWatch::new())
+}
+
+/// The model's list and its calls go by both the folder and the agent; the user's call goes by the folder alone and brings the
+/// plugin into the conversation, so that the model has it from then on (docs/adr/0035).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skill_of_another_agents_plugin_is_listed_and_loaded_for_the_user_alone() {
+    let scratch = tempfile::tempdir().unwrap();
+    let base = scratch.path();
+    let catalog = plugin_catalog(base, json!({}));
+    let listed = |withheld: &'static [&'static str]| {
+        let catalog = catalog.clone();
+        async move {
+            let withheld: Vec<String> = withheld.iter().map(|id| (*id).to_owned()).collect();
+            let skills = catalog.model_skills(base, &withheld).await.unwrap();
+            let mut keys: Vec<String> = skills.iter().map(|skill| skill.key()).collect();
+            keys.sort();
+            keys
+        }
+    };
+    assert_eq!(listed(&[]).await, ["global:notes", "plugin:pdf:pdf-forms", "plugin:pdf:shared"]);
+    assert_eq!(listed(&["pdf"]).await, ["global:notes", "plugin:office:shared"], "the other plugin's skill of the name takes its place");
+    assert_eq!(listed(&["pdf", "office"]).await, ["global:notes"]);
+    let elsewhere = plugin_catalog(base, json!({ "plugins": { "office": [base.join("there").to_string_lossy()] } }));
+    let here = elsewhere.model_skills(base, &["pdf".to_owned()]).await.unwrap();
+    assert_eq!(here.iter().map(|skill| skill.name.as_str()).collect::<Vec<_>>(), ["notes"], "the folder and the agent both have to agree");
+
+    let held = Arc::new(Without(Mutex::new(vec!["pdf".to_owned(), "office".to_owned()])));
+    let invoked = Arc::new(Invoked::default());
+    let port = CatalogSkillPort::new(catalog, Arc::new(NoArm), Arc::new(NoTranscript), invoked, held.clone());
+    let SkillLookup::Elsewhere(text) = look_up(&port, base, "pdf-forms").await else { panic!("it is the worker's") };
+    assert_eq!(text, "pdf-forms of pdf is the worker's");
+    assert!(matches!(look_up(&port, base, "notes").await, SkillLookup::Loaded(_)), "the user's own skill of the name is no plugin's");
+    assert!(matches!(look_up(&port, base, "slides").await, SkillLookup::Refused(_)), "a skill kept for the user is offered to no agent");
+    assert_eq!(look_up(&port, base, "nowhere").await, SkillLookup::NotFound);
+
+    assert!(matches!(load_as(&port, base, "pdf-forms", true).await, SkillLookup::Loaded(_)));
+    assert_eq!(*held.0.lock().unwrap(), ["office"], "the user's call opened the plugin and no other");
+    assert!(matches!(look_up(&port, base, "pdf-forms").await, SkillLookup::Loaded(_)), "the model may load it again");
 }

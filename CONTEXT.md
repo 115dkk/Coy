@@ -162,6 +162,12 @@ _Avoid_: default agent
 A text of the person's for the head while ultracode is on, for every model or for chosen ones.
 _Avoid_: rule (a rule list belongs to auto mode), prompt layer (a layer is always there)
 
+### Plugins
+
+**Allotment**:
+Which agents have a plugin, with its skills and its servers: the head, sub-agents, or everybody where nothing is said (ADR 0035). Coy or the person decides it. It says what an agent is offered and gives no rights.
+_Avoid_: scope (that is about projects), permission, assignment
+
 ### Remote
 
 **Reach**:

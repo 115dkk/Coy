@@ -646,22 +646,23 @@ impl McpHub {
     }
 
     /// [`tools_in`](Self::tools_in) without the servers whose extension scope excludes `cwd`
-    /// (`filterMcpToolsForCwd`): the server's own scope and the scope of the plugin that declared it.
-    pub fn tools_for_cwd(&self, scope: &str, scopes: &ExtensionScopes, cwd: &Path) -> Vec<Arc<dyn Tool>> {
-        self.ready_tools(scope, |server| scopes.mcp_server_allowed_for_cwd(server.name(), server.config().plugin_id.as_deref(), cwd))
+    /// (`filterMcpToolsForCwd`): the server's own scope and the scope of the plugin that declared it; and without those of
+    /// the plugins `withheld` from the session (docs/adr/0035).
+    pub fn tools_for_cwd(&self, scope: &str, scopes: &ExtensionScopes, cwd: &Path, withheld: &[String]) -> Vec<Arc<dyn Tool>> {
+        self.ready_tools(scope, |server| given(server, scopes, cwd, withheld))
     }
 
     /// [`tools_for_cwd`](Self::tools_for_cwd) and [`published`](Self::published) from one reading: every server's catalog is read
     /// once, and the tools of `scope` and what each server (in any scope) published are both made of that one read. A request
     /// boundary built from this judges its definitions and its withdrawals against the same state.
-    pub fn read_for_cwd(&self, scope: &str, scopes: &ExtensionScopes, cwd: &Path) -> (Vec<Arc<dyn Tool>>, Published) {
+    pub fn read_for_cwd(&self, scope: &str, scopes: &ExtensionScopes, cwd: &Path, withheld: &[String]) -> (Vec<Arc<dyn Tool>>, Published) {
         let scope = normalize_scope(Some(scope));
         let (mut tools, mut published): (Vec<Arc<dyn Tool>>, PublishedNames) = (Vec::new(), Vec::new());
         for (key, servers) in self.servers.load().iter() {
             for server in servers {
                 let Some(catalog) = server.catalog() else { continue };
                 published.push((server.name().to_owned(), catalog.entries.iter().map(|entry| entry.qualified.clone()).collect()));
-                if *key == scope && scopes.mcp_server_allowed_for_cwd(server.name(), server.config().plugin_id.as_deref(), cwd) {
+                if *key == scope && given(server, scopes, cwd, withheld) {
                     tools.extend(self.cached_server_tools(server, &catalog, &scope));
                 }
             }
@@ -955,6 +956,12 @@ impl Published {
 /// published now, as its configured name and its catalog's qualified names; a server with no catalog (down, connecting) is not
 /// in `published`. The name is withdrawn when a server of that owner's name has published a catalog (in any scope) and none of
 /// those lists it. The owner is never derived from the shape of the name.
+/// Whether a session at `cwd` that goes without the plugins `withheld` has the tools of `server`.
+fn given(server: &McpServer, scopes: &ExtensionScopes, cwd: &Path, withheld: &[String]) -> bool {
+    let plugin = server.config().plugin_id.as_deref();
+    scopes.mcp_server_allowed_for_cwd(server.name(), plugin, cwd) && !plugin.is_some_and(|plugin| withheld.iter().any(|id| id == plugin))
+}
+
 fn withdrawn_by(owner: &str, published: &[(String, Vec<String>)], qualified: &str) -> bool {
     let mut of_owner = published.iter().filter(|(server, _)| server == owner).peekable();
     of_owner.peek().is_some() && of_owner.all(|(_, entries)| !entries.iter().any(|entry| entry == qualified))

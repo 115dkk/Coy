@@ -48,16 +48,34 @@ pub trait UserInvocations: Send + Sync {
     async fn record(&self, thread: &ThreadId, name: &str, turn: &TurnId) -> Result<(), PortError>;
 }
 
+/// Which plugins a session goes without because others have them (docs/adr/0035). A session that cannot be read is an error.
+#[async_trait]
+pub trait SessionPlugins: Send + Sync {
+    /// The ids of the plugins whose skills the model of `thread` does not have.
+    async fn withheld(&self, thread: &ThreadId) -> Result<Vec<String>, PortError>;
+    /// The user brings `plugin` into the conversation: from here on its skills and the tools of its servers are there.
+    async fn open(&self, thread: &ThreadId, plugin: &str) -> Result<(), PortError>;
+    /// What the model is told that called the skill `skill` of `plugin`: who has it, and that asking again changes nothing.
+    async fn elsewhere(&self, thread: &ThreadId, skill: &str, plugin: &str) -> Result<String, PortError>;
+}
+
 pub struct CatalogSkillPort {
     catalog: Arc<SkillCatalog>,
     arm: Arc<dyn DeferredToolArm>,
     transcript: Arc<dyn TranscriptTexts>,
     invocations: Arc<dyn UserInvocations>,
+    plugins: Arc<dyn SessionPlugins>,
 }
 
 impl CatalogSkillPort {
-    pub fn new(catalog: Arc<SkillCatalog>, arm: Arc<dyn DeferredToolArm>, transcript: Arc<dyn TranscriptTexts>, invocations: Arc<dyn UserInvocations>) -> Self {
-        Self { catalog, arm, transcript, invocations }
+    pub fn new(
+        catalog: Arc<SkillCatalog>,
+        arm: Arc<dyn DeferredToolArm>,
+        transcript: Arc<dyn TranscriptTexts>,
+        invocations: Arc<dyn UserInvocations>,
+        plugins: Arc<dyn SessionPlugins>,
+    ) -> Self {
+        Self { catalog, arm, transcript, invocations, plugins }
     }
 }
 
@@ -72,11 +90,19 @@ fn port_error(error: CatalogError) -> PortError {
 #[async_trait]
 impl SkillPort for CatalogSkillPort {
     /// A skill reserved for the user loads on the model's call only once the user invoked it in this conversation, as
-    /// the session recorded.
+    /// the session recorded. A skill whose plugin is not the session's loads for the user alone, and brings its plugin along.
     async fn load(&self, thread: &ThreadId, name: &str, cwd: &AbsPath, by_user: Option<&TurnId>) -> Result<SkillLookup, PortError> {
-        Ok(match self.catalog.load(name, cwd.as_path()).await.map_err(port_error)? {
+        let withheld = self.plugins.withheld(thread).await?;
+        let load =
+            if by_user.is_some() { self.catalog.load(name, cwd.as_path()).await } else { self.catalog.load_for_model(name, cwd.as_path(), &withheld).await };
+        Ok(match load.map_err(port_error)? {
             SkillLoad::Refused(refusal) => SkillLookup::Refused(refusal.to_string()),
             SkillLoad::NotFound => SkillLookup::NotFound,
+            // Nobody's model may load it, so that others have it is no way to it.
+            SkillLoad::Withheld(skill) if self.catalog.user_only(&skill) => SkillLookup::Refused(SkillRefusal::UserOnly(name.to_owned()).to_string()),
+            SkillLoad::Withheld(skill) => {
+                SkillLookup::Elsewhere(self.plugins.elsewhere(thread, &skill.name, skill.plugin.as_deref().unwrap_or_default()).await?)
+            }
             SkillLoad::Loaded(resource) => {
                 if by_user.is_some() && !resource.skill.user_invocable() {
                     return Ok(SkillLookup::Refused(format!("Skill {name} is not user-invocable.")));
@@ -84,6 +110,10 @@ impl SkillPort for CatalogSkillPort {
                 let user_only = self.catalog.user_only(&resource.skill);
                 if user_only && by_user.is_none() && !self.invocations.invoked(thread).await?.contains(&resource.skill.name) {
                     return Ok(SkillLookup::Refused(SkillRefusal::UserOnly(name.to_owned()).to_string()));
+                }
+                // Before the skill's own tools are looked for: they may be those of its plugin.
+                if let Some(plugin) = resource.skill.plugin.as_ref().filter(|plugin| withheld.contains(plugin)) {
+                    self.plugins.open(thread, plugin).await?;
                 }
                 let notice = self.arm.arm(thread, &resource.skill.tool_dependencies).await?;
                 if let Some(turn) = by_user.filter(|_| user_only) {

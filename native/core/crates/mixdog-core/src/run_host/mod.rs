@@ -17,6 +17,7 @@ pub mod mcp_fold;
 #[cfg(test)]
 mod mixy_readers_tests;
 pub use mixdog_core_config::config::model_family;
+pub mod plugin_allotter;
 pub mod prewarm;
 #[cfg(test)]
 mod process_tests;
@@ -28,6 +29,7 @@ pub mod resume_tools;
 pub mod route_surface;
 pub mod rules;
 pub mod run_approvals;
+pub mod session_plugins;
 pub mod session_tools;
 pub mod tool_exposure;
 pub mod tool_surface;

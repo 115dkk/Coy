@@ -759,6 +759,7 @@ async fn a_user_only_skill_loads_only_on_the_users_explicit_invocation() {
     use mixdog_mcp::skill_deps::SkillToolDependencies;
     use mixdog_mcp::skill_port::CatalogSkillPort;
     use mixdog_mcp::skill_port::DeferredToolArm;
+    use mixdog_mcp::skill_port::SessionPlugins;
     use mixdog_mcp::skill_port::TranscriptTexts;
     use mixdog_mcp::skill_port::UserInvocations;
     use mixdog_mcp::skills::SkillRoot;
@@ -800,6 +801,21 @@ async fn a_user_only_skill_loads_only_on_the_users_explicit_invocation() {
         }
     }
 
+    /// A session that goes without no plugin.
+    struct HasAll;
+    #[async_trait]
+    impl SessionPlugins for HasAll {
+        async fn withheld(&self, _: &ThreadId) -> Result<Vec<String>, PortError> {
+            Ok(Vec::new())
+        }
+        async fn open(&self, _: &ThreadId, plugin: &str) -> Result<(), PortError> {
+            panic!("{plugin} was the session's already")
+        }
+        async fn elsewhere(&self, _: &ThreadId, skill: &str, _: &str) -> Result<String, PortError> {
+            panic!("{skill} is nobody else's")
+        }
+    }
+
     let tokens = mixdog_rt::testing::tokens();
     let dir = tempfile::tempdir().unwrap();
     let skills = dir.path().join("skills");
@@ -818,10 +834,10 @@ async fn a_user_only_skill_loads_only_on_the_users_explicit_invocation() {
         &SkillsWatch::new(),
     );
     let env = tool_env();
-    let manifest = CatalogPromptSkills(catalog.clone()).manifest(&env.cwd.as_path().to_string_lossy()).await.unwrap();
+    let manifest = CatalogPromptSkills(catalog.clone()).manifest(&env.cwd.as_path().to_string_lossy(), &[]).await.unwrap();
     assert!(manifest.contains("- lint: Checks the style.") && !manifest.contains("deploy") && !manifest.contains("Ships the release"), "{manifest}");
 
-    let port = Arc::new(CatalogSkillPort::new(catalog.clone(), Arc::new(NoArm), Arc::new(NoTranscript), Arc::new(Invoked::default())));
+    let port = Arc::new(CatalogSkillPort::new(catalog.clone(), Arc::new(NoArm), Arc::new(NoTranscript), Arc::new(Invoked::default()), Arc::new(HasAll)));
     let tool: Arc<dyn Tool> = Arc::new(mixdog_tools::orch::skill::SkillTool::new(port));
     let selector = ExplicitSkillSelector::new(catalog.clone(), tool.clone(), Arc::new(Gate { deny: None }), tool_env(), CancellationToken::new());
     let refusal = "Error: skill \"deploy\" runs only when the user invokes it";

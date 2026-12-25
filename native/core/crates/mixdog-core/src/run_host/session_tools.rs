@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::agent_variants::{VariantError, check_pool};
 use super::assemble::SessionTools;
+use super::session_plugins::withheld;
 use super::tool_surface::{ROUTE_TOOL_ORDER, bind_edit_dialect, filter_model_edit_tool_names, fixed_surface_mode, holds_edit_tool};
 
 type Tools = Vec<Arc<dyn Tool>>;
@@ -281,9 +282,10 @@ fn bound_to_model(tool: Arc<dyn Tool>, model: &str, held: bool) -> Arc<dyn Tool>
 
 /// The connected MCP servers' tools a session of MCP scope `scope` at `cwd` may see
 /// (`getMcpTools(scopeId)` and `filterMcpToolsForSession`). `scope` is the header's `mcpScopeId`;
-/// none is the default scope.
+/// none is the default scope. `withheld` are the plugins the session goes without
+/// ([`session_plugins::withheld`](super::session_plugins::withheld)).
 pub trait SessionMcp: Send + Sync + 'static {
-    fn tools(&self, scope: Option<&str>, cwd: &Path) -> Tools;
+    fn tools(&self, scope: Option<&str>, cwd: &Path, withheld: &[String]) -> Tools;
     /// One reading of what the servers have published, as the judgement `(name, owner)` of whether `owner` (the server recorded
     /// with the stored definition of the MCP tool `name`) has withdrawn it (published a catalog without it). A server that is
     /// down or a scope that moved withdraws nothing.
@@ -292,8 +294,8 @@ pub trait SessionMcp: Send + Sync + 'static {
     }
     /// The tools and the withdrawal judgement of one reading. A source that can read both at once overrides this; the default
     /// reads them one after the other.
-    fn read(&self, scope: Option<&str>, cwd: &Path) -> (Tools, Withdrawal) {
-        (self.tools(scope, cwd), self.withdrawal())
+    fn read(&self, scope: Option<&str>, cwd: &Path, withheld: &[String]) -> (Tools, Withdrawal) {
+        (self.tools(scope, cwd, withheld), self.withdrawal())
     }
     /// Whether `scope` is on its first connect: the tools read now do not yet say what the scope has.
     fn connecting(&self, _scope: Option<&str>) -> bool {
@@ -337,8 +339,8 @@ pub struct HubMcp {
 }
 
 impl SessionMcp for HubMcp {
-    fn tools(&self, scope: Option<&str>, cwd: &Path) -> Tools {
-        self.hub.tools_for_cwd(&normalize_scope(scope), &(self.scopes)(), cwd)
+    fn tools(&self, scope: Option<&str>, cwd: &Path, withheld: &[String]) -> Tools {
+        self.hub.tools_for_cwd(&normalize_scope(scope), &(self.scopes)(), cwd, withheld)
     }
 
     fn withdrawal(&self) -> Withdrawal {
@@ -346,8 +348,8 @@ impl SessionMcp for HubMcp {
         Arc::new(move |name, owner| published.withdrawn(name, owner))
     }
 
-    fn read(&self, scope: Option<&str>, cwd: &Path) -> (Tools, Withdrawal) {
-        let (tools, published) = self.hub.read_for_cwd(&normalize_scope(scope), &(self.scopes)(), cwd);
+    fn read(&self, scope: Option<&str>, cwd: &Path, withheld: &[String]) -> (Tools, Withdrawal) {
+        let (tools, published) = self.hub.read_for_cwd(&normalize_scope(scope), &(self.scopes)(), cwd, withheld);
         (tools, Arc::new(move |name, owner| published.withdrawn(name, owner)))
     }
 
@@ -389,7 +391,8 @@ impl SessionToolBuilder {
         let skills_listed = self.skills.any_for(&cwd).await?;
         // Read before the tools: a connect that settles in between leaves a list read while it was connecting.
         let connecting = self.mcp.connecting(header_scope(header));
-        let listed = self.mcp.tools(header_scope(header), &cwd);
+        let withheld = withheld(header);
+        let listed = self.mcp.tools(header_scope(header), &cwd, &withheld);
         let resolved = resolve(
             &self.pool,
             listed,
@@ -432,6 +435,7 @@ impl SessionToolBuilder {
                         mcp: self.mcp.clone(),
                         scope: header_scope(header).map(str::to_owned),
                         cwd: cwd.clone(),
+                        withheld: withheld.clone(),
                     });
                     let retained: Arc<dyn Tool> = Arc::new(Retained { late, ..Retained::new(entry).with_handler(live) });
                     return Some(if fixed { retained } else { bound_to_model(retained, model, held_edit) });
@@ -470,6 +474,7 @@ struct Late {
     mcp: Arc<dyn SessionMcp>,
     scope: Option<String>,
     cwd: PathBuf,
+    withheld: Vec<String>,
 }
 
 impl Retained {
@@ -489,7 +494,7 @@ impl Retained {
             () = cancel.cancelled() => return false,
             () = late.mcp.settled(late.scope.as_deref()) => {}
         }
-        late.mcp.tools(late.scope.as_deref(), &late.cwd).iter().any(|tool| name(tool) == self.spec.name)
+        late.mcp.tools(late.scope.as_deref(), &late.cwd, &late.withheld).iter().any(|tool| name(tool) == self.spec.name)
     }
 
     fn with_handler(mut self, handler: Option<Arc<dyn Tool>>) -> Self {
@@ -663,7 +668,7 @@ mod tests {
     }
 
     impl SessionMcp for Connecting {
-        fn tools(&self, _: Option<&str>, _: &Path) -> Tools {
+        fn tools(&self, _: Option<&str>, _: &Path, _: &[String]) -> Tools {
             if *self.settled.borrow() { self.tools.clone() } else { Vec::new() }
         }
         fn settled<'a>(&'a self, _: Option<&'a str>) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
@@ -679,7 +684,7 @@ mod tests {
     #[tokio::test]
     async fn a_held_server_tool_called_while_its_server_connects_waits_for_the_connect() {
         let held = |mcp: &Arc<Connecting>| Retained {
-            late: Some(Late { mcp: mcp.clone(), scope: Some("scope".into()), cwd: PathBuf::new() }),
+            late: Some(Late { mcp: mcp.clone(), scope: Some("scope".into()), cwd: PathBuf::new(), withheld: Vec::new() }),
             ..Retained::new(StoredTool::decode(&json!({ "name": "mcp__unity__scene", "inputSchema": {} })))
         };
         let mcp = Arc::new(Connecting { settled: tokio::sync::watch::channel(false).0, tools: vec![stub("mcp__unity__scene")] });
@@ -787,7 +792,7 @@ mod tests {
 
         struct EmptyMcp;
         impl SessionMcp for EmptyMcp {
-            fn tools(&self, _: Option<&str>, _: &Path) -> Tools {
+            fn tools(&self, _: Option<&str>, _: &Path, _: &[String]) -> Tools {
                 Vec::new()
             }
         }

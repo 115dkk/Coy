@@ -328,6 +328,7 @@ fn fixture() -> Fixture {
             "plugins/removePlugin",
             "plugins/pluginsStatus",
             "config/setExtensionScope",
+            "config/setExtensionAgents",
         ],
         failing: &[],
         seen: Mutex::default(),
@@ -384,6 +385,16 @@ async fn skills_and_plugins_actions_reach_their_services_with_the_runtime_api_pa
             json!({"action": "set_plugin_enabled", "name": "alpha", "enabled": false}),
             "plugins/setPluginEnabled",
             json!({"plugin": "alpha", "enabled": false, "threadId": "s"}),
+        ),
+        (
+            json!({"action": "set_plugin_agents", "name": "alpha", "agents": ["lead", "writer"]}),
+            "config/setExtensionAgents",
+            json!({"plugin": "alpha", "agents": ["lead", "writer"], "threadId": "s"}),
+        ),
+        (
+            json!({"action": "set_plugin_agents", "name": "alpha", "agents": null}),
+            "config/setExtensionAgents",
+            json!({"plugin": "alpha", "agents": null, "threadId": "s"}),
         ),
         (json!({"action": "remove_plugin", "name": "alpha"}), "plugins/removePlugin", json!({"plugin": "alpha", "threadId": "s"})),
     ];

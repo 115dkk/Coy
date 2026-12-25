@@ -4074,12 +4074,22 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let startup_observed = Arc::new(mixdog_core_prompt::prompt::probes::StartupObservations::new(clock_agent.clone()));
     let prompt_facts =
         Arc::new(mixdog_core::run_host::prewarm::PromptFacts::from_process(b.shipped_root.clone(), b.data_dir.clone(), config.stored_instruction_files()));
+    // Who has which plugin (docs/adr/0035): one reader for a new conversation, a conductor's list of agents, the Skill tool and the question to a model.
+    let allotted_plugins = Arc::new(mixdog_core::run_host::session_plugins::AllottedPlugins {
+        config: config.clone(),
+        agents: agents.clone(),
+        lane: b.tokens.maintenance_io,
+        data: b.data_dir.clone(),
+    });
+    pre.plugins.bind_allotter(Arc::new(summaries.plugin_allotter(allotted_plugins.clone())));
+    let plugins_allotted = pre.plugins.clone();
     let run_workflow_surface =
         Arc::new(mixdog_core::run_host::workflow_surface::RunWorkflowSurface::new(mixdog_core::run_host::workflow_surface::SurfaceParts {
             lane: b.tokens.interactive_io,
             paths: mixdog_core_config::workflow::WorkflowPaths { root: b.shipped_root.clone(), data: b.data_dir.clone() },
             config: config.clone(),
             agents: agents.clone(),
+            plugins: allotted_plugins.clone(),
             probes: Arc::new(crate::feature_probes::HostFeatureProbes::new(bridges.clone(), b.tokens.interactive_io, b.env.clone(), clock_agent.clone())),
             env: b.env.clone(),
             tool_profile: mixdog_app_protocol::v2::thread::ToolProfile::Interactive, // `normalizeToolProfile(undefined)`: the daemon's lead runtime is interactive; headless and heartbeat sessions carry their own profile in the header
@@ -4140,6 +4150,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
                 user_cwd: mixdog_core_session::session::UserCwd::new(b.data_dir.clone(), b.tokens.interactive_io),
             }),
             skills: Arc::new(mixdog_core::run_host::mcp_seams::CatalogSkillsListed(mcp.catalog.clone())),
+            plugins: allotted_plugins.clone(),
             tool_host: hub_surface_host.clone(),
             clock: clock_agent.clone(),
             threads: Arc::new(mixdog_core::run_host::compose_parts::LateThreads(late.clone())),
@@ -4911,6 +4922,12 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             skill_arm.clone(),
             Arc::new(mixdog_core::run_host::skill_session::ThreadTranscript::new(Arc::new(LateThreads(late.clone())))),
             skill_arm,
+            Arc::new(mixdog_core::run_host::session_plugins::ThreadPlugins {
+                threads: thread_state.clone(),
+                updates: thread_state.clone(),
+                settings: path.turn_settings.clone(),
+                allotted: allotted_plugins,
+            }),
         )))
         .map_err(|_| ComposeError::AlreadyBound("skill port"))?;
     late_reactions
@@ -5855,6 +5872,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             windows: route_windows,
             statusline: Arc::new(gateway_routes.clone()),
             runs: unattended.clone(),
+            mcp: session_mcp.clone(),
         }),
         spawn_admission: Arc::new(workspaces.clone()),
         send_world: agent_send_world.clone(),
@@ -6287,7 +6305,12 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // section calls `listed` after each catalog build, and builds once more now that the hook exists.
     let agent_lifecycle = mixdog_core_agents::agents::AgentLifecycle::new(agent_homes.clone(), agent_greetings);
     let listed_lifecycle = agent_lifecycle.clone();
-    assert!(agent_listed.set(Arc::new(move |agents| listed_lifecycle.listed(agents))).is_ok(), "the list hook is bound once");
+    let listed: mixdog_core_agents::agents::section::ListedHook = Arc::new(move |agents| {
+        // An agent that was added is a reason to ask again who needs the plugins that Coy allotted.
+        plugins_allotted.agents_listed(mixdog_core_agents::agents::section::delegatable_ids(&agents));
+        listed_lifecycle.listed(agents);
+    });
+    assert!(agent_listed.set(listed).is_ok(), "the list hook is bound once");
     agent_list_changed.notify_one();
     builder.register(Arc::new(mixdog_core_agents::agents::AgentService::new(
         mcp.agents.clone(),

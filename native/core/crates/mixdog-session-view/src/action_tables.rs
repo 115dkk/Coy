@@ -232,6 +232,7 @@ pub const ACTION_NAMESPACES: &[(&str, &[&str])] = &[
             "claimSetupRequest",
             "completeSetupRequest",
             "setExtensionScope",
+            "setExtensionAgents",
         ],
     ),
     (
@@ -378,6 +379,7 @@ pub const ACTION_NAMESPACES: &[(&str, &[&str])] = &[
             "removeMarketplace",
             "installMarketplacePlugin",
             "acknowledgePluginUpdate",
+            "allotAgents",
         ],
     ),
     ("hooks", &["hooksStatus", "addHookRule", "deleteHookRule", "setHookRuleEnabled"]),

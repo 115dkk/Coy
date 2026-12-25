@@ -2540,6 +2540,24 @@ pub struct ConfigSetExtensionScopeParams {
 
 has_op_id!(ConfigSetExtensionScopeParams);
 
+/// Params of `config/setExtensionAgents`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct ConfigSetExtensionAgentsParams {
+    pub op_id: OpId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+    /// The plugin's id, name or title.
+    pub plugin: String,
+    /// The ids of the agents that have it (`lead` is the conductor); an empty list is nobody, null or absent everybody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents: Option<Vec<String>>,
+}
+
+has_op_id!(ConfigSetExtensionAgentsParams);
+
 /// Params of `channel/getChannelSettings`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
@@ -4192,6 +4210,24 @@ pub struct PluginsReloadPluginsParams {
 }
 
 has_op_id!(PluginsReloadPluginsParams);
+
+/// Params of `plugins/allotAgents`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct PluginsAllotAgentsParams {
+    pub op_id: OpId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+    /// The plugins asked about, by id, name or title; absent, all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugins: Option<Vec<String>>,
+    /// Whether the answer is taken over; what was shown before is taken over as it was shown.
+    pub apply: bool,
+}
+
+has_op_id!(PluginsAllotAgentsParams);
 
 /// Params of `plugins/listMarketplaces`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

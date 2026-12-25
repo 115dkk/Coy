@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::setup_actions::SetupRuntime;
 
 /// The setup actions' runtime: the MCP service (which also serves the connectors), the skills
-/// service and the plugins service (which also serves `config/setExtensionScope`).
+/// service and the plugins service (which also serves `config/setExtensionScope` and `config/setExtensionAgents`).
 pub struct ServiceSetupRuntime {
     mcp: Arc<dyn DomainService>,
     skills: Arc<dyn DomainService>,
@@ -106,6 +106,10 @@ impl SetupRuntime for ServiceSetupRuntime {
 
     async fn set_extension_scope(&self, kind: &str, name: &str, projects: &[String]) -> Result<Value, String> {
         call(self.plugins.as_ref(), "config/setExtensionScope", as_caller_params(json!({"kind": kind, "name": name, "projects": projects}))).await
+    }
+
+    async fn set_plugin_agents(&self, name: &str, agents: &Value) -> Result<Value, String> {
+        call(self.plugins.as_ref(), "config/setExtensionAgents", as_caller_params(json!({"plugin": name, "agents": agents}))).await
     }
 
     async fn add_plugin(&self, source: &str) -> Result<Value, String> {

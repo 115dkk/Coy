@@ -433,7 +433,7 @@ struct Config;
 struct NoMcp;
 
 impl super::super::session_tools::SessionMcp for NoMcp {
-    fn tools(&self, _: Option<&str>, _: &std::path::Path) -> Vec<Arc<dyn Tool>> {
+    fn tools(&self, _: Option<&str>, _: &std::path::Path, _: &[String]) -> Vec<Arc<dyn Tool>> {
         Vec::new()
     }
 }

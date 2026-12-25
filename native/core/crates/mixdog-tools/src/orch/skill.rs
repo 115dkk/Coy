@@ -70,6 +70,8 @@ pub enum SkillLookup {
     /// The skill is off, out of scope or otherwise refused, with the refusal text.
     Refused(String),
     NotFound,
+    /// Another agent has the skill: who, and what to do. An answer, not a failure, so that nothing tries it again.
+    Elsewhere(String),
     Loaded(LoadedSkill),
 }
 
@@ -131,6 +133,7 @@ impl Tool for SkillTool {
             SkillLookup::NotFound => {
                 return Err(super::util::not_found(&name, format!("Error: skill \"{name}\" not found")));
             }
+            SkillLookup::Elsewhere(text) => return Ok(ToolOutput { parts: vec![ToolPart::Text(text)], ..ToolOutput::default() }),
             SkillLookup::Loaded(skill) => skill,
         };
         let content = match skill.claude {
