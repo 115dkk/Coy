@@ -873,6 +873,7 @@ mod tests {
 
         assert_eq!(switch(&header, &Map::new()), HeaderChange::default(), "a thread's first route is composed for it");
         header.insert("promptBase".into(), json!("custom rules"));
+        header.shift_remove("promptIdentity");
         assert_eq!(switch(&header, &previous), HeaderChange::default(), "a BP1 the previous route does not compose is kept");
     }
 

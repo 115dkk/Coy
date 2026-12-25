@@ -1074,8 +1074,10 @@ mod tests {
         for (group, listed) in [("serverRequests", REQUESTS), ("serverNotifications", NOTIFICATIONS), ("clientMethods", METHODS)] {
             for row in table[group].as_array().unwrap() {
                 let name = row["method"].as_str().unwrap();
-                // These last two are ordinary strings too (job states and notice tones).
-                if words.contains(name) && !matches!(name, "search/updated" | "search/completed" | "review/diff/get" | "error" | "warning") {
+                // The core tells of its phones to clients on its own computer alone. The last two are ordinary strings too (job states and notice
+                // tones).
+                let desktop = matches!(name, "search/updated" | "search/completed" | "review/diff/get" | "reach/read" | "reach/updated");
+                if words.contains(name) && !desktop && !matches!(name, "error" | "warning") {
                     assert!(listed.contains(&name) || OPTIONAL_METHODS.contains(&name), "{name} is missing from {group}");
                 }
             }
