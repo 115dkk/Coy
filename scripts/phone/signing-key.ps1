@@ -7,7 +7,8 @@
 # Runs in the PowerShell of Windows 10 and 11 and in PowerShell 7.
 param(
     [string]$Repository = '115dkk/Coy',
-    [string]$Folder = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Coy signing key'),
+    # Not among the documents, which OneDrive may carry away.
+    [string]$Folder = (Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Coy signing key'),
     # Only makes the file, and puts nothing into the repository.
     [switch]$Local
 )
