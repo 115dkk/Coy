@@ -43,7 +43,7 @@ use super::keys::Find;
 use super::page;
 use crate::confirm::Question;
 use crate::connection::Core;
-use crate::strings::{self, I18n, t, t_with};
+use crate::strings::{self, I18n, listed, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use element::{Cells, Drawn, Grid};
@@ -867,7 +867,8 @@ impl Document for TerminalDocument {
             return Closing::Now;
         }
         // The question may come while another folder is shown.
-        let (name, folder) = (self.title(cx), self.folder.name(cx));
+        let folder = [Some(self.folder.name(cx).to_string()), self.folder.branch().map(str::to_owned)];
+        let (name, folder) = (self.title(cx), listed(&cx.global::<I18n>().0, folder.into_iter().flatten()));
         let args = [("name", Arg::Str(&name)), ("folder", Arg::Str(&folder))];
         Closing::ask(Question {
             title: t(cx, "Close this terminal?"),

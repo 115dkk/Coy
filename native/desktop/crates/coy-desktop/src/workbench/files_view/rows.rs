@@ -11,8 +11,9 @@ use super::tree::{Row, Single};
 use super::*;
 use crate::strings::t;
 use crate::theme::AppTheme;
+use crate::widgets::{self, fact};
 use crate::workbench::file::file_icon;
-use crate::workbench::side::{band, band_button, says, trouble};
+use crate::workbench::side::{band_button, band_of, says, trouble};
 use crate::workbench::{DraggedFile, Open, with_keys};
 
 /// How far a folder's files stand further in than the folder.
@@ -151,7 +152,9 @@ impl FilesView {
         if self.tree.has_open() {
             buttons.push(button("close-all", Icon::new(Lucide::ListCollapse), "Collapse all folders", |this, _, cx| this.changed(cx, Tree::close_all)));
         }
-        band(self.folder.name(cx), buttons.into_iter().map(IntoElement::into_any_element), app)
+        let branch = self.folder.branch().map(|branch| fact(branch.to_owned()).gives_way().ink(app.text_muted));
+        let title = widgets::facts([fact(self.folder.name(cx))].into_iter().chain(branch));
+        band_of(title, buttons.into_iter().map(IntoElement::into_any_element), app)
     }
 }
 
