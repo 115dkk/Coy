@@ -70,15 +70,6 @@ pub enum Answer {
     Dismiss,
 }
 
-/// The files that a call names, one in each line. What a hook asks about has no target of its own but for a command, and the person could
-/// not see which file is to be read or sent.
-fn paths(args: &serde_json::Value) -> Option<String> {
-    let one = ["path", "file_path"].into_iter().find_map(|key| args[key].as_str());
-    let several = args["paths"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str);
-    let paths = one.into_iter().chain(several).filter(|path| !path.is_empty()).collect::<Vec<_>>();
-    (!paths.is_empty()).then(|| paths.join("\n"))
-}
-
 impl Request {
     pub(crate) fn of(approval: &Approval, request: &ServerRequest) -> Self {
         // The client classifies both handoffs as humanGate. Only the original card distinguishes them.
@@ -96,7 +87,7 @@ impl Request {
             },
             ApprovalKind::Tool { tool, .. } => {
                 let change = crate::Change::read(tool, body);
-                let target = approval.target.clone().or_else(|| change.as_ref().map(|change| change.path.clone())).or_else(|| paths(&body["args"]));
+                let target = approval.target.clone().or_else(|| change.as_ref().map(|change| change.path.clone()));
                 RequestKind::Tool { tool: tool.clone(), target, lasting: approval.lasting(), change, phone: approval.phone.clone() }
             }
             ApprovalKind::Question(questions) => RequestKind::Questions(questions.clone()),

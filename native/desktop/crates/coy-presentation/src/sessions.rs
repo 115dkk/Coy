@@ -245,6 +245,15 @@ pub struct Approval {
     pub can_answer: bool,
 }
 
+/// The files that a call names, one in each line. What a hook asks about has no target of its own, and the person could not see which file is to
+/// be read or sent.
+fn files(args: &Json) -> Option<String> {
+    let one = ["path", "file_path"].into_iter().find_map(|key| args[key].as_str());
+    let several = args["paths"].as_array().into_iter().flatten().filter_map(Json::as_str);
+    let files: Vec<_> = one.into_iter().chain(several).filter(|path| !path.is_empty()).collect();
+    (!files.is_empty()).then(|| files.join("\n"))
+}
+
 impl Approval {
     pub fn thread_id(&self) -> &str {
         self.envelope.surface_thread_id.as_ref().unwrap_or(&self.envelope.thread_id).as_str()
@@ -305,7 +314,7 @@ impl Approval {
             envelope: envelope.clone(),
             kind,
             reason: text("reason"),
-            target: text("target").or_else(|| arg("command")),
+            target: text("target").or_else(|| arg("command")).or_else(|| files(&body["args"])),
             folder: text("cwd").or_else(|| arg("cwd")).or_else(|| arg("workdir")).filter(|folder| !folder.is_empty()),
             phone: arg("phone").filter(|phone| !phone.is_empty()),
             remember,

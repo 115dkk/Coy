@@ -484,6 +484,29 @@ async fn an_approval_lists_the_remember_scopes_it_offers_and_its_folder() {
     assert_eq!(approval.target.as_deref(), Some("ls"));
 }
 
+/// The core names a target for what it asks about by itself, and not for what a hook asks about.
+#[tokio::test]
+async fn what_a_hook_asks_about_says_which_files_it_is() {
+    let mut peer = Peer::open().await;
+    let calls = [
+        (json!({ "args": { "path": "notes.md" } }), Some("notes.md")),
+        (json!({ "args": { "paths": ["a.apk", "", "dist/b.zip"] } }), Some("a.apk\ndist/b.zip")),
+        (json!({ "args": { "path": "notes.md" }, "target": "/w/notes.md" }), Some("/w/notes.md")),
+        (json!({ "args": { "paths": [] } }), None),
+    ];
+    for (index, (body, target)) in calls.into_iter().enumerate() {
+        let mut request = approval();
+        request["id"] = json!(format!("call-{index}"));
+        request["params"]["order"] = json!(index);
+        request["params"]["request"] = body;
+        peer.conn.server_send(&request);
+        assert!(peer.change().await.approvals_changed);
+        let targets: Vec<_> = peer.model.approvals().into_iter().map(|approval| approval.target).collect();
+        assert_eq!(targets.len(), index + 1);
+        assert_eq!(targets[index].as_deref(), target);
+    }
+}
+
 #[tokio::test]
 async fn the_route_follows_the_snapshot_and_its_updates() {
     let mut peer = Peer::open().await;
