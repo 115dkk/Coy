@@ -56,6 +56,7 @@ mod going_back;
 mod kept;
 mod rail;
 mod runs;
+mod sent_files;
 mod session_panel;
 mod ultracode_switch;
 mod update_mark;
@@ -499,6 +500,7 @@ impl Shell {
                 }
                 self.check_onboarding(window, cx);
                 self.relist(window, cx);
+                self.list_files();
                 self.read_providers();
                 self.read_default_route(cx);
                 // The composer shows what the model in use offers.
@@ -518,6 +520,9 @@ impl Shell {
                     self.show_notification(shown, window, cx);
                 }
             }
+            // The model has it and hands it to the cards that show the file. Its steps come several times a second, and nothing else of the
+            // window goes by them.
+            LinkEvent::App(notification) if notification.method == "files/changed" => return,
             LinkEvent::App(notification) if notification.method.starts_with("reach/") => {
                 if let Some(settings) = &self.settings {
                     settings.update(cx, |settings, cx| settings.told(&notification, window, cx));
@@ -539,6 +544,7 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.reread(window, cx));
                 }
                 self.list_all_runs();
+                self.list_files();
             }
         }
         cx.notify();
@@ -986,6 +992,8 @@ impl Shell {
             TranscriptEvent::ShowRun(run) => this.show_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
             TranscriptEvent::StopRun(run) => this.stop_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
             TranscriptEvent::ReadRun(run) => this.read_run(transcript.clone(), run.clone(), cx),
+            TranscriptEvent::FileAct { transfer, act } => this.act_on_file(transfer.clone(), *act, cx),
+            TranscriptEvent::ShowPhones => this.show_settings(Category::Phone, cx),
             TranscriptEvent::Daybreak => {
                 if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();

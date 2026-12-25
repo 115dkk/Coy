@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first three slices stand: files pass both ways between the core and the app. Of the fourth the agent's tool stands, and the rows in the conversation are to come
+status: accepted (2026-12-24); the scope and the defaults of decision 4 are the owner's. The first three slices stand: files pass both ways between the core and the app. Of the fourth the agent's tool and the card in the desktop's conversation stand, and the card on the phone is to come
 ---
 
 # Files pass between the phone and the computer, whoever sends them
@@ -31,7 +31,7 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 1. _Done._ The crate with its messages (`mixdog-parcel`), and a file that is sent and a folder that receives for the computer (`mixdog-parcel-folder`). Cut after every byte count in both directions, with and without a crash of the receiver, a transfer ends with the file that was sent. 20 GiB went through in under 9 MB of memory. The phone gets a store of its own, held to the same kit of checks.
 2. _Done._ The core's door (`coy-files/1`, at most four connections for each phone), the book of transfers (`mixdog-parcel-book`; what ended stays 30 days, and the newest 200 of each phone, so that no phone can make the core forget another's), the methods `files/…`, and the phone's core with the software phone, both ways. A transfer goes on after a restart of the core and of the phone's program.
 3. _Done, but for what only a phone shows._ The app: receive, the question on mobile data, the setting, and "share to Coy" from other apps.
-4. The agent's tool (_done_), and the row in the conversation on both sides.
+4. The agent's tool and the card in the desktop's conversation (_done_), and the card on the phone.
 5. The other direction for an agent on the phone, with issue #41.
 
 ## The agent's tool
@@ -45,6 +45,15 @@ On 7: a crate alone does not keep a window from freezing, since its code runs on
 5. **Several phones and none named: nothing goes.** They can belong to two people. The answer names them.
 6. **A sub-agent's file comes from the session at the top.** That is the one the person knows, and the one the phone can open.
 7. **The result names each transfer in `toolMeta`** (`send-to-phone`), or a word for why there is none, so that a screen can follow the files and say it in the person's language.
+
+## The card in the conversation
+
+The call is over at once, and its card follows the files for as long as they take. The model of it lies in `coy-presentation`, which the phone's Rust uses too.
+
+1. **One question for all cards.** The desktop asks `files/list` and `reach/read` once for each connection, and then goes by `files/changed` and `reach/updated`. News of a file that no open conversation shows draws nothing.
+2. **The card says when the core has forgotten a file.** Its name, its size and the phone's name are in the call itself. How it fared is not, and the card does not guess.
+3. **A file that waits says what for**: access that is off, a phone that is not connected, other files before it, or the person. The core does not hear whether a phone asks because of mobile data or because it always asks. So the card says what is true of both: on mobile data the phone asks first, and the answer is given there. A phone that is there gets three seconds before the card says so, for on Wi-Fi it answers by itself.
+4. **What did not go says why and what helps**, in the words that the phone's app has for the same case. "Try again" is offered only where the core would go on.
 
 ## On Android
 

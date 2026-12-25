@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use coy_i18n::Arg;
 use coy_presentation::mirror::{Mirror, RowOp, ThreadDelta};
-use coy_presentation::{PresentationModel, Remedy, Row, Tone, ToolFile};
+use coy_presentation::{FileAct, PresentationModel, Remedy, Row, Tone, ToolFile};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
@@ -44,6 +44,7 @@ mod context_card;
 mod find;
 mod message_buttons;
 mod run_card;
+mod sent_card;
 
 pub use find::Goal;
 use find::Part;
@@ -272,6 +273,10 @@ pub enum TranscriptEvent {
     StopRun(String),
     /// Its script is asked for.
     ReadRun(String),
+    /// A file on its way to a phone is to pause, to go on or to be given up: the id of its transfer.
+    FileAct { transfer: String, act: FileAct },
+    /// The settings of the phones are asked for, where one of them keeps files from being sent.
+    ShowPhones,
 }
 
 impl EventEmitter<TranscriptEvent> for TranscriptView {}
@@ -336,6 +341,8 @@ pub struct RowView {
     buttons: FocusHandle,
     /// What came of taking the turn's changes back.
     told: Option<Told>,
+    /// The focus of the button that pauses each file of a card, or has it go on.
+    file_keys: Vec<FocusHandle>,
     /// What is opened in the card of a run.
     opened: Box<run_card::Opened>,
     /// The same of an edit of the context, and what is known of it beside its row.
@@ -384,6 +391,7 @@ impl RowView {
             tints: 0,
             buttons: cx.focus_handle(),
             told: None,
+            file_keys: Vec::new(),
             opened: Box::default(),
             edited: context_card::Edited::default(),
             marks: find::Marks::default(),
@@ -546,6 +554,9 @@ impl RowView {
         }
         if card.run.is_some() {
             return self.run_card(app, cx);
+        }
+        if card.sent.is_some() {
+            return self.sent_card(app, cx);
         }
         let strings = cx.global::<I18n>().0;
         let state = rows::tool_state(card);

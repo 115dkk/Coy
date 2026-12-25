@@ -57,6 +57,7 @@ pub mod rows;
 pub mod run_strip;
 pub mod run_words;
 pub mod search_field;
+pub mod sent_words;
 pub mod session_search;
 pub mod settings;
 pub mod shell;
