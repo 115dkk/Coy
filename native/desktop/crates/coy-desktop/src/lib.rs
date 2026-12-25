@@ -31,6 +31,7 @@ pub mod font_settings;
 pub mod fonts;
 pub mod found;
 pub mod general;
+pub mod goal_strip;
 pub mod idle;
 pub mod import_gate;
 pub mod import_view;

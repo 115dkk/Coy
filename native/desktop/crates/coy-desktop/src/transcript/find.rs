@@ -55,7 +55,7 @@ fn parts(row: &Row, strings: &Strings, drawn: Option<&RenderedText>) -> Vec<(Par
             vec![(Part::Words, if details.attachments.is_empty() { text.clone() } else { attachments::shown(text) })]
         }
         Row::AgentMessage { .. } | Row::Reasoning { .. } => markdown().into_iter().collect(),
-        Row::ToolCall { card, .. } if card.run.is_some() => Vec::new(),
+        Row::ToolCall { card, .. } if card.run.is_some() || goal_row::ended(card).is_some() => Vec::new(),
         Row::ToolCall { card, .. } if card.sent.is_some() => {
             let files = card.sent.iter().flat_map(|sent| &sent.files).enumerate();
             files.map(|(at, file)| (Part::File(at), file.name.clone())).collect()

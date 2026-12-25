@@ -20,6 +20,8 @@ pub enum Command {
     Context,
     /// The archived sessions.
     Archived,
+    /// What the session is to work towards until it is reached.
+    Goal,
     Settings,
     /// A page of the settings.
     Page(Category),
@@ -37,13 +39,14 @@ const fn page(category: Category, name: &'static str, aliases: &'static [&'stati
 }
 
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 21] = [
+pub const ALL: [Entry; 22] = [
     Entry { command: Command::NewTask, name: "new", aliases: &["clear"], about: "Start a fresh chat" },
     Entry { command: Command::Project, name: "project", aliases: &["projects"], about: "Select project" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
     Entry { command: Command::Effort, name: "effort", aliases: &[], about: "Set reasoning effort for the current model" },
     Entry { command: Command::Daybreak, name: "daybreak", aliases: &[], about: "Broader access for defensive cybersecurity work" },
     Entry { command: Command::Ultracode, name: "ultracode", aliases: &[], about: "Turn ultracode on or off" },
+    Entry { command: Command::Goal, name: "goal", aliases: &[], about: "Set a goal that the agent works towards until it is reached" },
     Entry { command: Command::Compact, name: "compact", aliases: &[], about: "Compact older conversation context" },
     Entry { command: Command::Context, name: "context", aliases: &[], about: "Context usage" },
     Entry { command: Command::Archived, name: "archived", aliases: &["archive"], about: "Archived sessions" },
@@ -65,6 +68,12 @@ pub const ALL: [Entry; 21] = [
 fn word(text: &str) -> Option<&str> {
     let word = text.trim().strip_prefix('/')?;
     word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_').then_some(word)
+}
+
+/// What was written behind `/goal`, when the text is that: the goal itself.
+pub fn goal(text: &str) -> Option<&str> {
+    let words = text.trim().strip_prefix("/goal").filter(|words| words.starts_with(char::is_whitespace))?.trim();
+    (!words.is_empty()).then_some(words)
 }
 
 /// The word while it is typed: a space after it ends it, and the list with it.
@@ -93,7 +102,7 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
 mod tests {
     use coy_i18n::{Locale, Strings};
 
-    use super::{ALL, Command, being_typed, matching, parse};
+    use super::{ALL, Command, being_typed, goal, matching, parse};
     use crate::settings::Category;
 
     #[test]
@@ -116,6 +125,13 @@ mod tests {
         ] {
             assert_eq!(parse(prompt), None, "{prompt}");
         }
+    }
+
+    #[test]
+    fn a_goal_may_be_written_behind_its_command() {
+        assert_eq!(goal("/goal all tests pass\nand the page loads "), Some("all tests pass\nand the page loads"));
+        assert_eq!([goal("/goal"), goal("/goal "), goal("/goals of ours"), goal("the /goal is")], [None; 4]);
+        assert_eq!(parse("/goal"), Some(Ok(Command::Goal)));
     }
 
     #[test]

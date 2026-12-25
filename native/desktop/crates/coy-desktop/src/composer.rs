@@ -10,6 +10,7 @@ use coy_i18n::{Arg, Strings};
 use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Enter, IndentInline, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, IconName, Sizable, Size, h_flex, v_flex};
@@ -22,6 +23,7 @@ use crate::cache_line::CacheLine;
 use crate::commands::{self, Command};
 use crate::connection::Core;
 use crate::context_size::{ContextSize, SizePicked, context_ink};
+use crate::goal_strip::GoalStrip;
 use crate::mentions::{self, Kind, Mentions};
 use crate::model_picker::{ModelPicker, Parameters, parameters};
 use crate::palette::{Line, Listing, Palette, Pick};
@@ -181,6 +183,7 @@ pub struct Composer {
     /// The task is still being started for its first prompt.
     starting: bool,
     queued: Vec<Queued>,
+    goal: Entity<GoalStrip>,
     runs: Entity<RunStrip>,
     /// How full the session's context is.
     context: Option<ContextUse>,
@@ -262,6 +265,7 @@ impl Composer {
             running: None,
             starting: false,
             queued: Vec::new(),
+            goal: cx.new(|_| GoalStrip::default()),
             runs: cx.new(|_| RunStrip::default()),
             context: None,
             context_open: false,
@@ -290,6 +294,10 @@ impl Composer {
     /// Sends the prompt. A new task needs a model first: without one the prompt stays, and the models are shown.
     fn send(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.attachments.is_empty() {
+            if let Some(words) = commands::goal(&text).map(str::to_owned) {
+                self.set_text(String::new(), window, cx);
+                return self.goal.update(cx, |goal, cx| goal.write(Some(words), window, cx));
+            }
             let marked = self.listing(cx).and_then(|listing| Some(self.palette.marked(&listing.lines)?.pick.clone()));
             let command = if let Some(Pick::Command(command)) = marked { Some(Ok(command)) } else { commands::parse(&text) };
             match command {
@@ -358,6 +366,7 @@ impl Composer {
             Command::Effort => self.picker.update(cx, |picker, cx| picker.open_efforts(true, cx)),
             Command::Daybreak => self.picker.update(cx, |picker, cx| picker.switch_daybreak(cx)),
             Command::Ultracode => cx.emit(ComposerEvent::Ultracode),
+            Command::Goal => self.goal.update(cx, |goal, cx| goal.write(None, window, cx)),
         }
         cx.notify();
     }
@@ -749,6 +758,11 @@ impl Composer {
         &self.picker
     }
 
+    /// The goal of the session, over the field.
+    pub fn goal(&self) -> &Entity<GoalStrip> {
+        &self.goal
+    }
+
     /// The runs of ultracode over the field.
     pub fn runs(&self) -> &Entity<RunStrip> {
         &self.runs
@@ -925,6 +939,28 @@ impl Composer {
         self.ultracode.is_some() && self.blocked.is_none() && !self.starting
     }
 
+    /// The plus sign, whose menu has what can be added: files, and a goal.
+    fn adder(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let icon = Icon::new(IconName::Plus).size(px(16.)).text_color(app.icon_muted);
+        let button = Button::new("attach").ghost().size(px(28.)).disabled(self.blocked.is_some()).child(icon);
+        let composer = cx.entity().downgrade();
+        let button = button.accessibility_label(t(cx, "Add files or a goal")).tooltip(t(cx, "Add files or a goal"));
+        let menu = button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
+            let item = |label: &str, icon: Icon, act: fn(&mut Composer, &mut Window, &mut Context<Composer>), cx: &App| {
+                let composer = composer.clone();
+                PopupMenuItem::new(t(cx, label)).icon(icon).on_click(move |_, window, cx| {
+                    let _ = composer.update(cx, |composer, cx| act(composer, window, cx));
+                })
+            };
+            let has_goal = composer.upgrade().is_some_and(|composer| composer.read(cx).goal.read(cx).has_goal());
+            let files = item("Attach files", Icon::new(IconName::File), Composer::pick_files, cx);
+            let goal = if has_goal { "Edit goal" } else { "Set a goal" };
+            let goal = item(goal, Icon::new(gpui_kit::assets::IconName::Goal), |this, window, cx| this.give(Command::Goal, false, window, cx), cx);
+            menu.item(files).item(goal)
+        });
+        menu.into_any_element()
+    }
+
     /// The switch for ultracode, beside the model.
     fn ultracode_button(&self, narrow: bool, app: &AppTheme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let on = self.ultracode?;
@@ -1062,20 +1098,7 @@ impl Render for Composer {
                 }
             })
             .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
-        let (label, enabled) = (t(cx, "Attach files"), self.blocked.is_none());
-        let attach = div()
-            .id("attach")
-            .size(px(28.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(app.radius_md)
-            .child(Icon::new(IconName::Plus).size(px(16.)).text_color(app.icon_muted))
-            .when(enabled, |button| {
-                button.cursor_pointer().hover(|style| style.bg(app.hover)).on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
-            })
-            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
+        let attach = self.adder(&app, cx);
         let narrow = self.row_width < if self.picker.read(cx).offers_daybreak() { px(NARROW + DAYBREAK) } else { px(NARROW) };
         self.picker.update(cx, |picker, cx| picker.set_narrow(narrow, cx));
         let card = v_flex()
@@ -1155,6 +1178,7 @@ impl Render for Composer {
             .child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.)))))
             // As the line of the turn: while the connection is down nobody knows how they stand.
             .children(self.blocked.is_none().then(|| self.runs.clone()))
+            .child(self.goal.clone())
             .children(queue)
             .child(card)
             .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {

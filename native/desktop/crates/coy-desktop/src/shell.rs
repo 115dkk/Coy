@@ -56,6 +56,7 @@ use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
+mod goals;
 mod going_back;
 mod kept;
 mod rail;
@@ -83,6 +84,8 @@ struct Tab {
     ultracode: Option<bool>,
     /// The first prompt of a new task, from when it is sent until the core has taken it.
     first: Option<First>,
+    /// That prompt is a goal, which the task begins with in the place of a message.
+    goal: Option<goals::FirstGoal>,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
     opened: bool,
     /// The run of ultracode that the session's agent works for.
@@ -861,6 +864,7 @@ impl Shell {
                 card.update(cx, |card, cx| card.set_open(open, cx));
             }
         }
+        self.sync_goals(cx);
         // Only a new task's composer offers them.
         let drafts = self.tabs.iter().any(|tab| tab.thread_id.is_none());
         let recent = Rc::new(if drafts { project::recent(self.sessions.listed(), &self.folders) } else { Vec::new() });
@@ -926,6 +930,7 @@ impl Shell {
         let subscription = cx.subscribe_in(&composer, window, |this, composer, event: &ComposerEvent, window, cx| match event {
             ComposerEvent::Send(prompt) => {
                 if let Some(index) = this.tabs.iter().position(|tab| &tab.composer == composer) {
+                    this.tabs[index].goal = None;
                     this.send(index, prompt.clone(), window, cx);
                     this.keep_prompt(composer, cx);
                 }
@@ -983,6 +988,8 @@ impl Shell {
         }));
         let strip = composer.read(cx).runs().clone();
         self._subscriptions.push(Self::follow_strip(&strip, window, cx));
+        let goal = composer.read(cx).goal().clone();
+        self._subscriptions.push(Self::follow_goal(&goal, window, cx));
         let kept = match &thread_id {
             Some(thread) => self.bring_prompt(&Owner::Session(thread.clone()), &composer, window, cx),
             None => Default::default(),
@@ -999,6 +1006,7 @@ impl Shell {
             route: None,
             ultracode: None,
             first: None,
+            goal: None,
             opened: false,
             works_for: None,
             kept,
@@ -1286,7 +1294,7 @@ impl Shell {
             composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
         if let Some(tab) = self.tabs.iter_mut().find(|tab| &tab.composer == composer) {
-            tab.first = None;
+            (tab.first, tab.goal) = (None, None);
         }
         self.sync_composers(cx);
         self.report(result, cx);
@@ -1465,12 +1473,15 @@ impl Shell {
         self.keep_prompt(&composer, cx);
         let model = core.model.clone();
         let client = core.client.clone();
-        let first = prompt.clone();
+        let (first, goal) = (prompt.clone(), self.tabs[index].goal.take());
         let name = self.outbox.send(prompt.clone());
         let named = name.clone();
         let opening = core.spawn(async move {
             model.open(&thread).await?;
-            Core::start_turn(client, thread, named, first).await
+            match goal {
+                Some(minutes) => Core::begin_with_goal(client, thread, first.text, minutes).await,
+                None => Core::start_turn(client, thread, named, first).await,
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = opening.await;

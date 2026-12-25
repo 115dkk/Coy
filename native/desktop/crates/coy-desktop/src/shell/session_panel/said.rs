@@ -193,7 +193,7 @@ impl Shell {
             Command::Project => ready && begun.is_none(),
             Command::Compact => ready && begun.is_some(),
             Command::Context => begun.is_some_and(|thread| self.core.as_ref().is_some_and(|core| core.model.context(thread).is_some())),
-            Command::Model | Command::Effort => ready,
+            Command::Model | Command::Effort | Command::Goal => ready,
             Command::Daybreak => ready && tab.composer.read(cx).picker().read(cx).offers_daybreak(),
             Command::Ultracode => ready && self.ultracode_of(tab).is_some(),
         };

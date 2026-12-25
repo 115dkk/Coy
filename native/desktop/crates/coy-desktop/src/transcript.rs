@@ -42,6 +42,7 @@ mod agent_card;
 mod changes_card;
 mod context_card;
 mod find;
+mod goal_row;
 mod message_buttons;
 mod run_card;
 mod sent_card;
@@ -559,6 +560,9 @@ impl RowView {
         }
         if card.sent.is_some() {
             return self.sent_card(app, cx);
+        }
+        if let Some(is_reached) = goal_row::ended(card) {
+            return goal_row::line(is_reached, app, cx).into_any_element();
         }
         let strings = cx.global::<I18n>().0;
         let state = rows::tool_state(card);
