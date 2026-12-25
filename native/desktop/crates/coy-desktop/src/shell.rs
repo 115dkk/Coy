@@ -32,6 +32,7 @@ use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::last_window::{LastWindow, Stood};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
+use crate::notices;
 use crate::notifications::{self, Shown};
 use crate::outbox::Outbox;
 use crate::prefs::Prefs;
@@ -825,6 +826,7 @@ impl Shell {
             let (models, names) = (self.models.clone(), self.provider_names.clone());
             settings.update(cx, |settings, cx| settings.set_models(models, names, cx));
         }
+        cx.set_global(notices::Called { providers: self.provider_names.clone(), models: self.models.known.clone() });
         self.stopping.retain(|thread| model.as_ref().is_some_and(|model| model.activity(thread).is_some()));
         for approval in model.as_ref().map(|model| model.approvals()).unwrap_or_default() {
             if let Some(card) = self.questions.get(&request_key(&approval)) {

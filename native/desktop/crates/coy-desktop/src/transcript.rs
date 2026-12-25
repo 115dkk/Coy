@@ -697,9 +697,14 @@ impl RowView {
             Row::ContextCompaction { .. } => gpui_kit::assets::IconName::FoldVertical,
             _ => gpui_kit::assets::IconName::ArrowLeftRight,
         };
-        let words =
-            h_flex().gap(px(8.)).child(Icon::new(icon).size(px(16.)).flex_none().text_color(app.icon_muted)).child(rows::divider_text(&strings, &self.row));
-        between_rules(words, app).into_any_element()
+        let words = match (self.row.as_ref(), cx.try_global::<notices::Called>()) {
+            (Row::Notice { notice, .. }, Some(called)) => notices::text(&strings, &called.in_notice(notice)),
+            (row, _) => rows::divider_text(&strings, row),
+        };
+        let icon = Icon::new(icon).size(px(16.)).flex_none().text_color(app.icon_muted);
+        // Names can be long: the line goes on in a second one.
+        let line = h_flex().min_w_0().gap(px(8.)).child(icon).child(div().min_w_0().text_center().child(words));
+        between_rules(line, app).into_any_element()
     }
 
     fn notice(&self, app: &AppTheme, cx: &App) -> AnyElement {
