@@ -77,9 +77,10 @@ An allow can answer a bot’s approval card once for an action whose permission 
 
 - `ask_user` and `handoff_user` already ask you directly.
 - A built-in read-only tool skips only if it is not marked open-world and the call has no outbound action. Fetches such as `web_fetch` can send data in a URL, so they go to the judge. MCP tools always go to the judge, even if the server marks them read-only.
+- A shell command skips if everything in it is on your list of allowed commands, and one on the list of forbidden commands is refused before the judge is asked. See [command permissions](command-permissions.md).
 - Built-in file edits skip only if all targets resolve inside the working directory. Hidden files and directories such as `.envrc`, `.git/hooks` and `.github/workflows` never skip, including through a link. Moves check both paths. `apply_patch` uses the patch tool’s own parser and format selection. Updates, deletions and move sources must already be regular files so the tool cannot redirect a missing source. Additions and move destinations are checked through their nearest existing ancestor.
 
-Shell commands, outside edits and uncertain targets go to the judge.
+Other shell commands, outside edits and uncertain targets go to the judge.
 
 ## Argument size and failures
 

@@ -108,6 +108,18 @@ The user's four lists for the Judge: environment, allow, soft deny and hard deny
 **Judge failure policy**:
 The user's choice of what a call does when the Judge cannot answer (refusal, timeout, network error, spent quota, unparsable answer): pass, the default, or block.
 
+### Command permissions
+
+**Command permissions**:
+The user's two lists of shell commands that decide before hooks, auto mode and approvals: the ones that always run and the ones that never run (ADR 0031).
+_Avoid_: whitelist, blacklist, Rule lists (the Judge's)
+
+**Command rule**:
+One entry of them: the words of a single command, with `*` for any characters within a word. The two lists read it differently, each toward the safe side.
+
+**Carrier**:
+A program that runs another command, like `sudo`, `xargs` or `bash -c`. The allowed list wants a rule for it and for what it runs.
+
 ### Ultracode
 
 **Ultracode**:
