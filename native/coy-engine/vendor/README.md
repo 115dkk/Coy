@@ -2,9 +2,9 @@
 
 Each folder is the crates.io release named below with a Coy change marked `// Coy:` in the source. `Cargo.toml` of the engine's workspace applies them with `[patch.crates-io]`, and `native/core/vendor/audit-bases.lock` lists that release for the dependency audit, which passes over a patched copy. Drop a copy (and both entries) once Servo has what it is for.
 
-| Folder      | Release           | Licence | Change                                                                                                                                                                                |
-| ----------- | ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `servo-net` | `servo-net` 0.9.0 | MPL-2.0 | A program may set a rule for the addresses that a page's load connects to (see "The rule for addresses" below). A redirect is told by the address that it leads to (see "Redirects"). |
+| Folder      | Release           | Licence | Change                                                                                                                                                                                                                                                       |
+| ----------- | ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `servo-net` | `servo-net` 0.9.0 | MPL-2.0 | A program may set a rule for the addresses that a page's load connects to (see "The rule for addresses" below). A redirect is told by the address that it leads to (see "Redirects"). The program hears why a page could not be loaded (see "Failed loads"). |
 
 The Mozilla Public License covers each file by itself, Coy's new one among them, and every one of them says so in its head. Whoever gets the engine is told where these sources are: in `LICENSES/rust-crates-engine-NOTICE.txt`, which lies in every release, and in `NOTICE.md`.
 
@@ -27,8 +27,16 @@ On Windows there is a third one, which is not Servo's: the system, asked to judg
 
 Before a load Servo tells the program of it, which may answer in place of the server. For a redirect it named the address that was asked for first, so nobody could refuse the one that it leads to before that server was asked. `request_interceptor.rs` names that one now. It is one word.
 
+## Failed loads
+
+In place of a page that could not be loaded Servo shows one of its own, in English, which says `client error (Connect)` for a name that leads nowhere as for a certificate that has expired. A program that sets a listener (`failed_load::set_listener`, before Servo starts) hears of the page itself, not of a frame nor of what a page loads: for which view, who was asked last, and why. It hears that before Servo's own page is there.
+
+- **`failed_load.rs`** reads the reason out of the error of the connection, whose kinds are wrapped in one another. It is pure, and so is tested with made up errors for what no test can bring about, such as an old certificate.
+- **`http_loader.rs`** hands the error over, for all that Servo keeps of it is its first line. **`fetch/methods.rs`** tells of what goes wrong without a connection, such as redirects without an end.
+- **`address_rule.rs`** marks the error of a name that was not found, and **`connector.rs`** has a kind of its own for what goes wrong on the way through a proxy.
+
 ## To look at with a new Servo
 
 - Whether anything else connects: `TcpStream`, `UdpSocket` and `lookup_host` in all crates of Servo. WebRTC and the server for developer tools do, and are switched off by default.
-- `cargo test -p servo-net` in the folder above, which needs neither SpiderMonkey nor a display. It loads a picture and a web socket by all of Servo's own way there, with the rule and without, and follows a redirect. What comes of a page is in the self test of `coy-engine` (`reach`).
+- `cargo test -p servo-net` in the folder above, which needs neither SpiderMonkey nor a display. It loads a picture and a web socket by all of Servo's own way there, with the rule and without, and follows a redirect, and loads pages that are not there. What comes of a page is in the self test of `coy-engine` (`reach`).
 - The release's own tests are left out, and with them the crates that they need.

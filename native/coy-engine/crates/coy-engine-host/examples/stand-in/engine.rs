@@ -5,7 +5,7 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META};
-use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Files, Menu, Page, Painted, Row, Shows, Size, Tell, pixels};
+use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Files, Menu, Missing, Page, Painted, Row, Shows, Size, Tell, Why, pixels};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent};
 use url::Url;
 
@@ -41,11 +41,19 @@ pub const BUTTONS: [(Button, &str); 6] = [
 /// that does.
 pub const REDIRECT: &str = "/redirect";
 const LANDED: &str = "/landed";
+/// There is no page below this, for the reason whose name comes next.
+const MISSING: &str = "/missing/";
 
 /// An address that is for the other engine: the web's for the one of this computer, and the other way round.
 fn elsewhere(shows: Shows, path: &str) -> Option<Url> {
     let origin = if shows == Shows::Web { "http://localhost:3000" } else { "https://example.com" };
     Url::parse(origin).ok()?.join(path).ok()
+}
+
+fn missing(url: &Url) -> Option<Missing> {
+    let why = url.path().strip_prefix(MISSING)?;
+    let why = serde_json::from_value::<Why>(why.into()).unwrap_or(Why::Other);
+    Some(Missing { at: url.origin().ascii_serialization(), why })
 }
 
 pub fn button(at: usize) -> [f32; 4] {
@@ -340,7 +348,8 @@ impl State {
 
     fn loaded(&mut self) {
         if self.loads_until.take().is_some() {
-            self.tell.facts(|facts| facts.loading = false);
+            let missing = missing(&self.history[self.at]);
+            self.tell.facts(|facts| (facts.loading, facts.missing) = (false, missing));
             self.dirty = true;
         }
     }

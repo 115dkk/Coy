@@ -61,4 +61,6 @@ addEventListener('load', async () => {
   location.href = moved('page');
   await pause(1500);
   await report('is still there');
+  // By a name that says nothing of where it leads. There is no way back from this one either: a page that cannot be loaded is told of.
+  location.href = at('house.example.com', 'page-by-a-name-of-the-web');
 });

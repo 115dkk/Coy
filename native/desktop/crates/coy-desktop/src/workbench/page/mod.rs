@@ -13,7 +13,7 @@
 //! - `picked.rs` brings files to where the engine can read them.
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one. `field.rs` is the field that has them.
 //! - `leads.rs` says which engine shows an address, and what becomes of one that a page's own engine does not show. `stations.rs` has the way
-//!   back over a change of engines, `known.rs` the sites that do not work here.
+//!   back over a change of engines, `known.rs` the sites that do not work here. `missing.rs` has the words for a page that could not be loaded.
 //!
 //! **A page is loaded when its tab is first shown**, and goes on while it is hidden: what was filled in is still there. Nothing is painted or
 //! asked for meanwhile.
@@ -28,6 +28,7 @@ mod known;
 mod leads;
 mod link;
 mod menu;
+mod missing;
 mod picked;
 mod sheet;
 mod stations;
@@ -41,7 +42,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use coy_i18n::Arg;
-use coy_page_link::{Facts, Folders, Shows, ToDesktop, ToEngine, Typed, address_typed, at_home};
+use coy_page_link::{Facts, Folders, Missing, Shows, ToDesktop, ToEngine, Typed, address_typed, at_home};
 use futures_core::Stream;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -185,6 +186,8 @@ enum State {
     Silent,
     /// It is of a site that does not work here, so it is not loaded.
     Unfit(Site),
+    /// The engine could not load it.
+    Missing(Missing),
     /// It has died, for this reason in the engine's words.
     Died(SharedString),
     NoPage(NoPage),
@@ -415,7 +418,7 @@ impl PageDocument {
     }
 
     fn can_try_again(&self) -> bool {
-        matches!(self.state, State::Silent | State::Died(_) | State::NoPage(NoPage::Failed(_) | NoPage::NoAnswer))
+        matches!(self.state, State::Silent | State::Missing(_) | State::Died(_) | State::NoPage(NoPage::Failed(_) | NoPage::NoAnswer))
     }
 
     fn say(&self, message: ToEngine) {
@@ -849,8 +852,22 @@ impl PageDocument {
         if self.facts.loading && (moved || !before.loading) && self.url.as_ref().is_some_and(|url| url.as_str() == self.facts.url) {
             self.check(cx);
         }
+        self.is_missing(cx);
         cx.emit(DocumentEvent::Changed);
         cx.notify();
+    }
+
+    /// The engine is where a page should be and is not, or has come away from there. While it loads neither is known.
+    fn is_missing(&mut self, cx: &mut Context<Self>) {
+        match &self.facts.missing {
+            Some(missing) if !self.facts.loading && matches!(self.state, State::There | State::Comes { .. } | State::Missing(_)) => {
+                let missing = State::Missing(missing.clone());
+                self.forget_picture();
+                self.stands(missing, cx);
+            }
+            None if matches!(self.state, State::Missing(_)) => self.stands(State::There, cx),
+            _ => {}
+        }
     }
 
     /// The page has gone on by itself, to a site that does not work here or away from what is said in its place.
@@ -1203,6 +1220,7 @@ impl PageDocument {
                 let host = self.url.as_ref().and_then(|url| address::host(url.as_str())).unwrap_or_default();
                 (t_with(cx, "Nothing answers at {{address}}", &[("address", Arg::Str(&host))]), None, Some(again("Try again", cx)))
             }
+            State::Missing(missing) => return Some(self.instead_of(missing, app, cx)),
             State::Died(why) => (t(cx, "The page has crashed."), Some(why.clone()), Some(again("Reload", cx))),
             State::NoPage(NoPage::NotConnected) => (t(cx, "Not connected"), None, None),
             State::NoPage(NoPage::NotInstalled) => (t(cx, "Coy was installed without the part that shows pages."), None, None),
@@ -1218,6 +1236,40 @@ impl PageDocument {
 }
 
 impl PageDocument {
+    /// What stands there for a page that could not be loaded.
+    fn instead_of(&self, missing: &Missing, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let (what, more) = missing::words(missing.why);
+        let host = address::host(&missing.at).unwrap_or_else(|| missing.at.clone());
+        let again = missing::is_worth_a_try(missing.why);
+        let browser = if again { Look::Plain } else { Look::Primary };
+        let browser = widgets::button("browse", t(cx, "Open in browser"), browser, true, app).on_click(cx.listener(|this, _, _, cx| this.browse(cx)));
+        let again = again.then(|| {
+            widgets::button("again", t(cx, "Try again"), Look::Primary, true, app).on_click(cx.listener(|this, _, window, cx| {
+                // The button goes with what it was for.
+                this.focus.focus(window, cx);
+                this.load(window, cx);
+            }))
+        });
+        let words = v_flex()
+            .max_w(px(420.))
+            .gap(px(6.))
+            .text_center()
+            .child(div().text_color(app.text).child(t_with(cx, what, &[("address", Arg::Str(&host))])))
+            .child(div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(t(cx, more)));
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap(px(16.))
+            .p(px(24.))
+            .pb(px(24. + BAR))
+            .text_size(app.font_ui)
+            .line_height(app.line_ui)
+            .child(words)
+            .child(h_flex().flex_wrap().justify_center().gap(px(8.)).children(again).child(browser))
+            .into_any_element()
+    }
+
     /// What can be done about a site that does not work here.
     fn ways_out(&self, site: &'static str, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let browser = widgets::button("browse", t(cx, "Open in browser"), Look::Primary, true, app);

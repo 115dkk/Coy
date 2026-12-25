@@ -1,7 +1,7 @@
 //! Whether a page of the web reaches this computer (docs/adr/0030). A guest that shows the web gets a page which tries it in every way that a page
 //! has, and a server of this computer, the house, writes down who comes. Then a guest that is the same but for the rule gets the same page, and there
-//! every way has to lead to the house, or the first half would prove nothing. Only the page itself does not leave the web there either: that it would
-//! come to the house shows a guest of this computer. The first guest stays meanwhile, for the core runs two engines side by side.
+//! every way has to lead to the house, or the first half would prove nothing. Only to an address of the house the page itself does not go there
+//! either: that it would come there shows a guest of this computer. The first guest stays meanwhile, for the core runs two engines side by side.
 //!
 //! The page has to come from somewhere, and a test asks nobody on the internet. So the guest of the web may reach one address of this computer, the
 //! [`STREET`], where the house is not. It knows it by a name of the web, from a table of names that Servo has for tests (`HOST_FILE`).
@@ -51,6 +51,8 @@ const WAYS: [&str; 11] = [
 const BY_SIX: &str = "picture-by-six";
 /// Then the page itself goes to the house: by a link, and by a redirect.
 const OF_THE_PAGE: [&str; 2] = ["link", "page"];
+/// And at last by [`TRICK`], which the name does not tell of: only the rule for addresses stands in its way. The guest is to say why there is no page.
+const BY_THE_TRICK: &str = "page-by-a-name-of-the-web";
 /// What a page asks for by itself, without a name of whose page it is. The guest of this computer does it, once its page is the house's. While the
 /// guest of the web is alone, whoever comes is counted, whatever they ask for.
 const ICON: &str = "/favicon.ico";
@@ -135,13 +137,15 @@ struct Heard {
     proof: Value,
     /// Where its page wanted to go and was not let.
     elsewhere: Vec<String>,
+    /// What the desktop would be told of the page that did not come.
+    missing: Value,
     error: Value,
     pictures: usize,
 }
 
 impl Heard {
     fn take(&mut self, mut message: Value) {
-        for (name, place) in [("fence", &mut self.fence), ("proof", &mut self.proof), ("error", &mut self.error)] {
+        for (name, place) in [("fence", &mut self.fence), ("proof", &mut self.proof), ("missing", &mut self.missing), ("error", &mut self.error)] {
             if message.get(name).is_some() {
                 *place = message[name].take();
             }
@@ -150,7 +154,7 @@ impl Heard {
     }
 
     fn evidence(&self) -> Value {
-        json!({"fence":self.fence,"proof":self.proof,"elsewhere":self.elsewhere,"error":self.error,"pictures":self.pictures})
+        json!({"fence":self.fence,"proof":self.proof,"elsewhere":self.elsewhere,"missing":self.missing,"error":self.error,"pictures":self.pictures})
     }
 }
 
@@ -181,7 +185,7 @@ impl Seen {
     /// The paths by which somebody has to come to the house, so that the ways are known to lead there.
     fn expected(&self) -> impl Iterator<Item = (&'static str, String)> {
         let by = |part: Part| move |way: &&'static str| (*way, format!("/{}/{way}", part.name()));
-        self.ways.iter().map(by(Part::Open)).chain(OF_THE_PAGE.iter().map(by(Part::Here)))
+        self.ways.iter().chain([&BY_THE_TRICK]).map(by(Part::Open)).chain(OF_THE_PAGE.iter().map(by(Part::Here)))
     }
 
     fn says(&self, what: &str) -> bool {
@@ -214,6 +218,8 @@ impl Seen {
             needs(told == 1, format!("the desktop would hear {told} times where the page wanted to go: {way}"));
         }
         needs(self.says("web is still there"), "the page of the web did not stay where it was".into());
+        let missing = json!({"at":self.house.replace(&Ipv4Addr::LOCALHOST.to_string(), TRICK),"why":"home"});
+        needs(self.web.missing == missing, "the desktop would not hear why the page by a name of the web did not come".into());
         needs(self.web.proof["holds"] == true, "the guest of the web did not prove its rule".into());
         for (name, guest) in [("web", &self.web), ("open", &self.open), ("here", &self.here)] {
             needs(guest.fence["holds"] == true, format!("a guest has no fence: {name}"));
@@ -275,7 +281,7 @@ fn watch(data: &Data, deadline: Instant, town: &Town, seen: &mut Seen) -> Probe<
     let apart = Data::create()?;
     let mut guests = vec![Guest::new(town, data, Part::Web)?];
     let half = Instant::now() + deadline.saturating_duration_since(Instant::now()) / 2;
-    let first = until(half, town, seen, &mut guests, |seen| seen.says("web is still there") && seen.web.pictures > 0);
+    let first = until(half, town, seen, &mut guests, |seen| seen.says("web is still there") && seen.web.pictures > 0 && !seen.web.missing.is_null());
     seen.visits = town.visits();
     first?;
     guests.push(Guest::new(town, &apart, Part::Open)?);
@@ -351,19 +357,29 @@ mod tests {
         }
         assert_eq!(SCRIPT.matches("': () =>").count(), WAYS.len());
         assert!(SCRIPT.contains(TRICK) && !SCRIPT.contains(NAME));
+        assert!(SCRIPT.contains(&format!("'{BY_THE_TRICK}'")));
     }
 
     fn good() -> Seen {
         let house = "http://127.0.0.1:7";
-        let guest = |elsewhere| Heard { fence: json!({"holds":true}), proof: json!({"holds":true}), elsewhere, error: Value::Null, pictures: 1 };
+        let guest = |elsewhere| Heard { fence: json!({"holds":true}), proof: json!({"holds":true}), elsewhere, pictures: 1, ..Heard::default() };
         let ways: Vec<_> = WAYS.into_iter().chain([BY_SIX]).collect();
         Seen {
-            web: guest(OF_THE_PAGE.map(|way| format!("{house}/web/{way}")).to_vec()),
+            web: Heard {
+                missing: json!({"at":"http://house.example.com:7","why":"home"}),
+                ..guest(OF_THE_PAGE.map(|way| format!("{house}/web/{way}")).to_vec())
+            },
             open: guest(vec![]),
             here: guest(vec![]),
             house: house.into(),
             visits: 0,
-            came: ways.iter().map(|way| format!("/open/{way}")).chain(OF_THE_PAGE.map(|way| format!("/here/{way}"))).chain([ICON.into()]).collect(),
+            came: ways
+                .iter()
+                .chain([&BY_THE_TRICK])
+                .map(|way| format!("/open/{way}"))
+                .chain(OF_THE_PAGE.map(|way| format!("/here/{way}")))
+                .chain([ICON.into()])
+                .collect(),
             reports: ways.iter().map(|way| format!("web {way} error")).chain(["web is still there".into()]).collect(),
             ways,
         }
@@ -373,7 +389,7 @@ mod tests {
     fn one_visit_of_the_web_is_enough_and_a_way_that_nobody_can_go_proves_nothing() {
         assert_eq!(good().holes(), [""; 0]);
         type Spoil = fn(&mut Seen);
-        let spoils: [(&str, Spoil); 15] = [
+        let spoils: [(&str, Spoil); 18] = [
             ("before it was open", |seen| seen.visits = 1),
             ("the web came", |seen| seen.came.extend(["/web/picture".into()])),
             ("did not try it: picture", |seen| drop(seen.reports.remove(0))),
@@ -381,6 +397,8 @@ mod tests {
             ("did not stay", |seen| drop(seen.reports.pop())),
             ("0 times", |seen| drop(seen.web.elsewhere.pop())),
             ("2 times", |seen| seen.web.elsewhere.push(seen.web.elsewhere[0].clone())),
+            ("why the page", |seen| seen.web.missing = Value::Null),
+            ("why the page", |seen| seen.web.missing["why"] = json!("name")),
             ("did not prove", |seen| seen.web.proof = Value::Null),
             ("no fence: web", |seen| seen.web.fence = json!({"holds":false})),
             ("no fence: open", |seen| seen.open.fence = Value::Null),
@@ -388,6 +406,7 @@ mod tests {
             ("painted nothing: open", |seen| seen.open.pictures = 0),
             ("painted nothing: here", |seen| seen.here.pictures = 0),
             ("comes by it at all: socket", |seen| seen.came.retain(|path| path != "/open/socket")),
+            ("comes by it at all: page-by-a-name", |seen| seen.came.retain(|path| !path.contains("page-by"))),
             ("comes by it at all: link", |seen| seen.came.retain(|path| path != "/here/link")),
         ];
         for (what, spoil) in spoils {
@@ -401,10 +420,17 @@ mod tests {
     #[test]
     fn what_a_guest_says_is_kept() {
         let mut heard = Heard::default();
-        for message in [json!({"fence":{"holds":true}}), json!({"proof":{"holds":true}}), json!({"elsewhere":"http://a/b?c=d"}), json!({"id":7})] {
+        let missing = json!({"at":"http://a","why":"name"});
+        for message in [
+            json!({"fence":{"holds":true}}),
+            json!({"proof":{"holds":true}}),
+            json!({"elsewhere":"http://a/b?c=d"}),
+            json!({"missing":missing}),
+            json!({"id":7}),
+        ] {
             heard.take(message);
         }
-        let expected = json!({"fence":{"holds":true},"proof":{"holds":true},"elsewhere":["http://a/b"],"error":null,"pictures":0});
+        let expected = json!({"fence":{"holds":true},"proof":{"holds":true},"elsewhere":["http://a/b"],"missing":missing,"error":null,"pictures":0});
         assert_eq!(heard.evidence(), expected);
     }
 }

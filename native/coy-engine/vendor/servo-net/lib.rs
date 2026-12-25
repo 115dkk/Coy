@@ -14,6 +14,8 @@ mod decoder;
 mod devtools;
 mod disk_cache;
 pub mod embedder;
+// Coy: why a page could not be loaded.
+pub mod failed_load;
 pub mod filemanager_thread;
 mod hosts;
 pub mod hsts;

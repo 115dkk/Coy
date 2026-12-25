@@ -614,6 +614,8 @@ pub enum ConnectionError {
     HttpError(BoxError),
     // It looks like currently the type is not exported.
     ProxyError(BoxError),
+    // Coy: the way through a proxy that the person has set, for failed_load.rs. `ProxyError` is said without one too.
+    ThroughProxy(BoxError),
 }
 
 impl std::fmt::Display for ConnectionError {
@@ -627,6 +629,7 @@ impl std::error::Error for ConnectionError {
         match self {
             ConnectionError::HttpError(error) => error.source(),
             ConnectionError::ProxyError(error) => error.source(),
+            ConnectionError::ThroughProxy(error) => error.source(),
         }
     }
 }
@@ -685,7 +688,8 @@ impl Service<Destination> for ProxyConnector {
                     tunnel
                 }
                 .call(req)
-                .map_err(|error| ConnectionError::ProxyError(BoxError::from(error)));
+                // Coy: this was `ProxyError`.
+                .map_err(|error| ConnectionError::ThroughProxy(BoxError::from(error)));
                 Box::pin(final_tunnel)
             },
             None => Box::pin(
