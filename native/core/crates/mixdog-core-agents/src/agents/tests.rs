@@ -391,6 +391,8 @@ async fn shipped_security_agent_is_read_only() {
     let tester = agents.load("security-tester").await.unwrap().expect("shipped security tester");
     assert!(!tester.no_file_edits);
     assert!(tester.body.contains("isolated copy") && tester.body.contains("Lead"));
+    // By this it knows that it is in one: the variable that every process of an isolated agent has.
+    assert!(tester.body.contains("`COY_ISOLATION_ROOT`"));
     let ids: Vec<&str> = catalog.as_array().unwrap().iter().filter_map(|row| row["id"].as_str()).collect();
     let at = |id: &str| ids.iter().position(|listed| *listed == id).unwrap_or_else(|| panic!("{id} is listed"));
     assert_eq!(at("security-tester"), at("security") + 1, "the two stand together");

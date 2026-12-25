@@ -17,7 +17,7 @@ Security, the agent that comes with Coy, reads. Its rule is "do not modify files
 
 ## What "isolated" means today
 
-The Lead starts it with `isolation: worktree`: a copy of the files with a build folder of its own. That keeps its tests and builds out of the person's tree. It does not confine a process: what the agent runs has the person's rights on the person's machine, and is held by the same approvals, command permissions and auto mode as every other agent. A container or a virtual machine around the copy is for the person to give, and the agent says in its report where it ran. Coy has no sandbox of its own for an agent's commands yet; when it has, this agent is the first to be started in it.
+The Lead starts it with `isolation: worktree`: a copy of the files with a build folder of its own. The file tools write nowhere else, and every process starts inside the copy, with `COY_ISOLATION_ROOT` set to it: by that the agent knows that it is in one, and without it (or a container that the brief names) it only reads. That keeps its tests and builds out of the person's tree. It does not confine what runs: a process that has started has the person's rights on the person's machine, and is held by the same approvals, command permissions and auto mode as every other agent. A container or a virtual machine around the copy is for the person to give, and the agent says in its report where it ran. Coy has no sandbox of its own for an agent's commands yet; when it has, this agent is the first to be started in it.
 
 ## Considered
 
