@@ -23,6 +23,7 @@ pub struct CopyButton {
     label: SharedString,
     text: Text,
     says_before: bool,
+    says_nothing: bool,
 }
 
 /// Runs while the button says that it has copied.
@@ -32,12 +33,18 @@ struct Copied(Option<Task<()>>);
 impl CopyButton {
     /// `label`: what it copies, for the tooltip and a screen reader. `text` is asked for on the click; without one nothing happens.
     pub fn new(id: impl Into<ElementId>, label: SharedString, text: impl Fn(&mut App) -> Option<String> + 'static) -> Self {
-        Self { id: id.into(), label, text: Rc::new(text), says_before: false }
+        Self { id: id.into(), label, text: Rc::new(text), says_before: false, says_nothing: false }
     }
 
     /// The confirmation stands before the button, for one at the right end of its line.
     pub fn says_before(mut self) -> Self {
         self.says_before = true;
+        self
+    }
+
+    /// Only its picture and its tooltip change, for a place where a word would move what stands beside it.
+    pub fn says_nothing(mut self) -> Self {
+        self.says_nothing = true;
         self
     }
 }
@@ -47,7 +54,7 @@ impl RenderOnce for CopyButton {
         let app = AppTheme::global(cx).clone();
         let state = window.use_keyed_state((self.id.clone(), "copied"), cx, |_, _| Copied::default());
         let copied = state.read(cx).0.is_some();
-        let said = copied.then(|| div().flex_none().text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "Copied")));
+        let said = (copied && !self.says_nothing).then(|| div().flex_none().text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "Copied")));
         let label = if copied { t(cx, "Copied") } else { self.label };
         let text = self.text;
         let button = Button::new(self.id)
