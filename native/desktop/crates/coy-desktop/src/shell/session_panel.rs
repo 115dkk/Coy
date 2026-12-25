@@ -8,7 +8,7 @@ use crate::session_search::SessionSearch;
 use crate::step_ring::StepRing;
 use crate::steps_strip;
 use crate::task_folder::Own;
-use coy_presentation::Pace;
+use coy_presentation::HowFar;
 use gpui_kit::assets::IconName as Lucide;
 
 mod said;
@@ -169,19 +169,21 @@ impl Shell {
         let selected = self.active_thread() == Some(id.as_str());
         let archived = self.sessions.is_archived(&id);
         let title = title_in(summary, lane.map(std::slice::from_ref).unwrap_or_default(), cx);
-        let steps = self.core.as_ref().filter(|_| marks.working).and_then(|core| core.model.steps(&id));
+        // The list of an open session is newer than what its summary says of it.
+        let steps = || self.core.as_ref().and_then(|core| core.model.steps(&id)).map(|steps| steps.how_far());
+        let far = marks.working.then(|| steps().or_else(|| HowFar::of(summary))).flatten();
         let status = if marks.question {
             Some(Icon::new(Lucide::MessageCircleQuestionMark).size(px(12.)).text_color(app.status_needs_you).into_any_element())
         } else if marks.approval {
             Some(Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element())
-        } else if let Some(steps) = steps.as_ref().filter(|steps| marks.working && steps.pace == Pace::GoesOn) {
-            Some(StepRing::new(steps.list.count().part(), app.status_running, px(12.)).moves(true).into_any_element())
+        } else if let Some(far) = far.as_ref().filter(|far| far.count.done < far.count.of) {
+            Some(StepRing::new(far.count.part(), app.status_running, px(12.)).moves(true).into_any_element())
         } else if marks.working {
             Some(WorkingMark::new(app.status_running).with_size(gpui_kit::component::Size::XSmall).into_any_element())
         } else {
             None
         };
-        let far = steps.map(|steps| steps_strip::figure(steps.list.count()).ml(px(4.)).text_size(app.font_meta).text_color(app.text_soft));
+        let far = far.map(|far| steps_strip::figure(far.count).ml(px(4.)).text_size(app.font_meta).text_color(app.text_soft));
         let automation = self.automation_of(summary, cx).is_some();
         let offers = match archived {
             true => vec![Offer { label: t(cx, "Restore"), act: Self::restore_session, enabled: true }],

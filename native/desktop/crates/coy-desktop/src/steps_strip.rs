@@ -2,8 +2,10 @@
 //! opens the list above it, so that the line stays under the pointer: what is left, what was dropped, what is done, and how far the agents are that
 //! work at the same time (ADR 0036). With a goal, the goal's line stands above this one.
 
+use std::time::Instant;
+
 use coy_i18n::{Arg, Strings};
-use coy_presentation::{AgentSteps, Pace, STANDS_STILL, Step, StepCount, StepState, Steps};
+use coy_presentation::{AgentSteps, Pace, Step, StepCount, StepState, Steps, Stillness};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -37,30 +39,12 @@ enum DoneSteps {
 #[derive(Default)]
 pub struct StepsStrip {
     steps: Option<Steps>,
+    stillness: Stillness,
     /// The line says that the work has stopped.
     is_still: bool,
     stands_still: Option<Task<()>>,
     is_open: bool,
     done: DoneSteps,
-}
-
-/// When the line says that the work has stopped.
-#[derive(Debug, PartialEq, Eq)]
-enum Still {
-    No,
-    AfterAWhile,
-    AtOnce,
-}
-
-/// `None` where it goes on saying what it said.
-fn still(before: Option<Pace>, now: Option<Pace>) -> Option<Still> {
-    match (before, now) {
-        (Some(Pace::Stopped), Some(Pace::Stopped)) => None,
-        // It had stopped before the session was opened.
-        (None, Some(Pace::Stopped)) => Some(Still::AtOnce),
-        (Some(_), Some(Pace::Stopped)) => Some(Still::AfterAWhile),
-        _ => Some(Still::No),
-    }
 }
 
 fn count_in_words(strings: &Strings, count: StepCount) -> String {
@@ -142,18 +126,18 @@ impl StepsStrip {
         }
         let pace = |steps: &Option<Steps>| steps.as_ref().map(|steps| steps.pace);
         let (before, now) = (pace(&self.steps), pace(&steps));
-        if let Some(still) = still(before, now) {
-            self.is_still = still == Still::AtOnce;
-            self.stands_still = (still == Still::AfterAWhile).then(|| {
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(STANDS_STILL).await;
-                    let _ = this.update(cx, |strip, cx| {
-                        strip.is_still = true;
-                        cx.notify();
-                    });
-                })
-            });
-        }
+        let at = Instant::now();
+        self.stillness.follow(now, at);
+        self.is_still = self.stillness.is_still(at);
+        self.stands_still = self.stillness.due(at).map(|due| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(due - at).await;
+                let _ = this.update(cx, |strip, cx| {
+                    strip.is_still = true;
+                    cx.notify();
+                });
+            })
+        });
         if before == Some(Pace::Finished) && now != before {
             self.done = DoneSteps::Folded;
         }
@@ -277,7 +261,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use coy_presentation::{Pace, StepState, Steps};
 
-    use super::{Still, said, still};
+    use super::said;
 
     fn says(steps: &[(&str, StepState)], pace: Pace, is_open: bool) -> String {
         let (count, words) = said(&Strings::new(Locale::Ko), &Steps::for_test(steps, pace), is_open);
@@ -293,15 +277,6 @@ mod tests {
         assert_eq!(says(&some, Pace::GoesOn, true), "단계 3개 중 1개 완료", "the list above it has the step in hand");
         let all = [("설정을 읽는 곳 찾기", Done), ("낡은 값 옮기기", Dropped)];
         assert_eq!([false, true].map(|is_open| says(&all, Pace::Finished, is_open)), ["1/1 | 모든 단계 완료", "1/1 | 모든 단계 완료"]);
-    }
-
-    #[test]
-    fn work_that_was_seen_to_go_on_is_said_to_have_stopped_only_after_a_while() {
-        assert_eq!(still(Some(Pace::GoesOn), Some(Pace::Stopped)), Some(Still::AfterAWhile));
-        assert_eq!(still(Some(Pace::Stopped), Some(Pace::Stopped)), None, "a list that changes does not begin the while anew");
-        assert_eq!(still(None, Some(Pace::Stopped)), Some(Still::AtOnce), "the session is opened");
-        assert_eq!(still(Some(Pace::Stopped), Some(Pace::GoesOn)), Some(Still::No));
-        assert_eq!(still(Some(Pace::Stopped), None), Some(Still::No));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mixdog_app_server_client::Json;
+use mixdog_protocol::ThreadSummary;
 use mixdog_view_model::tool_primitives::display_agent_name;
 
 /// Between two turns nothing works for a moment, when a prompt waits or a goal goes on. Only after this long is work said to have stopped.
@@ -78,6 +79,13 @@ impl HowFar {
         let number = |key: &str| todo[key].as_u64().and_then(|count| usize::try_from(count).ok());
         let count = StepCount { done: number("completed")?, of: number("total")? };
         (count.of > 0).then(|| HowFar { count, in_hand: words(&todo["current"]) })
+    }
+
+    /// As the row of a session in the list says it.
+    pub fn of(summary: &ThreadSummary) -> Option<Self> {
+        let todo = summary.todo.as_ref()?;
+        let count = StepCount { done: todo.completed as usize, of: todo.total as usize };
+        (count.of > 0).then(|| HowFar { count, in_hand: todo.current.clone() })
     }
 }
 
@@ -338,6 +346,14 @@ mod tests {
         for none in [Json::Null, json!({}), json!({ "completed": 0, "total": 0 }), json!({ "completed": "3", "total": 8 }), json!({ "total": 8 })] {
             assert_eq!(read(none), None);
         }
+        let row = |todo: Json| {
+            let row = json!({
+                "id": "s1", "preview": "", "title": "", "updatedAt": 1, "messageCount": 1, "cwd": "/w", "classification": {}, "projectPath": null, "todo": todo
+            });
+            HowFar::of(&serde_json::from_value(row).unwrap()).map(|far| (far.count.done, far.count.of, far.in_hand))
+        };
+        assert_eq!(row(json!({ "completed": 3, "total": 8, "current": "Write tests" })), Some((3, 8, Some("Write tests".into()))), "in the list");
+        assert_eq!([row(Json::Null), row(json!({ "completed": 0, "total": 0 }))], [None, None]);
         let steps = Steps::for_test(&[("a", StepState::Done), ("b", StepState::Dropped), ("c", StepState::Open)], Pace::GoesOn);
         assert_eq!(steps.how_far(), HowFar { count: StepCount { done: 1, of: 2 }, in_hand: Some("c".into()) });
     }

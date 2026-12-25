@@ -975,11 +975,9 @@ impl Inner {
             if let Some(cursor) = &cursor {
                 params["cursor"] = json!(cursor);
             }
-            let sent = client.call_raw("thread/list", params, CallOptions::default()).await?;
-            let page = ThreadListResponse::deserialize(&sent).map_err(|error| PhoneError::Protocol(error.to_string()))?;
+            let page: ThreadListResponse = client.call_typed("thread/list", &params, CallOptions::default()).await?;
             let next = page.next_cursor.filter(|next| !next.is_empty() && cursor.as_ref() != Some(next));
-            // What a summary says of the steps is read from what was sent: the type of a summary knows nothing of it.
-            threads.extend(page.data.into_iter().enumerate().map(|(at, thread)| (thread, sent["data"][at].clone())));
+            threads.extend(page.data);
             cursor = next;
             if cursor.is_none() || shown(&threads) >= wanted {
                 break;

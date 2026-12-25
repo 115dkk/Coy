@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use coy_presentation::listing::{self, SessionIndex};
 use coy_presentation::{Approval, HowFar, Lane};
-use mixdog_app_server_client::{Json, RpcNotification};
+use mixdog_app_server_client::RpcNotification;
 use mixdog_protocol::ThreadSummary;
 
 /// How many sessions a page brings into the list, at least.
@@ -101,14 +101,12 @@ impl SessionList {
         self.meanwhile.clear();
     }
 
-    /// `threads` are on top of what is known, or in place of it when the list was read `anew`, each also as the core sent it; the next page begins
-    /// at `cursor`.
-    pub fn end(&mut self, threads: Vec<(ThreadSummary, Json)>, cursor: Option<String>, anew: bool) {
+    /// `threads` are on top of what is known, or in place of it when the list was read `anew`; the next page begins at `cursor`.
+    pub fn end(&mut self, threads: Vec<ThreadSummary>, cursor: Option<String>, anew: bool) {
         if anew {
             self.index = SessionIndex::default();
         }
-        for (thread, sent) in threads {
-            self.index.tell_how_far(thread.id.as_str(), &sent);
+        for thread in threads {
             self.index.upsert(thread);
         }
         for notification in std::mem::take(&mut self.meanwhile) {
@@ -126,21 +124,21 @@ impl SessionList {
     /// `open`: how far the sessions are whose own lists are known here, which say more than their summaries.
     pub fn view(&self, lanes: &[Lane], asked: &[Approval], open: &HashMap<String, HowFar>) -> Sessions {
         // One that is just being opened has a lane without its list yet.
-        let how_far = |id: &str| open.get(id).or_else(|| self.index.how_far(id)).cloned();
+        let how_far = |summary: &ThreadSummary| open.get(summary.id.as_str()).cloned().or_else(|| HowFar::of(summary));
         let items = self
             .index
             .listed()
             .into_iter()
             .filter(|summary| !self.hiding.contains(summary.id.as_str()))
-            .map(|summary| Session::of(summary, lanes, asked, how_far(summary.id.as_str())))
+            .map(|summary| Session::of(summary, lanes, asked, how_far(summary)))
             .collect();
         Sessions { items, more: self.cursor.is_some(), known: self.known }
     }
 }
 
 /// How many of `threads` the list shows.
-pub(crate) fn shown(threads: &[(ThreadSummary, Json)]) -> usize {
+pub(crate) fn shown(threads: &[ThreadSummary]) -> usize {
     let mut index = SessionIndex::default();
-    index.replace(threads.iter().map(|(thread, _)| thread.clone()).collect());
+    index.replace(threads.to_vec());
     index.listed().len()
 }
