@@ -3,8 +3,8 @@ use std::fs::{self, DirBuilder};
 use std::io;
 use std::path::Path;
 
-use coy_engine_fence::{Fenced, Grounds, enter_after};
-use coy_page_link::Folders;
+use coy_engine_fence::{Fenced, Grounds, Kind, enter_after};
+use coy_page_link::{Folders, Shows};
 
 /// What became of it.
 pub struct Confined {
@@ -17,11 +17,12 @@ pub struct Confined {
 /// Makes the folders of an engine and goes behind the fence with them. It is the first thing that the program does: it must have one thread and
 /// have opened nothing.
 ///
-/// An engine without a fence goes on, since it shows pages of this computer only. Whoever lets it show others has to look at `fence` first.
+/// An engine that shows pages of this computer goes on without a fence. Whoever lets it show others has to look at `fence` first, as [`crate::serve`]
+/// does. `shows` says which of the two it is: behind its fence it cannot reach the folders of the other.
 ///
 /// `read` is what the program has read from its standard input, and all that it gets there. On Windows this process starts another one that reads it
 /// again, and comes back from here only if that did not work ([`enter_after`]).
-pub fn confine(profile: &Path, read: &[u8]) -> io::Result<Confined> {
+pub fn confine(profile: &Path, shows: Shows, read: &[u8]) -> io::Result<Confined> {
     let folders = Folders::beside(profile).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "it is no folder of an engine"))?;
     // Beside cookies. Fontconfig and Mesa put into the first what they work out once. In the caches of the person's lies what other programs
     // run, so an engine may not write there.
@@ -30,7 +31,9 @@ pub fn confine(profile: &Path, read: &[u8]) -> io::Result<Confined> {
     for folder in [profile, &cache, &temp, &frames, &picked] {
         make_private(folder)?;
     }
-    let grounds = Grounds { read: vec![picked], write: vec![profile.into()], share: vec![frames.clone()], ..Grounds::default() };
+    let kind = if shows == Shows::Web { Kind::Web } else { Kind::Here };
+    let others = folders.of_the_other(shows).map_or_else(Vec::new, |other| vec![other.profile(), other.frames(), other.picked()]);
+    let grounds = Grounds { kind, read: vec![picked], write: vec![profile.into()], share: vec![frames.clone()], others };
     let fence = enter_after(&grounds, read).map_err(|error| error.to_string()).and_then(|fenced| holds(&fenced));
     // One engine at a time has them, so what is there was left by one that was killed: a hundred megabytes for each page that it showed. It may have
     // been in the hands of a page, so this is done with no more rights than that one had.

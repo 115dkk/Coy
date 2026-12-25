@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 use coy_frame_channel::{FrameWriter, InputEvent};
-use coy_page_link::{Dialog, Facts, Heard, PageServer, Place, SendError, ToDesktop, ToEngine, at_home, place};
+use coy_page_link::{Dialog, Facts, Heard, PageServer, Place, SendError, Shows, ToDesktop, ToEngine};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
@@ -47,7 +47,7 @@ pub(crate) const LIMITS: Limits = Limits { alone: Duration::from_secs(10), beat:
 /// told would be work for the window that shows it.
 const HEARD: Duration = Duration::from_millis(16);
 
-/// How long after a page of the web was left it may still be heard. It is not gone at once, and nothing tells whose title a title is.
+/// How long after a page that nobody may see was left it may still be heard. It is not gone at once, and nothing tells whose title a title is.
 const ECHO: Duration = Duration::from_secs(2);
 
 /// `about:blank`, where a page goes that has nowhere to go back to.
@@ -58,6 +58,8 @@ pub(crate) fn queue() -> (SyncSender<Wake>, Receiver<Wake>) {
 }
 
 pub(crate) struct Host<E: Engine> {
+    /// Which of the two engines this is. Every address is judged by it.
+    shows: Shows,
     // Dropped in this order: the pages go before their engine.
     pages: BTreeMap<String, Held<E::Page>>,
     engine: E,
@@ -74,6 +76,7 @@ pub(crate) struct Host<E: Engine> {
 }
 
 struct Held<P> {
+    shows: Shows,
     page: P,
     tell: Tell,
     /// The name of the frame channel.
@@ -115,14 +118,17 @@ struct Held<P> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Attach {
+    /// Which of the two engines the desktop means.
+    #[serde(default)]
+    engine: Shows,
     url: String,
     #[serde(default)]
     page_id: Option<String>,
 }
 
 impl<E: Engine> Host<E> {
-    pub fn new(engine: E, core: Core, waker: Waker, (post, hear): (SyncSender<Wake>, Receiver<Wake>), frames: PathBuf, limits: Limits) -> Self {
-        Self { pages: BTreeMap::new(), engine, core, claimed: false, waker, post, hear, frames, limits, links: 0, turned: Instant::now() }
+    pub fn new(shows: Shows, engine: E, core: Core, waker: Waker, (post, hear): (SyncSender<Wake>, Receiver<Wake>), frames: PathBuf, limits: Limits) -> Self {
+        Self { shows, pages: BTreeMap::new(), engine, core, claimed: false, waker, post, hear, frames, limits, links: 0, turned: Instant::now() }
     }
 
     /// Runs until the connection to the core ends.
@@ -214,7 +220,11 @@ impl<E: Engine> Host<E> {
     fn attach(&mut self, params: Value) -> Result<Value, Refusal> {
         let refuse = |code, message: String| Refusal { code, message };
         let failed = |error: &dyn std::fmt::Display| refuse(INTERNAL_ERROR, format!("the page could not be opened: {error}"));
-        let asked: Attach = serde_json::from_value(params).map_err(|_| refuse(INVALID_PARAMS, "url (and pageId) expected".into()))?;
+        let asked: Attach = serde_json::from_value(params).map_err(|_| refuse(INVALID_PARAMS, "url (with pageId and engine) expected".into()))?;
+        let ours = if self.shows == Shows::Web { "the web" } else { "this computer" };
+        if asked.engine != self.shows {
+            return Err(refuse(INVALID_PARAMS, format!("this engine shows pages of {ours}")));
+        }
         let known = asked.page_id.filter(|id| self.pages.contains_key(id));
         let page = match &known {
             Some(id) => id.clone(),
@@ -236,18 +246,20 @@ impl<E: Engine> Host<E> {
             held.show(false);
             return Ok(answer);
         }
-        let url = Url::parse(&asked.url).ok().filter(at_home).ok_or_else(|| refuse(INVALID_PARAMS, "the address is not one of this computer".into()))?;
+        let url = Url::parse(&asked.url).ok().filter(|url| self.shows.takes(url));
+        let url = url.ok_or_else(|| refuse(INVALID_PARAMS, format!("the address is not one of {ours}")))?;
         if self.pages.len() >= self.limits.pages {
             return Err(refuse(INTERNAL_ERROR, "too many pages are open".into()));
         }
         // Whoever knows the name could read the frames, so it is no other name of the page.
         let name = format!("engine-{}-{}", std::process::id(), random().map_err(|error| failed(&error))?);
         let frames = FrameWriter::create(&self.frames, &name, self.limits.frame.0, self.limits.frame.1).map_err(|error| failed(&error))?;
-        let tell = Tell::default();
+        let tell = Tell::of(self.shows);
         let facts = Facts { url: url.to_string(), loading: true, ..Facts::default() };
         tell.facts(|known| known.clone_from(&facts));
         let opened = self.engine.open(&url, tell.clone()).map_err(|error| failed(&error))?;
         let held = Held {
+            shows: self.shows,
             page: opened,
             tell,
             name,
@@ -339,7 +351,7 @@ impl<P: Page> Held<P> {
 
     fn obey(&mut self, message: ToEngine) {
         match message {
-            ToEngine::Navigate { url } => match Url::parse(&url).map(|url| (place(&url), url)) {
+            ToEngine::Navigate { url } => match Url::parse(&url).map(|url| (self.shows.place(&url), url)) {
                 Ok((Place::Here, url)) => {
                     self.broken = false;
                     self.page.navigate(&url);
@@ -496,11 +508,11 @@ impl<P: Page> Held<P> {
         }
     }
 
-    /// The engine asks before it loads an address, but it may learn of one only once it is there: Servo does not say where a redirect leads.
-    /// Such a page is not shown. It goes back where it came from, and the address to the person's browser if it is one for it.
+    /// The second line. An engine asks before it loads an address, that of a redirect included, so none should ever be at one that is not for it. If
+    /// it is, by a way that nobody has thought of, the page is not shown. It goes back where it came from, and the desktop hears of the address.
     fn believe(&mut self, mut facts: Facts) {
         let url = Url::parse(&facts.url).ok();
-        if url.as_ref().is_some_and(at_home) {
+        if url.as_ref().is_some_and(|url| self.shows.takes(url)) {
             let now = Instant::now();
             if self.astray.take().is_some() {
                 self.echo = Some(now + ECHO);
@@ -526,7 +538,7 @@ impl<P: Page> Held<P> {
             self.page.navigate(&nowhere);
         }
         if self.astray.replace(facts.url).is_none()
-            && let Some(url) = url.filter(|url| place(url) == Place::Elsewhere)
+            && let Some(url) = url.filter(|url| self.shows.place(url) == Place::Elsewhere)
         {
             self.say(&ToDesktop::Elsewhere { url: url.into() });
         }

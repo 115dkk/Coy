@@ -5,7 +5,7 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META};
-use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Files, Menu, Page, Painted, Row, Size, Tell, pixels};
+use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Files, Menu, Page, Painted, Row, Shows, Size, Tell, pixels};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent};
 use url::Url;
 
@@ -37,9 +37,16 @@ pub const BUTTONS: [(Button, &str); 6] = [
     (Button::Dialog, "DIALOG"),
 ];
 
-/// Leads to the web, which the page learns only once it is there: so it is with a redirect in Servo.
+/// Leads to where this engine may not go, which the page learns only once it is there. No engine should do that, and the host has a second line for one
+/// that does.
 pub const REDIRECT: &str = "/redirect";
-const LANDED: &str = "https://example.com/landed";
+const LANDED: &str = "/landed";
+
+/// An address that is for the other engine: the web's for the one of this computer, and the other way round.
+fn elsewhere(shows: Shows, path: &str) -> Option<Url> {
+    let origin = if shows == Shows::Web { "http://localhost:3000" } else { "https://example.com" };
+    Url::parse(origin).ok()?.join(path).ok()
+}
 
 pub fn button(at: usize) -> [f32; 4] {
     [16., 104. + 38. * at as f32, 220., 30.]
@@ -120,7 +127,14 @@ impl List {
 
 #[derive(Default)]
 pub struct StandIn {
+    shows: Shows,
     pages: Vec<Weak<RefCell<State>>>,
+}
+
+impl StandIn {
+    pub fn new(shows: Shows) -> Self {
+        Self { shows, pages: Vec::new() }
+    }
 }
 
 impl Engine for StandIn {
@@ -128,6 +142,7 @@ impl Engine for StandIn {
 
     fn open(&mut self, url: &Url, tell: Tell) -> Result<Sheet, EngineError> {
         let mut state = State {
+            shows: self.shows,
             tell,
             history: Vec::new(),
             at: 0,
@@ -155,6 +170,11 @@ impl Engine for StandIn {
         Ok(Sheet(state))
     }
 
+    /// It asks no server for anything, so it reaches none.
+    fn connects(&mut self, _: &Url) -> Result<(), EngineError> {
+        Err(EngineError("a stand-in does not connect".into()))
+    }
+
     fn turn(&mut self) {
         for page in self.pages.iter().filter_map(Weak::upgrade) {
             page.borrow_mut().tick();
@@ -165,6 +185,7 @@ impl Engine for StandIn {
 pub struct Sheet(Rc<RefCell<State>>);
 
 struct State {
+    shows: Shows,
     tell: Tell,
     history: Vec<Url>,
     at: usize,
@@ -275,7 +296,7 @@ impl Page for Sheet {
 
 impl State {
     fn commit(&mut self, url: Url) {
-        let url = if url.path() == REDIRECT { url.join(LANDED).unwrap_or(url) } else { url };
+        let url = if url.path() == REDIRECT { elsewhere(self.shows, LANDED).unwrap_or(url) } else { url };
         self.history.truncate(self.at + 1);
         self.history.push(url);
         self.at = self.history.len() - 1;
@@ -305,9 +326,9 @@ impl State {
             facts.back = self.at > 0;
             facts.forward = self.at + 1 < self.history.len();
         });
-        if self.history[self.at].as_str() == LANDED {
-            // What a page of the web may try before it is left.
-            self.tell.copied("of the web".into());
+        if self.history[self.at].path() == LANDED {
+            // What a page that nobody may see could try before it is left.
+            self.tell.copied("of the other side".into());
             self.asked = Some(self.tell.dialog(DialogKind::Confirm, "Who asks?".into(), None));
             self.opens(Some(Thing::File), |tell| tell.files(Files::default()));
         }
@@ -404,7 +425,7 @@ impl State {
                 let beside = |path: &str| self.history[self.at].join(path).ok().map(String::from);
                 let link = match kind {
                     Some(Thing::Link) => beside("/linked"),
-                    Some(Thing::LinkElsewhere) => Some("https://example.com/linked".into()),
+                    Some(Thing::LinkElsewhere) => elsewhere(self.shows, "/linked").map(String::from),
                     _ => None,
                 };
                 let edits = [(Edit::Cut, writes && self.all), (Edit::Copy, writes && self.all), (Edit::SelectAll, writes && !self.field.is_empty())];
@@ -462,7 +483,7 @@ impl State {
                 }
             }
             Button::Elsewhere => {
-                if let Ok(url) = Url::parse("https://example.com/link") {
+                if let Some(url) = elsewhere(self.shows, "/link") {
                     self.go(&url);
                 }
             }

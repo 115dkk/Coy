@@ -10,7 +10,7 @@ use std::task::{Context, Poll, Wake};
 use std::thread;
 use std::time::Duration;
 
-use coy_page_link::{Incoming, ToDesktop};
+use coy_page_link::{Folders, Incoming, Shows, ToDesktop};
 use futures_core::Stream;
 use serde_json::{Value, json};
 use tungstenite::handshake::server::{Request, Response};
@@ -33,11 +33,20 @@ pub fn data(test: &str) -> PathBuf {
     std::env::temp_dir().join(format!("coy-engine-test-{}-{test}", std::process::id()))
 }
 
-/// Where the core listens, and the line that says so.
+/// Where the core listens, and the line that says so to the engine of this computer. It says no more than a core that knows of no other engine.
 pub fn listen(data: &Path) -> (TcpListener, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("ws://{}/rpc", listener.local_addr().unwrap());
     let start = json!({"endpoint": endpoint, "token": "secret", "hostId": "engine-7", "profile": data.join("engine").join("profile"), "version": "1.2.3"});
+    (listener, format!("{start}\n"))
+}
+
+/// The same for either engine.
+pub fn listen_for(data: &Path, shows: Shows) -> (TcpListener, String) {
+    let (listener, line) = listen(data);
+    let mut start: Value = serde_json::from_str(&line).unwrap();
+    start["shows"] = json!(shows);
+    start["profile"] = json!(Folders::of(data, shows).profile());
     (listener, format!("{start}\n"))
 }
 
