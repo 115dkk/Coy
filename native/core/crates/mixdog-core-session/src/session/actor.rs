@@ -2918,9 +2918,6 @@ impl SessionActor {
                 self.let_go_of_closed_loop();
                 self.recover();
                 if !self.recovering {
-                    // Who waits for the session comes in now, and may read its state before the lines below have run.
-                    self.seed_route_config();
-                    self.seed_todo();
                     self.recovery_ended();
                 }
             }

@@ -437,6 +437,10 @@ impl DirInner {
         if let Some(strip) = deps.shell_strips.strip(&id) {
             state.sections.shell_jobs = Some(strip);
         }
+        // Coy: and so are the steps and the configured values of the route. The actor puts them into its state as well, without a frame, and
+        // a client that came in before its next one had neither.
+        state.sections.todo = mixdog_core_ports::ports::todo_list::snapshot_of(&state.header);
+        state.apply(&Change::Section(mixdog_core_ports::ports::threads::Section::Route(deps.compaction.route_config(&state.header))), None);
         let (ctl_tx, ctl_rx) = mpsc::channel(limits.control_lane);
         let (inbox_tx, inbox_rx) = mpsc::channel(limits.inbox);
         let (prod_tx, prod_rx) = mpsc::channel(limits.producer_lane);

@@ -1797,6 +1797,7 @@ mod sensitive_values;
 mod spinner_and_prompt_history;
 mod stages;
 mod steer;
+mod steps_at_open;
 mod thread_operations;
 mod thread_start;
 mod turn_review;
