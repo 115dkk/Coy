@@ -32,7 +32,7 @@ fn put_over(saved: &mut Value, changes: &Value) {
     }
     for (key, change) in changes {
         match change {
-            Value::Null => drop(saved.as_object_mut().and_then(|saved| saved.remove(key))),
+            Value::Null => drop(saved.as_object_mut().and_then(|saved| saved.shift_remove(key))),
             change => put_over(&mut saved[key], change),
         }
     }

@@ -46,5 +46,5 @@ In place of a page that could not be loaded Servo shows one of its own, in Engli
 
 - Whether anything else connects: `TcpStream`, `UdpSocket` and `lookup_host` in all crates of Servo. WebRTC and the server for developer tools do, and are switched off by default.
 - `cargo test -p servo-net` in the folder above, which needs neither SpiderMonkey nor a display. It loads a picture and a web socket by all of Servo's own way there, with the rule and without, and follows a redirect, and loads pages that are not there. What comes of a page is in the self test of `coy-engine` (`reach`).
-- `cargo test -p servo-fonts --features harfrust` on Windows, for the names of fonts.
+- `cargo test -p servo-fonts` on Windows, for the names of fonts.
 - The releases' own tests are left out, and with them the crates and fonts that they need.

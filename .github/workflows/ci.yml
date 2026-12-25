@@ -1105,7 +1105,7 @@ jobs:
       # Servo's fonts, as Coy has changed them: a family of Windows is found by its name in any language, or a Korean Windows shows boxes.
       - name: Tests of the changed servo-fonts
         if: ${{ !cancelled() && runner.os == 'Windows' }}
-        run: cargo test -p servo-fonts --features harfrust --locked
+        run: cargo test -p servo-fonts --locked
       # The tests say what the fence keeps out. This says what it lets through, in one line: names, the web, fonts and folders.
       - name: Show what is left behind the engine's fence
         if: ${{ !cancelled() }}
