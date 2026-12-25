@@ -11,6 +11,9 @@
 //! `workbench/changes_view/take_over.rs`.
 
 pub mod calls;
+pub mod chip;
+pub mod choice;
+pub mod clearing;
 pub mod refusal;
 pub mod rules;
 

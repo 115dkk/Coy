@@ -30,6 +30,7 @@ use crate::project::{self, Place};
 use crate::run_strip::RunStrip;
 use crate::settings::Category;
 use crate::strings::{self, I18n, elapsed, t};
+use crate::task_folder::{Own, chip::FolderChip, choice::FolderChoice};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
@@ -176,6 +177,9 @@ pub struct Composer {
     place: Option<Place>,
     /// The projects last worked in.
     recent: Rc<Vec<String>>,
+    /// Whether a new task gets a folder of its own, and the one that a session has.
+    folder_choice: Entity<FolderChoice>,
+    folder_chip: Entity<FolderChip>,
     picker: Entity<ModelPicker>,
     running: Option<Running>,
     /// The task is still being started for its first prompt.
@@ -252,12 +256,15 @@ impl Composer {
         let plan = cx.new(PlanLine::new);
         // The button has a mark for a limit that is nearly used up.
         let left = cx.observe(&plan, |_, _, cx| cx.notify());
+        let composer = cx.weak_entity();
         Composer {
             input,
             blocked: None,
             draft,
             place: None,
             recent: Rc::default(),
+            folder_choice: cx.new(|cx| FolderChoice::new(composer, window, cx)),
+            folder_chip: cx.new(|_| FolderChip::default()),
             picker,
             running: None,
             starting: false,
@@ -513,13 +520,14 @@ impl Composer {
     pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, project: Option<&str>, cx: &mut Context<Self>) {
         self.cache.update(cx, |line, _| line.set_core(core));
         self.size.update(cx, |size, _| size.set_core(core));
+        self.folder_choice.update(cx, |choice, cx| choice.set(core, project.filter(|_| thread.is_none()), cx));
         if self.mentions.update(cx, |mentions, _| mentions.set_work(core, thread, project)) {
             self.palette.unmark();
             self.follow_list(cx);
         }
     }
 
-    fn send_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn send_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
         if let EnterOutcome::Send(prompt) = on_enter(false, false, false, &text, !self.attachments.is_empty(), self.blocked.is_none()) {
             self.send(prompt, window, cx);
@@ -747,6 +755,16 @@ impl Composer {
     /// The model and effort beside the send button.
     pub fn picker(&self) -> &Entity<ModelPicker> {
         &self.picker
+    }
+
+    /// Whether the new task gets a folder of its own.
+    pub fn folder_choice(&self) -> &Entity<FolderChoice> {
+        &self.folder_choice
+    }
+
+    /// The folder that the session has for itself.
+    pub fn set_own_folder(&mut self, task: Option<(String, Own)>, cx: &mut Context<Self>) {
+        self.folder_chip.update(cx, |chip, cx| chip.set(task, cx));
     }
 
     /// The runs of ultracode over the field.
@@ -1017,7 +1035,8 @@ impl Composer {
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
-        let line = running.map_or_else(|| t(cx, "Starting session"), |running| running.line(&cx.global::<I18n>().0, now).into());
+        let starting = if self.folder_choice.read(cx).is_own(cx) { "Making the folder of the task…" } else { "Starting session" };
+        let line = running.map_or_else(|| t(cx, starting), |running| running.line(&cx.global::<I18n>().0, now).into());
         let mark = if running.is_some_and(|running| running.waits_for.is_some() && !running.stopping) {
             Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element()
         } else {
@@ -1136,7 +1155,8 @@ impl Render for Composer {
         });
         let card = div().relative().w_full().child(self.palette.measure()).children(list).child(card);
         let chip = project::chip(&cx.entity(), self.place.as_ref(), &self.recent, self.draft, &app, cx);
-        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(div().min_w_0().child(chip));
+        let place = h_flex().min_w_0().child(div().min_w_0().child(chip)).child(self.folder_choice.clone()).child(self.folder_chip.clone());
+        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(place);
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
             if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
                 return;
@@ -1219,6 +1239,7 @@ mod tests {
             "A change counts from the next turn.",
             "The agent keeps only a summary of the conversation so far. You can still read all of it.",
             "Context {{value0}}% used",
+            "Making the folder of the task…",
         ] {
             assert_ne!(ko.t(text), text);
         }
