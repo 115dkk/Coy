@@ -128,6 +128,7 @@
   "The command is on the allowed list.": "此命令在允许列表中。",
   "One forbidden command is enough, and none of them runs.": "只要有一个命令被禁止，就全部不运行。",
   "The command is on the forbidden list.": "此命令在禁止列表中。",
+  "Coy never runs this, whatever the lists say.": "无论列表如何设置，Coy 都不会执行此命令。",
   "Goes the usual way": "按平常方式处理",
   "There is no command in it.": "其中没有命令。",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "{{total}} 个命令中只有 {{allowed}} 个在允许列表中，而所有命令都必须在列表中。由自动模式或批准流程决定。",

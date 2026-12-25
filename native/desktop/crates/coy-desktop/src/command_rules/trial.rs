@@ -40,6 +40,7 @@ fn outcome(check: &CommandCheck) -> Outcome {
         CommandVerdict::Allowed => ("Runs without a question", "The command is on the allowed list.", None),
         CommandVerdict::Forbidden if total > 1 => ("Blocked", "One forbidden command is enough, and none of them runs.", None),
         CommandVerdict::Forbidden => ("Blocked", "The command is on the forbidden list.", None),
+        CommandVerdict::Refused => ("Blocked", "Coy never runs this, whatever the lists say.", None),
         CommandVerdict::Neither if total == 0 => ("Goes the usual way", "There is no command in it.", None),
         CommandVerdict::Neither if allowed > 0 && allowed < total => (
             "Goes the usual way",
@@ -97,7 +98,7 @@ impl CommandRulesPanel {
         };
         let (icon, ink) = match check.verdict {
             CommandVerdict::Allowed => (IconName::CircleCheck, app.success),
-            CommandVerdict::Forbidden => (IconName::Ban, app.danger),
+            CommandVerdict::Forbidden | CommandVerdict::Refused => (IconName::Ban, app.danger),
             CommandVerdict::Neither => (IconName::Minus, app.icon_muted),
         };
         // The rule that is being written counts, too, and is not saved yet.
@@ -221,7 +222,7 @@ mod tests {
         use CommandPartState::{Allowed, Forbidden, Neither, Unreadable};
         let states = [Allowed, Forbidden, Neither, Unreadable];
         let lines = [vec![], vec![Allowed], vec![Allowed, Allowed], vec![Forbidden], vec![Allowed, Neither]];
-        let verdicts = [CommandVerdict::Allowed, CommandVerdict::Forbidden, CommandVerdict::Neither];
+        let verdicts = [CommandVerdict::Allowed, CommandVerdict::Forbidden, CommandVerdict::Refused, CommandVerdict::Neither];
         let outcomes = verdicts.iter().flat_map(|verdict| lines.iter().map(|states| outcome(&check(*verdict, states)))).flat_map(|it| [it.says, it.why]);
         let doubts =
             [CommandDoubt::Unfinished, CommandDoubt::Program, CommandDoubt::Output, CommandDoubt::Variables, CommandDoubt::Construct, CommandDoubt::Hidden];

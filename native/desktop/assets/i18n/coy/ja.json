@@ -128,6 +128,7 @@
   "The command is on the allowed list.": "このコマンドは許可リストにあります。",
   "One forbidden command is enough, and none of them runs.": "禁止されたコマンドが 1 つでもあると、どれも実行されません。",
   "The command is on the forbidden list.": "このコマンドは禁止リストにあります。",
+  "Coy never runs this, whatever the lists say.": "リストの内容にかかわらず、Coy はこのコマンドを実行しません。",
   "Goes the usual way": "通常どおりに処理",
   "There is no command in it.": "コマンドがありません。",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "{{total}} 件中 {{allowed}} 件のコマンドだけが許可リストにあります。すべて必要なため、自動モードまたは承認で判断します。",

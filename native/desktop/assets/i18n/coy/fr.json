@@ -128,6 +128,7 @@
   "The command is on the allowed list.": "La commande figure parmi les commandes autorisées.",
   "One forbidden command is enough, and none of them runs.": "Une seule commande interdite suffit : aucune ne s’exécute.",
   "The command is on the forbidden list.": "La commande figure parmi les commandes interdites.",
+  "Coy never runs this, whatever the lists say.": "Coy n’exécute jamais cela, quoi que disent les listes.",
   "Goes the usual way": "Traitée comme d’habitude",
   "There is no command in it.": "La ligne ne contient aucune commande.",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "{{allowed}} commandes sur {{total}} figurent parmi les commandes autorisées, et toutes doivent y être. Le mode automatique ou une approbation décide.",

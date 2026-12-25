@@ -756,6 +756,14 @@ fn the_page_is_told_what_holds_of_each_command_and_what_the_agent_would_read() {
     let whole = check("npm test", &json!(null), POSIX);
     assert_eq!(serde_json::to_value(whole).unwrap(), json!({ "verdict": "neither", "parts": [{ "text": "npm test", "state": "neither" }], "ignored": [] }));
     assert_eq!(check("npm test", &section, POSIX).verdict, CommandVerdict::Allowed);
+    // What Coy never runs is not told as allowed, and a person's own rule about it keeps its message.
+    let allowed = json!({ "allow": ["rm"] });
+    assert_eq!(check("rm -rf build", &allowed, POSIX).verdict, CommandVerdict::Allowed);
+    let refused = check("rm -rf /", &allowed, POSIX);
+    assert_eq!(refused.verdict, CommandVerdict::Refused);
+    assert!(refused.text.unwrap().starts_with("Error: command blocked by exec policy"));
+    assert_eq!(check("rm -rf /", &json!({}), POSIX).verdict, CommandVerdict::Refused);
+    assert_eq!(check("rm -rf /", &json!({ "allow": ["rm"], "deny": ["rm -rf"] }), POSIX).verdict, CommandVerdict::Forbidden);
 }
 
 #[test]
