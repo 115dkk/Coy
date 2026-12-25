@@ -70,6 +70,20 @@ pub fn tool_state(card: &ToolCard) -> ToolState {
     }
 }
 
+/// Whether the card says that a goal was reached (`true`) or given up; `None` for any other card, and for a call that the core refused.
+pub fn goal_ended(card: &ToolCard) -> Option<bool> {
+    let mut words = card.label_text.split(' ');
+    let (verb, noun) = (words.next()?, words.next_back()?);
+    if noun != "goal" || card.label_text.contains(',') || card.pending || tool_state(card) == ToolState::Failed {
+        return None;
+    }
+    match verb {
+        "Completed" => Some(true),
+        "Blocked" => Some(false),
+        _ => None,
+    }
+}
+
 /// The code a command ended with, from the card's detail line (`Exit 2`).
 fn exit_code(card: &ToolCard) -> Option<i64> {
     card.detail_line.split(" \u{b7} ").find_map(|part| part.trim().strip_prefix("Exit ")?.parse().ok())
@@ -89,7 +103,10 @@ pub fn tool_has_body(card: &ToolCard) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::short_tokens;
+    use serde_json::{Value, json};
+
+    use super::{goal_ended, short_tokens};
+    use crate::{Row, ToolCard};
 
     #[test]
     fn tokens_are_short() {
@@ -97,5 +114,26 @@ mod tests {
         for (tokens, text) in short {
             assert_eq!(short_tokens(tokens), text);
         }
+    }
+
+    fn card(name: &str, input: Value, result: &str, failed: bool) -> ToolCard {
+        let status = if failed { "failed" } else { "completed" };
+        let run = json!({ "result": result, "isError": failed, "startedAt": 1, "completedAt": 2 });
+        let item = json!({ "type": "toolCall", "id": "c", "name": name, "input": input, "run": run, "meta": { "status": status } });
+        let Some(Row::ToolCall { card, .. }) = Row::read(&item) else { panic!("no card: {item}") };
+        *card
+    }
+
+    #[test]
+    fn the_agents_last_word_on_a_goal_is_known_however_it_was_called() {
+        let done = r#"{"goal":{"id":"g","status":"complete"}}"#;
+        assert_eq!(goal_ended(&card("goal", json!({ "action": "complete" }), done, false)), Some(true));
+        assert_eq!(
+            goal_ended(&card("call_tool", json!({ "name": "goal", "arguments": { "action": "block", "blocker": "No key" } }), done, false)),
+            Some(false)
+        );
+        assert_eq!(goal_ended(&card("goal", json!({ "action": "status" }), done, false)), None);
+        assert_eq!(goal_ended(&card("shell", json!({ "command": "echo goal" }), "goal", false)), None);
+        assert_eq!(goal_ended(&card("goal", json!({ "action": "complete" }), "The Goal objective changed since this turn began", true)), None);
     }
 }

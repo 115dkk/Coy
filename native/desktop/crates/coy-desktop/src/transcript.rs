@@ -561,7 +561,7 @@ impl RowView {
         if card.sent.is_some() {
             return self.sent_card(app, cx);
         }
-        if let Some(is_reached) = goal_row::ended(card) {
+        if let Some(is_reached) = rows::goal_ended(card) {
             return goal_row::line(is_reached, app, cx).into_any_element();
         }
         let strings = cx.global::<I18n>().0;

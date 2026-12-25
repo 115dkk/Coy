@@ -18,6 +18,7 @@ use crate::ChangeSet;
 use crate::context_edit::ContextEdit;
 use crate::jobs::{Agent, Board, Job, JobState, Lives};
 use crate::sent_files::{Deliveries, SentCard, names_in_call};
+use crate::steps::Deed;
 use crate::ultracode::{RunCard, Runs, name_in_call};
 
 /// Display fields shared by ordinary and aggregate cards.
@@ -53,6 +54,17 @@ pub struct ToolCard {
     /// The one file that the call reads or changes.
     #[serde(skip)]
     pub file: Option<ToolFile>,
+    /// What the calls of the card did, each kind of it with its count, and how many they are. A card that says what came of work beside the turn
+    /// has none: the call that began it is counted.
+    #[serde(skip)]
+    pub deeds: Vec<Deed>,
+    #[serde(skip)]
+    pub calls: usize,
+    /// When the first of them began and the last one ended, where the core says so.
+    #[serde(skip)]
+    pub began: Option<i64>,
+    #[serde(skip)]
+    pub ended: Option<i64>,
 }
 
 /// A file as a call names it: absolute, or from the folder on that the session works in.
@@ -366,6 +378,12 @@ impl Row {
                 let named = name_in_call(&name, &input).filter(|_| about_run.is_none());
                 let shown = Job::read(&name, &input, &run, &meta).filter(|_| about_run.is_none());
                 let (sent, sends) = (SentCard::read(&run), names_in_call(&name, &input));
+                let (deeds, calls) = match &run.aggregate {
+                    _ if shown.as_ref().is_some_and(|shown| shown.job.report) => (Vec::new(), 0),
+                    Some(group) => (Deed::of_group(group), run.count.map_or(group.call_ids.len(), |n| n as usize)),
+                    None => (Deed::of_call(&name, &input), 1),
+                };
+                let times = [run.started_at, run.completed_at].map(|time| time.filter(|time| *time > 0));
                 fields["args"] = input;
                 if run.result.is_none()
                     && let Some(MaybeBlob::Inline(output)) = output
@@ -390,6 +408,9 @@ impl Row {
                 let model = derive_tool_card_model(&fields, &CardOptions::default());
                 let mut card = Box::new(ToolCard::deserialize(&model).ok()?);
                 (card.summary_is_prose, card.file) = (prose, about_file);
+                (card.deeds, card.calls, [card.began, card.ended]) = (deeds, calls, times);
+                // A beginning without its end says nothing of a card that is done.
+                card.began = card.began.filter(|_| card.pending || card.ended.is_some());
                 if let Some(file) = edited {
                     card.summary_text = file;
                 }
