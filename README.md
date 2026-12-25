@@ -15,7 +15,7 @@ What a pre-release holds:
 - **A native desktop app** on GPUI and GPUI Kit ([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): the session list, the transcript, the composer, approval cards, settings for providers and appearance, and a first-run setup. It replaces Mixdog's Electron app.
 - **The core and the terminal program**: `coyd`, the core the desktop and the terminal both connect to, and `coy`, the terminal program. `coyd` carries the files it reads and needs no JavaScript runtime ([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
 - **A page tab** that shows pages of your own computer, such as the site you are working on, beside the conversation.
-- **Installing and updating** ([ADR 0028](docs/adr/0028-coy-installs-beside-its-older-version.md)) without an administrator, and a way back to the version before.
+- **Installing and updating** ([ADR 0028](docs/adr/0028-coy-installs-beside-its-older-version.md)) without an administrator, or for all accounts of a computer with one, and a way back to the version before.
 - **Its own identity** ([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy keeps its data in `~/.coy` and never reads or changes an installed Mixdog's data. When Coy first starts and finds a Mixdog folder, it offers to copy that folder's settings, sessions and keys into its own ([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
 - **Prompt layers** per model family and per model ([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
 - **Auto mode with rules you write** ([ADR 0013](docs/adr/0013-auto-mode-with-user-written-rules.md), [docs/auto-mode.md](docs/auto-mode.md)). Reasoning effort is always the one you chose; there is no automatic effort ([ADR 0012](docs/adr/0012-no-auto-reasoning-effort.md)).
@@ -31,8 +31,8 @@ What is not there yet:
 
 Get the setup from the newest release on the [Releases page](https://github.com/115dkk/Coy/releases):
 
-- **Windows**: run `coy-setup-win32-x64.exe`. It installs Coy for you alone and needs no administrator. Windows shows a SmartScreen warning because Coy is not signed: choose **More info**, then **Run anyway**.
-- **Linux**: `chmod +x coy-setup-linux-x64`, then run it in a terminal. Coy needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
+- **Windows**: run `coy-setup-win32-x64.exe`. "Only for me" needs no administrator. "For all accounts of this computer" puts Coy into `C:\Program Files\Coy`, and Windows asks for an administrator's rights then and at each update. Windows shows a SmartScreen warning because Coy is not signed: choose **More info**, then **Run anyway**.
+- **Linux**: `chmod +x coy-setup-linux-x64`, then run it in a terminal. With `--all-accounts` it installs Coy into `/opt/coy` for everybody, and `sudo` asks for your password. Coy needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
 
 The setup downloads the newest version and installs it only if it is proven to come from this repository's release workflow. From then on Coy keeps itself up to date: it downloads a new version in the background, once a day at most, and changes to it at the next start. A small mark at the lower left says when one is ready, and **Settings → About** has the choice to be told only, or not to look at all. If a new version does not start twice, the one before it is used again.
 

@@ -15,7 +15,7 @@ Coy는 프리릴리스만 배포합니다. 서명하지 않은 프로그램이�
 - **네이티브 데스크톱 앱**([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): GPUI와 GPUI Kit로 만든 앱으로, 세션 목록, 대화 기록, 입력창, 승인 카드, 모델 제공자와 화면 설정, 처음 실행할 때의 설정 과정이 있습니다. Mixdog의 Electron 앱을 대신합니다.
 - **코어와 터미널 프로그램**: 데스크톱과 터미널이 함께 연결하는 코어 `coyd`와 터미널 프로그램 `coy`입니다. `coyd`는 필요한 파일을 실행 파일 안에 담고 있어 자바스크립트 런타임 없이 동작합니다([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
 - **페이지 탭**: 작업 중인 사이트처럼 내 컴퓨터에서 도는 페이지를 대화 옆에서 볼 수 있습니다.
-- **설치와 업데이트**([ADR 0028](docs/adr/0028-coy-installs-beside-its-older-version.md)): 관리자 권한 없이 설치하고 업데이트하며, 이전 버전으로 되돌릴 수 있습니다.
+- **설치와 업데이트**([ADR 0028](docs/adr/0028-coy-installs-beside-its-older-version.md)): 관리자 권한 없이 설치하고 업데이트하거나, 관리자 권한으로 컴퓨터의 모든 계정에 설치할 수 있습니다. 이전 버전으로 되돌릴 수도 있습니다.
 - **별개의 신원**([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy는 데이터를 `~/.coy`에 저장하고, 설치된 Mixdog의 데이터는 읽거나 바꾸지 않습니다. Coy를 처음 실행할 때 Mixdog 폴더가 있으면 그 폴더의 설정, 세션, 키를 Coy로 복사할지 고르는 화면이 나옵니다([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
 - **프롬프트 레이어**: 모델 계열별, 모델별로 직접 쓴 텍스트를 기본 규칙에 덧붙일 수 있습니다([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
 - **사용자가 작성한 규칙으로 판정하는 자동 모드**([ADR 0013](docs/adr/0013-auto-mode-with-user-written-rules.md), [docs/auto-mode.md](docs/auto-mode.md)). 추론 강도는 언제나 사용자가 고른 값을 쓰고, 자동으로 정하지 않습니다([ADR 0012](docs/adr/0012-no-auto-reasoning-effort.md)).
@@ -31,8 +31,8 @@ Coy는 프리릴리스만 배포합니다. 서명하지 않은 프로그램이�
 
 [릴리스 페이지](https://github.com/115dkk/Coy/releases)의 최신 릴리스에서 설치 프로그램을 받으십시오.
 
-- **윈도**: `coy-setup-win32-x64.exe`를 실행하십시오. 지금 로그인한 계정에만 설치하므로 관리자 권한이 필요 없습니다. Coy는 서명하지 않은 프로그램이라 SmartScreen 경고가 나옵니다. **추가 정보**를 누른 뒤 **실행**을 누르십시오.
-- **리눅스**: `chmod +x coy-setup-linux-x64`를 실행한 뒤 터미널에서 이 파일을 실행하십시오. libxkbcommon, libxkbcommon-x11, libxcb, FreeType과 Vulkan 드라이버가 필요합니다.
+- **윈도**: `coy-setup-win32-x64.exe`를 실행하십시오. "나만 사용"을 고르면 관리자 권한이 필요 없습니다. "이 컴퓨터의 모든 계정"을 고르면 `C:\Program Files\Coy`에 설치하며, 설치할 때와 업데이트할 때마다 윈도가 관리자 권한을 요청합니다. Coy는 서명하지 않은 프로그램이라 SmartScreen 경고가 나옵니다. **추가 정보**를 누른 뒤 **실행**을 누르십시오.
+- **리눅스**: `chmod +x coy-setup-linux-x64`를 실행한 뒤 터미널에서 이 파일을 실행하십시오. `--all-accounts`를 붙이면 모든 계정이 쓸 수 있게 `/opt/coy`에 설치하고, `sudo`가 암호를 묻습니다. libxkbcommon, libxkbcommon-x11, libxcb, FreeType과 Vulkan 드라이버가 필요합니다.
 
 설치 프로그램은 최신 버전을 내려받고, 이 저장소의 릴리스 워크플로에서 만든 파일로 확인될 때만 설치합니다. 설치한 뒤에는 Coy가 자동으로 업데이트됩니다. 새 버전은 하루에 한 번까지 백그라운드에서 내려받고, 다음에 Coy를 시작할 때 바뀝니다. 새 버전이 준비되면 앱 왼쪽 아래에 작은 표시가 나타납니다. **설정 → 정보**에서 알림만 받거나 확인하지 않도록 바꿀 수 있습니다. 새 버전이 두 번 시작되지 않으면 이전 버전이 다시 실행됩니다.
 
