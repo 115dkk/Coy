@@ -17,8 +17,11 @@ import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -28,7 +31,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -75,6 +80,8 @@ class Cores(
     private val note: (String) -> Unit = {},
     private val mayUseNetwork: () -> Boolean = { true },
     private val desk: Deferred<FileDesk?>? = null,
+    /** Where the disk is read. */
+    private val disk: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** [local]: it is reached over the phone's own network. */
@@ -90,6 +97,9 @@ class Cores(
         val broken = ArrayDeque<Long>()
 
         val files = MutableStateFlow<Files>(Files.Opening)
+
+        /** The files are being opened. Whoever does not want them any more takes this away, and they are closed as soon as they are there. */
+        var opening: Job? = null
 
         /** The files of the connection before this one are being closed: two at a time would write the same notes. */
         var closing: Job? = null
@@ -260,34 +270,60 @@ class Cores(
 
     // The files.
 
-    private suspend fun openFiles(id: String, one: Held, connection: CoreConnectionInterface, generation: Int) {
-        one.closing?.join()
-        val desk = desk?.await()
-        if (one.generation != generation) return
-        one.files.value =
-            try {
-                if (desk == null) Files.None else Files.Open(connection.files(desk, ToldOfFiles(id, one, connection, generation)))
-            } catch (failure: PhoneFailure) {
-                note("no files: $failure")
-                Files.None
+    private fun openFiles(id: String, one: Held, connection: CoreConnectionInterface, generation: Int) {
+        val before = one.closing
+        val opening =
+            scope.launch(start = CoroutineStart.LAZY) {
+                val mine = coroutineContext.job
+                before?.join()
+                val desk = desk?.await()
+                if (one.opening != mine) return@launch
+                // The notes of every file that ever passed are read here. That may take a while, and the screen goes on meanwhile.
+                val files =
+                    try {
+                        desk?.let { withContext(disk) { connection.files(it, ToldOfFiles(id, one, connection, generation)) } }
+                    } catch (failure: PhoneFailure) {
+                        note("no files: $failure")
+                        null
+                    } catch (stopped: CancellationException) {
+                        throw stopped
+                    } catch (_: IllegalStateException) {
+                        // The connection was let go of before this came to it.
+                        null
+                    }
+                if (one.opening != mine) {
+                    files?.let { end(it) }
+                    return@launch
+                }
+                one.opening = null
+                one.files.value = if (files == null) Files.None else Files.Open(files)
+                // Whoever waits for one hears that there are none.
+                if (files == null) passing.update { it + (id to Parcels(known = true)) }
             }
-        // Whoever waits for one hears that there are none.
-        if (one.files.value == Files.None) passing.update { it + (id to Parcels(known = true)) }
+        one.opening = opening
+        opening.start()
     }
 
     private fun closeFiles(one: Held) {
         val files = (one.files.value as? Files.Open)?.files
+        val opening = one.opening
+        one.opening = null
         one.files.value = Files.Opening
-        if (files == null) return
+        if (files == null && opening == null) return
         one.closing =
             scope.launch {
-                try {
-                    files.stop()
-                } catch (_: PhoneFailure) {
-                    // Whatever it held, the next one reads from the disk.
-                }
-                (files as? AutoCloseable)?.close()
+                opening?.join()
+                files?.let { end(it) }
             }
+    }
+
+    private suspend fun end(files: CoreFilesInterface) {
+        try {
+            files.stop()
+        } catch (_: PhoneFailure) {
+            // Whatever it held, the next one reads from the disk.
+        }
+        (files as? AutoCloseable)?.close()
     }
 
     /** Takes the news of the files in. They come on a thread of their own. */

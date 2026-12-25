@@ -53,6 +53,7 @@ import dev.dkk115.coy.telling.fileWorkOf
 import dev.dkk115.coy.telling.stayFor
 import dev.dkk115.coy.telling.veil
 import dev.dkk115.coy.ui.Place
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -81,7 +82,10 @@ open class CoyApp : Application() {
     /** Where files land: a folder that the person has chosen, or `Download/Coy`. */
     val landing by lazy { MutableStateFlow(passed.getString(FOLDER, null)?.let(Uri::parse)) }
     private val desk by lazy { scope.async(Dispatchers.IO) { desk() } }
-    val cores by lazy { Cores(scope, note, { network.allowed.value }, desk) }
+    val cores by lazy { Cores(scope, note, { network.allowed.value }, desk, disk) }
+
+    /** Where files are looked for that the library has to read first. A test has it read them at once. */
+    protected open val disk: CoroutineDispatcher get() = Dispatchers.IO
     private val net by lazy { MutableStateFlow(netNow()) }
     val porter: Porter by lazy {
         Porter(cores, sources, passed, net, scope, { computers.started() }, onLost = { computer, files -> fileTeller.lost(computer, files) })

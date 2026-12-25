@@ -13,6 +13,7 @@ import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -39,7 +40,7 @@ class MessagesWithFilesTest {
     private val a = SessionRef("home", "a")
     private val voice = Piece("1", "voice.m4a")
 
-    private fun TestScope.cores() = Cores(backgroundScope, desk = CompletableDeferred<FileDesk?>(FakeDesk())) { 1_000 }.also {
+    private fun TestScope.cores() = Cores(backgroundScope, desk = CompletableDeferred<FileDesk?>(FakeDesk()), disk = Dispatchers.Unconfined) { 1_000 }.also {
         it.add("home", "Home", way = core.way)
         runCurrent()
         core.online()
@@ -127,7 +128,7 @@ class MessagesWithFilesTest {
     fun `what may move is what was said last, also when nobody could hear it at first`() = runTest {
         val desk = FakeDesk()
         val ready = CompletableDeferred<FileDesk?>()
-        val cores = Cores(backgroundScope, desk = ready) { 1_000 }
+        val cores = Cores(backgroundScope, desk = ready, disk = Dispatchers.Unconfined) { 1_000 }
         cores.letMove(Leave(all = true, these = emptySet()))
         runCurrent()
         ready.complete(desk)
@@ -162,7 +163,7 @@ class MessagesWithFilesTest {
     @Test
     fun `a new way to a computer closes the files of the old one first, and forgets them with it`() = runTest {
         val desk = FakeDesk()
-        val cores = Cores(backgroundScope, desk = CompletableDeferred<FileDesk?>(desk)) { 1_000 }
+        val cores = Cores(backgroundScope, desk = CompletableDeferred<FileDesk?>(desk), disk = Dispatchers.Unconfined) { 1_000 }
         cores.add("home", "Home", way = core.way)
         runCurrent()
         val first = core.files.single()

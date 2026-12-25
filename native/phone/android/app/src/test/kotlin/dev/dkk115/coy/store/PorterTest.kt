@@ -83,7 +83,7 @@ class PorterTest {
         onLost = { computer, files -> lost += files.map { "$computer ${it.name} ${it.why}" } },
     ).also { it.start() }
 
-    private fun connected() = Cores(scope, desk = CompletableDeferred<FileDesk?>(desk)).also {
+    private fun connected() = Cores(scope, desk = CompletableDeferred<FileDesk?>(desk), disk = Dispatchers.Unconfined).also {
         it.add("pc", "Office", way = core.way)
         core.online()
     }
@@ -136,7 +136,7 @@ class PorterTest {
         core.files(file("a", FileState.OFFERED))
         porter(cores).answer(listOf(ref("a")), Reply.OnWifi, metered = true)
         // Nobody has told of any file yet.
-        val again = porter(Cores(scope, desk = CompletableDeferred<FileDesk?>(desk)))
+        val again = porter(Cores(scope, desk = CompletableDeferred<FileDesk?>(desk), disk = Dispatchers.Unconfined))
         assertTrue(again.passing.value.wantsWifi)
         core.files(file("a", FileState.PAUSED))
         assertFalse("the person holds it", porter(cores).passing.value.wantsWifi)
@@ -346,7 +346,7 @@ class PorterTest {
 
     @Test
     fun `nor does it go on when it is taken back in the moment in which it is handed over`() {
-        val cores = Cores(scope, desk = CompletableDeferred<FileDesk?>(desk))
+        val cores = Cores(scope, desk = CompletableDeferred<FileDesk?>(desk), disk = Dispatchers.Unconfined)
         val made = CompletableDeferred<Unit>()
         cores.add("pc", "Office") { observer -> made.await().let { core.way(observer) } }
         val porter = porter(cores)
@@ -376,7 +376,12 @@ class PorterTest {
         val main = CoroutineScope(SupervisorJob() + Executors.newSingleThreadExecutor().asCoroutineDispatcher())
         val porter =
             runBlocking(main.coroutineContext) {
-                val cores = Cores(main, desk = CompletableDeferred<FileDesk?>(desk)).also { it.add("pc", "Office", way = core.way) }
+                val cores =
+                    Cores(
+                        main,
+                        desk = CompletableDeferred<FileDesk?>(desk),
+                        disk = Dispatchers.Unconfined,
+                    ).also { it.add("pc", "Office", way = core.way) }
                 yield()
                 core.online()
                 porter(cores, main)

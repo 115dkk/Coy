@@ -20,6 +20,8 @@ import dev.dkk115.coy.core.Way
 import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.store.Gate
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 
 /** The app as it is, with a book of computers that a test writes. */
 class TestApp : CoyApp() {
@@ -33,6 +35,9 @@ class TestApp : CoyApp() {
     fun opens() = yes()
 
     val fakeDesk = FakeDesk()
+
+    /** At once, so that a test sees what comes of it. A core that really runs reads its notes where the app does. */
+    override val disk: CoroutineDispatcher get() = if (System.getProperty("coy.pairing") == null) Dispatchers.Unconfined else super.disk
 
     /** With a core that really runs the library's own. Its descriptors are copies: Android's way to give one away is a device's. */
     override fun desk(): FileDesk? {
