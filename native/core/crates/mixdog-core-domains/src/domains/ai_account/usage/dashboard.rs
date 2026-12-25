@@ -259,7 +259,9 @@ pub fn snapshot_remaining(snapshot: Option<&Value>) -> Option<Known> {
     }
     let source = snapshot_source(snapshot, None);
     let windows = normalise_windows(snapshot.and_then(|s| s.get("quotaWindows")), &source);
-    let usd: Vec<&Value> = windows.iter().filter(|w| nn(w.get("remainingUsd")).is_some()).collect();
+    // What is left of a monthly limit past the plan is nothing that the account holds.
+    let is_limit = |w: &Value| w.get("label").and_then(Value::as_str) == Some("EXTRA");
+    let usd: Vec<&Value> = windows.iter().filter(|w| nn(w.get("remainingUsd")).is_some() && !is_limit(w)).collect();
     if usd.len() == 1 {
         let own = clean(usd[0].get("source"));
         return Some(Known {
@@ -643,36 +645,28 @@ fn openai_credits(balance: &Value) -> Option<Value> {
     Some(Value::Object(out))
 }
 
+/// `balance` is what the account holds, and is null as long as the provider has not said it: the monthly limit beside it says nothing of that.
 fn anthropic_credits(snapshot: Option<&Value>, balance: Option<&Value>) -> Option<Value> {
     let extra = snapshot
         .and_then(|s| s.get("quotaWindows"))
         .and_then(Value::as_array)
         .and_then(|w| w.iter().find(|w| w.get("label").and_then(Value::as_str) == Some("EXTRA")));
-    let spend = balance.filter(|b| nn(b.get("remainingUsd")).is_some());
-    if extra.is_none() && spend.is_none() {
+    let balance = balance.filter(|b| b.is_object());
+    if extra.is_none() && balance.is_none() {
         return None;
     }
-    let pick = |a: Option<&Value>, b: Option<&Value>| -> Option<f64> {
-        match a.filter(|v| !v.is_null()) {
-            Some(v) => nn(Some(v)),
-            None => nn(b),
-        }
-    };
-    let remaining = pick(spend.and_then(|s| s.get("remainingUsd")), extra.and_then(|e| e.get("remainingUsd")));
-    let monthly = pick(spend.and_then(|s| s.get("budgetUsd")), extra.and_then(|e| e.get("limitUsd")));
-    let spent = pick(spend.and_then(|s| s.get("spentUsd")), extra.and_then(|e| e.get("usedUsd")));
+    let of = |on: Option<&Value>, key: &str| on.and_then(|on| nn(on.get(key)));
     let mut out = Map::new();
     out.insert("unit".into(), json!("usd"));
-    let bal = remaining.or_else(|| match (monthly, spent) {
-        (Some(m), Some(s)) => Some((m - s).max(0.0)),
-        _ => None,
-    });
-    out.insert("balance".into(), bal.map_or(Value::Null, n));
-    if let Some(m) = monthly {
-        out.insert("monthlyLimit".into(), n(m));
+    out.insert("balance".into(), of(balance, "remainingUsd").map_or(Value::Null, n));
+    if let Some(limit) = of(balance, "budgetUsd").or_else(|| of(extra, "limitUsd")) {
+        out.insert("monthlyLimit".into(), n(limit));
     }
-    if let Some(s) = spent {
-        out.insert("spent".into(), n(s));
+    if let Some(spent) = of(balance, "spentUsd").or_else(|| of(extra, "usedUsd")) {
+        out.insert("spent".into(), n(spent));
+    }
+    if let Some(currency) = balance.map(|b| clean(b.get("currency"))).filter(|currency| !currency.is_empty()) {
+        out.insert("currency".into(), json!(currency));
     }
     Some(Value::Object(out))
 }

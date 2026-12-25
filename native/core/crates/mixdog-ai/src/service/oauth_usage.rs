@@ -24,13 +24,13 @@ use serde_json::Value;
 use super::usage_normalize as norm;
 use super::usage_normalize::Obj;
 use super::usage_normalize::clean;
-use super::usage_normalize::normalize_anthropic_usage;
 use super::usage_normalize::normalize_codex_rate_limits;
 use super::usage_normalize::normalize_codex_reset_credits;
 use super::usage_normalize::normalize_openai_wham_usage;
 use super::usage_normalize::num_or;
 use super::usage_normalize::or_truthy;
 use super::usage_normalize::soonest_codex_reset_credit;
+use super::usage_normalize::{add_prepaid_credits, lacks_prepaid_credits, normalize_anthropic_usage};
 use crate::accounts::ACCOUNT_PROVIDERS;
 use crate::accounts::AccountStore;
 use crate::accounts::QuotaWindowInput;
@@ -795,7 +795,32 @@ impl OAuthUsage {
         if !res.ok() {
             return Err(status_error("anthropic oauth usage", res.status));
         }
-        Ok(normalize_anthropic_usage(&res.json()?, "anthropic-oauth", now_ms()))
+        let data = res.json()?;
+        let mut usage = normalize_anthropic_usage(&data, "anthropic-oauth", now_ms());
+        if let Some(usage) = usage.as_mut().filter(|_| lacks_prepaid_credits(&data)) {
+            let organization = auth.as_ref().and_then(|auth| auth.pointer("/identity/organizationId")).and_then(Value::as_str);
+            if let Some(credits) = self.anthropic_prepaid_credits(organization, &headers).await {
+                add_prepaid_credits(usage, &credits);
+            }
+        }
+        Ok(usage)
+    }
+
+    /// What the organization of an account holds in credits, as Claude Code asks for it. The usage names only a monthly limit. `None` if
+    /// nobody says so: then the balance stays unknown.
+    async fn anthropic_prepaid_credits(&self, organization: Option<&str>, headers: &[(String, String)]) -> Option<Value> {
+        let get = async |address: &str| {
+            let answer = self.deps.http.get(address, headers, FETCH_TIMEOUT).await.ok().filter(UsageResponse::ok)?;
+            answer.json().ok()
+        };
+        // A sign-in that was taken over from another program may not say which organization it belongs to.
+        let profile = if organization.is_none() { get("https://api.anthropic.com/api/oauth/profile").await } else { None };
+        let organization = organization.or_else(|| profile.as_ref()?.pointer("/organization/uuid")?.as_str())?;
+        // It becomes part of an address, so it is to be an id and nothing else.
+        if organization.len() != 36 || !organization.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+            return None;
+        }
+        get(&format!("https://api.anthropic.com/api/oauth/organizations/{organization}/prepaid/credits")).await
     }
 
     // Grok
