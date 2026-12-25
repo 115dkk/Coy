@@ -1837,6 +1837,22 @@
       ],
       "type": "object"
     },
+    "CommandRulesCheckParams": {
+      "description": "Params of `commandRules/check`.",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "rules": {
+          "description": "The `commandRules` section as the page has it now. A rule in it that does not read is named in the answer."
+        }
+      },
+      "required": [
+        "command",
+        "rules"
+      ],
+      "type": "object"
+    },
     "ComputerBridgeAbortParams": {
       "description": "Params of `computer/bridge/abort` (desktop -> core).",
       "properties": {
@@ -17041,6 +17057,29 @@
       "required": [
         "id",
         "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "What the person's lists of commands, saved or not, make of a command line on this computer (ADR 0031): the verdict, each command in the line, and what an agent would read if it is forbidden. Runs nothing and reads no file. For the Settings page of this machine.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "commandRules/check"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/CommandRulesCheckParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
       ],
       "type": "object"
     },

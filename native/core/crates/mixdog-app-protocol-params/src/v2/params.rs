@@ -49,6 +49,16 @@ pub struct ModelListParams {
 #[serde(deny_unknown_fields)]
 pub struct AutoModeModelsParams {}
 
+/// Params of `commandRules/check`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CommandRulesCheckParams {
+    pub command: String,
+    /// The `commandRules` section as the page has it now. A rule in it that does not read is named in the answer.
+    pub rules: JsonValue,
+}
+
 /// Params of `feedback/upload`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]

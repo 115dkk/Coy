@@ -26,8 +26,11 @@ mod matching;
 mod parse;
 mod posix;
 mod powershell;
+mod service;
 #[cfg(test)]
 mod tests;
+
+pub use service::CommandRulesService;
 
 use carriers::Load;
 use matching::Rule;
