@@ -9,6 +9,7 @@
 //!
 //! - `link.rs` asks the core for the page and has the thread that carries frames, input and words.
 //! - `sheet.rs` is the page as an element, `input.rs` what a person does in it, `dialog.rs` what a script of it asks.
+//! - `bars.rs` has the scroll bars over it.
 //! - `choice.rs` is the list of a `<select>`, `files.rs` the files that a page wants, `menu.rs` the menu of the right button.
 //! - `picked.rs` brings files to where the engine can read them.
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one. `field.rs` is the field that has them.
@@ -19,6 +20,7 @@
 //! asked for meanwhile.
 
 mod address;
+mod bars;
 mod choice;
 mod dialog;
 mod field;
@@ -63,6 +65,7 @@ use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
 pub use address::{in_code, in_output};
+use bars::{Bars, Shade};
 use choice::List;
 use dialog::Asked;
 use known::{Lacks, Site};
@@ -297,6 +300,8 @@ pub struct PageDocument {
     /// Finds out whether anybody answers where the page has gone by itself.
     checking: Option<Task<()>>,
     picture: Option<Picture>,
+    bars: Bars,
+    shade: Shade,
     /// The room for the page, and what the engine was told of it.
     room: Option<Room>,
     told: Option<Room>,
@@ -394,6 +399,8 @@ impl PageDocument {
             slow: None,
             checking: None,
             picture: None,
+            bars: Bars::default(),
+            shade: Shade::default(),
             room: None,
             told: None,
             telling: None,
@@ -801,7 +808,10 @@ impl PageDocument {
             }
             ToDesktop::Caret { x, y, width, height } => self.take_text_at(Some(Bounds::new(point(px(x), px(y)), size(px(width), px(height)))), window, cx),
             ToDesktop::CaretGone => self.take_text_at(None, window, cx),
-            ToDesktop::Extent(_) => {}
+            ToDesktop::Extent(extent) => {
+                self.bars.told(extent);
+                cx.notify();
+            }
             // Both ends judge an address, so that neither has to be believed.
             ToDesktop::Open { url } => {
                 let Ok(url) = Url::parse(&url) else { return };
@@ -964,6 +974,7 @@ impl PageDocument {
 
     fn forget_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.link, self.caret, self.composing, self.held) = (None, None, None, 0);
+        self.bars.forget();
         self.cursor = CursorStyle::Arrow;
         self.facts = Facts::default();
         self.has_icon(None, cx);
@@ -1008,6 +1019,13 @@ impl PageDocument {
                 this.tell_room(cx);
             });
         }));
+    }
+
+    /// Tells the engine where a bar has put the page. That is asked for with each frame of the window, and so said no more often than that.
+    fn tell_place(&self) {
+        if let Some([x, y]) = self.bars.wishes(Instant::now()) {
+            self.say(ToEngine::ScrollTo { x, y });
+        }
     }
 
     /// Whether the keys are the page's, or those of what it has opened.
@@ -1081,8 +1099,12 @@ impl PageDocument {
     // The picture.
 
     /// Takes the newest frame if there is one, and gives back the one that it replaces.
-    fn take_picture(&mut self) -> Option<Arc<RenderImage>> {
+    fn take_picture(&mut self, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         let picture = self.link.as_ref()?.pipe.picture()?;
+        if std::mem::replace(&mut self.shade, picture.shade) != picture.shade {
+            // The bars were laid out before this frame was there.
+            cx.notify();
+        }
         self.picture.replace(picture).map(|before| before.image)
     }
 
@@ -1467,7 +1489,7 @@ impl Render for PageDocument {
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, window, _| this.modifiers_changed(event.modifiers, window)))
             .map(|face| match instead {
                 Some(instead) => face.child(instead),
-                None => face.child(Sheet(cx.entity())).children(open),
+                None => face.child(Sheet(cx.entity())).children(self.is_there().then(|| self.bars()).into_iter().flatten()).children(open),
             });
         v_flex()
             .id("page")

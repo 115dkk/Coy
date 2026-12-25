@@ -32,6 +32,7 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
+use super::bars::Shade;
 use crate::connection::Core;
 
 const ATTACH: &str = "browser/surface/attach";
@@ -182,6 +183,7 @@ pub struct Picture {
     pub height: u32,
     /// The colour of its last corner, for the room beside it until there is a frame of the new size.
     pub edge: Hsla,
+    pub shade: Shade,
 }
 
 /// What the thread does next.
@@ -341,8 +343,9 @@ fn picture(frame: &Frame<'_>) -> Option<Picture> {
     let part = |part: u8| f32::from(part) / 255.;
     let edge = Rgba { r: part(red), g: part(green), b: part(blue), a: 1. }.into();
     // GPUI takes the bytes in the engine's order, blue first, whatever the name of the buffer says.
+    let shade = Shade::of(&bytes, width as usize, height as usize);
     let image = RenderImage::new([image::Frame::new(image::RgbaImage::from_raw(width, height, bytes)?)]);
-    Some(Picture { image: Arc::new(image), width, height, edge })
+    Some(Picture { image: Arc::new(image), width, height, edge, shade })
 }
 
 #[cfg(test)]

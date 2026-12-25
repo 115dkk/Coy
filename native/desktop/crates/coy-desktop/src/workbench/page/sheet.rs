@@ -88,6 +88,8 @@ impl Element for Sheet {
                 page.leave_list(cx);
             }
             page.tell_room(cx);
+            page.bars.has_room(Bounds::new(page.origin, bounds.size));
+            page.tell_place();
         });
         window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
@@ -104,7 +106,7 @@ impl Element for Sheet {
     ) {
         let (origin, picture, shape) = self.0.update(cx, |page, cx| {
             // The one before is still on the screen, and goes once this one is there.
-            if let Some(before) = page.take_picture()
+            if let Some(before) = page.take_picture(cx)
                 && let Err(error) = window.drop_image(before)
             {
                 log::warn!("a frame was not given back: {error:#}");
