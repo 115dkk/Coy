@@ -32,6 +32,16 @@ On Windows the system connects as well. Asked to judge a certificate, it fetches
 - **What Servo has for place, camera, notifications and the like is switched off or not built in.** Where a page could still ask, no answer means no. The list is in `native/coy-engine/README.md`.
 - **A name that leads into the house gives an error in the tab** and does not go to the person's own browser by itself, as decision 2 has it: the engine learns of it only when it connects, and Servo tells the program nothing of a load that failed. A name that says so itself (`nas.local`, `wiki.corp`, a lone word) is told apart before.
 
+## Found in the second step, the desktop (2026-12-25)
+
+- **The desktop opens the web when it is started with `COY_WEB_IN_TAB=1`**, for the trial. Without that the tab behaves as before, words included. One function says so (`web_is_open` in `workbench/page/leads.rs`), and it alone changes once the trial has passed. The feature `the-web` of the desktop and of the page link is gone.
+- **Pages are kept at the core by the connection they were asked for on**, and the client comes back by itself after its connection was lost. So each page is asked for again then, by its name and with its engine. This held for pages of this computer before there was a second engine.
+- **Whoever is signed in already does nothing on the page that signs them in.** It sends them back at once, and nobody has clicked in it. So what the person did up to ten seconds before counts as well, but only for the server on this computer that they came from. For any other address of this computer the page of the web has to be clicked or typed in.
+- **A page that leads on by itself is no station.** Going back to it would lead on again. That is a page that nobody has touched and that has nothing to go back to within its engine.
+- **A tab that pages have sent to and fro more than five times in ten seconds stays where it is** until the person does something.
+- **A link that asks for a tab of its own and leads to the other side replaces the page.** The engine says of both that the page wants to go elsewhere (`Elsewhere` in `coy-page-link`), and the desktop cannot tell them apart.
+- **Within the web only the engine sees where a link leads.** When it is a site that is known not to work, the desktop learns of it with the address and stops the load. A request or two has gone out by then.
+
 ## In which order
 
 1. The core and the engine: the two kinds, the rule, the names on Windows, the count of pages. A person sees no difference.
