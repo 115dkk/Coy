@@ -5,12 +5,15 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+use mixdog_core_api::domain::common::AbsPath;
 use mixdog_core_api::domain::tool::ToolError;
 use mixdog_core_api::domain::tool::ToolErrorCode;
 use mixdog_rt::InteractiveIo;
 use mixdog_rt::LaneToken;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
+
+use crate::fs::common::lexical_path;
 
 /// The rule a refusal names.
 const RULE: &str = "settings-file";
@@ -19,16 +22,43 @@ fn same_name(a: &Path, b: &Path) -> bool {
     a.file_name().zip(b.file_name()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
 }
 
+/// Every path that the call could write. The tools take several arguments for one and pass over what is no text or empty, so each is
+/// read by itself. `None` for a patch whose files cannot be told.
+fn written(tool: &str, args: &Value, cwd: &Path) -> Option<Vec<PathBuf>> {
+    let resolved = |base: &AbsPath, raw: &str| lexical_path(base, raw).ok().map(|path| path.as_path().to_path_buf());
+    let cwd = AbsPath::new(cwd.to_path_buf())?;
+    let text = |key: &str| args.get(key).and_then(Value::as_str);
+    match tool {
+        "write" | "edit" => Some(["path", "file_path", "to"].into_iter().filter_map(text).filter_map(|raw| resolved(&cwd, raw)).collect()),
+        "apply_patch" => {
+            let base = match text("base_path").filter(|raw| !raw.trim().is_empty()) {
+                Some(raw) => lexical_path(&cwd, raw).ok()?,
+                None => cwd,
+            };
+            let files = crate::fs::ApplyPatchTool::parse_targets(args)?;
+            Some(files.iter().filter_map(|(raw, _)| resolved(&base, raw)).collect())
+        }
+        _ => Some(Vec::new()),
+    }
+}
+
+/// Whether the file's name stands in a call that cannot be taken apart.
+fn names(args: &Value, settings: &Path) -> bool {
+    let name = settings.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
+    args.to_string().to_lowercase().contains(&name)
+}
+
 /// The refusal of a file tool's call that would write `settings`, or `None`.
 pub(super) async fn refusal(settings: &Path, tool: &str, args: &Value, cwd: &Path, io: Option<InteractiveIo>, cancel: &CancellationToken) -> Option<ToolError> {
-    // Only a path of that name is looked up, so other edits cost nothing.
-    let named: Vec<PathBuf> =
-        super::auto_mode::edit_targets(tool, args, cwd)?.into_iter().map(|(path, _)| path).filter(|path| same_name(path, settings)).collect();
-    if named.is_empty() {
-        return None;
-    }
-    let written = named.iter().any(|path| path == settings) || linked(named, settings.to_owned(), io, cancel).await;
-    written.then(|| {
+    let refused = match written(tool, args, cwd) {
+        None => names(args, settings),
+        Some(mut paths) => {
+            // Only a path of that name is looked up, so other edits cost nothing.
+            paths.retain(|path| same_name(path, settings));
+            !paths.is_empty() && (paths.iter().any(|path| path == settings) || linked(paths, settings.to_owned(), io, cancel).await)
+        }
+    };
+    refused.then(|| {
         ToolError::new(
             ToolErrorCode::DeniedByPolicy { rule: RULE.into() },
             format!(
@@ -82,8 +112,14 @@ mod tests {
         }
         assert!(refused("write", json!({ "file_path": "mixdog-config.json", "content": "{}" })).await, "from its own folder");
         assert!(refused("edit", json!({ "file_path": "a.json", "op": "move", "to": "mixdog-config.json" })).await, "another file put in its place");
+        // What a tool passes over does not hide the path that it takes.
+        assert!(refused("edit", json!({ "file_path": 7, "path": "mixdog-config.json", "new_string": "{}" })).await);
+        assert!(refused("write", json!({ "file_path": "", "path": " MIXDOG-CONFIG.json ", "content": "{}" })).await);
         let patch = "*** Begin Patch\n*** Update File: mixdog-config.json\n@@\n-a\n+b\n*** End Patch";
         assert!(refused("apply_patch", json!({ "patch": patch })).await);
+        assert!(refused("apply_patch", json!({ "patch": patch, "base_path": "../data" })).await);
+        assert!(refused("apply_patch", json!({ "patch": "*** Update mixdog-config.json, please" })).await, "what cannot be read is not let through");
+        assert!(!refused("apply_patch", json!({ "patch": "*** Update notes.json, please" })).await);
         assert!(!refused("write", json!({ "file_path": "notes.json", "content": "{}" })).await);
         assert!(!refused("write", json!({ "file_path": dir.path().join("mixdog-config.json"), "content": "{}" })).await, "another folder's file of that name");
         assert!(!refused("read", json!({ "file_path": "mixdog-config.json" })).await, "reading is no writing");
