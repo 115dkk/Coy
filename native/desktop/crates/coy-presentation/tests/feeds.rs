@@ -995,9 +995,9 @@ async fn a_call_of_ultracode_that_was_refused_says_what_it_was_to_run() {
 }
 
 fn sent(id: &str, files: Json) -> Json {
-    let meta = json!({"code":"send-to-phone", "missing":[], "phone":"ph1", "files":files});
+    let meta = json!({"code":"send-to-phone", "missing":[], "phone":"ph1", "phoneName":"Old name", "files":files});
     json!({"type":"toolCall", "id":id, "name":"send_to_phone", "input":{"paths":["out/app.apk"]}, "meta":{"status":"completed"},
-        "run":{"toolMeta":meta, "result":"Offered 1 file to \"Old name\".", "completedAt":1_000, "startedAt":1_000}})
+        "run":{"toolMeta":meta, "result":"Offered 1 file.", "completedAt":1_000, "startedAt":1_000}})
 }
 
 fn transfer(id: &str, state: &str, held: u64) -> Json {

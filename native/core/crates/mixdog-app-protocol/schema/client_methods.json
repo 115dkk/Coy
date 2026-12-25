@@ -25289,6 +25289,13 @@
             "null"
           ]
         },
+        "phoneName": {
+          "description": "Code `send-to-phone`: what that phone was called then.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "runId": {
           "description": "Code `ultracode`: the run the call is about.",
           "type": [
@@ -25319,6 +25326,15 @@
         "name": {
           "description": "Without its folder: a phone reads this too.",
           "type": "string"
+        },
+        "size": {
+          "description": "How large it was when it was offered, in bytes. The core forgets a transfer after a while, and this stays.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "transfer": {
           "description": "The id by which `files/list` and `files/changed` say how far it is.",

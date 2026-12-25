@@ -8310,6 +8310,10 @@ runId?: string,
  */
 phone?: string,
 /**
+ * Code `send-to-phone`: what that phone was called then.
+ */
+phoneName?: string,
+/**
  * Code `send-to-phone`: the files of the call, in its order.
  */
 files: Array<ToolMetaFile>, };
@@ -8326,6 +8330,10 @@ name: string,
  * The id by which `files/list` and `files/changed` say how far it is.
  */
 transfer?: string,
+/**
+ * How large it was when it was offered, in bytes. The core forgets a transfer after a while, and this stays.
+ */
+size?: number,
 /**
  * A code of `files/send`, or one of the tool's own: `folder`, `refused` (the session may not read it), `declined` (the
  * person did not agree to a file that can hold a secret), `nobodyToAsk` (no person was there to), `stopped`.

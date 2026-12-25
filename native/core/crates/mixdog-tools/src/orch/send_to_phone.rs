@@ -314,10 +314,16 @@ impl SendToPhoneTool {
     fn meta(phone: &PairedPhone, rows: &[Row]) -> ToolMeta {
         let name = |asked: &str| asked.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(asked).to_owned();
         let files = rows.iter().map(|row| match &row.fate {
-            Ok((offered, _)) => ToolMetaFile { name: offered.name.clone(), transfer: Some(offered.transfer.clone()), why: None },
-            Err(why) => ToolMetaFile { name: name(&row.asked), transfer: None, why: Some(why.code.to_owned()) },
+            Ok((offered, size)) => ToolMetaFile { name: offered.name.clone(), transfer: Some(offered.transfer.clone()), size: Some(*size), why: None },
+            Err(why) => ToolMetaFile { name: name(&row.asked), transfer: None, size: None, why: Some(why.code.to_owned()) },
         });
-        ToolMeta { code: SEND_TO_PHONE_META.to_owned(), phone: Some(phone.id.clone()), files: files.collect(), ..ToolMeta::default() }
+        ToolMeta {
+            code: SEND_TO_PHONE_META.to_owned(),
+            phone: Some(phone.id.clone()),
+            phone_name: Some(phone.name.clone()),
+            files: files.collect(),
+            ..ToolMeta::default()
+        }
     }
 }
 

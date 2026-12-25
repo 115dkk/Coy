@@ -166,9 +166,9 @@ Do not wait for that. Do not send them again.\n\
     assert!(!failed, "two of them go");
     assert_eq!(
         meta,
-        json!({ "code": "send-to-phone", "missing": [], "phone": "id of Pixel", "files": [
-            { "name": "app.apk", "transfer": format!("{:032x}", 1) },
-            { "name": "notes.md", "transfer": format!("{:032x}", 2) },
+        json!({ "code": "send-to-phone", "missing": [], "phone": "id of Pixel", "phoneName": "Pixel", "files": [
+            { "name": "app.apk", "transfer": format!("{:032x}", 1), "size": 6 },
+            { "name": "notes.md", "transfer": format!("{:032x}", 2), "size": 5 },
             { "name": "gone.txt", "why": "noSuchFile" },
             { "name": "sub", "why": "folder" },
             { "name": "full", "why": "tooMany" },

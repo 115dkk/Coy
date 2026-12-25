@@ -532,6 +532,9 @@ pub struct ToolMeta {
     /// Code `send-to-phone`: the phone the files are for, as `reach/read` names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone: Option<String>,
+    /// Code `send-to-phone`: what that phone was called then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone_name: Option<String>,
     /// Code `send-to-phone`: the files of the call, in its order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ToolMetaFile>,
@@ -554,6 +557,10 @@ pub struct ToolMetaFile {
     /// The id by which `files/list` and `files/changed` say how far it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transfer: Option<String>,
+    /// How large it was when it was offered, in bytes. The core forgets a transfer after a while, and this stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub size: Option<u64>,
     /// A code of `files/send`, or one of the tool's own: `folder`, `refused` (the session may not read it), `declined` (the
     /// person did not agree to a file that can hold a secret), `nobodyToAsk` (no person was there to), `stopped`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

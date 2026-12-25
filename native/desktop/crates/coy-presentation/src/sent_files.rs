@@ -9,7 +9,7 @@ pub use mixdog_app_protocol::v2::files::{FileFailure, FileState, FileTransfer};
 use mixdog_app_protocol::v2::reach::{ReachListening, ReachState};
 use mixdog_app_server_client::Json;
 use mixdog_protocol::item::ToolRun;
-use mixdog_protocol::{MaybeBlob, SEND_TO_PHONE_META, ToolMetaFile};
+use mixdog_protocol::{SEND_TO_PHONE_META, ToolMetaFile};
 use mixdog_view_model::tool_primitives::normalize_tool_name;
 
 /// The tool's name.
@@ -37,8 +37,8 @@ pub struct SentCard {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SentFile {
     pub name: String,
-    /// As the answer of the call has it, which is rounded.
-    told_size: Option<u64>,
+    /// How large it was when it was offered.
+    then: Option<u64>,
     fate: Fate,
 }
 
@@ -145,24 +145,16 @@ impl SentCard {
     /// The files of a call; `None` for any other call, and for one that found no phone to send them to.
     pub(crate) fn read(run: &ToolRun) -> Option<Self> {
         let meta = run.tool_meta.as_ref().filter(|meta| meta.code == SEND_TO_PHONE_META && !meta.files.is_empty())?;
-        let answer = match &run.result {
-            Some(MaybeBlob::Inline(answer)) => answer.as_str(),
-            _ => "",
-        };
-        // `Offered 2 files to "Pixel". The phone …`, then a line for each file: `- app.apk (2.8 MB): offered`.
-        let (first, rest) = answer.split_once('\n').unwrap_or((answer, ""));
-        let called = first.split_once(" to \"").and_then(|(_, rest)| Some(rest.rsplit_once("\".")?.0.to_owned()));
-        let sizes: Vec<_> = rest.lines().map(told_size).collect();
-        let sizes = Some(sizes).filter(|sizes| sizes.len() == meta.files.len()).unwrap_or_else(|| vec![None; meta.files.len()]);
-        let files = meta.files.iter().zip(sizes).map(|(ToolMetaFile { name, transfer, why }, told_size)| SentFile {
+        let files = meta.files.iter().map(|ToolMetaFile { name, transfer, size, why }| SentFile {
             name: name.clone(),
-            told_size,
+            then: *size,
             fate: match transfer {
                 Some(transfer) => Fate::Offered { transfer: transfer.clone(), known: Known::Unsaid, queued: false },
                 None => Fate::Kept(why.clone().unwrap_or_default()),
             },
         });
-        Some(Self { phone: meta.phone.clone().unwrap_or_default(), called, files: files.collect(), now: PhoneNow::default() })
+        let phone = meta.phone.clone().unwrap_or_default();
+        Some(Self { phone, called: meta.phone_name.clone(), files: files.collect(), now: PhoneNow::default() })
     }
 
     /// The phone's name now, else the one that it had then.
@@ -251,7 +243,7 @@ impl SentFile {
     }
 
     pub fn size(&self) -> Option<u64> {
-        self.here().map(|held| held.size).or(self.told_size)
+        self.here().map(|held| held.size).or(self.then)
     }
 
     /// The bytes that are on the phone.
@@ -286,13 +278,6 @@ pub(crate) fn names_in_call(tool: &str, input: &Json) -> Option<String> {
     let paths = input["paths"].as_array()?.iter().filter_map(Json::as_str);
     let names: Vec<_> = paths.map(|path| path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path)).collect();
     Some(names.join(", "))
-}
-
-/// The size in a line of the answer.
-fn told_size(line: &str) -> Option<u64> {
-    let (count, unit) = line.strip_suffix("): offered")?.rsplit_once(" (")?.1.split_once(' ')?;
-    let unit = [("bytes", 1.), ("kB", 1e3), ("MB", 1e6), ("GB", 1e9), ("TB", 1e12)].into_iter().find(|(name, _)| *name == unit)?.1;
-    Some((count.parse::<f64>().ok()? * unit).round() as u64)
 }
 
 /// What the core has said of all transfers and phones, for the cards of every conversation.
@@ -456,15 +441,15 @@ mod tests {
         ReachState::deserialize(json!({ "enabled": enabled, "port": 1, "listener": listener, "phones": [phone] })).unwrap()
     }
 
-    fn run(files: Json, answer: &str) -> ToolRun {
-        let meta = json!({ "code": "send-to-phone", "missing": [], "phone": "ph1", "files": files });
-        ToolRun::deserialize(json!({ "toolMeta": meta, "result": answer })).unwrap()
+    fn run(files: Json) -> ToolRun {
+        let meta = json!({ "code": "send-to-phone", "missing": [], "phone": "ph1", "phoneName": "My old phone", "files": files });
+        ToolRun::deserialize(json!({ "toolMeta": meta, "result": "" })).unwrap()
     }
 
     /// A card with a file for each id.
     fn card(ids: &[&str]) -> SentCard {
         let files: Vec<_> = ids.iter().map(|id| json!({ "name": id, "transfer": id })).collect();
-        SentCard::read(&run(json!(files), "")).unwrap()
+        SentCard::read(&run(json!(files))).unwrap()
     }
 
     /// What a card says of its first file.
@@ -475,23 +460,19 @@ mod tests {
 
     #[test]
     fn a_call_says_which_files_it_sent_and_why_not_the_others() {
-        let files = json!([{ "name": "app.apk", "transfer": "a" }, { "name": "gone.txt", "why": "noSuchFile" }, { "name": "b (1)", "transfer": "b" }]);
-        let answer = "Offered 2 of 3 files to \"My \"old\" phone\". The phone fetches them by itself; on mobile data it asks the user first. Do not wait for \
-                      that. Do not send them again.\n- out/app.apk (2.8 MB): offered\n- gone.txt: not sent: there is no such file\n- b (1) (512 bytes): offered";
-        let card = SentCard::read(&run(files.clone(), answer)).unwrap();
-        assert_eq!((card.phone.as_str(), card.name()), ("ph1", Some("My \"old\" phone")));
-        assert_eq!(card.files.iter().map(SentFile::size).collect::<Vec<_>>(), [Some(2_800_000), None, Some(512)]);
+        let files = json!([
+            { "name": "app.apk", "transfer": "a", "size": 2_834_112 },
+            { "name": "gone.txt", "why": "noSuchFile" },
+            { "name": "b (1)", "transfer": "b", "size": 512 },
+        ]);
+        let card = SentCard::read(&run(files)).unwrap();
+        assert_eq!((card.phone.as_str(), card.name()), ("ph1", Some("My old phone")));
+        assert_eq!(card.files.iter().map(SentFile::size).collect::<Vec<_>>(), [Some(2_834_112), None, Some(512)]);
         assert_eq!(card.files.iter().map(SentFile::transfer).collect::<Vec<_>>(), [Some("a"), None, Some("b")]);
         assert_eq!([0, 1].map(|at| card.standing(&card.files[at], NOW)), [Standing::Unsaid, Standing::NotSent("noSuchFile")]);
-        // Without the answer's own words there are still the files.
-        let bare = SentCard::read(&run(files, "")).unwrap();
-        assert_eq!((bare.name(), bare.files.len(), bare.files[0].size()), (None, 3, None));
-        let none =
-            SentCard::read(&run(json!([{ "name": "x", "why": "folder" }]), "Error: the file was not offered to \"Pixel\".\n- x: not sent: it is a folder"));
-        assert_eq!(none.unwrap().name(), Some("Pixel"));
         assert!(SentCard::read(&ToolRun::deserialize(json!({ "toolMeta": { "code": "other", "files": [] } })).unwrap()).is_none());
         assert!(SentCard::read(&ToolRun::default()).is_none());
-        assert!(SentCard::read(&run(json!([]), "")).is_none(), "the answer says more than a card without files");
+        assert!(SentCard::read(&run(json!([]))).is_none(), "the answer says more than a card without files");
     }
 
     #[test]
