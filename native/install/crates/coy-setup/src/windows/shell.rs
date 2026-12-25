@@ -296,3 +296,60 @@ pub fn read_shortcut(path: &Path) -> io::Result<(PathBuf, Option<String>)> {
     })
     .map_err(|error: windows::core::Error| error.into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{LPARAM, Program, System as _, ThisSystem, WM_CLOSE, WPARAM};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use windows::Win32::Foundation::{HWND, LRESULT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW, WS_POPUP,
+        WS_VISIBLE,
+    };
+    use windows::core::{PCWSTR, w};
+
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+
+    unsafe extern "system" fn counts(window: HWND, message: u32, wide: WPARAM, long: LPARAM) -> LRESULT {
+        if message == WM_CLOSE {
+            ASKED.fetch_add(1, Ordering::Relaxed);
+            return LRESULT(0);
+        }
+        // SAFETY: as the system has called this.
+        unsafe { DefWindowProcW(window, message, wide, long) }
+    }
+
+    fn window(class: PCWSTR, style: windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE) -> HWND {
+        let of_class = WNDCLASSW { lpfnWndProc: Some(counts), lpszClassName: class, ..WNDCLASSW::default() };
+        // SAFETY: the class has a name that ends with a zero, and a procedure that is there for as long as the program.
+        unsafe {
+            RegisterClassW(&raw const of_class);
+            CreateWindowExW(WINDOW_EX_STYLE(0), class, w!("Coy"), style, 0, 0, 10, 10, None, None, None, None).unwrap()
+        }
+    }
+
+    /// How often the windows of this program were asked to close.
+    fn asked() -> usize {
+        ThisSystem.close(&Program { id: std::process::id(), path: "coy-desktop.exe".into() });
+        let mut message = MSG::default();
+        // SAFETY: the messages of this thread, whose windows are made here.
+        while unsafe { PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+            // SAFETY: as above.
+            unsafe { DispatchMessageW(&raw const message) };
+        }
+        ASKED.swap(0, Ordering::Relaxed)
+    }
+
+    #[test]
+    fn a_coy_that_waits_in_the_tray_is_asked_by_the_window_of_its_icon() {
+        let first = window(w!("Coy tests"), WS_POPUP | WS_VISIBLE);
+        assert_eq!(asked(), 1, "one that has no icon, by each window that somebody sees");
+        let icon = window(w!("Coy.Tray"), WS_POPUP);
+        assert_eq!(asked(), 1, "closing the others would only have it wait");
+        for window in [first, icon] {
+            // SAFETY: a window of this thread.
+            unsafe { DestroyWindow(window) }.unwrap();
+        }
+        assert_eq!(asked(), 0);
+    }
+}
