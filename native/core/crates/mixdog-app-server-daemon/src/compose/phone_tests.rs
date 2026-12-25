@@ -99,16 +99,45 @@ struct World {
     paired: mixdog_reach_wire::pairing::Paired,
 }
 
-#[allow(clippy::disallowed_methods, reason = "a test reads discovery and opens a local socket")]
 async fn world(dir: &std::path::Path) -> World {
+    let mut alone = without_phones(dir, None).await;
+    let Handset { invitation, key, paired } = alone.pair(0, "phone").await;
+    let Alone { core, serving, outgoing, pc, ssh, screens: _ } = alone;
+    World { core, serving, outgoing, pc, ssh, invitation, key, paired }
+}
+
+/// The same core before anybody paired a phone.
+struct Alone {
+    core: Arc<super::ComposedCore>,
+    serving: crate::serving::Serving,
+    outgoing: Arc<mixdog_app_server::Outgoing>,
+    pc: Socket,
+    ssh: Socket,
+    screens: tokio::sync::mpsc::UnboundedReceiver<mixdog_reach::screen::stand_in::StandInScreen>,
+}
+
+/// What a phone keeps of its pairing.
+struct Handset {
+    invitation: Invitation,
+    key: Arc<SoftwareKey>,
+    paired: mixdog_reach_wire::pairing::Paired,
+}
+
+/// `model`: where the provider of the sessions answers; nowhere without one.
+#[allow(clippy::disallowed_methods, reason = "a test reads discovery, writes settings and opens a local socket")]
+async fn without_phones(dir: &std::path::Path, model: Option<&str>) -> Alone {
     let tokens = mixdog_rt::testing::tokens();
     let log = crate::daemon_log::DaemonLog::new(dir.join("daemon.log"), tokens.maintenance_io, mixdog_rt::CancellationToken::new());
     let config = super::tests::config(dir, log, mixdog_rt::CancellationToken::new());
     crate::compose_test_support::seed_default_model(&config.data_dir);
+    if let Some(model) = model {
+        let settings = config.data_dir.join("mixdog-config.json");
+        std::fs::write(&settings, std::fs::read_to_string(&settings).unwrap().replace("http://127.0.0.1:9", model)).unwrap();
+    }
     let outgoing = config.outgoing.clone();
     let root = config.runtime_root.clone();
     let core = Arc::new(super::compose(&tokens, config).await.unwrap());
-    let (screen, mut screens) = StandIn::new();
+    let (screen, screens) = StandIn::new();
     assert!(core.reach().screen.set(screen).is_ok());
     let serving = crate::serving::start(
         &tokens,
@@ -128,36 +157,42 @@ async fn world(dir: &std::path::Path) -> World {
     let free = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
     let state = call(&mut pc, 1, "reach/write", json!({"opId":"0190f3c2-7a31-7c00-8000-000000000520","port":free})).await;
     assert_eq!(state["result"]["port"], free, "{state}");
-    let start = call(
-        &mut pc,
-        2,
-        "reach/pairing/start",
-        json!({"opId":"0190f3c2-7a31-7c00-8000-000000000521","look":{"locale":"en","theme":"dark","reducedMotion":true}}),
-    )
-    .await;
-    assert!(start["result"]["pairingId"].is_string(), "{start}");
-    let mut screen = screens.recv().await.unwrap();
-    assert!(matches!(screen.shown().await, Some(ToScreen::Look(_))));
-    assert_eq!(screen.shown().await, Some(ToScreen::Intro));
-    screen.press(FromScreen::Ready).await;
-    screen.press(FromScreen::Start).await;
-    let Some(ToScreen::Code { invitation }) = screen.shown().await else { panic!("no invitation") };
-    let invitation = Invitation::from_text(invitation.as_str()).unwrap();
-    let key = Arc::new(SoftwareKey::generate().unwrap());
-    let mut pair = Phone::dial(&invitation, key.clone(), Alpn::Pairing).await;
-    let (side, hello) = PhoneSide::begin(&invitation, &key.public_key(), &PhoneDescription::new("phone", "test").unwrap()).unwrap();
-    pair.say(hello).await;
-    let reveal = side.challenge(&pair.hear().await).unwrap();
-    pair.say(reveal.reveal()).await;
-    let compares = reveal.sent();
-    let Some(ToScreen::Compare { code, .. }) = screen.shown().await else { panic!("no comparison") };
-    assert_eq!(compares.code(), &code);
-    screen.press(FromScreen::Matches).await;
-    let paired = compares.answer(&pair.hear().await).unwrap();
-    assert!(matches!(screen.shown().await, Some(ToScreen::Paired { .. })));
-    screen.press(FromScreen::Leave).await;
-    drop(screen);
-    World { core, serving, outgoing, pc, ssh, invitation, key, paired }
+    Alone { core, serving, outgoing, pc, ssh, screens }
+}
+
+impl Alone {
+    /// Pairs the `nth` phone over the stand-in screen.
+    async fn pair(&mut self, nth: u64, name: &str) -> Handset {
+        let start = call(
+            &mut self.pc,
+            2 + nth,
+            "reach/pairing/start",
+            json!({"opId":format!("0190f3c2-7a31-7c00-8000-0000000005{}1", 2 + nth),"look":{"locale":"en","theme":"dark","reducedMotion":true}}),
+        )
+        .await;
+        assert!(start["result"]["pairingId"].is_string(), "{start}");
+        let mut screen = self.screens.recv().await.unwrap();
+        assert!(matches!(screen.shown().await, Some(ToScreen::Look(_))));
+        assert_eq!(screen.shown().await, Some(ToScreen::Intro));
+        screen.press(FromScreen::Ready).await;
+        screen.press(FromScreen::Start).await;
+        let Some(ToScreen::Code { invitation }) = screen.shown().await else { panic!("no invitation") };
+        let invitation = Invitation::from_text(invitation.as_str()).unwrap();
+        let key = Arc::new(SoftwareKey::generate().unwrap());
+        let mut pair = Phone::dial(&invitation, key.clone(), Alpn::Pairing).await;
+        let (side, hello) = PhoneSide::begin(&invitation, &key.public_key(), &PhoneDescription::new(name, "test").unwrap()).unwrap();
+        pair.say(hello).await;
+        let reveal = side.challenge(&pair.hear().await).unwrap();
+        pair.say(reveal.reveal()).await;
+        let compares = reveal.sent();
+        let Some(ToScreen::Compare { code, .. }) = screen.shown().await else { panic!("no comparison") };
+        assert_eq!(compares.code(), &code);
+        screen.press(FromScreen::Matches).await;
+        let paired = compares.answer(&pair.hear().await).unwrap();
+        assert!(matches!(screen.shown().await, Some(ToScreen::Paired { .. })));
+        screen.press(FromScreen::Leave).await;
+        Handset { invitation, key, paired }
+    }
 }
 
 #[test]
