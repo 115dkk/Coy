@@ -1,4 +1,7 @@
-//! What stands between a page's tab and the engine: the call that has the core give us a page, and a thread with the page's two channels.
+//! What stands between a page's tab and the engine: whoever has the core give us a page and keep it, and a thread with the page's two channels.
+//!
+//! **Why a page is kept.** The core counts a page as one of the connection that asked for it, and ends an engine that no connection has a page of.
+//! So when the connection was lost and is back, the page is asked for once more by its name ([`Stay`]).
 //!
 //! **Why a thread.** The frames lie in memory that both programs share (`coy-frame-channel`), and nothing tells that there is a new one, so
 //! somebody has to look. The thread looks often while something moves, now and then while the page rests, and not at all while nobody sees
@@ -18,10 +21,13 @@ use coy_frame_channel::{Frame, FrameReader, InputEvent};
 use coy_page_link::{Incoming, PageClient, SendError, ToEngine};
 use gpui_kit::{Hsla, RenderImage, Rgba, SharedString};
 use mixdog_app_protocol::v1::{CapabilityState, ENGINE_NOT_INSTALLED};
-use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachParams;
+pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachParams as Wanted;
 pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachResult as Way;
-use mixdog_app_server_client::{CallOptions, ClientError, ErrorData, ProtocolClient, ProtocolClientExt};
+use mixdog_app_server_client::engine::Client;
+use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ErrorData, ProtocolClient, ProtocolClientExt};
+use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
 
 use crate::connection::Core;
 
@@ -51,14 +57,94 @@ pub fn is_offered(core: &Core) -> bool {
     core.client.server().capabilities.browser_engine == CapabilityState::Available
 }
 
-/// Asks for a page at an address of this computer, or for the way back to `page`. The core starts the engine for it if none runs, which can
-/// take some seconds.
-pub fn attach(core: &Core, url: String, page: Option<String>) -> impl Future<Output = Result<Way, NoPage>> + Send + use<> {
-    let client = core.client.clone();
-    let params = BrowserSurfaceAttachParams { url, page_id: page };
-    // An answer that nobody waits for any more leaves a page without a desktop, which the engine closes by itself.
-    let asking = core.spawn_while_wanted(async move { client.call_typed(ATTACH, &params, CallOptions::default()).await });
-    async move { asking.await.unwrap_or(Err(ClientError::ClientClosed)).map_err(|error| refused(&error)) }
+/// What becomes of a page at the core.
+#[derive(Debug)]
+pub enum Told {
+    /// There is no connection. The page is asked for as soon as there is one.
+    Waits,
+    /// The core is asked. A page that has a link gets another one, and the engine drops the one before.
+    Asks,
+    /// The core starts the engine for it if none runs, which can take some seconds.
+    Given(Way),
+    /// There is no page, and it is not asked for again.
+    Refused(NoPage),
+}
+
+/// A page that is this desktop's for the core. It is until the receiver that came with it is dropped.
+pub struct Stay {
+    address: watch::Sender<String>,
+}
+
+impl Stay {
+    /// Asks for a page, or for the way back to one, and again each time that the connection was lost and is back.
+    pub fn begin(core: &Core, wanted: Wanted) -> (Stay, UnboundedReceiver<Told>) {
+        let (address, at) = watch::channel(wanted.url.clone());
+        let (tell, told) = unbounded_channel();
+        drop(core.spawn(keep(core.client.clone(), wanted, at, tell)));
+        (Stay { address }, told)
+    }
+
+    /// Where the page is by now. An engine that does not know the page any more opens another one there.
+    pub fn is_at(&self, address: &str) {
+        self.address.send_if_modified(|at| {
+            let moved = at != address;
+            if moved {
+                address.clone_into(at);
+            }
+            moved
+        });
+    }
+}
+
+async fn keep(client: Arc<Client>, mut wanted: Wanted, address: watch::Receiver<String>, tell: UnboundedSender<Told>) {
+    // Before the first look at the connection, so that none is missed.
+    let mut events = client.events();
+    let mut waits = !is_ready(&client);
+    loop {
+        if waits && (tell.send(Told::Waits).is_err() || !is_back(&client, &mut events, &tell).await) {
+            break;
+        }
+        address.borrow().clone_into(&mut wanted.url);
+        if tell.send(Told::Asks).is_err() {
+            return;
+        }
+        match client.call_typed(ATTACH, &wanted, CallOptions::default()).await.map_err(|error| refused(&error)) {
+            Ok(way) => {
+                let way: Way = way;
+                wanted.page_id = Some(way.page_id.clone());
+                let _ = tell.send(Told::Given(way));
+                waits = false;
+                if !is_back(&client, &mut events, &tell).await {
+                    break;
+                }
+            }
+            // It broke while the core was asked.
+            Err(NoPage::NotConnected) => waits = true,
+            Err(why) => return drop(tell.send(Told::Refused(why))),
+        }
+    }
+    let _ = tell.send(Told::Refused(NoPage::NotConnected));
+}
+
+fn is_ready(client: &Client) -> bool {
+    matches!(client.status(), ConnectionStatus::Ready { .. })
+}
+
+/// Waits until the connection was made anew. `false` when nobody wants the page any more, and when there will be no connection.
+async fn is_back(client: &Client, events: &mut broadcast::Receiver<ClientEvent>, tell: &UnboundedSender<Told>) -> bool {
+    loop {
+        let event = tokio::select! {
+            event = events.recv() => event,
+            () = tell.closed() => return false,
+        };
+        match event {
+            Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => return true,
+            Ok(ClientEvent::Status(ConnectionStatus::Closed { .. })) | Err(RecvError::Closed) => return false,
+            // A new connection may be among what was missed. To ask once too often does no harm.
+            Err(RecvError::Lagged(_)) if is_ready(client) => return true,
+            _ => {}
+        }
+    }
 }
 
 fn refused(error: &ClientError) -> NoPage {
@@ -249,9 +335,12 @@ fn picture(frame: &Frame<'_>) -> Option<Picture> {
 mod tests {
     use coy_frame_channel::{Damage, FrameWriter};
     use coy_page_link::{Heard, PageServer};
+    use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine;
+    use mixdog_app_server_client::mock::MockNetwork;
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::connection::tests::{answered, connected_over, greeted, sent};
 
     const WAIT: Duration = Duration::from_secs(5);
 
@@ -318,6 +407,52 @@ mod tests {
         assert_eq!((pause(Duration::ZERO), pause(Duration::from_millis(100))), (SOON, SOON));
         // A caret that blinks every half second.
         assert_eq!(pause(Duration::from_millis(200)), REST);
+    }
+
+    async fn told(news: &mut UnboundedReceiver<Told>) -> Told {
+        tokio::time::timeout(WAIT, news.recv()).await.expect("news of the page").unwrap()
+    }
+
+    /// Without this the engine ends twenty seconds after the connection was lost, and the tab says that the page has crashed.
+    #[tokio::test]
+    async fn a_page_is_asked_for_again_on_each_new_connection() {
+        let net = Arc::new(MockNetwork::default());
+        let (client, conn, _) = connected_over(net.clone()).await;
+        let (address, at) = watch::channel("http://localhost:3000/".to_owned());
+        let (tell, mut news) = unbounded_channel();
+        let wanted = Wanted { url: address.borrow().clone(), engine: BrowserSurfaceEngine::Web, page_id: None };
+        tokio::spawn(keep(client, wanted, at, tell));
+        let way = |page: &str| json!({ "pageId": page, "address": "127.0.0.1:4000", "token": "t" });
+        let asked = |page: Option<&str>, url: &str| {
+            let mut params = json!({ "url": url, "engine": "web" });
+            if let Some(page) = page {
+                params["pageId"] = json!(page);
+            }
+            (ATTACH.to_owned(), params)
+        };
+        assert_eq!(answered(&conn, way("p1")).await, asked(None, "http://localhost:3000/"));
+        assert!(matches!(told(&mut news).await, Told::Asks));
+        assert!(matches!(told(&mut news).await, Told::Given(way) if way.page_id == "p1"));
+
+        address.send_replace("http://localhost:3000/cart".into());
+        conn.server_close(1006, "gone");
+        let conn = net.accept().await;
+        greeted(&conn).await;
+        assert_eq!(answered(&conn, way("p1")).await, asked(Some("p1"), "http://localhost:3000/cart"), "the same page of the same engine");
+        assert!(matches!(told(&mut news).await, Told::Asks), "the window knows of it before the engine drops the old link");
+        assert!(matches!(told(&mut news).await, Told::Given(_)));
+
+        // Lost once more, and then also while the core is asked. What the engine gives the next time is another page.
+        conn.server_close(1006, "gone");
+        let conn = net.accept().await;
+        greeted(&conn).await;
+        assert_eq!(sent(&conn).await["params"]["pageId"], "p1");
+        conn.server_close(1006, "gone");
+        let conn = net.accept().await;
+        greeted(&conn).await;
+        assert_eq!(answered(&conn, way("p2")).await, asked(Some("p1"), "http://localhost:3000/cart"));
+        assert!(matches!([told(&mut news).await, told(&mut news).await, told(&mut news).await], [Told::Asks, Told::Waits, Told::Asks]));
+        assert!(matches!(told(&mut news).await, Told::Given(way) if way.page_id == "p2"));
     }
 
     #[test]

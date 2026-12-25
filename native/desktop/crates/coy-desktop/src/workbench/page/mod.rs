@@ -39,6 +39,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine;
 use mixdog_app_server_client::{ConnectionStatus, ProtocolClient};
 use url::Url;
 
@@ -54,7 +55,7 @@ use crate::working_mark::WorkingMark;
 pub use address::{in_code, in_output};
 use choice::List;
 use dialog::Asked;
-use link::{NoPage, Order, Picture, Pipe, Way};
+use link::{NoPage, Order, Picture, Pipe, Stay, Told, Wanted, Way};
 use menu::Offer;
 use sheet::{Room, Sheet};
 
@@ -218,6 +219,29 @@ impl Hand {
     }
 }
 
+/// What it means that a link has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    /// The core is asked for the next one, and the engine drops a link when it gives another.
+    Renewed,
+    /// With the core goes its engine. The page comes back with both.
+    WithTheCore,
+    /// The engine or the page has crashed.
+    Alone,
+    NotConnected,
+}
+
+impl End {
+    fn of(asks_core: bool, status: Option<&ConnectionStatus>) -> End {
+        match status {
+            _ if asks_core => End::Renewed,
+            Some(ConnectionStatus::Reconnecting { .. }) => End::WithTheCore,
+            Some(ConnectionStatus::Ready { .. }) => End::Alone,
+            Some(ConnectionStatus::Closed { .. }) | None => End::NotConnected,
+        }
+    }
+}
+
 /// The connection to the engine.
 struct Linked {
     pipe: Pipe,
@@ -239,6 +263,10 @@ pub struct PageDocument {
     link: Option<Linked>,
     /// The engine's name for the page, to find it again.
     page: Option<String>,
+    /// Keeps the page at the core, and hears what becomes of it there.
+    stay: Option<(Stay, Task<()>)>,
+    /// The core is asked for a link. If there is one already, the engine drops it when it gives the next, and that is no crash.
+    asks_core: bool,
     /// It was to be loaded, so its tab was shown.
     begun: bool,
     shown: bool,
@@ -326,6 +354,8 @@ impl PageDocument {
             icon: None,
             link: None,
             page: None,
+            stay: None,
+            asks_core: false,
             begun: false,
             shown: false,
             coming: None,
@@ -455,6 +485,10 @@ impl PageDocument {
         let Some(url) = self.url.clone() else { return };
         self.leaves(window, cx);
         self.begun = true;
+        if self.link.is_none() {
+            // It may still be asked for the page at another address.
+            self.leave_core();
+        }
         if !self.is_there() {
             self.comes(cx);
         }
@@ -466,18 +500,11 @@ impl PageDocument {
         cx.emit(DocumentEvent::Changed);
         self.coming = Some(cx.spawn_in(window, async move |this, cx| {
             let answers = asking.await;
-            let attaching = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.asks = false;
                 cx.emit(DocumentEvent::Changed);
-                if answers {
-                    return this.enter(&url, cx);
-                }
-                this.is_silent(cx);
-                None
+                if answers { this.enter(&url, window, cx) } else { this.is_silent(cx) }
             });
-            let Ok(Some(attaching)) = attaching else { return };
-            let way = attaching.await;
-            let _ = this.update_in(cx, |this, window, cx| this.attached(way, window, cx));
         }));
     }
 
@@ -506,49 +533,88 @@ impl PageDocument {
     }
 
     /// Somebody answers there: the page goes, or the core is asked for one.
-    fn enter(&mut self, url: &Url, cx: &mut Context<Self>) -> Option<impl Future<Output = Result<Way, NoPage>> + use<>> {
-        if self.link.is_some() {
-            let again = self.facts.url == url.as_str();
-            self.say(if again { ToEngine::Reload } else { ToEngine::Navigate { url: url.to_string() } });
-            // The engine says so too, once it gets to it. A page that keeps it busy may hold that up for long.
-            self.facts.loading = true;
-            cx.emit(DocumentEvent::Changed);
-            cx.notify();
-            return None;
+    fn enter(&mut self, url: &Url, window: &mut Window, cx: &mut Context<Self>) {
+        if self.link.is_none() {
+            return self.ask_core(url.to_string(), window, cx);
         }
-        let core = self.core.clone();
-        // The call waits for the connection, and the person is not to wait for nothing in particular.
-        if !core.as_ref().is_some_and(|core| matches!(core.client.status(), ConnectionStatus::Ready { .. })) {
-            self.forget_picture();
-            self.stands(State::NoPage(NoPage::NotConnected), cx);
-        }
-        Some(link::attach(&core?, url.to_string(), self.page.clone()))
+        let again = self.facts.url == url.as_str();
+        self.say(if again { ToEngine::Reload } else { ToEngine::Navigate { url: url.to_string() } });
+        // The engine says so too, once it gets to it. A page that keeps it busy may hold that up for long.
+        self.facts.loading = true;
+        cx.emit(DocumentEvent::Changed);
+        cx.notify();
     }
 
-    fn attached(&mut self, way: Result<Way, NoPage>, window: &mut Window, cx: &mut Context<Self>) {
-        let opened = way.and_then(|way| {
-            let folders = folders().ok_or_else(|| NoPage::Failed("nobody knows where Coy's folder is".into()))?;
-            let opened = Pipe::open(&way, folders.frames()).map_err(|error| NoPage::Failed(error.to_string().into()))?;
-            Ok((way, opened))
+    /// Has the core give a page, and keep it as this desktop's from then on.
+    fn ask_core(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_core();
+        let Some(core) = &self.core else { return self.has_no_page(NoPage::NotConnected, cx) };
+        let (stay, mut told) = Stay::begin(core, Wanted { url, engine: BrowserSurfaceEngine::Here, page_id: self.page.clone() });
+        let hears = cx.spawn_in(window, async move |this, cx| {
+            while let Some(told) = told.recv().await {
+                if this.update_in(cx, |this, window, cx| this.hear_core(told, window, cx)).is_err() {
+                    return;
+                }
+            }
         });
-        let (way, (pipe, mut incoming, mut news)) = match opened {
-            Ok(opened) => opened,
-            Err(why) => {
+        self.stay = Some((stay, hears));
+    }
+
+    /// The core is asked no more, and the page is no longer this desktop's for it.
+    fn leave_core(&mut self) {
+        (self.stay, self.asks_core) = (None, false);
+    }
+
+    fn hear_core(&mut self, told: Told, window: &mut Window, cx: &mut Context<Self>) {
+        match told {
+            // The person is not to wait for nothing in particular. A page that is there does not need the core.
+            Told::Waits => self.has_no_page(NoPage::NotConnected, cx),
+            Told::Asks => {
+                self.asks_core = true;
+                if self.link.is_none() && !matches!(self.state, State::Comes { .. }) {
+                    self.comes(cx);
+                }
+            }
+            Told::Given(way) => self.attached(way, window, cx),
+            Told::Refused(why) => {
                 if let NoPage::Failed(words) = &why {
                     log::warn!("there is no page: {words}");
                 }
-                let lost = why == NoPage::NotConnected;
-                self.stands(State::NoPage(why), cx);
-                // It broke while the core was asked. The next call waits until it is there again.
-                if lost && self.core.as_ref().is_some_and(|core| matches!(core.client.status(), ConnectionStatus::Reconnecting { .. })) {
-                    self.load(window, cx);
-                }
-                return;
+                self.has_no_page(why, cx);
             }
-        };
-        if matches!(self.state, State::NoPage(_)) {
+        }
+    }
+
+    /// The core gives none. One that has a link stays as long as that lives.
+    fn has_no_page(&mut self, why: NoPage, cx: &mut Context<Self>) {
+        self.asks_core = false;
+        if self.link.is_none() {
+            self.forget_picture();
+            self.stands(State::NoPage(why), cx);
+        }
+    }
+
+    fn attached(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+        self.asks_core = false;
+        if self.link.is_some() && self.page.as_ref() == Some(&way.page_id) {
+            // The engine has given up what was open, and tells of its questions once more.
+            self.forget_open(window, cx);
+        } else if self.link.is_some() {
+            // It did not know the page any more, and this is another one.
+            self.forget_page(window, cx);
             self.comes(cx);
         }
+        let opened = folders().ok_or_else(|| "nobody knows where Coy's folder is".to_owned());
+        let opened = opened.and_then(|folders| Pipe::open(&way, folders.frames()).map_err(|error| error.to_string()));
+        let (pipe, mut incoming, mut news) = match opened {
+            Ok(opened) => opened,
+            Err(why) => {
+                self.link = None;
+                self.leave_core();
+                log::warn!("there is no page: {why}");
+                return self.has_no_page(NoPage::Failed(why.into()), cx);
+            }
+        };
         let hears = [
             cx.spawn_in(window, async move |this, cx| {
                 while let Some(message) = poll_fn(|cx| Pin::new(&mut incoming).poll_next(cx)).await {
@@ -655,6 +721,9 @@ impl PageDocument {
             self.has_icon(self.facts.icon.as_deref().and_then(picture_of), cx);
         }
         let moved = before.url != self.facts.url;
+        if let Some((stay, _)) = self.stay.as_ref().filter(|_| moved) {
+            stay.is_at(&self.facts.url);
+        }
         // It may come to rest where it was, and not where the person sent it: that led to the web, or was given up. Where nobody answers it was
         // never sent, and the page before that one may do what it likes.
         let rests = before.loading && !self.facts.loading && matches!(self.state, State::There | State::Comes { .. });
@@ -714,14 +783,18 @@ impl PageDocument {
         self.stands(State::Died(why.into()), cx);
     }
 
-    /// The engine is gone, and the page with it.
+    /// The link has ended: the engine is gone, and the page with it, unless another link is on its way.
     fn lost(&mut self, why: String, window: &mut Window, cx: &mut Context<Self>) {
         self.forget_page(window, cx);
-        // With the core goes its engine. The page comes back with both.
-        match self.core.as_ref().map(|core| core.client.status()) {
-            Some(ConnectionStatus::Ready { .. }) => self.dies(why, cx),
-            Some(ConnectionStatus::Reconnecting { .. }) => self.load(window, cx),
-            _ => self.stands(State::NoPage(NoPage::NotConnected), cx),
+        let end = End::of(self.asks_core, self.core.as_ref().map(|core| core.client.status()).as_ref());
+        if end == End::Renewed {
+            return self.comes(cx);
+        }
+        self.leave_core();
+        match end {
+            End::WithTheCore => self.load(window, cx),
+            End::Alone => self.dies(why, cx),
+            _ => self.has_no_page(NoPage::NotConnected, cx),
         }
     }
 
@@ -730,13 +803,18 @@ impl PageDocument {
         self.cursor = CursorStyle::Arrow;
         self.facts = Facts::default();
         self.has_icon(None, cx);
+        self.forget_open(window, cx);
+        self.brought.clear();
+    }
+
+    /// What the page has asked and what is open for it goes, and the engine hears nothing of it.
+    fn forget_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Some(id) = self.asked.first().map(Asked::id) {
             self.done_asking(id, window, cx);
         }
         self.close_list(None, cx);
         self.close_menu(None, window, cx);
         self.forget_picking(None);
-        self.brought.clear();
     }
 
     // What the engine is told.
@@ -1096,6 +1174,7 @@ impl Document for PageDocument {
     fn closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.say(ToEngine::Close);
         (self.coming, self.checking, self.link) = (None, None, None);
+        self.leave_core();
         self.forget_picking(None);
         self.brought.clear();
         if let Some(picture) = self.picture.take() {
@@ -1117,14 +1196,21 @@ impl Document for PageDocument {
 
     fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core;
-        // A page that is there does not need the core.
-        if self.link.is_none() && self.begun {
-            if self.core.is_some() {
-                self.load(window, cx);
-            } else {
-                (self.coming, self.asks) = (None, false);
-                self.stands(State::NoPage(NoPage::NotConnected), cx);
+        self.leave_core();
+        match (&self.core, &self.link) {
+            _ if !self.begun => {}
+            (Some(_), None) => self.load(window, cx),
+            // The new connection knows nothing of the page yet.
+            (Some(_), Some(_)) => {
+                let told = Some(&self.facts.url).filter(|url| !url.is_empty()).cloned();
+                self.ask_core(told.or_else(|| self.url.as_ref().map(Url::to_string)).unwrap_or_default(), window, cx);
             }
+            (None, None) => {
+                (self.coming, self.asks) = (None, false);
+                self.has_no_page(NoPage::NotConnected, cx);
+            }
+            // A page that is there does not need the core.
+            (None, Some(_)) => {}
         }
     }
 }
@@ -1212,6 +1298,13 @@ mod tests {
         assert!(hand.takes(Instant::now()) && hand.was_there(Instant::now()), "what it has opened does not count");
         assert!(hand.was_there(Instant::now() + FOLLOWS * 2), "it was busy");
         assert!(!hand.was_there(Instant::now() + LATELY * 2), "that was for something else");
+    }
+
+    #[test]
+    fn a_link_that_the_engine_drops_for_the_next_one_is_no_crash() {
+        let (ready, lost) = (ConnectionStatus::Ready { server_instance_id: "core".into() }, ConnectionStatus::Reconnecting { attempt: 0 });
+        assert_eq!((End::of(true, Some(&ready)), End::of(false, Some(&ready))), (End::Renewed, End::Alone));
+        assert_eq!((End::of(false, Some(&lost)), End::of(false, None)), (End::WithTheCore, End::NotConnected));
     }
 
     #[test]
