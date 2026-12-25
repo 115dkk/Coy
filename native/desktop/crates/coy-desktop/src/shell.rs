@@ -1026,6 +1026,12 @@ impl Shell {
             TranscriptEvent::ReadRun(run) => this.read_run(transcript.clone(), run.clone(), cx),
             TranscriptEvent::FileAct { transfer, act } => this.act_on_file(transfer.clone(), *act, cx),
             TranscriptEvent::ShowPhones => this.show_settings(Category::Phone, cx),
+            TranscriptEvent::ShowCommandRule(rule) => {
+                this.show_page(Page::Settings, cx);
+                if let Some(settings) = &this.settings {
+                    settings.update(cx, |settings, cx| settings.show_command_rule(rule.clone(), window, cx));
+                }
+            }
             TranscriptEvent::Daybreak => {
                 if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();

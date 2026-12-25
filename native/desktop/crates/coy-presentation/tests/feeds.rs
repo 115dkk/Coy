@@ -238,6 +238,25 @@ async fn a_call_that_auto_mode_denied_carries_its_verdict() {
 }
 
 #[tokio::test]
+async fn a_command_that_a_list_forbids_carries_the_rule_and_the_message() {
+    let mut peer = Peer::open().await;
+    let call = |id: &str, meta: Value| {
+        json!({"type":"toolCall","id":id,"name":"shell","input":{"command":"git push -f"},
+            "run":{"result":"Error: this command is forbidden","isError":true,"toolMeta":meta}})
+    };
+    let told = call("told", json!({"code":"command-rule","missing":[],"rule":"git push --force","message":"Ask me."}));
+    let bare = call("bare", json!({"code":"command-rule","missing":[],"rule":"dd"}));
+    let other = call("other", json!({"code":"other","missing":[],"rule":"dd"}));
+    peer.snapshot(json!([told, bare, other])).await;
+    let of = |id: &str| match peer.model.row("t", id).unwrap().as_ref() {
+        Row::ToolCall { card, verdict: None, .. } => card.forbidden.as_ref().map(|hit| (hit.rule.clone(), hit.message.clone())),
+        _ => panic!("a tool row without a verdict"),
+    };
+    assert_eq!(of("told"), Some(("git push --force".into(), Some("Ask me.".into()))));
+    assert_eq!((of("bare"), of("other")), (Some(("dd".into(), None)), None));
+}
+
+#[tokio::test]
 async fn snapshots_streaming_completion_and_history_reset_share_unchanged_rows() {
     let mut peer = Peer::open().await;
     let tool = json!({"type":"toolCall","id":"c","name":"bash","input":{"command":"ls"},"run":{"result":"[exit code: 0]\nx"}});

@@ -1,12 +1,14 @@
 //! Why auto mode did not let a call run (ADR 0021): the band under the head of the call's card. The judge wrote the main
-//! reason, the details and the rule; what the person can do about it is Coy's to say, in their language.
+//! reason, the details and the rule; what the person can do about it is Coy's to say, in their language. A command that the person's
+//! own list forbids (ADR 0031) has such a band too: the rule and the message are theirs, and a button leads to them.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::*;
+use mixdog_protocol::command_rules::CommandRuleHit;
 use mixdog_protocol::{AutoModeDecision, AutoModeVerdict};
 
-use crate::fonts;
+use crate::fonts::{self, CodeText};
 use crate::strings::t;
 use crate::theme::AppTheme;
 
@@ -36,20 +38,8 @@ pub fn failure(cause: &str) -> Option<&'static str> {
     })
 }
 
-pub fn band(verdict: &AutoModeVerdict, app: &AppTheme, cx: &App) -> Div {
-    let ink = if verdict.decision == AutoModeDecision::HardDeny { app.danger } else { app.warning };
-    let line = |text: SharedString| div().text_size(app.font_ui).line_height(app.line_ui).child(text);
-    let failed = verdict.failure.as_deref().map(|cause| failure(cause).map_or_else(|| SharedString::from(cause.to_owned()), |words| t(cx, words)));
-    let reason = verdict.reason.clone().map(SharedString::from).or(failed);
-    let rule = verdict.rule.clone().map(|rule| {
-        h_flex()
-            .items_start()
-            .gap(px(8.))
-            .text_size(app.font_meta)
-            .line_height(app.line_meta)
-            .child(div().flex_none().text_color(app.text_muted).child(t(cx, "Rule")))
-            .child(div().min_w_0().text_color(app.text_soft).child(rule))
-    });
+/// The plate of a band: what it is about at its left, and at its right what is said.
+fn plate(icon: IconName, ink: Hsla, says: impl IntoElement, app: &AppTheme) -> Div {
     h_flex()
         .w_full()
         .items_start()
@@ -58,21 +48,51 @@ pub fn band(verdict: &AutoModeVerdict, app: &AppTheme, cx: &App) -> Div {
         .py(px(10.))
         .border_t_1()
         .border_color(app.border_muted)
-        .child(Icon::new(IconName::ShieldCheck).size(px(14.)).mt(px(3.)).flex_none().text_color(ink))
+        .child(Icon::new(icon).size(px(14.)).mt(px(3.)).flex_none().text_color(ink))
+        .child(says)
+}
+
+/// Something that is named, and behind its name what it is.
+fn named(name: SharedString, app: &AppTheme) -> Div {
+    let name = div().flex_none().text_color(app.text_muted).child(name);
+    h_flex().items_start().gap(px(8.)).text_size(app.font_meta).line_height(app.line_meta).child(name)
+}
+
+/// The rule of the person's list that forbade the command, and `show`, which leads to it.
+pub fn rule_band(hit: &CommandRuleHit, show: impl IntoElement, app: &AppTheme, cx: &App) -> Div {
+    let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text);
+    let rule = div().min_w_0().text_color(app.text_soft).code_font(cx).child(hit.rule.clone());
+    let message = hit.message.clone().map(|message| named(t(cx, "Message"), app).child(div().min_w_0().text_color(app.text_soft).child(message)));
+    let says = v_flex()
+        .flex_1()
+        .min_w(px(200.))
+        .gap(px(6.))
+        .child(title.child(t(cx, "Forbidden by your command permissions")))
+        .child(named(t(cx, "Rule"), app).child(rule))
+        .children(message);
+    let says = h_flex().flex_1().min_w_0().flex_wrap().items_start().gap(px(8.)).child(says).child(show);
+    plate(IconName::Ban, app.danger, says, app)
+}
+
+pub fn band(verdict: &AutoModeVerdict, app: &AppTheme, cx: &App) -> Div {
+    let ink = if verdict.decision == AutoModeDecision::HardDeny { app.danger } else { app.warning };
+    let line = |text: SharedString| div().text_size(app.font_ui).line_height(app.line_ui).child(text);
+    let failed = verdict.failure.as_deref().map(|cause| failure(cause).map_or_else(|| SharedString::from(cause.to_owned()), |words| t(cx, words)));
+    let reason = verdict.reason.clone().map(SharedString::from).or(failed);
+    let rule = verdict.rule.clone().map(|rule| named(t(cx, "Rule"), app).child(div().min_w_0().text_color(app.text_soft).child(rule)));
+    let says = v_flex()
+        .min_w_0()
+        .flex_1()
+        .gap(px(6.))
         .child(
             v_flex()
-                .min_w_0()
-                .flex_1()
-                .gap(px(6.))
-                .child(
-                    v_flex()
-                        .child(line(t(cx, "Auto mode did not run this")).font_weight(fonts::TITLE).text_color(app.text))
-                        .children(reason.map(|reason| line(reason).text_color(app.text))),
-                )
-                .children(verdict.details.clone().map(|details| line(details.into()).text_color(app.text_muted)))
-                .children(rule)
-                .child(div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(t(cx, next(verdict.decision)))),
+                .child(line(t(cx, "Auto mode did not run this")).font_weight(fonts::TITLE).text_color(app.text))
+                .children(reason.map(|reason| line(reason).text_color(app.text))),
         )
+        .children(verdict.details.clone().map(|details| line(details.into()).text_color(app.text_muted)))
+        .children(rule)
+        .child(div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(t(cx, next(verdict.decision))));
+    plate(IconName::ShieldCheck, ink, says, app)
 }
 
 #[cfg(test)]

@@ -306,6 +306,7 @@ mod tests {
             file: None,
             run: None,
             sent: None,
+            forbidden: None,
         }
     }
 
