@@ -31119,6 +31119,29 @@
       "type": "object"
     },
     {
+      "description": "Throws away what pages in a desktop's pane have stored: cookies, sign-ins, storage and caches, of both engines. Their programs end for it, and the pages with them; a page that is asked for meanwhile comes afterwards. Fails with `domainError{browserEngine, failed}` when a file cannot be deleted.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/surface/clear"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConnectionsNoParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "UI-originated visualize command and pane reads; forwarded as `host/visualize/command`.",
       "properties": {
         "id": {

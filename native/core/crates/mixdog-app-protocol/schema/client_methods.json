@@ -29639,6 +29639,14 @@
         "$ref": "#/definitions/BrowserSurfaceAttachResult"
       }
     },
+    "browser/surface/clear": {
+      "params": {
+        "$ref": "#/definitions/ConnectionsNoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
     "browser/surface/close": {
       "params": {
         "$ref": "#/definitions/BrowserSurfaceCloseParams"

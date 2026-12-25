@@ -13405,6 +13405,24 @@
     },
     {
       "class": "C2",
+      "method": "browser/surface/clear",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConnectionsNoParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
       "method": "visualize/command",
       "mutation": {
         "kind": "none"
