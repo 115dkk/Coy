@@ -18,6 +18,9 @@ export function toOpen(tags) {
 const MOVES =
   /\/(activityAt|cache\/touchedAt|currentVersion|idleSince|lastMessagePreview|latestVersion|messageCount|promptHistoryList|updatedAt)$/;
 
+/** The core lays out the files that it ships in a folder named after what is in them: with a file that changes, all of them move. */
+const place = (value) => (typeof value === 'string' ? value.replace(/([\\/]shipped[\\/])[0-9a-f]{64}(?=[\\/])/g, '$1*') : value);
+
 /** Things that have an id are compared by it: the lists stand in the order of the last use. */
 const byId = (value) =>
   Array.isArray(value) && value.length > 0 && value.every((one) => typeof one?.id === 'string')
@@ -31,7 +34,7 @@ const byId = (value) =>
 export function lost(was, is, path = '') {
   if (MOVES.test(path)) return [];
   if (was === null || typeof was !== 'object')
-    return was === is || (was === null && is === undefined) ? [] : [{ path, was, is }];
+    return place(was) === place(is) || (was === null && is === undefined) ? [] : [{ path, was, is }];
   if (is === null || typeof is !== 'object' || Array.isArray(was) !== Array.isArray(is)) return [{ path, was, is }];
   if (Array.isArray(was) && was.length > is.length) return [{ path, was, is }];
   const [a, b] = [byId(was), byId(is)];

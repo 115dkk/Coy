@@ -89,8 +89,10 @@ that a call returned without transport error.
 ## Distinctions to keep in mind
 
 - Main model, agent models, and Web Search model are separate routes. An
-  explicitly empty agent or Web Search provider restores Main inheritance;
-  omission never resets it. Disabling an agent preserves its route.
+  explicitly empty agent or Web Search provider clears the route; omission
+  never resets it. Without one, Web Search and a bot follow Main, and any other
+  agent works with the model of the conversation that starts it. Disabling an
+  agent preserves its route.
 - Built-ins have installation state separate from enabled state; Visualize and
   Media generation are toggle-only (`set_builtin_enabled`, no install step).
 - Four distinct instruction layers: `Core Memory` (managed by the `memory`
