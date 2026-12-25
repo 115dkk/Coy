@@ -12,6 +12,7 @@ use std::thread;
 
 use serde::{Deserialize, Serialize};
 
+use crate::automations::row::{Awaited, awaited_leniently};
 use crate::fonts::FontPrefs;
 use crate::last_window::LastWindow;
 use crate::updates::state::UpdatePrefs;
@@ -189,9 +190,9 @@ pub struct DesktopPrefs {
     /// Whether a conversation goes without the dots that stand for the person's messages. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_message_rail: bool,
-    /// Whether the page tab opens the web, which is on trial. Written only when it does.
+    /// Whether a website that is typed into the page tab opens in the person's browser. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub web_in_tab: bool,
+    pub web_in_browser: bool,
     /// Whether the page Plugins no longer says what Claude Code has on this computer. Written only when it does not.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_claude_plugins: bool,
@@ -208,14 +209,18 @@ pub struct DesktopPrefs {
     /// The window that was closed last, for the next one that opens.
     #[serde(deserialize_with = "LastWindow::leniently", skip_serializing_if = "Option::is_none")]
     pub last_window: Option<LastWindow>,
+    /// When each automation was to run next as this desktop last saw it, by their names: the core does not note a time at which it did not
+    /// run. Written only when there are some.
+    #[serde(deserialize_with = "awaited_leniently", skip_serializing_if = "BTreeMap::is_empty")]
+    pub automations: BTreeMap<String, Awaited>,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 impl DesktopPrefs {
-    /// Returns defaults for missing, unreadable, malformed or wrongly typed preferences. An unfamiliar theme name
-    /// resets only the appearance, not the remaining settings.
+    /// Returns defaults for missing, unreadable or malformed preferences. One that this version cannot read, because a later one has written it
+    /// or a hand, is back at its default, and the others stay.
     pub fn load(path: &Path) -> DesktopPrefs {
         Self::read(path).unwrap_or_default()
     }
@@ -223,12 +228,11 @@ impl DesktopPrefs {
     /// The same, but `None` where [`DesktopPrefs::load`] gives defaults for all of it.
     pub fn read(path: &Path) -> Option<DesktopPrefs> {
         let serde_json::Value::Object(mut fields) = serde_json::from_slice(&fs::read(path).ok()?).ok()? else { return None };
-        if let Some(value) = fields.get("appearance")
-            && !["system", "dark", "light"].contains(&value.as_str()?)
-        {
-            fields.remove("appearance");
-        }
-        serde_json::from_value(serde_json::Value::Object(fields)).ok()
+        let of = |fields: serde_json::Map<_, _>| serde_json::from_value(serde_json::Value::Object(fields)).ok();
+        of(fields.clone()).or_else(|| {
+            fields.retain(|key, value| of([(key.clone(), value.clone())].into_iter().collect()).is_some_and(|_: DesktopPrefs| true));
+            of(fields)
+        })
     }
 
     /// Notes a prompt that is back in its field. The oldest is forgotten when there are many.
@@ -825,13 +829,23 @@ mod tests {
     }
 
     #[test]
-    fn wrongly_typed_prefs_reset_all_fields() {
+    fn a_preference_that_cannot_be_read_is_at_its_default_and_the_others_stay() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("desktop.json");
-        for input in [r#"{"appearance":false,"onboardingStep":2}"#, r#"{"appearance":"light","onboardingStep":"2"}"#, r#"{"mixdogImportDeclined":1,"other":3}"#]
-        {
-            fs::write(&path, input).unwrap();
-            assert_eq!(DesktopPrefs::load(&path), DesktopPrefs::default());
+        // As a later version could leave them: another kind of value, and a choice that is not known yet.
+        for (key, value) in [
+            ("fonts", serde_json::json!("Pretendard")),
+            ("mixdogImportDeclined", serde_json::json!("later")),
+            ("workbench", serde_json::json!([1])),
+            ("appearance", serde_json::json!(3)),
+        ] {
+            let mut fields = serde_json::json!({ "appearance": "light", "onboardingStep": 3, "hideMessageRail": true, "ofALaterVersion": { "a": 1 } });
+            fields[key] = value;
+            fs::write(&path, fields.to_string()).unwrap();
+            let prefs = DesktopPrefs::load(&path);
+            assert_eq!((prefs.onboarding_step, prefs.hide_message_rail), (3, true), "{key}");
+            assert_eq!(prefs.other["ofALaterVersion"], serde_json::json!({ "a": 1 }), "{key}");
+            assert_eq!(prefs.appearance, if key == "appearance" { Appearance::default() } else { Appearance::Light });
         }
     }
 

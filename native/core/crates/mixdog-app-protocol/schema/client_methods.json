@@ -2534,7 +2534,7 @@
           "type": "array"
         },
         "text": {
-          "description": "A forbidden line's: what the agent would read.",
+          "description": "What the agent would read of a line that does not run.",
           "type": [
             "string",
             "null"
@@ -2674,7 +2674,7 @@
       "type": "object"
     },
     "CommandVerdict": {
-      "description": "What the lists make of a command line.",
+      "description": "What becomes of a command line by the lists, and by what Coy itself never runs.",
       "oneOf": [
         {
           "description": "Every command in it is on the allowed list: nobody is asked.",
@@ -2687,6 +2687,13 @@
           "description": "One command in it is on the forbidden list: none runs.",
           "enum": [
             "forbidden"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "No list forbids it, and Coy never runs it, not even where every command in it is allowed.",
+          "enum": [
+            "refused"
           ],
           "type": "string"
         },

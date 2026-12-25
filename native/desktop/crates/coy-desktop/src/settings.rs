@@ -316,7 +316,7 @@ impl SettingsView {
         cx.subscribe(panel, |this, _, event: &PickerEvent, cx| match event {
             PickerEvent::Providers => this.show(Category::Providers, cx),
             PickerEvent::Opened => cx.emit(PickerEvent::Opened),
-            PickerEvent::Picked(_) | PickerEvent::Default(_) => {}
+            PickerEvent::Picked(_) | PickerEvent::Unset | PickerEvent::Default(_) => {}
         })
         .detach();
     }

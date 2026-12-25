@@ -5,6 +5,7 @@
 //! - `git.rs` does what is done, call by call, and knows why it was not.
 //! - `staged.rs` stages again what a stash brings back unstaged.
 //! - `branches.rs` is the list behind the name of the branch.
+//! - `take_over.rs` brings the work of a task with a folder of its own into the project.
 //!
 //! What Git says comes from the watch of the folder. After something that was done here it is asked for at once, for the watch hears of it a
 //! second later. One thing is done at a time: Git locks its index, and a person sees what follows from what.
@@ -52,6 +53,7 @@ pub mod branches;
 pub mod git;
 pub mod model;
 mod staged;
+mod take_over;
 
 /// What an entry of a menu does to the view.
 type Does = Rc<dyn Fn(&mut ChangesView, &mut Window, &mut Context<ChangesView>)>;
@@ -139,6 +141,8 @@ struct ChangesView {
     trouble: Option<Refusal>,
     /// Whose name stands at the commits, when Git asks for it: the name and the address.
     who: Option<Who>,
+    /// The folder is that of a task, whose work goes into the project from here.
+    over: Option<take_over::TakeOver>,
     reading: Option<Task<()>>,
     reading_stashes: Option<Task<()>>,
     reading_log: Option<Task<()>>,
@@ -189,6 +193,7 @@ impl ChangesView {
                 }
             }),
         ];
+        let over = take_over::TakeOver::of(&folder);
         ChangesView {
             folder,
             core,
@@ -212,6 +217,7 @@ impl ChangesView {
             doing: None,
             trouble: None,
             who: None,
+            over,
             reading: None,
             reading_stashes: None,
             reading_log: None,
@@ -258,6 +264,7 @@ impl ChangesView {
         if moved && !self.closed.contains(&Group::History) {
             self.read_log(false, cx);
         }
+        self.read_brought(cx);
         self.lay_out(cx);
     }
 
@@ -475,6 +482,7 @@ impl ChangesView {
                     this.hear(Known::Status(Arc::new(status)), cx);
                 }
                 // What was typed since then is of the next commit, or a second thought on this one.
+                let committed = act.committed(outcome.done).is_some() && outcome.refused.is_none();
                 if act.committed(outcome.done).is_some_and(|message| this.typed(cx) == message) {
                     this.message.update(cx, |message, cx| message.set_value("", window, cx));
                     this.keep_message(cx);
@@ -494,6 +502,7 @@ impl ChangesView {
                     this.read_log(false, cx);
                 }
                 this.read_stashes(cx);
+                this.go_on_over(committed, window, cx);
                 cx.notify();
             });
         });
@@ -858,6 +867,7 @@ impl Focusable for ChangesView {
 
 impl SideView for ChangesView {
     fn shown(&mut self, shown: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.follow_project(shown, cx);
         if !shown {
             self.keep_message(cx);
             self.held = None;
@@ -1446,6 +1456,8 @@ impl ChangesView {
             _ if self.core.is_none() => (t(cx, "Not connected"), None),
             Known::Status(_) => return None,
             Known::Reading => (t(cx, "Loading…"), None),
+            // To make a repository in its place would help nobody.
+            Known::None if self.is_gone() => (t(cx, "The folder of this task is not there any more."), None),
             Known::None if self.without_git => {
                 let button = widgets::button("get-git", t(cx, "Get Git"), Look::Plain, true, app);
                 (Trouble::NoGit.words(cx), Some(button.on_click(|_, _, cx| cx.open_url("https://git-scm.com/downloads")).into_any_element()))
@@ -1476,7 +1488,9 @@ impl Render for ChangesView {
             .icon(Icon::new(IconName::Ellipsis).size(px(16.)).text_color(app.icon_muted))
             .tooltip(t(cx, "More actions"))
             .dropdown_menu_with_anchor(Anchor::TopRight, menu);
-        let stands = model::stands(&status).map(|words| div().px(px(6.)).pb(px(4.)).child(widgets::muted(t(cx, words), &app)));
+        let stands = model::stands(&status)
+            .filter(|_| !(status.unborn && self.over.is_some()))
+            .map(|words| div().px(px(6.)).pb(px(4.)).child(widgets::muted(t(cx, words), &app)));
         let top = v_flex()
             .w_full()
             .flex_none()
@@ -1486,6 +1500,7 @@ impl Render for ChangesView {
             .children(stands)
             .children(self.working(&app, cx))
             .children(self.operation(&status, &app, cx))
+            .children(self.over_card(&status, &app, cx))
             .when(status.operation.is_empty() || status.operation == "merge", |top| top.child(self.commit_form(&status, &app, cx)))
             .children(self.told(&app, cx));
         let theme = app.clone();

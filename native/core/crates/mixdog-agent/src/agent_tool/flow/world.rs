@@ -93,6 +93,11 @@ pub trait SpawnWorld: Send + Sync {
     /// the store is read on an io lane here, so the read can fail to run (`Err`), which says
     /// nothing about the agent's route.
     async fn route_candidates(&self, config: &Obj, agent: &str) -> Result<Vec<Value>, String>;
+    /// Coy: the route that the session `caller` takes for its next turn, on which an agent without a model of its own works, with
+    /// its `fallbacks`; `None` when no such session starts the agent, as for a routine's executor.
+    async fn caller_route(&self, _config: &Obj, _caller: &str) -> Result<Option<Value>, String> {
+        Ok(None)
+    }
     /// Resolve plugin aliases before looking up a route or recording the worker's identity.
     async fn spawn_defaults(&self, _args: &mut Value, _caller: &str) -> Result<(), String> {
         Ok(())

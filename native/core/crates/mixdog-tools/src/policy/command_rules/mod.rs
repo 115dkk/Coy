@@ -38,6 +38,9 @@ use parse::Command;
 use parse::Input;
 use parse::Word;
 
+use super::exec::CommandPolicy;
+use super::exec::NodeCommandPolicy;
+
 /// How often a command may run another one before nobody looks further.
 const MOST_CARRIERS: usize = 12;
 /// How many commands one line may hold. A line made to have more is not allowed by the list.
@@ -310,10 +313,15 @@ pub fn read_rules(section: &Value, reading: Reading) -> (CommandRules, Vec<Ignor
 pub fn check(line: &str, section: &Value, reading: Reading) -> CommandCheck {
     let (rules, ignored) = read_rules(section, reading);
     let Judged { judgement, parts } = judge(line, reading, &rules);
+    let ours = || NodeCommandPolicy.evaluate(line).block_message();
     let (verdict, text) = match judgement {
         Judgement::Forbidden { part, rule, message } => (CommandVerdict::Forbidden, Some(refusal_text(&part, &rule, message.as_deref()))),
-        Judgement::Allowed => (CommandVerdict::Allowed, None),
-        Judgement::Nothing => (CommandVerdict::Neither, None),
+        // The shell's own policy comes after the lists, and no list lifts it.
+        judgement => match (ours(), judgement) {
+            (Some(refusal), _) => (CommandVerdict::Refused, Some(refusal)),
+            (None, Judgement::Allowed) => (CommandVerdict::Allowed, None),
+            (None, _) => (CommandVerdict::Neither, None),
+        },
     };
     CommandCheck { verdict, parts, text, ignored }
 }

@@ -23,6 +23,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::approval::{self, PlateIcon};
 use crate::attachments::{self, Prompt, Thumbnails};
 use crate::auto_mode;
+use crate::automations::AutomationsView;
 use crate::awake::{Awake, Work};
 use crate::command_rules;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
@@ -46,6 +47,7 @@ use crate::retention;
 use crate::run_strip::WorksFor;
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
+use crate::task_folder::{chip, rules::works_in};
 use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptEvent, TranscriptView};
 use crate::ultracode_settings;
@@ -56,15 +58,20 @@ use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
+mod automations;
+mod goals;
 mod going_back;
 mod kept;
 mod rail;
 mod runs;
 mod sent_files;
 mod session_panel;
+mod task_folders;
 mod ultracode_switch;
 mod update_mark;
 mod was_open;
+
+pub use task_folders::{delete_task_folder, folder_settings_changed, go_on_with, look_at_project, open_session, session_in, title_of_folder, worker_of};
 
 /// The sections of the core's configuration that a page of Settings shows.
 const SHOWN_IN_SETTINGS: [&str; 6] =
@@ -83,6 +90,10 @@ struct Tab {
     ultracode: Option<bool>,
     /// The first prompt of a new task, from when it is sent until the core has taken it.
     first: Option<First>,
+    /// That prompt is a goal, which the task begins with in the place of a message.
+    goal: Option<goals::FirstGoal>,
+    /// The same for words that came back into the field, because the task has no folder yet. Sent once more as they are, they are the goal again.
+    goal_again: Option<(String, goals::FirstGoal)>,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
     opened: bool,
     /// The run of ultracode that the session's agent works for.
@@ -109,10 +120,11 @@ enum Listing {
     Failed,
 }
 
-/// What the main area shows: the sessions with their tabs, or Settings.
+/// What the main area shows: the sessions with their tabs, the automations, or Settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Sessions,
+    Automations,
     Settings,
 }
 
@@ -129,6 +141,7 @@ pub struct Shell {
     gate: Option<Entity<ImportView>>,
     page: Page,
     settings: Option<Entity<SettingsView>>,
+    automations: Entity<AutomationsView>,
     wizard: Option<Entity<WizardView>>,
     /// The wizard finished or was skipped in this run: a section read before the core's push does not reopen it.
     wizard_done: bool,
@@ -197,8 +210,10 @@ impl Shell {
         let front = cx.observe_window_activation(window, |this, window, cx| {
             this.in_front = window.is_window_active();
             this.bench.update(cx, |bench, cx| bench.set_window_front(this.in_front, cx));
+            this.look_at_task_folders(window, cx);
             cx.notify();
         });
+        cx.set_global(task_folders::Desk(cx.weak_entity()));
         let (this, handle) = (cx.weak_entity(), window.window_handle());
         cx.on_system_notification_response(move |response, cx| {
             let _ = handle.update(cx, |_, window, cx| this.update(cx, |shell, cx| shell.answer_notification(&response.tag, window, cx)));
@@ -208,6 +223,8 @@ impl Shell {
         let bench = cx.new(|cx| Workbench::new(window, cx));
         let mut subscriptions = Self::follow_bench(&bench, window, cx);
         let (update, follows) = update_mark::UpdateMark::new(window, cx);
+        subscriptions.extend(follows);
+        let (automations, follows) = Self::follow_automations(window, cx);
         subscriptions.extend(follows);
         subscriptions.extend([
             appearance,
@@ -233,6 +250,7 @@ impl Shell {
             gate: None,
             page: Page::Sessions,
             settings: None,
+            automations,
             wizard: None,
             wizard_done: false,
             sessions: SessionIndex::default(),
@@ -314,6 +332,7 @@ impl Shell {
         self.link = None;
         self.core = None;
         self.bench.update(cx, |bench, cx| bench.set_core(None, window, cx));
+        self.automations.update(cx, |view, cx| view.set_core(None, cx));
         Thumbnails::set_core(None, cx);
         Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(None, cx));
         for tab in &mut self.tabs {
@@ -483,13 +502,16 @@ impl Shell {
         if let Some(settings) = self.settings.as_ref().filter(|_| self.page != page) {
             settings.update(cx, |settings, cx| if page == Page::Settings { settings.entered(cx) } else { settings.left(cx) });
         }
+        if page != Page::Automations {
+            self.automations.update(cx, |view, _| view.left());
+        }
         self.page = page;
         cx.notify();
     }
 
-    /// Shows the open conversation, whose composer gets the keys back from Settings.
+    /// Shows the open conversation, whose composer gets the keys back from Settings or the automations.
     fn show_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let composer = self.tabs.get(self.active).filter(|_| self.page == Page::Settings).map(|tab| tab.composer.clone());
+        let composer = self.tabs.get(self.active).filter(|_| self.page != Page::Sessions).map(|tab| tab.composer.clone());
         self.show_page(Page::Sessions, cx);
         if let Some(composer) = composer {
             composer.update(cx, |composer, cx| composer.focus(window, cx));
@@ -512,6 +534,7 @@ impl Shell {
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.core = Some(core.clone());
                 self.bench.update(cx, |bench, cx| bench.set_core(Some(core.clone()), window, cx));
+                self.automations.update(cx, |view, cx| view.set_core(Some(core.clone()), cx));
                 Thumbnails::set_core(Some(core.clone()), cx);
                 Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(Some(core.clone()), cx));
                 self.link_tasks.push(Self::follow_changes(changes, window, cx));
@@ -556,7 +579,11 @@ impl Shell {
                 {
                     self.forget_prompt(thread, cx);
                 }
+                let folders = self.folders_of_tabs();
                 if self.sessions.apply(&notification) {
+                    if self.folders_of_tabs() != folders {
+                        self.sync_composers(cx);
+                    }
                     cx.notify();
                 }
             }
@@ -567,6 +594,7 @@ impl Shell {
                 }
                 self.list_all_runs();
                 self.list_files();
+                self.automations.update(cx, |view, cx| view.reread(cx));
             }
         }
         cx.notify();
@@ -734,6 +762,7 @@ impl Shell {
         let new = self.tabs.iter().filter(|tab| tab.thread_id.is_none()).filter_map(|tab| tab.place.place.as_ref()).chain(&self.place);
         let folders = new.filter_map(Place::folder).chain(project::folders(self.sessions.listed())).map(str::to_owned).collect();
         self.ask_folders(folders, window, cx);
+        self.look_at_task_folders(window, cx);
     }
 
     /// Asks folders whether they are there, and goes on with each answer, and once more when those that have not answered are not
@@ -861,6 +890,8 @@ impl Shell {
                 card.update(cx, |card, cx| card.set_open(open, cx));
             }
         }
+        self.offer_automations(cx);
+        self.sync_goals(cx);
         // Only a new task's composer offers them.
         let drafts = self.tabs.iter().any(|tab| tab.thread_id.is_none());
         let recent = Rc::new(if drafts { project::recent(self.sessions.listed(), &self.folders) } else { Vec::new() });
@@ -881,7 +912,10 @@ impl Shell {
                         effort: route.effort,
                         parameters: Some(route.parameters),
                     });
-                    (self.sessions.get(thread).map(Place::of), self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()))
+                    (
+                        self.sessions.get(thread).map(|session| self.place_of(session, cx)),
+                        self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()),
+                    )
                 }
                 None => (tab.place.place.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
             };
@@ -893,10 +927,12 @@ impl Shell {
             let ultracode = self.ultracode_of(tab);
             // The project that a session names. The folder that another client's session works in is not taken for one.
             let project = match &tab.thread_id {
-                Some(thread) => self.sessions.get(thread).and_then(|session| session.project_path.clone()),
+                Some(thread) => self.sessions.get(thread).and_then(works_in),
                 None => place.as_ref().and_then(Place::folder).map(str::to_owned),
             };
+            let own = thread.and_then(|thread| Some((thread.to_owned(), self.own_folder(thread)?)));
             tab.composer.update(cx, |composer, cx| {
+                composer.set_own_folder(own, cx);
                 composer.set_work(self.core.as_ref(), tab.thread_id.as_ref(), project.as_deref(), cx);
                 composer.set_blocked(blocked, cx);
                 composer.set_draft(draft, cx);
@@ -926,6 +962,8 @@ impl Shell {
         let subscription = cx.subscribe_in(&composer, window, |this, composer, event: &ComposerEvent, window, cx| match event {
             ComposerEvent::Send(prompt) => {
                 if let Some(index) = this.tabs.iter().position(|tab| &tab.composer == composer) {
+                    let again = this.tabs[index].goal_again.take().filter(|(words, _)| words.trim() == prompt.text.trim());
+                    this.tabs[index].goal = again.map(|(_, minutes)| minutes);
                     this.send(index, prompt.clone(), window, cx);
                     this.keep_prompt(composer, cx);
                 }
@@ -952,6 +990,7 @@ impl Shell {
                 this.in_archive = true;
                 cx.notify();
             }
+            ComposerEvent::Automations => this.show_automations(None, window, cx),
             ComposerEvent::Settings(None) => this.show_page(Page::Settings, cx),
             ComposerEvent::Settings(Some(category)) => this.show_settings(*category, cx),
             ComposerEvent::Size(tokens) => {
@@ -980,9 +1019,13 @@ impl Shell {
             }
             PickerEvent::Default(route) => this.make_default(route.clone(), cx),
             PickerEvent::Providers => this.show_settings(Category::Providers, cx),
+            // A conversation always has a model.
+            PickerEvent::Unset => {}
         }));
         let strip = composer.read(cx).runs().clone();
         self._subscriptions.push(Self::follow_strip(&strip, window, cx));
+        let goal = composer.read(cx).goal().clone();
+        self._subscriptions.push(Self::follow_goal(&goal, window, cx));
         let kept = match &thread_id {
             Some(thread) => self.bring_prompt(&Owner::Session(thread.clone()), &composer, window, cx),
             None => Default::default(),
@@ -999,6 +1042,8 @@ impl Shell {
             route: None,
             ultracode: None,
             first: None,
+            goal: None,
+            goal_again: None,
             opened: false,
             works_for: None,
             kept,
@@ -1210,9 +1255,9 @@ impl Shell {
     fn send(&mut self, index: usize, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(index) else { return };
         let composer = tab.composer.clone();
-        let Some(core) = self.core.clone() else {
+        if self.core.is_none() {
             return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
-        };
+        }
         if let Some(thread) = tab.thread_id.clone() {
             // What is typed while the agent waits for an answer is the answer.
             if prompt.attachments.is_empty()
@@ -1223,14 +1268,10 @@ impl Shell {
                 self.answer(&approval, decision, Some((composer, prompt)), window, cx);
                 return;
             }
-            let name = self.outbox.send(prompt.clone());
-            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, name.clone(), prompt.clone()));
-            cx.spawn_in(window, async move |this, cx| {
-                let result = turn.await;
-                let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, Some(name), prompt, window, cx));
-            })
-            .detach();
-            return;
+            return match self.own_folder(&thread) {
+                Some(own) => self.send_to_folder(own.folder, thread, composer, prompt, window, cx),
+                None => self.send_turn(thread, composer, prompt, window, cx),
+            };
         }
         // The task has no session to send it to yet.
         if tab.first.is_some() {
@@ -1243,6 +1284,19 @@ impl Shell {
             self.relist(window, cx);
         }
         self.ask_folders(folder.into_iter().collect(), window, cx);
+    }
+
+    fn send_turn(&mut self, thread: String, composer: Entity<Composer>, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else {
+            return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+        };
+        let name = self.outbox.send(prompt.clone());
+        let turn = core.spawn(Core::start_turn(core.client.clone(), thread, name.clone(), prompt.clone()));
+        cx.spawn_in(window, async move |this, cx| {
+            let result = turn.await;
+            let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, Some(name), prompt, window, cx));
+        })
+        .detach();
     }
 
     /// Starts the new task of a tab with the first prompt that waits in it.
@@ -1261,6 +1315,11 @@ impl Shell {
         let route = shown.as_ref().map(RoutePick::value);
         // The person has seen how it starts, so that is what the core is told.
         let ultracode = self.ultracode_of_new(&self.tabs[index]);
+        let choice = composer.read(cx).folder_choice().clone();
+        choice.update(cx, |choice, cx| choice.remember(cx));
+        if let (Some(folder), Some(wanted)) = (&folder, choice.read(cx).wanted(cx)) {
+            return self.begin_in_folder(composer, prompt, wanted, (folder.clone(), route, ultracode), window, cx);
+        }
         let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route, ultracode));
         cx.spawn_in(window, async move |this, cx| {
             let started = starting.await;
@@ -1286,7 +1345,7 @@ impl Shell {
             composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
         if let Some(tab) = self.tabs.iter_mut().find(|tab| &tab.composer == composer) {
-            tab.first = None;
+            (tab.first, tab.goal) = (None, None);
         }
         self.sync_composers(cx);
         self.report(result, cx);
@@ -1465,12 +1524,15 @@ impl Shell {
         self.keep_prompt(&composer, cx);
         let model = core.model.clone();
         let client = core.client.clone();
-        let first = prompt.clone();
+        let (first, goal) = (prompt.clone(), self.tabs[index].goal.take());
         let name = self.outbox.send(prompt.clone());
         let named = name.clone();
         let opening = core.spawn(async move {
             model.open(&thread).await?;
-            Core::start_turn(client, thread, named, first).await
+            match goal {
+                Some(minutes) => Core::begin_with_goal(client, thread, first.text, minutes).await,
+                None => Core::start_turn(client, thread, named, first).await,
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = opening.await;
@@ -1593,6 +1655,7 @@ impl Shell {
         let again = clicks == 2 && self.clicked == thread;
         self.active = index;
         self.clicked = thread.clone();
+        self.look_at_task_folders(window, cx);
         match thread.filter(|_| again) {
             Some(thread) => {
                 let title = self.title_of(&thread, cx);
@@ -1611,6 +1674,7 @@ impl Shell {
                 None => t(cx, "New task"),
             };
             let menu = tab.thread_id.as_ref().map(|thread| self.tab_menu(thread, title.clone(), cx));
+            let own = tab.thread_id.as_deref().and_then(|thread| self.own_folder(thread)).map(|own| chip::words(&own, cx));
             let thread = tab.thread_id.clone();
             let pressed = thread.is_some() && self.pressed == thread;
             let close = t(cx, "Close tab");
@@ -1638,7 +1702,13 @@ impl Shell {
                         .when(active, |plate| plate.bg(app.tab_plate))
                         .when(!active, |plate| plate.group_hover(group.clone(), |style| style.bg(app.hover))),
                 )
-                .child(Icon::new(gpui_kit::assets::IconName::MessageSquare).size(px(15.)).flex_none())
+                .child(match own {
+                    Some(words) => {
+                        let mark = div().id(("tab-folder", index)).flex_none().child(chip::mark(app).size(px(15.)));
+                        mark.when(!pressed, |mark| mark.tooltip(move |window, cx| Tooltip::new(words.clone()).build(window, cx))).into_any_element()
+                    }
+                    None => Icon::new(gpui_kit::assets::IconName::MessageSquare).size(px(15.)).flex_none().into_any_element(),
+                })
                 .child(div().min_w_0().truncate().when(active, |label| label.font_weight(fonts::LABEL)).child(title))
                 .child(
                     div()
@@ -1874,6 +1944,8 @@ impl Shell {
             approvals.into_iter().find(|approval| approval.thread_id() == thread)
         });
         let undo = tab.thread_id.as_deref().and_then(|thread| self.undo_band(thread, app, cx));
+        let automation = tab.thread_id.as_deref().and_then(|thread| self.automation_line(thread, app, cx));
+        let gone = tab.thread_id.as_deref().and_then(|thread| self.gone_band(thread, app, cx));
         let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
         let empty_line = t(cx, "Start a fresh chat");
         let composer = tab.composer.clone();
@@ -1919,6 +1991,8 @@ impl Shell {
                             }))
                         })
                         .children(undo)
+                        .children(automation)
+                        .children(gone)
                         .child(tab.composer.clone()),
                 ),
             )
@@ -1984,13 +2058,14 @@ impl Render for Shell {
         }
         let main = match (self.page, self.settings.clone()) {
             (Page::Settings, Some(settings)) => div().flex_1().min_w_0().h_full().child(settings).into_any_element(),
+            (Page::Automations, _) => div().flex_1().min_w_0().h_full().child(self.automations.clone()).into_any_element(),
             _ => {
                 let sessions = self.side_panel(&app, cx).into_any_element();
                 let conversation = v_flex().size_full().bg(app.sheet).child(self.tab_strip(&app, cx)).child(self.conversation(&app, cx)).into_any_element();
                 self.bench.clone().update(cx, |bench, cx| bench.frame(sessions, conversation, window, cx))
             }
         };
-        let hidden = self.page == Page::Settings || !self.bench.read(cx).shows_conversation();
+        let hidden = self.page != Page::Sessions || !self.bench.read(cx).shows_conversation();
         let banner = if hidden { self.banner(&app, cx).map(IntoElement::into_any_element) } else { None };
         let rail = self.rail(&app, cx);
         root.child(h_flex().flex_1().min_h_0().w_full().items_start().child(rail).child(main))

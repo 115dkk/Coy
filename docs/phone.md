@@ -2,7 +2,7 @@
 
 A phone connects directly to the copy of Coy running on your PC. You can pick up a conversation, start a task and answer an approval away from the keyboard. The PC does the work. It must be awake, with Coy running, on a network the phone can reach.
 
-You need the Android app and a desktop build with **Settings → Phone**. The core download alone cannot show a pairing code. If your build has no Phone page, it cannot pair yet.
+You need the Android app, for Android 12 and newer, and a desktop build with **Settings → Phone**. The app is the file `coy-phone-<version>.apk` of a [release](https://github.com/115dkk/Coy/releases). Download it on the phone and allow your browser to install apps when Android asks. A newer one goes over it and keeps your computers. So far it was tried on emulators only. The core download alone cannot show a pairing code. If your build has no Phone page, it cannot pair yet.
 
 **Pair only a phone you trust with the whole PC.** The connection allows nearly everything Coy does, including running terminal commands, reading and changing files and approving actions. The app may show fewer controls than the connection allows. A paired phone is not a read-only viewer.
 

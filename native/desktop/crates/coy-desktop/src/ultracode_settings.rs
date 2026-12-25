@@ -587,7 +587,7 @@ impl UltracodePanel {
             cx.subscribe(&scope, |_, _, event: &PickerEvent, cx| match event {
                 PickerEvent::Opened => cx.emit(PickerEvent::Opened),
                 PickerEvent::Providers => cx.emit(PickerEvent::Providers),
-                PickerEvent::Picked(_) | PickerEvent::Default(_) => {}
+                PickerEvent::Picked(_) | PickerEvent::Unset | PickerEvent::Default(_) => {}
             }),
         ];
         text.update(cx, |text, cx| text.focus(window, cx));

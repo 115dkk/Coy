@@ -1102,6 +1102,10 @@ jobs:
       - name: Tests of the changed servo-net
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: cargo test -p servo-net --locked
+      # Servo's fonts, as Coy has changed them: a family of Windows is found by its name in any language, or a Korean Windows shows boxes.
+      - name: Tests of the changed servo-fonts
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: cargo test -p servo-fonts --locked
       # The tests say what the fence keeps out. This says what it lets through, in one line: names, the web, fonts and folders.
       - name: Show what is left behind the engine's fence
         if: ${{ !cancelled() }}
@@ -1973,6 +1977,13 @@ jobs:
         with:
           name: mixdogd-dev-${{ env.GATE_KEY }}
           path: native-dev
+      # What the last release has made is still there in this coyd, and there again after going back (docs/adr/0032).
+      - name: Open what older releases have made
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x native-dev/coyd
+          node scripts/check-update-keeps.mjs --released --new native-dev
       - name: Run the interactive entry scenarios (the terminal interface and --plain, without Node)
         id: entry
         env:

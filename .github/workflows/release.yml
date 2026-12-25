@@ -70,6 +70,9 @@ on:
       - scripts/check-release-version.mjs
       - scripts/core-layout.mjs
       - scripts/check-archive-serve.mjs
+      - scripts/check-update-keeps.mjs
+      - scripts/update-changes.json
+      - scripts/update-keeps/**
       - scripts/check-archive-turn.mjs
       - scripts/check-archive-egress.mjs
       - scripts/check-desktop-bundle.mjs
@@ -77,6 +80,9 @@ on:
       - scripts/rust-core/lib/core-session.mjs
       - scripts/phone/lab.mjs
       - scripts/phone/lib/**
+      - scripts/phone/build-android.mjs
+      - scripts/phone/signing-key.ps1
+      - native/phone/android/app/build.gradle.kts
       - .github/actions/phone-lab-eyes/**
       - .github/actions/build-engine/**
       - scripts/servo/**
@@ -330,6 +336,12 @@ jobs:
       # turn's end with the file written. The model is a local fake that streams two replies (scripts/check-archive-turn.mjs).
       - name: Run one approved turn on the unpacked archive
         run: node scripts/check-archive-turn.mjs --programs unpacked
+      # An update keeps what a person has (docs/adr/0032): the programs of the last release, and those of the first preview, each make a
+      # home, the unpacked ones open it, and the older ones open it again.
+      - name: Open what older releases have made
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-update-keeps.mjs --released --new unpacked
       # README.md ("Network use") names the hosts a core with nothing set up contacts. The unpacked core runs for a minute in a
       # network of its own, with a name server that writes down what it looks up.
       - name: Check which hosts a fresh core contacts (Linux)
@@ -547,6 +559,135 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 14 }}
 
+  # The Android app (native/phone, docs/adr/0023), as ci.yml builds and tests it, with the version of the release and not signed yet.
+  phone:
+    name: phone (arm64-v8a)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - name: Read the repository Rust toolchain
+        id: rust-pin
+        run: echo "version=$(sed -n 's/^channel = "\([^" ]*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: ${{ steps.rust-pin.outputs.version }}
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install the parts of the Android SDK
+        run: |
+          ndk=$(node --input-type=module -e "import('./scripts/phone/build-android.mjs').then((build) => console.log(build.NDK))")
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "platforms;android-37.2" "build-tools;37.0.0" < <(yes 2> /dev/null) > sdk.log 2>&1 && break
+            tail -n 20 sdk.log
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 10))
+          done
+          rm -f sdk.log
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Build the app
+        working-directory: native/phone/android
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        # Maven Central refuses a runner now and then. Only what could not be fetched is tried again.
+        run: |
+          for attempt in 1 2 3 4; do
+            ./gradlew --no-daemon "-PcoyVersion=$VERSION" :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log" && break
+            grep -qE 'Could not (resolve|find|GET|HEAD|download)|was not found in any of the following sources' "$RUNNER_TEMP/gradle.log" || exit 1
+            if [ "$attempt" -eq 4 ]; then exit 1; fi
+            sleep $((attempt * 45))
+          done
+          mv app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk "$RUNNER_TEMP/unsigned.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$RUNNER_TEMP/unsigned.apk" > "$RUNNER_TEMP/badging"
+          grep '^package:' "$RUNNER_TEMP/badging"
+          grep -qF "versionName='$VERSION'" "$RUNNER_TEMP/badging"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: phone-unsigned
+          path: ${{ runner.temp }}/unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  # Android replaces an app only with one that the same key has signed. The owner's key is in two secrets, which
+  # scripts/phone/signing-key.ps1 puts there. Only this job sees them, it runs nothing of the repository's, and only when something is
+  # published. Without them, and in a rehearsal, a key that is made here and thrown away stands in, and the app stays out of the release.
+  # So it is with a key that cannot be used, which is said as an error: the rest of a release does not wait for it.
+  phone-app:
+    name: phone app, signed
+    needs: [plan, phone]
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      signer: ${{ steps.sign.outputs.signer }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: phone-unsigned
+      - name: Sign the app
+        id: sign
+        env:
+          KEYSTORE: ${{ github.event_name != 'pull_request' && needs.plan.outputs.publish == 'true' && secrets.COY_ANDROID_KEYSTORE || '' }}
+          KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && needs.plan.outputs.publish == 'true' && secrets.COY_ANDROID_KEYSTORE_PASSWORD || '' }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          store="$RUNNER_TEMP/key.p12"
+          trap 'rm -f -- "$store"' EXIT
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          app="coy-phone-$VERSION.apk"
+          sign() { "$tools/apksigner" sign --ks "$store" --ks-type PKCS12 --ks-pass env:PASSWORD --out "$app" unsigned.apk; }
+          own=false
+          if [[ -n "$KEYSTORE" && -n "$KEYSTORE_PASSWORD" ]]; then
+            # A shell of Windows may have put the end of a line behind them, or a mark of its encoding before them.
+            printf '%s' "$KEYSTORE" | LC_ALL=C tr -cd 'A-Za-z0-9+/=' | base64 -d > "$store" || true
+            PASSWORD=$(printf '%s' "$KEYSTORE_PASSWORD" | LC_ALL=C tr -cd '[:graph:]')
+            export PASSWORD
+            if sign; then
+              own=true
+            else
+              echo "::error::The owner's key could not sign the app, so this release has none. scripts/phone/signing-key.ps1 puts the key there once more."
+            fi
+          fi
+          if [[ "$own" == false ]]; then
+            rm -f -- "$store" "$app"
+            export PASSWORD=of-this-run
+            keytool -genkeypair -keystore "$store" -storetype PKCS12 -storepass "$PASSWORD" -alias run -keyalg EC -groupname secp256r1 -validity 30 -dname "CN=Coy from a run of CI"
+            sign
+          fi
+          "$tools/apksigner" verify --min-sdk-version 31 --print-certs "$app" > certificates
+          signer=$(sed -n '/certificate SHA-256 digest: /{s/.*digest: //p;q}' certificates)
+          [[ "$signer" =~ ^[0-9a-f]{64}$ ]]
+          ls -l "$app"
+          if [[ "$own" == true ]]; then
+            echo "signed by $signer"
+            echo "signer=$signer" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The app is not signed by the owner's key, so it goes into no release."
+          fi
+      - name: Upload the app
+        if: steps.sign.outputs.signer != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pre-release-phone
+          path: coy-phone-*.apk
+          if-no-files-found: error
+          retention-days: 30
+
   # The browser engine with Servo linked in (native/coy-engine, ADR 0002). It is the longest single build and shares nothing with the
   # others; the bundle job packs it.
   engine:
@@ -746,6 +887,15 @@ jobs:
           cargo build --release --locked --manifest-path scripts/rust-core/tree-helper/Cargo.toml
           mkdir -p "$RUNNER_TEMP/lab"
           cp native/phone/target/debug/coy-soft-phone.exe scripts/rust-core/tree-helper/target/release/treerun.exe "$RUNNER_TEMP/lab/"
+      # The owner runs it once, in the PowerShell that Windows brings, and what it makes has to sign the app for decades.
+      - name: Try the script that makes the app's signing key
+        shell: powershell
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'signing key'
+          foreach ($time in 1, 2) { ./scripts/phone/signing-key.ps1 -Local -Folder $folder }
+          $password = Get-Content (Join-Path $folder 'password.txt') -TotalCount 1
+          $said = & keytool -list -v -keystore (Join-Path $folder 'coy-android.p12') -storetype PKCS12 -storepass $password | Out-String
+          if ($LASTEXITCODE -or $said -notmatch 'PrivateKeyEntry' -or $said -notmatch '4096-bit RSA') { throw $said }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: phone-lab-phone-win32-x64
@@ -851,7 +1001,7 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: [plan, main_gate, gate, build, desktop, engine, setup, bundle, phone-lab]
+    needs: [plan, main_gate, gate, build, desktop, engine, setup, bundle, phone-lab, phone-app]
     # One of the two gates is always skipped, and a skipped need would skip this job without a status function. A pull request's
     # plan is the pull request's own code, so what it says is not enough here.
     if: >-
@@ -865,6 +1015,7 @@ jobs:
       && needs.setup.result == 'success'
       && needs.bundle.result == 'success'
       && needs.phone-lab.result == 'success'
+      && needs.phone-app.result == 'success'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:
@@ -892,10 +1043,14 @@ jobs:
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
           CHANGES: ${{ needs.plan.outputs.changes }}
+          # Empty without the owner's key: then there is no app.
+          SIGNER: ${{ needs.phone-app.outputs.signer }}
         run: |
           set -euo pipefail
           cd dist
-          sha256sum -- *.tar.gz *.zip coy-setup-* > SHA256SUMS
+          app=()
+          if [[ -n "$SIGNER" ]]; then app=("coy-phone-${TAG#v}.apk"); fi
+          sha256sum -- *.tar.gz *.zip coy-setup-* "${app[@]}" > SHA256SUMS
           cat SHA256SUMS
           {
             if [[ "$PRERELEASE" == true ]]; then echo "Coy ${TAG}, a pre-release built from ${SHA}."; else echo "Coy ${TAG}, built from ${SHA}."; fi
@@ -906,6 +1061,9 @@ jobs:
             fi
             printf '\n## Files\n\n'
             echo '- **Start here:** `coy-setup-win32-x64.exe` installs Coy on Windows: for you alone, without an administrator, or for all accounts of the computer. On Linux, run `coy-setup-linux-x64` in a terminal, after `chmod +x`. Coy then keeps itself up to date, and the same program removes it.'
+            if [[ -n "$SIGNER" ]]; then
+              echo '- `coy-phone-'"${TAG#v}"'.apk` is the app for Android 12 and newer. Open this page on the phone, download it, and allow your browser to install apps when Android asks. Then connect it in Coy on the computer: Settings, Phone. It does not update itself yet: a newer one goes over it. The SHA-256 of its signer is `'"$SIGNER"'`.'
+            fi
             echo '- `coy-'"${TAG#v}"'-*` is what the setup installs, one archive per platform, for those who would rather unpack it themselves: the desktop app (`coy-desktop`) and, under `core/`, the core it starts and the browser engine for pages of this computer (`coy-engine`, with Servo). `README.txt` inside says how to run it.'
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the files the core reads beside `coyd` (the Office templates and, on Linux, the GNOME Shell extension that finds windows on Wayland), one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
@@ -971,17 +1129,20 @@ jobs:
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
           SHA: ${{ needs.plan.outputs.sha }}
           PROOF: ${{ steps.proof.outputs.bundle-path }}
+          SIGNER: ${{ needs.phone-app.outputs.signer }}
         run: |
           set -euo pipefail
           # The proof goes with the archives, so that an update asks for nothing but the release. It is checked here for what an
           # installed Coy checks it for.
           proof="dist/coy-${TAG#v}.sigstore.json"
           cp -- "$PROOF" "$proof"
-          for file in dist/*.tar.gz dist/*.zip dist/coy-setup-*; do
+          app=()
+          if [[ -n "$SIGNER" ]]; then app=("dist/coy-phone-${TAG#v}.apk"); fi
+          for file in dist/*.tar.gz dist/*.zip dist/coy-setup-* "${app[@]}"; do
             gh attestation verify "$file" --bundle "$proof" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
               --cert-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main"
           done
           if [[ "$NEW_TAG" == true ]]; then at=(--target "$SHA"); else at=(--verify-tag); fi
           if [[ "$PRERELEASE" == true ]]; then kind=(--prerelease --latest=false); else kind=(--latest); fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${at[@]}" "${kind[@]}" \
-            --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/coy-setup-* dist/SHA256SUMS "$proof"
+            --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/coy-setup-* "${app[@]}" dist/SHA256SUMS "$proof"

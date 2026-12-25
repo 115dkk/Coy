@@ -945,7 +945,7 @@ export type CommandCheck = { verdict: CommandVerdict,
  */
 parts: Array<CommandPart>,
 /**
- * A forbidden line's: what the agent would read.
+ * What the agent would read of a line that does not run.
  */
 text?: string,
 /**
@@ -981,9 +981,9 @@ export type CommandRulesCheckParams = { command: string,
 rules: JsonValue, };
 
 /**
- * What the lists make of a command line.
+ * What becomes of a command line by the lists, and by what Coy itself never runs.
  */
-export type CommandVerdict = "allowed" | "forbidden" | "neither";
+export type CommandVerdict = "allowed" | "forbidden" | "refused" | "neither";
 
 /**
  * How a compaction ended (the `status` of its divider row).

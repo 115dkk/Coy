@@ -2,7 +2,7 @@
 //! Mixdog's app (`TOOL_ACTION_LABELS` in transcript-tool-format.ts), without the tools the core no longer offers.
 
 /// An action that has another word in one tool than in the rest.
-pub const OF_ONE_TOOL: [(&str, &str, &str); 22] = [
+pub const OF_ONE_TOOL: [(&str, &str, &str); 25] = [
     ("goal", "revise", "Edit"),
     ("media", "assets", "Results"),
     ("media", "boards", "Boards"),
@@ -17,6 +17,9 @@ pub const OF_ONE_TOOL: [(&str, &str, &str); 22] = [
     ("setup", "list_harness_texts", "Instructions"),
     ("setup", "read_harness_text", "Instructions"),
     ("setup", "save_harness_text", "Instruction settings"),
+    ("setup", "read_rules", "Judges and rules"),
+    ("setup", "set_auto_mode", "Auto mode"),
+    ("setup", "set_command_rules", "Command permissions"),
     ("setup", "set_dictation_vocabulary", "Dictation vocabulary"),
     ("setup", "set_notification_preferences", "Notifications"),
     ("worktree", "add", "Add worktree"),

@@ -157,7 +157,7 @@ pub struct CommandRuleHit {
     pub message: Option<String>,
 }
 
-/// What the lists make of a command line.
+/// What becomes of a command line by the lists, and by what Coy itself never runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -166,6 +166,8 @@ pub enum CommandVerdict {
     Allowed,
     /// One command in it is on the forbidden list: none runs.
     Forbidden,
+    /// No list forbids it, and Coy never runs it, not even where every command in it is allowed.
+    Refused,
     /// Auto mode and the approvals decide, as without lists.
     Neither,
 }
@@ -224,7 +226,7 @@ pub struct CommandCheck {
     pub verdict: CommandVerdict,
     /// The commands in the line, each followed by the ones it runs.
     pub parts: Vec<CommandPart>,
-    /// A forbidden line's: what the agent would read.
+    /// What the agent would read of a line that does not run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     /// The rules that count for nothing.

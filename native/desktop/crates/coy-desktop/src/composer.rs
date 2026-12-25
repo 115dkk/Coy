@@ -10,6 +10,7 @@ use coy_i18n::{Arg, Strings};
 use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Enter, IndentInline, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, IconName, Sizable, Size, h_flex, v_flex};
@@ -22,6 +23,7 @@ use crate::cache_line::CacheLine;
 use crate::commands::{self, Command};
 use crate::connection::Core;
 use crate::context_size::{ContextSize, SizePicked, context_ink};
+use crate::goal_strip::GoalStrip;
 use crate::mentions::{self, Kind, Mentions};
 use crate::model_picker::{ModelPicker, Parameters, parameters};
 use crate::palette::{Line, Listing, Palette, Pick};
@@ -30,6 +32,7 @@ use crate::project::{self, Place};
 use crate::run_strip::RunStrip;
 use crate::settings::Category;
 use crate::strings::{self, I18n, elapsed, t};
+use crate::task_folder::{Own, chip::FolderChip, choice::FolderChoice};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
@@ -162,6 +165,7 @@ pub enum ComposerEvent {
     NewTask,
     /// Show the archived sessions.
     Archived,
+    Automations,
     /// Show the settings, or one page of them.
     Settings(Option<Category>),
 }
@@ -172,15 +176,21 @@ pub struct Composer {
     blocked: Option<SharedString>,
     /// A new task's composer: the project chip changes where the task works.
     draft: bool,
+    /// It stands in the form of an automation, whose button saves what is written here. Nothing is sent from it, and it takes no commands.
+    in_form: bool,
     /// Where the task works; `None` while that is not known.
     place: Option<Place>,
     /// The projects last worked in.
     recent: Rc<Vec<String>>,
+    /// Whether a new task gets a folder of its own, and the one that a session has.
+    folder_choice: Entity<FolderChoice>,
+    folder_chip: Entity<FolderChip>,
     picker: Entity<ModelPicker>,
     running: Option<Running>,
     /// The task is still being started for its first prompt.
     starting: bool,
     queued: Vec<Queued>,
+    goal: Entity<GoalStrip>,
     runs: Entity<RunStrip>,
     /// How full the session's context is.
     context: Option<ContextUse>,
@@ -212,6 +222,16 @@ impl Composer {
     pub fn new(draft: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = t(cx, "Ask anything…");
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(placeholder));
+        Self::on(input, draft, false, window, cx)
+    }
+
+    /// The same field for what an automation does (`automations/editor.rs`): Enter is a new line there.
+    pub fn in_form(placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 14).placeholder(placeholder));
+        Self::on(input, true, true, window, cx)
+    }
+
+    fn on(input: Entity<TextareaState>, draft: bool, in_form: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let subscription = cx.subscribe_in(&input, window, |this, state, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::Change) {
                 this.put_back(window, cx);
@@ -221,7 +241,9 @@ impl Composer {
                 this.palette.focus(matches!(event, InputEvent::Focus));
                 this.follow_list(cx);
             }
-            if let InputEvent::PressEnter { secondary, shift } = event {
+            if let InputEvent::PressEnter { secondary, shift } = event
+                && !this.in_form
+            {
                 let composing = state.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some();
                 let text = state.read(cx).value().to_string();
                 if let EnterOutcome::Send(prompt) = on_enter(*shift, *secondary, composing, &text, !this.attachments.is_empty(), this.blocked.is_none()) {
@@ -252,16 +274,21 @@ impl Composer {
         let plan = cx.new(PlanLine::new);
         // The button has a mark for a limit that is nearly used up.
         let left = cx.observe(&plan, |_, _, cx| cx.notify());
+        let composer = cx.weak_entity();
         Composer {
             input,
             blocked: None,
             draft,
+            in_form,
             place: None,
             recent: Rc::default(),
+            folder_choice: cx.new(|cx| FolderChoice::new(composer, window, cx)),
+            folder_chip: cx.new(|_| FolderChip::default()),
             picker,
             running: None,
             starting: false,
             queued: Vec::new(),
+            goal: cx.new(|_| GoalStrip::default()),
             runs: cx.new(|_| RunStrip::default()),
             context: None,
             context_open: false,
@@ -290,6 +317,10 @@ impl Composer {
     /// Sends the prompt. A new task needs a model first: without one the prompt stays, and the models are shown.
     fn send(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.attachments.is_empty() {
+            if let Some(words) = commands::goal(&text).map(str::to_owned) {
+                self.set_text(String::new(), window, cx);
+                return self.goal.update(cx, |goal, cx| goal.write(Some(words), window, cx));
+            }
             let marked = self.listing(cx).and_then(|listing| Some(self.palette.marked(&listing.lines)?.pick.clone()));
             let command = if let Some(Pick::Command(command)) = marked { Some(Ok(command)) } else { commands::parse(&text) };
             match command {
@@ -358,6 +389,8 @@ impl Composer {
             Command::Effort => self.picker.update(cx, |picker, cx| picker.open_efforts(true, cx)),
             Command::Daybreak => self.picker.update(cx, |picker, cx| picker.switch_daybreak(cx)),
             Command::Ultracode => cx.emit(ComposerEvent::Ultracode),
+            Command::Goal => self.goal.update(cx, |goal, cx| goal.write(None, window, cx)),
+            Command::Automations => cx.emit(ComposerEvent::Automations),
         }
         cx.notify();
     }
@@ -391,7 +424,7 @@ impl Composer {
         }
         let token = self.palette.token()?;
         match token.kind {
-            Kind::Command if self.attachments.is_empty() => {
+            Kind::Command if self.attachments.is_empty() && !self.in_form => {
                 let offered = commands::matching(&token.query).into_iter().filter(|entry| match entry.command {
                     Command::Daybreak => self.picker.read(cx).offers_daybreak(),
                     Command::Ultracode => self.can_switch_ultracode(),
@@ -513,13 +546,14 @@ impl Composer {
     pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, project: Option<&str>, cx: &mut Context<Self>) {
         self.cache.update(cx, |line, _| line.set_core(core));
         self.size.update(cx, |size, _| size.set_core(core));
+        self.folder_choice.update(cx, |choice, cx| choice.set(core, project.filter(|_| thread.is_none() && !self.in_form), cx));
         if self.mentions.update(cx, |mentions, _| mentions.set_work(core, thread, project)) {
             self.palette.unmark();
             self.follow_list(cx);
         }
     }
 
-    fn send_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn send_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
         if let EnterOutcome::Send(prompt) = on_enter(false, false, false, &text, !self.attachments.is_empty(), self.blocked.is_none()) {
             self.send(prompt, window, cx);
@@ -740,6 +774,11 @@ impl Composer {
         self.attachments.is_empty() && self.coming_back.is_empty() && self.input.read(cx).value().trim().is_empty()
     }
 
+    /// Where the task works, or the automation.
+    pub fn place(&self) -> Option<&Place> {
+        self.place.as_ref()
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |state, cx| state.focus(window, cx));
     }
@@ -747,6 +786,21 @@ impl Composer {
     /// The model and effort beside the send button.
     pub fn picker(&self) -> &Entity<ModelPicker> {
         &self.picker
+    }
+
+    /// The goal of the session, over the field.
+    pub fn goal(&self) -> &Entity<GoalStrip> {
+        &self.goal
+    }
+
+    /// Whether the new task gets a folder of its own.
+    pub fn folder_choice(&self) -> &Entity<FolderChoice> {
+        &self.folder_choice
+    }
+
+    /// The folder that the session has for itself.
+    pub fn set_own_folder(&mut self, task: Option<(String, Own)>, cx: &mut Context<Self>) {
+        self.folder_chip.update(cx, |chip, cx| chip.set(task, cx));
     }
 
     /// The runs of ultracode over the field.
@@ -925,6 +979,32 @@ impl Composer {
         self.ultracode.is_some() && self.blocked.is_none() && !self.starting
     }
 
+    /// The plus sign. In a form it attaches files, and there is nothing else to add; over a conversation its menu has the goal, too.
+    fn adder(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let icon = Icon::new(IconName::Plus).size(px(16.)).text_color(app.icon_muted);
+        let button = Button::new("attach").ghost().size(px(28.)).disabled(self.blocked.is_some()).child(icon);
+        if self.in_form {
+            let button = button.accessibility_label(t(cx, "Attach files")).tooltip(t(cx, "Attach files"));
+            return button.on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx))).into_any_element();
+        }
+        let composer = cx.entity().downgrade();
+        let button = button.accessibility_label(t(cx, "Add files or a goal")).tooltip(t(cx, "Add files or a goal"));
+        let menu = button.dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
+            let item = |label: &str, icon: Icon, act: fn(&mut Composer, &mut Window, &mut Context<Composer>), cx: &App| {
+                let composer = composer.clone();
+                PopupMenuItem::new(t(cx, label)).icon(icon).on_click(move |_, window, cx| {
+                    let _ = composer.update(cx, |composer, cx| act(composer, window, cx));
+                })
+            };
+            let has_goal = composer.upgrade().is_some_and(|composer| composer.read(cx).goal.read(cx).has_goal());
+            let files = item("Attach files", Icon::new(IconName::File), Composer::pick_files, cx);
+            let goal = if has_goal { "Edit goal" } else { "Set a goal" };
+            let goal = item(goal, Icon::new(gpui_kit::assets::IconName::Goal), |this, window, cx| this.give(Command::Goal, false, window, cx), cx);
+            menu.item(files).item(goal)
+        });
+        menu.into_any_element()
+    }
+
     /// The switch for ultracode, beside the model.
     fn ultracode_button(&self, narrow: bool, app: &AppTheme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let on = self.ultracode?;
@@ -1017,7 +1097,8 @@ impl Composer {
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
-        let line = running.map_or_else(|| t(cx, "Starting session"), |running| running.line(&cx.global::<I18n>().0, now).into());
+        let starting = if self.folder_choice.read(cx).is_own(cx) { "Making the folder of the task…" } else { "Starting session" };
+        let line = running.map_or_else(|| t(cx, starting), |running| running.line(&cx.global::<I18n>().0, now).into());
         let mark = if running.is_some_and(|running| running.waits_for.is_some() && !running.stopping) {
             Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element()
         } else {
@@ -1062,20 +1143,7 @@ impl Render for Composer {
                 }
             })
             .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
-        let (label, enabled) = (t(cx, "Attach files"), self.blocked.is_none());
-        let attach = div()
-            .id("attach")
-            .size(px(28.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(app.radius_md)
-            .child(Icon::new(IconName::Plus).size(px(16.)).text_color(app.icon_muted))
-            .when(enabled, |button| {
-                button.cursor_pointer().hover(|style| style.bg(app.hover)).on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
-            })
-            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
+        let attach = self.adder(&app, cx);
         let narrow = self.row_width < if self.picker.read(cx).offers_daybreak() { px(NARROW + DAYBREAK) } else { px(NARROW) };
         self.picker.update(cx, |picker, cx| picker.set_narrow(narrow, cx));
         let card = v_flex()
@@ -1127,7 +1195,7 @@ impl Render for Composer {
                     .child(attach)
                     .child(h_flex().min_w_0().flex_1().child(self.picker.clone()).children(self.ultracode_button(narrow, &app, cx)))
                     .children(self.context_button(narrow, &app, window, cx))
-                    .child(send),
+                    .children((!self.in_form).then_some(send)),
             );
         let queue = self.queue(&app, cx);
         let list = self.listing(cx).map(|listing| {
@@ -1136,7 +1204,10 @@ impl Render for Composer {
         });
         let card = div().relative().w_full().child(self.palette.measure()).children(list).child(card);
         let chip = project::chip(&cx.entity(), self.place.as_ref(), &self.recent, self.draft, &app, cx);
-        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(div().min_w_0().child(chip));
+        // The runs of an automation work in the folder that it names.
+        let own = (!self.in_form).then(|| [self.folder_choice.clone().into_any_element(), self.folder_chip.clone().into_any_element()]);
+        let place = h_flex().min_w_0().child(div().min_w_0().child(chip)).children(own.into_iter().flatten());
+        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(place);
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
             if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
                 return;
@@ -1155,6 +1226,7 @@ impl Render for Composer {
             .child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.)))))
             // As the line of the turn: while the connection is down nobody knows how they stand.
             .children(self.blocked.is_none().then(|| self.runs.clone()))
+            .child(self.goal.clone())
             .children(queue)
             .child(card)
             .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
@@ -1219,6 +1291,7 @@ mod tests {
             "A change counts from the next turn.",
             "The agent keeps only a summary of the conversation so far. You can still read all of it.",
             "Context {{value0}}% used",
+            "Making the folder of the task…",
         ] {
             assert_ne!(ko.t(text), text);
         }

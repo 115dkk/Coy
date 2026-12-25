@@ -85,6 +85,10 @@ pub fn preset_key(preset: Option<&Value>) -> String {
 /// The preset of a worker on a model named for it: the send flow never moves it to its agent's configured route.
 pub const DIRECT_PRESET: &str = "__direct__";
 
+/// Coy: the preset of a worker on the route of the session that started it. No agent's configured route bears the name, so the
+/// send flow leaves the worker on the route it began with.
+pub const CALLER_PRESET: &str = "__caller__";
+
 /// `agentPresetName`: `AGENT ${agent.toUpperCase()}`.
 pub fn agent_preset_name(agent: &str) -> String {
     format!("AGENT {}", agent.to_uppercase())
@@ -156,6 +160,13 @@ pub fn normalize_agent_route(route: Option<&Value>) -> Option<Obj> {
     Some(out)
 }
 
+/// A fallback as a preset holds it. An account pin is the primary's alone.
+fn fallback_leaf(route: &Value) -> Option<Value> {
+    let mut leaf = normalize_agent_route(Some(route))?;
+    leaf.shift_remove("account");
+    Some(Value::Object(leaf))
+}
+
 /// Resolves one configured agent route candidate: an inline `{ provider, model }` route object,
 /// else a preset name referencing `config.presets` (or a synthesized alias such as `opus-xhigh`).
 pub fn resolve_agent_route_candidate(config: &Obj, candidate: &Value) -> Option<Value> {
@@ -207,18 +218,7 @@ pub fn resolve_agent_spawn_preset(config: &Obj, args: &Value, candidates: &[Valu
         }
         execution_fallbacks(&for_chain)
     };
-    // An account pin is the primary's alone.
-    let fallbacks_of = |fallbacks: &[Value]| -> Vec<Value> {
-        fallbacks
-            .iter()
-            .map(|f| {
-                normalize_agent_route(Some(f)).map_or(Value::Null, |mut route| {
-                    route.shift_remove("account");
-                    Value::Object(route)
-                })
-            })
-            .collect()
-    };
+    let fallbacks_of = |fallbacks: &[Value]| -> Vec<Value> { fallbacks.iter().map(|f| fallback_leaf(f).unwrap_or(Value::Null)).collect() };
     // The agent's stored fallbacks, as they run behind the agent's own model.
     let agent_chain = match (&agent_route, stored) {
         (Some(route), Some(candidate)) => Some(stored_chain(&Value::Object(route.clone()), candidate)?),
@@ -332,6 +332,23 @@ pub fn resolve_agent_spawn_preset(config: &Obj, args: &Value, candidates: &[Valu
         return Err(format!("agent: agent \"{agent}\" has no Main model assignment"));
     }
     named_preset(config, named)
+}
+
+/// Coy: what a spawn that names no model resolves to for an agent without a model of its own: `route`, that of the session that
+/// starts it. Its fallbacks are the worker's own from then on: no settings are named for it to read them from again.
+pub fn caller_spawn_preset(args: &Value, route: &Value) -> Option<SpawnPreset> {
+    let mut preset = Obj::from_iter([("id".into(), CALLER_PRESET.into()), ("name".into(), CALLER_PRESET.into()), ("type".into(), "agent".into())]);
+    preset.extend(normalize_agent_route(Some(route))?);
+    let asked_effort = clean(args.get("effort"));
+    if !asked_effort.is_empty() {
+        preset.insert("effort".into(), asked_effort.into());
+    }
+    let fallbacks: Vec<Value> = route.get("fallbacks").and_then(Value::as_array).into_iter().flatten().filter_map(fallback_leaf).collect();
+    if !fallbacks.is_empty() {
+        preset.insert("fallbacks".into(), Value::Array(fallbacks));
+    }
+    preset.insert("tools".into(), "full".into());
+    Some(SpawnPreset { preset_name: CALLER_PRESET.into(), preset: Value::Object(preset) })
 }
 
 /// The effort a pinned model takes when the picker's default came from a fallback: the provider's configured effort held

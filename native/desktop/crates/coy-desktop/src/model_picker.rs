@@ -97,6 +97,8 @@ pub enum PickerEvent {
     /// A list was opened: read the models.
     Opened,
     Picked(RoutePick),
+    /// The line that stands for no model was picked ([`ModelPicker::set_none`]).
+    Unset,
     /// New tasks shall start on this one.
     Default(RoutePick),
     /// There is no model to pick: show where a provider is connected.
@@ -130,6 +132,10 @@ pub struct ModelPicker {
     lines: Vec<Line>,
     /// The line Enter picks.
     marked: Option<usize>,
+    /// What the line over the models says that takes the model away, in a setting that can do without one.
+    none: Option<&'static str>,
+    /// Enter picks that line instead.
+    on_none: bool,
     list: UniformListScrollHandle,
     card_list: ScrollHandle,
     models_open: bool,
@@ -167,6 +173,8 @@ impl ModelPicker {
             column: Column::Models,
             lines: Vec::new(),
             marked: None,
+            none: None,
+            on_none: false,
             list: UniformListScrollHandle::new(),
             card_list: ScrollHandle::new(),
             models_open: false,
@@ -187,6 +195,14 @@ impl ModelPicker {
     /// `words` stand on the button while no model is chosen, for a setting that then means something.
     pub fn while_unset(self, words: &'static str) -> Self {
         ModelPicker { unset: words, ..self }
+    }
+
+    /// Whether the setting can do without a model, and what that is called: on a line over the models, and on the button while there is none.
+    pub fn set_none(&mut self, words: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.none != words {
+            (self.none, self.on_none) = (words, false);
+            cx.notify();
+        }
     }
 
     fn anchor(&self) -> Anchor {
@@ -277,14 +293,23 @@ impl ModelPicker {
 
     /// Whether the arrow keys are among the providers.
     fn among_providers(&self, cx: &App) -> bool {
-        self.column == Column::Providers && self.cards.len() > 1 && !self.typed(cx)
+        self.column == Column::Providers && self.cards.len() > 1 && !self.typed(cx) && !self.on_none
+    }
+
+    /// Whether the arrow up leads from here to the line that stands for no model.
+    fn is_under_none(&self, cx: &App) -> bool {
+        let first = match self.among_providers(cx) {
+            true => self.cards.first().is_none_or(|card| self.provider.as_ref().is_none_or(|shown| *shown == card.id)),
+            false => step(&self.lines, self.marked, false) == self.marked,
+        };
+        self.none.is_some() && !self.typed(cx) && first
     }
 
     /// Lists the models of `provider`.
     fn show_provider(&mut self, at: usize, column: Column, cx: &mut Context<Self>) {
         let Some(card) = self.cards.get(at) else { return };
         self.provider = Some(card.id.clone());
-        self.column = column;
+        (self.column, self.on_none) = (column, false);
         self.card_list.scroll_to_item(at);
         self.refilter(cx);
     }
@@ -296,6 +321,7 @@ impl ModelPicker {
         let in_use = self.route.as_ref().filter(|_| filter.trim().is_empty());
         let in_use = in_use.and_then(|route| (0..self.lines.len()).find(|at| self.model_at(*at).is_some_and(|model| matches_route(model, route))));
         self.marked = in_use.or_else(|| step(&self.lines, None, true));
+        self.on_none &= filter.trim().is_empty();
         if let Some(marked) = self.marked {
             self.list.scroll_to_item(marked, ScrollStrategy::Center);
         }
@@ -313,6 +339,7 @@ impl ModelPicker {
         if self.models_open {
             self.filter.update(cx, |filter, cx| filter.set_value("", window, cx));
             self.start_on_provider();
+            self.on_none = self.none.is_some() && self.route.is_none();
             if let Some(at) = self.cards.iter().position(|card| self.provider.as_ref() == Some(&card.id)) {
                 self.card_list.scroll_to_item(at);
             }
@@ -332,7 +359,9 @@ impl ModelPicker {
 
     /// Enter goes from a provider to its models, and takes the marked one of them.
     fn enter(&mut self, cx: &mut Context<Self>) {
-        if self.among_providers(cx) {
+        if self.on_none {
+            self.pick_none(cx);
+        } else if self.among_providers(cx) {
             if self.provider.is_some() {
                 self.column = Column::Models;
                 cx.notify();
@@ -344,7 +373,13 @@ impl ModelPicker {
 
     /// The arrow up or down: another provider, or another model.
     fn step(&mut self, down: bool, cx: &mut Context<Self>) {
-        if self.among_providers(cx) {
+        if !down && (self.on_none || self.is_under_none(cx)) {
+            self.on_none = true;
+            cx.notify();
+        } else if std::mem::take(&mut self.on_none) && !(self.among_providers(cx) && self.provider.is_none()) {
+            // What was marked before is so again.
+            cx.notify();
+        } else if self.among_providers(cx) {
             let last = self.cards.len() - 1;
             let at = match self.cards.iter().position(|card| self.provider.as_ref() == Some(&card.id)) {
                 None => 0,
@@ -360,7 +395,7 @@ impl ModelPicker {
 
     /// The arrow left or right goes between the providers and the models, unless there is a text for it to move in.
     fn turn(&mut self, column: Column, cx: &mut Context<Self>) {
-        if self.cards.len() > 1 && self.provider.is_some() && !self.typed(cx) {
+        if self.cards.len() > 1 && self.provider.is_some() && !self.typed(cx) && !self.on_none {
             self.column = column;
             cx.stop_propagation();
             cx.notify();
@@ -374,6 +409,14 @@ impl ModelPicker {
         self.models_open = false;
         if !same {
             cx.emit(PickerEvent::Picked(pick));
+        }
+        cx.notify();
+    }
+
+    fn pick_none(&mut self, cx: &mut Context<Self>) {
+        self.models_open = false;
+        if self.route.is_some() {
+            cx.emit(PickerEvent::Unset);
         }
         cx.notify();
     }
@@ -507,7 +550,7 @@ impl ModelPicker {
             Line::Model(_) => {
                 let model = self.model_at(at)?;
                 let chosen = self.route.as_ref().is_some_and(|route| matches_route(model, route));
-                let marked = self.marked == Some(at) && !self.among_providers(cx);
+                let marked = self.marked == Some(at) && !self.among_providers(cx) && !self.on_none;
                 let more = match model.answers {
                     Answers::Words => (!model.daybreak.is_empty()).then(|| SharedString::new_static("Daybreak")),
                     Answers::Probability | Answers::Either => Some(t(cx, "Probability")),
@@ -568,6 +611,9 @@ impl ModelPicker {
         let models = v_flex().min_w_0().flex_1().children(list).children(empty);
         let body = h_flex().items_start().gap(px(8.)).when(several, |body| body.h(px(SHOWN as f32 * LINE)));
         let body = body.when(several && !typed, |body| body.child(self.provider_list(app, cx))).child(models);
+        let none = self.none.filter(|_| !typed).map(|words| {
+            self.row("no-model", t(cx, words), self.route.is_none(), self.on_none, app).on_click(cx.listener(|this, _, _, cx| this.pick_none(cx)))
+        });
         v_flex()
             .w(px(if several { 520. } else { 320. }))
             .gap(px(6.))
@@ -577,6 +623,7 @@ impl ModelPicker {
             .capture_action(cx.listener(|this, _: &MoveLeft, _, cx| this.turn(Column::Providers, cx)))
             .capture_action(cx.listener(|this, _: &MoveRight, _, cx| this.turn(Column::Models, cx)))
             .child(Input::new(&self.filter).small().prefix(Icon::new(IconName::Search).size(px(14.)).text_color(app.icon_muted)))
+            .children(none)
             .child(if known { body.into_any_element() } else { self.none_known(app, cx) })
             .when(known && self.models.reading, |body| body.child(self.note("Updating model catalog…", app, cx)))
             .children(self.default_box(app, cx))
@@ -617,7 +664,7 @@ impl ModelPicker {
             })
             .child(div().min_w_0().truncate().text_color(app.text).font_weight(fonts::TITLE).child(match model {
                 Some(model) => SharedString::from(model),
-                None => t(cx, self.unset),
+                None => t(cx, self.none.unwrap_or(self.unset)),
             }));
         // Where the row is too narrow, the model's name gives way and what stands beside it does not.
         Popover::new("model-popover")

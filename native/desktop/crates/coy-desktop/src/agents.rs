@@ -1,8 +1,8 @@
 //! Settings, Agents (WorkflowsView.tsx, workflow-dialogs.tsx): the sub-agents that a conversation can hand work to, which of them
 //! are on, the model each works with and what it is told. The core lists them in its `agents` section. A switch or a model counts
-//! at once; a text is saved by hand. An agent without a model of its own works with the core's main one, which is not the
-//! conversation's, so the page names the model instead of saying whose it is. Beside its own it may have a fallback, to which the
-//! core goes when that one is not available; the list does not say so, because it is no part of how the agent works on a usual day.
+//! at once; a text is saved by hand. An agent without a model of its own works with that of the conversation that starts it. Beside its
+//! own it may have a fallback, to which the core goes when that one is not available; the list does not say so, because it is no part of
+//! how the agent works on a usual day.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -48,6 +48,8 @@ const KEPT: [&str; 4] = ["lead", "explore-agent", "cycle1-agent", "title-agent"]
 const TAKEN: &str = "That name is already in use. Choose another name.";
 /// Reads `None`.
 const NO_FALLBACK: &str = "Fallback model: None";
+/// What an agent works with that has no model of its own.
+const CONVERSATION: &str = "The model of the conversation";
 /// The core lists an agent that was just made within moments, or never.
 const LISTED_WITHIN: Duration = Duration::from_secs(3);
 
@@ -78,8 +80,8 @@ struct Agent {
     route: Option<RouteLabel>,
     /// What the core goes to when that one is not available, in this order and as the core has it. The page changes the first.
     fallbacks: Vec<Value>,
-    /// The model it works with while it has none of its own, once there is one.
-    main: Option<RouteLabel>,
+    /// While it has no model of its own, it works with that of the conversation.
+    follows: bool,
     /// The person changed one that comes with Coy.
     changed: bool,
     /// A plugin brings it, and it goes with the plugin: it has no switch and no text of its own to change here.
@@ -94,13 +96,14 @@ impl Agent {
         }
         let id = row["id"].as_str()?.to_owned();
         let name = row["label"].as_str().filter(|name| !name.trim().is_empty()).unwrap_or(&id).to_owned();
-        let route = RouteLabel::from_value(&row["route"]);
-        let (route, main) = if row["routeConfigured"] == true { (route, None) } else { (None, route) };
+        // Without one of its own, the core names its main model there.
+        let route = RouteLabel::from_value(&row["route"]).filter(|_| row["routeConfigured"] == true);
         let fallbacks = route.as_ref().map(|own| in_force(own, row["route"]["fallbacks"].as_array().into_iter().flatten().cloned())).unwrap_or_default();
         // Switched on without a model, Explore still does nothing.
         let on = row["disabled"] != true && (id != EXPLORE || route.is_some());
         let about = row["description"].as_str().unwrap_or_default().trim().to_owned();
-        Some(Agent { name, about, on, route, fallbacks, main, changed: row["userOverride"] == true, of_plugin: row["plugin"].is_string(), id })
+        let follows = row["routeFollows"] == "conversation";
+        Some(Agent { name, about, on, route, fallbacks, follows, changed: row["userOverride"] == true, of_plugin: row["plugin"].is_string(), id })
     }
 
     /// The person's own come first: one that was just made shall be seen. Those of plugins come last.
@@ -138,16 +141,15 @@ impl Agent {
             let known = models.known.iter().find(|model| model.id == route.model && Some(&model.provider) == route.provider.as_ref());
             known.map_or_else(|| route.model.clone(), |model| model.name.clone())
         };
-        match (&self.route, &self.main) {
-            (Some(route), _) => {
+        match &self.route {
+            Some(route) => {
                 let provider = route.provider.as_ref().and_then(|id| names.get(id).cloned()).or_else(|| route.provider_name());
                 let effort = route.effort.as_deref().map(|effort| effort_key(effort).map_or_else(|| effort.to_owned(), |key| strings.t(key).into_owned()));
                 provider.into_iter().chain([name(route)]).chain(effort).collect::<Vec<_>>().join(" \u{b7} ")
             }
-            _ if self.wants_model() => strings.t("Pick a model to turn this agent on.").into_owned(),
-            // What the core does itself takes the main model for some of its work only.
-            (None, Some(main)) if !self.built_in() => strings.t_with("No model set, so it works with {{model}}.", &[("model", Arg::Str(&name(main)))]),
-            _ => strings.t("No model set.").into_owned(),
+            None if self.wants_model() => strings.t("Pick a model to turn this agent on.").into_owned(),
+            None if self.follows => strings.t("No model set, so it works with the model of the conversation.").into_owned(),
+            None => strings.t("No model set.").into_owned(),
         }
     }
 
@@ -157,6 +159,11 @@ impl Agent {
         let route = pick.label();
         let fallbacks = in_force(&route, self.fallbacks.iter().cloned());
         Agent { route: Some(route), fallbacks, on: self.on || self.wants_model(), ..self.clone() }
+    }
+
+    /// How it stands without a model of its own. The fallbacks went with the model.
+    fn without_model(&self) -> Agent {
+        Agent { route: None, fallbacks: Vec::new(), follows: !self.built_in(), ..self.clone() }
     }
 
     /// The first fallback.
@@ -322,20 +329,6 @@ impl Core {
         };
         Self::agent_call(&client, method, params).await.map(|answer| Some(Told::read(&answer)))
     }
-
-    /// Takes the agent's own model away. `route/set` refuses a route without a model, and the core takes one only with a save of
-    /// the definition, which stays as it is. The answer is the definition.
-    async fn drop_agent_model(client: Arc<Client>, id: String, on: bool) -> Result<Value, ClientError> {
-        let held = Self::agent_call(&client, "agent/getAgentDefinition", json!({ "agentId": id })).await?;
-        let mut payload = Told::read(&held).payload(Some(&id));
-        payload["route"] = no_model(on);
-        Self::agent_call(&client, "agent/saveAgentDefinition", json!({ "payload": payload })).await
-    }
-}
-
-/// The route of a save that takes the model away; without the word an agent that is off would be on after it.
-fn no_model(on: bool) -> Value {
-    if on { json!({ "provider": "" }) } else { json!({ "provider": "", "disabled": true }) }
 }
 
 /// The agent that is open, or a new one.
@@ -424,6 +417,7 @@ impl AgentsPanel {
         let mut follow = |picker: &Entity<ModelPicker>, picked: fn(&mut Self, &RoutePick, &mut Context<Self>)| {
             cx.subscribe(picker, move |this, _, event: &PickerEvent, cx| match event {
                 PickerEvent::Picked(pick) => picked(this, pick, cx),
+                PickerEvent::Unset => this.set_no_model(cx),
                 PickerEvent::Opened => cx.emit(PickerEvent::Opened),
                 PickerEvent::Providers => cx.emit(PickerEvent::Providers),
                 PickerEvent::Default(_) => {}
@@ -535,6 +529,8 @@ impl AgentsPanel {
     fn show_model(&mut self, cx: &mut Context<Self>) {
         let (route, fallback) = self.opened().map(|agent| (agent.route.clone(), agent.fallback())).unwrap_or_default();
         let idle = self.opened().is_some_and(|agent| self.idle(&agent.id));
+        let none = self.opened().filter(|agent| !agent.built_in()).map(|_| CONVERSATION);
+        self.picker.update(cx, |picker, cx| picker.set_none(none, cx));
         for (picker, route) in [(&self.picker, route), (&self.fallback, fallback)] {
             picker.update(cx, |picker, cx| {
                 picker.set_routes(route, None, cx);
@@ -618,11 +614,8 @@ impl AgentsPanel {
     }
 
     fn set_no_model(&mut self, cx: &mut Context<Self>) {
-        let Some((agent, core)) = self.opened().cloned().zip(self.core.clone()) else { return };
-        // The others say which model that is.
-        let main = self.agents.iter().flatten().find_map(|agent| agent.main.clone());
-        let dropping = Core::drop_agent_model(core.client.clone(), agent.id.clone(), agent.on);
-        self.change(Agent { route: None, fallbacks: Vec::new(), main, ..agent }, dropping, cx);
+        let Some(next) = self.opened().map(Agent::without_model) else { return };
+        self.set_route(next, Value::Null, cx);
     }
 
     // ── the text ──
@@ -973,9 +966,9 @@ impl AgentsPanel {
             _ => agent.works_with(&strings, &self.models, &self.names).into(),
         });
         let help = help.map(|help| widgets::muted(help, app));
-        // Explore would stop without its model, and the switch does that.
         let ready = self.idle(&agent.id) && !editor.saving;
-        let none = (agent.route.is_some() && agent.id != EXPLORE).then(|| {
+        // For the others that is a line of the list. Explore would stop without its model, and the switch does that.
+        let none = (agent.route.is_some() && agent.id == MAINTAINER).then(|| {
             self.button("agent-no-model", t(cx, "Set no model"), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.set_no_model(cx))))
         });
@@ -1146,7 +1139,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Agent, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, NO_FALLBACK, SHIPPED, TAKEN, Told, Turn, fallbacks_of, is_kept, is_listed, no_model, route_of,
+        Agent, CONVERSATION, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, NO_FALLBACK, SHIPPED, TAKEN, Told, Turn, fallbacks_of, is_kept, is_listed, route_of,
     };
     use crate::model_picker::{ModelChoice, Models, Names, RoutePick};
     use crate::settings::Category;
@@ -1193,8 +1186,9 @@ mod tests {
         let says = |agent: &Agent| agent.works_with(&ko, &models, &names);
         let own = json!({ "routeConfigured": true, "route": { "provider": "p", "model": "own", "effort": "high" } });
         assert_eq!(says(&agent("worker", own.clone())), format!("Local \u{b7} Own One \u{b7} {}", ko.t("Effort: High")));
-        assert!(says(&agent("worker", json!({}))).contains("Main One"), "the core's main model, by its name");
-        assert_eq!(says(&agent("worker", json!({ "route": null }))), ko.t("No model set."));
+        let follows = agent("worker", json!({ "routeFollows": "conversation" }));
+        assert_eq!(says(&follows), ko.t("No model set, so it works with the model of the conversation."), "and not the core's main one, which is in the row");
+        assert_eq!(says(&agent("worker", json!({}))), ko.t("No model set."), "the core does not say what it works with");
         assert_eq!(says(&agent(MAINTAINER, json!({}))), ko.t("No model set."), "it takes the main model for some of its work only");
         assert_eq!(says(&agent(EXPLORE, json!({}))), ko.t("Pick a model to turn this agent on."), "it never takes the main model");
         assert!(says(&agent(EXPLORE, own)).contains("Own One"));
@@ -1215,7 +1209,14 @@ mod tests {
     fn a_model_leaves_the_switch_as_it_is() {
         assert_eq!(route_of(&pick(), false), json!({ "provider": "p", "model": "own", "effort": "high", "disabled": true }));
         assert_eq!(route_of(&pick(), true)["disabled"], false);
-        assert_eq!((no_model(true), no_model(false)), (json!({ "provider": "" }), json!({ "provider": "", "disabled": true })));
+    }
+
+    #[test]
+    fn an_agent_whose_model_is_taken_away_works_with_that_of_the_conversation() {
+        let own = with_fallbacks("worker", &[("q", "main")]);
+        let next = own.without_model();
+        assert_eq!((&next.route, next.fallbacks.len(), next.follows, next.on), (&None, 0, true, own.on), "the switch stays as it is");
+        assert!(!with_fallbacks(MAINTAINER, &[]).without_model().follows, "no conversation starts it");
     }
 
     /// An agent on `p/main` with these fallbacks, as provider and model.
@@ -1383,6 +1384,7 @@ mod tests {
             "Creating…",
             "Saving…",
             NO_FALLBACK,
+            CONVERSATION,
         ]) {
             assert_ne!(ko.t(text), text);
         }

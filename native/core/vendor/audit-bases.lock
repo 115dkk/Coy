@@ -92,6 +92,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c53078a0696df5a3a5e4947bc550c5e903b59803b252f1d39062d637ebd3d17e"
 
 [[package]]
+name = "servo-fonts"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6f04078b19855639a8226ebf47d02966f39e240f6c765941f68391872794763"
+
+[[package]]
 name = "servo-net"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

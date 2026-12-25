@@ -32,8 +32,8 @@ Full license texts live in `LICENSES/`:
   Android app's library. Those under the Mozilla Public License (UniFFI) do not
   carry its text, which is in `LICENSES/MPL-2.0.txt`.
 - `LICENSES/rust-crates-engine-NOTICE.txt` — the same for the browser engine
-  (`coy-engine`), with Servo, SpiderMonkey and ANGLE. One crate of Servo's is
-  changed (see servo-net below). The text of the Mozilla Public License is in it.
+  (`coy-engine`), with Servo, SpiderMonkey and ANGLE. Two crates of Servo's are
+  changed (see servo-fonts and servo-net below). The text of the Mozilla Public License is in it.
 - On Windows `vcruntime140.dll` lies beside the core's programs and its helpers,
   and beside the browser engine that file with `msvcp140.dll` and `vcruntime140_1.dll`:
   Microsoft's Visual C++ runtime, unchanged and under Microsoft's terms for the
@@ -192,6 +192,22 @@ Statement of changes (listed in `native/desktop/vendor/README.md` and marked
 method server has answered `CreateIc`, and keeps its input method connection
 when the server answers a request with `XIM_ERROR`
 (`src/linux/x11/client.rs`).
+
+### servo-fonts 0.9.0 — The Servo Project Developers
+
+<https://github.com/servo/servo>
+
+The crate is vendored and compiled into the browser engine (`coy-engine`) as the
+part of Servo that finds fonts. It is under the Mozilla Public License 2.0, which
+covers Coy's changes to it too; the text is `LICENSES/MPL-2.0.txt`. The source of
+what a release contains is this folder at the release's tag:
+
+- `native/coy-engine/vendor/servo-fonts/`
+
+Statement of changes (listed in `native/coy-engine/vendor/README.md` and marked
+`Coy:` in the source): on Windows a font family is found by its name in any
+language (`system_font_service.rs`, `platform/windows/font_list.rs`). The crate's
+tests are not included.
 
 ### servo-net 0.9.0 — The Servo Project Developers
 

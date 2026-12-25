@@ -23,6 +23,7 @@ use crate::prompt_cache::CacheGroup;
 use crate::prompt_rail;
 use crate::retention::SessionsGroup;
 use crate::strings::t;
+use crate::task_folder::list::TaskFolders;
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use crate::workbench::page;
@@ -35,8 +36,8 @@ const COMPACTION: [(&str, &str, &str); 2] = [
 
 /// Whether the page tab opens the web: the title and what it does.
 const WEB: (&str, &str) = (
-    "Open websites in page tabs (trial)",
-    "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, only pages of this computer open in tabs.",
+    "Open websites in page tabs",
+    "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, websites open in your browser.",
 );
 
 /// What clears it: the title, what goes, the button, and the question before it.
@@ -64,6 +65,7 @@ pub struct GeneralPanel {
     about: Option<Entity<AboutYou>>,
     /// Made when the page is first drawn.
     sessions: Option<Entity<SessionsGroup>>,
+    folders: Entity<TaskFolders>,
 }
 
 impl GeneralPanel {
@@ -71,7 +73,8 @@ impl GeneralPanel {
         let cache = cx.new(|cx| CacheGroup::new(None, cx));
         cx.observe(&cache, |_, _, cx| cx.notify()).detach();
         let sizes = cx.new(|cx| ContextSizes::new(None, cx));
-        let mut panel = GeneralPanel { core: None, data: SiteData::Kept, compaction: None, error: None, cache, sizes, about: None, sessions: None };
+        let folders = cx.new(|cx| TaskFolders::new(None, cx));
+        let mut panel = GeneralPanel { core: None, data: SiteData::Kept, compaction: None, error: None, cache, sizes, about: None, sessions: None, folders };
         panel.set_core(core, cx);
         panel
     }
@@ -85,6 +88,7 @@ impl GeneralPanel {
         }
         self.cache.update(cx, |cache, cx| cache.set_core(core.clone(), cx));
         self.sizes.update(cx, |sizes, cx| sizes.set_core(core.clone(), cx));
+        self.folders.update(cx, |folders, cx| folders.set_core(core.clone(), cx));
         self.core = core;
         self.compaction = None;
         self.compaction(None, cx);
@@ -117,6 +121,7 @@ impl GeneralPanel {
         self.cache.update(cx, |cache, cx| cache.read(cx));
         self.read_about(cx);
         self.sizes.update(cx, |sizes, cx| sizes.read(cx));
+        self.folders.update(cx, |folders, cx| folders.read(cx));
     }
 
     fn clear_site_data(&mut self, cx: &mut Context<Self>) {
@@ -145,8 +150,8 @@ impl GeneralPanel {
 
     /// The page tab: whether it opens the web, and what its pages have stored.
     fn page_tab(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
-        let switch = Switch::new("web-in-tab").checked(Prefs::get(cx).web_in_tab).on_click(cx.listener(|_, on: &bool, _, cx| {
-            Prefs::update(cx, |prefs| prefs.web_in_tab = *on);
+        let switch = Switch::new("web-in-tab").checked(!Prefs::get(cx).web_in_browser).on_click(cx.listener(|_, on: &bool, _, cx| {
+            Prefs::update(cx, |prefs| prefs.web_in_browser = !*on);
             page::open_the_web(*on);
             cx.notify();
         }));
@@ -243,6 +248,7 @@ impl Render for GeneralPanel {
             .child(self.sizes.clone())
             .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
             .child(sessions)
+            .child(self.folders.clone())
     }
 }
 

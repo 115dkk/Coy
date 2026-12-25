@@ -2,6 +2,7 @@
 //! from the system's preferences, and GPUI Kit's own strings set to the same language where the Kit has it.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 
 use coy_i18n::{Arg, Locale, Strings};
 use gpui_kit::{App, Global, SharedString};
@@ -28,9 +29,15 @@ pub fn kit_locale(locale: Locale) -> &'static str {
     KIT_LOCALES.iter().copied().find(|tag| *tag == locale.tag()).unwrap_or("en")
 }
 
+thread_local! {
+    /// The same as [`I18n`], for [`here`].
+    static HERE: Cell<Option<Strings>> = const { Cell::new(None) };
+}
+
 /// Installs `locale` for the app and the Kit.
 pub fn install(locale: Locale, cx: &mut App) {
     gpui_kit::component::set_locale(kit_locale(locale));
+    HERE.set(Some(Strings::new(locale)));
     cx.set_global(I18n(Strings::new(locale)));
 }
 
@@ -40,6 +47,12 @@ pub fn t(cx: &App, key: &str) -> SharedString {
         Cow::Borrowed(text) => SharedString::new(text),
         Cow::Owned(text) => SharedString::from(text),
     }
+}
+
+/// A catalog string for a text that is made without the app at hand, such as that of an error. The windows' thread knows the language, any other
+/// one says it in English.
+pub fn here(key: &'static str) -> Cow<'static, str> {
+    HERE.get().map_or(Cow::Borrowed(key), |strings| Cow::Owned(strings.t(key).into_owned()))
 }
 
 /// A catalog string with its `{{placeholders}}` filled.

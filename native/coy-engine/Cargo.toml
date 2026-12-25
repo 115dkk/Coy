@@ -39,6 +39,8 @@ undocumented_unsafe_blocks = "deny"
 print_stdout = "deny"
 unwrap_used = "deny"
 
-# It asks a rule of Coy's before it connects, and names where a redirect leads; see vendor/README.md.
+# Changed by Coy; see vendor/README.md. `servo-fonts` finds a font of Windows by its name in any language. `servo-net` asks a rule of Coy's before
+# it connects, and names where a redirect leads.
 [patch.crates-io]
+servo-fonts = { path = "vendor/servo-fonts" }
 servo-net = { path = "vendor/servo-net" }

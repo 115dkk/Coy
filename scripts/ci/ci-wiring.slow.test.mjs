@@ -126,7 +126,7 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
   });
 }
 
-test('the release gates the exact build commit and only publishes after the build, desktop, engine, setup, bundle and phone-lab jobs pass', () => {
+test('the release gates the exact build commit and only publishes after the build, desktop, engine, setup, bundle, phone-lab and phone-app jobs pass', () => {
   const {
     main_gate: wait,
     gate: call,
@@ -158,6 +158,7 @@ test('the release gates the exact build commit and only publishes after the buil
     'engine',
     'gate',
     'main_gate',
+    'phone-app',
     'phone-lab',
     'plan',
     'setup',
@@ -169,11 +170,27 @@ test('the release gates the exact build commit and only publishes after the buil
       "github.event_name != 'pull_request'",
       publishes,
       "(needs.main_gate.outputs.passed == 'true' || needs.gate.result == 'success')",
-      ...['build', 'desktop', 'engine', 'setup', 'bundle', 'phone-lab'].map(
+      ...['build', 'desktop', 'engine', 'setup', 'bundle', 'phone-lab', 'phone-app'].map(
         (job) => `needs.${job}.result == 'success'`
       ),
     ].join(' && ')
   );
+  // The app for phones is of the same commit. The owner's key is seen by one job alone, which checks nothing out and may do nothing, and only when
+  // something is published.
+  const { phone, 'phone-app': app } = release.jobs;
+  assert.equal(stepsOf(phone).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
+  assert.deepEqual(needsOf(app).sort(), ['phone', 'plan']);
+  assert.deepEqual(app.permissions, {});
+  assert.ok(!stepsOf(app).some((step) => step.uses?.startsWith('actions/checkout@')));
+  for (const [name, job] of Object.entries(release.jobs)) {
+    const secrets = JSON.stringify(job).match(/[^"]*secrets\.[^"]*/g) ?? [];
+    assert.equal(secrets.length, name === 'phone-app' ? 2 : 0, name);
+    for (const secret of secrets)
+      assert.match(
+        secret,
+        /github\.event_name != 'pull_request' && needs\.plan\.outputs\.publish == 'true' && secrets\./
+      );
+  }
   // A phone is paired with the bundle that is published, not with a build of its own.
   assert.ok(needsOf(lab).includes('bundle'));
   // The bundle packs what the build jobs made. The app and the core come from checkouts stamped with one version; the engine learns the

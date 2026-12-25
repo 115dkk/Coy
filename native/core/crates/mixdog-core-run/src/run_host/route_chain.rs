@@ -362,6 +362,34 @@ pub async fn live_route_fallbacks(session: &Value, config: &Obj, bots: &dyn BotR
     Ok((chain, from_settings))
 }
 
+/// Coy: the route that `session` takes for its next turn, for an agent without a model of its own that it starts: the model with all
+/// that is chosen for it, and as `fallbacks` the rest of the session's order. While that order holds nothing else they are Main's, as
+/// they are for any agent without a model. `None` for a session on no model.
+pub async fn next_turn_route(session: &Value, config: &Obj, bots: &dyn BotRoutes) -> Result<Option<Value>, RouteReadUnavailable> {
+    let mut route = match session.get("pendingRoute").filter(|pick| pick.is_object()) {
+        Some(pick) => {
+            let mut leaf = route_leaf(Some(pick));
+            // A pick names the effort that was asked for beside the one the model takes, which is what the turn seats.
+            leaf.shift_remove("effort");
+            leaf.extend(truthy(pick.get("effectiveEffort")).map(|effort| ("effort".to_owned(), effort.clone())));
+            Value::Object(leaf)
+        }
+        None => Value::Object(route_leaf(Some(session))),
+    };
+    if truthy(route.get("provider")).is_none() || truthy(route.get("model")).is_none() {
+        return Ok(None);
+    }
+    let mut fallbacks = live_route_chain(&next_turn_header(session), config, bots).await?.order();
+    fallbacks.retain(|entry| !same_route_model(Some(entry), Some(&route)));
+    if fallbacks.is_empty() {
+        let main = find_preset(config, config.get("default")).and_then(normalized_or_null);
+        fallbacks = main.and_then(|main| execution_fallbacks(&main).ok()).unwrap_or_default();
+        fallbacks.retain(|entry| !same_route_model(Some(entry), Some(&route)));
+    }
+    route["fallbacks"] = Value::Array(fallbacks);
+    Ok(Some(route))
+}
+
 /// Like [`next_route_fallback_index`], optionally scanning from index 0 when the live settings
 /// primary moved ahead of the session's current fallback route so untried routes before it are not
 /// skipped.
@@ -693,6 +721,43 @@ mod tests {
 
         config["agents"]["botty"]["fallbacks"] = json!([]);
         assert!(live_route_fallbacks(&picked, config.as_object().unwrap(), &NoBots).await.unwrap().0.is_empty());
+    }
+
+    /// What an agent without a model of its own starts on.
+    #[tokio::test]
+    async fn an_agent_starts_on_the_next_route_of_its_session_with_the_rest_of_its_order() {
+        let config = json!({ "default": "main", "presets": [{ "id": "main", "provider": "p", "model": "m", "effort": "low", "account": "a-1", "fallbacks": [
+            { "provider": "q", "model": "alt" }, { "provider": "r", "model": "last" }
+        ] }] });
+        let config = config.as_object().unwrap();
+        let next = async |session: Value| next_turn_route(&session, config, &NoBots).await.unwrap();
+        let (alt, last) = (json!({ "provider": "q", "model": "alt" }), json!({ "provider": "r", "model": "last" }));
+
+        let on_main = json!({ "id": "sess_a", "provider": "p", "model": "m", "effort": "high", "fast": true, "account": "a-2",
+            "modelParameters": { "verbosity": "low" }, "contextPercent": 50, "contextWindow": 1000, "title": "x" });
+        let wanted = json!({ "provider": "p", "model": "m", "effort": "high", "fast": true, "account": "a-2",
+            "modelParameters": { "verbosity": "low" }, "contextPercent": 50, "fallbacks": [alt, last] });
+        assert_eq!(next(on_main.clone()).await, Some(wanted), "as the session has it, not as Main does");
+
+        // A model picked while a turn runs counts from the next one. It asked for more effort than the model takes.
+        let mut picked = on_main;
+        picked["pendingRoute"] = json!({ "provider": "x", "model": "new", "effort": "max", "effectiveEffort": "high", "fast": false });
+        let wanted = json!({ "provider": "x", "model": "new", "effort": "high", "fast": false, "fallbacks": [alt, last] });
+        assert_eq!(next(picked.clone()).await, Some(wanted), "the session has no fallback on a model beside its order: Main's, and not Main itself");
+        picked["pendingRoute"] = json!({ "provider": "x", "model": "plain", "effort": "max" });
+        assert_eq!(next(picked).await.unwrap().get("effort"), None, "the model takes none");
+
+        let hopped = json!({ "id": "sess_a", "provider": "q", "model": "alt", "routeFallbackIndex": 1,
+            "routeFallbackPrimary": { "provider": "p", "model": "m" }, "routeFallbackFailures": [{ "provider": "p", "model": "m", "kind": "quota_exhausted" }] });
+        let hopped = next(hopped).await.unwrap();
+        assert_eq!((&hopped["provider"], &hopped["model"]), (&json!("q"), &json!("alt")), "where the session is now");
+        assert_eq!(hopped["fallbacks"].as_array().unwrap().iter().map(|route| route["model"].as_str().unwrap()).collect::<Vec<_>>(), ["m", "last"]);
+
+        // An agent that itself began so, and one on a model that a call named.
+        let agent = json!({ "id": "sess_b", "owner": "agent", "agent": "worker", "provider": "x", "model": "own", "routeFallbacks": [last] });
+        assert_eq!(next(agent).await.unwrap()["fallbacks"], json!([last]));
+        assert_eq!(next(json!({ "id": "sess_c", "owner": "agent", "provider": "q", "model": "alt" })).await.unwrap()["fallbacks"], json!([last]));
+        assert_eq!(next(json!({ "id": "sess_d" })).await, None);
     }
 
     #[tokio::test]

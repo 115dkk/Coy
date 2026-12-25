@@ -18,9 +18,10 @@ Every other licence text that a listed crate carries follows the list, verbatim 
 the crates sharing a text are named in its heading, and their copyright lines are in the list.
 
 The crates of Servo and SpiderMonkey under the Mozilla Public License 2.0, whose text is among those that follow, are used
-as they were published. The source code of each is at https://crates.io/crates/<name>/<version>. Coy has changed one of
-them, servo-net: the source code of what is in the program is in the folder native/coy-engine/vendor/servo-net of
-https://github.com/115dkk/Coy, at the version of Coy that this notice came with, and README.md beside it lists the changes.
+as they were published. The source code of each is at https://crates.io/crates/<name>/<version>. Coy has changed two of
+them, servo-fonts and servo-net: the source code of what is in the program is in the folders
+native/coy-engine/vendor/servo-fonts and native/coy-engine/vendor/servo-net of https://github.com/115dkk/Coy, at the
+version of Coy that this notice came with, and README.md beside them lists the changes.
 
 ## Crates
 

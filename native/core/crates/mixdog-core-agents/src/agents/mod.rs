@@ -190,6 +190,16 @@ pub trait AgentEvidence: Send + Sync {
     async fn mixy_owns_routines(&self) -> Result<bool, String>;
 }
 
+/// Coy: the key of a listed agent that says whose route it runs on while it has none of its own, and its only value.
+const ROUTE_FOLLOWS: &str = "routeFollows";
+const CONVERSATION: &str = "conversation";
+
+/// Coy: whether agent `id`, without a route of its own, works with the model of the conversation that starts it. The chats of a bot
+/// and the core's own services have none that starts them: those run on Main.
+fn follows_conversation(id: &str, kind: Option<&str>) -> bool {
+    id != MIXY_AGENT_ID && !is_contact(id, kind) && !FIXED_SLOTS.iter().any(|slot| slot.0 == id)
+}
+
 /// One row of the agent catalog (`listAgents`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgentRow {
@@ -200,7 +210,8 @@ pub struct AgentRow {
     /// A fixed service (`locked`), not a custom agent.
     pub fixed: bool,
     pub user_override: bool,
-    /// The route it runs on: its own, else Main's; `Null` when neither names a model.
+    /// The route it runs on: its own, else Main's; `Null` when neither names a model. Coy: an agent that
+    /// [`follows_conversation`] does not run on Main's.
     pub route: Value,
     /// It has a route of its own.
     pub route_configured: bool,
@@ -338,6 +349,9 @@ impl AgentDefinitions {
         }
         put("route", own.clone().or_else(|| self.main()).unwrap_or(Value::Null));
         put("routeConfigured", json!(own.is_some()));
+        if own.is_none() && follows_conversation(&id, definition.kind.as_deref()) {
+            put(ROUTE_FOLLOWS, json!(CONVERSATION));
+        }
         put("kind", json!(definition.kind));
         put("noFileEdits", json!(definition.no_file_edits));
         put("disabled", json!(self.routes.is_disabled(&id)));

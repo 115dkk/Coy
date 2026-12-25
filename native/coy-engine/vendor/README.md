@@ -2,11 +2,18 @@
 
 Each folder is the crates.io release named below with a Coy change marked `// Coy:` in the source. `Cargo.toml` of the engine's workspace applies them with `[patch.crates-io]`, and `native/core/vendor/audit-bases.lock` lists that release for the dependency audit, which passes over a patched copy. Drop a copy (and both entries) once Servo has what it is for.
 
-| Folder      | Release           | Licence | Change                                                                                                                                                                                                                                                       |
-| ----------- | ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `servo-net` | `servo-net` 0.9.0 | MPL-2.0 | A program may set a rule for the addresses that a page's load connects to (see "The rule for addresses" below). A redirect is told by the address that it leads to (see "Redirects"). The program hears why a page could not be loaded (see "Failed loads"). |
+| Folder        | Release             | Licence | Change                                                                                                                                                                                                                                                       |
+| ------------- | ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `servo-fonts` | `servo-fonts` 0.9.0 | MPL-2.0 | On Windows a font family is found by its name in any language (see "Names of fonts" below).                                                                                                                                                                  |
+| `servo-net`   | `servo-net` 0.9.0   | MPL-2.0 | A program may set a rule for the addresses that a page's load connects to (see "The rule for addresses" below). A redirect is told by the address that it leads to (see "Redirects"). The program hears why a page could not be loaded (see "Failed loads"). |
 
 The Mozilla Public License covers each file by itself, Coy's new one among them, and every one of them says so in its head. Whoever gets the engine is told where these sources are: in `LICENSES/rust-crates-engine-NOTICE.txt`, which lies in every release, and in `NOTICE.md`.
+
+## Names of fonts
+
+Servo lists the font families of Windows by their names in the language of the system, and looks each up by the one name that a page or its own list of fallbacks has. For Korean letters that list says `Malgun Gothic`. A Korean Windows calls the family `맑은 고딕`, so nothing was found, and every letter that the page's own fonts lacked was an empty box (seen by the owner on 2026-12-25; Servo has a note of it, "Issue #188"). The same holds for the Japanese and Chinese fonts of those systems.
+
+`system_font_service.rs` asks Windows now for a name that is not in the list, and DirectWrite knows each family by all of its names (`has_family` in `platform/windows/font_list.rs`, with the test).
 
 ## The rule for addresses
 
@@ -39,4 +46,5 @@ In place of a page that could not be loaded Servo shows one of its own, in Engli
 
 - Whether anything else connects: `TcpStream`, `UdpSocket` and `lookup_host` in all crates of Servo. WebRTC and the server for developer tools do, and are switched off by default.
 - `cargo test -p servo-net` in the folder above, which needs neither SpiderMonkey nor a display. It loads a picture and a web socket by all of Servo's own way there, with the rule and without, and follows a redirect, and loads pages that are not there. What comes of a page is in the self test of `coy-engine` (`reach`).
-- The release's own tests are left out, and with them the crates that they need.
+- `cargo test -p servo-fonts` on Windows, for the names of fonts.
+- The releases' own tests are left out, and with them the crates and fonts that they need.

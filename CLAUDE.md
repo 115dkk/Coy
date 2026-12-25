@@ -39,6 +39,13 @@ and CI mechanics in `docs/testing.md`.
 
   `gh api -X POST repos/115dkk/Coy/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[tag]=vX.Y.Z'`
 
+## What an update may change
+
+A newer Coy opens the home of every version from 0.1.0 on, and the version before it opens it again (ADR 0032).
+`node scripts/check-update-keeps.mjs --released --new <folder with coyd>` tries it, in the CI of a core change and in every release.
+A finding is a loss for somebody who updates: repair it, also when it came with upstream. Only a change that is meant goes into
+`scripts/update-changes.json`, and its pull request has a `!` in the title.
+
 ## Before pushing a change to the Rust core
 
 The checks that pull-request CI runs on a core change and that a narrower local run tends to miss:
