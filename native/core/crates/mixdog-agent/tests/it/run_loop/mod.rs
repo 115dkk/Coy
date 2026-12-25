@@ -76,6 +76,7 @@ mod acp_antigravity;
 mod cancellation;
 mod compaction;
 mod compaction_guard;
+mod lent_turn;
 mod provider_retry;
 mod requests;
 mod results;

@@ -1793,6 +1793,15 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
+    /// Who goes on when a safeguard of a provider has stopped an answer (ADR 0037).
+    ConfigGetWhenStopped => "config/getWhenStopped" {
+        params: ConfigGetWhenStoppedParams,
+        result: v2::stopped::WhenStoppedSettings,
+        scope: thread_or_shared_read(thread_id, "config"),
+        class: C1,
+        mutation: none,
+        origins: [Local],
+    },
     /// Today's session read action `getCompactionSettings`.
     ConfigGetCompactionSettings => "config/getCompactionSettings" {
         params: ConfigGetCompactionSettingsParams,
@@ -1995,6 +2004,16 @@ crate::client_request_definitions! {
     ConfigSetPromptCacheSettings => "config/setPromptCacheSettings" {
         params: ConfigSetPromptCacheSettingsParams,
         result: v2::cache::PromptCacheSettings,
+        scope: thread_or_global(thread_id, "config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local],
+    },
+    /// Changes who goes on when a safeguard has stopped an answer; answers the choice as it is then. The picked model is asked for at its
+    /// provider, so a model that nobody can ask is refused here.
+    ConfigSetWhenStopped => "config/setWhenStopped" {
+        params: ConfigSetWhenStoppedParams,
+        result: v2::stopped::WhenStoppedSettings,
         scope: thread_or_global(thread_id, "config"),
         class: C2,
         mutation: op(Config),

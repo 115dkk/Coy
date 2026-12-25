@@ -410,11 +410,12 @@ pub(super) fn refusal_category(message: &Value) -> Option<String> {
     details.get("category")?.as_str().map(mixdog_js::js_trim).filter(|category| !category.is_empty()).map(str::to_owned)
 }
 
-/// Tells the person that another model answers, when a safeguard of the first one is why.
-pub(super) fn fallback_notice(record: &Value) -> Option<StreamEvent> {
+/// Tells the person that another model answers, when the `fallback` block says that a safeguard of the first one is why. A block without a
+/// trigger is recorded as a refusal ([`fallback_record`]), but nobody has said so, and nothing is told.
+pub(super) fn fallback_notice(block: &Value, record: &Value) -> Option<StreamEvent> {
     let text = |key: &str| record[key].as_str();
     let (from, to) = (text("originalModel")?, text("fallbackModel")?);
-    if record["trigger"] != "refusal" {
+    if block["trigger"]["type"].as_str().map(mixdog_js::js_trim) != Some("refusal") {
         return None;
     }
     let category = text("category");
@@ -715,7 +716,7 @@ impl AnthropicDecoder {
         if block.get("type").and_then(Value::as_str) == Some("fallback") {
             self.blocks.insert(index, Block::Other(block.clone()));
             if let Some((record, to)) = fallback_record(block) {
-                out.extend(fallback_notice(&record));
+                out.extend(fallback_notice(block, &record));
                 self.fallbacks.push(record);
                 self.note_block_type("fallback");
                 self.serve(&to, out);

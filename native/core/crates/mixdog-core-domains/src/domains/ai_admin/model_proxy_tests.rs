@@ -1082,3 +1082,17 @@ fn a_notice_the_adapter_raised_as_a_stage_crosses_with_its_code() {
 }
 
 // -- against Node's recording of a proxied run (record-model-proxy-pc.mjs) -------------------
+
+/// Coy: the core that makes the request has a choice of its own for stopped answers. The one of the core that asks goes with the request.
+#[test]
+fn a_request_for_another_core_carries_this_ones_choice_for_a_stopped_answer() {
+    use mixdog_ai::service::when_stopped::adopt;
+    let sent = |model: &str| request_out(&p::ModelRequest { model: model.into(), ..request() }).options.model_parameters;
+    let as_asked = sent("claude-opus-5-1");
+    adopt(json!({ "whenStopped": { "by": "nobody" } }).as_object().unwrap());
+    let (claude, other) = (sent("claude-opus-5-1").unwrap(), sent("gpt-5"));
+    adopt(&serde_json::Map::new());
+    assert_eq!(claude["serverFallback"], false);
+    assert_eq!(other, as_asked, "a model that has no such parameter gets none");
+    assert_eq!(sent("claude-opus-5-1"), as_asked);
+}

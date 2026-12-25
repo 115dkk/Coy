@@ -9,6 +9,7 @@ impl SessionActor {
                 if text.is_empty() {
                     return;
                 }
+                self.note_told_end(notice.as_ref());
                 self.notice_with(Some(&turn), &text, tone.as_str(), notice.as_ref());
             }
             // A finished thinking row is a record of the turn that is no message of it: it reads the same live, in a

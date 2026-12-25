@@ -81,6 +81,7 @@
           "read_rules",
           "set_auto_mode",
           "set_command_rules",
+          "set_when_stopped",
           "read_agent_settings",
           "read_project_connectors",
           "set_agent_permission",
@@ -928,6 +929,40 @@
           }
         },
         "description": "Shell commands that always run / never run; a list replaces the whole list (read_rules first)."
+      },
+      "whenStopped": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "provider",
+              "model",
+              "nobody"
+            ]
+          },
+          "route": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "effort": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "provider",
+              "model"
+            ]
+          }
+        },
+        "description": "Who goes on when a provider's safeguard stops an answer about a topic such as cybersecurity (status model whenStopped). A picked model reads the whole conversation anew each time."
       },
       "networkProxy": {
         "type": "object",

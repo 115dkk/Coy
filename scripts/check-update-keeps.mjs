@@ -227,6 +227,7 @@ async function live({ ask, call, open, say, version }, workspace) {
       { path: 'commandRules', value: { allow: ['npm test'], deny: [{ command: 'dd', message: '안 됩니다.' }] } },
     ],
     ['config/value/write', { path: 'contextWindow', value: { default: 200_000 } }],
+    ['config/setWhenStopped', { input: { by: 'nobody' } }],
     ['instructions/saveSystemRule', { input: { label: 'House rule', body: 'Say it in one sentence.' } }],
     [
       'agent/saveAgentDefinition',

@@ -25,6 +25,7 @@ pub mod explorer;
 pub mod fork;
 pub mod handed;
 pub mod interrupt;
+pub mod lent_turn;
 pub mod limits;
 pub mod message;
 pub mod message_row;

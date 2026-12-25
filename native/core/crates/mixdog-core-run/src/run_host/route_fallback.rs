@@ -36,6 +36,8 @@ use super::route_chain::same_route_model;
 use super::route_chain::session_route_primary;
 use mixdog_core_ports::ports::domain_sessions::Obj;
 
+mod lent;
+
 /// How long after its last request a route whose cache has no stated end ([`CacheLifetime::Forever`]) keeps a fallback
 /// session from going back up its order.
 const UNBOUNDED_CACHE_IDLE_MS: u64 = 60 * 60_000;
@@ -555,6 +557,8 @@ pub struct HopWrite {
     pub failures: Vec<Value>,
     /// `activeTurnCheckpoint.routeChanged = true` when the session has a checkpoint object.
     pub checkpoint_route_changed: bool,
+    /// Coy: the hop lasts for this turn alone (`mixdog_agent::lent_turn`). The fields above are the session's as they stand and are not written.
+    pub lent_for: Option<String>,
 }
 
 /// One model left during the turn and the running usage total when it was left.
@@ -750,6 +754,8 @@ pub struct RouteHop {
     /// The run's transcript was rewritten since its last request ([`RouteFallback::cache_broke`]): the next
     /// reconsideration finds no cache on the current route to keep.
     cache_broke: AtomicBool,
+    /// Coy: the turn is lent to the model that goes on for a stopped one ([`RouteHop::lend`]).
+    lent: AtomicBool,
 }
 
 impl RouteHop {
@@ -765,6 +771,7 @@ impl RouteHop {
             pending: Mutex::new(None),
             has_fallbacks: AtomicBool::new(false),
             cache_broke: AtomicBool::new(false),
+            lent: AtomicBool::new(false),
         }
     }
 
@@ -873,6 +880,9 @@ impl RouteHop {
     async fn compute_has_remaining_fallbacks(&self) -> Result<bool, ()> {
         if self.is_cancelled() {
             return Err(());
+        }
+        if self.is_lent() {
+            return Ok(false);
         }
         let Some(session) = self.host.session().filter(has_agent) else { return Ok(false) };
         let config = self.host.config();
@@ -1249,11 +1259,15 @@ fn plain(error: ProviderError) -> RouteDecision {
 #[async_trait]
 impl RouteFallback for RouteHop {
     async fn advance(&self, error: ProviderError, last_usage: Option<&Usage>) -> RouteDecision {
-        self.decide(error, last_usage).await
+        if self.is_lent() { plain(error) } else { self.decide(error, last_usage).await }
     }
 
     async fn reconsider(&self, last_usage: Option<&Usage>) -> Result<Option<RouteSwitch>, String> {
-        RouteHop::reconsider(self, last_usage).await
+        if self.is_lent() { Ok(None) } else { RouteHop::reconsider(self, last_usage).await }
+    }
+
+    async fn take_over(&self, stop: &mixdog_agent::lent_turn::Stop, tokens: u64, last_usage: Option<&Usage>) -> mixdog_agent::lent_turn::TakeOver {
+        self.lend(stop, tokens, last_usage).await
     }
 
     fn cache_broke(&self) {
@@ -1329,7 +1343,7 @@ impl RouteHop {
         }
         let mut failures = standing;
         failures.push(self.track_failure(&session, failed));
-        let write = HopWrite { chain: chain.clone(), primary, index: index + 1, failures, checkpoint_route_changed: has_checkpoint(&session) };
+        let write = HopWrite { chain: chain.clone(), primary, index: index + 1, failures, checkpoint_route_changed: has_checkpoint(&session), lent_for: None };
         let kind = kind_name(error.kind);
         let (landed, runner_name) = match runner {
             Runner::Loop(provider) => (self.seat(next, provider, write, notice.clone(), Some(payload)).await.map(RouteDecision::Switch), "loop"),
@@ -1634,8 +1648,14 @@ impl RouteHop {
             failures.retain(|f| !same_route_model(Some(f), Some(next)));
         }
         let write_index = fallback_write_index(&session_primary, &chain, next, index);
-        let write =
-            HopWrite { chain, primary: hop_primary(&session, promoted), index: write_index, failures, checkpoint_route_changed: has_checkpoint(&session) };
+        let write = HopWrite {
+            chain,
+            primary: hop_primary(&session, promoted),
+            index: write_index,
+            failures,
+            checkpoint_route_changed: has_checkpoint(&session),
+            lent_for: None,
+        };
         let (from, to) = self.pair_labels(&session, next);
         let (notice, mut payload) = if notice_kind == ErrorKind::Auth {
             (format!("{from} sign-in required — switched to {to}."), route_switched_payload(&from, &to, "auth_required"))
@@ -1728,6 +1748,7 @@ impl RouteHop {
             index: session.get("routeFallbackIndex").and_then(Value::as_u64).map_or(0, |i| usize::try_from(i).unwrap_or(usize::MAX)),
             failures: session.get("routeFallbackFailures").and_then(Value::as_array).cloned().unwrap_or_default(),
             checkpoint_route_changed: false,
+            lent_for: None,
         };
         match self.host.apply_hop(route_fields(&current, window), write).await {
             Ok(Some(_)) => Ok(()),
@@ -2101,8 +2122,14 @@ impl RouteHop {
             failures.retain(|f| !same_route_model(Some(f), Some(next)));
         }
         let write_index = fallback_write_index(&session_primary, &chain, next, index);
-        let write =
-            HopWrite { chain, primary: hop_primary(&session, promoted), index: write_index, failures, checkpoint_route_changed: has_checkpoint(&session) };
+        let write = HopWrite {
+            chain,
+            primary: hop_primary(&session, promoted),
+            index: write_index,
+            failures,
+            checkpoint_route_changed: has_checkpoint(&session),
+            lent_for: None,
+        };
         let (phase, kind) = if !diverted_on { ("recovery", "recovered") } else { ("fallback", "quota_exhausted") };
         match runner {
             Runner::Loop(provider) => {

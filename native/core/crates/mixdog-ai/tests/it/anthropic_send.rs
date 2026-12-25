@@ -702,6 +702,9 @@ async fn a_fallback_block_names_its_models_as_strings_or_objects_defaults_its_tr
         let endpoint = Endpoint::new([reply(200, &stream)]);
         let events = events_of(&adapter(config(ModelCaps::default()), &endpoint), ask("claude-opus-5", "hi", RequestOptions::default())).await;
         assert_eq!(recorded_fallbacks(&events), record.map(|r| json!({"anthropicFallbacks": [r]})), "{block}");
+        // The person is told of a safeguard only where the block names one: the record's own word for a block without a trigger is a guess.
+        let told = events.iter().any(|event| matches!(event, StreamEvent::Notice { .. }));
+        assert_eq!(told, block["trigger"].is_object(), "{block}");
     }
 }
 

@@ -200,10 +200,13 @@ pub(super) fn turn_scoped_model(provider: &str, model: &str) -> bool {
     claude_floors::supports_turn_scoped_system_messages(model) && claude_floors::enabled(claude_floors::Feature::TurnScopedSystem, provider, model)
 }
 
+/// Whether the body asks Anthropic to let another Claude model go on when a safeguard stops this one. The person can have another model go on,
+/// or none (ADR 0037): then no request asks, whatever it is for.
 fn server_fallback(cfg: &BodyConfig<'_>, model: &str, parameters: Option<&Value>) -> bool {
     let key = effort_updates::model_key(model);
     let family = SERVER_FALLBACK_FAMILIES.iter().any(|family| key.strip_prefix(family).is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '@'])));
     family
+        && crate::service::when_stopped::provider_picks()
         && !cfg.custom_endpoint
         && parameters.and_then(|p| p.get("serverFallback")) != Some(&Value::Bool(false))
         && (cfg.flavor == Flavor::OAuth || cfg.beta_headers)

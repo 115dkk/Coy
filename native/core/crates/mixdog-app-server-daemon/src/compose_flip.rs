@@ -1202,6 +1202,8 @@ pub struct Real {
     pub control_route_sync: mixdog_core_config::config::AdoptionGuard,
     /// Coy: the follow of the context size for all models, kept in the same way.
     pub context_size_sync: mixdog_core_config::config::AdoptionGuard,
+    /// Coy: the follow of who goes on when a safeguard has stopped an answer, kept in the same way.
+    pub when_stopped_sync: mixdog_core_config::config::AdoptionGuard,
     /// The cell `compose()` puts into `ComposedCore` as its `lifecycle` (flip-caller-1): `serving::start` binds the built `Lifecycle` into it.
     pub late_lifecycle: Arc<crate::late_lifecycle::LateLifecycle>,
     /// The five owners of per-connection state, bound by `real_core` and read by `CoreHandle::connection_closed` through `ComposedCore::connection_owners()`.
@@ -2035,6 +2037,15 @@ fn follow_context_size(config: &Config) -> mixdog_core_config::config::AdoptionG
     config.on_adoption(move || adopt(read.full().get(SECTION)))
 }
 
+/// Coy: whether a request asks its provider for another model when a safeguard stops the answer goes by the config, from before the first request
+/// on (ADR 0037).
+fn follow_when_stopped(config: &Config) -> mixdog_core_config::config::AdoptionGuard {
+    use mixdog_ai::service::when_stopped::adopt;
+    adopt(&config.agent());
+    let read = config.clone();
+    config.on_adoption(move || adopt(&read.agent()))
+}
+
 pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let boot = b.log.clone();
     boot.boot_mark("real-core-start");
@@ -2042,6 +2053,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let (state, config, defaults_separation) = open_state_and_config(&b).await?;
     // Before anything asks for a model's window.
     let context_size_sync = follow_context_size(&config);
+    let when_stopped_sync = follow_when_stopped(&config);
     // Node's `surfaceGeneration`: the extension and feature seams move it, the Lead's surface host checks an empty thread against it.
     let surface_generation = mixdog_core::run_host::surface_host::SurfaceGeneration::default();
 
@@ -6707,6 +6719,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         defaults_separation,
         control_route_sync,
         context_size_sync,
+        when_stopped_sync,
         late_lifecycle,
         connection_owners,
         local_dialer: late_dialer.clone(),

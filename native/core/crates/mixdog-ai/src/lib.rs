@@ -63,6 +63,7 @@ pub fn reset_process_state() {
     providers::custom::responses::reset_rejected();
     providers::openai::cache_key::reset_lane_assignments();
     service::common_context::adopt(None);
+    service::when_stopped::adopt(&serde_json::Map::new());
     // The calling scope's scripts (the seams are per replay scope, `random::run_scoped`).
     random::script(Vec::new());
     random::script_jitter(Vec::new());

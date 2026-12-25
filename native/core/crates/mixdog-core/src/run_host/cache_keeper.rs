@@ -112,6 +112,7 @@ pub fn is_kept(header: &Header) -> bool {
 /// The provider, the model and the pinned account (empty for none) of the conversation's next request: those of a pick held for
 /// the next turn, else the header's own.
 pub(super) fn next_route(header: &Header) -> (String, String, String) {
+    let header = &*mixdog_agent::lent_turn::header::own(header);
     let pick = header.get("pendingRoute").and_then(Value::as_object).filter(|pick| !text_of(pick, "model").is_empty());
     let own = |key: &str| text_of(header, key).to_owned();
     let picked = |key: &str| pick.map(|pick| text_of(pick, key).to_owned()).filter(|text| !text.is_empty()).unwrap_or_else(|| own(key));

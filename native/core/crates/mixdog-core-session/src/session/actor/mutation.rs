@@ -897,7 +897,7 @@ impl SessionActor {
     pub(super) fn fork_plan(&self, idle: bool) -> Result<ForkSource, CoreError> {
         // The fork is a conversation of its own: the external agent's session, any pending undo and the open turn loop stay the
         // source's.
-        let mut header = Header::clone(&self.acked.header);
+        let mut header = mixdog_agent::lent_turn::header::own(&self.acked.header).into_owned();
         header.shift_remove(crate::session::turn_ops::AGENT_SESSION);
         header.shift_remove(super::super::undo::PENDING_UNDO_KEY);
         header.shift_remove(super::super::undo::RETAINED_UNDO_KEY);

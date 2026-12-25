@@ -356,7 +356,9 @@ impl ExplorerHost for ConfigExplorerHost {
         let resolved_effort = |provider: &str, model: &str, explicit: Option<String>, fast: bool, params: Option<&Value>| -> Option<String> {
             resolve_explorer_effort(&*self.facts, provider, model, explicit.as_deref(), fast, params)
         };
-        let hop = (!route.fallbacks.is_empty()).then(|| {
+        // Coy: also for the model that goes on where a safeguard stops the explorer (ADR 0037).
+        let picked = mixdog_ai::service::when_stopped::WhenStopped::picked(&config).is_some();
+        let hop = (picked || !route.fallbacks.is_empty()).then(|| {
             let hop_host = Arc::new(ExploreHopHost::new(self.config.clone(), self.facts.clone(), &route));
             let hop_facts = self.facts.clone();
             let hop = Arc::new(RouteHop::new(hop_host.clone()).with_request_for_route(move |fields| request_for_explorer_route(&*hop_facts, fields)));
