@@ -1,6 +1,6 @@
 [package]
 name = "coy-standby"
-description = "One Coy for each core (docs/adr/0033): which start becomes it, and how every later one hands over to it."
+description = "One Coy for each core (docs/adr/0033): which start becomes it, how every later one hands over to it, and its icon in the tray."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,19 +15,31 @@ coy-home = { path = "../../../install/crates/coy-home" }
 log.workspace = true
 serde_json = "1"
 
+# The tray of Linux is on the message bus, with the same features as the desktop has them.
 [target.'cfg(unix)'.dependencies]
+async-channel = "2"
+futures-util = { version = "0.3", default-features = false, features = ["async-await-macro", "std"] }
 libc = "0.2"
+zbus = { version = "5", default-features = false, features = ["async-io"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi", # The picture of the icon.
     "Win32_Security_Authorization", # Whose a pipe is, and who may open it.
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
+    "Win32_System_LibraryLoader",
     "Win32_System_Pipes",
     "Win32_System_Threading",
-    "Win32_UI_WindowsAndMessaging", # The right to come to the front.
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell", # The tray.
+    "Win32_UI_WindowsAndMessaging", # The right to come to the front, the menu of the tray.
 ] }
 
 [dev-dependencies]
 tempfile = "3"
+
+# The tests are a tray themselves.
+[target.'cfg(unix)'.dev-dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }

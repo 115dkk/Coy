@@ -13,12 +13,15 @@
 //!
 //! [`Gate`] decides what a start becomes, [`Door`] is the side of the one that runs, and [`words`] is what the two say to each other. They may
 //! be of different versions, so that only ever grows.
+//!
+//! A Coy that runs without a window is seen by its icon ([`tray`]).
 mod door;
 mod gate;
 #[cfg_attr(unix, path = "place/unix.rs")]
 #[cfg_attr(windows, path = "place/windows.rs")]
 mod place;
 mod process;
+pub mod tray;
 pub mod words;
 
 pub use door::{Door, STUCK_CODE, Visit};
