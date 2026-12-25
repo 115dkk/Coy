@@ -24,13 +24,15 @@ use pixels::{LARGE, SMALL};
 
 pub type Probe<T> = Result<T, &'static str>;
 
-const STEPS: [(&str, bool, u64); 13] = [
+const STEPS: [(&str, bool, u64); 14] = [
     ("start", true, 75),
     // The guest goes behind the fence as an engine does and tries each thing that it must not be able to do. A build whose fence does not hold,
     // or that has none, is noticed here.
     ("fence", true, 5),
     ("corners", true, 8),
     ("text", true, 5),
+    // What Servo keeps switched off and the adapter switches on. GitHub is dead without the first of them.
+    ("features", true, 6),
     ("pointer and keys", true, 16),
     ("Hangul", false, 40),
     ("wheel", true, 10),
@@ -252,6 +254,11 @@ fn step(name: &str, s: &mut Session, dir: &Path) -> (bool, Value) {
         "text" => {
             let result = s.wait(4, |s| s.picture.text());
             (result.is_ok(), json!({"distinct_hangul_and_dark_latin":result.is_ok(),"error":result.err()}))
+        }
+        "features" => {
+            let result = s.event(0, "features seen true left 301 height 50 fonts function");
+            let said: Vec<_> = s.reports.iter().filter(|report| report.starts_with("features ")).collect();
+            (result.is_ok(), json!({"error":result.err(),"said":said}))
         }
         "pointer and keys" => {
             let start = s.reports.len();

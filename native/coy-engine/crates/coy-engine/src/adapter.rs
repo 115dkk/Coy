@@ -151,6 +151,7 @@ impl ServoEngine {
         #[cfg_attr(not(feature = "the-web"), expect(unused_mut, reason = "a trial changes it"))]
         let mut opts = Opts { config_dir: Some(profile.to_owned()), ..Opts::default() };
         let mut prefs = Preferences::default();
+        switch_on(&mut prefs);
         #[cfg(feature = "the-web")]
         for_a_trial(&mut opts, &mut prefs);
         let others = std::mem::take(&mut prefs.network_http_no_proxy);
@@ -165,6 +166,27 @@ impl ServoEngine {
     }
 }
 
+/// What Servo has and keeps switched off, and pages do better with than without. README.md says of each what speaks for it, and of the others why they
+/// stay off: a page that asks whether something is there and finds half of it is worse off than one that finds nothing.
+fn switch_on(prefs: &mut Preferences) {
+    for on in [
+        // Pages take it for granted. GitHub's scripts all end where it is not: no menu opens there, and no list is filled.
+        &mut prefs.dom_intersection_observer_enabled,
+        // Without the name React tells nobody of a syllable that is being composed. The events themselves are always sent.
+        &mut prefs.dom_composition_event_enabled,
+        // `document.fonts` is there in any case, but not what pages do with it.
+        &mut prefs.dom_fontface_enabled,
+        // Without it every weight of a variable font looks alike.
+        &mut prefs.layout_css_font_variations_enabled,
+        // Style knows it in any case and says so to a page that asks, and only the layout passes over it.
+        &mut prefs.layout_css_aspect_ratio_enabled,
+        // Sheets can be made in any case, but not put to use.
+        &mut prefs.dom_adoptedstylesheet_enabled,
+    ] {
+        *on = true;
+    }
+}
+
 /// What a trial of the web may set from outside: a certificate for a proxy that reads along, another name for the engine, and what Servo has
 /// but keeps switched off.
 #[cfg(feature = "the-web")]
@@ -176,14 +198,10 @@ fn for_a_trial(opts: &mut Opts, prefs: &mut Preferences) {
     }
     if set("COY_TRIAL_EVERYTHING").is_some() {
         for on in [
-            &mut prefs.dom_adoptedstylesheet_enabled,
             &mut prefs.dom_async_clipboard_enabled,
-            &mut prefs.dom_composition_event_enabled,
             &mut prefs.dom_cookiestore_enabled,
             &mut prefs.dom_exec_command_enabled,
-            &mut prefs.dom_fontface_enabled,
             &mut prefs.dom_indexeddb_enabled,
-            &mut prefs.dom_intersection_observer_enabled,
             &mut prefs.dom_offscreen_canvas_enabled,
             &mut prefs.dom_permissions_enabled,
             &mut prefs.dom_sanitizer_enabled,
@@ -191,11 +209,9 @@ fn for_a_trial(opts: &mut Opts, prefs: &mut Preferences) {
             &mut prefs.dom_visual_viewport_enabled,
             &mut prefs.dom_web_animations_enabled,
             &mut prefs.dom_webgl2_enabled,
-            &mut prefs.layout_css_aspect_ratio_enabled,
             &mut prefs.layout_css_backdrop_filter_enabled,
             &mut prefs.layout_css_columns_enabled,
             &mut prefs.layout_css_container_queries_enabled,
-            &mut prefs.layout_css_font_variations_enabled,
             &mut prefs.layout_css_webkit_text_fill_color_enabled,
             &mut prefs.layout_css_writing_mode_enabled,
         ] {
