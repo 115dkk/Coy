@@ -57,6 +57,7 @@ pub mod model_family;
 mod network_proxy_store;
 mod notifications;
 pub mod output_style;
+pub mod own_rules;
 pub mod patch;
 pub mod prompt_layers;
 pub mod quota;

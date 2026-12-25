@@ -70,7 +70,7 @@ An attached Desktop may navigate and return `opened:true`. There is no dedicated
   Support): overlays read-only shipped defaults with user overrides under
   `data_dir/{rules,output-styles,orchestration,projects}` and stores
   `disabledBlocks`, `order`, and `disabledTools` in `data_dir/harness.json`
-  (never edit directly; saving text identical to the shipped default or
+  (editing: see the boundaries in the skill; saving text identical to the shipped default or
   resetting removes the override so future shipped updates apply automatically).
   - `System prompt`: `Response language` (moved from General → Profile; still
     `set_profile` `language`) and system rule blocks (shipped: On/Off, inline

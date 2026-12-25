@@ -2086,7 +2086,6 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         mixdog_tools::policy::ToolPolicy::new(grants.clone(), connectors.clone())
             .with_hook(Arc::new(mixdog_mcp::pre_tool::BusPreToolHook::new(hook_bus.clone(), source)))
             .with_enricher(enricher)
-            .with_settings_file(config.path().to_path_buf())
     };
     // Mixy's heartbeat state file: the user-activity probe reads it, and it heads every bot's state (`heartbeat/<id>.json`) the checks and the `session` tool's suggestions share.
     let heartbeat_store = mixdog_services::bots::beat::HeartbeatStore::new(mixdog_services::bots::state_json::StateJson::new(
