@@ -280,14 +280,17 @@ impl SessionPlugins for ThreadPlugins {
     }
 }
 
-/// Settings that give every plugin to everybody.
 #[cfg(test)]
-pub(crate) struct Everybody;
+pub(crate) mod tests {
+    use super::*;
 
-#[cfg(test)]
-#[async_trait]
-impl PluginHolders for Everybody {
-    async fn withheld_now(&self, _: &Header) -> Result<Vec<String>, String> {
-        Ok(Vec::new())
+    /// Settings that give every plugin to everybody.
+    pub(crate) struct Everybody;
+
+    #[async_trait]
+    impl PluginHolders for Everybody {
+        async fn withheld_now(&self, _: &Header) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
     }
 }
