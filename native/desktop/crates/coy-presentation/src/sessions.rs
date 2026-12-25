@@ -215,6 +215,8 @@ pub struct Approval {
     pub target: Option<String>,
     /// The folder a call runs in, when the request names one.
     pub folder: Option<String>,
+    /// The name of the phone that the files of `target` are for.
+    pub phone: Option<String>,
     /// The remember scopes the request offers beyond answering once.
     pub remember: Vec<ApprovalRemember>,
     pub can_answer: bool,
@@ -282,6 +284,7 @@ impl Approval {
             reason: text("reason"),
             target: text("target").or_else(|| arg("command")),
             folder: text("cwd").or_else(|| arg("cwd")).or_else(|| arg("workdir")).filter(|folder| !folder.is_empty()),
+            phone: arg("phone").filter(|phone| !phone.is_empty()),
             remember,
             can_answer,
         })
