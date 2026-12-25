@@ -6,6 +6,7 @@
 pub mod approval;
 pub mod auto_mode;
 pub mod blob;
+pub mod command_rules;
 pub mod config;
 pub mod ids;
 pub mod item;

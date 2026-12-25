@@ -17,6 +17,7 @@
 pub mod action;
 pub mod auto_mode;
 pub mod card;
+pub mod command_rules;
 pub mod exec;
 pub mod file_store;
 pub mod gate;
