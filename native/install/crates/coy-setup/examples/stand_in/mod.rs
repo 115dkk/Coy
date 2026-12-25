@@ -1,7 +1,7 @@
 //! What the tests put in the place of GitHub, of a person's folders and of the system. The examples use it, and the library's own tests.
 #![allow(dead_code, clippy::unwrap_used, reason = "each of them needs a part of it, and stops with a panic")]
 
-use coy_home::{Home, PROGRAM, SETUP, Version, version};
+use coy_home::{Home, PROGRAM, SETUP, SignIn, Version, version};
 use coy_release::{Asset, Error, Progress, Release, Stop, Work};
 use coy_setup::{COMPUTER, Entry, Failure, Free, Places, Program, Shortcut, Source, System, Value};
 use std::ffi::OsString;
@@ -25,6 +25,7 @@ pub fn places(root: &Path, key: &str) -> Places {
         entry: Some(format!(r"Software\Coy tests\{key}\Uninstall\Coy")),
         notifications: Some(format!(r"Software\Coy tests\{key}\AppUserModelId\Coy")),
         leftovers: vec![root.join("left by Coy")],
+        sign_in: Some(SignIn::on_trial(root, &format!(r"Software\Coy tests\{key}"))),
         part: Some(root.join("part")),
         data: Some(person.join(".coy")).filter(|data| data.join("data").is_dir()),
         person,
@@ -41,6 +42,7 @@ pub fn places_for_all(root: &Path, key: &str) -> Places {
         entry: Some(format!(r"{COMPUTER}Software\Coy tests\{key}\Uninstall\Coy")),
         notifications: None,
         leftovers: Vec::new(),
+        sign_in: None,
         part: None,
         data: None,
         person: if cfg!(windows) { "%USERPROFILE%".into() } else { "/".into() },

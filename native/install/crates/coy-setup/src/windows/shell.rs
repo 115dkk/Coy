@@ -2,7 +2,7 @@
 use super::{leaving, rights, wide, windows_folder};
 use crate::plan::{COMPUTER, Entry, IDENTITY, Places, Shortcut, Value};
 use crate::system::{Program, System, answer};
-use coy_home::Home;
+use coy_home::{Home, SignIn};
 use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::os::windows::ffi::OsStringExt as _;
@@ -25,9 +25,9 @@ use windows::Win32::UI::Shell::{
     SHCreateItemFromParsingName, SHGetKnownFolderPath, ShellLink, StartMenuPin,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+    AllowSetForegroundWindow, EnumWindows, FindWindowExW, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
 };
-use windows::core::{BOOL, GUID, HSTRING, Interface as _, PCWSTR};
+use windows::core::{BOOL, GUID, HSTRING, Interface as _, PCWSTR, w};
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 
 /// `System.AppUserModel.ID` (propkey.h).
@@ -47,6 +47,7 @@ impl Places {
             entry: Some(coy_home::ENTRY.into()),
             notifications: Some(format!(r"Software\Classes\AppUserModelId\{IDENTITY}")),
             leftovers: Vec::new(),
+            sign_in: SignIn::usual("Coy", IDENTITY),
             data: crate::plan::is_data(set.unwrap_or_else(|| person.join(".coy")), &person),
             person,
         })
@@ -60,6 +61,7 @@ impl Places {
             entry: Some(format!("{COMPUTER}{}", coy_home::ENTRY)),
             notifications: None,
             leftovers: Vec::new(),
+            sign_in: None,
             part: None,
             data: None,
             person: "%USERPROFILE%".into(),
@@ -181,14 +183,29 @@ impl System for ThisSystem {
         unsafe extern "system" fn ask(window: HWND, data: LPARAM) -> BOOL {
             // SAFETY: Windows gives a window that is there. The calls ask about it and leave it a message, and do not wait for it.
             unsafe {
-                let mut owner = 0;
-                GetWindowThreadProcessId(window, Some(&mut owner));
                 // Those that nobody sees belong to the program's inside, and those with an owner go with it.
-                if owner as isize == data.0 && IsWindowVisible(window).as_bool() && GetWindow(window, GW_OWNER).is_err() {
+                if owner_of(window) as isize == data.0 && IsWindowVisible(window).as_bool() && GetWindow(window, GW_OWNER).is_err() {
                     let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
             }
             true.into()
+        }
+        fn owner_of(window: HWND) -> u32 {
+            let mut owner = 0;
+            // SAFETY: the call asks about a window, and is content if that has gone.
+            unsafe { GetWindowThreadProcessId(window, Some(&mut owner)) };
+            owner
+        }
+        // A Coy that can wait in the tray would do that when its windows are closed. The window of its icon has all of it end.
+        let mut of_icon = HWND::default();
+        // SAFETY: the call asks for a window by its class, the next one after the last.
+        while let Ok(next) = unsafe { FindWindowExW(None, Some(of_icon), w!("Coy.Tray"), None) } {
+            if owner_of(next) == program.id {
+                // SAFETY: the call leaves a message, and does not wait for it.
+                let _ = unsafe { PostMessageW(Some(next), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                return;
+            }
+            of_icon = next;
         }
         // SAFETY: `ask` is called before this comes back, and gets a number and no pointer.
         let _ = unsafe { EnumWindows(Some(ask), LPARAM(program.id as isize)) };

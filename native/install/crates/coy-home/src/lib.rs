@@ -21,6 +21,7 @@ mod entry;
 #[cfg(windows)]
 mod place;
 mod running;
+mod sign_in;
 mod state;
 
 use std::fs::File;
@@ -32,6 +33,7 @@ use std::time::{Duration, SystemTime};
 pub use disk::{lock, patiently, rename, sync_folder, write_whole};
 pub use running::{program as program_of, runs_in};
 pub use semver::Version;
+pub use sign_in::{SignIn, WAITS};
 pub use state::{Arrival, Held, Start, State};
 
 /// The desktop in the folder of a version. A starter that is years old looks for this name in versions that are new, so it stays.
@@ -288,6 +290,22 @@ impl Home {
 }
 
 /// A folder that a variable names, if it says where that is.
+/// A path as `Exec` of a desktop entry has it: in quotation marks, with a backslash before what means something there. All of that is a string
+/// once more, in which a backslash is written twice. And a percent sign, which begins a place for a file, is doubled.
+pub fn exec(path: &str) -> String {
+    let mut quoted = String::from("\"");
+    for letter in path.chars() {
+        match letter {
+            '\\' => quoted.push_str(r"\\\\"),
+            '"' | '`' | '$' => quoted.extend(['\\', '\\', letter]),
+            '%' => quoted.push_str("%%"),
+            _ => quoted.push(letter),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
 fn set(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute())
 }

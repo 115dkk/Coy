@@ -18,11 +18,14 @@ fn nothing_is_left_but_conversations_and_settings() {
     std::fs::create_dir_all(trial.home().versions().join("0.1.0-pre.1").join("core")).unwrap();
     std::fs::create_dir_all(trial.home().downloads()).unwrap();
     std::fs::write(trial.home().downloads().join("coy-0.1.0-pre.3.sigstore.json"), b"").unwrap();
+    let (sign_in, starter) = (trial.setup.places.sign_in.clone().unwrap(), trial.setup.places.starter());
+    sign_in.switch_on(&starter).unwrap();
     // A window was open.
     std::fs::write(trial.home().root().join(coy_home::WINDOW), b"").unwrap();
     let left = remove(&trial, false, false).unwrap();
     assert_eq!(left, Left { folder: None, data: Some(data), data_gone: false });
     assert_eq!(trial.files(), ["person/.coy/data/sessions/1.json"]);
+    assert!(!sign_in.is_on(&starter), "nothing starts it any more");
     assert!(!trial.home().root().exists() && trial.home().root().parent().unwrap().exists());
     assert_eq!(trial.setup.found(), Found::Nothing);
     assert!(trial.setup.program.is_file(), "the setup in the downloads folder stays");
@@ -40,7 +43,12 @@ fn what_the_person_has_put_into_the_home_stays() {
     // Their own shortcut has the same name, and leads elsewhere.
     let desktop = trial.setup.places.shortcuts()[1].path.clone();
     std::fs::write(&desktop, b"/somewhere/else").unwrap();
+    // And another Coy of theirs starts at the sign-in.
+    let (sign_in, other) = (trial.setup.places.sign_in.clone().unwrap(), trial.root.join("another").join("Coy"));
+    sign_in.switch_on(&other).unwrap();
     let left = remove(&trial, false, false).unwrap();
+    assert!(sign_in.is_on(&other));
+    sign_in.switch_off(&other).unwrap();
     assert_eq!(left.folder.as_deref(), Some(trial.home().root()));
     let desktop = desktop.strip_prefix(&trial.root).unwrap().to_str().unwrap().replace('\\', "/");
     assert_eq!(trial.files(), [desktop, "programs/Coy/notes.txt".into()]);
