@@ -32,7 +32,7 @@ async fn serve(listener: tokio::net::TcpListener, sent: String, final_text: Stri
     .await;
 }
 
-async fn scripted(listener: tokio::net::TcpListener, reply: impl Fn(&Value) -> Value + Send + Sync + 'static) {
+pub(super) async fn scripted(listener: tokio::net::TcpListener, reply: impl Fn(&Value) -> Value + Send + Sync + 'static) {
     let reply = Arc::new(reply);
     loop {
         let Ok((mut socket, _)) = listener.accept().await else { return };

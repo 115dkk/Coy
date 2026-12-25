@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use mixdog_core_api::ids::ThreadId;
 use mixdog_core_base::rooms::ids::{agent_id_of_home_session, room_member_of_session};
 use mixdog_core_config::workflow::ids::truthy;
 use mixdog_core_run::run_host::route_chain::resolve_session_mode;
@@ -210,6 +211,9 @@ fn agent_owned(record: &Header) -> bool {
     mixdog_store::agent_mode::is_agent_owner(record) || clean(record.get("visibility")).to_lowercase() == "agent-only"
 }
 
+/// What says of a record who spawned its session, and from where.
+const DELEGATION_FIELDS: [&str; 6] = ["owner", "visibility", "parentSessionId", "ownerSessionId", "agent", "delegation"];
+
 /// `parentOf(record)`: the session that spawned an agent-owned `record`, else empty.
 fn parent_of(record: &Header) -> String {
     if !agent_owned(record) {
@@ -363,9 +367,25 @@ pub struct ApprovalSurface {
 
 /// Where a session's own requests are shown when it is a room seat: the room's log, which carries the member's `toolApproval`
 /// (`agent-room-turn.ts:278`). `None` for any other session, which is its own surface.
-pub fn room_log_surface(session: &str) -> Option<mixdog_core_api::ids::ThreadId> {
+pub fn room_log_surface(session: &str) -> Option<ThreadId> {
     let member = mixdog_core_base::rooms::ids::room_member_of_session(session)?;
-    mixdog_core_base::rooms::ids::room_session_id(&member.room_id).map(mixdog_core_api::ids::ThreadId::from)
+    mixdog_core_base::rooms::ids::room_session_id(&member.room_id).map(ThreadId::from)
+}
+
+/// The session a person sees `session`'s work in: the root of its delegation, or that room's log for a room's seat. `None` where that is
+/// `session` itself: a top-level one, one with no record, or one with a parent link and no derivable root.
+pub async fn shown_in(session: &str, records: &dyn Records) -> Option<ThreadId> {
+    let id = clean_str(session);
+    if let Some(log) = room_log_surface(&id) {
+        return Some(log);
+    }
+    let record = records.record_fields(&id, &DELEGATION_FIELDS).await?;
+    let parent = parent_of(&record);
+    if parent.is_empty() || parent == id {
+        return None;
+    }
+    let root = clean(delegation_of_record(&id, &record, 0, records).await?.get("rootSessionId"));
+    Some(room_log_surface(&root).unwrap_or_else(|| ThreadId::from(root)))
 }
 
 /// `approvalSurface(sessionId)` (`human-gate/gate.mjs:155`) over `delegationOf`: the delegation's root, named by its bot
@@ -494,6 +514,12 @@ mod tests {
         assert_eq!(approval_surface("b1", &records, &Names).await, surface("sess_home_mailer", &["사무관", "Worker"]));
         for top in ["lead", "sess_home_mailer", "unknown"] {
             assert_eq!(approval_surface(top, &records, &Names).await, None, "{top}");
+        }
+        // The same root without the names.
+        for (session, root) in
+            [("w1", Some("lead")), ("r1", Some("lead")), ("b1", Some("sess_home_mailer")), ("lead", None), ("sess_home_mailer", None), ("unknown", None)]
+        {
+            assert_eq!(shown_in(session, &records).await.as_ref().map(ThreadId::as_str), root, "{session}");
         }
     }
 

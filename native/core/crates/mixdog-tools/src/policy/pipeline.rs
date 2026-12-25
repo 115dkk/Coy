@@ -239,6 +239,17 @@ fn not_approved(name: &str, detail: &str, ask_reason: &str) -> ToolError {
     )
 }
 
+/// What `tool` says the judged call would do, asked the first time and kept in `read`.
+async fn effect_of<'a>(tool: Option<&dyn Tool>, call: &JudgeCall<'_>, read: &'a mut Option<Option<Value>>) -> Option<&'a Value> {
+    if read.is_none() {
+        *read = Some(match tool {
+            Some(tool) => tool.effect(call.cwd, call.args).await,
+            None => None,
+        });
+    }
+    read.as_ref()?.as_ref()
+}
+
 fn remember_name(scope: ApprovalRemember) -> &'static str {
     match scope {
         ApprovalRemember::Once => "once",
@@ -474,15 +485,16 @@ impl ToolPolicy {
             }
         }
         let settings = &rq.settings.auto_mode;
-        let call = JudgeCall { thread_id: rq.thread_id, tool: name, args, cwd: rq.cwd, recent_user_text: &[] };
-        // Read once, within the time of the judge that needs it first.
-        let mut recent = None;
+        let call = JudgeCall { thread_id: rq.thread_id, tool: name, args, effect: None, cwd: rq.cwd, recent_user_text: &[] };
+        // Both read once, within the time of the judge that needs them first.
+        let (mut recent, mut effect) = (None, None);
         // A call that a person would be asked about goes straight to the judge that can answer for them.
         if let Some(first) = settings.first.as_ref().filter(|_| kind.is_none()) {
             let screening = async {
                 let judge = self.judge.as_ref().ok_or(JudgeFailure::NotConfigured)?;
                 let recent_user_text = self.recent_user_text(rq.thread_id, &mut recent).await;
-                judge.screen(JudgeCall { recent_user_text, ..call }, first, settings).await
+                let effect = effect_of(tool, &call, &mut effect).await;
+                judge.screen(JudgeCall { effect, recent_user_text, ..call }, first, settings).await
             };
             match mixdog_rt::time::timeout(first.timeout, screening).await.unwrap_or(Err(JudgeFailure::Timeout)) {
                 Ok(answer) => {
@@ -497,7 +509,8 @@ impl ToolPolicy {
         let judgment = async {
             let judge = self.judge.as_ref().ok_or(JudgeFailure::NotConfigured)?;
             let recent_user_text = self.recent_user_text(rq.thread_id, &mut recent).await;
-            judge.judge(JudgeCall { recent_user_text, ..call }, settings).await
+            let effect = effect_of(tool, &call, &mut effect).await;
+            judge.judge(JudgeCall { effect, recent_user_text, ..call }, settings).await
         };
         let decision = mixdog_rt::time::timeout(settings.timeout, judgment).await.unwrap_or(Err(JudgeFailure::Timeout));
         let (denial, hard) = match decision {
@@ -1143,6 +1156,52 @@ mod tests {
             assert_eq!(*judge.calls.lock().unwrap(), calls, "{answer:?}");
             assert!(judge.notices.lock().unwrap().is_empty());
         }
+    }
+
+    /// What a tool says its call would do is before both judges, looked up once and for the arguments the call will run with.
+    #[tokio::test]
+    async fn both_judges_hear_what_the_call_would_do() {
+        struct Sends(ToolSpec, Mutex<u32>);
+        #[async_trait]
+        impl Tool for Sends {
+            fn spec(&self) -> &ToolSpec {
+                &self.0
+            }
+            async fn effect(&self, cwd: &Path, args: &Value) -> Option<Value> {
+                *self.1.lock().unwrap() += 1;
+                Some(json!({ "sends": cwd.join(args["file"].as_str()?) }))
+            }
+            async fn call(&self, _: &ToolContext, _: Value) -> ToolOutcome {
+                unreachable!("it is only judged")
+            }
+        }
+        #[derive(Default)]
+        struct Hears(Mutex<Vec<Option<Value>>>);
+        #[async_trait]
+        impl Judge for Hears {
+            async fn screen(&self, call: JudgeCall<'_>, _: &FirstJudge, _: &super::super::AutoModeSettings) -> Result<Screening, JudgeFailure> {
+                self.0.lock().unwrap().push(call.effect.cloned());
+                Ok(Screening::Words { flagged: true })
+            }
+            async fn judge(&self, call: JudgeCall<'_>, _: &super::super::AutoModeSettings) -> Result<JudgeDecision, JudgeFailure> {
+                self.0.lock().unwrap().push(call.effect.cloned());
+                Ok(allowed())
+            }
+        }
+        let sends = Arc::new(Sends(spec_of("sends"), Mutex::default()));
+        let mut tools = Tools::default().with("action", None);
+        tools.0.push(("sends".into(), sends.clone()));
+        let mut h = Harness::new(tools);
+        let hears = Arc::new(Hears::default());
+        let (_, policy) = judged_twice(&mut h, Ok(Screening::Words { flagged: true }), Ok(allowed()));
+        let other_file = HookDecision { action: HookAction::Rewrite, args: Some(json!({ "file": "b" })), ..HookDecision::default() };
+        let policy = policy.with_judge(hears.clone()).with_hook(Arc::new(FixedHook(Ok(Some(other_file)))));
+        h.run(&policy, &bot(), "sends", json!({ "file": "a" })).await.unwrap();
+        let effect = Some(json!({ "sends": h.cwd.join("b") }));
+        assert_eq!(*hears.0.lock().unwrap(), [effect.clone(), effect]);
+        assert_eq!(*sends.1.lock().unwrap(), 1);
+        h.run(&policy, &bot(), "action", json!({})).await.unwrap();
+        assert_eq!(hears.0.lock().unwrap()[2..], [None, None], "a tool that says nothing of it");
     }
 
     /// The bounds of the setting: at 0 only a certain no passes, at 100 every answer does.

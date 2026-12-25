@@ -173,6 +173,7 @@ const HARNESS_TOOL_GROUPS: [(&str, usize, &[&str]); 5] = [
             "media",
             "tidy",
             "visualize",
+            "send_to_phone",
         ],
     ),
     ("bridge", 5, &["load_tool", "call_tool"]),

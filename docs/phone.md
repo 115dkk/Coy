@@ -18,6 +18,12 @@ If Windows locks during pairing, unlock it as usual. If pairing has ended, the r
 
 Pairing turns on phone access. Return to your usual desktop. You can close the desktop window: while access is on and a phone is paired, the core stays up. If you quit the core or restart the PC, start Coy again. Turning access off disconnects all phones but keeps the list for next time.
 
+## Files from an agent
+
+Ask for a file in a conversation, for example "send me the APK when it is built". The agent offers it to your phone with the tool `send_to_phone`, and the phone fetches it as it fetches a file you send from the PC. If the phone is off, the file waits. If you paired several phones, say which one you mean.
+
+An agent cannot send a file that it may not read. Before a file goes that can hold passwords or keys, such as `.env` or a private key, Coy asks you each time. A folder has to be packed into an archive first, and Coy does not look into archives.
+
 ## If a phone is lost
 
 On the PC, open **Settings → Phone**, find the phone and remove it. If you cannot tell which phone it is, turn off access first. Removing a phone disconnects it and rejects its key. It cannot reconnect unless you pair it again. Coy drops requests that are still waiting. Removal does not erase what the phone has already seen or undo work it started.

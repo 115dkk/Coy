@@ -598,11 +598,25 @@ fn conform_tool_approval(frame: &mut Json) {
     if !params.contains_key("request") {
         let card = params.get("card").filter(|card| card.is_object()).cloned();
         let content = card.unwrap_or_else(|| {
-            let content: serde_json::Map<String, Json> =
-                ["name", "args", "cwd", "reason", "kind", "agentId", "grantAction", "remember", "outbound", "secret", "takeover", "permission", "connector"]
-                    .iter()
-                    .filter_map(|key| params.get(*key).map(|value| ((*key).to_owned(), value.clone())))
-                    .collect();
+            let content: serde_json::Map<String, Json> = [
+                "name",
+                "args",
+                "cwd",
+                "reason",
+                "kind",
+                "agentId",
+                "grantAction",
+                "remember",
+                "target",
+                "outbound",
+                "secret",
+                "takeover",
+                "permission",
+                "connector",
+            ]
+            .iter()
+            .filter_map(|key| params.get(*key).map(|value| ((*key).to_owned(), value.clone())))
+            .collect();
             Json::Object(content)
         });
         params.insert("request".to_owned(), content);

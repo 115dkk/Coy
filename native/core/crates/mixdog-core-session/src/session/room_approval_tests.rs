@@ -336,6 +336,17 @@ fn an_untitled_external_agent_approval_keeps_its_metadata_and_empty_reason() {
     ));
 }
 
+/// A card shows what the question is about, all of it: the files that are to leave the computer are in no argument a card knows.
+#[test]
+fn a_card_names_every_file_that_its_question_is_about() {
+    let files = (0..20).map(|at| format!("/w/{}/{at}.pem", "long".repeat(1000))).collect::<Vec<_>>().join("\n");
+    let input = json!({ "name": "send_to_phone", "kind": "approval", "args": { "paths": [] }, "target": files, "reason": "Send it?", "remember": ["once"] });
+    let card = normalize_tool_approval_request(input.as_object().unwrap(), "1", 0);
+    assert_eq!((&card["target"], &card["remember"]), (&json!(files), &json!(["once"])));
+    let plain = normalize_tool_approval_request(json!({ "name": "shell", "kind": "approval" }).as_object().unwrap(), "1", 0);
+    assert!(plain.get("target").is_none());
+}
+
 #[test]
 fn browser_secret_and_takeover_cards_forward_safe_page_metadata_and_snapshot() {
     let favicon = "data:image/png;base64,iVBORw0KGgo=";
