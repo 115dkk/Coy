@@ -1099,6 +1099,14 @@ pub trait RouteFallback: Send + Sync {
         Ok(None)
     }
 
+    /// Coy: a safeguard of the provider stopped the answer (ADR 0037). The model that the person picked for that takes the rest of the turn, and
+    /// the host has the session written onto it for as long. `tokens`: how large the conversation is, as far as the run knows. Asked once in a
+    /// turn; from there on the route has no chain and nothing to go back to before the turn ends.
+    async fn take_over(&self, stop: &crate::lent_turn::Stop, tokens: u64, last_usage: Option<&Usage>) -> crate::lent_turn::TakeOver {
+        let _ = (stop, tokens, last_usage);
+        crate::lent_turn::TakeOver::Nobody
+    }
+
     /// The run's transcript was just rewritten (a compaction), so the request about to be built writes the prompt cache
     /// anew on whatever route takes it: a move the host held back to keep the old cache may be taken at the next
     /// [`Self::reconsider`].

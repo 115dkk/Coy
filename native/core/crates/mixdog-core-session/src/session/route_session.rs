@@ -671,6 +671,7 @@ mod tests {
             index: 1,
             failures: vec![json!({ "provider": "openai", "model": "gpt-a", "kind": "overloaded" })],
             checkpoint_route_changed: false,
+            lent_for: None,
         };
         let stored = session.write_hop(obj(next.clone()), &write).await.expect("hop").expect("open session");
         assert_eq!((stored["provider"].clone(), stored["model"].clone()), (json!("anthropic"), json!("claude-x")));
@@ -712,6 +713,40 @@ mod tests {
         assert_eq!((&seated["model"], &seated["effort"], &seated["fast"]), (&json!("claude-x"), &json!("high"), &json!(true)));
         assert_eq!(seated["modelParameters"], json!({ "verbosity": "low" }));
         assert!(!seated.contains_key("pendingRoute"));
+    }
+    /// Coy: a hop that lasts for one turn (ADR 0037) leaves the session's order as it is, and the header says what the session goes back to. A
+    /// step that fails after it takes the loan back with the rest.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_hop_for_one_turn_keeps_the_sessions_order_and_writes_down_the_way_back() {
+        use crate::session::thread_state::SessionThreads;
+        use mixdog_agent::lent_turn::header::{KEY, own};
+        let rig = crate::session::testing::Rig::new();
+        let directory = Arc::new(SessionDirectory::new(rig.deps()));
+        let thread = ThreadId::from("sess_lent");
+        let chain = json!([{ "provider": "openai", "model": "gpt-a" }]);
+        let pin = json!({ "provider": "anthropic", "model": "claude-x", "wire": "messages" });
+        let header = obj(json!({ "provider": "anthropic", "model": "claude-x", "account": "mine", "wireRoute": pin, "routeFallbacks": chain }));
+        directory.create_with_id(thread.clone(), header, json!({})).await.expect("create");
+        let threads: Arc<dyn ThreadState> = Arc::new(SessionThreads::new(directory.clone()));
+        let quiet = Arc::new(Quiet);
+        let adapter =
+            Arc::new(SessionRouteAdapter::new(directory, threads.clone(), Arc::new(NullWire), quiet.clone(), quiet.clone(), quiet, rig.clock.clone()));
+        let session = SessionHops::new(adapter).open(&thread).expect("loaded");
+        let before = session.header().expect("open");
+        let write =
+            HopWrite { chain: Vec::new(), primary: None, index: 0, failures: Vec::new(), checkpoint_route_changed: false, lent_for: Some("turn-1".into()) };
+        let route = obj(json!({ "provider": "local", "model": "fixture", "account": null }));
+        let lent = session.write_hop_with_token(7, route, &write).await.expect("hop").expect("open session");
+        assert_eq!((&lent["model"], &lent["routeFallbacks"], lent.contains_key("routeFallbackIndex")), (&json!("fixture"), &chain, false));
+        assert_eq!(lent[KEY]["turn"], "turn-1");
+        session.write_wire_pin(json!({ "provider": "local", "model": "fixture", "wire": "chat" })).await.expect("pin");
+        let home = own(&session.header().expect("open")).into_owned();
+        for key in ["provider", "model", "account", "wireRoute", "routeFallbacks"] {
+            assert_eq!(home.get(key), before.get(key), "{key}");
+        }
+        session.restore_hop(7, (*before).clone()).await.expect("taken back");
+        let back = session.header().expect("open");
+        assert_eq!((&back["model"], &back["wireRoute"], back.contains_key(KEY)), (&json!("claude-x"), &pin, false));
     }
     /// `continueSessionInModel`'s session half over a real session: the boundary goes on the
     /// reply, the route lands as a cross-provider change, and the switch row follows the reply.
@@ -799,6 +834,7 @@ mod tests {
             index: 1,
             failures: vec![json!({ "provider": "openai", "model": "gpt-4o", "kind": "transient", "error": "503" })],
             checkpoint_route_changed: false,
+            lent_for: None,
         };
         adapter.write_hop(&handle.id, obj(json!({ "provider": "anthropic", "model": "claude-x" })), &hop).await.expect("write_hop").expect("open");
         let mid = threads.header(&handle.id).await.expect("mid");
@@ -853,6 +889,7 @@ mod tests {
             index: 1,
             failures: vec![json!({ "provider": "openai", "model": "gpt-4o", "kind": "transient", "error": "503" })],
             checkpoint_route_changed: false,
+            lent_for: None,
         };
         adapter.write_hop(&handle.id, obj(json!({ "provider": "anthropic", "model": "claude-x" })), &hop).await.expect("write_hop").expect("open");
 
@@ -952,6 +989,7 @@ mod tests {
             index: 1,
             failures: vec![json!({ "provider": "openai", "model": "gpt-a", "kind": "transient", "error": "503" })],
             checkpoint_route_changed: false,
+            lent_for: None,
         };
         let header_b = adapter
             .write_hop_with_token(&handle.id, 1, obj(json!({ "provider": "anthropic", "model": "claude-b" })), &hop_ab)
@@ -971,6 +1009,7 @@ mod tests {
                 json!({ "provider": "anthropic", "model": "claude-b", "kind": "transient", "error": "503" }),
             ],
             checkpoint_route_changed: false,
+            lent_for: None,
         };
         let cancelled = tokio::select! {
             _ = adapter.write_hop_with_token(&handle.id, 2, obj(json!({ "provider": "gemini", "model": "gem-c" })), &hop_bc) => false,
@@ -1026,6 +1065,10 @@ fn route_fields(header: &Header, route: &Route) -> HeaderChange {
         }
         for key in ["routeFallbackIndex", "routeFallbackFailures", "routeFallbackPrimary"] {
             unset(&mut change, key);
+        }
+        // Nor does a session that is given a route go back to the one it lent its turn from.
+        if header.contains_key(mixdog_agent::lent_turn::header::KEY) {
+            unset(&mut change, mixdog_agent::lent_turn::header::KEY);
         }
     }
     if let Some(source) = route.get("routeFallbackSource") {
@@ -1137,16 +1180,22 @@ impl SessionRouteAdapter {
         hop: &mixdog_core_run::run_host::route_fallback::HopWrite,
     ) -> Result<Option<Header>, PortError> {
         let hop = hop.clone();
+        let now = self.clock.now_ms();
         let rollback_keys = self.hop_rollback_keys.clone();
         let key = (thread.clone(), token);
         let hop_fields = move |header: &Header, change: &mut HeaderChange| {
             unset(change, "effectiveEffort");
-            set(change, "routeFallbacks", Value::Array(hop.chain.clone()));
-            if let Some(primary) = hop.primary.clone() {
-                set(change, "routeFallbackPrimary", primary);
+            // Coy: a hop for one turn leaves the session's order alone, and the header keeps what it takes to undo the hop (ADR 0037).
+            if let Some(turn) = &hop.lent_for {
+                mixdog_agent::lent_turn::header::lend(header, change, turn, now);
+            } else {
+                set(change, "routeFallbacks", Value::Array(hop.chain.clone()));
+                if let Some(primary) = hop.primary.clone() {
+                    set(change, "routeFallbackPrimary", primary);
+                }
+                set(change, "routeFallbackIndex", json!(hop.index));
+                set(change, "routeFallbackFailures", Value::Array(hop.failures.clone()));
             }
-            set(change, "routeFallbackIndex", json!(hop.index));
-            set(change, "routeFallbackFailures", Value::Array(hop.failures.clone()));
             if hop.checkpoint_route_changed
                 && let Some(Value::Object(checkpoint)) = header.get("activeTurnCheckpoint")
             {

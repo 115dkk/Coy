@@ -172,6 +172,7 @@ mod goal;
 #[cfg(test)]
 #[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "test setup")]
 mod head_follow_tests;
+mod lent_turn;
 mod lifecycle;
 mod loop_state;
 mod mutation;
@@ -650,6 +651,8 @@ struct RunSlot {
     /// The provider of the route the turn started with (`routeMeta.provider`): a route change
     /// during the turn does not move the notices its end raises.
     provider: String,
+    /// Coy: the run has said why the turn ends without an answer ([`SessionActor::note_told_end`]).
+    told_end: bool,
     /// That route as the turn's transcript meta states it (`createTranscriptRouteMetadata`: `modelId`, the display
     /// `model`, `provider`), which the live end of a failure spreads into its row (`routeMeta`, `turn.mjs:139`).
     route_meta: serde_json::Map<String, Value>,
@@ -1436,6 +1439,8 @@ pub(crate) enum TurnChangesPatch {
 pub(in crate::session) enum JobDone {
     /// A clear whose plan the gate held has ended ([`ClearHold`]): turns may start again.
     ClearSettled,
+    /// Coy: the end of a lent turn is stored ([`SessionActor::give_back_lent_turn`]).
+    OwnModelAgain,
     /// An in-flight undo execution or crash recovery task ended ([`UndoFlightGuard`]).
     UndoFlightEnded,
     /// Stored history rows read for amending `turndone` `changes` ([`SessionActor::update_turn_end_changes`]).
@@ -2909,6 +2914,7 @@ impl SessionActor {
                 }
                 self.opened = Some(ready);
                 self.normalize_stale_compacting();
+                self.give_back_lent_turn();
                 self.let_go_of_closed_loop();
                 self.recover();
                 if !self.recovering {
@@ -3783,6 +3789,7 @@ impl SessionActor {
             }
             JobDone::AgentStatus { agents, listener } => self.agent_status(agents, listener),
             JobDone::ContextStatus(pass, status) => self.context_display(pass, &status),
+            JobDone::OwnModelAgain => self.read_context_display(),
             JobDone::RouteStatus { seq, status } => self.route_status_read(seq, status),
             JobDone::LiveWorkspace(read, workspace) => {
                 let workspace = super::thread_settings::with_project_move(workspace, &self.projected.header);

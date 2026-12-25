@@ -876,7 +876,10 @@ impl SessionState {
 
     fn apply_meta(&mut self, meta: &MetaRecord, folded: Option<Arc<Header>>) {
         let Slot::Inline(change) = &meta.change else { return };
-        let hop = change.set.contains_key("routeFallbackIndex") && change.set.contains_key("routeFallbackFailures");
+        let lent = mixdog_agent::lent_turn::header::KEY;
+        let hop = change.set.contains_key("routeFallbackIndex") && change.set.contains_key("routeFallbackFailures")
+            || change.set.contains_key(lent)
+            || change.unset.iter().any(|key| key == lent);
         let pick_held =
             hop && self.header.contains_key("pendingRoute") && !change.set.contains_key("pendingRoute") && !change.unset.iter().any(|u| u == "pendingRoute");
         if !pick_held

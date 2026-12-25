@@ -372,7 +372,7 @@ fn route_of(header: &Value) -> Obj {
 }
 
 fn write() -> HopWrite {
-    HopWrite { chain: Vec::new(), primary: None, index: 1, failures: Vec::new(), checkpoint_route_changed: false }
+    HopWrite { chain: Vec::new(), primary: None, index: 1, failures: Vec::new(), checkpoint_route_changed: false, lent_for: None }
 }
 
 #[tokio::test]
@@ -838,6 +838,7 @@ async fn apply_hop_rolls_back_header_and_fallback_history_on_pin_or_surface_fail
         index: 1,
         failures: vec![json!({ "provider": "openai", "model": "gpt-4o", "kind": "transient", "error": "503" })],
         checkpoint_route_changed: false,
+        lent_for: None,
     };
 
     for fail in ["pin", "rebuild"] {
@@ -922,6 +923,7 @@ async fn apply_hop_cancelled_mid_flight_rolls_back_session_header() {
         index: 1,
         failures: vec![json!({ "provider": "openai", "model": "gpt-4o", "kind": "transient", "error": "503" })],
         checkpoint_route_changed: false,
+        lent_for: None,
     };
 
     for hang_on in ["pin", "rebuild"] {
