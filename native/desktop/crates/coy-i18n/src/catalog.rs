@@ -113,6 +113,8 @@ pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
 
     // Coy's own, for the languages in which the word follows the gender of what there is none of.
     english.insert("Fallback model: None".into(), "None".into());
+    // What a person stops is said with another word than what stands still.
+    english.insert("Steps: Stopped".into(), "Stopped".into());
 
     // Coy's own counted strings. `ui-plurals.json` is Mixdog's, and holds what Mixdog's catalogs translate.
     for (key, singular) in [

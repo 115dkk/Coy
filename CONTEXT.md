@@ -126,6 +126,10 @@ A program that runs another command, like `sudo`, `xargs` or `bash -c`. The allo
 What an agent did between two things that somebody said: its calls, with the thoughts between them. From three calls on the desktop shows it as one line that opens (`coy_presentation::steps`).
 _Avoid_: group, aggregate (the terminal's cards of several calls), run
 
+**Steps**:
+The list of at most twelve that an agent keeps of the request in hand (the core's `todo`), "단계" in Korean. People see from it how far the work is (ADR 0036, `coy_presentation::step_list`). A dropped step counts neither as done nor as left.
+_Avoid_: to-dos, tasks ("작업" is a conversation), plan
+
 ### Automations and goals
 
 **Automation**:
