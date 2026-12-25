@@ -216,6 +216,12 @@ fn receives(disk: &Disk, file: &MemoryFile, stream: tokio::io::DuplexStream) -> 
 const SILENCE: std::ops::RangeInclusive<Duration> = Duration::from_secs(44)..=Duration::from_secs(46);
 const ONE_STEP: std::ops::RangeInclusive<Duration> = Duration::from_secs(14)..=Duration::from_secs(16);
 
+/// A receiver that has given up closes when its job has put away what it holds, for which it waits fifteen seconds more at most. The
+/// job's thread does not live by this clock, so a slow machine may let any part of them pass.
+fn with_the_job(ends: &std::ops::RangeInclusive<Duration>) -> std::ops::RangeInclusive<Duration> {
+    *ends.start()..=*ends.end() + Duration::from_secs(15)
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_sender_does_not_wait_for_a_peer_that_says_nothing() {
     let (clock, file) = (Clock::stopped(), MemoryFile::new(noise(1, 1000)));
@@ -259,7 +265,8 @@ async fn a_receiver_does_not_wait_for_a_peer_that_says_nothing_and_keeps_what_it
 
     let (near, far) = tokio::io::duplex(1 << 16);
     let landed = receives(&disk, &file, near);
-    assert!(ONE_STEP.contains(&closes_after(&clock, &mut Hand(far)).await));
+    let took = closes_after(&clock, &mut Hand(far)).await;
+    assert!(with_the_job(&ONE_STEP).contains(&took), "{took:?}");
     is_broken(landed).await;
 
     let (near, far) = tokio::io::duplex(1 << 16);
@@ -270,7 +277,8 @@ async fn a_receiver_does_not_wait_for_a_peer_that_says_nothing_and_keeps_what_it
     assert_eq!(far.allowed().await, 48);
     far.say(Frame::Data { at: 0, bytes: file.bytes()[..48].to_vec() }).await;
     assert_eq!(far.allowed().await, 96);
-    assert!(SILENCE.contains(&closes_after(&clock, &mut far).await));
+    let took = closes_after(&clock, &mut far).await;
+    assert!(with_the_job(&SILENCE).contains(&took), "{took:?}");
     is_broken(landed).await;
     assert_eq!(disk.held(id(1)), file.bytes()[..48]);
 }
