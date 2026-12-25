@@ -298,13 +298,19 @@ impl SessionActor {
                     RunOutcome::Failed(_) => None,
                 };
                 // `completeTurn`: a refusal is told to the user before the turn's end row.
-                if matches!(&outcome, RunOutcome::Completed(result) if result.termination == Some(mixdog_agent::response::Termination::Refusal)) {
+                if let RunOutcome::Completed(result) = &outcome
+                    && result.termination == Some(mixdog_agent::response::Termination::Refusal)
+                {
+                    let notice = mixdog_agent::env::NoticePayload::new("safety-refusal");
                     self.run_shown(
                         turn.clone(),
                         RunShown::Notice {
                             text: REFUSAL_NOTICE.to_owned(),
                             tone: mixdog_agent::env::Tone::Warn,
-                            notice: Some(mixdog_agent::env::NoticePayload::new("safety-refusal")),
+                            notice: Some(match &result.refusal {
+                                Some(category) => notice.param("category", category),
+                                None => notice,
+                            }),
                         },
                     );
                 }

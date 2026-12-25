@@ -54,3 +54,11 @@ What follows from it:
 - **Rendering is not what keeps the web out of the page tab.** The process is not confined, and its token opens more of the core than it needs (ADR 0009). Both come first.
 - **A second engine is for media and for sites that turn Servo away.** Until then "Open in the browser" does that.
 - **Which second engine is open again.** The decision above was the person's own Firefox over WebDriver BiDi. The owner has also approved a modified Gecko that Coy ships, called "Gecko engine" and never "Firefox". The MPL allows it if the changed files are offered as source, and Mozilla's list of trademarks has Firefox and not Gecko; its guidelines ask for a plain statement that Coy is not associated with Mozilla. Against it stand the size of its build, and that Mozilla documents embedding for Android only. To be decided when the first site needs it.
+
+## Amended: what Servo keeps switched off (2026-12-25)
+
+The owner could not get past GitHub's second factor: the button for a passkey was off, and the menu beside it did not open. The page looked whole. Its scripts had all ended, because one of them takes `IntersectionObserver` for granted, which Servo has and keeps switched off. The trial above had not seen it, for GitHub's pages arrive with their words in them.
+
+- **Six things are on now**, that one among them, and the rest of what the trial could switch on stays off. `native/coy-engine/README.md` says why for each.
+- **With them GitHub's own code says that there are no passkeys here.** Servo has neither `PublicKeyCredential` nor `navigator.credentials`, so whoever asks hears a clean no. This was seen on a page made of GitHub's parts, and that menus open on a repository's own page. The page for the second factor needs a sign-in and was not seen, nor which other ways it offers.
+- **What is known to be missing still:** nothing can be typed into an area that a page has made editable, which is what most editors on the web are, and a button that copies does nothing. Servo has a switch for each. The first spoils Korean, and the second lets a page read what was pasted into a frame of another site.

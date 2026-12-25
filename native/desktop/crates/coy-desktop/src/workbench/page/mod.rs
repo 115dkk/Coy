@@ -9,6 +9,7 @@
 //!
 //! - `link.rs` asks the core for the page and has the thread that carries frames, input and words.
 //! - `sheet.rs` is the page as an element, `input.rs` what a person does in it, `dialog.rs` what a script of it asks.
+//! - `bars.rs` has the scroll bars over it, `zoom.rs` the size that it is shown at.
 //! - `choice.rs` is the list of a `<select>`, `files.rs` the files that a page wants, `menu.rs` the menu of the right button.
 //! - `picked.rs` brings files to where the engine can read them.
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one. `field.rs` is the field that has them.
@@ -19,6 +20,7 @@
 //! asked for meanwhile.
 
 mod address;
+mod bars;
 mod choice;
 mod dialog;
 mod field;
@@ -32,6 +34,7 @@ mod missing;
 mod picked;
 mod sheet;
 mod stations;
+mod zoom;
 
 use std::collections::HashMap;
 use std::future::poll_fn;
@@ -57,12 +60,14 @@ use super::folder::Folder;
 use super::keys;
 use super::side::{band_button, reachable, small_button};
 use crate::connection::Core;
+use crate::fonts::{LargerText, SmallerText, UsualText};
 use crate::prefs::Prefs;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
 pub use address::{in_code, in_output};
+use bars::{Bars, Shade};
 use choice::List;
 use dialog::Asked;
 use known::{Lacks, Site};
@@ -266,6 +271,8 @@ struct Linked {
     pipe: Pipe,
     /// The largest frame that the engine paints; `None` until it takes input.
     largest: Option<(u32, u32)>,
+    /// The size that the page was told to have. A new one has the usual one, and one that is found again is told in any case.
+    percent: u16,
     _hears: [Task<()>; 2],
 }
 
@@ -297,6 +304,12 @@ pub struct PageDocument {
     /// Finds out whether anybody answers where the page has gone by itself.
     checking: Option<Task<()>>,
     picture: Option<Picture>,
+    bars: Bars,
+    shade: Shade,
+    /// The size that each site is shown at in this tab, and what is on its way to another one.
+    sizes: zoom::Sizes,
+    fitting: zoom::Fitting,
+    turns: zoom::Turns,
     /// The room for the page, and what the engine was told of it.
     room: Option<Room>,
     told: Option<Room>,
@@ -394,6 +407,11 @@ impl PageDocument {
             slow: None,
             checking: None,
             picture: None,
+            bars: Bars::default(),
+            shade: Shade::default(),
+            sizes: zoom::Sizes::default(),
+            fitting: zoom::Fitting::default(),
+            turns: zoom::Turns::default(),
             room: None,
             told: None,
             telling: None,
@@ -764,7 +782,7 @@ impl PageDocument {
             }),
         ];
         (self.page, self.told, self.telling) = (Some(way.page_id), None, None);
-        self.link = Some(Linked { shows, pipe, largest: None, _hears: hears });
+        self.link = Some(Linked { shows, pipe, largest: None, percent: 0, _hears: hears });
     }
 
     fn hear_pipe(&mut self, news: link::News, cx: &mut Context<Self>) {
@@ -792,6 +810,7 @@ impl PageDocument {
                 self.has_keys = false;
                 self.tell_shown();
                 self.tell_room(cx);
+                self.tell_size();
                 self.tell_keys(window, cx);
             }
             ToDesktop::Facts(facts) => self.learn(facts, window, cx),
@@ -801,6 +820,7 @@ impl PageDocument {
             }
             ToDesktop::Caret { x, y, width, height } => self.take_text_at(Some(Bounds::new(point(px(x), px(y)), size(px(width), px(height)))), window, cx),
             ToDesktop::CaretGone => self.take_text_at(None, window, cx),
+            ToDesktop::Extent(extent) => self.has_extent(extent, cx),
             // Both ends judge an address, so that neither has to be believed.
             ToDesktop::Open { url } => {
                 let Ok(url) = Url::parse(&url) else { return };
@@ -867,6 +887,8 @@ impl PageDocument {
             }
             self.is_at(url.clone(), window, cx);
             if moved {
+                self.fitting.give_up();
+                self.tell_size();
                 self.has_moved(&url, cx);
             }
         }
@@ -963,6 +985,7 @@ impl PageDocument {
 
     fn forget_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.link, self.caret, self.composing, self.held) = (None, None, None, 0);
+        self.bars.forget();
         self.cursor = CursorStyle::Arrow;
         self.facts = Facts::default();
         self.has_icon(None, cx);
@@ -1007,6 +1030,13 @@ impl PageDocument {
                 this.tell_room(cx);
             });
         }));
+    }
+
+    /// Tells the engine where a bar has put the page. That is asked for with each frame of the window, and so said no more often than that.
+    fn tell_place(&self) {
+        if let Some([x, y]) = self.bars.wishes(Instant::now()) {
+            self.say(ToEngine::ScrollTo { x, y });
+        }
     }
 
     /// Whether the keys are the page's, or those of what it has opened.
@@ -1080,8 +1110,12 @@ impl PageDocument {
     // The picture.
 
     /// Takes the newest frame if there is one, and gives back the one that it replaces.
-    fn take_picture(&mut self) -> Option<Arc<RenderImage>> {
+    fn take_picture(&mut self, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         let picture = self.link.as_ref()?.pipe.picture()?;
+        if std::mem::replace(&mut self.shade, picture.shade) != picture.shade {
+            // The bars were laid out before this frame was there.
+            cx.notify();
+        }
         self.picture.replace(picture).map(|before| before.image)
     }
 
@@ -1122,6 +1156,7 @@ impl PageDocument {
             .child(button("forward", Icon::new(IconName::ArrowRight), "Forward", self.can_travel(false), |this, window, cx| this.travel(false, window, cx), cx))
             .child(load)
             .child(self.address_field(app, window, cx))
+            .children(self.size_buttons(app, cx))
             .child(button("browser", Icon::new(IconName::ExternalLink), "Open in browser", known, |this, _, cx| this.browse(cx), cx))
     }
 
@@ -1466,7 +1501,7 @@ impl Render for PageDocument {
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, window, _| this.modifiers_changed(event.modifiers, window)))
             .map(|face| match instead {
                 Some(instead) => face.child(instead),
-                None => face.child(Sheet(cx.entity())).children(open),
+                None => face.child(Sheet(cx.entity())).children(self.is_there().then(|| self.bars()).into_iter().flatten()).children(open),
             });
         v_flex()
             .id("page")
@@ -1476,6 +1511,10 @@ impl Render for PageDocument {
             .on_action(cx.listener(|this, _: &Reload, window, cx| this.reload(window, cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.travel(true, window, cx)))
             .on_action(cx.listener(|this, _: &Forward, window, cx| this.travel(false, window, cx)))
+            // Over a page these are for its size, and everywhere else for that of Coy's own text.
+            .on_action(cx.listener(|this, _: &LargerText, _, cx| this.zoom(Some(true), cx)))
+            .on_action(cx.listener(|this, _: &SmallerText, _, cx| this.zoom(Some(false), cx)))
+            .on_action(cx.listener(|this, _: &UsualText, _, cx| this.zoom(None, cx)))
             .child(self.bar(&app, window, cx))
             .children(self.below_the_bar(&app, cx))
             .child(

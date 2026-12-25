@@ -140,6 +140,13 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Prüfen Sie die Abrechnung beim Anbieter und versuchen Sie es dann erneut.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Überprüfen Sie Ihre Anmeldung oder Ihren API-Schlüssel und versuchen Sie es dann erneut.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Wählen Sie ein anderes Modell oder prüfen Sie Modell und Endpunkt unter Anbieter.</string>
+    <string name="core_claude_s_safeguards_stopped_the_answer_category_rephrase_the">Die Schutzmaßnahmen von Claude haben die Antwort abgebrochen (%1$s). Formulieren Sie die Nachricht um oder machen Sie mit einem anderen Modell weiter.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_harmful_request">Die Schutzmaßnahmen von Claude haben dies für eine schädliche Anfrage gehalten und die Antwort abgebrochen. Formulieren Sie die Nachricht um und senden Sie sie erneut.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_request_to">Die Schutzmaßnahmen von Claude haben dies für die Bitte gehalten, Gedankengänge in die Antwort zu schreiben, und sie abgebrochen. Entfernen Sie diesen Teil aus der Nachricht oder Ihren Anweisungen und senden Sie sie erneut.</string>
+    <string name="core_claude_s_safeguards_took_this_for_biology_work_and">Die Schutzmaßnahmen von Claude haben dies für biologische Forschungsarbeit gehalten und die Antwort abgebrochen. Formulieren Sie die Nachricht um oder machen Sie mit einem anderen Modell weiter. Teams und Einrichtungen im Life Sciences Verification Program von Anthropic werden seltener blockiert.</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Die Schutzmaßnahmen von Claude haben dies für Arbeit an der Cybersicherheit gehalten und die Antwort abgebrochen. Formulieren Sie die Nachricht um oder machen Sie mit einem anderen Modell weiter. Konten im Cyber Verification Program von Anthropic werden seltener blockiert.</string>
+    <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Die Schutzmaßnahmen von Claude haben dies für Forschung zum Brechen verbreiteter Verschlüsselung gehalten und die Antwort abgebrochen. Formulieren Sie die Nachricht um oder machen Sie mit einem anderen Modell weiter.</string>
+    <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Die Schutzmaßnahmen von Claude haben dies für Arbeit gehalten, die die Entwicklung modernster KI beschleunigt, und die Antwort abgebrochen. Formulieren Sie die Nachricht um oder machen Sie mit einem anderen Modell weiter.</string>
     <string name="core_code_structure">Codestruktur</string>
     <string name="core_compact_session">Sitzung komprimieren</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Komprimieren Sie die Unterhaltung oder starten Sie eine neue.</string>
@@ -287,6 +294,12 @@
     <string name="core_find_path">Pfad suchen</string>
     <string name="core_find_symbol">Symbol suchen</string>
     <string name="core_finished">Beendet</string>
+    <string name="core_flagged_as_a_harmful_request">als schädliche Anfrage eingestuft</string>
+    <string name="core_flagged_as_a_request_for_the_model_s_thinking">als Bitte um die Gedankengänge des Modells eingestuft</string>
+    <string name="core_flagged_as_biology_work">als biologische Forschungsarbeit eingestuft</string>
+    <string name="core_flagged_as_cybersecurity_work">als Arbeit an der Cybersicherheit eingestuft</string>
+    <string name="core_flagged_as_frontier_ai_development">als Entwicklung modernster KI eingestuft</string>
+    <string name="core_flagged_as_research_on_breaking_encryption">als Forschung zum Brechen von Verschlüsselung eingestuft</string>
     <string name="core_fork_session">Sitzung abzweigen</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s wird nicht mehr angeboten — Fortsetzung mit %2$s.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s wird von Google jetzt als %2$s bereitgestellt (Weiterleitung ab %3$s; Abrechnung zum Tarif von %2$s).</string>
@@ -397,6 +410,9 @@
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">Der Anbieter hat diese Anfrage aufgrund seiner Sicherheitsrichtlinie abgelehnt.</string>
     <string name="core_the_provider_rejected_a_tool_definition">Der Anbieter hat eine Tool-Definition abgelehnt.</string>
     <string name="core_the_provider_rejected_this_request">Der Anbieter hat diese Anfrage abgelehnt.</string>
+    <string name="core_the_provider_stopped_the_answer_because_it_repeated_a">Der Anbieter hat die Antwort abgebrochen, weil sie einen veröffentlichten Text wiedergab.</string>
+    <string name="core_the_provider_took_this_for_biology_work_and_refused">Der Anbieter hat dies für biologische Forschungsarbeit gehalten und abgelehnt.</string>
+    <string name="core_the_provider_took_this_for_cybersecurity_work_and_refused">Der Anbieter hat dies für Arbeit an der Cybersicherheit gehalten und abgelehnt.</string>
     <string name="core_the_reply_could_not_be_saved">Die Antwort konnte nicht gespeichert werden.</string>
     <string name="core_the_reply_could_not_be_saved_because_the_session">Die Antwort konnte nicht gespeichert werden, da die Sitzung geschlossen wurde.</string>
     <string name="core_the_reply_was_cancelled_before_it_could_be_saved">Die Antwort wurde abgebrochen, bevor sie gespeichert werden konnte.</string>
@@ -419,6 +435,8 @@
     <string name="core_timed_out">Zeitüberschreitung</string>
     <string name="core_timed_out_2">Zeitüberschreitung</string>
     <string name="core_times">%1$s ×%2$d</string>
+    <string name="core_to_answers_in_place_of_from_reason">%1$s antwortet anstelle von %2$s: %3$s</string>
+    <string name="core_to_answers_in_place_of_from_which_its_safeguards">%1$s antwortet anstelle von %2$s, das von seinen Schutzmaßnahmen gestoppt wurde.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s ist wieder verfügbar — zurückgewechselt von %2$s.</string>
     <string name="core_tool_description">Tool-Beschreibung</string>
     <string name="core_tool_loading">Tools laden</string>

@@ -15,7 +15,7 @@ type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static s
 
 /// Phrases by code. The first one holds whose conditions are met and whose names are all known, so that the particular ones
 /// stand before the general.
-const PHRASES: [Phrase; 70] = [
+const PHRASES: [Phrase; 79] = [
     (
         "acp-images-not-sent",
         &[("reason", "unsupported"), ("count", "1")],
@@ -52,7 +52,46 @@ const PHRASES: [Phrase; 70] = [
     ("auto-mode-first-judge-failed", &[], "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}"),
     ("auto-mode-judge-failed", &[], "The judge gave no verdict on {{tool}}, so the usual approvals apply. {{cause}}"),
     ("allow-not-saved", &[], "Allowed this once. The setting could not be saved."),
+    // One for each thing that Anthropic's safeguards look for. A program that they are looser in is named where there is one.
+    (
+        "safety-refusal",
+        &[("category", "cyber")],
+        "Claude’s safeguards took this for cybersecurity work and stopped the answer. \
+         Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.",
+    ),
+    (
+        "safety-refusal",
+        &[("category", "bio")],
+        "Claude’s safeguards took this for biology work and stopped the answer. \
+         Rephrase the message, or go on with another model. Teams and institutions in Anthropic’s Life Sciences Verification Program are blocked less often.",
+    ),
+    (
+        "safety-refusal",
+        &[("category", "cryptanalysis")],
+        "Claude’s safeguards took this for research on breaking widely used encryption and stopped the answer. \
+         Rephrase the message, or go on with another model.",
+    ),
+    (
+        "safety-refusal",
+        &[("category", "frontier_llm")],
+        "Claude’s safeguards took this for work that speeds up frontier AI development and stopped the answer. \
+         Rephrase the message, or go on with another model.",
+    ),
+    (
+        "safety-refusal",
+        &[("category", "reasoning_extraction")],
+        "Claude’s safeguards took this for a request to write its thinking into the answer and stopped it. \
+         Take that part out of the message or your instructions, then send it again.",
+    ),
+    (
+        "safety-refusal",
+        &[("category", "general_harms")],
+        "Claude’s safeguards took this for a harmful request and stopped the answer. Rephrase the message, then send it again.",
+    ),
+    ("safety-refusal", &[], "Claude’s safeguards stopped the answer ({{category}}). Rephrase the message, or go on with another model."),
     ("safety-refusal", &[], "The model refused to respond (safety refusal) — retry or rephrase your prompt."),
+    ("safeguard-fallback", &[], "{{to}} answers in place of {{from}}: {{reason}}"),
+    ("safeguard-fallback", &[], "{{to}} answers in place of {{from}}, which its safeguards stopped."),
     ("stop-hook-cannot-continue", &[], "A stop hook asked to continue, but the turn cannot continue."),
     ("stop-hook-limit-reached", &[], "Stop hook continuation limit ({{limit}}) reached; ending turn."),
     ("stop-hook-no-reason", &[], "A {{event}} hook blocked the stop without a reason and was ignored."),
@@ -133,6 +172,12 @@ fn failure_reason(reason: &str) -> Option<&'static str> {
         "request_too_large" => "request too large",
         "policy" => "blocked by safety policy",
         "transient" => "connection or server error",
+        "safeguard_cyber" => "flagged as cybersecurity work",
+        "safeguard_bio" => "flagged as biology work",
+        "safeguard_cryptanalysis" => "flagged as research on breaking encryption",
+        "safeguard_frontier_llm" => "flagged as frontier AI development",
+        "safeguard_reasoning_extraction" => "flagged as a request for the model’s thinking",
+        "safeguard_general_harms" => "flagged as a harmful request",
         _ => return None,
     })
 }
@@ -197,6 +242,11 @@ pub fn is_route_change(notice: &Notice) -> bool {
     matches!(notice.code.as_deref(), Some("route-switched" | "route-recovered"))
 }
 
+/// Two models are named in it: those of a change of the route, or the one that has answered in place of the session's this time.
+pub fn names_models(notice: &Notice) -> bool {
+    is_route_change(notice) || notice.code.as_deref() == Some("safeguard-fallback")
+}
+
 /// The providers and the models by the names that the pickers have for them. Those that the person has named the core calls by their ids.
 #[derive(Default)]
 pub struct Called {
@@ -207,10 +257,10 @@ pub struct Called {
 impl Global for Called {}
 
 impl Called {
-    /// A change of the route, with both models as they are called everywhere else in the window.
+    /// The notice with the models that it names as they are called everywhere else in the window.
     pub fn in_notice(&self, notice: &Notice) -> Notice {
         let mut notice = notice.clone();
-        if is_route_change(&notice) {
+        if names_models(&notice) {
             notice.params.iter_mut().filter(|(name, _)| ["from", "to"].contains(&name.as_str())).for_each(|(_, said)| *said = self.name(said));
         }
         notice
@@ -248,6 +298,14 @@ mod tests {
         assert_eq!(text(&Strings::new(Locale::Ko), &switched), "Opus (사용 한도 도달) — GPT로 전환했습니다.");
         assert_eq!(text(&en, &notice("goal-resume-failed", &[("reason", "timeout")])), "Could not resume the goal (timed out).");
         assert_eq!(text(&en, &notice("goal-resume-failed", &[("reason", "new_reason")])), "Could not resume the goal.");
+        let refused = |category: &str| text(&en, &notice("safety-refusal", &[("category", category)]));
+        let programs = ["cyber", "bio", "cryptanalysis", "frontier_llm", "reasoning_extraction", "general_harms"].map(|kind| refused(kind).contains("Program"));
+        assert_eq!(programs, [true, true, false, false, false, false], "who cannot be let through hears of no program");
+        assert_eq!(refused("new_kind"), "Claude’s safeguards stopped the answer (new_kind). Rephrase the message, or go on with another model.");
+        assert!(text(&en, &notice("safety-refusal", &[])).starts_with("The model refused to respond"), "no category, or another provider");
+        let handed = |reason: &str| text(&en, &notice("safeguard-fallback", &[("from", "Opus"), ("to", "Opus 4.8"), ("reason", reason)]));
+        assert_eq!(handed("safeguard_bio"), "Opus 4.8 answers in place of Opus: flagged as biology work");
+        assert_eq!(handed("safeguard_new_kind"), "Opus 4.8 answers in place of Opus, which its safeguards stopped.");
         let judge = notice("auto-mode-first-judge-failed", &[("tool", "shell"), ("cause", "timeout")]);
         assert_eq!(text(&en, &judge), "The first judge gave no verdict on shell, so the second one decides. It did not answer in time.");
         assert_eq!(text(&en, &notice("stop-hook-limit-reached", &[])), "Stop hook continuation limit (1) reached; ending turn.");
@@ -306,8 +364,12 @@ mod tests {
         let ko = Strings::new(Locale::Ko);
         let reasons =
             ["quota_exhausted", "entitlement", "billing", "rate_limited", "auth", "auth_required", "permission", "invalid_request", "context_overflow", "?"];
-        let failures = ["timeout", "aborted", "auth", "overloaded", "request_too_large", "policy", "transient"];
-        let reasons = reasons.map(route_reason).into_iter().chain(failures.into_iter().filter_map(failure_reason));
+        let failures = [
+            ["timeout", "aborted", "auth", "overloaded", "request_too_large", "policy", "transient"].map(str::to_owned).to_vec(),
+            ["cyber", "bio", "cryptanalysis", "frontier_llm", "reasoning_extraction", "general_harms"].map(|kind| format!("safeguard_{kind}")).to_vec(),
+        ]
+        .concat();
+        let reasons = reasons.map(route_reason).into_iter().chain(failures.iter().map(|reason| failure_reason(reason).expect(reason)));
         for phrase in PHRASES.iter().map(|(.., phrase)| *phrase).chain(reasons) {
             assert_ne!(ko.t(phrase), phrase);
         }

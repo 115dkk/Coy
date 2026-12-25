@@ -24,6 +24,8 @@ pub struct TurnResult {
     pub report_content: Option<String>,
     /// `terminationReason`: set for an abnormal finish only.
     pub termination: Option<Termination>,
+    /// What the safeguard took a refused turn for, where the provider says it (`cyber`).
+    pub refusal: Option<String>,
     pub iterations: u32,
     pub tool_calls_total: u64,
     /// `stopReason ?? stop_reason`.

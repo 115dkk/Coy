@@ -566,6 +566,8 @@ jobs:
     if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      signer: ${{ steps.signer.outputs.signer }}
     defaults:
       run:
         shell: bash
@@ -574,6 +576,10 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
+      # The key that signed the app of the releases before this one. Until the first of them is out, there is none.
+      - name: Read whose key signs the app
+        id: signer
+        run: echo "signer=$(jq -r '.androidSigner // empty' .github/release.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
@@ -622,7 +628,8 @@ jobs:
   # Android replaces an app only with one that the same key has signed. The owner's key is in two secrets, which
   # scripts/phone/signing-key.ps1 puts there. Only this job sees them, it runs nothing of the repository's, and only when something is
   # published. Without them, and in a rehearsal, a key that is made here and thrown away stands in, and the app stays out of the release.
-  # So it is with a key that cannot be used, which is said as an error: the rest of a release does not wait for it.
+  # So it is with a key that cannot be used, and with another one than before: no phone would take its app as an update. Both are said
+  # as an error, and the rest of a release does not wait for them.
   phone-app:
     name: phone app, signed
     needs: [plan, phone]
@@ -642,6 +649,7 @@ jobs:
           KEYSTORE: ${{ github.event_name != 'pull_request' && needs.plan.outputs.publish == 'true' && secrets.COY_ANDROID_KEYSTORE || '' }}
           KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && needs.plan.outputs.publish == 'true' && secrets.COY_ANDROID_KEYSTORE_PASSWORD || '' }}
           VERSION: ${{ needs.plan.outputs.version }}
+          SIGNER_BEFORE: ${{ needs.phone.outputs.signer }}
         shell: bash
         run: |
           set -euo pipefail
@@ -651,6 +659,10 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           app="coy-phone-$VERSION.apk"
           sign() { "$tools/apksigner" sign --ks "$store" --ks-type PKCS12 --ks-pass env:PASSWORD --out "$app" unsigned.apk; }
+          signer_of() {
+            "$tools/apksigner" verify --min-sdk-version 31 --print-certs "$app" > certificates &&
+              sed -n '/certificate SHA-256 digest: /{s/.*digest: //p;q}' certificates
+          }
           own=false
           if [[ -n "$KEYSTORE" && -n "$KEYSTORE_PASSWORD" ]]; then
             # A shell of Windows may have put the end of a line behind them, or a mark of its encoding before them.
@@ -658,7 +670,12 @@ jobs:
             PASSWORD=$(printf '%s' "$KEYSTORE_PASSWORD" | LC_ALL=C tr -cd '[:graph:]')
             export PASSWORD
             if sign; then
-              own=true
+              signer=$(signer_of)
+              if [[ -z "$SIGNER_BEFORE" || "$signer" == "$SIGNER_BEFORE" ]]; then
+                own=true
+              else
+                echo "::error::The app was signed by $signer, and the releases before by $SIGNER_BEFORE. No phone takes that as an update, so this release has no app. Put the first key back with scripts/phone/signing-key.ps1, on the computer that has its folder."
+              fi
             else
               echo "::error::The owner's key could not sign the app, so this release has none. scripts/phone/signing-key.ps1 puts the key there once more."
             fi
@@ -669,8 +686,7 @@ jobs:
             keytool -genkeypair -keystore "$store" -storetype PKCS12 -storepass "$PASSWORD" -alias run -keyalg EC -groupname secp256r1 -validity 30 -dname "CN=Coy from a run of CI"
             sign
           fi
-          "$tools/apksigner" verify --min-sdk-version 31 --print-certs "$app" > certificates
-          signer=$(sed -n '/certificate SHA-256 digest: /{s/.*digest: //p;q}' certificates)
+          signer=$(signer_of)
           [[ "$signer" =~ ^[0-9a-f]{64}$ ]]
           ls -l "$app"
           if [[ "$own" == true ]]; then

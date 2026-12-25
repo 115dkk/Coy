@@ -120,6 +120,12 @@ One entry of them: the words of a single command, with `*` for any characters wi
 **Carrier**:
 A program that runs another command, like `sudo`, `xargs` or `bash -c`. The allowed list wants a rule for it and for what it runs.
 
+### The conversation
+
+**Stretch**:
+What an agent did between two things that somebody said: its calls, with the thoughts between them. From three calls on the desktop shows it as one line that opens (`coy_presentation::steps`).
+_Avoid_: group, aggregate (the terminal's cards of several calls), run
+
 ### Automations and goals
 
 **Automation**:

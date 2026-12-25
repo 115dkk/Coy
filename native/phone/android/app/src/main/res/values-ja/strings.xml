@@ -138,6 +138,13 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">プロバイダーで請求状況を確認してから、もう一度お試しください。</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">サインインまたは API キーを確認して、もう一度お試しください。</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">別のモデルを選択するか、「プロバイダー」でモデルとエンドポイントを確認してください。</string>
+    <string name="core_claude_s_safeguards_stopped_the_answer_category_rephrase_the">Claude の安全対策が応答を中断しました（%1$s）。メッセージの表現を変えるか、別のモデルで続けてください。</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_harmful_request">Claude の安全対策が、有害な依頼と判断して応答を中断しました。メッセージの表現を変えて、もう一度送信してください。</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_request_to">Claude の安全対策が、推論の過程を応答に書くよう求める依頼と判断して応答を中断しました。メッセージや指示からその部分を外して、もう一度送信してください。</string>
+    <string name="core_claude_s_safeguards_took_this_for_biology_work_and">Claude の安全対策が、この依頼を生物学の作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。Anthropic の Life Sciences Verification Program で承認されたチームや機関では、中断されにくくなります。</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude の安全対策が、この依頼をサイバーセキュリティの作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。Anthropic の Cyber Verification Program で承認されたアカウントでは、中断されにくくなります。</string>
+    <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude の安全対策が、この依頼を広く使われている暗号を破る研究と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。</string>
+    <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude の安全対策が、この依頼を最先端 AI の開発を加速させる作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。</string>
     <string name="core_code_structure">コード構造の確認</string>
     <string name="core_compact_session">セッションを圧縮</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">会話を圧縮するか、新しい会話を始めてください。</string>
@@ -260,6 +267,12 @@
     <string name="core_find_path">パス検索</string>
     <string name="core_find_symbol">シンボル検索</string>
     <string name="core_finished">完了</string>
+    <string name="core_flagged_as_a_harmful_request">有害な依頼に分類</string>
+    <string name="core_flagged_as_a_request_for_the_model_s_thinking">モデルの推論を求める依頼に分類</string>
+    <string name="core_flagged_as_biology_work">生物学の作業に分類</string>
+    <string name="core_flagged_as_cybersecurity_work">サイバーセキュリティの作業に分類</string>
+    <string name="core_flagged_as_frontier_ai_development">最先端 AI の開発に分類</string>
+    <string name="core_flagged_as_research_on_breaking_encryption">暗号を破る研究に分類</string>
     <string name="core_fork_session">セッションを分割</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s の提供は終了しました — %2$s で続行します。</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s は現在 Google により %2$s として提供されています（%3$s よりリダイレクト適用、%2$s の料金で課金）。</string>
@@ -369,6 +382,9 @@
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">プロバイダーは安全ポリシーに基づいてこのリクエストを拒否しました。</string>
     <string name="core_the_provider_rejected_a_tool_definition">プロバイダーはツール定義を拒否しました。</string>
     <string name="core_the_provider_rejected_this_request">プロバイダーはこのリクエストを拒否しました。</string>
+    <string name="core_the_provider_stopped_the_answer_because_it_repeated_a">公開済みの文章をそのまま繰り返していたため、プロバイダーが応答を中断しました。</string>
+    <string name="core_the_provider_took_this_for_biology_work_and_refused">プロバイダーが、この依頼を生物学の作業と判断して拒否しました。</string>
+    <string name="core_the_provider_took_this_for_cybersecurity_work_and_refused">プロバイダーが、この依頼をサイバーセキュリティの作業と判断して拒否しました。</string>
     <string name="core_the_reply_could_not_be_saved">応答を保存できませんでした。</string>
     <string name="core_the_reply_could_not_be_saved_because_the_session">セッションが閉じられたため、応答を保存できませんでした。</string>
     <string name="core_the_reply_was_cancelled_before_it_could_be_saved">保存される前に応答がキャンセルされました。</string>
@@ -391,6 +407,8 @@
     <string name="core_timed_out">タイムアウト</string>
     <string name="core_timed_out_2">タイムアウト</string>
     <string name="core_times">%1$s %2$d回</string>
+    <string name="core_to_answers_in_place_of_from_reason">%2$s の代わりに %1$s が応答します。理由: %3$s</string>
+    <string name="core_to_answers_in_place_of_from_which_its_safeguards">%2$s の応答が安全対策により中断されたため、%1$s が代わりに応答します。</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s が再び利用可能になりました — %2$s から戻しました。</string>
     <string name="core_tool_description">ツールの説明</string>
     <string name="core_tool_loading">ツール読み込み</string>

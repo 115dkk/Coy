@@ -501,6 +501,8 @@ pub struct Run {
     pub(crate) tool_calls_total: u64,
     pub(crate) turn_limit_noticed: bool,
     pub(crate) turn_limit_ended: bool,
+    /// The coded notices that a provider's answers have brought in this run, by their text.
+    pub(crate) noticed: std::collections::HashSet<String>,
     pub(crate) last_usage: Option<Usage>,
     /// `last_usage` over the chat requests alone.
     pub(crate) chat_usage: Option<Usage>,
@@ -729,6 +731,7 @@ impl Run {
             tool_calls_total: 0,
             turn_limit_noticed: false,
             turn_limit_ended: false,
+            noticed: std::collections::HashSet::new(),
             last_usage: None,
             chat_usage: None,
             summaries: Vec::new(),

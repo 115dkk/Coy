@@ -8,7 +8,10 @@ use serde_json::json;
 use super::decoder::NATIVE_CALL_TYPES;
 use super::decoder::NATIVE_RESULT_TYPES;
 use super::decoder::UsageAcc;
+use super::decoder::fallback_notice;
 use super::decoder::fallback_record;
+use super::decoder::metadata;
+use super::decoder::refusal_category;
 use super::decoder::stop_reason;
 use super::decoder::update_shows;
 use super::replay_blocks;
@@ -58,6 +61,7 @@ pub(super) fn events(owner: &ProviderId, requested: &str, message: &Value, relay
     if model != requested {
         out.push(StreamEvent::ServedModel(model));
     }
+    out.extend(fallbacks.iter().filter_map(|(record, _)| fallback_notice(record)));
     let field = |block: &Value, name: &str| block.get(name).and_then(Value::as_str).unwrap_or("").to_owned();
     let note = |block: &Value| Some(field(block, "thinking")).filter(|text| relays_updates && kind(block) == "thinking" && update_shows(text));
     if blocks.iter().any(|block| note(block).is_some()) {
@@ -102,10 +106,8 @@ pub(super) fn events(owner: &ProviderId, requested: &str, message: &Value, relay
     let mut usage = UsageAcc::default();
     usage.update(message.get("usage").unwrap_or(&Value::Null));
     out.push(StreamEvent::Usage(usage.usage()));
-    if !fallbacks.is_empty() {
-        let records: Vec<Value> = fallbacks.into_iter().map(|(record, _)| record).collect();
-        out.push(StreamEvent::ProviderMetadata(json!({ "anthropicFallbacks": records })));
-    }
+    let records: Vec<Value> = fallbacks.into_iter().map(|(record, _)| record).collect();
+    out.extend(metadata(&records, refusal_category(message).as_deref()));
     out.push(StreamEvent::ContentSummary {
         has_thinking: blocks.iter().any(replay_blocks::is_thinking),
         block_types: blocks.iter().map(kind).filter(|k| !k.is_empty()).collect(),

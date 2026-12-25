@@ -1528,6 +1528,7 @@ impl RunEnd {
             content: output.response.content.clone(),
             report_content: output.response.report_content.clone(),
             termination: output.termination,
+            refusal: output.response.refusal_category(),
             iterations: output.iterations,
             tool_calls_total: output.tool_calls_total,
             stop_reason: output.response.stop.as_ref().map(super::super::message_row::stop_name),

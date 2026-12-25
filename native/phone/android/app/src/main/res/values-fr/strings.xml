@@ -142,6 +142,13 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Vérifiez votre facturation auprès du fournisseur, puis réessayez.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Vérifiez votre connexion ou votre clé API, puis réessayez.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Choisissez un autre modèle ou vérifiez le modèle et le point de terminaison dans Fournisseurs.</string>
+    <string name="core_claude_s_safeguards_stopped_the_answer_category_rephrase_the">Les protections de Claude ont interrompu la réponse (%1$s). Reformulez le message ou continuez avec un autre modèle.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_harmful_request">Les protections de Claude ont pris ceci pour une demande nuisible et ont interrompu la réponse. Reformulez le message, puis renvoyez-le.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_request_to">Les protections de Claude y ont vu une demande d’écrire son raisonnement dans la réponse et l’ont interrompue. Retirez cette partie du message ou de vos instructions, puis renvoyez-le.</string>
+    <string name="core_claude_s_safeguards_took_this_for_biology_work_and">Les protections de Claude ont pris ceci pour un travail de biologie et ont interrompu la réponse. Reformulez le message ou continuez avec un autre modèle. Les équipes et institutions du Life Sciences Verification Program d’Anthropic sont moins souvent bloquées.</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Les protections de Claude ont pris ceci pour un travail de cybersécurité et ont interrompu la réponse. Reformulez le message ou continuez avec un autre modèle. Les comptes du Cyber Verification Program d’Anthropic sont moins souvent bloqués.</string>
+    <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Les protections de Claude ont pris ceci pour une recherche visant à casser un chiffrement courant et ont interrompu la réponse. Reformulez le message ou continuez avec un autre modèle.</string>
+    <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Les protections de Claude ont pris ceci pour un travail qui accélère le développement de l’IA de pointe et ont interrompu la réponse. Reformulez le message ou continuez avec un autre modèle.</string>
     <string name="core_code_structure">Structure du code</string>
     <string name="core_compact_session">Compacter la session</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Compactez la conversation ou commencez-en une nouvelle.</string>
@@ -314,6 +321,12 @@
     <string name="core_find_path">Rechercher le chemin</string>
     <string name="core_find_symbol">Rechercher le symbole</string>
     <string name="core_finished">Terminé</string>
+    <string name="core_flagged_as_a_harmful_request">classé comme demande nuisible</string>
+    <string name="core_flagged_as_a_request_for_the_model_s_thinking">classé comme demande du raisonnement du modèle</string>
+    <string name="core_flagged_as_biology_work">classé comme travail de biologie</string>
+    <string name="core_flagged_as_cybersecurity_work">classé comme travail de cybersécurité</string>
+    <string name="core_flagged_as_frontier_ai_development">classé comme développement d’IA de pointe</string>
+    <string name="core_flagged_as_research_on_breaking_encryption">classé comme recherche visant à casser un chiffrement</string>
     <string name="core_fork_session">Bifurquer la session</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s n’est plus proposé — poursuite avec %2$s.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s est désormais servi par Google en tant que %2$s (redirection effective le %3$s ; facturé au tarif de %2$s).</string>
@@ -425,6 +438,9 @@
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">Le fournisseur a refusé cette requête en vertu de sa politique de sécurité.</string>
     <string name="core_the_provider_rejected_a_tool_definition">Le fournisseur a rejeté une définition d\'outil.</string>
     <string name="core_the_provider_rejected_this_request">Le fournisseur a rejeté cette demande.</string>
+    <string name="core_the_provider_stopped_the_answer_because_it_repeated_a">Le fournisseur a interrompu la réponse, car elle reprenait un texte publié.</string>
+    <string name="core_the_provider_took_this_for_biology_work_and_refused">Le fournisseur a pris ceci pour un travail de biologie et l’a refusé.</string>
+    <string name="core_the_provider_took_this_for_cybersecurity_work_and_refused">Le fournisseur a pris ceci pour un travail de cybersécurité et l’a refusé.</string>
     <string name="core_the_reply_could_not_be_saved">La réponse n’a pas pu être enregistrée.</string>
     <string name="core_the_reply_could_not_be_saved_because_the_session">La réponse n’a pas pu être enregistrée car la session a été fermée.</string>
     <string name="core_the_reply_was_cancelled_before_it_could_be_saved">La réponse a été annulée avant de pouvoir être enregistrée.</string>
@@ -447,6 +463,8 @@
     <string name="core_timed_out">Délai dépassé</string>
     <string name="core_timed_out_2">délai expiré</string>
     <string name="core_times">%1$s ×%2$d</string>
+    <string name="core_to_answers_in_place_of_from_reason">%1$s répond à la place de %2$s : %3$s</string>
+    <string name="core_to_answers_in_place_of_from_which_its_safeguards">%1$s répond à la place de %2$s, interrompu par ses protections.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s est de nouveau disponible — retour depuis %2$s.</string>
     <string name="core_tool_description">Description des outils</string>
     <string name="core_tool_loading">Chargement des outils</string>

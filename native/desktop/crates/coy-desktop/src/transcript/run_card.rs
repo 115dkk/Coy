@@ -78,7 +78,7 @@ impl TranscriptView {
 
     /// Keeps what is read where it is although a row is about to grow: at its end the conversation would move up by as much, and
     /// what was clicked with it.
-    fn stay(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn stay(&mut self, cx: &mut Context<Self>) {
         if !self.scroller.read(cx).is_scrolled_up() {
             self.rail.update(cx, |rail, _| rail.leave_end());
         }

@@ -252,29 +252,26 @@ async fn stored_coded_notice_survives_session_restore_with_code_params_and_detai
     turn(&handle, "check coded notice restore", "op-coded-notice").await;
     eventually_on!(&[&rig.store.committed, &handle.cell.stepped], || idle(&handle).then_some(())).await;
 
-    let find_coded_notice = |h: &SessionHandle| {
-        h.cell.view.load_full().items.iter().find_map(|item| match item.as_ref() {
-            ThreadItem::StatusRow { kind, meta, .. } if kind == "notice" => Some((
-                meta.detail.clone(),
-                meta.ext.get("code").cloned(),
-                meta.ext.get("params").cloned(),
-                meta.ext.get("tone").cloned(),
-                meta.ext.get("text").cloned(),
-            )),
-            _ => None,
-        })
-    };
-
     let live = find_coded_notice(&handle).expect("live notice row");
     assert_eq!(live.0.as_deref(), Some("The operation was aborted due to timeout"));
-    assert_eq!(live.1, Some(json!("acp-mid-turn-summary-failed")));
-    assert_eq!(live.2, Some(json!({ "agent": "Antigravity", "reason": "timeout" })));
-    assert_eq!(live.3, Some(json!("warn")));
-    assert_eq!(live.4, Some(json!("Coy could not summarize the conversation mid-turn for Antigravity (timed out); continuing in the current session.")));
+    assert_eq!(live.1[0], Some(json!("acp-mid-turn-summary-failed")));
+    assert_eq!(live.1[1], Some(json!({ "agent": "Antigravity", "reason": "timeout" })));
+    assert_eq!(live.1[2], Some(json!("warn")));
+    assert_eq!(live.1[3], Some(json!("Coy could not summarize the conversation mid-turn for Antigravity (timed out); continuing in the current session.")));
 
     let reloaded = SessionDirectory::new(rig.deps_on(rig.store.clone()));
     let reopened = reloaded.open_handle(&handle.id, &CallContext::internal("test")).await.expect("reopen from store");
     assert_eq!(find_coded_notice(&reopened), Some(live));
+}
+
+/// The detail of the first notice of a session, and its code, names, tone and text.
+fn find_coded_notice(h: &SessionHandle) -> Option<(Option<String>, [Option<Value>; 4])> {
+    h.cell.view.load_full().items.iter().find_map(|item| match item.as_ref() {
+        ThreadItem::StatusRow { kind, meta, .. } if kind == "notice" => {
+            Some((meta.detail.clone(), ["code", "params", "tone", "text"].map(|key| meta.ext.get(key).cloned())))
+        }
+        _ => None,
+    })
 }
 
 #[tokio::test]
@@ -285,6 +282,7 @@ async fn safety_refusal_completion_emits_coded_safety_refusal_notice() {
             run.port.input_durable().await.expect("input durable");
             let mut result = mixdog_agent::agent_tool::flow::seams::TurnResult::default();
             result.termination = Some(mixdog_agent::response::Termination::Refusal);
+            result.refusal = Some("cyber".to_owned());
             RunOutcome::Completed(Box::new(result))
         })
     }));
@@ -294,22 +292,11 @@ async fn safety_refusal_completion_emits_coded_safety_refusal_notice() {
     turn(&handle, "trigger refusal", "op-refusal").await;
     eventually_on!(&[&rig.store.committed, &handle.cell.stepped], || idle(&handle).then_some(())).await;
 
-    let notice = handle
-        .cell
-        .view
-        .load_full()
-        .items
-        .iter()
-        .find_map(|item| match item.as_ref() {
-            ThreadItem::StatusRow { kind, meta, .. } if kind == "notice" => {
-                Some((meta.ext.get("code").cloned(), meta.ext.get("tone").cloned(), meta.ext.get("text").cloned()))
-            }
-            _ => None,
-        })
-        .expect("safety refusal notice row");
-    assert_eq!(notice.0, Some(json!("safety-refusal")));
-    assert_eq!(notice.1, Some(json!("warn")));
-    assert_eq!(notice.2, Some(json!("The model refused to respond (safety refusal) — retry or rephrase your prompt.")));
+    let notice = find_coded_notice(&handle).expect("safety refusal notice row");
+    assert_eq!(notice.1[0], Some(json!("safety-refusal")));
+    assert_eq!(notice.1[1], Some(json!({ "category": "cyber" })));
+    assert_eq!(notice.1[2], Some(json!("warn")));
+    assert_eq!(notice.1[3], Some(json!("The model refused to respond (safety refusal) — retry or rephrase your prompt.")));
 }
 
 /// Regression (Item 5): after a turn's changes are undone or its change history is cleared,

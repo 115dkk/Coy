@@ -14,9 +14,9 @@ export function toOpen(tags) {
   return [...new Set([...versions.slice(-1), ...first].map(({ tag }) => tag))];
 }
 
-/** These move with the use of a home, or name the program that is asked. */
+/** These move with the use of a home, name the program that is asked, or say whether there is a newer one than that. */
 const MOVES =
-  /\/(activityAt|cache\/touchedAt|currentVersion|idleSince|lastCheckedAt|lastMessagePreview|latestVersion|messageCount|promptHistoryList|updatedAt)$/;
+  /\/(activityAt|cache\/touchedAt|currentVersion|idleSince|lastCheckedAt|lastMessagePreview|latestVersion|messageCount|promptHistoryList|updateAvailable|updatedAt)$/;
 
 /** The core lays out the files that it ships in a folder named after what is in them: with a file that changes, all of them move. */
 const place = (value) =>

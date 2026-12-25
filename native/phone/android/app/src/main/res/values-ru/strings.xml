@@ -144,6 +144,13 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Проверьте баланс и платёжные данные у провайдера и повторите попытку.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Проверьте данные входа или API-ключ и повторите попытку.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Выберите другую модель или проверьте модель и эндпоинт в разделе «Провайдеры».</string>
+    <string name="core_claude_s_safeguards_stopped_the_answer_category_rephrase_the">Защита Claude остановила ответ (%1$s). Измените сообщение или продолжите с другой моделью.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_harmful_request">Защита Claude приняла запрос за вредоносный и остановила ответ. Измените сообщение и отправьте снова.</string>
+    <string name="core_claude_s_safeguards_took_this_for_a_request_to">Защита Claude приняла запрос за просьбу записать ход рассуждений в ответ и остановила его. Уберите эту часть из сообщения или инструкций и отправьте снова.</string>
+    <string name="core_claude_s_safeguards_took_this_for_biology_work_and">Защита Claude приняла запрос за работу в области биологии и остановила ответ. Измените сообщение или продолжите с другой моделью. Команды и организации в программе Life Sciences Verification Program компании Anthropic блокируются реже.</string>
+    <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Защита Claude приняла запрос за работу в области кибербезопасности и остановила ответ. Измените сообщение или продолжите с другой моделью. Аккаунты в программе Cyber Verification Program компании Anthropic блокируются реже.</string>
+    <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Защита Claude приняла запрос за исследование по взлому распространённого шифрования и остановила ответ. Измените сообщение или продолжите с другой моделью.</string>
+    <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Защита Claude приняла запрос за работу, ускоряющую разработку передового ИИ, и остановила ответ. Измените сообщение или продолжите с другой моделью.</string>
     <string name="core_code_structure">Структура кода</string>
     <string name="core_compact_session">Сжать сессию</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Сожмите беседу или начните новую.</string>
@@ -341,6 +348,12 @@
     <string name="core_find_path">Поиск пути</string>
     <string name="core_find_symbol">Поиск символа</string>
     <string name="core_finished">Завершено</string>
+    <string name="core_flagged_as_a_harmful_request">отнесено к вредоносным запросам</string>
+    <string name="core_flagged_as_a_request_for_the_model_s_thinking">отнесено к просьбам показать рассуждения модели</string>
+    <string name="core_flagged_as_biology_work">отнесено к биологии</string>
+    <string name="core_flagged_as_cybersecurity_work">отнесено к кибербезопасности</string>
+    <string name="core_flagged_as_frontier_ai_development">отнесено к разработке передового ИИ</string>
+    <string name="core_flagged_as_research_on_breaking_encryption">отнесено к взлому шифрования</string>
     <string name="core_fork_session">Ответвить сессию</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s больше не предлагается — продолжение на %2$s.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s теперь обслуживается Google как %2$s (перенаправление действует с %3$s; оплата по тарифам %2$s).</string>
@@ -453,6 +466,9 @@
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">Провайдер отклонил этот запрос в соответствии со своей политикой безопасности.</string>
     <string name="core_the_provider_rejected_a_tool_definition">Провайдер отклонил определение инструмента.</string>
     <string name="core_the_provider_rejected_this_request">Провайдер отклонил этот запрос.</string>
+    <string name="core_the_provider_stopped_the_answer_because_it_repeated_a">Провайдер остановил ответ: в нём повторялся опубликованный текст.</string>
+    <string name="core_the_provider_took_this_for_biology_work_and_refused">Провайдер принял запрос за работу в области биологии и отклонил его.</string>
+    <string name="core_the_provider_took_this_for_cybersecurity_work_and_refused">Провайдер принял запрос за работу в области кибербезопасности и отклонил его.</string>
     <string name="core_the_reply_could_not_be_saved">Не удалось сохранить ответ.</string>
     <string name="core_the_reply_could_not_be_saved_because_the_session">Не удалось сохранить ответ, так как сессия закрылась.</string>
     <string name="core_the_reply_was_cancelled_before_it_could_be_saved">Ответ был отменён до сохранения.</string>
@@ -475,6 +491,8 @@
     <string name="core_timed_out">Тайм-аут</string>
     <string name="core_timed_out_2">время ожидания истекло</string>
     <string name="core_times">%1$s ×%2$d</string>
+    <string name="core_to_answers_in_place_of_from_reason">Вместо %2$s отвечает %1$s: %3$s</string>
+    <string name="core_to_answers_in_place_of_from_which_its_safeguards">Вместо %2$s отвечает %1$s: ответ остановила защита модели.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s снова доступна — возврат с %2$s.</string>
     <string name="core_tool_description">Описание инструментов</string>
     <string name="core_tool_loading">Загрузка инструментов</string>

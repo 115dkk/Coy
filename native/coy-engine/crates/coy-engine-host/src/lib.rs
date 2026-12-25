@@ -10,6 +10,7 @@ mod host;
 pub mod keys;
 pub mod pixels;
 mod proof;
+mod scroll;
 pub mod self_test;
 mod start;
 #[cfg(test)]
@@ -23,10 +24,11 @@ use std::io;
 use std::time::Duration;
 
 pub use confine::{Confined, confine};
-pub use coy_page_link::{Choice, DialogKind, Edit, Facts, Files, Menu, Missing, Row, Shows, ToDesktop, Why};
+pub use coy_page_link::{Choice, DialogKind, Edit, Extent, Facts, Files, Menu, Missing, Row, Shows, ToDesktop, Why};
 pub use engine::{Engine, EngineError, Page, Painted, Size, Tell, Waker};
 pub use gaps::Gaps;
 pub use proof::prove;
+pub use scroll::Scroll;
 pub use start::Start;
 
 /// How long an engine may take to close its pages once the core is gone. The program is to be gone after five seconds.

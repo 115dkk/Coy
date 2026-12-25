@@ -216,9 +216,9 @@ impl Render for UpdatesPanel {
         if seen.kind != Kind::NoRelease {
             rows.push(self.choice(&seen, &app, cx));
         }
-        // Whoever is asked, and what they hear, is said where it is chosen.
+        // Who is asked is said where it is chosen.
         let asks = seen.kind != Kind::NoRelease && chosen != Choice::Never;
-        let asks = asks.then(|| widgets::muted(t(cx, "Coy asks GitHub about every four hours. Nothing about you or this computer is sent."), &app).px(px(4.)));
+        let asks = asks.then(|| widgets::muted(t(cx, "Coy asks GitHub about every four hours."), &app).px(px(4.)));
         let group = v_flex()
             .w_full()
             .gap(px(12.))

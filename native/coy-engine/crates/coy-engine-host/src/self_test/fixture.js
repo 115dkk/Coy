@@ -38,8 +38,33 @@ byId('read').onclick = () => {
   for (const id of ['field', 'area']) report(`${id} value ${byId(id).value}`);
   report('read');
 };
+// What the adapter switches on in Servo: the names, and one use of each that shows more than a name.
+function features() {
+  const missing = ['IntersectionObserver', 'CompositionEvent', 'FontFace'].filter(name => !(name in window));
+  if (missing.length) return report('features without ' + missing.join(' '));
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync('#ratio { left: 301px }');
+  document.adoptedStyleSheets = [sheet];
+  const { left, height } = byId('ratio').getBoundingClientRect();
+  const fonts = typeof document.fonts.load;
+  // Windows has a variable font of its own. Where it is used as one, its bold letters are wider. Elsewhere the two are of another font.
+  const width = weight => {
+    const text = Object.assign(document.createElement('span'), { textContent: 'Hamburg' });
+    text.style.cssText = `position: fixed; visibility: hidden; width: auto; font: ${weight} 40px Bahnschrift, monospace`;
+    document.body.append(text);
+    const { width } = text.getBoundingClientRect();
+    text.remove();
+    return Math.round(width);
+  };
+  report(`features weights ${width(300)} ${width(700)}`);
+  new IntersectionObserver(([{ isIntersecting }], observer) => {
+    observer.disconnect();
+    report(`features seen ${isIntersecting} left ${left} height ${height} fonts ${fonts}`);
+  }).observe(byId('ratio'));
+}
 addEventListener('load', () => {
   report('load');
+  features();
   size();
   try {
     if (run === '1') {

@@ -18,6 +18,7 @@ use crate::ChangeSet;
 use crate::context_edit::ContextEdit;
 use crate::jobs::{Agent, Board, Job, JobState, Lives};
 use crate::sent_files::{Deliveries, SentCard, names_in_call};
+use crate::steps::Deed;
 use crate::ultracode::{RunCard, Runs, name_in_call};
 
 /// Display fields shared by ordinary and aggregate cards.
@@ -53,6 +54,17 @@ pub struct ToolCard {
     /// The one file that the call reads or changes.
     #[serde(skip)]
     pub file: Option<ToolFile>,
+    /// What the calls of the card did, each kind of it with its count, and how many they are. A card that says what came of work beside the turn
+    /// has none: the call that began it is counted.
+    #[serde(skip)]
+    pub deeds: Vec<Deed>,
+    #[serde(skip)]
+    pub calls: usize,
+    /// When the first of them began and the last one ended, where the core says so.
+    #[serde(skip)]
+    pub began: Option<i64>,
+    #[serde(skip)]
+    pub ended: Option<i64>,
 }
 
 /// A file as a call names it: absolute, or from the folder on that the session works in.
@@ -180,6 +192,16 @@ pub struct Failure {
     pub remedy: Option<Remedy>,
 }
 
+/// What a provider says of why its policy has refused a request, by its code, where it says more than that. (The phone takes these sentences too:
+/// `scripts/phone/strings.mjs`.)
+const POLICY_COPY: [(&str, &str); 5] = [
+    ("cyber_policy", "The provider took this for cybersecurity work and refused it."),
+    ("cyber_policy_violation", "The provider took this for cybersecurity work and refused it."),
+    ("bio_policy", "The provider took this for biology work and refused it."),
+    ("bio_policy_violation", "The provider took this for biology work and refused it."),
+    ("recitation", "The provider stopped the answer because it repeated a published text."),
+];
+
 impl Failure {
     /// From the reason, the raw error and the kind that a failed turn's end carries. `at`: when it failed, for a time that is
     /// named only when it was another day.
@@ -187,7 +209,8 @@ impl Failure {
         let filled = |text: Option<&str>| text.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
         let (reason, details) = (filled(reason), filled(details));
         let message = details.clone().or_else(|| reason.clone())?;
-        let cyber = kind.as_ref().is_some_and(|kind| matches!(kind["code"].as_str(), Some("cyber_policy" | "cyber_policy_violation")));
+        let code = kind.as_ref().and_then(|kind| kind["code"].as_str()).unwrap_or_default().to_owned();
+        let cyber = matches!(code.as_str(), "cyber_policy" | "cyber_policy_violation");
         let mut error = json!({ "message": message });
         if let Some(kind) = kind {
             error["errorKind"] = kind;
@@ -196,9 +219,10 @@ impl Failure {
         let params = known.params.as_ref().and_then(Json::as_object).into_iter().flatten();
         let params = params.filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned()))).collect();
         // Of a failure that the model does not know, the core's own sentence says more.
+        let of_policy = POLICY_COPY.iter().find(|(of, _)| known.kind == "policy" && *of == code).map(|(_, said)| (*said).to_owned());
         let (summary, recovery) = match reason.filter(|_| known.kind == "unknown") {
             Some(reason) => (reason, String::new()),
-            None => (known.summary, if known.recovery_template.is_empty() { known.recovery } else { known.recovery_template }),
+            None => (of_policy.unwrap_or(known.summary), if known.recovery_template.is_empty() { known.recovery } else { known.recovery_template }),
         };
         let details = details.filter(|details| *details != summary && known.show_details).unwrap_or_default();
         let remedy = match known.kind.as_ref() {
@@ -366,6 +390,12 @@ impl Row {
                 let named = name_in_call(&name, &input).filter(|_| about_run.is_none());
                 let shown = Job::read(&name, &input, &run, &meta).filter(|_| about_run.is_none());
                 let (sent, sends) = (SentCard::read(&run), names_in_call(&name, &input));
+                let (deeds, calls) = match &run.aggregate {
+                    _ if shown.as_ref().is_some_and(|shown| shown.job.report) => (Vec::new(), 0),
+                    Some(group) => (Deed::of_group(group), run.count.map_or(group.call_ids.len(), |n| n as usize)),
+                    None => (Deed::of_call(&name, &input), 1),
+                };
+                let times = [run.started_at, run.completed_at].map(|time| time.filter(|time| *time > 0));
                 fields["args"] = input;
                 if run.result.is_none()
                     && let Some(MaybeBlob::Inline(output)) = output
@@ -390,6 +420,9 @@ impl Row {
                 let model = derive_tool_card_model(&fields, &CardOptions::default());
                 let mut card = Box::new(ToolCard::deserialize(&model).ok()?);
                 (card.summary_is_prose, card.file) = (prose, about_file);
+                (card.deeds, card.calls, [card.began, card.ended]) = (deeds, calls, times);
+                // A beginning without its end says nothing of a card that is done.
+                card.began = card.began.filter(|_| card.pending || card.ended.is_some());
                 if let Some(file) = edited {
                     card.summary_text = file;
                 }

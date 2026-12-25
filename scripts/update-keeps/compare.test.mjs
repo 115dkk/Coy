@@ -30,6 +30,13 @@ test('things with an id are compared by it, and what moves with the use of a hom
   );
 });
 
+test('whether there is a newer version is no part of a home, and whether Coy takes it by itself is', () => {
+  const was = { currentVersion: '0.1.0', latestVersion: '0.2.0', updateAvailable: true, autoUpdate: false };
+  const is = { ...was, currentVersion: '0.3.0', updateAvailable: false };
+  assert.deepEqual(lost({ '/config/getUpdateSettings': was }, { '/config/getUpdateSettings': is }), []);
+  assert.equal(lost(was, { ...is, autoUpdate: true }).length, 1);
+});
+
 test('a shipped file is the same one in the folder of the next version', () => {
   const at = (digit, file) => ({ path: `/home/.coy/data/shipped/${digit.repeat(64)}/src/defaults/skills/${file}` });
   assert.deepEqual(lost(at('a', 'pdf/SKILL.md'), at('b', 'pdf/SKILL.md')), []);

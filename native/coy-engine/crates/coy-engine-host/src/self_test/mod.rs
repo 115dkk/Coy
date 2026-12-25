@@ -17,21 +17,27 @@ use coy_frame_channel::InputEvent;
 use serde_json::{Value, json};
 
 use child::{Data, Session};
+use coy_page_link::Extent;
 use fixture::Server;
+use metrics::Order;
 use pixels::{LARGE, SMALL};
 
 pub type Probe<T> = Result<T, &'static str>;
 
-const STEPS: [(&str, bool, u64); 12] = [
+const STEPS: [(&str, bool, u64); 14] = [
     ("start", true, 75),
     // The guest goes behind the fence as an engine does and tries each thing that it must not be able to do. A build whose fence does not hold,
     // or that has none, is noticed here.
     ("fence", true, 5),
     ("corners", true, 8),
     ("text", true, 5),
+    // What Servo keeps switched off and the adapter switches on. GitHub is dead without the first of them.
+    ("features", true, 6),
     ("pointer and keys", true, 16),
     ("Hangul", false, 40),
     ("wheel", true, 10),
+    // The bars of the desktop: the page tells how large it is, goes to a place, down and across, and is laid out at another size.
+    ("extent", true, 40),
     ("speed", false, 85),
     ("resize and scale", false, 20),
     ("profile", true, 180),
@@ -113,6 +119,33 @@ fn wheel(s: &mut Session) -> Probe<u32> {
         return Err("marker missing before scroll");
     }
     Ok(y)
+}
+
+/// The page is asked by a script how large it is, for Servo does not say it. So this is where it shows whether that script still does with a new Servo
+/// what the host takes it for.
+fn extent(s: &mut Session) -> Probe<()> {
+    let whole = Extent { x: 0., y: 0., width: 3000., height: 4000., view_width: SMALL.0 as f32, view_height: SMALL.1 as f32, percent: 100 };
+    let stands = |s: &Session, wanted: Extent| s.extent == Some(wanted);
+    s.order(Order::ScrollTo { x: 0, y: 0 })?;
+    s.wait(5, |s| stands(s, whole) && s.picture.marker(0)).map_err(|_| "the extent was not told")?;
+    s.order(Order::ScrollTo { x: 1000, y: 1200 })?;
+    s.wait(5, |s| stands(s, Extent { x: 1000., y: 1200., ..whole }) && s.picture.far(1000, 1200)).map_err(|_| "it did not go to the place")?;
+    // It stays there, and whoever asked hears of it all the same.
+    s.extent = None;
+    s.order(Order::ScrollTo { x: 1000, y: 1200 })?;
+    s.wait(5, |s| s.extent.is_some()).map_err(|_| "there was no answer")?;
+    s.send(InputEvent::Scroll { x: 750., y: 450., dx: -160., dy: 0. })?;
+    s.wait(5, |s| s.extent.is_some_and(|extent| extent.x > 1000. && extent.y == 1200. && s.picture.far(extent.x as u32, 1200)))
+        .map_err(|_| "the wheel did not go across")?;
+    // There is no place beyond the last one.
+    s.order(Order::ScrollTo { x: 9000, y: 9000 })?;
+    s.wait(5, |s| stands(s, Extent { x: 1720., y: 3100., ..whole })).map_err(|_| "it did not stop at the end")?;
+    s.order(Order::Zoom { percent: 200 })?;
+    let twice = |extent: Extent| extent.percent == 200 && (extent.view_width, extent.view_height) == (640., 450.);
+    s.wait(5, |s| s.extent.is_some_and(twice)).map_err(|_| "it was not laid out at another size")?;
+    s.order(Order::Zoom { percent: 100 })?;
+    s.order(Order::ScrollTo { x: 0, y: 0 })?;
+    s.wait(5, |s| stands(s, whole) && s.picture.marker(0)).map_err(|_| "it did not come back")
 }
 
 fn resize(s: &mut Session, size: (u32, u32), scale_milli: u32) -> Probe<()> {
@@ -222,6 +255,11 @@ fn step(name: &str, s: &mut Session, dir: &Path) -> (bool, Value) {
             let result = s.wait(4, |s| s.picture.text());
             (result.is_ok(), json!({"distinct_hangul_and_dark_latin":result.is_ok(),"error":result.err()}))
         }
+        "features" => {
+            let result = s.event(0, "features seen true left 301 height 50 fonts function");
+            let said: Vec<_> = s.reports.iter().filter(|report| report.starts_with("features ")).collect();
+            (result.is_ok(), json!({"error":result.err(),"said":said}))
+        }
         "pointer and keys" => {
             let start = s.reports.len();
             let loaded = s.event(0, "load");
@@ -237,6 +275,10 @@ fn step(name: &str, s: &mut Session, dir: &Path) -> (bool, Value) {
         "wheel" => {
             let y = wheel(s);
             (y.is_ok(), json!({"scroll_y_with_marker":observation(y)}))
+        }
+        "extent" => {
+            let result = extent(s);
+            (result.is_ok(), json!({"error":result.err(),"last":s.extent}))
         }
         "speed" => speed(s),
         "resize and scale" => {

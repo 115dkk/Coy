@@ -194,6 +194,7 @@ async fn a_notice_and_a_failed_turn_say_what_happened() {
         end("spent", json!({"detail":"Provider quota/rate limit hit.","errorDetails":"No applicable account has quota for this model.",
             "errorKind":{"kind":"quota_exhausted","code":"","status":0,"retryAfterMs":null,"resetAt":1_798_321_984_000_i64,"providerName":"OpenAI OAuth"}})),
         end("cyber", json!({"detail":"Blocked.","errorDetails":"This request has been flagged.","errorKind":{"kind":"policy","code":"cyber_policy","status":400}})),
+        end("bio", json!({"detail":"Blocked.","errorDetails":"This request has been flagged.","errorKind":{"kind":"policy","code":"bio_policy","status":400}})),
         end("policy", json!({"detail":"Blocked.","errorDetails":"Blocked.","errorKind":{"kind":"policy","code":"content_filter","status":400}})),
         end("silent", json!({})),
         end("stopped", json!({"status":"cancelled","detail":"Stopped."})),
@@ -211,6 +212,10 @@ async fn a_notice_and_a_failed_turn_say_what_happened() {
     let said = |summary: &str, recovery: &str, details: &str| Some((summary.to_owned(), recovery.to_owned(), details.to_owned()));
     assert_eq!(failure("auth"), said("Provider authentication failed.", "Check your sign-in or API key, then try again.", "401 Incorrect API key provided."));
     assert_eq!(failure("busy"), said("The provider is busy right now.", "Try again in a moment, or switch to another model.", ""));
+    let refused = |id: &str| failure(id).map(|(summary, ..)| summary).unwrap();
+    assert_eq!(refused("cyber"), "The provider took this for cybersecurity work and refused it.");
+    assert_eq!(refused("bio"), "The provider took this for biology work and refused it.");
+    assert_eq!(refused("policy"), "The provider refused this request under its safety policy.", "it says no more than that");
     assert_eq!(failure("unknown"), said("No first response within 30s.", "", ""));
     assert_eq!((failure("silent"), failure("stopped")), (None, None));
     let remedy = |id: &str| match row(id).as_ref() {
@@ -429,6 +434,19 @@ async fn open_lanes_follow_list_and_app_events() {
     assert!(lane.working && lane.awaiting_question && lane.title == "Running");
     peer.send("app", 3, "thread/archived", json!({"threadId":"t"}));
     assert!(peer.change().await.lanes_changed && peer.model.lanes().is_empty());
+}
+
+/// A conversation without a message is in no list, though it is still there: so the core tells of one whose only prompt was given back.
+#[tokio::test]
+async fn a_lane_says_when_it_went_because_nothing_is_left_in_it() {
+    for (method, left) in [("thread/unlisted", true), ("thread/archived", false), ("thread/deleted", false)] {
+        let mut peer = Peer::open().await;
+        assert!(!peer.model.take_unlisted("t"), "it is open");
+        peer.send("app", 1, method, json!({"threadId":"t"}));
+        assert!(peer.change().await.lanes_changed && peer.model.lanes().is_empty());
+        assert_eq!(peer.model.take_unlisted("t"), left, "{method}");
+        assert!(!peer.model.take_unlisted("t"), "it is told once");
+    }
 }
 
 #[tokio::test]

@@ -69,6 +69,8 @@ pub struct Canvas<'a> {
     pub pixels: &'a mut [u8],
     pub width: usize,
     pub scale: f32,
+    /// What of the page is in the left upper corner.
+    pub from: [f32; 2],
 }
 
 impl Canvas<'_> {
@@ -86,6 +88,7 @@ impl Canvas<'_> {
 
     pub fn rect(&mut self, [x, y, width, height]: [f32; 4], color: Color) {
         let edge = |at: f32, end: usize| ((at * self.scale).round().max(0.) as usize).min(end);
+        let (x, y) = (x - self.from[0], y - self.from[1]);
         let rows = self.pixels.len() / (self.width * 4);
         let (left, right) = (edge(x, self.width), edge(x + width, self.width));
         for row in edge(y, rows)..edge(y + height, rows) {

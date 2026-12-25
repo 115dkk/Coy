@@ -4,7 +4,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use coy_frame_channel::{FrameReader, InputEvent};
-use coy_page_link::{Choice, DialogKind, Edit, Facts, Files, Menu, PageClient, Shows, ToDesktop, ToEngine};
+use coy_page_link::{Choice, DialogKind, Edit, Extent, Facts, Files, Menu, PageClient, Shows, ToDesktop, ToEngine};
 use serde_json::{Value, json};
 
 use crate::core::{Core, End};
@@ -142,6 +142,13 @@ impl Desktop {
         })
     }
 
+    fn extent(&self, wanted: impl Fn(&Extent) -> bool) -> Extent {
+        self.hears(|message| match message {
+            ToDesktop::Extent(extent) if wanted(extent) => Some(*extent),
+            _ => None,
+        })
+    }
+
     fn elsewhere(&self) -> String {
         self.hears(|message| match message {
             ToDesktop::Elsewhere { url } => Some(url.clone()),
@@ -198,6 +205,35 @@ fn a_page_is_opened_shown_and_told_about() {
     assert_eq!(core.next_count(), 0);
     drop(core);
     assert_eq!(host.end(), End::Closed);
+}
+
+#[test]
+fn a_page_that_is_larger_than_its_tab_tells_so_and_goes_where_it_is_told_to() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let answer = core.attach(json!({"url": "http://localhost:3000/wide"}));
+    let mut desktop = Desktop::at(&answer);
+    let whole = Extent { x: 0., y: 0., width: 1280., height: 4000., view_width: 640., view_height: 400., percent: 100 };
+    assert_eq!(desktop.extent(|extent| extent.view_width == 640.), whole);
+    desktop.input(InputEvent::Scroll { x: 9., y: 9., dx: -30., dy: -120. });
+    assert_eq!(desktop.extent(|_| true), Extent { x: 30., y: 120., ..whole });
+    // Past the end, twice: whoever asked hears of it although the page has not moved.
+    for _ in 0..2 {
+        desktop.say(ToEngine::ScrollTo { x: 9999., y: 3600. });
+        assert_eq!(desktop.extent(|_| true), Extent { x: 640., y: 3600., ..whole });
+    }
+    desktop.say(ToEngine::Zoom { percent: 50 });
+    assert_eq!(desktop.extent(|_| true), Extent { x: 0., y: 3200., view_width: 1280., view_height: 800., percent: 50, ..whole });
+    desktop.say(ToEngine::Zoom { percent: 1 });
+    assert_eq!(desktop.extent(|_| true).percent, 25, "no size is smaller");
+    // A desktop that comes back does not wait until something changes, and the size is still the one that it was told.
+    let page = desktop.page.clone();
+    drop(desktop);
+    let back = Desktop::at(&core.attach(json!({"url": "http://localhost:3000/wide", "pageId": page})));
+    assert_eq!(back.extent(|_| true).percent, 25);
+    // The next page is no larger than its tab.
+    back.say(ToEngine::Navigate { url: HERE.into() });
+    let small = back.extent(|extent| extent.height < 4000.);
+    assert_eq!((small.x, small.y, small.width, small.height), (0., 0., small.view_width, small.view_height));
 }
 
 #[test]

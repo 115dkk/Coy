@@ -90,6 +90,12 @@ class PorterTest {
 
     private val did get() = core.files.last().did
 
+    /** Waits for what another thread does, and goes on without it after [seconds]. */
+    private fun until(seconds: Long, done: () -> Boolean) {
+        val end = System.nanoTime() + seconds * 1_000_000_000
+        while (!done() && System.nanoTime() < end) Thread.sleep(10)
+    }
+
     private fun ref(id: String) = FileRef("pc", id)
 
     @Test
@@ -407,8 +413,10 @@ class PorterTest {
             porter.send(Destination("pc", null), slow, share = true, metered = false)
             porter.send(Destination("pc", null), listOf(FakeSource.of(voice)), share = true, metered = false)
         }
-        val end = System.nanoTime() + 3_000_000_000
-        while (core.files.last().sent.size < 21 && System.nanoTime() < end) Thread.sleep(10)
+        // The way for files is opened on that thread too, and a busy computer takes its time for it.
+        until(30) { core.files.isNotEmpty() }
+        // One after the other they would hold it up for four seconds.
+        until(3) { core.files.last().sent.size >= 21 }
         assertEquals((slow.map { it.lastPathSegment } + "voice.m4a").toSet(), core.files.last().sent.mapTo(HashSet()) { it.name })
         assertEquals("content://slow.app/film0", core.files.last().sent.first { it.name == "film0" }.source)
         stuck.until.countDown()

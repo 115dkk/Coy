@@ -9,16 +9,18 @@ use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META, SHIFT};
 use coy_engine_host::self_test::metrics::Timings;
-use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Facts, Files, Gaps, Menu, Missing, Page, Painted, Row, Shows, Size, Tell, Why, pixels};
+use coy_engine_host::{
+    Choice, DialogKind, Edit, Engine, EngineError, Facts, Files, Gaps, Menu, Missing, Page, Painted, Row, Scroll, Shows, Size, Tell, Why, pixels,
+};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent as Wire};
 // Servo's own part that connects, in Coy's copy (../../../vendor/README.md).
 use net::address_rule;
 use net::failed_load::{self, FailedLoad, Fault, Reason};
 use servo::{
     ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
-    DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, FilePicker, FilterPattern, Image, ImeEvent, InputEvent, Key,
-    KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts, PixelFormat,
-    Preferences, RenderingContext, SelectElement, SelectElementOption, SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog,
+    DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, FilePicker, FilterPattern, Image, ImeEvent, InputEvent,
+    JSValue, Key, KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts,
+    PixelFormat, Preferences, RenderingContext, SelectElement, SelectElementOption, SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog,
     SoftwareRenderingContext, StringRequest, TraversalId, UserContentManager, UserScript, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
     WebViewDelegate, WebViewId, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
 };
@@ -149,6 +151,7 @@ impl ServoEngine {
         #[cfg_attr(not(feature = "the-web"), expect(unused_mut, reason = "a trial changes it"))]
         let mut opts = Opts { config_dir: Some(profile.to_owned()), ..Opts::default() };
         let mut prefs = Preferences::default();
+        switch_on(&mut prefs);
         #[cfg(feature = "the-web")]
         for_a_trial(&mut opts, &mut prefs);
         let others = std::mem::take(&mut prefs.network_http_no_proxy);
@@ -163,6 +166,27 @@ impl ServoEngine {
     }
 }
 
+/// What Servo has and keeps switched off, and pages do better with than without. README.md says of each what speaks for it, and of the others why they
+/// stay off: a page that asks whether something is there and finds half of it is worse off than one that finds nothing.
+fn switch_on(prefs: &mut Preferences) {
+    for on in [
+        // Pages take it for granted. GitHub's scripts all end where it is not: no menu opens there, and no list is filled.
+        &mut prefs.dom_intersection_observer_enabled,
+        // Without the name React tells nobody of a syllable that is being composed. The events themselves are always sent.
+        &mut prefs.dom_composition_event_enabled,
+        // `document.fonts` is there in any case, but not what pages do with it.
+        &mut prefs.dom_fontface_enabled,
+        // Without it every weight of a variable font looks alike.
+        &mut prefs.layout_css_font_variations_enabled,
+        // Style knows it in any case and says so to a page that asks, and only the layout passes over it.
+        &mut prefs.layout_css_aspect_ratio_enabled,
+        // Sheets can be made in any case, but not put to use.
+        &mut prefs.dom_adoptedstylesheet_enabled,
+    ] {
+        *on = true;
+    }
+}
+
 /// What a trial of the web may set from outside: a certificate for a proxy that reads along, another name for the engine, and what Servo has
 /// but keeps switched off.
 #[cfg(feature = "the-web")]
@@ -174,14 +198,10 @@ fn for_a_trial(opts: &mut Opts, prefs: &mut Preferences) {
     }
     if set("COY_TRIAL_EVERYTHING").is_some() {
         for on in [
-            &mut prefs.dom_adoptedstylesheet_enabled,
             &mut prefs.dom_async_clipboard_enabled,
-            &mut prefs.dom_composition_event_enabled,
             &mut prefs.dom_cookiestore_enabled,
             &mut prefs.dom_exec_command_enabled,
-            &mut prefs.dom_fontface_enabled,
             &mut prefs.dom_indexeddb_enabled,
-            &mut prefs.dom_intersection_observer_enabled,
             &mut prefs.dom_offscreen_canvas_enabled,
             &mut prefs.dom_permissions_enabled,
             &mut prefs.dom_sanitizer_enabled,
@@ -189,11 +209,9 @@ fn for_a_trial(opts: &mut Opts, prefs: &mut Preferences) {
             &mut prefs.dom_visual_viewport_enabled,
             &mut prefs.dom_web_animations_enabled,
             &mut prefs.dom_webgl2_enabled,
-            &mut prefs.layout_css_aspect_ratio_enabled,
             &mut prefs.layout_css_backdrop_filter_enabled,
             &mut prefs.layout_css_columns_enabled,
             &mut prefs.layout_css_container_queries_enabled,
-            &mut prefs.layout_css_font_variations_enabled,
             &mut prefs.layout_css_webkit_text_fill_color_enabled,
             &mut prefs.layout_css_writing_mode_enabled,
         ] {
@@ -213,7 +231,7 @@ impl Engine for ServoEngine {
         self.pages.retain(|page| page.strong_count() > 0);
         self.pages.push(Rc::downgrade(&seen));
         let (servo, scripts, to) = (self.servo.clone(), self.scripts.clone(), url.clone());
-        Ok(ServoPage { servo, scripts, view, context, seen, to, shown: false, focused: false, marked: None, times: Timings::default() })
+        Ok(ServoPage { servo, scripts, view, context, seen, to, percent: 100, shown: false, focused: false, marked: None, times: Timings::default() })
     }
 
     fn connects(&mut self, url: &Url) -> Result<(), EngineError> {
@@ -250,6 +268,8 @@ pub struct ServoPage {
     seen: Rc<Seen>,
     /// Where it was last sent.
     to: Url,
+    /// The size it is laid out at.
+    percent: u16,
     shown: bool,
     focused: bool,
     /// What the input method composes.
@@ -294,6 +314,7 @@ impl ServoPage {
             Err(error) => return self.seen.tell.failed(&error.0),
         };
         view.set_hidpi_scale_factor(self.view.hidpi_scale_factor());
+        view.set_page_zoom(f32::from(self.percent) / 100.);
         if !self.shown {
             view.hide();
         }
@@ -301,6 +322,20 @@ impl ServoPage {
         // The one before closes as it is dropped, and is not heard any more.
         (self.view, self.context, self.marked) = (view, context, None);
         self.seen.starts_over(url);
+    }
+
+    /// Asks the page how large it is and where it stands, when it is time to.
+    fn asks_where(&self) {
+        let Some((number, script)) = self.seen.scroll.borrow_mut().ask(Instant::now()) else { return };
+        let (seen, scale) = (Rc::downgrade(&self.seen), self.view.hidpi_scale_factor().get());
+        self.view.evaluate_javascript(script, move |answer| {
+            let Some(seen) = seen.upgrade() else { return };
+            let answer = if let Ok(JSValue::String(answer)) = &answer { Some(answer.as_str()) } else { None };
+            let extent = seen.scroll.borrow_mut().hears(number, answer, scale, Instant::now());
+            if let Some(extent) = extent {
+                seen.tell.extent(extent);
+            }
+        });
     }
 
     fn compose(&self, state: CompositionState, data: String) {
@@ -369,7 +404,22 @@ impl Page for ServoPage {
         self.view.resize((size.width, size.height).into());
     }
 
+    fn zoom(&mut self, percent: u16) {
+        self.percent = percent;
+        self.view.set_page_zoom(f32::from(percent) / 100.);
+    }
+
+    fn scroll_to(&mut self, x: f32, y: f32) {
+        if !self.seen.missing.get() {
+            self.seen.scroll.borrow_mut().go(x, y, Instant::now());
+            self.asks_where();
+        }
+    }
+
     fn input(&mut self, event: Wire) {
+        if matches!(event, Wire::PointerDown { .. } | Wire::KeyDown { .. } | Wire::Scroll { .. }) {
+            self.seen.scroll.borrow_mut().touched(Instant::now());
+        }
         if matches!(event, Wire::PointerDown { .. } | Wire::KeyDown { .. }) {
             self.seen.touched.set(true);
         }
@@ -491,6 +541,7 @@ impl Page for ServoPage {
         }
         // What Servo says of a page that is missing is not shown: the desktop has its own words for it.
         if self.seen.missing.get() || !self.seen.ready.replace(false) {
+            self.asks_where();
             return Ok(Painted::Nothing);
         }
         self.context.make_current().map_err(|error| failed("make current")(&error))?;
@@ -510,13 +561,16 @@ impl Page for ServoPage {
         pixels::swizzle(rgba.as_raw(), bgra);
         self.times.swizzle.add(start.elapsed());
         frames.publish(Damage::default()).map_err(|error| failed("publish")(&error))?;
+        self.seen.scroll.borrow_mut().painted();
+        self.asks_where();
         Ok(Painted::Frame)
     }
 
     fn pace(&self) -> Option<Duration> {
         // To see whether a load has begun.
         let asked = self.seen.asked.borrow().as_ref().map(|(_, since)| HELD_UP.saturating_sub(since.elapsed()).max(FRAME));
-        if self.seen.moves.get() { Some(FRAME) } else { asked }
+        let asks = self.seen.scroll.borrow().due(Instant::now()).map(|wait| wait.max(FRAME));
+        if self.seen.moves.get() { Some(FRAME) } else { asked.into_iter().chain(asks).min() }
     }
 }
 
@@ -634,6 +688,8 @@ struct Seen {
     /// The places in the history whose page could not be loaded, and whether it is at one. Servo shows a page of its own there.
     gaps: RefCell<Gaps>,
     missing: Cell<bool>,
+    /// What the page is asked of its extent and the place that it is scrolled to, for Servo says neither.
+    scroll: RefCell<Scroll>,
 }
 
 impl Seen {
@@ -645,6 +701,7 @@ impl Seen {
         self.bare.set(false);
         self.gaps.take();
         self.missing.set(false);
+        self.scroll.borrow_mut().starts_over();
         self.asked.take();
         self.begun.take();
         self.pasted.take();
@@ -773,6 +830,9 @@ impl WebViewDelegate for Seen {
         if self.missing.replace(missing.is_some()) {
             // What was painted meanwhile was passed over.
             self.ready.set(true);
+        }
+        if missing.is_some() {
+            self.scroll.borrow_mut().starts_over();
         }
         self.place.set(current);
         // The empty page is not fetched from anywhere.

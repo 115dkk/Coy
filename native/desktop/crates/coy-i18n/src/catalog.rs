@@ -120,6 +120,9 @@ pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
         ("{{count}} plugins", "{{count}} plugin"),
         ("{{count}} updates available", "{{count}} update available"),
         ("Remove its {{count}} plugins too", "Remove its {{count}} plugin too"),
+        ("Searched {{count}} times", "Searched {{count}} time"),
+        ("{{count}} calls", "{{count}} call"),
+        ("{{count}} calls failed", "{{count}} call failed"),
     ] {
         english.insert(format!("{key}_one"), singular.into());
         english.insert(format!("{key}_other"), key.into());

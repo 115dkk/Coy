@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use coy_engine_host::self_test::metrics::{CLOSE, emit, peak_bytes};
+use coy_engine_host::self_test::metrics::{CLOSE, Order, emit, peak_bytes};
 use coy_engine_host::self_test::pixels::LARGE;
 use coy_engine_host::self_test::reach::{Part, STREET};
 use coy_engine_host::{Engine, EngineError, Page, Size, Tell, ToDesktop, confine, prove};
@@ -57,7 +57,11 @@ pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), Engi
         for event in writer.drain_input() {
             match event {
                 InputEvent::Ping { sent_at_micros: CLOSE } => break 'owner,
-                InputEvent::Ping { sent_at_micros: id } => page.times.sample(id),
+                InputEvent::Ping { sent_at_micros: ping } => match Order::of(ping) {
+                    Some(Order::ScrollTo { x, y }) => page.scroll_to(x.into(), y.into()),
+                    Some(Order::Zoom { percent }) => page.zoom(percent),
+                    None => page.times.sample(ping),
+                },
                 InputEvent::Resize { width, height, scale_milli } => {
                     page.resize(Size { width, height, scale: scale_milli as f32 / 1000. });
                     woken = true;
@@ -79,8 +83,10 @@ pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), Engi
             emit(json!({"missing":missing}));
         }
         for message in said {
-            if let ToDesktop::Elsewhere { url } = message {
-                emit(json!({"elsewhere":url}));
+            match message {
+                ToDesktop::Elsewhere { url } => emit(json!({"elsewhere":url})),
+                ToDesktop::Extent(extent) => emit(json!({"extent":extent})),
+                _ => {}
             }
         }
         page.paint(&mut writer)?;

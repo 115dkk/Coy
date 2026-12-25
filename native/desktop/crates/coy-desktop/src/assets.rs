@@ -7,11 +7,11 @@ use gpui_kit::{AssetSource, Result, SharedString};
 
 gpui_kit::assets::icon_assets!(pub ExtraIcons, [
     Archive, ArchiveRestore, ArrowLeftRight, ArrowUpRight, Blocks, MessageSquare, MessageCircleQuestionMark,
-    FoldVertical, Gauge, Plug, Cable, CornerUpRight, Palette, Heart, UserRound, Pencil, FileCode, FileDiff, FilePlus,
+    FoldVertical, FoldHorizontal, Gauge, Plug, Cable, CornerUpRight, Palette, Heart, UserRound, Pencil, FileCode, FileDiff, FilePlus,
     FileSearch, FolderGit2, FolderPlus, GitFork, Image, ListCollapse, Network, Save, TextWrap, Undo2, Redo2, ScrollText,
     ShieldCheck, SlidersHorizontal, Smartphone, Sunrise, CaseSensitive, RefreshCw, Regex, Replace, ReplaceAll,
     WholeWord, Columns2, GitBranch, MessageSquareQuote, UnfoldVertical, CircleArrowUp, ClockArrowUp, ShieldAlert,
-    Pause, Play, ListChecks, CalendarClock, Goal,
+    Pause, Play, ListChecks, CalendarClock, Goal, FileX, Wrench,
 ]);
 
 /// The Kit's assets with [`ExtraIcons`] in front.
