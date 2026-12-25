@@ -348,6 +348,7 @@
   "Set a goal that the agent works towards until it is reached": "Задать цель, над которой агент работает, пока не достигнет её",
   "The goal is reached": "Цель достигнута",
   "The goal was given up": "Цель оставлена",
+  "Step updates": "Обновления шагов",
   "Steps": "Шаги",
   "Steps done: {{done}} of {{all}}": "Шаги: выполнено {{done}} из {{all}}",
   "Steps done: {{count}}": "Выполненные шаги: {{count}}",

@@ -85,7 +85,7 @@ const NAMED: [(&str, &str, &str, &str); 49] = [
     ("Reading", "Read", "document action", "Document reading"),
     ("Checking", "Checked", "file", "Patch check"),
     ("Asking", "Asked", "user", "Questions"),
-    ("Updating", "Updated", "plan", "Plan updates"),
+    ("Updating", "Updated", "plan", "Step updates"),
     ("Viewing", "Viewed", "plan", "Plan view"),
     ("Checking", "Checked", "working directory", "Project check"),
     ("Selecting", "Selected", "project", "Project selection"),
@@ -128,7 +128,7 @@ const OF_TOOL: [(&str, &str); 16] = [
     ("send_to_phone", "Send to phone"),
     ("session", "Session management"),
     ("setup", "Setup"),
-    ("todo", "Plan updates"),
+    ("todo", "Step updates"),
     ("ultracode", "Ultracode"),
     ("visualize", "Visualize"),
     ("worktree", "Worktree management"),
@@ -814,7 +814,7 @@ mod tests {
         let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
         assert_eq!(header(&en, "deploy_site", "Called 1 tool"), "Call tool | deploy_site");
         assert_eq!(header(&ko, "functions.deploy_site", "Calling 2 tools"), "도구 호출 | deploy_site");
-        assert_eq!(header(&en, "todo", "Called 3 tools"), "Plan updates");
+        assert_eq!(header(&en, "todo", "Called 3 tools"), "Step updates");
     }
 
     #[test]

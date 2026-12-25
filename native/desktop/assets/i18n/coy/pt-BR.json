@@ -348,6 +348,7 @@
   "Set a goal that the agent works towards until it is reached": "Definir um objetivo em que o agente trabalha até alcançá-lo",
   "The goal is reached": "O objetivo foi alcançado",
   "The goal was given up": "O objetivo foi abandonado",
+  "Step updates": "Atualizações das etapas",
   "Steps": "Etapas",
   "Steps done: {{done}} of {{all}}": "Etapas: {{done}} de {{all}} concluídas",
   "Steps done: {{count}}": "Etapas concluídas: {{count}}",

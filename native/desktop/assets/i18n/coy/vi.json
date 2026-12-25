@@ -348,6 +348,7 @@
   "Set a goal that the agent works towards until it is reached": "Đặt mục tiêu để tác nhân làm cho đến khi đạt được",
   "The goal is reached": "Đã đạt mục tiêu",
   "The goal was given up": "Mục tiêu đã bị bỏ dở",
+  "Step updates": "Cập nhật các bước",
   "Steps": "Các bước",
   "Steps done: {{done}} of {{all}}": "Bước: xong {{done}}/{{all}}",
   "Steps done: {{count}}": "Bước đã xong: {{count}}",

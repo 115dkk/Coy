@@ -397,7 +397,6 @@
     <string name="core_page">Страница %1$s</string>
     <string name="core_patch_check">Проверка патча</string>
     <string name="core_pending">Ожидание</string>
-    <string name="core_plan_updates">Обновления плана</string>
     <string name="core_plan_view">Просмотр плана</string>
     <string name="core_project_check">Проверка проекта</string>
     <string name="core_project_listing">Список проектов</string>
@@ -464,6 +463,7 @@
     <string name="core_stage_changes">Индексация изменений</string>
     <string name="core_stage_count_changes">Добавить в индекс изменений: %1$d</string>
     <string name="core_stale">Зависло</string>
+    <string name="core_step_updates">Обновления шагов</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Достигнут лимит продолжений хука остановки (%1$s); ход завершается.</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Переключитесь на стандартный уровень или повторите попытку позже.</string>
     <string name="core_terminal_commands">Команды терминала</string>

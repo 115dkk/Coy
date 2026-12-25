@@ -316,7 +316,6 @@
     <string name="core_page">ページ %1$s</string>
     <string name="core_patch_check">変更の検証</string>
     <string name="core_pending">保留中</string>
-    <string name="core_plan_updates">計画の更新</string>
     <string name="core_plan_view">計画の表示</string>
     <string name="core_project_check">作業プロジェクトの確認</string>
     <string name="core_project_listing">プロジェクト一覧</string>
@@ -380,6 +379,7 @@
     <string name="core_stage_changes">変更をステージング</string>
     <string name="core_stage_count_changes">%1$d 件の変更をステージング</string>
     <string name="core_stale">応答停止</string>
+    <string name="core_step_updates">ステップの更新</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">停止フックの続行上限（%1$s回）に達したため、ターンを終了します。</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">標準ティアに切り替えるか、後でもう一度お試しください。</string>
     <string name="core_terminal_commands">ターミナルコマンド</string>

@@ -348,6 +348,7 @@
   "Set a goal that the agent works towards until it is reached": "達成するまでエージェントが取り組む目標を設定",
   "The goal is reached": "目標を達成しました",
   "The goal was given up": "目標を達成できずに止まりました",
+  "Step updates": "ステップの更新",
   "Steps": "ステップ",
   "Steps done: {{done}} of {{all}}": "ステップ {{all}}件中{{done}}件完了",
   "Steps done: {{count}}": "完了したステップ {{count}}件",

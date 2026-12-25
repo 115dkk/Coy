@@ -316,7 +316,6 @@
     <string name="core_page">第 %1$s 页</string>
     <string name="core_patch_check">检查补丁</string>
     <string name="core_pending">等待中</string>
-    <string name="core_plan_updates">更新计划</string>
     <string name="core_plan_view">查看计划</string>
     <string name="core_project_check">查看工作项目</string>
     <string name="core_project_listing">列出项目</string>
@@ -380,6 +379,7 @@
     <string name="core_stage_changes">暂存更改</string>
     <string name="core_stage_count_changes">暂存 %1$d 项更改</string>
     <string name="core_stale">无响应</string>
+    <string name="core_step_updates">更新步骤</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">已达到停止钩子续行上限（%1$s 次），正在结束本轮。</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">请切换到标准层级，或稍后再试。</string>
     <string name="core_terminal_commands">终端命令</string>

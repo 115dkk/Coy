@@ -370,7 +370,6 @@
     <string name="core_page">Page %1$s</string>
     <string name="core_patch_check">Vérification de correctif</string>
     <string name="core_pending">En attente</string>
-    <string name="core_plan_updates">Mises à jour du plan</string>
     <string name="core_plan_view">Afficher le plan</string>
     <string name="core_project_check">Vérification du projet</string>
     <string name="core_project_listing">Liste des projets</string>
@@ -436,6 +435,7 @@
     <string name="core_stage_changes">Indexer les modifications</string>
     <string name="core_stage_count_changes">Indexer %1$d modifications</string>
     <string name="core_stale">Inactif</string>
+    <string name="core_step_updates">Mises à jour des étapes</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Limite de continuations du hook d’arrêt (%1$s) atteinte ; fin du tour.</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Passez au niveau standard ou réessayez plus tard.</string>
     <string name="core_terminal_commands">Commandes du terminal</string>

@@ -316,7 +316,6 @@
     <string name="core_page">頁 %1$s</string>
     <string name="core_patch_check">檢查修補</string>
     <string name="core_pending">等待中</string>
-    <string name="core_plan_updates">更新計畫</string>
     <string name="core_plan_view">檢視計畫</string>
     <string name="core_project_check">檢視工作專案</string>
     <string name="core_project_listing">列出專案</string>
@@ -380,6 +379,7 @@
     <string name="core_stage_changes">暫存變更</string>
     <string name="core_stage_count_changes">暫存 %1$d 項變更</string>
     <string name="core_stale">無回應</string>
+    <string name="core_step_updates">更新步驟</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">已達停止掛鉤續行上限（%1$s 次），正在結束本回合。</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">請切換到標準層級，或稍後再試。</string>
     <string name="core_terminal_commands">終端機命令</string>

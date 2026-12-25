@@ -316,7 +316,6 @@
     <string name="core_page">Trang %1$s</string>
     <string name="core_patch_check">Kiểm tra bản vá</string>
     <string name="core_pending">Đang chờ</string>
-    <string name="core_plan_updates">Cập nhật kế hoạch</string>
     <string name="core_plan_view">Xem kế hoạch</string>
     <string name="core_project_check">Kiểm tra dự án</string>
     <string name="core_project_listing">Liệt kê dự án</string>
@@ -380,6 +379,7 @@
     <string name="core_stage_changes">Đưa thay đổi vào vùng chờ</string>
     <string name="core_stage_count_changes">Đưa %1$d thay đổi vào vùng chờ</string>
     <string name="core_stale">Không phản hồi</string>
+    <string name="core_step_updates">Cập nhật các bước</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Đã đạt giới hạn tiếp tục của hook dừng (%1$s); đang kết thúc lượt.</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Chuyển sang gói tiêu chuẩn hoặc thử lại sau.</string>
     <string name="core_terminal_commands">Lệnh terminal</string>

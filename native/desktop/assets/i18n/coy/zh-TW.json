@@ -348,6 +348,7 @@
   "Set a goal that the agent works towards until it is reached": "設定一個目標，代理會一直工作到達成為止",
   "The goal is reached": "目標已達成",
   "The goal was given up": "目標未能達成，已停止",
+  "Step updates": "更新步驟",
   "Steps": "步驟",
   "Steps done: {{done}} of {{all}}": "{{all}} 個步驟中已完成 {{done}} 個",
   "Steps done: {{count}}": "已完成的步驟：{{count}}",
