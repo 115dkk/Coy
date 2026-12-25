@@ -201,6 +201,15 @@ impl ModelPicker {
         }
     }
 
+    /// The route in use, for a call that has to name it.
+    pub fn route_in_use(&self) -> Option<RoutePick> {
+        RoutePick::in_use(self.route.as_ref()?)
+    }
+
+    pub fn route(&self) -> Option<&RouteLabel> {
+        self.route.as_ref()
+    }
+
     pub fn has_route(&self) -> bool {
         self.route.is_some()
     }
@@ -294,7 +303,7 @@ impl ModelPicker {
     }
 
     /// The model in use, once the list is known.
-    fn in_use(&self) -> Option<&ModelChoice> {
+    pub fn in_use(&self) -> Option<&ModelChoice> {
         let route = self.route.as_ref()?;
         self.models.known.iter().find(|model| matches_route(model, route))
     }

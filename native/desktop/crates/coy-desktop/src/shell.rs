@@ -851,6 +851,7 @@ impl Shell {
             let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
             let context = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.context(thread));
             let cache = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.cache(thread));
+            let chosen = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.chosen_window(thread));
             let running = tab.thread_id.as_ref().and_then(|thread| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
                 Some(Running { activity: model.as_ref()?.activity(thread)?, waits_for: lane.and_then(Wait::of), stopping: self.stopping.contains(thread) })
@@ -890,7 +891,7 @@ impl Shell {
                 composer.set_running(running, cx);
                 composer.set_starting(starting, cx);
                 composer.set_queued(queued, cx);
-                composer.set_context(context, cache, cx);
+                composer.set_context(context, chosen, cache, cx);
                 composer.set_ultracode(ultracode, cx);
             });
             if let Some(transcript) = &tab.transcript {
@@ -936,6 +937,14 @@ impl Shell {
             }
             ComposerEvent::Settings(None) => this.show_page(Page::Settings, cx),
             ComposerEvent::Settings(Some(category)) => this.show_settings(*category, cx),
+            ComposerEvent::Size(tokens) => {
+                let picker = composer.read(cx).picker().clone();
+                let thread = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone());
+                if let (Some(thread), Some(route)) = (thread, picker.read(cx).route_in_use()) {
+                    let tokens = *tokens;
+                    this.change_session(|client| Core::set_context_size(client, thread, route.value(), tokens), cx);
+                }
+            }
             ComposerEvent::Compact => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.change_session(|client| Core::compact(client, thread), cx);

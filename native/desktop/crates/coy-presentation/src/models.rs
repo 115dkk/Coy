@@ -51,7 +51,7 @@ pub struct ModelChoice {
 const STEPS: [i64; 9] = [64_000, 100_000, 200_000, 300_000, 500_000, 750_000, 1_000_000, 1_500_000, 2_000_000];
 
 /// Coy's own local models: their size is settled where they are started.
-fn is_local(provider: &str) -> bool {
+pub fn is_local(provider: &str) -> bool {
     matches!(provider, "mixdog-local" | "local")
 }
 

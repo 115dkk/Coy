@@ -7,7 +7,6 @@
 use std::rc::Rc;
 
 use coy_i18n::{Arg, Strings};
-use coy_presentation::reading::short_tokens;
 use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Enter, IndentInline, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
@@ -22,10 +21,11 @@ use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
 use crate::cache_line::CacheLine;
 use crate::commands::{self, Command};
 use crate::connection::Core;
-use crate::fonts;
+use crate::context_size::{ContextSize, SizePicked, context_ink};
 use crate::mentions::{self, Kind, Mentions};
 use crate::model_picker::{ModelPicker, Parameters, parameters};
 use crate::palette::{Line, Listing, Palette, Pick};
+use crate::plan_line::PlanLine;
 use crate::project::{self, Place};
 use crate::run_strip::RunStrip;
 use crate::settings::Category;
@@ -155,6 +155,8 @@ pub enum ComposerEvent {
     Place(Place),
     /// Put a summary in place of what was said so far.
     Compact,
+    /// Go on with a context of so many tokens.
+    Size(i64),
     /// Turn ultracode on, or off when it is on.
     Ultracode,
     NewTask,
@@ -183,8 +185,10 @@ pub struct Composer {
     /// How full the session's context is.
     context: Option<ContextUse>,
     context_open: bool,
-    /// How long the provider holds its cache, for the same popover.
+    /// The parts of its popover: the size, how long the provider holds its cache, and what is left there.
+    size: Entity<ContextSize>,
     cache: Entity<CacheLine>,
+    plan: Entity<PlanLine>,
     /// Whether ultracode is on; `None` in a session that cannot have it.
     ultracode: Option<bool>,
     /// How wide the row of buttons was when it was last drawn.
@@ -199,7 +203,7 @@ pub struct Composer {
     not_run: Option<SharedString>,
     /// Why the last thing that was to be attached is not.
     refusal: Option<SharedString>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 5],
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -239,6 +243,15 @@ impl Composer {
             cx.notify();
         });
         let picker = cx.new(|cx| ModelPicker::new(window, cx));
+        let size = cx.new(|_| ContextSize::default());
+        let sized = cx.subscribe(&size, |this, _, SizePicked(tokens), cx| {
+            if this.blocked.is_none() {
+                cx.emit(ComposerEvent::Size(*tokens));
+            }
+        });
+        let plan = cx.new(PlanLine::new);
+        // The button has a mark for a limit that is nearly used up.
+        let left = cx.observe(&plan, |_, _, cx| cx.notify());
         Composer {
             input,
             blocked: None,
@@ -252,7 +265,9 @@ impl Composer {
             runs: cx.new(|_| RunStrip::default()),
             context: None,
             context_open: false,
+            size,
             cache: cx.new(|_| CacheLine::default()),
+            plan,
             ultracode: None,
             row_width: Pixels::MAX,
             palette: Palette::default(),
@@ -261,7 +276,7 @@ impl Composer {
             coming_back: Vec::new(),
             not_run: None,
             refusal: None,
-            _subscriptions: [subscription, drawn, found],
+            _subscriptions: [subscription, drawn, found, sized, left],
         }
     }
 
@@ -497,6 +512,7 @@ impl Composer {
     /// The session or the project whose files and skills are offered.
     pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, project: Option<&str>, cx: &mut Context<Self>) {
         self.cache.update(cx, |line, _| line.set_core(core));
+        self.size.update(cx, |size, _| size.set_core(core));
         if self.mentions.update(cx, |mentions, _| mentions.set_work(core, thread, project)) {
             self.palette.unmark();
             self.follow_list(cx);
@@ -740,6 +756,7 @@ impl Composer {
 
     pub fn set_blocked(&mut self, blocked: Option<SharedString>, cx: &mut Context<Self>) {
         self.picker.update(cx, |picker, cx| picker.set_enabled(blocked.is_none(), cx));
+        self.size.update(cx, |size, cx| size.set_enabled(blocked.is_none(), cx));
         if self.blocked != blocked {
             self.blocked = blocked;
             self.follow_list(cx);
@@ -776,7 +793,15 @@ impl Composer {
         }
     }
 
-    pub fn set_context(&mut self, context: Option<ContextUse>, cache: Option<CacheStatus>, cx: &mut Context<Self>) {
+    /// `chosen`: the size of the context from the next turn on. The picker has its route and its models already.
+    pub fn set_context(&mut self, context: Option<ContextUse>, chosen: Option<i64>, cache: Option<CacheStatus>, cx: &mut Context<Self>) {
+        let picker = self.picker.read(cx);
+        let (route, model) = (picker.route().cloned(), picker.in_use().cloned());
+        self.size.update(cx, |size, cx| size.set(context, chosen, model, cx));
+        self.plan.update(cx, |plan, cx| match &route {
+            Some(route) => plan.set(route.provider.as_deref(), &route.model, cx),
+            None => plan.set(None, "", cx),
+        });
         let was_known = self.cache.read(cx).is_known();
         let known = cache.is_some();
         self.cache.update(cx, |line, cx| line.set(cache, context.map_or(0, |context| context.used), cx));
@@ -788,7 +813,9 @@ impl Composer {
 
     fn show_context(&mut self, open: bool, cx: &mut Context<Self>) {
         self.context_open = open;
+        self.size.update(cx, |size, cx| size.fold(cx));
         self.cache.update(cx, |line, cx| if open { line.open(cx) } else { line.close() });
+        self.plan.update(cx, |plan, cx| if open { plan.open(cx) } else { plan.close() });
         cx.notify();
     }
 
@@ -841,19 +868,25 @@ impl Composer {
         rows.collect()
     }
 
-    /// How full the context is, as a bar and a figure. It opens the tokens and the button that compacts: to compact loses what
-    /// was said for a summary of it, so it takes two presses.
-    fn context_button(&self, narrow: bool, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    /// How full the context is, as a bar and a figure, with a mark while a limit of the provider is nearly used up. It opens the tokens,
+    /// what is left at the provider, and the button that compacts: to compact loses what was said for a summary of it, so it takes
+    /// two presses.
+    fn context_button(&self, narrow: bool, app: &AppTheme, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let context = self.context?;
         let percent = context.percent();
-        let ink = if percent >= NEARLY_FULL { app.warning } else { app.text_muted };
-        let bar = |width: Pixels, height: Pixels| {
-            let filled = relative(percent.min(100) as f32 / 100.);
-            div().w(width).h(height).flex_none().rounded_full().overflow_hidden().bg(app.border_muted).child(div().h_full().w(filled).rounded_full().bg(ink))
-        };
+        let ink = context_ink(&context, app);
         let label = strings::t_with(cx, "Context {{value0}}% used", &[("value0", Arg::Int(percent))]);
+        let warning = self.plan.read(cx).warning(cx);
+        let label = warning.as_ref().map_or(label.clone(), |warning| format!("{label}\n{warning}").into());
+        let bar = div().w(px(24.)).flex_none().child(widgets::bar(percent as f64, px(4.), ink, app.border_muted));
         let trigger = Button::new("context").ghost().h(px(28.)).px(px(8.)).tooltip(label).child(
-            h_flex().gap(px(6.)).text_size(app.font_meta).text_color(ink).children((!narrow).then(|| bar(px(24.), px(4.)))).child(format!("{percent}%")),
+            h_flex()
+                .gap(px(6.))
+                .text_size(app.font_meta)
+                .text_color(ink)
+                .children((!narrow).then_some(bar))
+                .child(format!("{percent}%"))
+                .children(warning.map(|_| div().size(px(6.)).flex_none().rounded_full().bg(app.warning))),
         );
         let popover = Popover::new("context-popover")
             .anchor(Anchor::BottomRight)
@@ -863,7 +896,6 @@ impl Composer {
         if !self.context_open {
             return Some(popover);
         }
-        let tokens = format!("{} / {}", short_tokens(context.used), short_tokens(context.window));
         let enabled = self.blocked.is_none();
         let compact = widgets::action("compact", t(cx, "Compact context"), Look::Plain, enabled, app).when(enabled, |button| {
             button.on_click(cx.listener(|this, _, _, cx| {
@@ -871,24 +903,21 @@ impl Composer {
                 cx.emit(ComposerEvent::Compact);
             }))
         });
-        let line = h_flex().w_full().justify_between().gap(px(24.)).text_size(app.font_ui).line_height(app.line_ui);
-        Some(
-            popover.child(
-                v_flex()
-                    .w(px(260.))
-                    .p(px(4.))
-                    .gap(px(10.))
-                    .child(
-                        line.child(div().font_weight(fonts::LABEL).text_color(app.text).child(t(cx, "Context usage")))
-                            .child(div().text_color(app.text_muted).child(tokens)),
-                    )
-                    .child(bar(px(252.), px(6.)))
-                    // What follows is about the button below, and not about the cache.
-                    .when(self.cache.read(cx).is_known(), |list| list.child(self.cache.clone()).child(div().w_full().h(px(1.)).bg(app.border_muted)))
-                    .child(widgets::muted(t(cx, "The agent keeps only a summary of the conversation so far. You can still read all of it."), app))
-                    .child(h_flex().w_full().justify_end().child(compact)),
-            ),
-        )
+        let rule = || div().w_full().h(px(1.)).bg(app.border_muted);
+        let (cache, plan) = (self.cache.read(cx).is_known(), self.plan.read(cx).is_shown(cx));
+        let parts = v_flex()
+            .w_full()
+            .gap(px(10.))
+            .child(self.size.clone())
+            .when(cache, |list| list.child(self.cache.clone()))
+            .when(plan, |list| list.child(rule()).child(self.plan.clone()))
+            // What follows is about the button below, and not about the cache or the plan.
+            .when(cache || plan, |list| list.child(rule()))
+            .child(widgets::muted(t(cx, "The agent keeps only a summary of the conversation so far. You can still read all of it."), app))
+            .child(h_flex().w_full().justify_end().child(compact));
+        // In a low window it goes on out of sight, and is scrolled.
+        let highest = (window.viewport_size().height - px(130.)).max(px(200.));
+        Some(popover.child(div().id("context-parts").w(px(260.)).max_h(highest).overflow_y_scroll().p(px(4.)).child(parts)))
     }
 
     /// Not while the task is being started: the core has been told already how it starts.
@@ -999,7 +1028,7 @@ impl Composer {
 }
 
 impl Render for Composer {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let nothing = self.is_empty(cx);
         let can_send = self.blocked.is_none() && !nothing;
@@ -1097,7 +1126,7 @@ impl Render for Composer {
                     .child(self.measure_row(cx))
                     .child(attach)
                     .child(h_flex().min_w_0().flex_1().child(self.picker.clone()).children(self.ultracode_button(narrow, &app, cx)))
-                    .children(self.context_button(narrow, &app, cx))
+                    .children(self.context_button(narrow, &app, window, cx))
                     .child(send),
             );
         let queue = self.queue(&app, cx);
@@ -1144,9 +1173,6 @@ impl Render for Composer {
 /// context its figure. The switch for Daybreak needs this much more.
 const NARROW: f32 = 520.;
 const DAYBREAK: f32 = 120.;
-
-/// From this share on, the figure warns.
-const NEARLY_FULL: i64 = 80;
 
 fn picture_of(attachment: &Attachment) -> Option<ImageSource> {
     if let Content::Picture(picture) = &attachment.content { Some(picture.clone().into()) } else { None }
