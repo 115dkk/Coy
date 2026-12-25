@@ -89,6 +89,9 @@ impl Activity {
     }
 }
 
+/// Of a hundred.
+const NEARLY_FULL: i64 = 80;
+
 /// How full the context of an open thread is (its snapshot's `state.context`, then `thread/context/updated`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContextUse {
@@ -119,6 +122,11 @@ impl ContextUse {
     /// Of a hundred, rounded; anything used is at least one.
     pub fn percent(&self) -> i64 {
         ((self.used * 100 + self.window / 2) / self.window).max(1)
+    }
+
+    /// From here on the figure warns.
+    pub fn is_nearly_full(&self) -> bool {
+        self.percent() >= NEARLY_FULL
     }
 }
 

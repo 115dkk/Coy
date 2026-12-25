@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use coy_i18n::{Arg, Strings};
-use coy_presentation::limits::{Holds, Left, Limits};
-use coy_presentation::models::is_local;
+pub use coy_presentation::limits::has_plan;
+use coy_presentation::limits::{Amount, Holds, Left, Limits};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -21,11 +21,6 @@ use crate::widgets;
 
 /// How often the times are drawn anew.
 const TICK: Duration = Duration::from_secs(20);
-
-/// Whether the person has signed in to the provider with an account that has a plan. Others are paid by use, or run on this computer.
-pub fn has_plan(provider: &str) -> bool {
-    provider.ends_with("-oauth") || provider.starts_with("acp-")
-}
 
 /// A line of the popover.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,14 +49,16 @@ fn lines(strings: &Strings, provider: &str, left: &Left, now: i64) -> Vec<Line> 
         said: left_of(strings, &format!("{left}%")),
         resets: limits::resets(limit, strings, now),
     });
-    let credits = left.credits.map(|holds| {
-        let amount = limits::holds(holds, left.currency, strings);
-        Line::Amount("Credits", if holds == Holds::Unlimited { amount } else { left_of(strings, &amount) })
+    let amounts = left.amounts(provider).into_iter().map(|amount| match amount {
+        Amount::Balance(usd) => Line::Amount("Balance", limits::money(usd, None)),
+        Amount::Remaining(usd) => Line::Amount("Remaining", limits::money(usd, None)),
+        Amount::Credits(holds) => {
+            let amount = limits::holds(holds, left.currency, strings);
+            Line::Amount("Credits", if holds == Holds::Unlimited { amount } else { left_of(strings, &amount) })
+        }
     });
-    // What a plan still has in money is no balance that somebody has paid in.
-    let balance = left.balance.map(|usd| Line::Amount(if has_plan(provider) { "Remaining" } else { "Balance" }, limits::money(usd, None)));
     let heading = (!left.limits.is_empty()).then_some(Line::Heading);
-    heading.into_iter().chain(limits).chain(balance).chain(credits).collect()
+    heading.into_iter().chain(limits).chain(amounts).collect()
 }
 
 /// What the button's tooltip says of limits that are nearly used up. One whose time has come has started anew by now.
@@ -96,10 +93,7 @@ impl PlanLine {
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
-        // An endpoint of the person's own, and what runs here, have no limits to ask for.
-        if !self.provider.is_empty() && !self.provider.starts_with("custom-") && !is_local(&self.provider) {
-            self.quotas.update(cx, |quotas, cx| quotas.look(&self.provider, now_ms(), cx));
-        }
+        self.quotas.update(cx, |quotas, cx| quotas.look(&self.provider, now_ms(), cx));
         self.ticking = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
@@ -210,7 +204,7 @@ mod tests {
     use coy_presentation::limits::Limits;
     use serde_json::{Value, json};
 
-    use super::{Line, has_plan, lines, warning};
+    use super::{Line, lines, warning};
     use crate::limits::MINUTE;
     use crate::strings::tests::untranslated;
 
@@ -263,7 +257,6 @@ mod tests {
         }
         assert_eq!(key(json!({ "id": "cursor-oauth", "remainingUsd": 4.0 })), ["Remaining: $4.00"], "a plan's own allowance");
         assert_eq!(key(json!({ "id": "openai-oauth", "credits": { "unlimited": true } })), ["Credits: Unlimited"]);
-        assert_eq!(["anthropic-oauth", "acp-antigravity", "anthropic", "mixdog-local"].map(has_plan), [true, true, false, false]);
     }
 
     #[test]
