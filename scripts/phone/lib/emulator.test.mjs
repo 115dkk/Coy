@@ -83,3 +83,23 @@ test('a button that slides in with its page is pressed where it comes to rest', 
   assert.equal(await phone.tap('재개'), '재개');
   assert.deepEqual(taps, [{ do: 'tap', x: 870, y: 495 }]);
 });
+
+test('typing begins anew when the screen has changed since the look', async () => {
+  const field = { node: '0.1.1', takesText: true };
+  const asked = [];
+  const phone = (answers) =>
+    Object.assign(Object.create(Emulator.prototype), {
+      look: async () => [{ node: '0', takesText: false }, field],
+      ask: async (what) => {
+        asked.push(what);
+        const answer = answers.shift();
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    });
+  await phone([new Error('ArrayIndexOutOfBoundsException: length=1; index=1'), { done: false }, { done: true }]).type(
+    '안녕'
+  );
+  assert.deepEqual(asked, Array(3).fill({ do: 'type', node: field.node, text: '안녕' }));
+  await assert.rejects(phone([{ done: false }]).type('안녕', { seconds: 0 }), /did not take the text/);
+});
