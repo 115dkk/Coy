@@ -567,6 +567,14 @@ class Shown(private val korean: Boolean) {
     private fun state(working: Boolean, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList()) =
         ConversationState(sessions[0].title, working, doing, waiting, null, "Claude Opus 5.6", null, 34u, null, emptyList())
 
+    /** Files that the person has sent, in the message that speaks of them. */
+    fun talkNamed(): Talk {
+        online()
+        val text = shareWords + "\n\n`./$voice`\n`./IMG_20261224_1102.jpg`"
+        val answer = reply("a1", say("녹음을 `recording.md`로 옮겨 적었습니다.", "Die Aufnahme steht jetzt in `recording.md`."))
+        return talk(listOf(person("u1", text), answer, end("e1")), state(working = false))
+    }
+
     private fun talk(rows: List<RowItem>, state: ConversationState, outgoing: List<Outgoing> = emptyList()): Talk {
         listed()
         cores.follow(home)

@@ -78,6 +78,7 @@ import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Waiting
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.namedIn
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
@@ -430,9 +431,10 @@ private fun Later(waiting: List<Waiting>) {
     Column(Modifier.widthIn(max = FOOT).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp), Arrangement.spacedBy(4.dp)) {
         Text(text(R.string.later_messages), color = colors.muted, style = Type.label)
         waiting.take(3).forEach { one ->
+            val (words, files) = remember(one) { namedIn(one.text.trim()) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BesideLine(Type.body) { Glyph(Icons.Clock, size = 16.dp, tint = colors.muted) }
-                Text(one.text, Modifier.weight(1f), style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(words.ifEmpty { files.joinToString(", ") }, Modifier.weight(1f), style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (waiting.size > 3) Text("+${waiting.size - 3}", color = colors.muted, style = Type.meta)

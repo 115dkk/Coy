@@ -1,6 +1,7 @@
 package dev.dkk115.coy.model
 
 import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.store.namedIn
 import dev.dkk115.coy.store.seen
 import dev.dkk115.coy.store.textWith
 import org.junit.Assert.assertEquals
@@ -153,5 +154,22 @@ class FilesTest {
         assertEquals("``./a`b``", textWith("", listOf(Piece("a", "a`b", true))))
         val many = textWith("All", List(3_000) { Piece("$it", "$it.jpg", true) })
         assertTrue(many, many.endsWith("`./19.jpg`\n… +2980"))
+    }
+
+    @Test
+    fun `what the agent was told of files is taken out of the message again`() {
+        fun back(text: String, vararg names: String) = namedIn(textWith(text, names.map { Piece(it, it, true) }))
+        assertEquals("Write this down" to listOf("voice (2).m4a", "a`b", "c.d"), back("Write this down", "voice (2).m4a", "a`b", "c.d"))
+        assertEquals("" to listOf("voice.m4a"), back("", "voice.m4a"))
+        assertEquals("One\n\nTwo" to listOf("x"), back("One\n\nTwo", "x"))
+        val (text, names) = back("All", *Array(3_000) { "$it.jpg" })
+        assertEquals("All" to listOf("19.jpg", "+2980"), text to names.takeLast(2))
+        // What the person has typed stays where it is.
+        for (own in listOf("See `./a.txt`", "Run\n`./a.sh`\nfirst", "Run\n\n`./a.sh`\nfirst", "Hello", "", "``` ./a ```")) {
+            assertEquals(own to emptyList<String>(), namedIn(own))
+        }
+        // Two that waited for the turn went as one.
+        assertEquals("One\nTwo" to listOf("a", "b"), namedIn("One\n\n`./a`\nTwo\n\n`./b`", several = true))
+        assertEquals("Two" to listOf("a"), namedIn("`./a`\nTwo", several = true))
     }
 }

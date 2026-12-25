@@ -50,6 +50,28 @@ fun textWith(text: String, pieces: List<Piece>): String {
     return (listOfNotNull(text.ifBlank { null }?.plus("\n")) + names + more).joinToString("\n")
 }
 
+/** The lines by which [textWith] names files. A name that has a backtick stands between two of them. */
+private const val NAME = "(?:`\\./[^`\\n]+`|``\\./[^\\n]*`[^\\n]*``)"
+private val NAMES = Regex("(?:^|\\n\\n)($NAME(?:\\n$NAME)*)(?:\\n… (\\+\\d+))?(?=\\n|$)")
+
+/**
+ * A message as the person wrote it, without the lines at its end by which [textWith] has named its files to the agent, and the names of those.
+ * How many more there are than it named is an entry like them, `+3`. [several]: messages that waited went to the agent as one, and the files
+ * of each stand behind its own words.
+ */
+fun namedIn(text: String, several: Boolean = false): Pair<String, List<String>> {
+    val found = NAMES.findAll(text).filter { several || it.range.last == text.lastIndex }.toList()
+    if (found.isEmpty()) return text to emptyList()
+    val names =
+        found.flatMap { all ->
+            val (named, more) = all.destructured
+            val marks = { line: String -> if (line.startsWith("``")) 2 else 1 }
+            named.lines().map { it.drop(marks(it)).dropLast(marks(it)).removePrefix("./") } + listOfNotNull(more.ifEmpty { null })
+        }
+    val words = found.asReversed().fold(text) { left, all -> left.removeRange(all.range) }
+    return words.trim() to names
+}
+
 /** The files that belong to the message being written in each conversation, on disk like the words of it ([Drafts]). */
 class Pieces(
     private val file: File,
@@ -82,6 +104,7 @@ class Pieces(
             if (left.isEmpty()) all - ref else all + (ref to left)
         }
         return gone
+    }
     }
 
     fun forget(computer: String) = box.update { all -> all.filterKeys { it.computer != computer } }

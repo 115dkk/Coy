@@ -82,7 +82,6 @@ fun gapAbove(before: Cell?, cell: Cell): Int = when {
     cell is Cell.End -> 4
     before is Cell.Bubble -> 18
     cell is Cell.Steps || cell is Cell.Helper -> 6
-    before is Cell.Steps || before is Cell.Helper -> 10
     else -> 12
 }
 
@@ -110,14 +109,16 @@ fun Bubble(text: String, attached: List<String>, modifier: Modifier = Modifier, 
     var whole by rememberSaveable { mutableStateOf(false) }
     var cut by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.End) {
-        attached.forEach { name ->
+        val named = if (attached.size > NAMED) listOf(counted(R.plurals.files, attached.countOfFiles())) else attached.map(::withoutDisguise)
+        named.forEach { name ->
             Row(
                 Modifier.background(colors.plate, InnerShape).padding(horizontal = 12.dp, vertical = 7.dp),
                 Arrangement.spacedBy(6.dp),
                 Alignment.CenterVertically,
             ) {
                 Glyph(Icons.File, size = 16.dp, tint = colors.muted)
-                Text(name, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The end of a name says what the file is.
+                Text(name, style = Type.meta, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }
         }
         if (text.isNotEmpty()) {
@@ -154,6 +155,9 @@ private fun Share(part: Float, content: @Composable () -> Unit) {
 /** More files than this are counted and not named. */
 private const val NAMED = 4
 
+/** An entry `+3` stands for those that the message did not name ([namedIn][dev.dkk115.coy.store.namedIn]). */
+private fun List<String>.countOfFiles() = sumOf { name -> name.takeIf { it.startsWith('+') }?.drop(1)?.toIntOrNull() ?: 1 }
+
 /** A message that the conversation does not show by itself yet. */
 @Composable
 fun OutgoingBubble(
@@ -167,15 +171,7 @@ fun OutgoingBubble(
     modifier: Modifier = Modifier,
 ) {
     val colors = Coy.colors
-    val names =
-        if (one.files.size >
-            NAMED
-        ) {
-            listOf(counted(R.plurals.files, one.files.size))
-        } else {
-            one.files.map { withoutDisguise(it.name.ifEmpty { text(R.string.file) }) }
-        }
-    Bubble(one.text, names, modifier) {
+    Bubble(one.text, one.files.map { it.name.ifEmpty { text(R.string.file) } }, modifier) {
         if (one.awaitsFiles) {
             val lost = files.any { it is PieceState.Lost }
             Pressable(onFiles, Modifier, RoundedCornerShape(8.dp), says = text(R.string.files_title)) {

@@ -2,6 +2,7 @@ package dev.dkk115.coy.model
 
 import dev.dkk115.coy.markdown.Block
 import dev.dkk115.coy.markdown.MarkdownText
+import dev.dkk115.coy.store.namedIn
 
 /**
  * A piece of a conversation that is laid out by itself. A row of the core can be many: a long answer is one for each of its paragraphs, so
@@ -93,7 +94,8 @@ class Cells {
                     // A core that was ended has not closed its turn.
                     reply.clear()
                     used = false
-                    cells += Cell.Bubble(row.id, content.text.trim(), content.attached, row.at)
+                    val (text, files) = namedIn(content.text.trim(), several = content.sentAs.size > 1)
+                    cells += Cell.Bubble(row.id, text, content.attached + files, row.at)
                 }
 
                 is Content.Reply -> {
