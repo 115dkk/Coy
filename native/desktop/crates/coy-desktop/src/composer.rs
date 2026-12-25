@@ -189,6 +189,8 @@ pub struct Composer {
     running: Option<Running>,
     /// The task is still being started for its first prompt.
     starting: bool,
+    /// The person has stopped the prompt before its turn has begun.
+    stops: bool,
     queued: Vec<Queued>,
     goal: Entity<GoalStrip>,
     runs: Entity<RunStrip>,
@@ -287,6 +289,7 @@ impl Composer {
             picker,
             running: None,
             starting: false,
+            stops: false,
             queued: Vec::new(),
             goal: cx.new(|_| GoalStrip::default()),
             runs: cx.new(|_| RunStrip::default()),
@@ -307,9 +310,9 @@ impl Composer {
         }
     }
 
-    /// Stops the running turn, once.
+    /// Stops the running turn, once. Without one a prompt may have been sent this moment, which only the window knows.
     fn stop(&mut self, cx: &mut Context<Self>) {
-        if self.blocked.is_none() && self.running.as_ref().is_some_and(|running| !running.stopping) {
+        if self.blocked.is_none() && self.running.as_ref().is_none_or(|running| !running.stopping) {
             cx.emit(ComposerEvent::Stop);
         }
     }
@@ -840,9 +843,10 @@ impl Composer {
     }
 
     /// Whether the task that the first prompt went to is still being started. A folder on a slow disk can hold that up for long.
-    pub fn set_starting(&mut self, starting: bool, cx: &mut Context<Self>) {
-        if self.starting != starting {
-            self.starting = starting;
+    /// `stops`: the person does not want it any more, and it ends as soon as it can.
+    pub fn set_starting(&mut self, starting: bool, stops: bool, cx: &mut Context<Self>) {
+        if (self.starting, self.stops) != (starting, stops) {
+            (self.starting, self.stops) = (starting, stops);
             cx.notify();
         }
     }
@@ -1097,7 +1101,11 @@ impl Composer {
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
-        let starting = if self.folder_choice.read(cx).is_own(cx) { "Making the folder of the task…" } else { "Starting session" };
+        let starting = match self.folder_choice.read(cx).is_own(cx) {
+            _ if self.stops => "Stopping…",
+            true => "Making the folder of the task…",
+            false => "Starting session",
+        };
         let line = running.map_or_else(|| t(cx, starting), |running| running.line(&cx.global::<I18n>().0, now).into());
         let mark = if running.is_some_and(|running| running.waits_for.is_some() && !running.stopping) {
             Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element()

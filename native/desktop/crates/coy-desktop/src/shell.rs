@@ -59,6 +59,7 @@ use mixdog_protocol::SectionName;
 
 mod automations;
 mod begun;
+mod early_stop;
 mod goals;
 mod going_back;
 mod kept;
@@ -104,6 +105,8 @@ struct Tab {
     begun: Option<begun::Begun>,
     /// The folder that was made for the task, before it was new again, is being taken away.
     clears: Option<begun::Clears>,
+    /// The last prompt that was sent from here, until its turn is seen.
+    on_its_way: Option<early_stop::OnItsWay>,
 }
 
 /// A first prompt on its way.
@@ -609,6 +612,7 @@ impl Shell {
                 self.ask(approval, window, cx);
             }
         }
+        self.stop_what_has_begun(&core, window, cx);
         if batch.lanes || batch.approvals {
             self.sync_composers(cx);
             cx.notify();
@@ -825,6 +829,7 @@ impl Shell {
             };
             let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
             let (draft, starting) = (tab.thread_id.is_none(), tab.first.is_some());
+            let stops = tab.on_its_way.as_ref().is_some_and(early_stop::OnItsWay::stops);
             let thread = tab.thread_id.as_deref();
             let blocked = blocked.clone().or_else(|| self.undoing(thread?, cx));
             let locked = thread.and_then(|thread| self.locked(thread, cx));
@@ -846,7 +851,7 @@ impl Shell {
                     picker.set_models(models, names, cx);
                 });
                 composer.set_running(running, cx);
-                composer.set_starting(starting, cx);
+                composer.set_starting(starting, stops, cx);
                 composer.set_queued(queued, cx);
                 composer.set_context(context, chosen, cache, cx);
                 composer.set_ultracode(ultracode, cx);
@@ -876,11 +881,7 @@ impl Shell {
                 this.update.typed = Some(Instant::now());
                 this.keep_prompt_soon(composer, cx);
             }
-            ComposerEvent::Stop => {
-                if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
-                    this.stop(thread, composer.clone(), window, cx);
-                }
-            }
+            ComposerEvent::Stop => this.stop_in(composer, window, cx),
             ComposerEvent::Unqueue(id) => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.unqueue(thread, id.clone(), composer.clone(), window, cx);
@@ -953,6 +954,7 @@ impl Shell {
             kept,
             begun: None,
             clears: None,
+            on_its_way: None,
         }
     }
 
@@ -1190,6 +1192,7 @@ impl Shell {
                 self.answer(&approval, decision, Some((composer, prompt)), window, cx);
                 return;
             }
+            self.tabs[index].on_its_way = Some(early_stop::OnItsWay::default());
             return match self.own_folder(&thread) {
                 Some(own) => self.send_to_folder(own.folder, thread, composer, prompt, window, cx),
                 None => self.send_turn(thread, composer, prompt, window, cx),
@@ -1200,6 +1203,7 @@ impl Shell {
             return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
         tab.first = Some(First::Waits(prompt));
+        tab.on_its_way = Some(early_stop::OnItsWay::default());
         // It may have gone since it was last looked at.
         let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
         if tab.place.place.is_none() && self.listing == Listing::Failed {
@@ -1262,6 +1266,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.is_answered(composer, matches!(result, Some(Ok(()))));
         if !matches!(result, Some(Ok(())))
             && let Some(prompt) = self.outbox.answered(&Vec::from_iter(name), prompt)
         {
