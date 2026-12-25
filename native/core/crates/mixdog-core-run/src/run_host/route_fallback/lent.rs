@@ -65,7 +65,8 @@ impl RouteHop {
             RouteReadiness::Ready => {}
             RouteReadiness::Unauthenticated { reason } => return Err(why("auth_required", reason)),
             RouteReadiness::Exhausted => return Err(why("quota_exhausted", None)),
-            RouteReadiness::Unavailable { reason } => return Err(why("unavailable", reason)),
+            // That the provider is switched off is told by its id. The person's own sentence says that much, and in their language.
+            RouteReadiness::Unavailable { reason } => return Err(why("unavailable", reason.filter(|reason| !reason.starts_with(&provider)))),
         }
         let window = self.host.raw_context_window(&provider, &model, picked);
         if let Some(window) = window.filter(|window| tokens.saturating_mul(100) > window.saturating_mul(FITS_PERCENT)) {
@@ -231,7 +232,7 @@ mod tests {
         for (host, tokens, cause) in [
             (Host { readiness: signed_out, ..Host::picked() }, 0, "auth_required"),
             (Host { readiness: RouteReadiness::Exhausted, ..Host::picked() }, 0, "quota_exhausted"),
-            (Host { readiness: RouteReadiness::Unavailable { reason: None }, ..Host::picked() }, 0, "unavailable"),
+            (Host { readiness: RouteReadiness::Unavailable { reason: Some("local is turned off".into()) }, ..Host::picked() }, 0, "unavailable"),
             (Host::picked(), 180_001, "context_overflow"),
             (Host { failing: Some("the log is full"), ..Host::picked() }, 0, "unavailable"),
             (Host::new(agent), 0, "not_in_a_turn"),
@@ -240,6 +241,7 @@ mod tests {
             let TakeOver::Cannot(told) = answer else { panic!("{cause}") };
             assert_eq!((told.notice.code.as_str(), told.notice.params["cause"].as_str()), ("safeguard-fallback-unavailable", cause));
             assert_eq!(told.notice.params["reason"], "safeguard_cyber", "both reasons");
+            assert!(!told.notice.detail.is_some_and(|detail| detail.contains("turned off")), "a provider's id is no word for a person");
             assert_eq!(host.session().unwrap()["model"], "claude-opus-5-1");
             assert!(!hop.is_lent());
         }
