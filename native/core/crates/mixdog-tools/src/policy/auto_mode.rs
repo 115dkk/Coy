@@ -1,5 +1,6 @@
 //! ADR 0013 and ADR 0021: an optional, per-call decision by one judge or by two. Never a remembered grant.
 use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -231,47 +232,48 @@ fn inside(lane: &InLane<InteractiveIo>, root: &Path, path: &Path, source: bool) 
     }
 }
 
-pub(super) async fn workspace_edit(tool: &str, args: &Value, cwd: &Path, context: Option<&dyn JudgeContext>, cancel: &CancellationToken) -> bool {
+/// The files that a call of a built-in file tool writes, each with whether it has to be there already. `None` where the arguments do
+/// not tell, or for a tool that writes none.
+pub(super) fn edit_targets(tool: &str, args: &Value, cwd: &Path) -> Option<Vec<(PathBuf, bool)>> {
     let mut base = cwd.to_path_buf();
     let paths = match tool {
         "write" | "edit" => {
             let mut paths = Vec::new();
             for key in ["file_path", "path"] {
                 if let Some(value) = args.get(key).filter(|v| !v.is_null()) {
-                    let Some(path) = value.as_str() else { return false };
-                    paths.push((path.to_owned(), false));
+                    paths.push((value.as_str()?.to_owned(), false));
                 }
             }
             if paths.is_empty() {
-                return false;
+                return None;
             }
             if args.get("op").is_some_and(|v| v == "move") || args.get("to").is_some() {
-                let Some(to) = args.get("to").and_then(Value::as_str) else { return false };
-                paths.push((to.to_owned(), false));
+                paths.push((args.get("to").and_then(Value::as_str)?.to_owned(), false));
             }
             paths
         }
         "apply_patch" => {
             if let Some(raw) = args.get("base_path").filter(|v| !v.as_str().is_some_and(|s| mixdog_js::js_trim(s).is_empty())) {
-                let Some(path) = raw.as_str().and_then(|p| crate::fs::result_root(cwd, p)) else { return false };
-                base = path;
+                base = crate::fs::result_root(cwd, raw.as_str()?)?;
             }
-            let Some(paths) = crate::fs::ApplyPatchTool::parse_targets(args) else { return false };
-            paths
+            crate::fs::ApplyPatchTool::parse_targets(args)?
         }
-        _ => return false,
+        _ => return None,
     };
-    let Some(io) = context.and_then(JudgeContext::interactive_io) else { return false };
-    let mut targets = Vec::with_capacity(paths.len());
-    for (raw, source) in paths {
+    let resolved = |(raw, source): (String, bool)| {
         if crate::fs::common::url_as_path(raw.trim()) || raw.contains('\0') {
-            return false;
+            return None;
         }
-        let Some(path) = crate::fs::result_root(&base, &raw) else { return false };
-        if !visible_inside(cwd, &path) {
-            return false;
-        }
-        targets.push((path, source));
+        Some((crate::fs::result_root(&base, &raw)?, source))
+    };
+    paths.into_iter().map(resolved).collect()
+}
+
+pub(super) async fn workspace_edit(tool: &str, args: &Value, cwd: &Path, context: Option<&dyn JudgeContext>, cancel: &CancellationToken) -> bool {
+    let Some(targets) = edit_targets(tool, args, cwd) else { return false };
+    let Some(io) = context.and_then(JudgeContext::interactive_io) else { return false };
+    if !targets.iter().all(|(path, _)| visible_inside(cwd, path)) {
+        return false;
     }
     let cwd = cwd.to_owned();
     let Ok(job) = io
