@@ -31,6 +31,7 @@ use crate::fonts::{self, CodeText};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::last_window::{LastWindow, Stood};
+use crate::limits::{self, Quotas};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::notifications::{self, Shown};
 use crate::outbox::Outbox;
@@ -60,6 +61,9 @@ mod session_panel;
 mod ultracode_switch;
 mod update_mark;
 mod was_open;
+
+/// The sections of the core's configuration that a page of Settings shows.
+const SHOWN_IN_SETTINGS: [&str; 4] = [auto_mode::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION];
 
 struct Tab {
     /// The session, once the tab has one; a new task's tab has none until its first prompt starts it.
@@ -306,6 +310,7 @@ impl Shell {
         self.core = None;
         self.bench.update(cx, |bench, cx| bench.set_core(None, window, cx));
         Thumbnails::set_core(None, cx);
+        Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(None, cx));
         for tab in &mut self.tabs {
             tab.transcript = None;
             tab.opened = false;
@@ -362,14 +367,17 @@ impl Shell {
                 };
                 // What a page of Settings shows of the configuration.
                 let config = match &change {
-                    Some(StoreChange::Section { section: SectionName::Config, key }) => key
-                        .as_deref()
-                        .is_some_and(|key| [auto_mode::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION].contains(&key)),
+                    Some(StoreChange::Section { section: SectionName::Config, key }) => key.as_deref().is_some_and(|key| SHOWN_IN_SETTINGS.contains(&key)),
+                    Some(_) => false,
+                    None => true,
+                };
+                let quotas = match &change {
+                    Some(StoreChange::Section { section: SectionName::Usage, key }) => key.as_deref() == Some(limits::DASHBOARD),
                     Some(_) => false,
                     None => true,
                 };
                 let commands = matches!(&change, None | Some(StoreChange::Section { section: SectionName::HostShellJobs, .. }));
-                if !accounts && !onboarding && !config && !commands {
+                if !accounts && !onboarding && !config && !commands && !quotas {
                     continue;
                 }
                 let updated = this.update_in(cx, |shell, window, cx| {
@@ -378,6 +386,9 @@ impl Shell {
                     }
                     if commands {
                         shell.keep_awake(cx);
+                    }
+                    if quotas {
+                        Quotas::shared(cx).update(cx, |quotas, cx| quotas.told(cx));
                     }
                     if onboarding {
                         shell.check_onboarding(window, cx);
@@ -491,6 +502,7 @@ impl Shell {
                 self.core = Some(core.clone());
                 self.bench.update(cx, |bench, cx| bench.set_core(Some(core.clone()), window, cx));
                 Thumbnails::set_core(Some(core.clone()), cx);
+                Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(Some(core.clone()), cx));
                 self.link_tasks.push(Self::follow_changes(changes, window, cx));
                 self.link_tasks.push(Self::follow_sections(&core, window, cx));
                 if let Some(settings) = &self.settings {

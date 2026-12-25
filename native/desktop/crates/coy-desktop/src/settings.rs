@@ -232,7 +232,7 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
         if let Some(panel) = &self.usage {
-            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+            panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let Some(panel) = &self.mcp {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
@@ -383,7 +383,7 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Usage, Some(panel)) = (category, &self.usage) {
-            panel.update(cx, |panel, cx| panel.ask(false, cx));
+            panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Extensions, Some(page)) = (category, &self.extensions) {
             page.update(cx, |page, cx| page.shown(cx));
@@ -540,10 +540,7 @@ impl Render for SettingsView {
                 self.general.get_or_insert_with(|| cx.new(|cx| GeneralPanel::new(core, cx))).clone().into_any_element()
             }
             Category::Providers => self.providers.clone().into_any_element(),
-            Category::Usage => {
-                let core = self.core.clone();
-                self.usage.get_or_insert_with(|| cx.new(|cx| UsagePanel::new(core, cx))).clone().into_any_element()
-            }
+            Category::Usage => self.usage.get_or_insert_with(|| cx.new(UsagePanel::new)).clone().into_any_element(),
             Category::Layers => self.layers(cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Ultracode => self.ultracode(window, cx).into_any_element(),

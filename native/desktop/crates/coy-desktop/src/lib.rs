@@ -31,6 +31,7 @@ pub mod import_gate;
 pub mod import_view;
 pub mod last_window;
 pub mod layers;
+pub mod limits;
 pub mod mcp;
 pub mod mentions;
 pub mod model_picker;
