@@ -337,6 +337,14 @@ pub fn summary(strings: &Strings, tool: &str, text: &str) -> Vec<String> {
     }
     let parts = facts_of(text);
     let own = |part: &str| part.to_owned();
+    // The strip over the message field tells the steps. What is left to say is what the agent has noted of one.
+    if tool == "todo" {
+        return parts
+            .into_iter()
+            .filter(|part| !part.starts_with("op=") && action(strings, &tool, part).is_none())
+            .map(|part| own(part.strip_prefix("note=").unwrap_or(part)))
+            .collect();
+    }
     if strings.locale() == Locale::En {
         return parts.into_iter().map(own).collect();
     }
@@ -823,6 +831,12 @@ mod tests {
     fn a_summary_says_what_was_done_to_what() {
         let ko = Strings::new(Locale::Ko);
         let said = |tool: &str, text: &str| apart(summary(&ko, tool, text));
+        assert_eq!(
+            said("todo", "op=advance \u{b7} note=시험 14개가 모두 통과합니다."),
+            said("read", "시험 14개가 모두 통과합니다."),
+            "the steps have their strip"
+        );
+        assert!(summary(&Strings::new(Locale::En), "todo", "op=set").is_empty() && summary(&ko, "todo", "set").is_empty());
         assert_eq!(said("read", "a.rs \u{b7} lines 10-29"), "a.rs:10-29");
         assert_eq!(said("read", "a.pdf \u{b7} pages 1-3"), "a.pdf | 1-3페이지");
         assert_eq!(said("grep", "pattern: \"fn main\" \u{b7} path: src \u{b7} glob *.rs"), "\"fn main\" | src | *.rs");

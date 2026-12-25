@@ -95,6 +95,7 @@ const NOTIFICATIONS: &[&str] = &[
     "thread/name/updated",
     "thread/agents/updated",
     "thread/shellJobs/updated",
+    "thread/todo/updated",
     "thread/historyReset",
     "item/started",
     "item/completed",
