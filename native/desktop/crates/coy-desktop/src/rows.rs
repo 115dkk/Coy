@@ -6,10 +6,10 @@ use coy_i18n::{Arg, Strings};
 pub use coy_presentation::reading::{ToolState, goal_ended, reasoning_summary, reasoning_text, tool_has_body, tool_outcome, tool_state};
 use coy_presentation::{ContextEdit, Failure, Job, JobState, Row, SessionChange, TakenOut};
 use mixdog_protocol::item::TurnEndChangeState;
-use mixdog_protocol::{CompactionStatus, ContextEditKind, ItemStatus, TurnEndChanges, TurnEndStatus};
+use mixdog_protocol::{CompactionStatus, ContextEditKind, ContextEditState, ItemStatus, TurnEndChanges, TurnEndStatus};
 
 use crate::notices;
-use crate::strings::elapsed;
+use crate::strings::{elapsed, facts_of};
 
 /// How a row is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,16 +190,18 @@ pub fn divider_text(strings: &Strings, row: &Row) -> String {
     strings.t(key).into_owned()
 }
 
-/// How the head's edit of its context stands, and for one that failed what the provider said.
+/// How the head's edit of its context stands.
 fn edit_text(strings: &Strings, edit: &ContextEdit) -> String {
     let sizes = edit.sizes();
     let sizes: Vec<_> = sizes.iter().map(|(name, size)| (*name, Arg::Str(size))).collect();
-    let said = strings.t_with(edit.said(), &sizes);
-    match &edit.failure {
-        // The turn has gone on without it: there is nothing for the person to do.
-        Some(failure) => format!("{said} \u{b7} {}", notices::failure(strings, &Failure { recovery: String::new(), ..Failure::clone(failure) })),
-        None => said,
-    }
+    // The phones show the words of the model, which have a dot here.
+    let words = if edit.state == ContextEditState::Done { "Context tidied: {{before}} → {{after}} tokens" } else { edit.said() };
+    strings.t_with(words, &sizes)
+}
+
+/// What the provider said to an edit that failed. The turn has gone on without it: there is nothing for the person to do.
+pub fn edit_failure(strings: &Strings, edit: &ContextEdit) -> Option<String> {
+    Some(notices::failure(strings, &Failure { recovery: String::new(), ..Failure::clone(edit.failure.as_ref()?) }))
 }
 
 /// What a part is that the head took out of its context: what it was about, and of what it was.
@@ -246,17 +248,19 @@ fn change_text(strings: &Strings, change: &SessionChange) -> String {
     }
 }
 
-/// A one-line row's text: who and what, from the row's own fields.
-pub fn line_text(row: &Row) -> String {
+/// The facts of a one-line row: who and what, from the row's own fields.
+pub fn line_facts(row: &Row) -> Vec<String> {
     let meta = row.meta();
-    match row {
-        Row::RoomRow { text, .. } => text.lines().next().unwrap_or_default().to_owned(),
-        _ => [&meta.label, &meta.detail].into_iter().flatten().map(|part| part.trim()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · "),
-    }
+    let facts: Vec<&str> = match row {
+        // What somebody wrote there is theirs.
+        Row::RoomRow { text, .. } => text.lines().next().into_iter().collect(),
+        _ => [&meta.label, &meta.detail].into_iter().flatten().flat_map(|part| facts_of(part)).collect(),
+    };
+    facts.into_iter().map(str::trim).filter(|fact| !fact.is_empty()).map(str::to_owned).collect()
 }
 
-/// How work beside the turn stands, and how long it took: `작업 중 · 12초`, `실패 · …`.
-pub fn job_outcome(strings: &Strings, job: &Job, now_ms: i64) -> Option<String> {
+/// How work beside the turn stands, and how long it took or why it failed.
+pub fn job_outcome(strings: &Strings, job: &Job, now_ms: i64) -> Option<Vec<String>> {
     let state = match job.state? {
         JobState::Running if job.waits => strings.t("Waiting for approval"),
         JobState::Running => strings.t(if job.agent.is_some() { "Working" } else { "Running" }),
@@ -270,7 +274,7 @@ pub fn job_outcome(strings: &Strings, job: &Job, now_ms: i64) -> Option<String> 
     };
     let why = job.failure.as_deref().map(|failure| job_failure(strings, failure));
     let time = job.elapsed_ms(now_ms).map(|ms| elapsed(strings, ms)).filter(|time| !time.is_empty() && why.is_none());
-    Some([Some(state.into_owned()), why, time].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} "))
+    Some([Some(state.into_owned()), why, time].into_iter().flatten().collect())
 }
 
 /// Why an agent did not do its work. That one is turned off is the core's own sentence, which no catalog has.
@@ -432,9 +436,9 @@ mod tests {
         labelled.label = Some("Reviewing".into());
         labelled.detail = Some("3 files".into());
         let status = |meta| Row::StatusRow { meta, kind: "statusdone".into(), change: None };
-        assert_eq!(line_text(&status(labelled.clone())), "Reviewing · 3 files");
+        assert_eq!(line_facts(&status(labelled.clone())), ["Reviewing", "3 files"]);
         labelled.label = None;
-        assert_eq!(line_text(&status(labelled)), "3 files", "the core's name for a kind of row is no word for a person");
+        assert_eq!(line_facts(&status(labelled)), ["3 files"], "the core's name for a kind of row is no word for a person");
     }
 
     #[test]
@@ -453,12 +457,14 @@ mod tests {
             Row::read(&item).unwrap()
         };
         assert_eq!(shape(&row("running", None)), Shape::Divider);
-        assert_eq!(divider_text(&en, &row("done", None)), "Context tidied · 38.4k → 246 tokens");
+        assert_eq!(divider_text(&en, &row("done", None)), "Context tidied: 38.4k → 246 tokens");
         let failed = row("failed", Some("400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"no\"}}"));
-        assert_eq!(divider_text(&en, &failed), "The context could not be tidied: nothing was taken out · The provider rejected this request.");
-        let states = ["running", "done", "kept", "stopped", "limit", "failed", "undone"].map(|state| row(state, None));
+        assert_eq!(divider_text(&en, &failed), "The context could not be tidied: nothing was taken out");
+        let Row::ContextEdit { edit, .. } = &failed else { panic!("an edit") };
+        assert_eq!(edit_failure(&en, edit).as_deref(), Some("The provider rejected this request."));
+        let states = ["running", "kept", "stopped", "limit", "failed", "undone"].map(|state| row(state, None));
         let keys = states.iter().filter_map(|row| if let Row::ContextEdit { edit, .. } = row { Some(edit.said()) } else { None });
-        let words = keys.chain(["The head's answer", "Result of {{tool}}", "Input of {{tool}}"]);
+        let words = keys.chain(["Context tidied: {{before}} → {{after}} tokens", "The head's answer", "Result of {{tool}}", "Input of {{tool}}"]);
         assert_eq!(crate::strings::tests::untranslated(words), [] as [String; 0]);
 
         let Row::ContextEdit { edit, .. } = row("done", None) else { panic!("an edit") };
@@ -517,25 +523,25 @@ mod tests {
         let agent = |state| Job { agent: Some(Agent::default()), ..command(Some(state), None) };
         let shown = |job: &Job| {
             let card = ToolCard { job: Some(Box::new(job.clone())), ..card("running", false, "", "x") };
-            (tool_state(&card), job_outcome(&en, job, 6_000).unwrap_or_default())
+            (tool_state(&card), job_outcome(&en, job, 6_000).unwrap_or_default().join(" | "))
         };
         let said = |state, words: &str| (state, words.to_owned());
-        assert_eq!(shown(&agent(JobState::Running)), said(ToolState::Running, "Working \u{b7} 5s"));
-        assert_eq!(shown(&Job { waits: true, ..agent(JobState::Running) }), said(ToolState::Running, "Waiting for approval \u{b7} 5s"));
-        assert_eq!(shown(&agent(JobState::Done)), said(ToolState::Done, "Completed \u{b7} 12s"));
-        assert_eq!(shown(&agent(JobState::Cancelled)), said(ToolState::Failed, "Cancelled \u{b7} 12s"));
-        assert_eq!(shown(&command(Some(JobState::Running), None)), said(ToolState::Running, "Running \u{b7} 5s"));
-        assert_eq!(shown(&command(Some(JobState::Done), Some(0))), said(ToolState::Done, "Exit 0 \u{b7} 12s"));
+        assert_eq!(shown(&agent(JobState::Running)), said(ToolState::Running, "Working | 5s"));
+        assert_eq!(shown(&Job { waits: true, ..agent(JobState::Running) }), said(ToolState::Running, "Waiting for approval | 5s"));
+        assert_eq!(shown(&agent(JobState::Done)), said(ToolState::Done, "Completed | 12s"));
+        assert_eq!(shown(&agent(JobState::Cancelled)), said(ToolState::Failed, "Cancelled | 12s"));
+        assert_eq!(shown(&command(Some(JobState::Running), None)), said(ToolState::Running, "Running | 5s"));
+        assert_eq!(shown(&command(Some(JobState::Done), Some(0))), said(ToolState::Done, "Exit 0 | 12s"));
         assert_eq!(
             shown(&command(Some(JobState::Failed), Some(2))),
-            said(ToolState::Warned, "Exit 2 \u{b7} 12s"),
+            said(ToolState::Warned, "Exit 2 | 12s"),
             "the command did not do what it should, the tool did"
         );
         assert_eq!(shown(&command(None, None)), said(ToolState::Unknown, ""));
 
         let failed = |summary: &str| Job { failure: Some(Box::new(Failure { summary: summary.into(), ..Failure::default() })), ..agent(JobState::Failed) };
-        let why = |summary: &str| job_outcome(&ko, &failed(summary), 6_000).unwrap();
-        assert_eq!(why("Provider authentication failed."), "실패 \u{b7} 프로바이더 인증에 실패했습니다.");
-        assert_eq!(why("agent spawn: agent \"reviewer\" is turned off"), "실패 \u{b7} 꺼져 있는 에이전트입니다.");
+        let why = |summary: &str| job_outcome(&ko, &failed(summary), 6_000).unwrap().join(" | ");
+        assert_eq!(why("Provider authentication failed."), "실패 | 프로바이더 인증에 실패했습니다.");
+        assert_eq!(why("agent spawn: agent \"reviewer\" is turned off"), "실패 | 꺼져 있는 에이전트입니다.");
     }
 }

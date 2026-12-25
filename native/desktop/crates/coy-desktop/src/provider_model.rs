@@ -7,6 +7,8 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use crate::strings::facts_of;
+
 // ECMAScript includes the BOM in whitespace, but not NEXT LINE.
 fn whitespace(c: char) -> bool {
     c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
@@ -180,7 +182,7 @@ pub enum CredentialNote {
     PrivateFile,
     /// `From an environment variable`, followed by the variable name when known.
     Environment {
-        /// The name after the middle dot, not the variable's value.
+        /// The name of the variable, not its value.
         name: Option<String>,
     },
 }
@@ -409,10 +411,12 @@ impl Account {
         }
     }
 
-    /// Join the identity and plan without repeating the label. Email takes precedence over identity.
-    pub fn meta(&self) -> String {
+    /// The identity and the plan, without what the label says. Email takes precedence over identity.
+    pub fn meta(&self) -> Vec<&str> {
         let identity = self.email.as_deref().filter(|s| !s.is_empty()).or(self.identity.as_deref());
-        [identity.filter(|s| *s != self.label), self.plan.as_deref()].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
+        // The core sets an account's organization behind its id.
+        let identity = identity.into_iter().flat_map(facts_of).filter(|s| *s != self.label);
+        identity.chain(self.plan.as_deref()).filter(|s| !s.is_empty()).collect()
     }
 
     /// Show selection first, then at most one of reauthentication, usage cap or provider limit.
@@ -1163,15 +1167,21 @@ mod tests {
         assert_eq!(pool.accounts.len(), 4);
         let a = &pool.accounts[0];
         assert!(pool.is_selected(&a.id) && !pool.is_selected("b") && a.authenticated);
-        assert_eq!(a.meta(), "Pro");
+        assert_eq!(a.meta(), ["Pro"]);
         let selected = Pill { key: "In use", name: None, tone: Tone::Positive };
         assert_eq!(a.pills(true), [selected.clone(), Pill { key: "Usage cap reached", name: None, tone: Tone::Warning }]);
-        assert_eq!(pool.accounts[1].meta(), "two@example.org · Team");
+        assert_eq!(pool.accounts[1].meta(), ["two@example.org", "Team"]);
         assert_eq!(pool.accounts[1].pills(false), [Pill { key: "{{name}} limit", name: Some("Alpha, Beta".into()), tone: Tone::Danger }]);
         assert_eq!(pool.accounts[2].label, "c");
-        assert_eq!(pool.accounts[2].meta(), "Org");
+        assert_eq!(pool.accounts[2].meta(), ["Org"]);
         assert_eq!(pool.accounts[2].pills(false), [Pill { key: "Limit reached", name: None, tone: Tone::Danger }]);
         assert_eq!(pool.accounts[3].pills(true), [selected, Pill { key: "Reauth required", name: None, tone: Tone::Danger }]);
+    }
+
+    #[test]
+    fn an_accounts_id_and_its_organization_are_two_facts() {
+        let account = Account::from_row("e", &json!({ "label": "Work", "identity": "user-1 \u{b7} Example", "plan": "Team" }));
+        assert_eq!(account.meta(), ["user-1", "Example", "Team"]);
     }
 
     fn flow(state: &str, error: Option<&str>) -> Flow {

@@ -9,6 +9,7 @@ use coy_presentation::{Failure, Notice};
 use gpui_kit::Global;
 
 use crate::model_picker::{ModelChoice, Names};
+use crate::strings::WIRE;
 
 /// A code, what must stand in the notice's names, and the phrase.
 type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static str);
@@ -188,6 +189,12 @@ fn names(strings: &Strings, code: &str, params: &BTreeMap<String, String>) -> BT
     let usual = |name: &str, value: &str, names: &mut BTreeMap<String, String>| {
         names.entry(name.to_owned()).or_insert_with(|| value.to_owned());
     };
+    // The core sets a provider before a model where the model alone would not tell the two apart. In a sentence they are one name.
+    for name in ["from", "to"] {
+        if let Some(said) = names.get_mut(name) {
+            *said = said.replacen(WIRE, " ", 1);
+        }
+    }
     let limit = params.get("count").cloned().unwrap_or_else(|| if code == "stop-hook-limit-reached" { "1" } else { "4" }.to_owned());
     usual("limit", &limit, &mut names);
     usual("count", "1", &mut names);
@@ -220,7 +227,8 @@ pub fn text(strings: &Strings, notice: &Notice) -> String {
         let args: Vec<_> = names.iter().map(|(name, value)| (name.as_str(), Arg::Str(value))).collect();
         Some(strings.t_with(phrase, &args))
     };
-    phrase().unwrap_or_else(|| notice.text.clone())
+    // What stands behind the first dot may be a name, and that can have one, too.
+    phrase().unwrap_or_else(|| notice.text.replacen(WIRE, ": ", 1))
 }
 
 /// Why a turn failed: what happened and what to do about it, in the interface language.
@@ -268,12 +276,12 @@ impl Called {
 
     /// `said` is a model, or `provider · model` where the model alone would not tell the two apart.
     fn name(&self, said: &str) -> String {
-        let (provider, model) = said.split_once(" \u{b7} ").map_or((None, said), |(provider, model)| (Some(provider), model));
+        let (provider, model) = said.split_once(WIRE).map_or((None, said), |(provider, model)| (Some(provider), model));
         let mut known = self.models.iter().filter(|it| it.id == model && provider.is_none_or(|provider| it.provider == provider)).map(|it| &it.name);
         // Two servers may each have a model of this id, and the person another name for each.
         let model = known.next().filter(|name| known.all(|other| other == *name)).map_or(model, String::as_str);
         let provider = provider.map(|provider| self.providers.get(provider).map_or(provider, String::as_str));
-        provider.into_iter().chain([model]).collect::<Vec<_>>().join(" \u{b7} ")
+        provider.into_iter().chain([model]).collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -296,6 +304,12 @@ mod tests {
         let switched = notice("route-switched", &[("from", "Opus"), ("to", "GPT"), ("reason", "quota_exhausted")]);
         assert_eq!(text(&en, &switched), "Opus usage limit reached — switched to GPT.");
         assert_eq!(text(&Strings::new(Locale::Ko), &switched), "Opus (사용 한도 도달) — GPT로 전환했습니다.");
+        let known_twice = [("from", "Cursor \u{b7} Opus"), ("to", "Antigravity \u{b7} Opus 5"), ("reason", "auth")];
+        assert_eq!(text(&en, &notice("route-switched", &known_twice)), "Cursor Opus sign-in failed — switched to Antigravity Opus 5.");
+        let unknown = Notice { text: "Provider overloaded \u{b7} retry 2/5 in 15s".into(), ..Notice::default() };
+        assert_eq!(text(&en, &unknown), "Provider overloaded: retry 2/5 in 15s");
+        let named = Notice { text: "Schedule \u{b7} Morning check \u{b7} 2".into(), ..Notice::default() };
+        assert_eq!(text(&en, &named), "Schedule: Morning check \u{b7} 2", "a person named it so");
         assert_eq!(text(&en, &notice("goal-resume-failed", &[("reason", "timeout")])), "Could not resume the goal (timed out).");
         assert_eq!(text(&en, &notice("goal-resume-failed", &[("reason", "new_reason")])), "Could not resume the goal.");
         let refused = |category: &str| text(&en, &notice("safety-refusal", &[("category", category)]));
@@ -322,8 +336,8 @@ mod tests {
         };
         let both = |from: &str, to: &str| (from.to_owned(), to.to_owned());
         assert_eq!(said("route-switched", "coder", "Claude Opus 5.5"), both("My coder", "Claude Opus 5.5"), "of others the core has the name");
-        assert_eq!(said("route-switched", "custom-1 \u{b7} x", "custom-2 \u{b7} x"), both("Lab \u{b7} One", "custom-2 \u{b7} Two"));
-        assert_eq!(said("route-recovered", "x", "Antigravity \u{b7} Gemini 4"), both("x", "Antigravity \u{b7} Gemini 4"), "nobody knows which x");
+        assert_eq!(said("route-switched", "custom-1 \u{b7} x", "custom-2 \u{b7} x"), both("Lab One", "custom-2 Two"));
+        assert_eq!(said("route-recovered", "x", "Antigravity \u{b7} Gemini 4"), both("x", "Antigravity Gemini 4"), "nobody knows which x");
         assert_eq!(said("provider-model-substituted", "coder", "x"), both("coder", "x"));
     }
 

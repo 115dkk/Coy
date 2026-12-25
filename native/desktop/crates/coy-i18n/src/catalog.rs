@@ -123,6 +123,10 @@ pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
         ("Searched {{count}} times", "Searched {{count}} time"),
         ("{{count}} calls", "{{count}} call"),
         ("{{count}} calls failed", "{{count}} call failed"),
+        ("Partly undone, and {{count}} files were left as they are", "Partly undone, and {{count}} file was left as it is"),
+        ("Partly reapplied, and {{count}} files were left as they are", "Partly reapplied, and {{count}} file was left as it is"),
+        ("Nothing was undone, and {{count}} files were left as they are", "Nothing was undone, and {{count}} file was left as it is"),
+        ("Nothing was reapplied, and {{count}} files were left as they are", "Nothing was reapplied, and {{count}} file was left as it is"),
     ] {
         english.insert(format!("{key}_one"), singular.into());
         english.insert(format!("{key}_other"), key.into());

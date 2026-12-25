@@ -11,7 +11,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use super::*;
 use crate::fonts::{CodeText, Fonts};
 use crate::transcript::markdown_text;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 use crate::workbench::diff::{AsCode, TWO, viewer};
 use crate::workbench::links;
 use crate::workbench::side::{BAND, band_button};
@@ -87,17 +87,20 @@ impl FileDocument {
             .gap(px(2.))
             .text_size(app.font_ui)
             .child(h_flex().flex_1().min_w_0().children(parent).child(name))
-            .children(self.about(cx).map(|about| div().flex_none().px(px(8.)).text_size(app.font_meta).text_color(app.text_muted).child(about)))
+            .children(
+                self.about(cx)
+                    .map(|about| widgets::facts_at_end(about.into_iter().map(fact)).flex_none().px(px(8.)).text_size(app.font_meta).text_color(app.text_muted)),
+            )
             .children(buttons)
     }
 
     /// What is unusual about it, in few characters.
-    fn about(&self, cx: &App) -> Option<SharedString> {
+    fn about(&self, cx: &App) -> Option<Vec<String>> {
         if self.face == Face::Picture {
-            return self.picture.as_ref()?.read(cx).about();
+            return self.picture.as_ref()?.read(cx).about().map(Vec::from);
         }
         if self.saves_slowly {
-            return Some(format!("{}…", t(cx, "Saving")).into());
+            return Some(vec![format!("{}…", t(cx, "Saving"))]);
         }
         let sheet = self.sheet.as_ref()?;
         let encoding = match sheet.encoding.as_str() {
@@ -110,8 +113,8 @@ impl FileDocument {
             text::Ends::CrLf => Some("CRLF"),
             text::Ends::Mixed => Some("CRLF + LF"),
         };
-        let words: Vec<_> = [encoding, ends].into_iter().flatten().collect();
-        (!words.is_empty()).then(|| words.join(" · ").into())
+        let words: Vec<_> = [encoding, ends].into_iter().flatten().map(str::to_owned).collect();
+        (!words.is_empty()).then_some(words)
     }
 
     /// What a person has to know or to decide.

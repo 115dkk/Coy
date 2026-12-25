@@ -4,6 +4,7 @@
 use coy_presentation::{Job, JobState};
 
 use super::*;
+use crate::strings::facts_of;
 
 impl RowView {
     pub(super) fn agent_card(&mut self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -13,7 +14,7 @@ impl RowView {
         self.keep_time(job, cx);
         let strings = cx.global::<I18n>().0;
         let state = rows::tool_state(card);
-        let outcome = if verdict.is_some() { Some(strings.t("Blocked").into_owned()) } else { rows::job_outcome(&strings, job, now_ms()) };
+        let outcome = if verdict.is_some() { Some(vec![strings.t("Blocked").into_owned()]) } else { rows::job_outcome(&strings, job, now_ms()) };
         let has_body = rows::tool_has_body(card);
         let open = self.open && has_body;
         let named = if agent.name.is_empty() { agent.tag.clone() } else { agent.name.clone() };
@@ -48,11 +49,13 @@ impl RowView {
                     this.open_session(session.clone(), cx);
                 }))
         });
+        let whole = self.marks.shows(Part::Summary);
+        let asked = self.marks.facts(Part::Summary, facts_of(&card.summary_text).into_iter().map(str::to_owned).collect(), app);
         let header = h_flex()
             .id("agent-header")
             .w_full()
             .min_h(px(34.))
-            .when(self.marks.shows(Part::Summary), |line| line.py(px(6.)))
+            .when(whole, |line| line.py(px(6.)))
             .gap(px(6.))
             .pl(px(10.))
             .pr(px(6.))
@@ -71,9 +74,8 @@ impl RowView {
                 div()
                     .min_w(px(if card.summary_text.is_empty() { 0. } else { 48. }))
                     .flex_1()
-                    .when(!self.marks.shows(Part::Summary), |line| line.truncate())
                     .text_color(app.text_soft)
-                    .child(self.marks.text(Part::Summary, card.summary_text.clone(), app)),
+                    .child(if whole { widgets::facts_in_lines(asked) } else { widgets::facts(asked) }),
             )
             .children(fallback)
             .children(outcome.map(|outcome| outcome_line(outcome, state, app)))

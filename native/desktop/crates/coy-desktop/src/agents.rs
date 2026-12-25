@@ -32,7 +32,7 @@ use crate::provider_model::Tone;
 use crate::settings::Place;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 
 /// Searches the project for the conversation. The core runs it only with a model of its own, and its text is a rule file.
 const EXPLORE: &str = "explore";
@@ -135,22 +135,26 @@ impl Agent {
         }
     }
 
-    /// The model it works with, as far as the core says.
-    fn works_with(&self, strings: &Strings, models: &Models, names: &Names) -> String {
+    /// The model of its own, and what stands before and behind it: its provider and how much it thinks.
+    fn model(&self, strings: &Strings, models: &Models, names: &Names) -> Option<(Option<String>, String, Option<String>)> {
         let name = |route: &RouteLabel| {
             let known = models.known.iter().find(|model| model.id == route.model && Some(&model.provider) == route.provider.as_ref());
             known.map_or_else(|| route.model.clone(), |model| model.name.clone())
         };
-        match &self.route {
-            Some(route) => {
-                let provider = route.provider.as_ref().and_then(|id| names.get(id).cloned()).or_else(|| route.provider_name());
-                let effort = route.effort.as_deref().map(|effort| effort_key(effort).map_or_else(|| effort.to_owned(), |key| strings.t(key).into_owned()));
-                provider.into_iter().chain([name(route)]).chain(effort).collect::<Vec<_>>().join(" \u{b7} ")
-            }
-            None if self.wants_model() => strings.t("Pick a model to turn this agent on.").into_owned(),
-            None if self.follows => strings.t("No model set, so it works with the model of the conversation.").into_owned(),
-            None => strings.t("No model set.").into_owned(),
+        let route = self.route.as_ref()?;
+        let provider = route.provider.as_ref().and_then(|id| names.get(id).cloned()).or_else(|| route.provider_name());
+        let effort = route.effort.as_deref().map(|effort| effort_key(effort).map_or_else(|| effort.to_owned(), |key| strings.t(key).into_owned()));
+        Some((provider, name(route), effort))
+    }
+
+    /// What it works with while it has none, as far as the core says.
+    fn without_one(&self, strings: &Strings) -> String {
+        match () {
+            () if self.wants_model() => strings.t("Pick a model to turn this agent on."),
+            () if self.follows => strings.t("No model set, so it works with the model of the conversation."),
+            () => strings.t("No model set."),
         }
+        .into_owned()
     }
 
     /// How it stands with `pick` as its model. A model is what Explore waited for, so it goes on with it. A model that was a fallback until
@@ -892,7 +896,13 @@ impl AgentsPanel {
                 // The person's own can be of any length.
                 if agent.shipped().is_none() { about.line_clamp(3).text_ellipsis() } else { about }
             }))
-            .children((!agent.of_plugin).then(|| widgets::muted(agent.works_with(&strings, &self.models, &self.names), app)));
+            .children((!agent.of_plugin).then(|| match agent.model(&strings, &self.models, &self.names) {
+                Some((provider, model, effort)) => {
+                    let model = provider.map(fact).into_iter().chain([fact(model).ink(app.text)]).chain(effort.map(fact));
+                    widgets::quiet(widgets::facts_in_lines(model), app)
+                }
+                None => widgets::muted(agent.without_one(&strings), app),
+            }));
         let id = agent.id.clone();
         let edit = (!agent.of_plugin).then(|| {
             self.button(SharedString::from(format!("edit-agent-{id}")), t(cx, "Edit"), Look::Plain, true, app)
@@ -963,7 +973,7 @@ impl AgentsPanel {
                 "The Maintainer runs background jobs such as memory sorting, session titles, and conversation summaries, and those jobs do not run while it \
                 is off. Turn it on and pick a model.",
             ),
-            _ => agent.works_with(&strings, &self.models, &self.names).into(),
+            _ => agent.without_one(&strings).into(),
         });
         let help = help.map(|help| widgets::muted(help, app));
         let ready = self.idle(&agent.id) && !editor.saving;
@@ -1183,9 +1193,12 @@ mod tests {
     #[test]
     fn a_row_says_which_model_works() {
         let (ko, (models, names)) = (Strings::new(Locale::Ko), known());
-        let says = |agent: &Agent| agent.works_with(&ko, &models, &names);
+        let says = |agent: &Agent| match agent.model(&ko, &models, &names) {
+            Some((provider, model, effort)) => [provider, Some(model), effort].into_iter().flatten().collect::<Vec<_>>().join(" | "),
+            None => agent.without_one(&ko),
+        };
         let own = json!({ "routeConfigured": true, "route": { "provider": "p", "model": "own", "effort": "high" } });
-        assert_eq!(says(&agent("worker", own.clone())), format!("Local \u{b7} Own One \u{b7} {}", ko.t("Effort: High")));
+        assert_eq!(says(&agent("worker", own.clone())), format!("Local | Own One | {}", ko.t("Effort: High")));
         let follows = agent("worker", json!({ "routeFollows": "conversation" }));
         assert_eq!(says(&follows), ko.t("No model set, so it works with the model of the conversation."), "and not the core's main one, which is in the row");
         assert_eq!(says(&agent("worker", json!({}))), ko.t("No model set."), "the core does not say what it works with");

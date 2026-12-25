@@ -22,7 +22,7 @@ use crate::task_folder::calls::{self, TakenOver};
 use crate::task_folder::refusal::Refusal;
 use crate::task_folder::rules::{self, Own};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 use crate::workbench::fs::GitStatus;
 use crate::workbench::watch::{self, Asked};
 use crate::workbench::{self, Folder, ForPrompt};
@@ -290,7 +290,8 @@ impl ChangesView {
                     let args = [("from", Arg::Str(from)), ("branch", Arg::Str(target))];
                     muted(t_with(cx, "This task began at {{from}}. The project folder is on {{branch}} now.", &args)).text_color(app.warning)
                 });
-                let title = div().text_size(app.font_ui).line_height(app.line_ui).text_color(app.text).child(brings(&strings, target, *commits, *all, *files));
+                let title = widgets::facts_in_lines(brings(&strings, target, *commits, *all, *files).into_iter().map(fact));
+                let title = title.text_size(app.font_ui).line_height(app.line_ui).text_color(app.text);
                 let frame = v_flex().w_full().gap(px(4.)).child(title).children(lines).children(rest.map(|rest| muted(rest).pl(px(14.)))).children(moved);
                 let button = match &over.message {
                     Some(message) => self.ask_message(message, target, free, app, cx),
@@ -389,15 +390,15 @@ fn over_into(cx: &App, target: &str) -> SharedString {
     t_with(cx, "Take over into {{branch}}", &[("branch", Arg::Str(target))])
 }
 
-/// What the work of the task is, in one line.
-fn brings(strings: &Strings, target: &str, commits: usize, all: bool, files: u64) -> String {
+/// What the work of the task is.
+fn brings(strings: &Strings, target: &str, commits: usize, all: bool, files: u64) -> Vec<String> {
     let args = [("target", Arg::Str(target)), ("count", Arg::Int(commits as i64))];
     let commits = (commits > 0).then(|| {
         let key = if all { "Commits not in {{target}}: {{count}}" } else { "Commits not in {{target}}: {{count}} or more" };
         strings.t_with(key, &args)
     });
     let files = (files > 0).then(|| strings.t_with("Uncommitted files: {{count}}", &[("count", Arg::Int(files as i64))]));
-    commits.into_iter().chain(files).collect::<Vec<_>>().join(" \u{b7} ")
+    commits.into_iter().chain(files).collect()
 }
 
 /// What the agent is asked for when both sides changed the same places.
@@ -495,9 +496,9 @@ mod tests {
     #[test]
     fn the_line_counts_commits_and_files() {
         let strings = Strings::new(Locale::En);
-        assert_eq!(brings(&strings, "main", 2, true, 3), "Commits not in main: 2 · Uncommitted files: 3");
-        assert_eq!(brings(&strings, "main", 0, true, 1), "Uncommitted files: 1");
-        assert_eq!(brings(&strings, "main", 500, false, 0), "Commits not in main: 500 or more");
+        assert_eq!(brings(&strings, "main", 2, true, 3), ["Commits not in main: 2", "Uncommitted files: 3"]);
+        assert_eq!(brings(&strings, "main", 0, true, 1), ["Uncommitted files: 1"]);
+        assert_eq!(brings(&strings, "main", 500, false, 0), ["Commits not in main: 500 or more"]);
         assert!(to_settle(&strings, "main", &["a.txt".into(), "b.txt".into()]).ends_with("project folder.\n\n- a.txt\n- b.txt"));
         assert!(untranslated([BRING_BACK, "Commits not in {{target}}: {{count}}", "Commits not in {{target}}: {{count}} or more"]).is_empty());
     }

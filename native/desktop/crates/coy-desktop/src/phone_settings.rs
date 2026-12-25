@@ -27,7 +27,7 @@ use crate::fonts::{self, CodeText};
 use crate::provider_model::Tone;
 use crate::strings::{I18n, elapsed, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Fact, Look, fact};
 
 use state::{Ask, Notice, PORTS, Page, Refusal, Remedy, Step, beside, port_of};
 
@@ -562,7 +562,7 @@ impl PhonePanel {
             (false, false) if fresh && phone.last_seen_at.is_none() => None,
             (false, false) => Some(last_there(phone, now_ms(), &strings)),
         };
-        let about = model_beside(phone).map(str::to_owned).into_iter().chain(there).collect::<Vec<_>>().join(" \u{b7} ");
+        let about: Vec<Fact> = model_beside(phone).map(str::to_owned).into_iter().chain(there).map(fact).collect();
         let name = SharedString::from(phone.name.clone());
         let title =
             div().min_w_0().truncate().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(name.clone());
@@ -571,7 +571,7 @@ impl PhonePanel {
             .min_w_0()
             .gap(px(2.))
             .child(h_flex().min_w_0().gap(px(8.)).child(title).children(pills.into_iter().flatten()))
-            .children((!about.is_empty()).then(|| widgets::muted(about, app)));
+            .children((!about.is_empty()).then(|| widgets::quiet(widgets::facts_in_lines(about), app)));
         let (panel, id) = (cx.entity().downgrade(), phone.id.clone());
         let (rename, remove) = (t(cx, "Rename…"), t(cx, "Remove…"));
         let menu = Button::new(SharedString::from(format!("phone-more-{id}")))

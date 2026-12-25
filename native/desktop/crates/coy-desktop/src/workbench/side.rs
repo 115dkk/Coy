@@ -80,13 +80,18 @@ pub const BAND: f32 = 44.0;
 
 /// The band at the top of a side view: its title, and its buttons ([`band_button`]) at the right.
 pub fn band(title: SharedString, buttons: impl IntoIterator<Item = AnyElement>, app: &AppTheme) -> Div {
+    band_of(div().truncate().child(title), buttons, app)
+}
+
+/// A [`band`] whose title is more than its words.
+pub fn band_of(title: Div, buttons: impl IntoIterator<Item = AnyElement>, app: &AppTheme) -> Div {
     h_flex()
         .h(px(BAND))
         .w_full()
         .flex_none()
         .pl(px(6.))
         .pr(px(4.))
-        .child(div().flex_1().min_w_0().truncate().text_size(app.font_panel_title).font_weight(fonts::LABEL).text_color(app.text).child(title))
+        .child(title.flex_1().min_w_0().text_size(app.font_panel_title).font_weight(fonts::LABEL).text_color(app.text))
         .children(buttons)
 }
 

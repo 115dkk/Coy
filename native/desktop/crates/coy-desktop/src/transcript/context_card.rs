@@ -7,7 +7,6 @@ use gpui_kit::assets::IconName as Lucide;
 use mixdog_protocol::ContextEditState;
 
 use super::*;
-use crate::widgets;
 
 /// The most that the list takes of the conversation. More of it scrolls.
 const LIST: Pixels = px(360.);
@@ -47,9 +46,11 @@ impl RowView {
         let words = rows::divider_text(&cx.global::<I18n>().0, &self.row);
         let icon = Icon::new(Lucide::ListCollapse).size(px(16.)).flex_none().text_color(app.icon_muted);
         if edit.state != ContextEditState::Done {
+            let said = rows::edit_failure(&cx.global::<I18n>().0, edit).map(|said| fact(said).ink(app.text_soft));
+            let words = widgets::facts_in_lines([fact(words)].into_iter().chain(said)).justify_center();
             let why = edit.failure.as_ref().map(|failure| SharedString::from(failure.details.clone())).filter(|details| !details.is_empty());
             // A long reason goes on in a second line.
-            let line = h_flex().id("context-edit").min_w_0().gap(px(8.)).child(icon).child(div().min_w_0().text_center().child(words));
+            let line = h_flex().id("context-edit").min_w_0().gap(px(8.)).child(icon).child(words.text_center());
             let line = line.when_some(why, |line, why| line.tooltip(move |window, cx| Tooltip::new(why.clone()).max_w(px(480.)).build(window, cx)));
             return between_rules(line, app).into_any_element();
         }

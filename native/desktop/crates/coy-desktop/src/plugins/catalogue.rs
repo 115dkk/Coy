@@ -23,7 +23,7 @@ use crate::extensions::{Phase, button, head, search_field, title};
 use crate::skills::back_button;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Fact, Look, fact};
 
 /// A marketplace that is open.
 pub struct Catalogue {
@@ -206,7 +206,7 @@ impl PluginsPanel {
             .child(search_field(&search, app).flex_1().min_w_0())
             .children(filter);
         let all = category.is_none() && search.read(cx).value().trim().is_empty();
-        let count = if all { counts(marketplace, cx) } else { t_with(cx, "{{count}} plugins", &[("count", Arg::Int(found.len() as i64))]).to_string() };
+        let count = if all { counts(marketplace, cx) } else { vec![t_with(cx, "{{count}} plugins", &[("count", Arg::Int(found.len() as i64))])] };
         let none = found.is_empty();
         let rows = match none {
             true => {
@@ -235,7 +235,7 @@ impl PluginsPanel {
             }))
             // One plugin alone needs no search.
             .children((marketplace.entries.len() > 1).then_some(searched))
-            .children((!none).then(|| widgets::muted(count, app)))
+            .children((!none).then(|| widgets::quiet(widgets::facts_in_lines(count.into_iter().map(fact)), app)))
             .child(widgets::card(vec![rows], app));
         v_flex()
             .w_full()
@@ -316,8 +316,8 @@ impl PluginsPanel {
         let name = title(&entry.name, app).min_w_0().truncate().when(faint, |name| name.text_color(app.text_muted));
         // In a narrow window the name needs the room.
         let category = roomy.then_some(&entry.category);
-        let about = [Some(&entry.version), category].into_iter().flatten().filter(|text| !text.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
-        let about = (!about.is_empty()).then(|| widgets::muted(about, app).flex_none().max_w(relative(0.5)).truncate());
+        let about: Vec<Fact> = [Some(&entry.version), category].into_iter().flatten().filter(|text| !text.is_empty()).cloned().map(fact).collect();
+        let about = (!about.is_empty()).then(|| widgets::quiet(widgets::facts(about), app).flex_none().max_w(relative(0.5)));
         let described = |lines: usize| widgets::muted(&entry.description, app).w_full().line_clamp(lines).text_ellipsis();
         let words = match (&failure, entry.obstacle) {
             (Some(failure), _) => vec![widgets::muted(failure.clone(), app).w_full().line_clamp(2).text_ellipsis().text_color(app.danger)],

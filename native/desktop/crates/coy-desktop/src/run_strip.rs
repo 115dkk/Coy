@@ -16,6 +16,7 @@ use crate::run_words;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::transcript::stop_button;
+use crate::widgets::{self, fact};
 use crate::working_mark::WorkingMark;
 
 /// The height of a line, and how many are seen at once. More of them scroll.
@@ -94,9 +95,9 @@ impl RunStrip {
             .child(WorkingMark::new(app.status_running).with_size(Size::XSmall))
             .children((!self.narrow).then(|| div().flex_none().child(t(cx, "Ultracode"))))
             .child(div().min_w_0().flex_1().truncate().text_color(app.text_soft).child(run.name.clone()))
-            .children(failed.map(|failed| div().flex_none().text_color(app.danger).child(failed)))
+            .children(failed.map(|failed| div().flex_none().pr(widgets::BETWEEN - px(8.)).text_color(app.danger).child(failed)))
             // The mark's steps draw the time anew.
-            .child(div().flex_none().child(run_words::outcome(&strings, run, stopping, now)))
+            .child(widgets::facts_at_end(run_words::outcome(&strings, run, stopping, now).into_iter().map(fact)).flex_none())
             .when(*shown, |words| {
                 let go = cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(StripEvent::Show { thread: None, run: go.clone() }));
                 Self::leads(words, run.name.clone().into(), app, go)

@@ -17,7 +17,7 @@ use crate::fonts;
 use crate::limits::{self, Ask, Quotas};
 use crate::strings::{I18n, now_ms, t};
 use crate::theme::AppTheme;
-use crate::widgets;
+use crate::widgets::{self, fact};
 
 /// How often the times are drawn anew.
 const TICK: Duration = Duration::from_secs(20);
@@ -28,7 +28,7 @@ enum Line {
     /// Over the limits.
     Heading,
     Limit {
-        name: String,
+        name: Vec<String>,
         /// Percent.
         left: i64,
         said: String,
@@ -64,7 +64,8 @@ fn lines(strings: &Strings, provider: &str, left: &Left, now: i64) -> Vec<Line> 
 /// What the button's tooltip says of limits that are nearly used up. One whose time has come has started anew by now.
 fn warning(strings: &Strings, left: &Left, now: i64) -> Option<String> {
     let near = left.nearly_used_up().filter(|(limit, _)| limit.resets_at.is_none_or(|at| at > now));
-    let near: Vec<String> = near.map(|(limit, left)| format!("{} ({})", limits::name(limit, strings), left_of(strings, &format!("{left}%")))).collect();
+    let near: Vec<String> =
+        near.map(|(limit, left)| format!("{} ({})", limits::name(limit, strings).join(" "), left_of(strings, &format!("{left}%")))).collect();
     (!near.is_empty()).then(|| strings.t_with("Nearly used up: {{limits}}", &[("limits", Arg::Str(&near.join(", ")))]))
 }
 
@@ -187,8 +188,9 @@ impl Render for PlanLine {
                 }
                 Line::Limit { name, left, said, resets } => {
                     let ink = limits::ink((100 - left) as f64, &app);
-                    let first =
-                        row.child(div().min_w_0().truncate().text_color(app.text_soft).child(name)).child(div().flex_none().text_color(app.text).child(said));
+                    let first = row
+                        .child(widgets::facts(name.into_iter().map(fact)).text_color(app.text_soft))
+                        .child(div().flex_none().text_color(app.text).child(said));
                     let bar = widgets::bar(left as f64, px(3.), ink, app.border_muted);
                     v_flex().w_full().gap(px(3.)).child(first).child(bar).children(resets.map(|resets| widgets::muted(resets, &app))).into_any_element()
                 }
@@ -215,7 +217,7 @@ mod tests {
         let Some(limits) = Limits::read(&row) else { return Vec::new() };
         let said = |line: Line| match line {
             Line::Heading => "Usage limits".to_owned(),
-            Line::Limit { name, said, resets, .. } => format!("{name}: {said}, {}", resets.unwrap_or_default()),
+            Line::Limit { name, said, resets, .. } => format!("{}: {said}, {}", name.join(" | "), resets.unwrap_or_default()),
             Line::Amount(name, amount) => format!("{name}: {amount}"),
         };
         lines(&Strings::new(Locale::En), &limits.id, &limits.left(model), NOW).into_iter().map(said).collect()
@@ -239,7 +241,7 @@ mod tests {
     fn a_plan_says_what_is_left_of_the_models_own_limits_and_of_the_credits() {
         assert_eq!(
             told(plan(), "claude-fable-5-2"),
-            ["Usage limits", "5h: 62% left, Resets in 2h 14m", "7d: 45% left, Resets in 3d 4h", "7d · Fable: 7% left, Resets in 3d 4h", "Credits: $12.50 left",]
+            ["Usage limits", "5h: 62% left, Resets in 2h 14m", "7d: 45% left, Resets in 3d 4h", "7d | Fable: 7% left, Resets in 3d 4h", "Credits: $12.50 left",]
         );
         assert_eq!(told(plan(), "claude-haiku-5-5").len(), 4, "another family's limits are not told");
     }
@@ -262,7 +264,7 @@ mod tests {
     #[test]
     fn the_button_warns_of_a_limit_of_this_model_that_is_nearly_used_up() {
         let said = |row: Value, model: &str, now: i64| warning(&Strings::new(Locale::En), &Limits::read(&row).unwrap().left(model), now);
-        assert_eq!(said(plan(), "claude-fable-5-2", NOW).as_deref(), Some("Nearly used up: 7d · Fable (7% left)"));
+        assert_eq!(said(plan(), "claude-fable-5-2", NOW).as_deref(), Some("Nearly used up: 7d Fable (7% left)"));
         assert_eq!(said(plan(), "claude-haiku-5-5", NOW), None);
         assert_eq!(said(plan(), "claude-fable-5-2", NOW + 77 * 60 * MINUTE), None, "it has started anew since");
     }

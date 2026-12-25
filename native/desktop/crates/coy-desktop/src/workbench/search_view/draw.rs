@@ -13,7 +13,7 @@ use super::*;
 use crate::fonts::{self, CodeText};
 use crate::search_field::{clear_button, plate, switch};
 use crate::theme::AppTheme;
-use crate::widgets;
+use crate::widgets::{self, fact};
 use crate::workbench::DraggedFile;
 use crate::workbench::side::{LINE, band, band_button, reachable, says, small_button};
 use crate::working_mark::WorkingMark;
@@ -146,8 +146,8 @@ impl SearchView {
                 Some(v_flex().w_full().child(none).children(left_out).child(note(where_not)).into_any_element())
             }
             Ok(outcome) => {
-                let count = format!("{} \u{b7} {}", results(outcome.count, cx), files(outcome.files.len(), cx));
-                let count = line().child(div().min_w_0().truncate().child(count)).children(busy.then(working));
+                let count = widgets::facts([fact(results(outcome.count, cx)).ink(app.text_soft), fact(files(outcome.files.len(), cx))]);
+                let count = line().child(count).children(busy.then(working));
                 let stopped = outcome.stopped.then(|| {
                     let count = Arg::Int(outcome.count as i64);
                     t_with(cx, "Only the first {{count}} results are listed. Narrow the search to see the others.", &[("count", count)])

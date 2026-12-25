@@ -44,13 +44,18 @@ impl Folder {
         &self.path
     }
 
-    /// That of a task's own folder is made by the core. The person knows the project, and the branch that stands beside it.
+    /// That of a task's own folder is made by the core. The person knows the project, and beside it the [`Self::branch`].
     pub fn name(&self, cx: &App) -> SharedString {
         match &self.own {
             _ if self.unnamed => t(cx, "No project"),
-            Some(own) => own.branch.iter().fold(project::name(&own.project), |name, branch| format!("{name} \u{b7} {branch}")).into(),
+            Some(own) => project::name(&own.project).into(),
             None => project::name(&self.path).into(),
         }
+    }
+
+    /// The branch of a task's own folder.
+    pub fn branch(&self) -> Option<&str> {
+        self.own.as_ref().filter(|_| !self.unnamed)?.branch.as_deref()
     }
 
     /// The task that has it for itself, with its project.

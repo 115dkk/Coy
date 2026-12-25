@@ -64,8 +64,8 @@ pub struct Drawn {
 
 impl Drawn {
     /// Its size, in points and in bytes.
-    pub fn about(&self) -> SharedString {
-        format!("{} × {} · {}", self.width, self.height, bytes(self.bytes)).into()
+    pub fn about(&self) -> [String; 2] {
+        [format!("{} × {}", self.width, self.height), bytes(self.bytes)]
     }
 }
 
@@ -119,7 +119,7 @@ impl Picture {
     }
 
     /// Its size, in points and in bytes.
-    pub fn about(&self) -> Option<SharedString> {
+    pub fn about(&self) -> Option<[String; 2]> {
         if let Some(Ok(drawn)) = &self.shows { Some(drawn.about()) } else { None }
     }
 
