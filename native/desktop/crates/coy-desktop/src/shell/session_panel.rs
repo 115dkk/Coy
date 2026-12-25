@@ -24,13 +24,13 @@ struct Offer {
     enabled: bool,
 }
 
-/// A session's menu: `offers`, and below them to delete it.
+/// A session's menu: `offers`, and below them to delete it where that can be done.
 fn session_menu(
     shell: WeakEntity<Shell>,
     thread: String,
     title: SharedString,
     offers: Vec<Offer>,
-    delete: SharedString,
+    delete: Option<SharedString>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, _, _| {
         let item = |label: &SharedString, act: Act| {
@@ -40,7 +40,10 @@ fn session_menu(
             })
         };
         let menu = offers.iter().fold(menu, |menu, offer| menu.item(item(&offer.label, offer.act).disabled(!offer.enabled)));
-        menu.separator().item(item(&delete, Shell::delete_session).danger())
+        match &delete {
+            Some(delete) => menu.separator().item(item(delete, Shell::delete_session).danger()),
+            None => menu,
+        }
     }
 }
 
@@ -51,8 +54,12 @@ fn title_in(summary: &ThreadSummary, lanes: &[Lane], cx: &App) -> SharedString {
     if title.trim().is_empty() { t(cx, "Untitled session") } else { SharedString::from(title.clone()) }
 }
 
-/// What can be done with a session that is not archived.
-fn offers(working: bool, cx: &App) -> Vec<Offer> {
+/// What can be done with a session that is not archived. That of an automation is deleted with it: without its session it could not run, and in
+/// the archive it would run unseen.
+fn offers(working: bool, of_automation: bool, cx: &App) -> Vec<Offer> {
+    if of_automation {
+        return vec![Offer { label: t(cx, "Go to the automation"), act: Shell::show_automation_of, enabled: true }];
+    }
     vec![
         Offer { label: t(cx, "Rename…"), act: Shell::rename_session, enabled: true },
         // An archived session's turn would go on where nobody sees it.
@@ -133,7 +140,7 @@ impl Shell {
             .zip(range)
             .map(|(summary, at)| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str());
-                let project = listing::folder_of(summary).filter(|_| named).map(project::name);
+                let project = self.place_of(summary, cx).folder().filter(|_| named).map(project::name);
                 let line = self.session_line(summary, project, lane, listing::marks(summary, lane, &approvals), &needles, app, cx);
                 // The open session has the wash of a chosen line, so the mark of the arrows is a ring.
                 let ring = || div().absolute().top_0().left_0().right_0().bottom(px(1.)).rounded(app.radius_lg).border_1().border_color(app.border_strong);
@@ -167,8 +174,14 @@ impl Shell {
         } else {
             None
         };
-        let offers = if archived { vec![Offer { label: t(cx, "Restore"), act: Self::restore_session, enabled: true }] } else { offers(marks.working, cx) };
-        let place = listing::folder_of(summary).map_or_else(|| t(cx, "No project"), |folder| SharedString::from(folder.to_owned()));
+        let automation = self.automation_of(summary, cx).is_some();
+        let offers = match archived {
+            true => vec![Offer { label: t(cx, "Restore"), act: Self::restore_session, enabled: true }],
+            false => offers(marks.working, automation, cx),
+        };
+        let delete = (!automation).then(|| t(cx, "Delete…"));
+        let clock = automation.then(|| Icon::new(Lucide::CalendarClock).size(px(14.)).flex_none().text_color(app.icon_muted));
+        let place = self.place_of(summary, cx).folder().map_or_else(|| t(cx, "No project"), |folder| SharedString::from(folder.to_owned()));
         let restore = archived.then(|| {
             let (thread, title) = (id.clone(), title.clone());
             band_button("restore", Lucide::ArchiveRestore, t(cx, "Restore"), app).on_click(cx.listener(move |this, _, window, cx| {
@@ -189,6 +202,7 @@ impl Shell {
             .when(selected, |row| row.bg(app.row_selected))
             // The open one has this too: a line without it forgets to look whether the pointer has left, and stays bright.
             .hover(|style| style.bg(if selected { app.row_selected } else { app.row_hover }).text_color(app.row_title_active))
+            .children(clock)
             .child(div().min_w_0().flex_1().truncate().child(said::marked(title.clone(), needles, app)))
             .children(project.map(|project| div().max_w(px(88.)).flex_none().truncate().text_size(app.font_meta).text_color(app.text_muted).child(project)))
             .children(status)
@@ -225,7 +239,7 @@ impl Shell {
                     this.focus_message(window, cx);
                 }
             }))
-            .context_menu(session_menu(cx.entity().downgrade(), id, title, offers, t(cx, "Delete…")));
+            .context_menu(session_menu(cx.entity().downgrade(), id, title, offers, delete));
         div().h(px(LINE)).w_full().child(row)
     }
 
@@ -239,7 +253,9 @@ impl Shell {
         let lanes = self.core.as_ref().map(|core| core.model.lanes()).unwrap_or_default();
         let lane = lanes.iter().find(|lane| lane.thread_id == thread);
         let working = self.sessions.get(thread).is_some_and(|summary| listing::marks(summary, lane, &[]).working);
-        session_menu(cx.entity().downgrade(), thread.to_owned(), title, offers(working, cx), t(cx, "Delete…"))
+        let automation = self.sessions.get(thread).and_then(|summary| self.automation_of(summary, cx)).is_some();
+        let delete = (!automation).then(|| t(cx, "Delete…"));
+        session_menu(cx.entity().downgrade(), thread.to_owned(), title, offers(working, automation, cx), delete)
     }
 
     fn archive_session(&mut self, thread: String, _: SharedString, _: &mut Window, cx: &mut Context<Self>) {
