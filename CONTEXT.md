@@ -123,7 +123,7 @@ A program that runs another command, like `sudo`, `xargs` or `bash -c`. The allo
 ### Automations and goals
 
 **Automation**:
-A task that begins by itself at a time, with a folder, a model and rights of its own (the core's schedule). All of its runs are turns of one session, which belongs to a bot that only this automation has (ADR 0032).
+A task that begins by itself at a time, with a folder, a model and rights of its own (the core's schedule). All of its runs are turns of one session, which belongs to a bot that only this automation has (ADR 0034).
 _Avoid_: routine, scheduled task, bot
 
 **Goal**:
