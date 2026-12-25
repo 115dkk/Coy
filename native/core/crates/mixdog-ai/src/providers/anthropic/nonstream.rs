@@ -52,6 +52,7 @@ pub(super) fn events(owner: &ProviderId, requested: &str, message: &Value, relay
     let blocks: Vec<Value> = message.get("content").and_then(Value::as_array).cloned().unwrap_or_default();
     let kind = |block: &Value| block.get("type").and_then(Value::as_str).unwrap_or("").to_owned();
     let fallbacks: Vec<(Value, String)> = blocks.iter().filter_map(fallback_record).collect();
+    let told: Vec<StreamEvent> = blocks.iter().filter_map(|block| fallback_notice(block, &fallback_record(block)?.0)).collect();
     let mut out = Vec::new();
     let model = fallbacks
         .last()
@@ -61,7 +62,7 @@ pub(super) fn events(owner: &ProviderId, requested: &str, message: &Value, relay
     if model != requested {
         out.push(StreamEvent::ServedModel(model));
     }
-    out.extend(fallbacks.iter().filter_map(|(record, _)| fallback_notice(record)));
+    out.extend(told);
     let field = |block: &Value, name: &str| block.get(name).and_then(Value::as_str).unwrap_or("").to_owned();
     let note = |block: &Value| Some(field(block, "thinking")).filter(|text| relays_updates && kind(block) == "thinking" && update_shows(text));
     if blocks.iter().any(|block| note(block).is_some()) {
