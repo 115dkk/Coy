@@ -5,6 +5,8 @@
 //! What belongs to a window and is asked for without one, as the folder that a link in a document is opened in, is that of the window that is
 //! being updated or drawn, or else of the one that was in front last ([`in_hand`]).
 
+use std::time::Duration;
+
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use tokio::sync::oneshot;
@@ -12,6 +14,7 @@ use tokio::sync::oneshot;
 use crate::APP_ID;
 use crate::last_window::{BESIDE, LEAST, LastWindow, Stood, USUAL};
 use crate::shell::Shell;
+use crate::{leaving, standby};
 
 struct Open {
     window: AnyWindowHandle,
@@ -26,6 +29,10 @@ struct Windows {
     kept: bool,
     /// Those who wait for the first window, which is on its way.
     wait: Option<Vec<oneshot::Sender<()>>>,
+    /// The program is without a display and without the graphics device, and this is where its windows were.
+    rests: Option<GraphicalEnvironment>,
+    /// It is on the way to that.
+    lies_down: bool,
 }
 
 impl Global for Windows {}
@@ -33,6 +40,10 @@ impl Global for Windows {}
 /// Every window that opens says so first.
 pub fn opened(window: &Window, shell: WeakEntity<Shell>, cx: &mut App) {
     cx.default_global::<Windows>().open.push(Open { window: window.window_handle(), shell });
+    cx.defer(|cx| {
+        leaving::goes_on(cx);
+        standby::is_seen(cx);
+    });
 }
 
 /// The person works in this window now.
@@ -76,9 +87,70 @@ pub fn shell(cx: &App) -> Option<Entity<Shell>> {
     all(cx).into_iter().find(|(open, _)| open.window_id() == window).map(|(_, shell)| shell)
 }
 
+/// Whether this is the only one.
+pub fn is_the_last(window: WindowId, cx: &App) -> bool {
+    all(cx).iter().all(|(open, _)| open.window_id() == window)
+}
+
+/// Whether the first window is about to be there.
+pub fn are_on_their_way(cx: &App) -> bool {
+    cx.try_global::<Windows>().is_some_and(|windows| windows.wait.is_some())
+}
+
 /// Another window that has this session in a tab. Not for a shell that is being updated: `but` is that one.
 pub fn with_session(thread: &str, but: Option<EntityId>, cx: &App) -> Option<(AnyWindowHandle, Entity<Shell>)> {
     all(cx).into_iter().find(|(_, shell)| Some(shell.entity_id()) != but && shell.read(cx).has_session(thread))
+}
+
+/// Lets the display and the graphics device go, which a program without a window needs for nothing. Then nothing wakes it that draws.
+pub fn rest(cx: &mut App) {
+    let Some(there) = cx.graphical_environment() else { return };
+    let rests = cx.request_windowing(WindowingRequest::Headless);
+    cx.default_global::<Windows>().lies_down = true;
+    cx.spawn(async move |cx| {
+        let rests = rests.await;
+        cx.update(|cx| {
+            let windows = cx.default_global::<Windows>();
+            windows.lies_down = false;
+            match rests {
+                Ok(()) => windows.rests = Some(there),
+                Err(error) => log::info!("the graphics device stays: {error:#}"),
+            }
+        });
+    })
+    .detach();
+}
+
+/// A start without a window has not even begun with a display.
+pub fn rests_already(cx: &mut App) {
+    cx.default_global::<Windows>().rests = Some(GraphicalEnvironment::detect());
+}
+
+/// Has a display again, for a window that is to open. `token` is what lets that one come to the front. `false` if there is none any more, as after
+/// the end of the session.
+pub fn wake(token: Option<String>, cx: &mut App) -> Task<bool> {
+    cx.spawn(async move |cx| {
+        while cx.update(|cx| cx.default_global::<Windows>().lies_down) {
+            cx.background_executor().timer(Duration::from_millis(10)).await;
+        }
+        let wakes = cx.update(|cx| {
+            #[cfg_attr(windows, expect(unused_mut, reason = "Windows needs no token"))]
+            let mut there = cx.default_global::<Windows>().rests.take()?;
+            #[cfg(not(windows))]
+            {
+                there.activation_token = token;
+            }
+            #[cfg(windows)]
+            drop(token);
+            Some(cx.request_windowing(WindowingRequest::Windowed(there)))
+        });
+        let Some(wakes) = wakes else { return true };
+        let there = wakes.await.inspect_err(|error| log::warn!("there is no display any more: {error:#}")).is_ok();
+        if !there {
+            cx.update(rests_already);
+        }
+        there
+    })
 }
 
 /// Opens a window that is as `last` was. The answer comes once it is there.
@@ -105,7 +177,7 @@ pub fn open(last: LastWindow, cx: &mut App) -> Task<Option<AnyWindowHandle>> {
 }
 
 /// The windows as they were when the last of them closed, or one that is empty. The answer is the one in front, once all of them are there.
-pub fn open_as_they_were(cx: &mut App) -> Task<Option<AnyWindowHandle>> {
+pub fn open_as_they_were(token: Option<String>, cx: &mut App) -> Task<Option<AnyWindowHandle>> {
     let windows = cx.default_global::<Windows>();
     windows.kept = false;
     // Two clicks on the icon are the same windows.
@@ -118,10 +190,19 @@ pub fn open_as_they_were(cx: &mut App) -> Task<Option<AnyWindowHandle>> {
         });
     }
     windows.wait = Some(Vec::new());
-    let opening: Vec<_> = LastWindow::take(cx).into_iter().map(|last| open(last, cx)).collect();
+    let wakes = wake(token, cx);
     cx.spawn(async move |cx| {
-        for opening in opening {
-            opening.await;
+        if wakes.await {
+            // The one that was in front comes first: what was typed last is taken by whoever asks first.
+            let opening: Vec<_> = cx.update(|cx| LastWindow::take(cx).into_iter().rev().map(|last| open(last, cx)).collect());
+            let mut first = None;
+            for opening in opening {
+                first = first.or(opening.await);
+            }
+            if let Some(first) = first {
+                cx.update(|cx| is_in_front(first.window_id(), cx));
+                let _ = first.update(cx, |_, window, _| window.activate_window());
+            }
         }
         cx.update(|cx| {
             cx.default_global::<Windows>().wait = None;
@@ -148,13 +229,24 @@ pub fn open_another(cx: &mut App) {
 /// Brings the program before the person: the window that was in front last, or those that there were when there is none. `token` is what their
 /// desktop gave whoever asks for it.
 pub fn show(token: Option<String>, cx: &mut App) -> Task<bool> {
+    if leaving::is_going(cx) {
+        return Task::ready(false);
+    }
     let there = front(cx).map(|(window, _)| window);
-    let opening = there.is_none().then(|| open_as_they_were(cx));
+    let opening = there.is_none().then(|| open_as_they_were(token.clone(), cx));
     cx.spawn(async move |cx| {
         let window = match opening {
             Some(opening) => opening.await,
             None => there,
         };
+        // No window can open any more, and nobody could ever see this program again. A later start takes its place.
+        if window.is_none() {
+            cx.update(|cx| {
+                if !leaving::is_going(cx) {
+                    leaving::at_once(cx)
+                }
+            });
+        }
         let shown = window.map(|window| {
             window.update(cx, |_, window, _| {
                 if let Some(token) = &token {
@@ -169,17 +261,27 @@ pub fn show(token: Option<String>, cx: &mut App) -> Task<bool> {
 }
 
 /// Brings a session before the person, in the window that has it, or the one that was in front last. That one gets it once the sessions are known.
-pub fn show_session(thread: &str, cx: &mut App) {
+pub fn show_session(thread: &str, token: Option<String>, cx: &mut App) {
     let has_it = with_session(thread, None, cx).map(|(window, _)| window);
     if let Some(window) = has_it {
         is_in_front(window.window_id(), cx);
     }
-    let (shown, thread) = (show(None, cx), thread.to_owned());
+    let thread = thread.to_owned();
+    show_and(token, cx, move |shell, window, cx| shell.come_to(thread, window, cx));
+}
+
+/// Brings a new task before the person.
+pub fn begin_a_task(token: Option<String>, cx: &mut App) {
+    show_and(token, cx, Shell::begin_a_task);
+}
+
+fn show_and(token: Option<String>, cx: &mut App, act: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static) {
+    let shown = show(token, cx);
     cx.spawn(async move |cx| {
         if shown.await {
             cx.update(|cx| {
                 if let Some((window, shell)) = front(cx) {
-                    let _ = window.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.come_to(thread, window, cx)));
+                    let _ = window.update(cx, |_, window, cx| shell.update(cx, |shell, cx| act(shell, window, cx)));
                 }
             });
         }
@@ -196,9 +298,4 @@ pub fn keep_all(cx: &mut App) {
     if !were.is_empty() {
         LastWindow::keep(were, cx);
     }
-}
-
-/// Some window did not close after all.
-pub fn go_on(cx: &mut App) {
-    cx.default_global::<Windows>().kept = false;
 }

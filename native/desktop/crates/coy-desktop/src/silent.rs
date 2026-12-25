@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use coy_i18n::Arg;
 use coy_standby::{Look, Silent};
-use gpui_kit::component::{TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -21,7 +20,7 @@ use crate::prefs::Prefs;
 use crate::strings::{self, t, t_with};
 use crate::theme::{self, AppTheme};
 use crate::widgets::{self, Look as Shape};
-use crate::{APP_ID, fonts};
+use crate::{APP_ID, fonts, small_window};
 
 /// How often it is looked whether the other one answers after all.
 const LOOKS: Duration = Duration::from_millis(200);
@@ -55,19 +54,7 @@ pub fn ask(other: Silent) -> Choice {
         cx.set_global(Prefs::load());
         fonts::install(cx);
         theme::apply(theme::mode_for(Prefs::get(cx).appearance, cx.window_appearance()), cx);
-        // By the size of the letters, which the person can change.
-        let letter = AppTheme::global(cx).font_ui;
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(letter * 33., letter * 14.5), cx))),
-            titlebar: Some(TitlebarOptions { title: Some("Coy".into()), ..TitleBar::title_bar_options() }),
-            window_decorations: Some(WindowDecorations::Client),
-            // A window manager puts it into the middle then.
-            kind: WindowKind::Dialog,
-            is_resizable: false,
-            is_minimizable: false,
-            app_id: Some(APP_ID.into()),
-            ..TitleBar::window_options()
-        };
+        let options = small_window::options(14.5, cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         let opening = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Question::new(other, chosen, window, cx)));
         cx.spawn(async move |cx| match opening.await {
@@ -156,7 +143,6 @@ impl Render for Question {
         let app = AppTheme::global(cx).clone();
         let known = self.other.can_be_ended();
         let title = if known { t(cx, "Coy is not responding") } else { t(cx, "Coy is already running") };
-        let head = div().text_size(app.font_body).font_weight(fonts::TITLE).child(title);
         let about = if known {
             t(cx, "You can end it and start Coy again. Running tasks go on, but changes to files that you have not saved are lost.")
         } else {
@@ -172,30 +158,11 @@ impl Render for Question {
         let leave = leave.on_click(cx.listener(|this, _, window, _| this.goes(Choice::Leave, window)));
         let end = widgets::button("end", t(cx, "End and restart"), Shape::Primary, self.ends.is_none(), &app);
         let end = end.when(self.ends.is_none(), |end| end.on_click(cx.listener(|this, _, _, cx| this.end(cx))));
-        v_flex()
-            .size_full()
-            .bg(app.window_band)
-            .text_color(app.text)
-            .text_size(app.font_ui)
-            .line_height(app.line_ui)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, _| {
-                if event.keystroke.key == "escape" {
-                    this.goes(Choice::Leave, window);
-                }
-            }))
-            .child(TitleBar::new().h(app.titlebar_height).bg(app.window_band).border_color(app.border_structure))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .w_full()
-                    .px(px(20.))
-                    .pt(px(16.))
-                    .pb(px(16.))
-                    .gap(px(6.))
-                    .child(head)
-                    .child(about)
-                    .child(div().flex_1())
-                    .child(h_flex().w_full().gap(px(8.)).justify_end().child(leave).children(known.then_some(end))),
-            )
+        let buttons = std::iter::once(leave.into_any_element()).chain(known.then_some(end.into_any_element())).collect();
+        small_window::frame(title, about, buttons, &app).on_key_down(cx.listener(|this, event: &KeyDownEvent, window, _| {
+            if event.keystroke.key == "escape" {
+                this.goes(Choice::Leave, window);
+            }
+        }))
     }
 }

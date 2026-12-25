@@ -3,8 +3,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use coy_desktop::assets::CoyAssets;
+use coy_desktop::program::Program;
 use coy_desktop::updates::start;
-use coy_desktop::{APP_ID, fonts, leaving, smoke, strings, theme, visits, windows, working_mark};
+use coy_desktop::{APP_ID, ends, fonts, leaving, smoke, standby, strings, theme, visits, windows, working_mark};
 use gpui_kit::*;
 
 /// The root package manifest: its version is the release version, which the core's version gate compares (the core's
@@ -59,10 +60,17 @@ fn main() {
     let here = start::look_around(release_version());
     // The later starts that this one takes over (docs/adr/0033). One that hands over itself ends in here. The check of a release is in nobody's way.
     let later = (!smoke::active()).then(|| start::go_in(here));
+    // Without a window, to wait in the tray: at the sign-in to the computer, or after an update of a Coy that waited.
+    let hidden = std::env::args_os().skip(1).any(|arg| arg == coy_home::WAITS);
     let locale = strings::system_locale();
-    gpui_kit::application().with_assets(CoyAssets).run(move |cx: &mut App| {
+    // What becomes of the program when its last window closes is for `standby.rs` to say.
+    let app = gpui_kit::application().with_assets(CoyAssets).with_quit_mode(QuitMode::Explicit);
+    let app = if hidden { app.with_windowing(WindowingRequest::Headless) } else { app };
+    app.run(move |cx: &mut App| {
         // Without a display it would run on, with a window that nobody can see. The check of a release wants no more than that.
-        if cx.graphical_environment().is_none() && !smoke::active() {
+        if hidden {
+            windows::rests_already(cx);
+        } else if cx.graphical_environment().is_none() && !smoke::active() {
             start::end_without_a_display();
         }
         gpui_kit::init(cx);
@@ -77,20 +85,32 @@ fn main() {
         theme::apply(coy_theme::Mode::Dark, cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
-                cx.quit();
+                standby::last_window_closed(cx);
             }
         })
         .detach();
         leaving::begin(cx);
-        let opening = windows::open_as_they_were(cx);
+        ends::follow(cx);
+        // What Mixdog has left is asked about in a window.
+        let hidden = hidden && Program::of(cx).read(cx).import().is_none();
+        standby::begin(hidden, cx);
+        let opening = (!hidden).then(|| windows::open_as_they_were(None, cx));
         cx.spawn(async move |cx| {
-            if opening.await.is_some() {
+            let is_there = match opening {
+                Some(opening) => opening.await.is_some(),
+                None => true,
+            };
+            if is_there {
                 start::can_be_reached();
                 visits::welcome(later, cx).await;
+            } else {
+                cx.update(leaving::at_once);
             }
         })
         .detach();
-        cx.activate(true);
+        if !hidden {
+            cx.activate(true);
+        }
     });
     start::end();
 }

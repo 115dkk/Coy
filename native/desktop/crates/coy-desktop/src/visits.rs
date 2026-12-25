@@ -2,18 +2,23 @@
 //! hears that it is not needed. Only the thread of the window says so: if that stands still, the later start gets no answer, and can tell the
 //! person ([`crate::silent`]).
 
+use coy_home::WAITS;
 use coy_standby::Visit;
-use gpui_kit::AsyncApp;
+use gpui_kit::{AsyncApp, Task};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::updates::{Updates, UpdatesEvent, start};
-use crate::windows;
+use crate::{leaving, windows};
 
 /// Takes over from later starts, for as long as the program runs.
 pub async fn welcome(later: Option<UnboundedReceiver<Visit>>, cx: &mut AsyncApp) {
     let Some(mut later) = later else { return };
     while let Some(visit) = later.recv().await {
-        let shown = cx.update(|cx| windows::show(visit.given.token.clone(), cx));
+        // One that would have waited in the tray is not needed, and wants no window.
+        let shown = match visit.given.arguments.iter().any(|argument| argument == WAITS) {
+            true => cx.update(|cx| Task::ready(!leaving::is_going(cx))),
+            false => cx.update(|cx| windows::show(visit.given.token.clone(), cx)),
+        };
         cx.spawn(async move |cx| {
             // Without a window the program is about to end. The later start hears that, and goes on as soon as this one is gone.
             if !shown.await {

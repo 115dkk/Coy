@@ -55,7 +55,7 @@ pub fn verdict(status: &LinkStatus) -> Verdict {
         LinkStatus::Connecting | LinkStatus::Reconnecting { .. } | LinkStatus::Replacing { .. } => Verdict::Wait,
         LinkStatus::Ready => Verdict::Pass("the core accepted this desktop and the link is ready".to_owned()),
         LinkStatus::Closed { reason, .. } => Verdict::Fail(format!("the link closed: {reason}")),
-        LinkStatus::Exited { exit } => Verdict::Fail(format!("the core ended: {exit}")),
+        LinkStatus::Exited { exit, .. } => Verdict::Fail(format!("the core ended: {exit}")),
         LinkStatus::OtherVersion { app, core } => Verdict::Fail(format!("the core is {core}, this desktop {app}")),
     }
 }
@@ -90,6 +90,6 @@ mod tests {
         );
         let refused = LinkStatus::OtherVersion { app: "1.5.8".to_owned(), core: "0.1.0".to_owned() };
         assert_eq!(verdict(&refused), Verdict::Fail("the core is 0.1.0, this desktop 1.5.8".to_owned()));
-        assert!(matches!(verdict(&LinkStatus::Exited { exit: "exit code 2".to_owned() }), Verdict::Fail(_)));
+        assert!(matches!(verdict(&LinkStatus::Exited { exit: "exit code 2".to_owned(), told: false }), Verdict::Fail(_)));
     }
 }

@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use coy_presentation::listing::SessionIndex;
 use coy_presentation::mirror::{self, Batch};
@@ -18,7 +19,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::attachments::Thumbnails;
 use crate::awake::{Awake, Work};
-use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::connection::{self, Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::limits::{self, Quotas};
@@ -26,7 +27,10 @@ use crate::notifications::{self, Shown};
 use crate::prefs::Prefs;
 use crate::strings::{I18n, t};
 use crate::updates::Updates;
-use crate::windows;
+use crate::{leaving, windows};
+
+/// How long a Coy that waits leaves it before it starts another core.
+const PAUSES: [Duration; 4] = [Duration::from_secs(1), Duration::from_secs(10), Duration::from_secs(60), Duration::from_secs(600)];
 
 /// Whether the core's sessions are known: they say where the last task worked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +74,9 @@ pub struct Program {
     awake: Awake,
     /// The sessions that the person looks at, by the window that shows them.
     looks: HashMap<WindowId, Vec<String>>,
+    /// Starts another core while Coy waits without a window, and how often that was needed.
+    again: Option<Task<()>>,
+    tries: usize,
     _follows: Vec<Subscription>,
 }
 
@@ -95,12 +102,19 @@ impl Program {
             listing: Listing::Reading,
             awake: Awake::default(),
             looks: HashMap::new(),
+            again: None,
+            tries: 0,
             _follows: vec![cx.observe_self(Self::keep_awake), cx.observe_global::<Prefs>(Self::keep_awake)],
         });
         cx.set_global(Shared(program.clone()));
-        cx.on_system_notification_response(|response, cx| windows::show_session(&response.tag, cx));
+        cx.on_system_notification_response(|response, cx| windows::show_session(&response.tag, None, cx));
         program.update(cx, Self::begin);
         program
+    }
+
+    /// What it is just now, for whoever only looks.
+    pub fn now(cx: &App) -> Option<&Program> {
+        Some(cx.try_global::<Shared>()?.0.read(cx))
     }
 
     pub fn state(&self) -> &LinkState {
@@ -166,6 +180,45 @@ impl Program {
         cx.notify();
     }
 
+    /// Quits: the client goes, then the core with all that it does. The answer comes when its process is gone.
+    pub fn end(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        self.link_tasks.clear();
+        self.again = None;
+        let link = self.link.take();
+        self.has_core(None, cx);
+        cx.emit(Told::Detached);
+        cx.background_spawn(async move {
+            drop(link);
+            connection::end_core();
+        })
+    }
+
+    /// There is no core any more, and nobody sees that. A Coy that waits needs one, for the phone and for what begins by itself, so it starts one
+    /// again, with a pause that grows: one that dies again and again is not to keep the computer busy. A core that somebody has told to end takes
+    /// the desktop with it.
+    fn comes_again(&mut self, cx: &mut Context<Self>) {
+        if self.state.status == LinkStatus::Ready {
+            (self.again, self.tries) = (None, 0);
+        }
+        if !self.state.status.ended() || windows::front(cx).is_some() || windows::are_on_their_way(cx) || leaving::is_under_way(cx) {
+            return;
+        }
+        if matches!(self.state.status, LinkStatus::Exited { told: true, .. }) {
+            log::info!("the core was told to end, and nobody uses this desktop");
+            return cx.defer(leaving::go);
+        }
+        let pause = PAUSES[self.tries.min(PAUSES.len() - 1)];
+        self.tries += 1;
+        self.again = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(pause).await;
+            let _ = this.update(cx, |program, cx| {
+                if windows::front(cx).is_none() {
+                    program.connect_anew(Begin::Connect, cx);
+                }
+            });
+        }));
+    }
+
     fn has_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
         self.core = core.clone();
         Thumbnails::set_core(core.clone(), cx);
@@ -187,6 +240,7 @@ impl Program {
             Updates::of(cx).update(cx, |updates, _| updates.link(&self.state.status));
         }
         crate::smoke::observe(&self.state.status);
+        self.comes_again(cx);
         cx.emit(Told::Status);
         cx.notify();
     }

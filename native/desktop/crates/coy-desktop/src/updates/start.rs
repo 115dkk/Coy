@@ -93,6 +93,7 @@ pub fn fell_back_from(mut arguments: impl Iterator<Item = OsString>) -> Option<V
 /// This process is the desktop of its core, since that time.
 struct In {
     door: Door,
+    gate: Gate,
     since: Instant,
 }
 
@@ -138,7 +139,7 @@ pub fn go_in(here: &Here) -> UnboundedReceiver<Visit> {
             log::warn!("updates: {version} could not be started: {error}");
             continue;
         }
-        *inside() = Some(In { door, since: Instant::now() });
+        *inside() = Some(In { door, gate, since: Instant::now() });
         here.home.iter().for_each(hold);
         return visits;
     }
@@ -287,6 +288,20 @@ pub fn start_again() {
     AGAIN.store(true, Ordering::Release);
 }
 
+/// The same without a window: the next version is to wait in the tray as this one did, and this process sees to it that it does.
+static GIVES_WAY: AtomicBool = AtomicBool::new(false);
+
+/// Whether a Coy that nobody looks at may change to this version. If the starter has started this one in its place, or its program is gone, that
+/// would come back here again and again.
+pub fn can_be_tried(version: &Version) -> bool {
+    let is_there = |here: &&Here| here.home.as_ref().is_some_and(|home| home.has(version));
+    here().filter(is_there).is_some_and(|here| here.fell_back_from.as_ref() != Some(version))
+}
+
+pub fn give_way() {
+    GIVES_WAY.store(true, Ordering::Release);
+}
+
 /// The window is closed and everything is on the disk: the last thing that the program does.
 pub fn end() {
     let home = here().and_then(|here| here.home.as_ref());
@@ -300,7 +315,12 @@ pub fn end() {
     if let Some(open) = OPEN.lock().unwrap_or_else(PoisonError::into_inner).take() {
         let _ = open.unlock();
     }
-    drop(inside);
+    if let Some(inside) = inside {
+        if GIVES_WAY.load(Ordering::Acquire) {
+            return inside.gate.give_way(inside.door);
+        }
+        drop(inside.door);
+    }
     let Some(home) = home.filter(|_| AGAIN.load(Ordering::Acquire)) else { return };
     let started = programs(home).into_iter().map(|program| Command::new(program).spawn()).find(Result::is_ok);
     if started.is_none() {

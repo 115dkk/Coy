@@ -68,6 +68,8 @@ pub enum LinkStatus {
     /// Terminal: the core this desktop started ended while the desktop was attached to it (its exit in words).
     Exited {
         exit: String,
+        /// Somebody has told it to, as the setup does before it takes Coy away.
+        told: bool,
     },
 }
 
@@ -308,13 +310,14 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
     send(LinkEvent::Attached(Attachment { core, changes }));
     send(LinkEvent::Status(LinkStatus::from(&client.status())));
     tokio::spawn(take_host_role(client.clone(), language));
-    let mut exited = Box::pin(core_exit(started));
+    let heard = watch::Sender::new(true);
+    let mut exited = Box::pin(core_exit(started, heard.subscribe()));
     loop {
         let event = tokio::select! {
-            exit = &mut exited => {
+            (exit, told) = &mut exited => {
                 // The core this desktop started is gone: say how it ended, and stop the client's reconnecting, which
                 // would only knock on a closed port. Retry starts a core again.
-                send(LinkEvent::Status(LinkStatus::Exited { exit }));
+                send(LinkEvent::Status(LinkStatus::Exited { exit, told }));
                 client.close().await;
                 break;
             }
@@ -328,6 +331,7 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
         match event {
             Ok(ClientEvent::Status(status)) => {
                 let ready = matches!(status, ConnectionStatus::Ready { .. });
+                heard.send_replace(ready);
                 let closed = matches!(status, ConnectionStatus::Closed { .. });
                 send(LinkEvent::Status(LinkStatus::from(&status)));
                 if ready {
@@ -396,6 +400,48 @@ async fn keep_running(host: &impl CoreHost) {
     }
 }
 
+/// So long the core may take to end when it is told to: it stops what it does in good order, and writes that down.
+const TO_END: Duration = Duration::from_secs(20);
+
+/// Has the core that runs stop all that it does and end, and comes back when its process is gone. One that does not end in time is ended by the
+/// system. Nothing else in the program may still be connected to it. It blocks, so it is not for the thread of the windows.
+pub fn end_core() {
+    let ends = async {
+        let host = SystemHost::new(&EnsureOptions::default());
+        let Some((pid, core)) = running_core(&host).inspect_err(|error| log::warn!("nobody knows which core runs: {error}")).ok().flatten() else { return };
+        let until = tokio::time::Instant::now() + TO_END;
+        match tokio::time::timeout(TO_END, core.stop(StopMode::Force, StopReason::UserStop, None)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => log::warn!("the core was told to end: {error}"),
+            Err(_) => log::warn!("the core does not answer"),
+        }
+        while host.runs(pid) {
+            if tokio::time::Instant::now() > until {
+                log::warn!("the core {pid} did not end, so the system ends it: {:?}", coy_standby::end_other(pid));
+                break;
+            }
+            tokio::time::sleep(STOP_POLL).await;
+        }
+    };
+    on_its_own(ends);
+}
+
+/// Tells the core that runs to end, without waiting for that.
+pub fn tell_core_to_end() {
+    on_its_own(async {
+        if let Ok(Some((_, core))) = running_core(&SystemHost::new(&EnsureOptions::default())) {
+            let _ = tokio::time::timeout(Duration::from_millis(500), core.stop(StopMode::Force, StopReason::UserStop, None)).await;
+        }
+    });
+}
+
+fn on_its_own(work: impl Future<Output = ()>) {
+    match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime.block_on(work),
+        Err(error) => log::warn!("the core was not told to end: {error}"),
+    }
+}
+
 /// The machine as `ensure_core` sees it, keeping the capture of the core it starts.
 struct KeepCapture {
     inner: SystemHost,
@@ -429,13 +475,16 @@ impl CoreHost for KeepCapture {
 /// How often the desktop looks at the core it started.
 const EXIT_POLL: Duration = Duration::from_millis(250);
 
-/// Resolves with the exit, in words, of the core this desktop started; never for a core it found running.
-async fn core_exit(started: Option<SpawnCapture>) -> String {
+/// Resolves with the exit, in words, of the core this desktop started, and whether it ended because it was told to; never for a core it found
+/// running. It looks only while the core is not `heard`: a program that waits in the tray for days is not to wake up four times a second for this.
+async fn core_exit(started: Option<SpawnCapture>, mut heard: watch::Receiver<bool>) -> (String, bool) {
     let Some(capture) = started else { return std::future::pending().await };
     loop {
+        // Without the other end the link goes, and this with it.
+        let _ = heard.wait_for(|heard| !heard).await;
         let record = capture.snapshot();
         if record.exited_at.is_some() {
-            return exit_words(&capture);
+            return (exit_words(&capture), capture.summary().exit_code == Some(0));
         }
         tokio::time::sleep(EXIT_POLL).await;
     }
@@ -1056,10 +1105,10 @@ pub(crate) mod tests {
         assert!(state.on_status(1, LinkStatus::Ready));
         assert!(state.on_status(1, LinkStatus::Reconnecting { attempt: 1 }));
         assert!(!state.offers(Begin::Connect), "the client reconnects on its own");
-        assert!(state.on_status(1, LinkStatus::Exited { exit: "killed by signal SIGKILL".into() }));
+        assert!(state.on_status(1, LinkStatus::Exited { exit: "killed by signal SIGKILL".into(), told: false }));
         assert!(state.offers(Begin::Connect) && !state.offers(Begin::Replace), "no other core to stop");
         assert!(!state.on_status(1, LinkStatus::Closed { reason: "coy: client closed".into(), own_core: false }), "an ended link keeps its first cause");
-        assert_eq!(state.status, LinkStatus::Exited { exit: "killed by signal SIGKILL".into() });
+        assert_eq!(state.status, LinkStatus::Exited { exit: "killed by signal SIGKILL".into(), told: false });
     }
 
     #[test]

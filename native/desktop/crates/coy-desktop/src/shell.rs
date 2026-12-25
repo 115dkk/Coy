@@ -542,6 +542,12 @@ impl Shell {
         }
     }
 
+    /// The person wants a new task from outside.
+    pub fn begin_a_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_task(window, cx);
+        self.show_conversation(window, cx);
+    }
+
     /// Whether a tab has this session.
     pub fn has_session(&self, thread: &str) -> bool {
         self.tabs.iter().any(|tab| tab.thread_id.as_deref() == Some(thread))
@@ -1063,7 +1069,7 @@ impl Shell {
         let elsewhere = windows::with_session(thread, Some(cx.entity_id()), cx).is_some();
         if elsewhere {
             let thread = thread.to_owned();
-            cx.defer(move |cx| windows::show_session(&thread, cx));
+            cx.defer(move |cx| windows::show_session(&thread, None, cx));
         }
         elsewhere
     }
@@ -1707,7 +1713,7 @@ impl Shell {
                 (true, t_with(cx, "Reconnecting (attempt {{attempt}})", &[("attempt", coy_i18n::Arg::Int(attempt))]), Some(t(cx, "Trying now…")))
             }
             LinkStatus::Closed { reason, .. } => (false, t(cx, "Connection lost"), Some(SharedString::from(reason.clone()))),
-            LinkStatus::Exited { exit } => {
+            LinkStatus::Exited { exit, .. } => {
                 (false, t(cx, "Connection lost"), Some(t_with(cx, "The core stopped: {{reason}}", &[("reason", coy_i18n::Arg::Str(exit))])))
             }
             LinkStatus::OtherVersion { app: ours, core } => {

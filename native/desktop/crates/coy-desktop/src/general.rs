@@ -1,5 +1,5 @@
 //! Settings, General: what holds for the whole program. What Coy knows of the person (`about_you.rs`), whether the computer stays awake
-//! while Coy works on it, whether dots beside a conversation stand for the person's messages, whether page tabs open the web and what is stored there, what becomes of
+//! while Coy works on it, what closing the window does (`standby.rs`), whether dots beside a conversation stand for the person's messages, whether page tabs open the web and what is stored there, what becomes of
 //! the provider's cache (`prompt_cache.rs`), how large a context is (`context_settings.rs`), whether the core compacts a conversation by itself, and how long
 //! it keeps sessions (`retention.rs`). To compact is to put a summary in place of what was said, so a person who wants to choose the
 //! moment switches it off and compacts from the composer's context button.
@@ -22,6 +22,7 @@ use crate::prefs::Prefs;
 use crate::prompt_cache::CacheGroup;
 use crate::prompt_rail;
 use crate::retention::SessionsGroup;
+use crate::standby;
 use crate::strings::t;
 use crate::task_folder::list::TaskFolders;
 use crate::theme::AppTheme;
@@ -72,6 +73,7 @@ impl GeneralPanel {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let cache = cx.new(|cx| CacheGroup::new(None, cx));
         cx.observe(&cache, |_, _, cx| cx.notify()).detach();
+        standby::follow(cx).into_iter().for_each(Subscription::detach);
         let sizes = cx.new(|cx| ContextSizes::new(None, cx));
         let folders = cx.new(|cx| TaskFolders::new(None, cx));
         let mut panel = GeneralPanel { core: None, data: SiteData::Kept, compaction: None, error: None, cache, sizes, about: None, sessions: None, folders };
@@ -118,6 +120,7 @@ impl GeneralPanel {
             self.data = SiteData::Kept;
         }
         self.compaction(None, cx);
+        standby::read_again(cx);
         self.cache.update(cx, |cache, cx| cache.read(cx));
         self.read_about(cx);
         self.sizes.update(cx, |sizes, cx| sizes.read(cx));
@@ -242,6 +245,7 @@ impl Render for GeneralPanel {
             .children(self.error.clone().map(|detail| widgets::error_notice(detail, None, &app)))
             .child(about)
             .child(widgets::card(vec![awake], &app))
+            .children(standby::group(&app, cx))
             .child(widgets::group(t(cx, "Conversation"), None, vec![rail], &app))
             .children(web)
             .children((!self.cache.read(cx).is_empty()).then(|| self.cache.clone()))

@@ -1,27 +1,59 @@
-//! How the program ends (docs/adr/0033): all windows close together, once the documents of each can go, and nothing is lost of how they stood.
-//! So Coy starts again for another version, as soon as nothing is in the way of that in any window.
+//! How the program ends (docs/adr/0033, decision 9): all windows close together, once the documents of each can go, and nothing is lost of how
+//! they stood. So Coy starts again for another version, as soon as nothing is in the way of that in any window. And so it quits: then nothing of
+//! it is left, neither the core nor what works for it. When a task runs, the person says whether to stop it or to wait for it. That is asked in the
+//! window in front, or in a small one where Coy waits in the tray.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use coy_i18n::Arg;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::*;
+use mixdog_app_protocol::v2::reach::ReachState;
+use mixdog_app_server_client::{CallOptions, ProtocolClient, engine::Client};
 use mixdog_protocol::SectionName;
+use serde_json::json;
 
-use crate::connection::LinkStatus;
+use crate::confirm::{self, Choice};
+use crate::connection::{self, Core, LinkStatus};
+use crate::prefs::Prefs;
 use crate::program::{Listing, Program};
 use crate::shell::Shell;
+use crate::small_window::{self, Asks};
+use crate::strings::{t, t_with};
 use crate::updates::state::Mark;
 use crate::updates::{Updates, UpdatesEvent, WaitsFor, start};
-use crate::{windows, workbench};
+use crate::widgets::Look;
+use crate::{standby, windows, workbench};
 
 /// How often it is looked whether the restart that the person wants can come.
 const LOOKS: Duration = Duration::from_secs(2);
 /// So often in a row nothing may be in the way before it comes: between two prompts that wait in a queue there is a moment without work.
 const CALM: u32 = 2;
+/// So long the core may take to say who needs Coy. Then the person is asked without it.
+const ANSWERS: Duration = Duration::from_secs(1);
+
+/// What the small window says, and the icon, while Coy waits for its tasks to quit.
+pub const WHEN_DONE: &str = "Coy quits when the tasks are done";
+
+/// Who needs a Coy that is open or waits: what it is called in the preferences, and what the person is told.
+const NEEDS: [(&str, &str); 2] = [
+    ("phone", "Your phone can connect to this computer only while Coy is open or waits in the tray."),
+    ("automation", "Automations run only while Coy is open or waits in the tray."),
+];
 
 #[derive(Default)]
 struct Leaving {
     /// Looks whether the restart can come, for as long as the person wants it.
     waiting: Option<Task<()>>,
+    /// Looks whether a Coy that waits in the tray can become the next version.
+    renews: Option<Task<()>>,
+    /// Looks whether the tasks are done, with the small window that says so. The windows are closed.
+    quits: Option<(Task<()>, Option<AnyWindowHandle>)>,
+    /// The person is being asked.
+    asks: bool,
+    /// Nothing keeps the program any more.
+    goes: bool,
     _hears: Vec<Subscription>,
 }
 
@@ -39,6 +71,10 @@ pub fn begin(cx: &mut App) {
         }),
         cx.observe(&updates, |_, cx| note_what_is_in_the_way(cx)),
         cx.observe(&program, |_, cx| note_what_is_in_the_way(cx)),
+        cx.on_app_quit(|cx| {
+            windows::keep_all(cx);
+            std::future::ready(())
+        }),
     ];
     cx.default_global::<Leaving>()._hears = hears;
 }
@@ -81,6 +117,39 @@ pub fn note_what_is_in_the_way(cx: &mut App) {
         let in_the_way = in_the_way(cx);
         say(in_the_way, cx);
     }
+    renew_unseen(cx);
+}
+
+/// Whether nobody would notice if Coy became the next version now: that is ready, and Coy waits without a window and without work.
+fn can_renew(cx: &mut App) -> bool {
+    let is_ready = matches!(Updates::of(cx).read(cx).seen().mark(), Some(Mark::Ready(version)) if start::can_be_tried(&version));
+    is_ready && standby::is_unseen(cx) && !is_under_way(cx) && in_the_way(cx).is_none()
+}
+
+/// A Coy that is never closed would otherwise never change. The version that does not start is noted, so it is not ready any more after that.
+fn renew_unseen(cx: &mut App) {
+    if cx.default_global::<Leaving>().renews.is_some() || !can_renew(cx) {
+        return;
+    }
+    let looks = cx.spawn(async move |cx| {
+        let mut calm = 0;
+        while calm < CALM {
+            cx.background_executor().timer(LOOKS).await;
+            if !cx.update(can_renew) {
+                break;
+            }
+            calm += 1;
+        }
+        cx.update(|cx| {
+            cx.default_global::<Leaving>().renews = None;
+            if calm == CALM {
+                log::info!("updates: the next version is ready, and nobody uses this one");
+                start::give_way();
+                shut(cx, |cx| cx.quit());
+            }
+        });
+    });
+    cx.default_global::<Leaving>().renews = Some(looks);
 }
 
 fn say(in_the_way: Option<WaitsFor>, cx: &mut App) {
@@ -139,30 +208,16 @@ fn stay(cx: &mut App) {
 /// nothing is left of this.
 fn start_again(cx: &mut App) {
     wait(false, cx);
-    close_all(cx, |cx| {
+    ask_all(cx, |cx| {
         start::start_again();
-        cx.quit();
+        shut(cx, |cx| cx.quit());
     });
 }
 
-/// Closes all windows, and does `then` before they are gone. Each document of each window is asked first, and if one stays, all of them do.
-pub fn close_all(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
-    let all = windows::all(cx);
+/// Does `then` once every document of every window can go. If the person thinks better of it at one of them, all stay as they are.
+fn ask_all(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
     // Whoever has asked for it may be in the middle of something.
-    cx.defer(move |cx| {
-        ask_each(all.clone(), cx, move |cx| {
-            windows::keep_all(cx);
-            for (window, _) in all {
-                let _ = window.update(cx, |_, window, cx| workbench::end(window, cx));
-            }
-            // What the documents have told the core is to get there.
-            cx.spawn(async move |cx| {
-                cx.background_executor().timer(workbench::LEAVE).await;
-                cx.update(then);
-            })
-            .detach();
-        });
-    });
+    cx.defer(move |cx| ask_each(windows::all(cx), cx, then));
 }
 
 fn ask_each(mut windows: Vec<(AnyWindowHandle, Entity<Shell>)>, cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
@@ -171,4 +226,235 @@ fn ask_each(mut windows: Vec<(AnyWindowHandle, Entity<Shell>)>, cx: &mut App, th
     let _ = window.update(cx, |_, window, cx| {
         workbench::ask_to_go(window, cx, move |_, cx| cx.defer(move |cx| ask_each(windows, cx, then)));
     });
+}
+
+/// Closes all windows, whose documents were asked, and does `then` once they are gone.
+fn shut(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
+    cx.default_global::<Leaving>().goes = true;
+    standby::refresh(cx);
+    close_windows(cx, then);
+}
+
+fn close_windows(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
+    windows::keep_all(cx);
+    let all = windows::all(cx);
+    for (window, _) in &all {
+        let _ = window.update(cx, |_, window, cx| workbench::end(window, cx));
+    }
+    cx.spawn(async move |cx| {
+        // What the documents have told the core is to get there.
+        if !all.is_empty() {
+            cx.background_executor().timer(workbench::LEAVE).await;
+        }
+        for (window, _) in all {
+            let _ = window.update(cx, |_, window, _| window.remove_window());
+        }
+        cx.update(then);
+    })
+    .detach();
+}
+
+/// The program ends, whatever comes.
+pub fn is_going(cx: &App) -> bool {
+    cx.try_global::<Leaving>().is_some_and(|leaving| leaving.goes)
+}
+
+/// It ends, or waits for its tasks to do so.
+pub fn is_under_way(cx: &App) -> bool {
+    is_going(cx) || waits_to_quit(cx)
+}
+
+pub fn waits_to_quit(cx: &App) -> bool {
+    cx.try_global::<Leaving>().is_some_and(|leaving| leaving.quits.is_some())
+}
+
+/// The person wants to quit.
+pub fn quit(cx: &mut App) {
+    if is_under_way(cx) || std::mem::replace(&mut cx.default_global::<Leaving>().asks, true) {
+        return;
+    }
+    let needs = who_needs_it(cx);
+    cx.spawn(async move |cx| {
+        let needs = needs.await;
+        cx.update(|cx| {
+            // The windows ask for their documents one at a time, each of them once.
+            cx.default_global::<Leaving>().asks = false;
+            ask_all(cx, |cx| {
+                if !std::mem::replace(&mut cx.default_global::<Leaving>().asks, true) {
+                    ask(needs, cx);
+                }
+            });
+        });
+    })
+    .detach();
+}
+
+/// Somebody else has the program end, as the setup does that takes it away. Only what is not saved is asked for.
+pub fn quit_unasked(cx: &mut App) {
+    ask_all(cx, go);
+}
+
+/// Who needs Coy and was not named to the person yet. They are told once, and again when somebody else needs it.
+fn who_needs_it(cx: &App) -> Task<Vec<usize>> {
+    let told = Prefs::get(cx).told_at_quit.clone();
+    let Some(program) = Program::now(cx) else { return Task::ready(Vec::new()) };
+    let core = program.core().filter(|_| program.state().status == LinkStatus::Ready && NEEDS.iter().any(|(name, _)| !told.iter().any(|told| told == name)));
+    // Its clock is one of the link's own threads.
+    let ask = |client: Arc<Client>| async move { tokio::time::timeout(ANSWERS, Core::who_needs_it(client)).await };
+    let Some(asked) = core.map(|core| core.spawn(ask(core.client.clone()))) else {
+        return Task::ready(Vec::new());
+    };
+    cx.spawn(async move |_| {
+        let needs = asked.await.and_then(Result::ok).unwrap_or_default();
+        (0..NEEDS.len()).filter(|at| needs[*at] && !told.iter().any(|told| told == NEEDS[*at].0)).collect()
+    })
+}
+
+impl Core {
+    /// In the order of [`NEEDS`]: whether a phone may connect, and whether an automation is on.
+    async fn who_needs_it(client: Arc<Client>) -> [bool; NEEDS.len()] {
+        let reach = client.call_raw("reach/read", json!({}), CallOptions::default()).await;
+        let reach = reach.ok().and_then(|reach| serde_json::from_value::<ReachState>(reach).ok());
+        let automations = Core::automations(client).await.unwrap_or_default();
+        [reach.is_some_and(|reach| reach.enabled && !reach.phones.is_empty()), automations.iter().any(|automation| automation.on)]
+    }
+}
+
+fn ask(needs: Vec<usize>, cx: &mut App) {
+    let (working, waiting) = standby::at_work(cx);
+    let tasks = working + waiting.len();
+    let count = |cx: &App, words: &str, count: usize| t_with(cx, words, &[("count", Arg::Int(count as i64))]);
+    let commands = if tasks == 0 { commands(cx) } else { 0 };
+    let mut about: Vec<SharedString> = Vec::new();
+    about.extend((tasks > 0).then(|| count(cx, "Tasks running: {{count}}. They stop if you quit now.", tasks)));
+    about.extend((commands > 0).then(|| count(cx, "Background commands running: {{count}}. They stop if you quit now.", commands)));
+    about.extend(needs.iter().map(|at| t(cx, NEEDS[*at].1)));
+    if about.is_empty() {
+        return go(cx);
+    }
+    let when_done = (tasks > 0).then(|| (t(cx, "Quit when tasks are done"), ButtonVariant::Primary, Look::Primary));
+    let quits = if tasks > 0 { "Stop and quit" } else { standby::QUIT };
+    let quits = (t(cx, quits), ButtonVariant::Danger, Look::Danger);
+    let ways: Vec<_> = when_done.into_iter().chain([quits]).collect();
+    let last = ways.len() - 1;
+    let act = move |at: Option<usize>, cx: &mut App| {
+        cx.default_global::<Leaving>().asks = false;
+        let Some(at) = at else { return };
+        if !needs.is_empty() {
+            Prefs::update(cx, |prefs| prefs.told_at_quit.extend(needs.iter().map(|at| NEEDS[*at].0.to_owned())));
+        }
+        if at == last { go(cx) } else { quit_when_done(cx) }
+    };
+    let title = t(cx, standby::QUIT);
+    if let Some((window, _)) = windows::front(cx) {
+        let _ = window.update(cx, |_, window, cx| {
+            window.activate_window();
+            let about = about.join("\n").into();
+            let ways = ways.into_iter().map(|(label, look, _)| (label, look)).collect();
+            confirm::ask_for(Choice { title, about, more: None, ways }, window, cx, move |at, _, cx| act(at, cx));
+        });
+    } else {
+        let ways = std::iter::once((t(cx, "Cancel"), Look::Plain)).chain(ways.into_iter().map(|(label, _, look)| (label, look))).collect();
+        let program = Program::of(cx);
+        let asks = Asks { title, about: Box::new(move |_| about.clone()), ways };
+        let opening = small_window::open(asks, &program, cx, move |at, cx| act(at.and_then(|at| at.checked_sub(1)), cx));
+        cx.spawn(async move |cx| {
+            // There is no display to ask on.
+            if opening.await.is_none() {
+                cx.update(go);
+            }
+        })
+        .detach();
+    }
+}
+
+/// The background commands that run.
+fn commands(cx: &App) -> usize {
+    let commands = Program::now(cx).and_then(Program::core).and_then(|core| core.section(SectionName::HostShellJobs, None));
+    commands.and_then(|section| Some(section["jobs"].as_array()?.len())).unwrap_or_default()
+}
+
+/// Closes the windows, and quits once no task runs and none waits for the person. A small window says so for as long as that takes.
+fn quit_when_done(cx: &mut App) {
+    let looks = cx.spawn(async move |cx| {
+        let mut calm = 0;
+        while calm < CALM {
+            cx.background_executor().timer(LOOKS).await;
+            cx.update(|cx| calm = if standby::at_work(cx) == (0, Vec::new()) { calm + 1 } else { 0 });
+        }
+        cx.update(go);
+    });
+    cx.default_global::<Leaving>().quits = Some((looks, None));
+    standby::refresh(cx);
+    let program = Program::of(cx);
+    let goes_on = |cx: &App| standby::goes_on(cx).into_iter().map(|(_, line)| line).collect();
+    let ways = vec![(t(cx, "Do not quit"), Look::Plain), (t(cx, "Quit now"), Look::Danger)];
+    let asks = Asks { title: t(cx, WHEN_DONE), about: Box::new(goes_on), ways };
+    let opening = small_window::open(asks, &program, cx, |at, cx| if at == Some(1) { go(cx) } else { stay_open(cx) });
+    cx.spawn(async move |cx| {
+        let small = opening.await;
+        cx.update(|cx| {
+            if let Some(quits) = &mut cx.default_global::<Leaving>().quits {
+                quits.1 = small;
+                close_windows(cx, |_| ());
+            }
+        });
+    })
+    .detach();
+}
+
+/// The person does not want to quit any more.
+pub fn stay_open(cx: &mut App) {
+    if goes_on(cx) {
+        windows::show(None, cx).detach();
+    }
+}
+
+/// Coy is not to quit when its tasks are done: the person has said so, or has opened a window. Gives back whether it was to.
+pub fn goes_on(cx: &mut App) -> bool {
+    let Some((_, small)) = cx.default_global::<Leaving>().quits.take() else { return false };
+    if let Some(small) = small {
+        cx.defer(move |cx| {
+            let _ = small.update(cx, |_, window, _| window.remove_window());
+        });
+    }
+    standby::refresh(cx);
+    true
+}
+
+/// Quits. Nobody is asked any more: the windows close, the core stops what it does and ends, and then this program does.
+pub fn go(cx: &mut App) {
+    if is_going(cx) {
+        return;
+    }
+    let small = cx.default_global::<Leaving>().quits.take().and_then(|(_, small)| small);
+    shut(cx, move |cx| {
+        if let Some(small) = small {
+            let _ = small.update(cx, |_, window, _| window.remove_window());
+        }
+        let ended = Program::of(cx).update(cx, |program, cx| program.end(cx));
+        cx.spawn(async move |cx| {
+            ended.await;
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+}
+
+/// The person's session on this computer ends, or somebody ends this program by a signal. Nobody can be asked, and nothing is waited for: what was
+/// typed is kept, and the core hears that it is to end as well.
+pub fn at_once(cx: &mut App) {
+    cx.default_global::<Leaving>().goes = true;
+    windows::keep_all(cx);
+    connection::tell_core_to_end();
+    cx.quit();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn what_it_says_is_in_the_catalogs() {
+        let words = super::NEEDS.map(|(_, words)| words).into_iter().chain([super::WHEN_DONE]);
+        assert_eq!(crate::strings::tests::untranslated(words), Vec::<String>::new());
+    }
 }

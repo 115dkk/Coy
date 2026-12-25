@@ -219,6 +219,14 @@ What a version does when its desktop has reached its core. A start that ends wit
 What makes one start of Coy the desktop of its core and has every later one hand over to it and end (`coy-standby`, ADR 0033). It lies in the folder where the core says how it is reached, not in the Home, so an unpacked Coy has one as well.
 _Avoid_: single instance, mutex
 
+**Standby**:
+What Coy is in while it runs without a window and is seen by its icon in the tray (ADR 0033). Its core works, and notifications, the phone and the automations go on.
+_Avoid_: background mode, minimized
+
+**Quit**:
+To end all of Coy: the desktop, its core and the engines. To close the last window is one thing or the other, as the person has said.
+_Avoid_: close (that is a window's)
+
 **Proof**:
 The file beside a release's archives (`coy-<version>.sigstore.json`) that shows that the release workflow on `main` made them. An installed Coy takes nothing without it.
 _Avoid_: signature (nothing of Coy is signed), checksum

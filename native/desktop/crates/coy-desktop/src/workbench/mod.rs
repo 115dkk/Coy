@@ -22,7 +22,7 @@ use gpui_kit::*;
 use crate::connection::Core;
 use crate::strings::t;
 use crate::theme::AppTheme;
-use crate::windows;
+use crate::{standby, windows};
 
 mod became;
 pub mod changes_view;
@@ -215,11 +215,17 @@ pub(crate) fn step_document(by: isize, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Closes the window, once its documents can go.
+/// Closes the window, once its documents can go. With the last one Coy waits in the tray or quits, as the person has said.
 pub fn close_window(window: &mut Window, cx: &mut App) {
-    if workbench(cx).is_none_or(|workbench| Workbench::may_close(workbench, window, cx)) {
+    if may_close(window, cx) {
         window.remove_window();
     }
+}
+
+/// Whether the window can close now. Otherwise it closes, or not, when the person has answered.
+fn may_close(window: &mut Window, cx: &mut App) -> bool {
+    let is_the_last = windows::is_the_last(window.window_handle().window_id(), cx);
+    (!is_the_last || standby::close_the_last(window, cx)) && workbench(cx).is_none_or(|workbench| Workbench::may_close(workbench, window, cx))
 }
 
 /// Asks the documents of this window whether they can go, and does `then` once all of them can. They are still there, since the person may think
@@ -344,8 +350,7 @@ impl Workbench {
         cx.default_global::<Benches>().0.insert(id, (bench, Here::default()));
         cx.on_release(move |_, cx| drop(cx.default_global::<Benches>().0.remove(&id))).detach();
         keys::bind(cx);
-        let this = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| this.upgrade().is_none_or(|workbench| Workbench::may_close(workbench, window, cx)));
+        window.on_window_should_close(cx, may_close);
         let prefs = BenchPrefs::get(cx).clone();
         let side_keys = cx.focus_handle();
         let hears = vec![
