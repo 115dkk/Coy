@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use coy_page_link::{Shows, Side, side};
+use coy_page_link::{Shows, Side, at_home, side};
 use url::{Origin, Url};
 
 /// How long after a click or a key a page of the web may lead to this computer. A person who signs in waits for as long.
@@ -71,7 +71,8 @@ pub struct Hand {
     at: Option<Instant>,
     /// The page has opened something for it.
     used: bool,
-    /// The last one in the pages that the tab came here from, and whose the page of this computer was that it left for the web.
+    /// The last one in the pages that the tab came here from, or when the person led it to one, and whose the page of this computer was that it
+    /// left for the web.
     before: Option<Instant>,
     home: Option<Origin>,
 }
@@ -79,6 +80,14 @@ pub struct Hand {
 impl Hand {
     pub fn acts(&mut self) {
         (self.at, self.used) = (Some(Instant::now()), false);
+    }
+
+    /// The person leads the tab to an address: they have typed it, have pressed a link to it elsewhere in Coy, or load it anew. For a server of
+    /// this computer that is as good as a click in its page, for many a one sends whoever comes to the web to sign in, and gets them back at once.
+    pub fn leads_to(&mut self, url: &Url) {
+        if let Some(home) = Some(url).filter(|url| at_home(url)).map(Url::origin).filter(Origin::is_tuple) {
+            (self.before, self.home) = (Some(Instant::now()), Some(home));
+        }
     }
 
     /// The button that went down comes up. What the page has opened in between was all of it.
@@ -112,8 +121,9 @@ impl Hand {
 
     /// The tab goes from the page at `url` to one of the other engine, which nobody has touched yet.
     pub fn goes_over(&mut self, from: Shows, url: Option<&Url>) {
-        let home = url.filter(|_| from == Shows::Here).map(Url::origin).or(self.home.take());
-        *self = Hand { before: self.at.or(self.before), home, ..Hand::default() };
+        // A server that sends whoever comes on at once has no page there yet, and the empty one is nobody's.
+        let home = url.filter(|_| from == Shows::Here).map(Url::origin).filter(Origin::is_tuple).or(self.home.take());
+        *self = Hand { before: self.at.max(self.before), home, ..Hand::default() };
     }
 }
 
@@ -246,6 +256,31 @@ mod tests {
         let mut hand = Hand::default();
         hand.goes_over(Shows::Here, Some(&home));
         assert!(!hand.leads_home(&home, later(0)), "nobody has pressed anything at all");
+    }
+
+    #[test]
+    fn an_address_that_was_typed_is_as_good_as_a_click_for_its_server() {
+        let (home, later) = (url("http://localhost:3000/"), |seconds| Instant::now() + Duration::from_secs(seconds));
+        // Its server sends the tab to the web at once, before there is a page of it.
+        for there in [None, Some(url("about:blank")), Some(home.clone())] {
+            let mut hand = Hand::default();
+            hand.leads_to(&home);
+            assert!(!hand.was_there(later(0)), "that is no click in the page");
+            hand.goes_over(Shows::Here, there.as_ref());
+            assert!(hand.leads_home(&url("http://localhost:3000/done?code=1"), later(1)), "{there:?}");
+            assert!(!hand.leads_home(&url("http://localhost:9000/"), later(1)) && !hand.leads_home(&home, later(11)));
+        }
+        // A click of long ago does not take away from what was done just now.
+        let mut hand = Hand { at: Some(Instant::now()), ..Hand::default() };
+        hand.before = Some(later(60));
+        hand.home = Some(home.origin());
+        hand.goes_over(Shows::Here, None);
+        assert!(hand.leads_home(&home, later(61)));
+        for web in ["https://example.com/", "about:blank"] {
+            let mut hand = Hand::default();
+            hand.leads_to(&url(web));
+            assert!(!hand.leads_home(&home, later(0)), "{web}");
+        }
     }
 
     #[test]
