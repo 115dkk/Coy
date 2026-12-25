@@ -10,10 +10,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use coy_frame_channel::{FrameReader, InputEvent};
-use coy_page_link::{Folders, PageClient, ToDesktop};
+use coy_page_link::{Folders, PageClient, Shows, ToDesktop};
 
 use serde_json::json;
-use support::{accept, data, follow, listen};
+use support::{accept, data, follow, listen, listen_for};
 
 const SOON: Duration = Duration::from_secs(30);
 
@@ -102,6 +102,38 @@ fn it_shows_a_page_rests_and_goes_with_its_core() {
     assert!(well && said.starts_with(BEHIND) && said.trim_end().lines().count() == 1, "{said}");
     drop(frames);
     assert!(FrameReader::open(&folders.frames(), &name).is_err(), "the frames are still there");
+}
+
+/// As the core starts them. The two have a folder of Coy's in common and nothing else.
+#[test]
+fn two_engines_run_side_by_side_and_each_has_its_own_folders() {
+    let data = data("two");
+    let engines = [Shows::Here, Shows::Web].map(|shows| {
+        let (listener, line) = listen_for(&data, shows);
+        let program = Program::start(&line, data.clone());
+        let mut core = accept(&listener);
+        core.take_on();
+        (shows, core, program)
+    });
+    let mut frames = Vec::new();
+    let mut engines = engines.map(|(shows, mut core, program)| {
+        let url = if shows == Shows::Web { "https://example.com/" } else { "http://localhost:3000/" };
+        let answer = core.attach(json!({"url": url, "engine": shows}));
+        let (client, incoming) = PageClient::connect(answer["address"].as_str().unwrap(), answer["token"].as_str().unwrap());
+        let said = follow(incoming);
+        let Ok(ToDesktop::Ready { frames: name, .. }) = said.recv_timeout(SOON) else { panic!("not ready") };
+        FrameReader::open(&Folders::of(&data, shows).frames(), &name).unwrap();
+        frames.push(name);
+        (core, program, client)
+    });
+    assert!(FrameReader::open(&Folders::of(&data, Shows::Here).frames(), &frames[1]).is_err(), "the web's frames are in the other's folder");
+    for (core, program, _) in &mut engines {
+        core.socket.close(None).unwrap();
+        while core.socket.read().is_ok() {}
+        let (well, said) = program.ends();
+        // On a system without a fence the second one does not get as far as this.
+        assert!(well && said.starts_with(BEHIND), "{said}");
+    }
 }
 
 #[test]

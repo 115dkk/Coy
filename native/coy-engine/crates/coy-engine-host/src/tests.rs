@@ -4,7 +4,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use coy_frame_channel::{FrameReader, InputEvent};
-use coy_page_link::{Choice, DialogKind, Edit, Facts, Files, Menu, PageClient, ToDesktop, ToEngine};
+use coy_page_link::{Choice, DialogKind, Edit, Facts, Files, Menu, PageClient, Shows, ToDesktop, ToEngine};
 use serde_json::{Value, json};
 
 use crate::core::{Core, End};
@@ -20,7 +20,7 @@ mod stand_in;
 mod support;
 
 use stand_in::{BUTTONS, Button, FIELD, REDIRECT, StandIn, THINGS, Thing, button, thing};
-use support::{ATTACH, FakeCore, accept, follow, listen};
+use support::{ATTACH, FakeCore, accept, follow, listen, listen_for};
 
 const SOON: Duration = Duration::from_secs(30);
 const HERE: &str = "http://localhost:3000/a";
@@ -43,14 +43,18 @@ impl Drop for Running {
 }
 
 fn host<E: Engine>(limits: Limits, engine: impl FnOnce(Waker) -> E + Send + 'static) -> (Running, FakeCore) {
-    let (listener, start) = listen(&support::data("none"));
+    host_that(Shows::Here, limits, engine)
+}
+
+fn host_that<E: Engine>(shows: Shows, limits: Limits, engine: impl FnOnce(Waker) -> E + Send + 'static) -> (Running, FakeCore) {
+    let (listener, start) = listen_for(&support::data("none"), shows);
     let start = Start::read(start.as_bytes()).unwrap();
     let host = thread::spawn(move || {
         let queue = queue();
         let waker = Waker::new(queue.0.clone());
         let engine = engine(waker.clone());
         let core = Core::connect(&start, queue.0.clone(), SOON, || {}).unwrap();
-        Host::new(engine, core, waker, queue, std::env::temp_dir(), limits).run()
+        Host::new(start.shows, engine, core, waker, queue, std::env::temp_dir(), limits).run()
     });
     let mut core = accept(&listener);
     core.take_on();
@@ -287,6 +291,77 @@ fn a_page_that_lands_elsewhere_is_never_shown_there() {
 }
 
 #[test]
+fn the_engine_of_the_web_shows_the_web_and_leaves_this_computer_to_the_other() {
+    const WEB: &str = "https://example.com/a";
+    let (_host, mut core) = host_that(Shows::Web, LIMITS, |_| StandIn::new(Shows::Web));
+    for url in [HERE, "http://192.168.0.1/", "http://user@example.com/", "http://router/", "file:///etc/passwd"] {
+        let answer = core.ask(ATTACH, json!({"url": url, "engine": "web"}));
+        assert_eq!(answer["error"], json!({"code": -32602, "message": "the address is not one of the web"}), "{url}");
+    }
+    let mut desktop = Desktop::at(&core.attach(json!({"url": WEB, "engine": "web"})));
+    desktop.arrives(WEB);
+    desktop.press(Button::Next);
+    desktop.arrives("https://example.com/page-1");
+    desktop.press(Button::Elsewhere);
+    assert_eq!(desktop.elsewhere(), "http://localhost:3000/link");
+    for typed in ["http://127.0.0.1:8080/", "http://nas.local/", "https://user:secret@example.com/"] {
+        desktop.say(ToEngine::Navigate { url: typed.into() });
+        assert_eq!(desktop.elsewhere(), typed);
+    }
+    desktop.press(Button::NewTab);
+    assert_eq!(desktop.hears(|message| if let ToDesktop::Open { url } = message { Some(url.clone()) } else { None }), "https://example.com/tab");
+    // A page of this computer that the engine is at all the same is seen by nobody, and goes back.
+    desktop.press(Button::Redirect);
+    let mut named = None;
+    loop {
+        match desktop.said.recv_timeout(SOON).expect("the page does not come back") {
+            ToDesktop::Elsewhere { url } => assert_eq!(named.replace(url), None),
+            ToDesktop::Facts(facts) => {
+                assert!(!facts.url.contains("localhost") && !facts.title.contains("localhost"), "{facts:?}");
+                if named.is_some() && !facts.loading {
+                    assert_eq!(facts.url, "https://example.com/page-1");
+                    break;
+                }
+            }
+            ToDesktop::Copied { .. } | ToDesktop::Dialog(_) | ToDesktop::Files(_) => panic!("a page of this computer was heard"),
+            _ => {}
+        }
+    }
+    assert_eq!(named.as_deref(), Some("http://localhost:3000/landed"));
+    // The empty page is for either.
+    desktop.say(ToEngine::Navigate { url: "about:blank".into() });
+    desktop.arrives("about:blank");
+}
+
+#[test]
+fn an_engine_takes_no_page_that_is_meant_for_the_other() {
+    for (shows, url, other) in [(Shows::Here, HERE, json!("web")), (Shows::Web, "https://example.com/", json!("here"))] {
+        let (_host, mut core) = host_that(shows, LIMITS, move |_| StandIn::new(shows));
+        let answer = core.attach(json!({"url": url, "engine": shows}));
+        // Nor the way back to a page of its own, for whoever asks takes it for one of the other's.
+        for page in [None, Some(&answer["pageId"])] {
+            let refused = core.ask(ATTACH, json!({"url": url, "engine": other, "pageId": page}));
+            assert_eq!(refused["error"]["code"], -32602, "{refused}");
+            assert!(refused["error"]["message"].as_str().unwrap().starts_with("this engine shows pages of "), "{refused}");
+        }
+        assert_eq!(core.ask(ATTACH, json!({"url": url, "engine": "both"}))["error"]["code"], -32602);
+        // Whoever does not say means the one of this computer.
+        let unsaid = core.ask(ATTACH, json!({"url": url}));
+        assert_eq!(unsaid["result"].is_object(), shows == Shows::Here, "{unsaid}");
+    }
+}
+
+#[test]
+fn only_the_engine_of_this_computer_goes_on_without_a_fence() {
+    let (fence, none) = (Ok("a wall".to_owned()), Err("no stones".to_owned()));
+    for shows in [Shows::Here, Shows::Web] {
+        assert_eq!(crate::said_of(&fence, shows).unwrap(), "INFO the engine is behind its fence: a wall");
+    }
+    assert!(crate::said_of(&none, Shows::Here).unwrap().starts_with("WARN "));
+    assert!(crate::said_of(&none, Shows::Web).unwrap_err().contains("no stones"));
+}
+
+#[test]
 fn a_dialog_waits_for_its_answer_and_outlives_its_desktop() {
     let (_host, mut core) = stand_in(LIMITS);
     let mut desktop = Desktop::at(&core.attach(json!({"url": HERE})));
@@ -482,6 +557,9 @@ impl Engine for Counting {
     fn open(&mut self, url: &url::Url, tell: Tell) -> Result<Self::Page, EngineError> {
         if url.path() == "/refused" { Err(EngineError("no context".into())) } else { self.0.open(url, tell) }
     }
+    fn connects(&mut self, url: &url::Url) -> Result<(), EngineError> {
+        self.0.connects(url)
+    }
     fn turn(&mut self) {
         let _ = self.1.send(());
         self.0.turn();
@@ -527,6 +605,9 @@ impl Engine for Echoing {
         self.1 = Some(tell.clone());
         self.0.open(url, tell)
     }
+    fn connects(&mut self, url: &url::Url) -> Result<(), EngineError> {
+        self.0.connects(url)
+    }
     fn turn(&mut self) {
         self.0.turn();
         if let Some(tell) = &self.1 {
@@ -562,6 +643,9 @@ impl Engine for Restless {
     fn open(&mut self, url: &url::Url, tell: Tell) -> Result<Self::Page, EngineError> {
         self.2.push(tell.clone());
         self.0.open(url, tell)
+    }
+    fn connects(&mut self, url: &url::Url) -> Result<(), EngineError> {
+        self.0.connects(url)
     }
     fn turn(&mut self) {
         self.3 += 1;

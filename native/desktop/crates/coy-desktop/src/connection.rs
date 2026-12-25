@@ -746,19 +746,32 @@ pub(crate) mod tests {
         (call["method"].as_str().unwrap().to_owned(), call["params"].clone())
     }
 
+    fn known() -> Value {
+        serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap()
+    }
+
     /// A client that has greeted its core, the core's end of the line, and what the client said of itself.
     pub(crate) async fn connected() -> (Arc<Client>, MockConn, Value) {
-        let known: Value = serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap();
+        connected_over(Arc::new(MockNetwork::default())).await
+    }
+
+    /// The same for whoever wants to see the client come back over `net`.
+    pub(crate) async fn connected_over(net: Arc<MockNetwork>) -> (Arc<Client>, MockConn, Value) {
         mixdog_rt::set_app_version("2.0.0-test");
-        let net = Arc::new(MockNetwork::default());
-        let options = ConnectOptions { connector: net.clone(), client_info: serde_json::from_value(known["clientInfo"].clone()).unwrap(), ..connect_options() };
-        let connecting = tokio::spawn(connect(options));
+        let client_info = serde_json::from_value(known()["clientInfo"].clone()).unwrap();
+        let connecting = tokio::spawn(connect(ConnectOptions { connector: net.clone(), client_info, ..connect_options() }));
         let conn = net.accept().await;
-        let mut welcome = known["initializeResult"].clone();
-        welcome["serverInstanceId"] = json!("core");
-        let (_, hello) = answered(&conn, welcome).await;
-        assert_eq!(sent(&conn).await["method"], "initialized");
+        let hello = greeted(&conn).await;
         (Arc::new(connecting.await.unwrap().unwrap()), conn, hello)
+    }
+
+    /// The core lets the client in, and hears what it says of itself.
+    pub(crate) async fn greeted(conn: &MockConn) -> Value {
+        let mut welcome = known()["initializeResult"].clone();
+        welcome["serverInstanceId"] = json!("core");
+        let (_, hello) = answered(conn, welcome).await;
+        assert_eq!(sent(conn).await["method"], "initialized");
+        hello
     }
 
     /// "Ask A, ask B": the core is told that nobody waits for A, whose answer comes to nobody, and B is answered.

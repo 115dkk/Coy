@@ -9,7 +9,7 @@ pub enum ToEngine {
     Hello {
         token: String,
     },
-    /// Go there. What is not of this computer comes back as [`ToDesktop::Elsewhere`].
+    /// Go there. What this engine does not show comes back as [`ToDesktop::Elsewhere`].
     Navigate {
         url: String,
     },
@@ -84,9 +84,10 @@ pub enum ToDesktop {
     Caret { x: f32, y: f32, width: f32, height: f32 },
     /// The page no longer takes text.
     CaretGone,
-    /// The page wants an address of this computer in a tab of its own.
+    /// The page wants an address in a tab of its own. Either engine may be the one that shows it.
     Open { url: String },
-    /// The page was to go to an address of the web, and did not: always `http` or `https`.
+    /// The page was to go to an address that its engine does not show, or wants a tab for one that no engine shows, and did not get there: always
+    /// `http` or `https`.
     Elsewhere { url: String },
     /// The page copied or cut this. The engine never writes the clipboard.
     Copied { text: String },

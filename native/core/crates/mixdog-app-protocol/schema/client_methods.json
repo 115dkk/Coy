@@ -1723,6 +1723,10 @@
     "BrowserSurfaceAttachParams": {
       "description": "The page a desktop wants, the same from the desktop to the core and from the core to the engine.",
       "properties": {
+        "engine": {
+          "$ref": "#/definitions/BrowserSurfaceEngine",
+          "description": "Left out for the engine of this computer."
+        },
         "pageId": {
           "description": "The page an earlier attach gave, for a desktop that lost its link to it.",
           "type": [
@@ -1731,7 +1735,7 @@
           ]
         },
         "url": {
-          "description": "The address to open. The engine shows only pages this computer serves.",
+          "description": "The address to open. An engine refuses one that is not its own to show.",
           "type": "string"
         }
       },
@@ -1761,6 +1765,38 @@
         "token"
       ],
       "type": "object"
+    },
+    "BrowserSurfaceCloseParams": {
+      "description": "`browser/surface/close`: the page is gone for the person. The core ends an engine that no desktop has a page of. The page itself is closed over its link.",
+      "properties": {
+        "pageId": {
+          "description": "As the attach gave it. One the core does not know is no error.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId"
+      ],
+      "type": "object"
+    },
+    "BrowserSurfaceEngine": {
+      "description": "Which of the two engines a page comes from (ADR 0030). Each is a process with a profile of its own, and judges every address by it.",
+      "oneOf": [
+        {
+          "description": "Shows the pages that this computer serves.",
+          "enum": [
+            "here"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shows the web, and reaches neither this computer nor the network it is in.",
+          "enum": [
+            "web"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "BrowserTestRunImage": {
       "properties": {
@@ -29289,6 +29325,14 @@
       },
       "result": {
         "$ref": "#/definitions/BrowserSurfaceAttachResult"
+      }
+    },
+    "browser/surface/close": {
+      "params": {
+        "$ref": "#/definitions/BrowserSurfaceCloseParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
       }
     },
     "browser/webrtcSignal": {

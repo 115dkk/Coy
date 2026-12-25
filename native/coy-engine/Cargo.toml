@@ -1,11 +1,13 @@
 # The engine host (docs/adr/0002, docs/adr/0009): `coy-engine`, the program that paints web pages, `coy-engine-host`, all of it that is not
-# Servo, and `coy-engine-fence`, which takes its rights away (docs/adr/0029). A workspace of its own, because Servo pins versions the core and
-# the desktop do not share.
+# Servo, `coy-engine-fence`, which takes its rights away (docs/adr/0029), and `coy-engine-reach`, which knows what the web is (docs/adr/0030). A
+# workspace of its own, because Servo pins versions the core and the desktop do not share.
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Patched copies of upstream crates (vendor/README.md): dependencies, never members, so the workspace's lints and format rules do not apply to them.
+exclude = ["vendor"]
 # Servo takes 5 GB and twenty minutes to build, so nobody starts that by accident: `-p coy-engine` asks for it.
-default-members = ["crates/coy-engine-fence", "crates/coy-engine-host"]
+default-members = ["crates/coy-engine-fence", "crates/coy-engine-host", "crates/coy-engine-reach"]
 
 [workspace.package]
 version = "0.0.0"
@@ -15,6 +17,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+coy-engine-reach = { path = "crates/coy-engine-reach" }
 coy-frame-channel = { path = "../desktop/crates/coy-frame-channel" }
 coy-page-link = { path = "../desktop/crates/coy-page-link" }
 serde_json = "1"
@@ -35,3 +38,7 @@ allow_attributes_without_reason = "deny"
 undocumented_unsafe_blocks = "deny"
 print_stdout = "deny"
 unwrap_used = "deny"
+
+# It asks a rule of Coy's before it connects, and names where a redirect leads; see vendor/README.md.
+[patch.crates-io]
+servo-net = { path = "vendor/servo-net" }

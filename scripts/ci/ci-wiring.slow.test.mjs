@@ -1089,15 +1089,17 @@ test('ci.yml: DESKTOP_CORE_CRATES matches the core crates native/desktop builds 
   const actual = [...lock.matchAll(/^name = "(mixdog-[^"]+)"$/gm)].map(([, name]) => name).sort();
   assert.deepEqual(listed, actual);
   assert.match(pathsRun, /flag desktop "\^\(native\/desktop\/\|native\/core\/crates\/\$\{DESKTOP_CORE_CRATES\}\//);
-  // The other crates by path come from the desktop's own folder, or bring it up to date.
+  // The other crates by path come from the desktop's own folder, bring it up to date, or know which addresses are of the web.
   const own = readdirSync(new URL('native/desktop/crates/', ROOT));
   const others = [...lock.matchAll(/^name = "(coy-[^"]+)"$/gm)]
     .map(([, name]) => name)
     .filter((name) => !own.includes(name));
   assert.ok(others.length > 0);
   for (const name of others) {
-    const path = `native/install/crates/${name}/src/lib.rs`;
-    assert.ok(selected([path]).includes('desktop'), path);
+    const path = ['native/install', 'native/coy-engine']
+      .map((workspace) => `${workspace}/crates/${name}/src/lib.rs`)
+      .find((file) => existsSync(new URL(file, ROOT)));
+    assert.ok(path && selected([path]).includes('desktop'), `${name}: ${path}`);
   }
 });
 

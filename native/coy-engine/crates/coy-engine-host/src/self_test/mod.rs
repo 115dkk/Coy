@@ -7,6 +7,7 @@ mod child;
 mod fixture;
 pub mod metrics;
 pub mod pixels;
+pub mod reach;
 
 use std::fs;
 use std::path::Path;
@@ -21,7 +22,7 @@ use pixels::{LARGE, SMALL};
 
 pub type Probe<T> = Result<T, &'static str>;
 
-const STEPS: [(&str, bool, u64); 11] = [
+const STEPS: [(&str, bool, u64); 12] = [
     ("start", true, 75),
     // The guest goes behind the fence as an engine does and tries each thing that it must not be able to do. A build whose fence does not hold,
     // or that has none, is noticed here.
@@ -34,6 +35,8 @@ const STEPS: [(&str, bool, u64); 11] = [
     ("speed", false, 85),
     ("resize and scale", false, 20),
     ("profile", true, 180),
+    // A second guest, which shows the web, and a server of this computer that nobody may come to.
+    ("reach", true, 60),
     ("memory", false, 1),
 ];
 
@@ -242,6 +245,7 @@ fn step(name: &str, s: &mut Session, dir: &Path) -> (bool, Value) {
             (one["ok"] == true && fractional["ok"] == true, json!({"1.0":one,"1.5":fractional}))
         }
         "profile" => profile(s),
+        "reach" => reach::reach(s.data, s.deadline),
         "memory" => (s.peak > 0, json!({"peak_resident_bytes":s.peak})),
         _ => unreachable!(),
     }

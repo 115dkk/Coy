@@ -1,0 +1,34 @@
+# Patched upstream crates
+
+Each folder is the crates.io release named below with a Coy change marked `// Coy:` in the source. `Cargo.toml` of the engine's workspace applies them with `[patch.crates-io]`, and `native/core/vendor/audit-bases.lock` lists that release for the dependency audit, which passes over a patched copy. Drop a copy (and both entries) once Servo has what it is for.
+
+| Folder      | Release           | Licence | Change                                                                                                                                                                                |
+| ----------- | ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `servo-net` | `servo-net` 0.9.0 | MPL-2.0 | A program may set a rule for the addresses that a page's load connects to (see "The rule for addresses" below). A redirect is told by the address that it leads to (see "Redirects"). |
+
+The Mozilla Public License covers each file by itself, Coy's new one among them, and every one of them says so in its head. Whoever gets the engine is told where these sources are: in `LICENSES/rust-crates-engine-NOTICE.txt`, which lies in every release, and in `NOTICE.md`.
+
+## The rule for addresses
+
+A page of the web may ask for `http://localhost:3000/` or the router's page, as a picture, by script or through a frame, and Servo asks nobody whether it may connect there. A program that sets a rule (`address_rule::set_address_rule`, before Servo starts) is asked for each address. Without a rule everything is as it was. The copy does not know which addresses are of the web: Coy's rule is the crate `coy-engine-reach` ([ADR 0030](../../../docs/adr/0030-the-web-gets-an-engine-of-its-own.md)).
+
+All that Servo 0.9 connects for a page is made in two places, and both ask:
+
+- **`connector.rs`**, for everything that goes over HTTP. hyper's connector asks a resolver for a name and none for an address that is written out. So the resolver passes on what the rule leaves of an answer (an error if that is nothing), and the written address is judged before hyper gets it. Both come after Servo's own table of hosts (`HOST_FILE`). hyper connects to the addresses that it was given and looks up nothing twice.
+- **`websocket_loader.rs`**, which connects by itself. It connected by the name, and does so now to the addresses that were judged.
+
+A proxy that the person has set is reached wherever it is, by a connector that asks nobody. Behind it an address that is written out is judged all the same. Where a name leads only the proxy sees. Web sockets go past the proxy, as in the release.
+
+`address_rule::try_to_connect` opens a connection in either of the two ways, for a program that wants to see its rule hold. Coy's engine does that before it shows the web.
+
+On Windows there is a third one, which is not Servo's: the system, asked to judge a certificate, fetches what the certificate names. Coy's engine for the web does not ask it (`adapter.rs` of `coy-engine`).
+
+## Redirects
+
+Before a load Servo tells the program of it, which may answer in place of the server. For a redirect it named the address that was asked for first, so nobody could refuse the one that it leads to before that server was asked. `request_interceptor.rs` names that one now. It is one word.
+
+## To look at with a new Servo
+
+- Whether anything else connects: `TcpStream`, `UdpSocket` and `lookup_host` in all crates of Servo. WebRTC and the server for developer tools do, and are switched off by default.
+- `cargo test -p servo-net` in the folder above, which needs neither SpiderMonkey nor a display. It loads a picture and a web socket by all of Servo's own way there, with the rule and without, and follows a redirect. What comes of a page is in the self test of `coy-engine` (`reach`).
+- The release's own tests are left out, and with them the crates that they need.

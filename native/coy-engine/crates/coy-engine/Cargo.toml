@@ -11,11 +11,12 @@ publish.workspace = true
 workspace = true
 
 [features]
-# A trial of the web by hand (coy-page-link). No release is built with it.
-the-web = ["coy-engine-host/the-web"]
+# The program's `--trial`, which drives the engine of the web by hand and without a fence (src/trial.rs). No release is built with it.
+the-web = []
 
 [dependencies]
 coy-engine-host = { path = "../coy-engine-host" }
+coy-engine-reach.workspace = true
 coy-frame-channel.workspace = true
 # The status code of an answer that Servo takes in place of a page's.
 http = "1"
@@ -26,6 +27,8 @@ servo = { version = "=0.9.0", default-features = false, features = [
     "harfrust", # Shape text with one backend, including the Hangul sample.
     "js_jit", # Match the JIT configuration of the SpiderMonkey release archives.
 ] }
+# Servo's own part that connects, for the rule that Coy's copy of it asks (../../vendor/README.md).
+servo-net = "=0.9.0"
 url.workspace = true
 
 [target.'cfg(windows)'.dependencies]

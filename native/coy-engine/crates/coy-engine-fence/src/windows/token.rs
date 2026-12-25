@@ -9,6 +9,7 @@
 //! - The name of this session at the computer counts in both. By it the engine opens its folders, its program and the person's own fonts, and what
 //!   Direct3D shares within the session.
 //! - The list has a name in it that was made up for this start. Whatever the process makes is open to that name, and no other process has it.
+//! - It has the name of the kind of engine too, which what is the other engine's denies.
 //! - The mark `RESTRICTED` is left out, though the tokens of other browsers have it. What is denied to that mark is denied to their processes behind
 //!   a fence, which would else have the names that open the engine's folders.
 use std::io;
@@ -25,7 +26,8 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::System::SystemServices::{SE_GROUP_INTEGRITY, SE_GROUP_LOGON_ID};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-use super::names::{EVERYBODY, INTERACTIVE, LOW, Rights, Sid, USERS, worked, written};
+use super::names::{EVERYBODY, INTERACTIVE, LOW, Rights, Sid, USERS, of_kind, worked, written};
+use crate::Kind;
 
 /// The token of this process, and who is in it.
 pub struct Person {
@@ -155,16 +157,17 @@ impl Person {
         Ok(unsafe { OwnedHandle::from_raw_handle(token) })
     }
 
-    /// The tokens for a process of which `own` are the rights to all that it makes, and `name` the name that was made up for it.
-    pub fn tokens(&self, name: &str, own: &Rights) -> io::Result<Tokens> {
+    /// The tokens for a process of which `own` are the rights to all that it makes, `kind` which engine it is, and `name` the name that was made up
+    /// for it.
+    pub fn tokens(&self, kind: Kind, name: &str, own: &Rights) -> io::Result<Tokens> {
         let groups = self.groups();
         let everything: Vec<PSID> = groups.iter().map(|group| group.Sid).chain([self.user()]).collect();
         let open = [EVERYBODY, USERS, INTERACTIVE, &self.session].into_iter().map(Sid::parse).collect::<io::Result<Vec<_>>>()?;
         // SAFETY: all of them are names.
         let is_open = |sid: PSID| open.iter().any(|open| unsafe { EqualSid(sid, open.as_ptr()) } != 0);
         let denied: Vec<PSID> = everything.iter().copied().filter(|&sid| !is_open(sid)).collect();
-        let name = Sid::parse(name)?;
-        let list: Vec<PSID> = open.iter().map(Sid::as_ptr).chain([name.as_ptr()]).collect();
+        let (name, kind) = (Sid::parse(name)?, Sid::parse(of_kind(kind))?);
+        let list: Vec<PSID> = open.iter().map(Sid::as_ptr).chain([name.as_ptr(), kind.as_ptr()]).collect();
         // Of all special rights it keeps the one to go through folders that it may not list, which every program has.
         let kept = self.less(DISABLE_MAX_PRIVILEGE, &denied, &list)?;
         // Windows takes this one for a thread of the other only if it has a list too, and here everything is on it.

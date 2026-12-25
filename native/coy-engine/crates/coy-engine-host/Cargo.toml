@@ -10,9 +10,6 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[features]
-the-web = ["coy-page-link/the-web"]
-
 [dependencies]
 base64 = "0.22"
 coy-engine-fence = { path = "../coy-engine-fence" }

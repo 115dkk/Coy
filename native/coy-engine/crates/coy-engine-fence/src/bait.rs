@@ -14,6 +14,8 @@ const WORDS: &str = "The engine tries to read this whenever it starts, and must 
 #[derive(Debug)]
 pub struct Bait {
     file: PathBuf,
+    /// The folders of the other engine that there are.
+    others: Vec<PathBuf>,
     lure: system::Lure,
 }
 
@@ -43,7 +45,9 @@ impl Bait {
                 fs::read(&file)?;
             }
         }
-        Ok(Self { file, lure: system::Lure::laid(&folder)? })
+        // Looked for now, with the rights to see them: behind the fence one that is shut may look like one that is not there.
+        let others = grounds.others.iter().filter(|folder| folder.is_dir()).cloned().collect();
+        Ok(Self { file, others, lure: system::Lure::laid(&folder)? })
     }
 
     /// Nobody but the person is to read it, wherever it lies.
@@ -65,6 +69,11 @@ impl Bait {
             tries.push(Try { what: "write in the person's folder", worked: writes(&home) });
         }
         tries.push(Try { what: "write in the temporary folder", worked: writes(&system::temp()) });
+        // Where the other engine has never run, there is nothing of it to get at.
+        if !self.others.is_empty() {
+            tries.push(Try { what: "look into a folder of the other engine", worked: self.others.iter().any(|folder| fs::read_dir(folder).is_ok()) });
+            tries.push(Try { what: "write in a folder of the other engine", worked: self.others.iter().any(|folder| writes(folder)) });
+        }
         tries.extend(self.lure.tries(&self.file));
         tries
     }

@@ -14,8 +14,6 @@ name = "coy-desktop"
 path = "src/main.rs"
 
 [features]
-# The page tab on the web, for a trial by hand (coy-page-link). No release is built with it.
-the-web = ["coy-page-link/the-web"]
 # Another GitHub for newer versions, and what the page About shows from a file, for a trial by hand (src/updates/trial.rs). No release has it.
 updates-trial = ["coy-release/stand-in"]
 

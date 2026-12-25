@@ -3,6 +3,7 @@ use std::io::BufRead;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
+use coy_page_link::Shows;
 use serde::Deserialize;
 use url::{Host, Url};
 
@@ -19,6 +20,9 @@ pub struct Start {
     pub host_id: String,
     /// The folder of cookies and storage.
     pub profile: PathBuf,
+    /// Which of the two engines this one is (docs/adr/0030). A core that knows of one alone does not say.
+    #[serde(default)]
+    pub shows: Shows,
     /// The core's own version: it takes no client of another. Without it the core refuses this one.
     #[serde(default)]
     pub version: Option<String>,
@@ -73,6 +77,14 @@ mod tests {
         for endpoint in ["ws://example.com:4000/rpc", "ws://192.168.0.2:4000/rpc", "192.168.0.2:4000", "http://127.0.0.1:4000/rpc", "ws://127.0.0.1/rpc", ""] {
             assert!(start(endpoint).address().is_err(), "{endpoint}");
         }
+    }
+
+    #[test]
+    fn the_core_says_which_engine_this_is() {
+        let of = |more: &str| Start::of(&format!("{{\"endpoint\":\"e\",\"token\":\"t\",\"hostId\":\"h\",\"profile\":\"/p\"{more}}}")).map(|start| start.shows);
+        assert_eq!((of(""), of(",\"shows\":\"here\""), of(",\"shows\":\"web\"")), (Ok(Shows::Here), Ok(Shows::Here), Ok(Shows::Web)));
+        // What it does not know it does not take for one of the two.
+        assert!(of(",\"shows\":\"all\"").is_err() && of(",\"shows\":null").is_err());
     }
 
     #[test]

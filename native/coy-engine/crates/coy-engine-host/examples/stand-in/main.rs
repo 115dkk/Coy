@@ -7,7 +7,7 @@ mod engine;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    match coy_engine_host::serve(|_, _| Ok(engine::StandIn::default())) {
+    match coy_engine_host::serve(|start, _| Ok(engine::StandIn::new(start.shows))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("{why}");

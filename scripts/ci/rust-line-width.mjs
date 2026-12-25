@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const FOLDERS = ['native/desktop/crates', 'native/phone/crates', 'native/coy-engine', 'native/install'];
+const FOLDERS = ['native/desktop/crates', 'native/phone/crates', 'native/coy-engine/crates', 'native/install'];
 
 /** The lines of a program's source that are too long, by their numbers. The tests at its end are not looked at. */
 export function tooLong(source, width) {

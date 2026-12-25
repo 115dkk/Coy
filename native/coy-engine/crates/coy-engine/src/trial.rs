@@ -1,6 +1,6 @@
 //! `coy-engine --trial <folder> <steps>`: one page on the web, driven by a list of steps, with pictures of what came of them. For the times when
-//! a site is to be tried where no desktop is. It has no fence, for it reads and writes wherever its steps say. Only a build with the feature
-//! `the-web` has it.
+//! a site is to be tried where no desktop is. It is the engine of the web in all but the fence, for it reads and writes wherever its steps say. So
+//! only a build with the feature `the-web` has it, and no release is one.
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use coy_engine_host::self_test::metrics::emit;
 use coy_engine_host::self_test::pixels::Picture;
-use coy_engine_host::{Edit, Engine, EngineError, Facts, Page, Size, Tell, ToDesktop};
+use coy_engine_host::{Edit, Engine, EngineError, Facts, Page, Shows, Size, Tell, ToDesktop};
 use coy_frame_channel::{FrameReader, FrameWriter, InputEvent};
 use serde_json::{Value, json};
 use url::Url;
@@ -42,8 +42,10 @@ pub fn run(folder: &Path, steps: &str) -> Result<(), EngineError> {
     let frames = FrameWriter::create(folder, &name, SIZE.width, SIZE.height).map_err(|error| failed(&error))?;
     let shown = FrameReader::open(folder, &name).map_err(|error| failed(&error))?;
     let (wake, woken) = mpsc::sync_channel(1);
-    let mut engine = ServoEngine::new(&folder.join("profile"), move || drop(wake.try_send(())));
-    let tell = Tell::default();
+    let mut engine = ServoEngine::new(Shows::Web, &folder.join("profile"), move || {
+        let _ = wake.try_send(());
+    })?;
+    let tell = Tell::of(Shows::Web);
     let mut page = engine.open(&Url::parse("about:blank").map_err(|error| failed(&error))?, tell.clone())?;
     page.resize(SIZE);
     page.visible(true);

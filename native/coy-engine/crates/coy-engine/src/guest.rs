@@ -1,21 +1,30 @@
 //! The engine's process in the self test: one page on a frame channel, driven by the test's own process, and behind the same fence as an engine of
 //! the core's. It has no core and no link, and tells what it measures on its standard output.
+use std::net::IpAddr;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use coy_engine_host::self_test::metrics::{CLOSE, emit, peak_bytes};
 use coy_engine_host::self_test::pixels::LARGE;
-use coy_engine_host::{Engine, EngineError, Page, Size, Tell, confine};
+use coy_engine_host::self_test::reach::{Part, STREET};
+use coy_engine_host::{Engine, EngineError, Page, Size, Tell, ToDesktop, confine, prove};
 use coy_frame_channel::{FrameWriter, InputEvent};
 use serde_json::json;
 use url::Url;
 
 use crate::adapter::ServoEngine;
 
-pub fn run(name: &str, url: &str, profile: &Path) -> Result<(), EngineError> {
+/// The rule of the guest that shows the web. The pages of the test lie on this computer, so one address of it is let through. This and the guest
+/// without a rule are the only engines that have another rule than their own, and nothing that the core or a page says leads here.
+fn lets_the_test_through(address: IpAddr) -> bool {
+    address == IpAddr::V4(STREET) || coy_engine_reach::lets_through(address)
+}
+
+pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), EngineError> {
+    let shows = part.shows();
     let failed = |what: &str| EngineError(what.into());
-    let confined = confine(profile, &[]).map_err(|_| failed("folders"))?;
+    let confined = confine(profile, shows, &[]).map_err(|_| failed("folders"))?;
     emit(match &confined.fence {
         Ok(how) => json!({"fence":{"holds":true,"how":how}}),
         Err(why) => json!({"fence":{"holds":false,"why":why}}),
@@ -23,11 +32,17 @@ pub fn run(name: &str, url: &str, profile: &Path) -> Result<(), EngineError> {
     let deadline = Instant::now() + Duration::from_secs(480);
     let mut writer = FrameWriter::create(&confined.folders.frames(), name, LARGE.0, LARGE.1).map_err(|_| failed("channel creation"))?;
     let (tx, rx) = mpsc::sync_channel(1);
-    let mut engine = ServoEngine::new(profile, move || {
+    let rule = (part == Part::Web).then_some(lets_the_test_through as fn(IpAddr) -> bool);
+    let mut engine = ServoEngine::with_rule(rule, shows, profile, move || {
         let _ = tx.try_send(());
-    });
+    })?;
+    if part == Part::Web {
+        let proof = prove(|url| engine.connects(url));
+        emit(json!({"proof":{"holds":proof.is_ok(),"why":proof.err()}}));
+    }
     let url = Url::parse(url).map_err(|_| failed("fixture URL"))?;
-    let mut page = engine.open(&url, Tell::default())?;
+    let tell = Tell::of(shows);
+    let mut page = engine.open(&url, tell.clone())?;
     let [vendor, renderer, version] = page.gl();
     emit(json!({"gl":{"vendor":vendor,"renderer":renderer,"version":version}}));
     page.visible(true);
@@ -58,6 +73,11 @@ pub fn run(name: &str, url: &str, profile: &Path) -> Result<(), EngineError> {
             engine.turn();
             page.times.spin.add(start.elapsed());
             spin_by = start + page.pace().unwrap_or(Duration::from_millis(250));
+        }
+        for message in tell.take().1 {
+            if let ToDesktop::Elsewhere { url } = message {
+                emit(json!({"elsewhere":url}));
+            }
         }
         page.paint(&mut writer)?;
         // The mapping has no wake primitive. Bound the time to the next input poll.

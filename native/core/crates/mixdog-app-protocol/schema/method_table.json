@@ -13369,6 +13369,24 @@
     },
     {
       "class": "C2",
+      "method": "browser/surface/close",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_surface::BrowserSurfaceCloseParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
       "method": "visualize/command",
       "mutation": {
         "kind": "none"

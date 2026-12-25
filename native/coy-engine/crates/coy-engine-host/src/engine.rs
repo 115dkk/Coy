@@ -9,7 +9,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use coy_frame_channel::{FrameWriter, InputEvent};
-use coy_page_link::{Choice, Dialog, DialogKind, Edit, Facts, Files, Menu, Place, ToDesktop, place};
+use coy_page_link::{Choice, Dialog, DialogKind, Edit, Facts, Files, Menu, Place, Shows, Side, ToDesktop, side};
 use url::Url;
 
 use crate::host::Wake;
@@ -18,8 +18,12 @@ use crate::host::Wake;
 pub trait Engine {
     type Page: Page;
 
-    /// Opens a page at an address of this computer. Its size comes with the first [`Page::resize`].
+    /// Opens a page at an address that this engine shows. Its size comes with the first [`Page::resize`].
     fn open(&mut self, url: &Url, tell: Tell) -> Result<Self::Page, EngineError>;
+
+    /// Opens a connection as the load of a page does, or as a page's web socket (`ws`) does, and closes it again. The engine of the web is asked for
+    /// this computer's own addresses before it claims, and has to refuse them ([`crate::prove`]).
+    fn connects(&mut self, url: &Url) -> Result<(), EngineError>;
 
     /// Works off what has come in. It is called after each wait of the main loop, whatever ended it.
     fn turn(&mut self);
@@ -27,7 +31,7 @@ pub trait Engine {
 
 /// One page. Dropping it closes it. What it has to say it says to the [`Tell`] it was opened with.
 pub trait Page {
-    /// Only for an address of this computer.
+    /// Only for an address that this engine shows.
     fn navigate(&mut self, url: &Url);
     fn back(&mut self);
     fn forward(&mut self);
@@ -124,7 +128,7 @@ const LONGEST_LIST: usize = 900 * 1024;
 /// How many endings of file names a page may name, and how long one may be. For every kind of picture there are some sixty.
 const MOST_KINDS: usize = 1000;
 const LONGEST_KIND: usize = 32;
-/// How many windows and addresses of the web a page may ask for in one turn. A person wants one.
+/// How many windows and addresses elsewhere a page may ask for in one turn. A person wants one.
 const LONGEST_ROW: usize = 8;
 
 /// What a page says to whoever shows it. The host passes it on after the call it was said in.
@@ -133,6 +137,8 @@ pub struct Tell(Rc<Told>);
 
 #[derive(Default)]
 struct Told {
+    /// By this every address is judged.
+    shows: Shows,
     facts: RefCell<Facts>,
     changed: Cell<bool>,
     said: RefCell<Vec<ToDesktop>>,
@@ -141,6 +147,11 @@ struct Told {
 }
 
 impl Tell {
+    /// For a page of the engine that shows this.
+    pub fn of(shows: Shows) -> Self {
+        Self(Rc::new(Told { shows, ..Told::default() }))
+    }
+
     /// Changes what is known of the page: its address once it is there, title, icon, history and whether it loads.
     pub fn facts(&self, change: impl FnOnce(&mut Facts)) {
         let mut facts = self.0.facts.borrow_mut();
@@ -152,9 +163,9 @@ impl Tell {
     }
 
     /// Whether the page itself, not a frame in it, may go to an address: a link, a redirect, a script or a form. If not, the engine does not
-    /// load it, and the person's browser gets what belongs to the web.
+    /// load it, and the desktop hears of what another engine or the person's browser shows.
     pub fn may_load(&self, url: &Url) -> bool {
-        match place(url) {
+        match self.0.shows.place(url) {
             Place::Here => return true,
             Place::Elsewhere => self.say(ToDesktop::Elsewhere { url: url.to_string() }),
             Place::Nowhere => {}
@@ -162,10 +173,12 @@ impl Tell {
         false
     }
 
-    /// The page wants a new window for an address.
+    /// The page wants a new window for an address. The desktop makes a tab, and has the engine show it that the address belongs to.
     pub fn open(&self, url: &Url) {
-        if self.may_load(url) {
-            self.say(ToDesktop::Open { url: url.to_string() });
+        match side(url) {
+            Side::Here | Side::Web => self.say(ToDesktop::Open { url: url.to_string() }),
+            Side::Browser => self.say(ToDesktop::Elsewhere { url: url.to_string() }),
+            Side::Nowhere => {}
         }
     }
 
@@ -320,9 +333,28 @@ mod tests {
         let expected = [
             ToDesktop::Elsewhere { url: "https://example.com/".into() },
             ToDesktop::Open { url: "http://127.0.0.1/b".into() },
-            ToDesktop::Elsewhere { url: "https://example.com/c".into() },
+            ToDesktop::Open { url: "https://example.com/c".into() },
         ];
         assert_eq!(tell.take(), (None, expected.to_vec()));
+    }
+
+    #[test]
+    fn a_page_of_the_web_does_not_go_to_this_computer_and_says_that_it_wanted_to() {
+        let tell = Tell::of(Shows::Web);
+        let url = |text: &str| Url::parse(text).unwrap();
+        assert!(tell.may_load(&url("https://example.com/")) && tell.may_load(&url("about:blank")));
+        for elsewhere in ["http://localhost:3000/a", "http://192.168.0.1/", "http://user@example.com/"] {
+            assert!(!tell.may_load(&url(elsewhere)));
+            assert_eq!(tell.take(), (None, vec![ToDesktop::Elsewhere { url: elsewhere.into() }]));
+        }
+        assert!(!tell.may_load(&url("file:///etc/passwd")));
+        assert_eq!(tell.take(), (None, vec![]));
+        for tab in ["https://example.com/tab", "http://localhost:3000/tab"] {
+            tell.open(&url(tab));
+            assert_eq!(tell.take().1, [ToDesktop::Open { url: tab.into() }], "and the page stays where it is");
+        }
+        tell.open(&url("http://192.168.0.1/"));
+        assert_eq!(tell.take().1, [ToDesktop::Elsewhere { url: "http://192.168.0.1/".into() }]);
     }
 
     #[test]

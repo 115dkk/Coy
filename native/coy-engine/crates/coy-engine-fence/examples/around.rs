@@ -36,7 +36,8 @@ fn main() {
     for folder in [&profile, &cache, &frames, &picked] {
         fs::create_dir_all(folder).unwrap();
     }
-    enter_around(&Grounds { read: vec![picked], write: vec![profile], share: vec![frames.clone()] }, &program).unwrap();
+    let grounds = Grounds { read: vec![picked], write: vec![profile], share: vec![frames.clone()], ..Grounds::default() };
+    enter_around(&grounds, &program).unwrap();
     let mut engine = Command::new(program);
     engine.args(args).env("XDG_CACHE_HOME", cache).env("TMPDIR", frames);
     if !line.is_empty() {

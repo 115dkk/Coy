@@ -1,5 +1,5 @@
-# The crates.io releases the patched copies in this directory and in native/desktop/vendor are copies of, in Cargo.lock
-# form, for `cargo audit`. A patched copy is a path package: its entry in a workspace's Cargo.lock has no `source`, and
+# The crates.io releases the patched copies in this directory, in native/desktop/vendor and in native/coy-engine/vendor are
+# copies of, in Cargo.lock form, for `cargo audit`. A patched copy is a path package: its entry in a workspace's Cargo.lock has no `source`, and
 # cargo-audit skips a package without one, so an advisory against the release a copy was made from would go unreported.
 # This file gives those releases back their registry identity. It is read by .github/workflows/dependency-audit.yml and
 # by nothing else: Cargo never sees it. One entry per tracked copy, at the version of the copy's `Cargo.toml`; the
@@ -90,6 +90,12 @@ name = "rtc-turn"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c53078a0696df5a3a5e4947bc550c5e903b59803b252f1d39062d637ebd3d17e"
+
+[[package]]
+name = "servo-net"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e4a81cdfd98a2462d0aa61223048c4a33cced3839b14f63034b988c8173456f"
 
 [[package]]
 name = "unicode-linebreak"

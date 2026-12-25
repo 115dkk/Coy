@@ -179,7 +179,7 @@ jobs:
           PHONE_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-server-client|app-wire|brand|js|parcel|protocol|reach-wire|rt|termtext|tui-style|view-model)'
           PHONE_RE="^(native/phone/|scripts/phone/|\.github/actions/phone-lab-|native/core/crates/(${PHONE_CORE_CRATES}|mixdog-(reach|app-server-transport|parcel-book|parcel-folder))/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/desktop/crates/coy-presentation/|native/desktop/crates/coy-desktop/src/pairing_screen|native/desktop/assets/(fonts|i18n)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/(rust-crates-phone-NOTICE|MPL-2\.0)\.txt$|${TOOLCHAIN}|${WORKFLOW})"
           flag phone "$PHONE_RE"
-          flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/install/(Cargo\.toml$|crates/coy-(home|release)/|icon/)|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})|${PHONE_RE}"
+          flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/install/(Cargo\.toml$|crates/coy-(home|release)/|icon/)|native/coy-engine/(Cargo\.toml$|crates/coy-engine-reach/)|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})|${PHONE_RE}"
           # The engine host builds two crates of the desktop by path. Servo is not built here (servo-spike.yml, release.yml).
           flag engine "^(native/coy-engine/|native/desktop/crates/coy-(frame-channel|page-link)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-engine-NOTICE\.txt$|${WORKFLOW})"
           flag graph "^(native/mixdog-graph/|${ICON}|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-graph-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
@@ -1051,7 +1051,7 @@ jobs:
     name: engine-host (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.engine == 'true'
-    timeout-minutes: 20
+    timeout-minutes: 30
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -1082,9 +1082,14 @@ jobs:
           toolchain: ${{ steps.rust-pin.outputs.version }}
           components: clippy
       - name: Clippy
-        run: cargo clippy -p coy-engine-host -p coy-engine-fence --all-targets --locked -- -D warnings
+        run: cargo clippy -p coy-engine-host -p coy-engine-fence -p coy-engine-reach --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo test -p coy-engine-host -p coy-engine-fence --locked --no-fail-fast
+        run: cargo test -p coy-engine-host -p coy-engine-fence -p coy-engine-reach --locked --no-fail-fast
+      # Servo's network part, as Coy has changed it (vendor/README.md): that a page of the web connects to nothing in the house. Three minutes.
+      # What it does is the same on Windows, where the release's self test tries it with Servo.
+      - name: Tests of the changed servo-net
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test -p servo-net --locked
       # The tests say what the fence keeps out. This says what it lets through, in one line: names, the web, fonts and folders.
       - name: Show what is left behind the engine's fence
         if: ${{ !cancelled() }}

@@ -59,7 +59,7 @@ To be solved before the web is opened:
 - **Names after a change of the network.** Where `/etc/resolv.conf` is a file and no link, as on Debian, whoever keeps it puts a new file into its place. The fence knows only the old one, and the engine finds no names until it is started again.
 - **A frame file that is made shorter.** On Linux 5.13 to 6.1 nothing keeps the engine from it, and the system ends the desktop when it reads a part that is gone.
 - **An engine that says it has a page stays.** The core ends one that has had none for twenty seconds, by the engine's own word. One that was taken over goes on after its last tab is closed, until the core ends.
-- **A name for each kind of engine.** A second engine, for the web, would belong to the same session as the first and could open its folders. On Windows each kind needs a name of its own in its token, which the other's folders deny.
+- **A name for each kind of engine.** A second engine, for the web, would belong to the same session as the first and could open its folders. On Windows each kind needs a name of its own in its token, which the other's folders deny. Solved on 2026-12-25 (ADR 0030, decision 9): the process of an engine, its threads and its desktop deny the other's name as well, for the session's name would have opened its memory too. At each start an engine tries to get into the folders of the other one.
 
 ## Found in the second slice, the token (2026-12-24)
 

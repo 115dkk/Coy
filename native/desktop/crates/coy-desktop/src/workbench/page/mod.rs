@@ -1,14 +1,19 @@
-//! A page that a program of this computer serves, as a document: what the agent is building, beside the conversation. It is no browser for
-//! the web. An address elsewhere goes to the person's own browser (docs/adr/0009).
+//! A page as a document: what the agent is building on this computer, beside the conversation, and the web, once that is open
+//! ([`leads::web_is_open`]). Until then an address elsewhere goes to the person's own browser (docs/adr/0009).
 //!
 //! The page is painted by the engine, a program of its own. The core gives a page and starts the engine for it; after that this document
 //! speaks to the engine directly.
+//!
+//! **There are two engines, and a tab has a page of one of them** (docs/adr/0030): one shows pages of this computer and the other the web. When the
+//! tab goes from the one to the other it lets go of the page that it has, and asks the core for one of the other engine.
 //!
 //! - `link.rs` asks the core for the page and has the thread that carries frames, input and words.
 //! - `sheet.rs` is the page as an element, `input.rs` what a person does in it, `dialog.rs` what a script of it asks.
 //! - `choice.rs` is the list of a `<select>`, `files.rs` the files that a page wants, `menu.rs` the menu of the right button.
 //! - `picked.rs` brings files to where the engine can read them.
-//! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one.
+//! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one. `field.rs` is the field that has them.
+//! - `leads.rs` says which engine shows an address, and what becomes of one that a page's own engine does not show. `stations.rs` has the way
+//!   back over a change of engines, `known.rs` the sites that do not work here.
 //!
 //! **A page is loaded when its tab is first shown**, and goes on while it is hidden: what was filled in is still there. Nothing is painted or
 //! asked for meanwhile.
@@ -16,12 +21,16 @@
 mod address;
 mod choice;
 mod dialog;
+mod field;
 mod files;
 mod input;
+mod known;
+mod leads;
 mod link;
 mod menu;
 mod picked;
 mod sheet;
+mod stations;
 
 use std::collections::HashMap;
 use std::future::poll_fn;
@@ -32,9 +41,9 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use coy_i18n::Arg;
-use coy_page_link::{Facts, Folders, Place, ToDesktop, ToEngine, Typed, address_typed, at_home, place};
+use coy_page_link::{Facts, Folders, Shows, ToDesktop, ToEngine, Typed, address_typed, at_home};
 use futures_core::Stream;
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -54,9 +63,12 @@ use crate::working_mark::WorkingMark;
 pub use address::{in_code, in_output};
 use choice::List;
 use dialog::Asked;
-use link::{NoPage, Order, Picture, Pipe, Way};
+use known::{Lacks, Site};
+use leads::{Changes, Hand, Leads, engine_of, web_is_open};
+use link::{Engine, NoPage, Order, Picture, Pipe, Stay, Told, Wanted, Way};
 use menu::Offer;
 use sheet::{Room, Sheet};
+use stations::Stations;
 
 actions!(
     page,
@@ -77,11 +89,6 @@ const BAR: f32 = 36.;
 const SLOW: Duration = Duration::from_millis(300);
 /// How long the page keeps a size while an edge is drawn. It lays itself out anew for each.
 const KEEPS: Duration = Duration::from_millis(50);
-/// How long after a click or a key what the page opens is taken for what the person wanted.
-const FOLLOWS: Duration = Duration::from_secs(1);
-/// The same of what it copies, and of a list, a menu and files that it asks the person with. A page that is busy copies late, and nothing would
-/// say that the clipboard has not got it.
-const LATELY: Duration = Duration::from_secs(5);
 /// The connection to the core may have been lost together with the page, and says so a moment later.
 const SETTLES: Duration = Duration::from_millis(300);
 
@@ -102,15 +109,15 @@ pub(super) fn set_core(core: Option<&Core>, cx: &mut App) {
     static SWEPT: Once = Once::new();
     let offered = core.is_some_and(link::is_offered);
     cx.default_global::<Known>().offered = offered;
-    if let Some(folders) = folders().filter(|_| offered) {
-        SWEPT.call_once(|| picked::sweep(folders.picked()));
+    if offered {
+        SWEPT.call_once(|| [Shows::Here, Shows::Web].into_iter().filter_map(folders).for_each(|folders| picked::sweep(folders.picked())));
     }
 }
 
-/// The folders that this program and the engine have in common. The engine tells no path, and none that it told would be opened
+/// The folders that this program and an engine have in common. The engine tells no path, and none that it told would be opened
 /// (docs/adr/0029). The core of this computer has the same variables, so it knows the same data folder.
-fn folders() -> Option<Folders> {
-    mixdog_launch::crash_capture::paths::data_dir().map(|data| Folders::of_data(&data))
+fn folders(shows: Shows) -> Option<Folders> {
+    mixdog_launch::crash_capture::paths::data_dir().map(|data| Folders::of(&data, shows))
 }
 
 /// Whether pages can be shown here at all.
@@ -134,15 +141,28 @@ fn start(folder: &Folder, url: Option<Url>, window: &mut Window, cx: &mut App) {
     super::open(folder, Open::keep(DocumentKey::Page { id }), window, cx);
 }
 
-/// The address, if a tab here shows it.
+/// The address, if a link to it opens in a tab here. One to the web goes to the person's browser, where they are signed in.
 pub fn shows(address: &str, cx: &App) -> Option<Url> {
     Url::parse(address).ok().filter(|url| is_offered(cx) && at_home(url))
 }
 
-/// Goes where a link leads: to a tab for a page of this computer, the one that shows it already if there is one, and else to the person's
-/// browser. With `elsewhere` it is the browser for every link.
+/// The address, if it is one of the web and a tab can show it for whoever wants that.
+pub fn shows_web(address: &str, cx: &App) -> Option<Url> {
+    Url::parse(address).ok().filter(|url| is_offered(cx) && engine_of(url, web_is_open()) == Some(Shows::Web))
+}
+
+/// Goes where a link leads: to a tab for a page of this computer, and else to the person's browser. With `elsewhere` it is the browser for
+/// every link.
 pub fn follow(link: &str, elsewhere: bool, window: &mut Window, cx: &mut App) {
-    let (Some(url), Some(folder)) = (shows(link, cx).filter(|_| !elsewhere), super::here(cx)) else { return cx.open_url(link) };
+    match shows(link, cx).filter(|_| !elsewhere) {
+        Some(url) => open_tab(url, window, cx),
+        None => cx.open_url(link),
+    }
+}
+
+/// Goes to the tab that shows the address already, or to a new one.
+pub fn open_tab(url: Url, window: &mut Window, cx: &mut App) {
+    let Some(folder) = super::here(cx) else { return cx.open_url(url.as_str()) };
     let known = &cx.global::<Known>().at;
     let is_it = |key: &&DocumentKey| matches!(key, DocumentKey::Page { id } if known.get(id).is_some_and(|at| at.as_ref() == Some(&url)));
     match super::open_documents(cx).iter().find(is_it).cloned() {
@@ -163,6 +183,8 @@ enum State {
     There,
     /// No program listens at its address.
     Silent,
+    /// It is of a site that does not work here, so it is not loaded.
+    Unfit(Site),
     /// It has died, for this reason in the engine's words.
     Died(SharedString),
     NoPage(NoPage),
@@ -173,12 +195,18 @@ enum State {
 enum Line {
     /// What was typed is no address.
     NoAddress,
-    /// An address of the web, which does not open here.
+    /// An address that does not open here.
     Elsewhere(Url),
     /// The person has pressed a link to it, so it is in their browser now.
     Went(Url),
     /// The page wants a tab for an address, and nobody has pressed anything.
     Wants(Url),
+    /// The page of the web wants to go to this computer, and nobody has pressed anything.
+    Home(Url),
+    /// The page of the web wants to go where neither engine does.
+    Outside(Url),
+    /// The page wants to go there once more, and the tab has gone to and fro by itself often enough.
+    Stopped(Url),
     /// The paste did not get to the page.
     TooLong,
     /// What was picked for the page does not fit on the disk beside what is there.
@@ -187,39 +215,40 @@ enum Line {
     Unread(SharedString),
 }
 
-/// The last click or key of the person in the page, which is good for one thing that the page opens, and for what it copies and asks.
-#[derive(Default)]
-struct Hand {
-    at: Option<Instant>,
-    /// The page has opened something for it.
-    used: bool,
+impl Line {
+    /// It is about where the page wanted to go. What the page does next makes it old.
+    fn is_about_the_way(&self) -> bool {
+        matches!(self, Line::Elsewhere(_) | Line::Went(_) | Line::Wants(_) | Line::Home(_) | Line::Outside(_) | Line::Stopped(_))
+    }
 }
 
-impl Hand {
-    fn acts(&mut self) {
-        *self = Self { at: Some(Instant::now()), used: false };
-    }
+/// What it means that a link has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    /// The core is asked for the next one, and the engine drops a link when it gives another.
+    Renewed,
+    /// With the core goes its engine. The page comes back with both.
+    WithTheCore,
+    /// The engine or the page has crashed.
+    Alone,
+    NotConnected,
+}
 
-    /// The button that went down comes up. What the page has opened in between was all of it.
-    fn goes_on(&mut self) {
-        self.at = self.at.map(|_| Instant::now());
-    }
-
-    fn within(&self, time: Duration, now: Instant) -> bool {
-        self.at.is_some_and(|at| now.saturating_duration_since(at) <= time)
-    }
-
-    fn takes(&mut self, now: Instant) -> bool {
-        !std::mem::replace(&mut self.used, true) && self.within(FOLLOWS, now)
-    }
-
-    fn was_there(&self, now: Instant) -> bool {
-        self.within(LATELY, now)
+impl End {
+    fn of(asks_core: bool, status: Option<&ConnectionStatus>) -> End {
+        match status {
+            _ if asks_core => End::Renewed,
+            Some(ConnectionStatus::Reconnecting { .. }) => End::WithTheCore,
+            Some(ConnectionStatus::Ready { .. }) => End::Alone,
+            Some(ConnectionStatus::Closed { .. }) | None => End::NotConnected,
+        }
     }
 }
 
 /// The connection to the engine.
 struct Linked {
+    /// Which of the two engines it is.
+    shows: Shows,
     pipe: Pipe,
     /// The largest frame that the engine paints; `None` until it takes input.
     largest: Option<(u32, u32)>,
@@ -239,6 +268,10 @@ pub struct PageDocument {
     link: Option<Linked>,
     /// The engine's name for the page, to find it again.
     page: Option<String>,
+    /// Keeps the page at the core, and hears what becomes of it there.
+    stay: Option<(Stay, Task<()>)>,
+    /// The core is asked for a link. If there is one already, the engine drops it when it gives the next, and that is no crash.
+    asks_core: bool,
     /// It was to be loaded, so its tab was shown.
     begun: bool,
     shown: bool,
@@ -263,8 +296,13 @@ pub struct PageDocument {
     dialog_keys: FocusHandle,
     field: Entity<InputState>,
     line: Option<Line>,
-    /// The person was told once that the web opens in their browser.
+    /// The person was told once that what does not open here opens in their browser.
     told_of_browser: bool,
+    /// The way back over the change of engines, and how often pages have made such a change by themselves.
+    stations: Stations,
+    changes: Changes,
+    /// The sites that do not work here and that the person wants to see all the same.
+    anyway: Vec<&'static str>,
     asked: Vec<Asked>,
     /// The list that the person chooses from, and the menu of the right button. There is one of the two at the most.
     list: Option<List>,
@@ -302,7 +340,11 @@ impl PageDocument {
         let _hears = [
             cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { .. } => this.typed(window, cx),
-                InputEvent::Blur => this.show_address(window, cx),
+                InputEvent::Blur => {
+                    this.show_address(window, cx);
+                    cx.notify();
+                }
+                InputEvent::Focus => cx.notify(),
                 _ => {}
             }),
             cx.on_focus(&focus, window, Self::tell_keys),
@@ -326,6 +368,8 @@ impl PageDocument {
             icon: None,
             link: None,
             page: None,
+            stay: None,
+            asks_core: false,
             begun: false,
             shown: false,
             coming: None,
@@ -343,6 +387,9 @@ impl PageDocument {
             field,
             line: None,
             told_of_browser: false,
+            stations: Stations::default(),
+            changes: Changes::default(),
+            anyway: Vec::new(),
             asked: Vec::new(),
             list: None,
             offer: None,
@@ -396,23 +443,34 @@ impl PageDocument {
         // Of a long address the field has the beginning, and as long as that stands there the whole is meant.
         let still = self.url.clone().filter(|url| *address::shown(url.as_str()) == *text);
         match still.map_or_else(|| address_typed(&text), Typed::Here) {
-            Typed::Here(url) => {
-                self.focus.focus(window, cx);
-                self.go(url, window, cx);
-            }
-            Typed::Elsewhere(url) => self.tell(Line::Elsewhere(url), cx),
             Typed::Nothing => self.tell(Line::NoAddress, cx),
+            Typed::Here(url) | Typed::Elsewhere(url) if engine_of(&url, web_is_open()).is_some() => {
+                self.focus.focus(window, cx);
+                self.leads_on(url, window, cx);
+            }
+            Typed::Here(url) | Typed::Elsewhere(url) => self.tell(Line::Elsewhere(url), cx),
         }
     }
 
-    fn go(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
+    /// The person leads the tab there, and not the page.
+    fn leads_on(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
+        if web_is_open() {
+            // What they did in this page says nothing of the next one.
+            self.hand = Hand::default();
+        }
+        self.changes.forget();
+        self.go(url, false, window, cx);
+    }
+
+    /// With `passing` the page that is there is no place to come back to: it has led on by itself, and would do it again.
+    fn go(&mut self, url: Url, passing: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.line = None;
         if self.link.is_none() {
             // The page that the engine may have still is at another address.
             self.page = None;
         }
         self.is_at(url, window, cx);
-        self.load(window, cx);
+        self.load_from(passing, window, cx);
     }
 
     fn is_at(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
@@ -449,35 +507,44 @@ impl PageDocument {
 
     // The page.
 
-    /// Loads the page where it is to be: goes there, or loads it anew when it is there already. First it is found out whether anybody
-    /// answers, for the engine would show a page of its own about that, and it need not be started for it.
+    /// Loads the page where it is to be: goes there, or loads it anew when it is there already.
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_from(false, window, cx);
+    }
+
+    /// First it is found out whether anybody of this computer answers, for the engine would show a page of its own about that, and it need not be
+    /// started for it. On the web only the engine may ask.
+    fn load_from(&mut self, passing: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(url) = self.url.clone() else { return };
         self.leaves(window, cx);
         self.begun = true;
+        if self.link.is_none() {
+            // It may still be asked for the page at another address.
+            self.leave_core();
+        }
+        (self.coming, self.checking, self.asks) = (None, None, false);
+        if let Some(site) = self.unfit(&url) {
+            return self.stands(State::Unfit(site), cx);
+        }
         if !self.is_there() {
             self.comes(cx);
+        }
+        if !at_home(&url) {
+            return self.enter(&url, passing, window, cx);
         }
         let asking = {
             let url = url.clone();
             cx.background_spawn(async move { address::answers(&url) })
         };
-        (self.checking, self.asks) = (None, true);
+        self.asks = true;
         cx.emit(DocumentEvent::Changed);
         self.coming = Some(cx.spawn_in(window, async move |this, cx| {
             let answers = asking.await;
-            let attaching = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.asks = false;
                 cx.emit(DocumentEvent::Changed);
-                if answers {
-                    return this.enter(&url, cx);
-                }
-                this.is_silent(cx);
-                None
+                if answers { this.enter(&url, passing, window, cx) } else { this.is_silent(cx) }
             });
-            let Ok(Some(attaching)) = attaching else { return };
-            let way = attaching.await;
-            let _ = this.update_in(cx, |this, window, cx| this.attached(way, window, cx));
         }));
     }
 
@@ -499,56 +566,158 @@ impl PageDocument {
         self.stands(State::Silent, cx);
     }
 
-    /// The page that the engine has still, while nobody answers where the person wanted to go from there.
+    /// The site of an address that is not loaded, because it does not work here. It stays loaded where the person has said so.
+    fn unfit(&self, url: &Url) -> Option<Site> {
+        known::site(url).filter(|site| web_is_open() && !self.anyway.contains(&site.name))
+    }
+
+    /// Where the engine says that the page is, if that is an address that it may show. Both ends judge that, so that neither has to be believed.
+    fn is_told(&self) -> Option<Url> {
+        let shows = self.link.as_ref()?.shows;
+        Url::parse(&self.facts.url).ok().filter(|url| shows.takes(url))
+    }
+
+    /// The page that the engine has still, while there is none where the person wanted to go from there.
     fn behind(&self) -> Option<Url> {
-        let url = Url::parse(&self.facts.url).ok().filter(|_| self.link.is_some() && self.state == State::Silent)?;
-        (self.url.as_ref() != Some(&url) && at_home(&url)).then_some(url)
+        self.is_told().filter(|url| matches!(self.state, State::Silent | State::Unfit(_)) && self.url.as_ref() != Some(url))
     }
 
-    /// Somebody answers there: the page goes, or the core is asked for one.
-    fn enter(&mut self, url: &Url, cx: &mut Context<Self>) -> Option<impl Future<Output = Result<Way, NoPage>> + use<>> {
-        if self.link.is_some() {
-            let again = self.facts.url == url.as_str();
-            self.say(if again { ToEngine::Reload } else { ToEngine::Navigate { url: url.to_string() } });
-            // The engine says so too, once it gets to it. A page that keeps it busy may hold that up for long.
-            self.facts.loading = true;
-            cx.emit(DocumentEvent::Changed);
-            cx.notify();
-            return None;
+    /// There is somebody to ask: the page goes, or the core is asked for one. If the other engine shows the address, this page is let go of.
+    fn enter(&mut self, url: &Url, passing: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let there = self.link.as_ref().map(|link| link.shows).filter(|shows| shows.takes(url));
+        let shows = there.or_else(|| engine_of(url, web_is_open())).unwrap_or_default();
+        self.stations.go(shows, url, passing && !self.facts.back);
+        if there.is_none() {
+            if self.link.is_some() {
+                self.let_go_of_page(window, cx);
+                self.comes(cx);
+                // It may have told of itself while it was found out whether anybody answers.
+                self.is_at(url.clone(), window, cx);
+            }
+            return self.ask_core(shows, url.to_string(), window, cx);
         }
-        let core = self.core.clone();
-        // The call waits for the connection, and the person is not to wait for nothing in particular.
-        if !core.as_ref().is_some_and(|core| matches!(core.client.status(), ConnectionStatus::Ready { .. })) {
-            self.forget_picture();
-            self.stands(State::NoPage(NoPage::NotConnected), cx);
-        }
-        Some(link::attach(&core?, url.to_string(), self.page.clone()))
+        let again = self.facts.url == url.as_str();
+        self.say(if again { ToEngine::Reload } else { ToEngine::Navigate { url: url.to_string() } });
+        // The engine says so too, once it gets to it. A page that keeps it busy may hold that up for long.
+        self.facts.loading = true;
+        cx.emit(DocumentEvent::Changed);
+        cx.notify();
     }
 
-    fn attached(&mut self, way: Result<Way, NoPage>, window: &mut Window, cx: &mut Context<Self>) {
-        let opened = way.and_then(|way| {
-            let folders = folders().ok_or_else(|| NoPage::Failed("nobody knows where Coy's folder is".into()))?;
-            let opened = Pipe::open(&way, folders.frames()).map_err(|error| NoPage::Failed(error.to_string().into()))?;
-            Ok((way, opened))
+    /// The tab goes on without this page, and does not come back to it: neither its engine nor the core has to keep it.
+    fn let_go_of_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.say(ToEngine::Close);
+        if let Some(shows) = self.link.as_ref().map(|link| link.shows) {
+            self.hand.goes_over(shows, self.is_told().as_ref());
+        }
+        self.forget_picture();
+        self.forget_page(window, cx);
+        self.leave_core();
+        self.page = None;
+    }
+
+    /// The page wants to go where its engine does not.
+    fn wants_to_go(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(from), now) = (self.link.as_ref().map(|link| link.shows), Instant::now()) else { return };
+        // It says so once more while it is found out whether anybody answers there.
+        if self.asks && self.url.as_ref() == Some(&url) {
+            return;
+        }
+        match Leads::of(from, &url, web_is_open(), self.hand.leads_home(&url, now)) {
+            Leads::Over => {
+                if self.hand.leads(now) {
+                    self.changes.forget();
+                } else if !self.changes.one_more(now) {
+                    return self.tell(Line::Stopped(url), cx);
+                }
+                self.go(url, self.hand.is_idle(), window, cx);
+            }
+            Leads::Home => self.tell(Line::Home(url), cx),
+            Leads::BrowserIfAsked => self.tell(Line::Outside(url), cx),
+            Leads::Browser => {
+                if !self.hand.takes(now) {
+                    return self.tell(Line::Elsewhere(url), cx);
+                }
+                cx.open_url(url.as_str());
+                if !std::mem::replace(&mut self.told_of_browser, true) {
+                    self.tell(Line::Went(url), cx);
+                }
+            }
+            Leads::Nowhere => {}
+        }
+    }
+
+    /// Has the core give a page, and keep it as this desktop's from then on.
+    fn ask_core(&mut self, shows: Shows, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_core();
+        let Some(core) = &self.core else { return self.has_no_page(NoPage::NotConnected, cx) };
+        let engine = if shows == Shows::Web { Engine::Web } else { Engine::Here };
+        let (stay, mut told) = Stay::begin(core, Wanted { url, engine, page_id: self.page.clone() });
+        let hears = cx.spawn_in(window, async move |this, cx| {
+            while let Some(told) = told.recv().await {
+                if this.update_in(cx, |this, window, cx| this.hear_core(told, shows, window, cx)).is_err() {
+                    return;
+                }
+            }
         });
-        let (way, (pipe, mut incoming, mut news)) = match opened {
-            Ok(opened) => opened,
-            Err(why) => {
+        self.stay = Some((stay, hears));
+    }
+
+    /// The core is asked no more, and the page is no longer this desktop's for it.
+    fn leave_core(&mut self) {
+        (self.stay, self.asks_core) = (None, false);
+    }
+
+    fn hear_core(&mut self, told: Told, shows: Shows, window: &mut Window, cx: &mut Context<Self>) {
+        match told {
+            // The person is not to wait for nothing in particular. A page that is there does not need the core.
+            Told::Waits => self.has_no_page(NoPage::NotConnected, cx),
+            Told::Asks => {
+                self.asks_core = true;
+                if self.link.is_none() && !matches!(self.state, State::Comes { .. }) {
+                    self.comes(cx);
+                }
+            }
+            Told::Given(way) => self.attached(way, shows, window, cx),
+            Told::Refused(why) => {
                 if let NoPage::Failed(words) = &why {
                     log::warn!("there is no page: {words}");
                 }
-                let lost = why == NoPage::NotConnected;
-                self.stands(State::NoPage(why), cx);
-                // It broke while the core was asked. The next call waits until it is there again.
-                if lost && self.core.as_ref().is_some_and(|core| matches!(core.client.status(), ConnectionStatus::Reconnecting { .. })) {
-                    self.load(window, cx);
-                }
-                return;
+                self.has_no_page(why, cx);
             }
-        };
-        if matches!(self.state, State::NoPage(_)) {
+        }
+    }
+
+    /// The core gives none. One that has a link stays as long as that lives.
+    fn has_no_page(&mut self, why: NoPage, cx: &mut Context<Self>) {
+        self.asks_core = false;
+        if self.link.is_none() {
+            self.forget_picture();
+            self.stands(State::NoPage(why), cx);
+        }
+    }
+
+    fn attached(&mut self, way: Way, shows: Shows, window: &mut Window, cx: &mut Context<Self>) {
+        self.asks_core = false;
+        if self.link.is_some() && self.page.as_ref() == Some(&way.page_id) {
+            // The engine has given up what was open, and tells of its questions once more.
+            self.forget_open(window, cx);
+        } else if self.link.is_some() {
+            // It did not know the page any more, and this is another one.
+            self.forget_page(window, cx);
             self.comes(cx);
         }
+        let opened = folders(shows).ok_or_else(|| "nobody knows where Coy's folder is".to_owned());
+        let opened = opened.and_then(|folders| Pipe::open(&way, folders.frames()).map_err(|error| error.to_string()));
+        let (pipe, mut incoming, mut news) = match opened {
+            Ok(opened) => opened,
+            Err(why) => {
+                self.link = None;
+                self.leave_core();
+                log::warn!("there is no page: {why}");
+                return self.has_no_page(NoPage::Failed(why.into()), cx);
+            }
+        };
         let hears = [
             cx.spawn_in(window, async move |this, cx| {
                 while let Some(message) = poll_fn(|cx| Pin::new(&mut incoming).poll_next(cx)).await {
@@ -569,7 +738,7 @@ impl PageDocument {
             }),
         ];
         (self.page, self.told, self.telling) = (Some(way.page_id), None, None);
-        self.link = Some(Linked { pipe, largest: None, _hears: hears });
+        self.link = Some(Linked { shows, pipe, largest: None, _hears: hears });
     }
 
     fn hear_pipe(&mut self, news: link::News, cx: &mut Context<Self>) {
@@ -608,17 +777,16 @@ impl PageDocument {
             ToDesktop::CaretGone => self.take_text_at(None, window, cx),
             // Both ends judge an address, so that neither has to be believed.
             ToDesktop::Open { url } => {
-                let Some(url) = Url::parse(&url).ok().filter(at_home) else { return };
+                let Ok(url) = Url::parse(&url) else { return };
+                // As long as the web is closed, one of the web goes where a link to it does.
+                if engine_of(&url, web_is_open()).is_none() {
+                    return self.wants_to_go(url, window, cx);
+                }
                 if self.hand.takes(Instant::now()) { start(&self.folder, Some(url), window, cx) } else { self.tell(Line::Wants(url), cx) }
             }
             ToDesktop::Elsewhere { url } => {
-                let Some(url) = Url::parse(&url).ok().filter(|url| place(url) == Place::Elsewhere) else { return };
-                if !self.hand.takes(Instant::now()) {
-                    return self.tell(Line::Elsewhere(url), cx);
-                }
-                cx.open_url(url.as_str());
-                if !std::mem::replace(&mut self.told_of_browser, true) {
-                    self.tell(Line::Went(url), cx);
+                if let Ok(url) = Url::parse(&url) {
+                    self.wants_to_go(url, window, cx);
                 }
             }
             // A page gets at the clipboard while somebody does something in it, and not at any time: what is pasted next may be a command.
@@ -655,18 +823,26 @@ impl PageDocument {
             self.has_icon(self.facts.icon.as_deref().and_then(picture_of), cx);
         }
         let moved = before.url != self.facts.url;
-        // It may come to rest where it was, and not where the person sent it: that led to the web, or was given up. Where nobody answers it was
+        if let Some((stay, _)) = self.stay.as_ref().filter(|_| moved) {
+            stay.is_at(&self.facts.url);
+        }
+        let told = self.is_told();
+        if let Some(url) = &told {
+            self.stations.is_at(url, self.facts.back);
+        }
+        // It may come to rest where it was, and not where the person sent it: that led elsewhere, or was given up. Where there is no page it was
         // never sent, and the page before that one may do what it likes.
         let rests = before.loading && !self.facts.loading && matches!(self.state, State::There | State::Comes { .. });
-        if (moved || rests)
-            && let Some(url) = Url::parse(&self.facts.url).ok().filter(at_home)
-        {
-            // What it wanted at the last one. But to the empty page it goes when it was led to the web and has nowhere to go back to, and then
+        if let Some(url) = told.filter(|_| moved || rests) {
+            // What it wanted at the last one. But to the empty page it goes when it was led elsewhere and has nowhere to go back to, and then
             // the line is all that says so.
             if moved && url.scheme() != "about" {
-                self.line = self.line.take().filter(|line| !matches!(line, Line::Elsewhere(_) | Line::Went(_) | Line::Wants(_)));
+                self.line = self.line.take().filter(|line| !line.is_about_the_way());
             }
-            self.is_at(url, window, cx);
+            self.is_at(url.clone(), window, cx);
+            if moved {
+                self.has_moved(&url, cx);
+            }
         }
         // It loads by itself, by a link or a script or because it goes back. The engine does not say when nobody answers. Where the person
         // has sent it, that is known already.
@@ -675,6 +851,16 @@ impl PageDocument {
         }
         cx.emit(DocumentEvent::Changed);
         cx.notify();
+    }
+
+    /// The page has gone on by itself, to a site that does not work here or away from what is said in its place.
+    fn has_moved(&mut self, url: &Url, cx: &mut Context<Self>) {
+        if let Some(site) = self.unfit(url) {
+            self.say(ToEngine::Stop);
+            self.stands(State::Unfit(site), cx);
+        } else if matches!(self.state, State::Unfit(_)) || self.state == State::Silent && !at_home(url) {
+            self.stands(State::There, cx);
+        }
     }
 
     /// GPUI keeps what it has made of a picture until it is told that nobody shows it, and a page may have a new icon many times a second.
@@ -714,14 +900,18 @@ impl PageDocument {
         self.stands(State::Died(why.into()), cx);
     }
 
-    /// The engine is gone, and the page with it.
+    /// The link has ended: the engine is gone, and the page with it, unless another link is on its way.
     fn lost(&mut self, why: String, window: &mut Window, cx: &mut Context<Self>) {
         self.forget_page(window, cx);
-        // With the core goes its engine. The page comes back with both.
-        match self.core.as_ref().map(|core| core.client.status()) {
-            Some(ConnectionStatus::Ready { .. }) => self.dies(why, cx),
-            Some(ConnectionStatus::Reconnecting { .. }) => self.load(window, cx),
-            _ => self.stands(State::NoPage(NoPage::NotConnected), cx),
+        let end = End::of(self.asks_core, self.core.as_ref().map(|core| core.client.status()).as_ref());
+        if end == End::Renewed {
+            return self.comes(cx);
+        }
+        self.leave_core();
+        match end {
+            End::WithTheCore => self.load(window, cx),
+            End::Alone => self.dies(why, cx),
+            _ => self.has_no_page(NoPage::NotConnected, cx),
         }
     }
 
@@ -730,13 +920,18 @@ impl PageDocument {
         self.cursor = CursorStyle::Arrow;
         self.facts = Facts::default();
         self.has_icon(None, cx);
+        self.forget_open(window, cx);
+        self.brought.clear();
+    }
+
+    /// What the page has asked and what is open for it goes, and the engine hears nothing of it.
+    fn forget_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Some(id) = self.asked.first().map(Asked::id) {
             self.done_asking(id, window, cx);
         }
         self.close_list(None, cx);
         self.close_menu(None, window, cx);
         self.forget_picking(None);
-        self.brought.clear();
     }
 
     // What the engine is told.
@@ -804,8 +999,9 @@ impl PageDocument {
         }
     }
 
-    fn can_go_back(&self) -> bool {
-        self.facts.back || self.behind().is_some()
+    fn can_travel(&self, back: bool) -> bool {
+        let in_page = if back { self.facts.back || self.behind().is_some() } else { self.facts.forward };
+        in_page || self.stations.has(back)
     }
 
     fn travel(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -823,9 +1019,15 @@ impl PageDocument {
             self.leaves(window, cx);
             self.say(if back { ToEngine::Back } else { ToEngine::Forward });
             // The engine may have that page still, and shows it though nobody answers any more. If it has to load it, that is found out then.
-            if self.state == State::Silent {
+            if matches!(self.state, State::Silent | State::Unfit(_)) {
                 self.stands(State::There, cx);
             }
+        } else if let Some(station) = self.stations.travel(back) {
+            self.leaves(window, cx);
+            if self.link.is_some() {
+                self.let_go_of_page(window, cx);
+            }
+            self.leads_on(station.url, window, cx);
         }
     }
 
@@ -847,7 +1049,7 @@ impl PageDocument {
 
     // How it is drawn.
 
-    fn bar(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+    fn bar(&self, app: &AppTheme, window: &Window, cx: &mut Context<Self>) -> Div {
         let button = |id: &'static str, icon: Icon, label: &str, enabled: bool, act: fn(&mut Self, &mut Window, &mut Context<Self>), cx: &mut Context<Self>| {
             if !enabled {
                 let faint = div().size(px(28.)).flex_none().flex().items_center().justify_center().text_color(app.icon_muted).opacity(0.4);
@@ -864,75 +1066,52 @@ impl PageDocument {
         } else {
             button("reload", Icon::new(gpui_kit::assets::IconName::RotateCw), "Reload", known, Self::load, cx)
         };
-        let browser = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-            if let Some(url) = &this.url {
-                cx.open_url(url.as_str());
-            }
-        };
-        let field = div()
-            .id("address")
-            .flex_1()
-            .min_w(px(80.))
-            .h(px(28.))
-            .mx(px(4.))
-            .rounded(app.radius_md)
-            .bg(app.bg_base)
-            .border_1()
-            .border_color(app.border_muted)
-            // The first click takes the whole address, and the next one a place in it.
-            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                if event.button == MouseButton::Left && !this.field.focus_handle(cx).is_focused(window) {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    this.type_address(window, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                // From a new tab there is nowhere to go back to.
-                if this.url.is_some() {
-                    this.line = this.line.take().filter(|line| !matches!(line, Line::NoAddress | Line::Elsewhere(_)));
-                    this.focus_handle(cx).focus(window, cx);
-                    cx.notify();
-                }
-            }))
-            .child(Input::new(&self.field).aria_label(t(cx, "Address")).appearance(false).bordered(false).h(px(26.)).text_size(app.font_ui));
         h_flex()
             .h(px(BAR))
             .w_full()
             .flex_none()
             .px(px(8.))
             .gap(px(2.))
-            .child(button("back", Icon::new(IconName::ArrowLeft), "Back", self.can_go_back(), |this, window, cx| this.travel(true, window, cx), cx))
-            .child(button("forward", Icon::new(IconName::ArrowRight), "Forward", self.facts.forward, |this, window, cx| this.travel(false, window, cx), cx))
+            .child(button("back", Icon::new(IconName::ArrowLeft), "Back", self.can_travel(true), |this, window, cx| this.travel(true, window, cx), cx))
+            .child(button("forward", Icon::new(IconName::ArrowRight), "Forward", self.can_travel(false), |this, window, cx| this.travel(false, window, cx), cx))
             .child(load)
-            .child(field)
-            .child(button("browser", Icon::new(IconName::ExternalLink), "Open in browser", known, browser, cx))
+            .child(self.address_field(app, window, cx))
+            .child(button("browser", Icon::new(IconName::ExternalLink), "Open in browser", known, |this, _, cx| this.browse(cx), cx))
     }
 
     /// What a person has to know, with what can be done about it.
     fn below_the_bar(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let line = self.line.as_ref()?;
+        let open = web_is_open();
         let words = match line {
-            Line::NoAddress => t(cx, HINT),
+            Line::NoAddress => t(cx, hint(open)),
+            Line::Elsewhere(_) if open => t(cx, "Only the web and pages of this computer open here."),
             Line::Elsewhere(_) => t(cx, "Only pages of this computer open here."),
+            Line::Went(_) if open => t(cx, "Only the web and pages of this computer open here, so this one opened in your browser."),
             Line::Went(_) => t(cx, "Only pages of this computer open here, so this one opened in your browser."),
             Line::Wants(_) => t(cx, "The page wants to open another one."),
+            Line::Home(_) => t(cx, "The page wants to go to a page of this computer."),
+            Line::Outside(_) => t(cx, "The page wants to go to an address that only opens in your browser."),
+            Line::Stopped(_) => t(cx, "The page was stopped because it kept going back and forth between the web and this computer."),
             Line::TooLong => t(cx, "This text is too long to be pasted into a page."),
             Line::DiskFull => t(cx, "The disk is full, or your share of it is used up. Free some space, then try again."),
             Line::Unread(name) => t_with(cx, "{{name}}: could not read file.", &[("name", Arg::Str(name))]),
         };
-        let (Line::Elsewhere(url) | Line::Went(url) | Line::Wants(url)) = line else { return Some(self.note(words, None, None, app, cx)) };
-        let label = match line {
-            Line::Elsewhere(_) => Some("Open in browser"),
-            Line::Wants(_) => Some("Open"),
-            _ => None,
+        type Act = fn(&mut PageDocument, Url, &mut Window, &mut Context<PageDocument>);
+        let browse: Act = |_, url, _, cx| cx.open_url(url.as_str());
+        let (url, button) = match line {
+            Line::Elsewhere(url) | Line::Outside(url) => (url, Some((t(cx, "Open in browser"), browse))),
+            Line::Wants(url) => (url, Some((t(cx, "Open"), (|this, url, window, cx| start(&this.folder, Some(url), window, cx)) as Act))),
+            Line::Home(url) | Line::Stopped(url) => (url, Some((t(cx, "Go there"), Self::leads_on as Act))),
+            Line::Went(url) => (url, None),
+            Line::NoAddress | Line::TooLong | Line::DiskFull | Line::Unread(_) => return Some(self.note(words, None, None, app, cx)),
         };
-        let button = label.map(|label| {
+        let button = button.map(|(label, act)| {
             let url = url.clone();
-            let button = widgets::button("follow", t(cx, label), Look::Plain, true, app);
+            let button = widgets::button("follow", label, Look::Plain, true, app);
             button.on_click(cx.listener(move |this, _, window, cx| {
                 this.put_away(window, cx);
-                if at_home(&url) { start(&this.folder, Some(url.clone()), window, cx) } else { cx.open_url(url.as_str()) }
+                act(this, url.clone(), window, cx);
             }))
         });
         Some(self.note(words, Some(address::shown(url.as_str()).into()), button.map(IntoElement::into_any_element), app, cx))
@@ -1011,7 +1190,15 @@ impl PageDocument {
         };
         let (words, why, button) = match &self.state {
             State::There | State::Comes { .. } => return None,
-            State::Blank => (t(cx, HINT), None, None),
+            State::Blank => (t(cx, hint(web_is_open())), None, None),
+            State::Unfit(site) => {
+                let address = [("address", Arg::Str(site.name))];
+                let words = match site.lacks {
+                    Lacks::Video => t_with(cx, "Videos from {{address}} do not play here.", &address),
+                    Lacks::Protected => t_with(cx, "Protected video and sound from {{address}} do not play here.", &address),
+                };
+                (words, None, Some(self.ways_out(site.name, app, cx)))
+            }
             State::Silent => {
                 let host = self.url.as_ref().and_then(|url| address::host(url.as_str())).unwrap_or_default();
                 (t_with(cx, "Nothing answers at {{address}}", &[("address", Arg::Str(&host))]), None, Some(again("Try again", cx)))
@@ -1030,8 +1217,40 @@ impl PageDocument {
     }
 }
 
-/// What stands where there is no address yet, and is said of a text that is none.
-const HINT: &str = "Type the address of a page that runs on this computer, such as localhost:3000.";
+impl PageDocument {
+    /// What can be done about a site that does not work here.
+    fn ways_out(&self, site: &'static str, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let browser = widgets::button("browse", t(cx, "Open in browser"), Look::Primary, true, app);
+        let anyway = widgets::button("anyway", t(cx, "Open here anyway"), Look::Plain, true, app);
+        h_flex()
+            .flex_wrap()
+            .justify_center()
+            .gap(px(8.))
+            .child(browser.on_click(cx.listener(|this, _, _, cx| this.browse(cx))))
+            .child(anyway.on_click(cx.listener(move |this, _, window, cx| {
+                this.anyway.push(site);
+                // The button goes with what it was for.
+                this.focus.focus(window, cx);
+                this.load(window, cx);
+            })))
+            .into_any_element()
+    }
+
+    /// Opens the address in the person's own browser.
+    fn browse(&self, cx: &mut Context<Self>) {
+        if let Some(url) = &self.url {
+            cx.open_url(url.as_str());
+        }
+    }
+}
+
+/// What stands where there is no address yet, and is said of a text that is none. `open`: whether the web opens here.
+fn hint(open: bool) -> &'static str {
+    match open {
+        true => "Type an address, such as example.com or localhost:3000.",
+        false => "Type the address of a page that runs on this computer, such as localhost:3000.",
+    }
+}
 
 fn says(words: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     move |window, cx| Tooltip::new(words.clone()).build(window, cx)
@@ -1096,6 +1315,7 @@ impl Document for PageDocument {
     fn closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.say(ToEngine::Close);
         (self.coming, self.checking, self.link) = (None, None, None);
+        self.leave_core();
         self.forget_picking(None);
         self.brought.clear();
         if let Some(picture) = self.picture.take() {
@@ -1117,20 +1337,27 @@ impl Document for PageDocument {
 
     fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core;
-        // A page that is there does not need the core.
-        if self.link.is_none() && self.begun {
-            if self.core.is_some() {
-                self.load(window, cx);
-            } else {
-                (self.coming, self.asks) = (None, false);
-                self.stands(State::NoPage(NoPage::NotConnected), cx);
+        self.leave_core();
+        match (&self.core, &self.link) {
+            _ if !self.begun => {}
+            (Some(_), None) => self.load(window, cx),
+            // The new connection knows nothing of the page yet.
+            (Some(_), Some(link)) => {
+                let told = Some(&self.facts.url).filter(|url| !url.is_empty()).cloned();
+                self.ask_core(link.shows, told.or_else(|| self.url.as_ref().map(Url::to_string)).unwrap_or_default(), window, cx);
             }
+            (None, None) => {
+                (self.coming, self.asks) = (None, false);
+                self.has_no_page(NoPage::NotConnected, cx);
+            }
+            // A page that is there does not need the core.
+            (None, Some(_)) => {}
         }
     }
 }
 
 impl Render for PageDocument {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let slow = (self.state == State::Comes { slow: true }).then(|| {
             let words = h_flex().gap(px(8.)).text_size(app.font_ui).text_color(app.text_muted);
@@ -1161,7 +1388,7 @@ impl Render for PageDocument {
             .on_action(cx.listener(|this, _: &Reload, window, cx| this.load(window, cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.travel(true, window, cx)))
             .on_action(cx.listener(|this, _: &Forward, window, cx| this.travel(false, window, cx)))
-            .child(self.bar(&app, cx))
+            .child(self.bar(&app, window, cx))
             .children(self.below_the_bar(&app, cx))
             .child(
                 div()
@@ -1186,32 +1413,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_click_is_good_for_one_thing_and_for_a_second() {
-        let mut hand = Hand::default();
-        let now = Instant::now;
-        assert!(!hand.takes(now()), "nobody has pressed anything");
-        hand.acts();
-        assert!(hand.takes(now()) && !hand.takes(now()), "the page tries twice");
-        hand.acts();
-        assert!(!hand.takes(now() + FOLLOWS + Duration::from_millis(1)), "it comes too late");
-        // The page has opened something when the button went down, and tries again when it comes up.
-        hand.acts();
-        assert!(hand.takes(now()));
-        hand.goes_on();
-        assert!(!hand.takes(now()));
-        hand.acts();
-        hand.goes_on();
-        assert!(hand.takes(now()));
+    fn a_link_that_the_engine_drops_for_the_next_one_is_no_crash() {
+        let (ready, lost) = (ConnectionStatus::Ready { server_instance_id: "core".into() }, ConnectionStatus::Reconnecting { attempt: 0 });
+        assert_eq!((End::of(true, Some(&ready)), End::of(false, Some(&ready))), (End::Renewed, End::Alone));
+        assert_eq!((End::of(false, Some(&lost)), End::of(false, None)), (End::WithTheCore, End::NotConnected));
     }
 
     #[test]
-    fn a_page_copies_only_for_somebody() {
-        let mut hand = Hand::default();
-        assert!(!hand.was_there(Instant::now()), "nobody has pressed anything");
-        hand.acts();
-        assert!(hand.takes(Instant::now()) && hand.was_there(Instant::now()), "what it has opened does not count");
-        assert!(hand.was_there(Instant::now() + FOLLOWS * 2), "it was busy");
-        assert!(!hand.was_there(Instant::now() + LATELY * 2), "that was for something else");
+    fn what_can_be_typed_is_said_in_every_language() {
+        assert_eq!(crate::strings::tests::untranslated([hint(true), hint(false)]), [""; 0]);
     }
 
     #[test]

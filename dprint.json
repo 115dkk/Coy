@@ -5,6 +5,7 @@
     "benchmarks/**",
     "native/core/vendor/**",
     "native/desktop/vendor/*/**",
+    "native/coy-engine/vendor/*/**",
     "**/fixtures/**",
     "src/rules/**",
     "src/defaults/skills/pptx/references/kit-index.md",

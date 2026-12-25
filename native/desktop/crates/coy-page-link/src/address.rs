@@ -1,14 +1,38 @@
-//! Which addresses are of this computer. Both ends ask here, so that they cannot differ.
+//! Whose an address is: this computer's, the web's, the person's own browser's or nobody's. Both ends ask here, so that they cannot differ.
 use std::net::IpAddr;
 
+use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
-/// Where an address leads.
+/// The two engines (docs/adr/0030). By these words the core tells an engine which one it is, and an engine takes no page that is for the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shows {
+    /// Pages of this computer.
+    #[default]
+    Here,
+    Web,
+}
+
+/// Whose an address is, whoever asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// This computer serves it.
+    Here,
+    /// The web, at a public name or a public address.
+    Web,
+    /// Neither, and yet a page: a device in the house, or an address that pretends to be another. The person's own browser opens it.
+    Browser,
+    /// No page at all: a file, a script, another program's scheme. Nobody opens it because a page asked.
+    Nowhere,
+}
+
+/// Where an address leads, for one of the two engines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// This computer serves it: the engine may load it.
+    /// This engine may load it.
     Here,
-    /// The web, which the person's own browser shows.
+    /// Another one shows it: the other engine or the person's own browser. [`side`] says which.
     Elsewhere,
     /// Neither: a file, a script, another program's scheme. Nobody opens it because a page asked.
     Nowhere,
@@ -17,23 +41,74 @@ pub enum Place {
 /// Judges a parsed address, never its text: `http://127.0.0.1@example.com` starts like one of this computer and is not.
 ///
 /// Not of this computer, although it may lead here: `0.0.0.0` (what a server listens on, no address to go to), an IPv4 address inside an
-/// IPv6 one, and `localhost.` with a dot at its end, which a resolver may ask the network for.
-pub fn place(url: &Url) -> Place {
-    if url.as_str() == "about:blank" {
-        return Place::Here;
+/// IPv6 one, and `localhost.` with a dot at its end, which a resolver may ask the network for. Nor is one of these of the web.
+///
+/// A name of the web may still lead into the house, which only whoever looks it up can know. The engine of the web refuses it when it connects.
+pub fn side(url: &Url) -> Side {
+    if is_empty_page(url) {
+        return Side::Here;
     }
     if !matches!(url.scheme(), "http" | "https") {
-        return Place::Nowhere;
+        return Side::Nowhere;
     }
-    let ours = match url.host() {
-        Some(Host::Domain(name)) => name == "localhost" || name.strip_suffix(".localhost").is_some_and(|below| below.split('.').all(|label| !label.is_empty())),
-        Some(Host::Ipv4(address)) => address.is_loopback(),
-        Some(Host::Ipv6(address)) => address.is_loopback(),
-        None => false,
-    };
-    let ours = ours || cfg!(feature = "the-web");
     // A name before the host is how an address pretends to be another, and no server of one's own needs it.
-    if ours && url.username().is_empty() && url.password().is_none() { Place::Here } else { Place::Elsewhere }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Side::Browser;
+    }
+    let (ours, public) = match url.host() {
+        Some(Host::Domain(name)) => (is_localhost(name), is_public_name(name)),
+        Some(Host::Ipv4(address)) => (address.is_loopback(), coy_engine_reach::is_of_the_web(address.into())),
+        Some(Host::Ipv6(address)) => (address.is_loopback(), coy_engine_reach::is_of_the_web(address.into())),
+        None => (false, false),
+    };
+    match (ours, public) {
+        (true, _) => Side::Here,
+        (_, true) => Side::Web,
+        _ => Side::Browser,
+    }
+}
+
+/// The empty page of a new tab, which either engine shows.
+fn is_empty_page(url: &Url) -> bool {
+    url.as_str() == "about:blank"
+}
+
+fn is_localhost(name: &str) -> bool {
+    name == "localhost" || name.strip_suffix(".localhost").is_some_and(|below| below.split('.').all(|label| !label.is_empty()))
+}
+
+/// The ends of names that are nobody's on the web: those that IANA keeps for other uses
+/// (<https://www.iana.org/assignments/special-use-domain-names>), and the ones that houses and companies use although nobody gave them out (RFC
+/// 6762, appendix G).
+const PRIVATE_ENDS: [&str; 14] =
+    ["localhost", "local", "home.arpa", "test", "invalid", "example", "onion", "alt", "internal", "intranet", "private", "corp", "home", "lan"];
+
+/// `example.com`, but neither a lone word, which only a network of one's own knows, nor one of [`PRIVATE_ENDS`].
+fn is_public_name(name: &str) -> bool {
+    let name = name.strip_suffix('.').unwrap_or(name);
+    let is_private = |end: &&str| name.strip_suffix(end).is_some_and(|before| before.is_empty() || before.ends_with('.'));
+    is_site(name) && !PRIVATE_ENDS.iter().any(is_private)
+}
+
+impl Shows {
+    pub fn place(self, url: &Url) -> Place {
+        match (side(url), self) {
+            _ if is_empty_page(url) => Place::Here,
+            (Side::Nowhere, _) => Place::Nowhere,
+            (Side::Here, Self::Here) | (Side::Web, Self::Web) => Place::Here,
+            _ => Place::Elsewhere,
+        }
+    }
+
+    /// Whether this engine may load the address.
+    pub fn takes(self, url: &Url) -> bool {
+        self.place(url) == Place::Here
+    }
+}
+
+/// Where an address leads for the engine of this computer.
+pub fn place(url: &Url) -> Place {
+    Shows::Here.place(url)
 }
 
 /// Whether this computer serves the address.
@@ -177,6 +252,83 @@ mod tests {
             assert_eq!(place(&url), expected, "{text}: {why}");
             assert_eq!(at_home(&url), expected == Here, "{text}");
         }
+    }
+
+    #[test]
+    fn an_address_belongs_to_one_engine_to_the_persons_browser_or_to_nobody() {
+        use Side::*;
+        for (text, expected, why) in [
+            ("http://localhost:3000", Here, "this computer"),
+            ("http://app.localhost", Here, "a name below it"),
+            ("http://127.0.0.2", Here, "all of the block is loopback"),
+            ("https://[::1]", Here, "and that of IPv6"),
+            ("about:blank", Here, "the empty page, which the other engine shows as well"),
+            ("https://example.com", Web, "a name of the web"),
+            ("http://example.com:8080/a?b#c", Web, "a port, a path and no certificate change nothing"),
+            ("https://한국.kr", Web, "a name in another script"),
+            ("https://example.com.", Web, "the dot at the end is that of the root"),
+            ("https://localhost.evil.com", Web, "a name of evil.com"),
+            ("https://127.0.0.1.nip.io", Web, "by its name. Where that leads is judged by whoever connects"),
+            ("https://glocal", Browser, "a lone word is a name of one's own network"),
+            ("https://glocal.com", Web, "it only ends like one"),
+            ("https://my.local.com", Web, "it only has one in it"),
+            ("http://8.8.8.8", Web, "a public address"),
+            ("https://[2606:4700:4700::1111]", Web, "and one of IPv6"),
+            ("http://134744072", Web, "8.8.8.8 as one number"),
+            ("http://192.168.0.1", Browser, "the router"),
+            ("http://10.0.0.7:8080", Browser, "a device in the house"),
+            ("http://100.101.102.103", Browser, "one in a private network over the web"),
+            ("http://169.254.169.254", Browser, "a cloud's own service"),
+            ("http://[fe80::1]", Browser, "a device in the house, by IPv6"),
+            ("http://[fd00::1]", Browser, "the same"),
+            ("http://0.0.0.0:3000", Browser, "it may lead to this computer, and says so to nobody"),
+            ("http://[::]", Browser, "the same"),
+            ("http://[::ffff:127.0.0.1]", Browser, "this computer, disguised"),
+            ("http://[::ffff:8.8.8.8]", Browser, "the web, disguised"),
+            ("http://nas.local", Browser, "a name that devices in the house give themselves"),
+            ("http://printer.lan", Browser, "one that routers give"),
+            ("http://fritz.box.home.arpa", Browser, "the one that routers should give"),
+            ("http://home.arpa", Browser, "its end alone"),
+            ("http://wiki.corp", Browser, "a company's own"),
+            ("http://api.internal", Browser, "the same, or a cloud's"),
+            ("http://a.test", Browser, "nobody's name"),
+            ("http://nas.local.", Browser, "with the dot at the end"),
+            ("http://localhost.", Browser, "with the dot a resolver may ask the network"),
+            ("http://x.localhost.", Browser, "the same below it"),
+            ("http://a..localhost", Browser, "an empty part is no name"),
+            ("http://.example.com", Browser, "nor is this one"),
+            ("http://router", Browser, "a lone word"),
+            ("http://localhost@example.com", Browser, "a user that looks like a host"),
+            ("https://user:secret@example.com", Browser, "a user and a password"),
+            ("http://user@localhost", Browser, "nor does this computer need one"),
+            ("file:///etc/passwd", Nowhere, "a file is no page that is served"),
+            ("ws://example.com", Nowhere, "no page either"),
+            ("data:text/html,x", Nowhere, "a page out of the address itself"),
+            ("blob:https://example.com/1", Nowhere, "made by a page, served by nobody"),
+            ("javascript:alert(1)", Nowhere, "a script"),
+            ("about:srcdoc", Nowhere, "only about:blank is meant"),
+            ("mailto:a@example.com", Nowhere, "another program's"),
+        ] {
+            let url = Url::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"));
+            assert_eq!(side(&url), expected, "{text}: {why}");
+            let takes = [Shows::Here, Shows::Web].map(|shows| shows.takes(&url));
+            let empty = text == "about:blank";
+            assert_eq!(takes, [expected == Here, expected == Web || empty], "{text}: no address but the empty page is for both");
+            // What an engine does not take is somebody else's, unless it is nobody's. So nothing is lost between the two.
+            for shows in [Shows::Here, Shows::Web] {
+                assert_eq!(shows.place(&url) == Place::Nowhere, expected == Nowhere, "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_engine_is_told_which_one_it_is_by_a_word() {
+        for (word, shows) in [("\"here\"", Shows::Here), ("\"web\"", Shows::Web)] {
+            assert_eq!(serde_json::from_str::<Shows>(word).unwrap(), shows);
+            assert_eq!(serde_json::to_string(&shows).unwrap(), word);
+        }
+        assert!(serde_json::from_str::<Shows>("\"both\"").is_err());
+        assert_eq!(Shows::default(), Shows::Here);
     }
 
     #[test]

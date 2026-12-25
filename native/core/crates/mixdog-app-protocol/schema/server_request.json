@@ -430,6 +430,14 @@
     "BrowserSurfaceAttachParams": {
       "description": "The page a desktop wants, the same from the desktop to the core and from the core to the engine.",
       "properties": {
+        "engine": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BrowserSurfaceEngine"
+            }
+          ],
+          "description": "Left out for the engine of this computer."
+        },
         "pageId": {
           "description": "The page an earlier attach gave, for a desktop that lost its link to it.",
           "type": [
@@ -438,7 +446,7 @@
           ]
         },
         "url": {
-          "description": "The address to open. The engine shows only pages this computer serves.",
+          "description": "The address to open. An engine refuses one that is not its own to show.",
           "type": "string"
         }
       },
@@ -446,6 +454,25 @@
         "url"
       ],
       "type": "object"
+    },
+    "BrowserSurfaceEngine": {
+      "description": "Which of the two engines a page comes from (ADR 0030). Each is a process with a profile of its own, and judges every address by it.",
+      "oneOf": [
+        {
+          "description": "Shows the pages that this computer serves.",
+          "enum": [
+            "here"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shows the web, and reaches neither this computer nor the network it is in.",
+          "enum": [
+            "web"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "BrowserSurfaceOp": {
       "enum": [

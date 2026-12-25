@@ -58,6 +58,10 @@
       "why": "desktop vendored code"
     },
     {
+      "glob": "native/coy-engine/vendor/**",
+      "why": "the engine's vendored code"
+    },
+    {
       "glob": "scripts/phone/strings*.mjs",
       "why": "gives upstream's strings Coy's name"
     },

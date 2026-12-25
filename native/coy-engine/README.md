@@ -1,25 +1,55 @@
 # The engine host
 
-`coy-engine` paints the web pages of Coy's desktop in a process of its own, which the core starts ([ADR 0002](../../docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0009](../../docs/adr/0009-engine-host-is-a-host-role-client.md)). Nothing ships it yet. Servo has no sandbox, so the process has a fence of its own ([ADR 0029](../../docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). It still shows pages of this computer only.
+`coy-engine` paints the web pages of Coy's desktop in a process of its own, which the core starts ([ADR 0002](../../docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0009](../../docs/adr/0009-engine-host-is-a-host-role-client.md)). Servo has no sandbox, so the process has a fence of its own ([ADR 0029](../../docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). The core can run it twice, for pages of this computer and for the web ([ADR 0030](../../docs/adr/0030-the-web-gets-an-engine-of-its-own.md)). The desktop asks for the web only when it was started with `COY_WEB_IN_TAB=1`, until the trial of ADR 0030 has passed.
 
 - `crates/coy-engine-host` is all of it that is not Servo: the core's requests, the links to desktops, the pages and their frames, which addresses a page may go to, and the self test. It builds and is tested anywhere: `cargo test` in this folder.
 - `crates/coy-engine-fence` takes from the process every right that showing pages does not need, and tries whether they are gone. It knows neither Servo nor the core.
+- `crates/coy-engine-reach` knows which addresses are of the web. It has no dependency, and the desktop builds it too, through `coy-page-link`.
 - `crates/coy-engine` is the program, with Servo behind the host's `Engine` and `Page`. `-p coy-engine` builds it.
-- The host's example `stand-in` is a program that speaks like `coy-engine` and draws without Servo: `cargo build --example stand-in`, then `COY_ENGINE_BIN=<path>` for the core. Each of its pages has a field that takes keys, the input method and a paste, and a button for each thing a page can ask of a desktop: lists, files, a folder, links and a picture among them. `/redirect` leads to the web and `/crash` dies.
+- `vendor/servo-net` is Servo's own crate for the network with three changes of Coy's ([vendor/README.md](vendor/README.md)): `cargo test -p servo-net` builds it without the rest of Servo.
+- The host's example `stand-in` is a program that speaks like `coy-engine` and draws without Servo: `cargo build --example stand-in`, then `COY_ENGINE_BIN=<path>` for the core. Each of its pages has a field that takes keys, the input method and a paste, and a button for each thing a page can ask of a desktop: lists, files, a folder, links and a picture among them. `/redirect` leads to where the engine may not go and `/crash` dies. It is either engine, as the core's start line says.
 
 The desktop's side is `native/desktop/crates/coy-page-link` (messages) and `coy-frame-channel` (frames and input).
 
 ## How the core starts it
 
-`coy-engine --serve` reads one line of JSON from its standard input: `endpoint` (`ws://127.0.0.1:<port>/rpc`), `token`, which lets in one connection of this engine's, `hostId`, `profile` (a folder) and `version`, the core's own, because the core takes no client of another version. It claims `host/browser/surface/attach` with that `hostId`, tells how many pages are open with `host/browser/pages`, and ends when the connection does. A page without a desktop goes after ten seconds.
+`coy-engine --serve` reads one line of JSON from its standard input: `endpoint` (`ws://127.0.0.1:<port>/rpc`), `token`, which lets in one connection of this engine's, `hostId`, `profile` (a folder), `version`, the core's own, because the core takes no client of another version, and `shows`, which is `here` for pages of this computer (as it is without the field) or `web`. It claims `host/browser/surface/attach` with that `hostId`, tells how many pages are open with `host/browser/pages`, and ends when the connection does. A page without a desktop goes after ten seconds.
 
 The core takes nothing else from it, and compares its `initialize` and its claim word for word with those it knows (`native/core/crates/mixdog-app-server/src/server/engine.rs`). Whoever changes what the engine says to the core changes that list as well.
 
-Before all of that it goes behind its fence, and says in one line of the core's log whether that worked. An engine that cannot be fenced goes on.
+Before all of that it goes behind its fence, and says in one line of the core's log whether that worked. The engine of this computer goes on without one. The engine of the web does not: it says why and ends.
+
+## What each of the two shows
+
+| An address of                                                                                   | `here`            | `web`             |
+| ----------------------------------------------------------------------------------------------- | ----------------- | ----------------- |
+| this computer (`localhost`, names below `.localhost`, `127.0.0.0/8`, `[::1]`)                   | loads it          | tells the desktop |
+| the web: `http` and `https` at a public name or a public address                                | tells the desktop | loads it          |
+| neither: a device in the house, a name like `nas.local`, an address with a name before the host | tells the desktop | tells the desktop |
+| no page at all: a file, a script, another program's scheme                                      | nothing           | nothing           |
+
+`side` in `coy-page-link` says whose an address is, for the desktop as well. A page that is asked for with `host/browser/surface/attach` has the field `engine` (`here` or `web`, and `here` without it), and an engine refuses one that is meant for the other.
+
+The table is about the page itself. What a page loads, such as pictures, frames and what its scripts ask for, the engine of this computer loads from everywhere. The engine of the web loads nothing from this computer or from the house: Servo asks `coy-engine-reach` for each address before it connects, for those that a name led to as well. Before it claims, the engine tries to reach servers of its own on this computer, and ends if one lets it in.
+
+What a page of the web asks for and does not get, by Servo 0.9 as Coy builds it:
+
+| It asks for                                                           | It gets                                                                                                                         |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| place, camera, microphone, notifications, Bluetooth, the clipboard    | nothing to ask with: Servo keeps these switched off. Where it does ask the program, no answer means no                          |
+| game controllers, WebXR, WebGL, WebGPU                                | nothing: they are not built in                                                                                                  |
+| a name and a password (HTTP's own)                                    | the server's page that refuses. Nobody is asked                                                                                 |
+| a download                                                            | a line that says "Unknown content type", or the file as text or a picture. Nothing is kept, and Servo does not tell the program |
+| to stand for a scheme such as `mailto:`                               | nothing: switched off, and no answer means no                                                                                   |
+| the full screen                                                       | its own view, no more: the desktop is not told                                                                                  |
+| to move or resize the window                                          | nothing                                                                                                                         |
+| to go on in spite of a wrong certificate (the button on Servo's page) | the same page again. For this computer the button works                                                                         |
+
+On Windows the engine of the web judges certificates by the authorities that Mozilla trusts, which Servo has with it, and not by the system's: the system fetches what a certificate names, from any address. One that a company or a virus scanner has put into the system counts for nothing there.
 
 ## The folders of an engine
 
-They lie in Coy's data folder, below `engine`. The engine and the desktop each find them by themselves (`Folders` in `coy-page-link`). The desktop opens no path that the engine tells it.
+They lie in Coy's data folder, those of the engine of this computer below `engine` and those of the web's below `engine/web`. The engine and the desktop each find them by themselves (`Folders` in `coy-page-link`). The desktop opens no path that the engine tells it. Neither engine can get into a folder of the other, and each tries it at every start.
 
 | Folder    | The engine                                           | The desktop                                                                     |
 | --------- | ---------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -45,7 +75,6 @@ To find out what a new Servo needs, put the fence around a build of it: `crates/
 
 ## What Servo 0.9 cannot do
 
-- It does not say where a redirect leads before it has followed it. A page that is redirected to the web is fetched, but never shown: the host sends it back and the address to the person's browser.
 - It has no call to stop a load, so `stop` runs `window.stop()` in the page.
 - It opens the list of a `<select>` for the mouse alone, and takes it back as soon as the field gets or loses the keys. A press gives a field the keys after it has opened the list, so the adapter puts a small script into every page that gives it the keys before. In a shadow root it opens no list at all.
 - A field for files goes on to say "No file chosen" after the person has picked some, although the page has them. The same script sends the field an event that makes it look again.
@@ -89,5 +118,9 @@ The parent serves the embedded fixture on a fresh IPv4 loopback port. It starts 
 
 `first.png` is the first correct frame, or the last available frame if the corner check times out. `result.json` contains a `steps` array, updated after each step. Each entry gives `name`, `needed`, `ok`, elapsed `ms` and `detail`. The program exits 1 for a failed required step or an evidence I/O error. The whole probe has eight minutes. The parent allows ten seconds for each clean shutdown before killing its child.
 
-- Required: startup, the fence (each forbidden thing is tried in the guest, and none works), opaque corners in the right places, distinct Hangul cells and dark Latin text, click and keyboard input, wheel movement in the DOM and pixels, and the profile sequence. The profile check requires setting the fixture data and completing the restarts, not a particular persistence policy. The third guest is killed deliberately. The temporary profile is outside the evidence folder and removed at the end.
+- Required: startup, the fence (each forbidden thing is tried in the guest, and none works), the reach of a page of the web (below), opaque corners in the right places, distinct Hangul cells and dark Latin text, click and keyboard input, wheel movement in the DOM and pixels, and the profile sequence. The profile check requires setting the fixture data and completing the restarts, not a particular persistence policy. The third guest is killed deliberately. The temporary profile is outside the evidence folder and removed at the end.
 - Observations: Hangul composition in both controls, throughput, idle activity, resize and scale, and peak guest resident bytes. A missing measurement is not a zero rate. The animation runs for ten seconds at each size. Mean FPS counts reader arrivals; p5 uses the nearest rank of reciprocal interarrival times. Spin, paint, readback, swizzle into the mapping and reader copy are means per operation in milliseconds. Idle CPU is a process-time delta over the five-second sample, not wall time or a percentage. Memory is the largest reported guest high-water mark, not the sum across processes.
+
+`reach` is the step for the web. A guest that shows the web gets a page that tries to reach a server on this computer in every way that a page has: as a picture, by `fetch`, in a frame and by a web socket, each by address and by name, by a name of the web that leads to this computer, by redirects, and at last with the page itself, by a link and by a redirect. The server writes down who comes. Then two more guests get the same page while the first one stays: one that is the same but for the rule, with which every way has to arrive, and one of this computer, whose page has to get there itself. `holes` in its entry says what went wrong.
+
+The page of the web has to be served by this computer too, since the test asks nobody on the internet. So that guest, and nothing else in the program, has a rule that lets `127.0.0.2` through, and a table of names for Servo (`HOST_FILE`) in which `self-test.example.com` is that address. The core cannot ask for this rule: the start line has no word for it.

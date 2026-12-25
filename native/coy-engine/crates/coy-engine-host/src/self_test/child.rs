@@ -2,20 +2,21 @@ use std::collections::hash_map::RandomState;
 use std::fs;
 use std::hash::BuildHasher;
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use coy_frame_channel::{FrameReader, InputEvent};
-use coy_page_link::Folders;
+use coy_page_link::{Folders, Shows};
 use serde_json::Value;
 
 use super::Probe;
 use super::fixture::Server;
 use super::metrics::{Arrivals, CLOSE, read_message};
 use super::pixels::Picture;
+use super::reach::Part;
 
 fn nonce() -> String {
     format!("coy-{:016x}", RandomState::new().hash_one(std::process::id()))
@@ -44,9 +45,9 @@ impl Data {
         Ok(Self(path))
     }
 
-    /// The guest makes it, and the folders beside it.
-    fn profile(&self) -> PathBuf {
-        self.0.join("engine").join("profile")
+    /// A guest makes them.
+    pub fn folders(&self, shows: Shows) -> Folders {
+        Folders::of(&self.0, shows)
     }
 }
 impl Drop for Data {
@@ -55,15 +56,58 @@ impl Drop for Data {
     }
 }
 
-struct Process {
+/// A guest.
+pub struct Process {
     child: Child,
-    messages: Receiver<Value>,
+    pub messages: Receiver<Value>,
     channel: String,
     reader: Option<FrameReader>,
-    report_prefix: String,
 }
 
 impl Process {
+    /// `hosts` is a table of names for Servo, in place of asking anybody for them.
+    pub fn start(part: Part, url: &str, profile: &Path, hosts: Option<&Path>) -> Probe<Self> {
+        let channel = nonce();
+        let mut guest = Command::new(std::env::current_exe().map_err(|_| "cannot locate executable")?);
+        guest.arg("--guest").arg(part.name()).arg(&channel).arg(url).arg(profile);
+        if let Some(hosts) = hosts {
+            // A proxy would be asked for them otherwise.
+            guest.env("HOST_FILE", hosts);
+            for proxy in ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"] {
+                guest.env_remove(proxy);
+            }
+        }
+        let mut child = guest.stdin(Stdio::null()).stderr(Stdio::inherit()).stdout(Stdio::piped()).spawn().map_err(|_| "spawn failed")?;
+        let output = child.stdout.take().expect("the output is a pipe");
+        let (send, messages) = mpsc::channel();
+        let process = Self { child, messages, channel, reader: None };
+        thread::Builder::new()
+            .name("telemetry".into())
+            .spawn(move || {
+                for line in BufReader::new(output).lines().map_while(Result::ok) {
+                    if let Some(data) = read_message(&line)
+                        && send.send(data).is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .map_err(|_| "telemetry thread failed")?;
+        Ok(process)
+    }
+
+    /// The channel that it paints into, in the folder of its engine. None until it is there.
+    pub fn reader(&mut self, frames: &Path) -> Option<&mut FrameReader> {
+        if self.reader.is_none() {
+            self.reader = FrameReader::open(frames, &self.channel).ok();
+        }
+        self.reader.as_mut()
+    }
+
+    pub fn has_ended(&mut self) -> Probe<bool> {
+        Ok(self.child.try_wait().map_err(|_| "child status failed")?.is_some())
+    }
+
     fn kill(&mut self) {
         if matches!(self.child.try_wait(), Ok(None)) && self.child.kill().is_ok() {
             let _ = self.child.wait();
@@ -79,9 +123,12 @@ impl Drop for Process {
 
 pub struct Session<'a> {
     server: &'a Server,
+    pub data: &'a Data,
     profile: PathBuf,
     frames: PathBuf,
     process: Option<Process>,
+    /// What the reports of its page begin with.
+    report_prefix: String,
     pub picture: Picture,
     pub reports: Vec<String>,
     pub gl: Value,
@@ -96,12 +143,15 @@ pub struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    pub fn new(server: &'a Server, data: &Data, deadline: Instant) -> Self {
+    pub fn new(server: &'a Server, data: &'a Data, deadline: Instant) -> Self {
+        let folders = data.folders(Shows::Here);
         Self {
             server,
-            profile: data.profile(),
-            frames: Folders::of_data(&data.0).frames(),
+            data,
+            profile: folders.profile(),
+            frames: folders.frames(),
             process: None,
+            report_prefix: String::new(),
             picture: Picture::default(),
             reports: vec![],
             gl: Value::Null,
@@ -124,39 +174,15 @@ impl<'a> Session<'a> {
         self.picture = Picture::default();
         self.watchdog = false;
         self.closed = false;
-        let channel = nonce();
-        let mut child = Command::new(std::env::current_exe().map_err(|_| "cannot locate executable")?)
-            .arg("--guest")
-            .arg(&channel)
-            .arg(format!("{}/?{run}", self.server.origin))
-            .arg(&self.profile)
-            .stdin(Stdio::null())
-            .stderr(Stdio::inherit())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|_| "spawn failed")?;
-        let output = child.stdout.take().expect("the output is a pipe");
-        let (send, messages) = mpsc::channel();
-        self.process = Some(Process { child, messages, channel, reader: None, report_prefix: format!("{run} ") });
-        thread::Builder::new()
-            .name("telemetry".into())
-            .spawn(move || {
-                for line in BufReader::new(output).lines().map_while(Result::ok) {
-                    if let Some(data) = read_message(&line)
-                        && send.send(data).is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-            .map_err(|_| "telemetry thread failed")?;
+        self.report_prefix = format!("{run} ");
+        self.process = Some(Process::start(Part::Here, &format!("{}/?{run}", self.server.origin), &self.profile, None)?);
         Ok(())
     }
 
     fn messages(&mut self) -> Probe<()> {
         let p = self.process.as_ref().ok_or("guest not running")?;
         for s in self.server.reports.try_iter().take(128) {
-            if let Some(event) = s.strip_prefix(&p.report_prefix).filter(|e| safe_text(e)) {
+            if let Some(event) = s.strip_prefix(&self.report_prefix).filter(|e| safe_text(e)) {
                 self.reports.push(event.to_string());
             }
         }
@@ -201,13 +227,10 @@ impl<'a> Session<'a> {
     fn poll(&mut self, arrivals: Option<&mut Arrivals>) -> Probe<()> {
         self.messages()?;
         let p = self.process.as_mut().ok_or("guest not running")?;
-        if p.child.try_wait().map_err(|_| "child status failed")?.is_some() {
+        if p.has_ended()? {
             return Err("guest exited unexpectedly");
         }
-        if p.reader.is_none() {
-            p.reader = FrameReader::open(&self.frames, &p.channel).ok();
-        }
-        if let Some(reader) = &mut p.reader {
+        if let Some(reader) = p.reader(&self.frames) {
             if self.watchdog && reader.writer_silence_micros() > 5_000_000 {
                 self.process.take();
                 return Err("heartbeat stopped; guest killed");

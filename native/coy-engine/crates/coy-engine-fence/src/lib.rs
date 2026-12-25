@@ -23,9 +23,22 @@ use std::path::PathBuf;
 
 pub use bait::{Bait, Try};
 
+/// Which of the two engines a process is (docs/adr/0030). They run side by side for the same person, and what a page does to the one that shows the
+/// web must not reach the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// The one for pages of this computer.
+    #[default]
+    Here,
+    Web,
+}
+
 /// The folders that this engine may reach beside what every engine needs. Each has to exist.
 #[derive(Clone, Debug, Default)]
 pub struct Grounds {
+    /// On Windows both engines belong to the person's session at the computer, and that opens the folders of either. So each kind has a name of its own
+    /// there, which all that is the other's denies. On Linux a process has the folders that it names here and no others.
+    pub kind: Kind,
     /// It reads what is in them.
     pub read: Vec<PathBuf>,
     /// It does there what it likes. The folder that holds the first of them is where a file lies that it must not be able to read
@@ -34,6 +47,8 @@ pub struct Grounds {
     /// It makes files there that another program has in its memory too. It may do what it likes but make one shorter: whoever has the file in its
     /// memory is ended by the system when it reads a part that is gone.
     pub share: Vec<PathBuf>,
+    /// The folders of the other engine. The fence does nothing to them, and they need not exist. The process tries to get into those that do.
+    pub others: Vec<PathBuf>,
 }
 
 /// The process has no more rights than it needs. There is no way back, so nothing happens when this is dropped.

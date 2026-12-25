@@ -292,7 +292,7 @@ impl Core {
 
     fn tell(&self, id: OfferId, held: u64) {
         let mut book = self.book.lock().unwrap();
-        let row = book.rows.get_mut(&id).unwrap();
+        let Some(row) = book.rows.get_mut(&id) else { return };
         row.transfer["held"] = json!(held);
         let news = json!({ "method": "files/changed", "params": { "transfer": row.transfer }, "emittedAtMs": 1 });
         if let Some(phone) = &book.phone {
@@ -393,14 +393,20 @@ impl Core {
         while threads.at_work() > 0 {
             sleep(Duration::from_millis(1)).await;
         }
-        self.book.lock().unwrap().rows.get_mut(&id).unwrap().transfer["held"] = json!(watched.borrow().held);
+        let state = {
+            let mut book = self.book.lock().unwrap();
+            // A test may have taken the row away meanwhile, as a core forgets a transfer. Then there is nothing to note.
+            let Some(row) = book.rows.get_mut(&id) else { return };
+            row.transfer["held"] = json!(watched.borrow().held);
+            row.transfer["state"].clone()
+        };
         match ended {
             Some(Ok(())) => self.turn(id, "done", None),
             Some(Err(ended)) if !ended.worth_another_try() => {
                 let cancelled = ended.why() == Some(Why::Cancelled);
                 self.turn(id, if cancelled { "cancelled" } else { "failed" }, ended.why().filter(|_| !cancelled));
             }
-            _ if self.state(id) == "moving" => self.turn(id, "waiting", None),
+            _ if state == "moving" => self.turn(id, "waiting", None),
             _ => {}
         }
     }

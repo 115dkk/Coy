@@ -2,7 +2,8 @@
 //! makes ready what the engine needs and starts the same program a second time, with a token that has less (`token.rs`), at the low level, in a job,
 //! and on a desktop of its own (`start.rs`). It waits for that one and ends with it.
 //!
-//! The engine's own folders are opened to that token by name (`grounds.rs`). It is not an AppContainer, which Windows would cut off from `localhost`.
+//! The engine's own folders are opened to that token by name (`grounds.rs`), and what is the other engine's is shut to it by name (`names.rs`). It is
+//! not an AppContainer, which Windows would cut off from `localhost`.
 mod entries;
 mod grounds;
 mod lure;
@@ -84,7 +85,7 @@ pub fn enter(own: &Grounds, bait: &Bait, read: &[u8]) -> Result<String, Unfenced
         // SAFETY: on Windows a variable may be set at any time.
         unsafe { std::env::set_var(TOLD, format!("{} {window} {}", event as usize, std::process::id())) };
     };
-    let second = start::again(&person, read, tell);
+    let second = start::again(&person, own.kind, read, tell);
     // SAFETY: as above.
     unsafe { std::env::remove_var(TOLD) };
     let code = second.and_then(start::Second::wait).map_err(said("the program does not start behind the fence"))?;

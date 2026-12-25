@@ -30,8 +30,9 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::System::WindowsProgramming::PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
 
-use super::names::{Rights, wide, worked};
+use super::names::{Rights, denies_the_other, wide, worked};
 use super::token::{Person, Tokens, new_name};
+use crate::Kind;
 
 /// How long the second process may take until it says that it is behind the fence, in milliseconds. It does nothing before that but load. The core
 /// waits for twenty seconds until it takes an engine for one that does not start, and the first process is to have time to go on alone.
@@ -82,14 +83,15 @@ impl Second {
     }
 }
 
-/// Starts this program again with the same arguments. `tell` puts into the variables of this process, which the second one gets, how that one says
+/// Starts this program again with the same arguments, as the engine that `kind` says. `tell` puts into the variables of this process, which the second one gets, how that one says
 /// that it has arrived. `read` is what it finds at its standard input; if there is none, it gets this one's.
-pub fn again(person: &Person, read: &[u8], tell: impl FnOnce(HANDLE)) -> io::Result<Second> {
+pub fn again(person: &Person, kind: Kind, read: &[u8], tell: impl FnOnce(HANDLE)) -> io::Result<Second> {
     let name = new_name()?;
-    // To the process, and to all that it makes.
-    let own = Rights::parse(&format!("D:(D;;GA;;;RC)(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})(A;;GA;;;{name})", person.name, person.session))?;
-    let tokens = person.tokens(&name, &own)?;
-    let place = Place::new(person)?;
+    // To the process, and to all that it makes. The other engine has the session's name as well, and could take this one's memory by it.
+    let other = denies_the_other(kind, ";GA");
+    let own = Rights::parse(&format!("D:(D;;GA;;;RC){other}(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})(A;;GA;;;{name})", person.name, person.session))?;
+    let tokens = person.tokens(kind, &name, &own)?;
+    let place = Place::new(person, kind)?;
 
     let inherited = |handle: HANDLE| -> io::Result<OwnedHandle> {
         // SAFETY: the call only sets a mark on a handle, and one that is none is an error.
@@ -285,13 +287,15 @@ struct Place {
 }
 
 impl Place {
-    fn new(person: &Person) -> io::Result<Self> {
+    fn new(person: &Person, kind: Kind) -> io::Result<Self> {
         /// What this process needs of the station: to look at it, and to put a desktop there. GENERIC_READ and WINSTA_CREATEDESKTOP; the other is
         /// WINSTA_READATTRIBUTES in the place of the first, for a station that is there already.
         const WANTED: [u32; 2] = [0x8000_0000 | 0x8, 0x2 | 0x8];
         const EVERYTHING: u32 = 0x1000_0000;
-        let rights = Rights::parse(&format!("D:(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})S:(ML;;NW;;;LW)", person.name, person.session))?;
-        let attributes = rights.attributes();
+        let open = format!("(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})S:(ML;;NW;;;LW)", person.name, person.session);
+        // The station is one for both engines, as is said below, and whichever comes first makes it. The desktop is this one's alone.
+        let (of_station, of_desktop) = (Rights::parse(&format!("D:{open}"))?, Rights::parse(&format!("D:{}{open}", denies_the_other(kind, ";GA")))?);
+        let (attributes, of_desktop) = (of_station.attributes(), of_desktop.attributes());
         let mut place = Self { station: null_mut(), desktop: null_mut(), name: OsString::new() };
         for wanted in WANTED {
             // Only administrators may choose the name. Without one the system makes it from the person's session, so all such stations of this
@@ -311,7 +315,7 @@ impl Place {
         unsafe {
             let before = GetProcessWindowStation();
             worked(SetProcessWindowStation(place.station))?;
-            place.desktop = CreateDesktopW(wide(&desktop).as_ptr(), null(), null(), 0, EVERYTHING, &raw const attributes);
+            place.desktop = CreateDesktopW(wide(&desktop).as_ptr(), null(), null(), 0, EVERYTHING, &raw const of_desktop);
             let made = if place.desktop.is_null() { Err(io::Error::last_os_error()) } else { Ok(()) };
             worked(SetProcessWindowStation(before))?;
             made?;
