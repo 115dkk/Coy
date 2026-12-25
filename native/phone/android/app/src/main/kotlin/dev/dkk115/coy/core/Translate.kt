@@ -309,7 +309,7 @@ private fun RowContent.toModel(computer: String): Content = when (this) {
     }
 
     is RowContent.Line -> {
-        Content.Line(text)
+        Content.Line(facts)
     }
 }
 

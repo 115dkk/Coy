@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { collect, files, LANGUAGES, placeholders, renamed, resource } from './strings.mjs';
 
 const written = files();
@@ -69,6 +71,47 @@ test('nobody is told to try again with a computer that is too old', () => {
     const [old, other] = ['file_too_old', 'file_protocol'].map((name) => [...texts.get(name)[0]].reverse());
     const alike = old.findIndex((letter, at) => letter !== other[at]);
     assert.ok(alike >= 0 && alike <= 5, `${language}: ${texts.get('file_too_old')}`);
+  }
+});
+
+// Several facts in a line stand apart by space, by ink or by an icon (`ui/parts/Facts.kt`), not by middle dots: the owner's wish of
+// 2026-12-25. Where there is one text and nothing else, `Resources.listed` has a comma.
+test('no middle dot stands between two facts', () => {
+  const phone = fileURLToPath(new URL('../../native/phone/', import.meta.url));
+  // The only places that have one, and why.
+  const allowed = [
+    // The core joins its lines with it, and they are taken apart there: by the app those of a tool's call and the sentences, by the
+    // library those of a quiet line.
+    'CoreText.kt: private const val DOT = " \\u00b7 "',
+    'rows.rs: const WIRE: &str = " \\u{b7} ";',
+  ];
+  const sources = readdirSync(phone, { recursive: true }).filter((path) => {
+    const folders = path.split(sep);
+    const product = !folders.some((folder) =>
+      ['build', 'target', 'test', 'androidTest', 'tests', 'tests.rs'].includes(folder)
+    );
+    return product && folders.includes('src') && /\.(kt|rs)$/.test(path);
+  });
+  assert.ok(sources.length > 100, `the search finds the sources: ${sources.length}`);
+  const found = sources.flatMap((path) => {
+    // A comment may say what the core writes. An address in a string has two slashes, too.
+    const code = readFileSync(join(phone, path), 'utf8').replace(
+      /("""[\s\S]*?"""|"(?:\\.|[^"\\])*"|'(?:\\[^']+|[^'\\\n])')|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+      (_, literal) => literal ?? ''
+    );
+    const dotted = code.split('\n').filter((line) => /\u00b7|\\u00b7|\\u\{0*b7\}|middleDot/i.test(line));
+    return dotted.map((line) => `${path.split(sep).at(-1)}: ${line.trim()}`);
+  });
+  assert.deepEqual(found.sort(), allowed, 'facts are shown with `Facts`, and listed with `listed`');
+
+  // The phone's own words, and what it takes from the desktop's catalogs. Within a word the dot is spelling.
+  const texts = Object.keys(LANGUAGES).map((language) => [
+    `words/${language}.json`,
+    readFileSync(join(phone, 'android', 'words', `${language}.json`), 'utf8'),
+  ]);
+  for (const [name, text] of [...texts, ...written]) {
+    const dotted = text.split('\n').filter((line) => /\s\u00b7|\u00b7\s|\\u00b7/i.test(line));
+    assert.deepEqual(dotted, [], `${name}: give it a string of the phone's own, or take its facts apart`);
   }
 });
 

@@ -280,6 +280,22 @@ fn a_card_of_files_says_whether_they_are_for_this_phone_and_why_one_was_kept_bac
     }
 }
 
+/// The core writes several facts into one line. The app shows them beside each other, so it is given each.
+#[test]
+fn a_quiet_line_comes_by_its_facts() {
+    let facts = |item: Value| match RowItem::of(&coy_phone_core::Row::read(&item).unwrap(), "ph1").content {
+        RowContent::Line { facts } => facts,
+        other => panic!("{other:?}"),
+    };
+    let status = |label: &str, detail: Option<&str>| json!({"type":"statusRow","id":"s","kind":"statusdone","meta":{"label":label,"detail":detail}});
+    assert_eq!(facts(status("Reviewing", Some("3 files \u{b7} 12s"))), ["Reviewing", "3 files", "12s"]);
+    assert_eq!(facts(status("Read \"a \u{b7} b\"", None)), ["Read \"a \u{b7} b\""], "a name in quotes is one of them");
+    let edit = json!({"type":"contextEdit","id":"e","tokensBefore":38_413,"tokensAfter":246,"state":"done","entries":[],"meta":{}});
+    assert_eq!(facts(edit), ["Context tidied", "38.4k \u{2192} 246 tokens"]);
+    let room = json!({"type":"roomRow","id":"r","room":{"kind":"speech"},"text":"tea \u{b7} or coffee","meta":{}});
+    assert_eq!(facts(room), ["tea \u{b7} or coffee"], "somebody wrote it so");
+}
+
 #[test]
 fn numbers_of_tokens_come_as_they_are_written() {
     use coy_phone_core as core;

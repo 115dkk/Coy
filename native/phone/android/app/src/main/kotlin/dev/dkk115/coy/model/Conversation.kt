@@ -75,7 +75,8 @@ sealed interface Content {
 
     data class Notice(val tone: Tone, val text: String, val code: String?, val names: Map<String, String>) : Content
 
-    data class Line(val text: String) : Content
+    /** What else there is to say, by its facts. */
+    data class Line(val facts: List<String>) : Content
 }
 
 /** [transfer]: what the list of files has it under; null for one that was not sent, for the reason [kept], which is a word of the core's. */

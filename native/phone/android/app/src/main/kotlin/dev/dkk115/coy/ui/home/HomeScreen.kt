@@ -70,6 +70,9 @@ import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
 import dev.dkk115.coy.ui.parts.Deciding
 import dev.dkk115.coy.ui.parts.Edge
+import dev.dkk115.coy.ui.parts.Fact
+import dev.dkk115.coy.ui.parts.Facts
+import dev.dkk115.coy.ui.parts.FactsAndText
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.GroupName
 import dev.dkk115.coy.ui.parts.Hairline
@@ -86,6 +89,7 @@ import dev.dkk115.coy.ui.parts.TroubleCard
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.calmTaps
+import dev.dkk115.coy.ui.parts.facts
 import dev.dkk115.coy.ui.parts.icon
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.linkWords
@@ -329,7 +333,7 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
             Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp), Arrangement.spacedBy(9.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Glyph(asks.icon, size = 18.dp, tint = colors.warning)
-                    Text(asks.name(), Modifier.weight(1f), style = Type.label, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    Facts(asks.facts(), Modifier.weight(1f), style = Type.label, lines = if (largeText) 2 else 1)
                     Text(remember(now, resources) { resources.ago(request.askedAt, now) }, color = colors.muted, style = Type.meta)
                 }
                 when (asks) {
@@ -337,12 +341,10 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
                     is Asks.Questions -> Text(asks.questions[0].text, style = Type.entry, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     is Asks.AtTheComputer -> Text(asks.about(), style = Type.entry, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                val from = listOfNotNull(ask.session?.title?.ifEmpty { null }, computer?.name?.takeIf { home.several })
+                val from = facts(ask.session?.title, computer?.name?.takeIf { home.several }).map { it.copy(givesWay = true) }
                 val reason = resources.why(request).takeIf { asks is Asks.Leave }
                 if (reason != null) Text(reason, color = colors.muted, style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (from.isNotEmpty()) {
-                    Text(from.joinToString(CoreText.AND), color = colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                Facts(from, color = colors.muted, style = Type.meta, lines = 1)
             }
         }
         Deciding(
@@ -357,14 +359,16 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
     }
 }
 
+/** [under]: what there is to say of it, and [said] behind that, which goes on in the next of the [lines]. */
 @Composable
 private fun Entry(
     title: String,
-    under: String,
+    under: List<Fact>,
     onClick: () -> Unit,
     modifier: Modifier,
     chosen: Boolean = false,
     time: String? = null,
+    said: String = "",
     lines: Int = 1,
     mark: (@Composable () -> Unit)? = null,
 ) {
@@ -382,8 +386,7 @@ private fun Entry(
                     Text(title, Modifier.weight(1f), style = Type.entry, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
                     if (time != null && !largeText) Text(time, Modifier.padding(top = 2.dp), color = colors.muted, style = Type.meta)
                 }
-                val second = listOfNotNull(time.takeIf { largeText }, under.ifEmpty { null }).joinToString(CoreText.AND)
-                if (second.isNotEmpty()) Text(second, color = colors.muted, style = Type.body, maxLines = lines, overflow = TextOverflow.Ellipsis)
+                FactsAndText(facts(time.takeIf { largeText }) + under, said, color = colors.muted, style = Type.body, lines = lines)
             }
         }
     }
@@ -392,8 +395,8 @@ private fun Entry(
 @Composable
 private fun Session.name(): String = title.ifEmpty { text(R.string.new_task) }.lineSequence().first()
 
-private fun Session.place(home: Home): String? =
-    listOfNotNull(home.computer(ref.computer)?.name?.takeIf { home.several }, folder?.let(::folderName)).joinToString(CoreText.AND).ifEmpty { null }
+private fun Session.place(home: Home): List<Fact> =
+    facts(home.computer(ref.computer)?.name?.takeIf { home.several }, folder?.let(::folderName)).map { it.copy(givesWay = true) }
 
 @Composable
 private fun WorkingEntry(session: Session, home: Home, core: CoreText, chosen: Boolean, onClick: () -> Unit, modifier: Modifier) {
@@ -404,19 +407,17 @@ private fun WorkingEntry(session: Session, home: Home, core: CoreText, chosen: B
     // Nobody knows what goes on at a computer that is away: what was last seen is told with its time.
     val state =
         when {
-            !there -> computer?.lastThere?.let { text(R.string.working_as_of, resources.ago(it, now)) }.orEmpty()
+            !there -> listOfNotNull(computer?.lastThere?.let { text(R.string.working_as_of, resources.ago(it, now)) })
 
             session.doing != null -> core.doing(session.doing, session.waitsFor, now)
 
-            session.waitsFor != null -> core.work(null, session.waitsFor)
+            session.waitsFor != null -> listOf(core.work(null, session.waitsFor))
 
             // That it works is what the group is called.
-            else -> ""
+            else -> emptyList()
         }
-    val under =
-        listOfNotNull(state.ifEmpty { null }, session.place(home), session.begins.takeIf { state.isEmpty() && it.isNotEmpty() })
-            .joinToString(CoreText.AND)
-    Entry(session.name(), under, onClick, modifier, chosen) {
+    val begins = session.begins.takeIf { state.isEmpty() }.orEmpty()
+    Entry(session.name(), state.map { Fact(it) } + session.place(home), onClick, modifier, chosen, said = begins) {
         if (there) WorkingMark(size = 16.dp) else Glyph(Icons.Clock, size = 17.dp, tint = Coy.colors.muted)
     }
 }
@@ -426,10 +427,9 @@ private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: 
     val resources = LocalResources.current
     val now = rememberNow(everyMs = 30_000)
     val said = session.said?.let(::plainWords) ?: session.begins
-    val under = listOfNotNull(session.place(home), said.ifEmpty { null }?.replace('\n', ' ')).joinToString(CoreText.AND)
     Entry(
         session.name(),
-        under,
+        session.place(home),
         onClick,
         modifier,
         chosen,
@@ -437,6 +437,7 @@ private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: 
             remember(session.activeAt, now, resources) {
                 resources.moment(session.activeAt, now)
             },
+        said = said.replace('\n', ' '),
         lines = 2,
     )
 }
@@ -451,7 +452,7 @@ private fun Starting(task: Outgoing, computer: Computer?, onClick: () -> Unit, m
             Outgoing.State.Refused -> R.string.start_refused
             Outgoing.State.Unsure -> R.string.start_unsure
         }
-    val under = listOfNotNull(text(state), task.folder?.let(::folderName), computer?.name.takeIf { task.stuck }).joinToString(CoreText.AND)
+    val under = facts(text(state), task.folder?.let(::folderName), computer?.name.takeIf { task.stuck })
     Entry(task.text.lineSequence().first(), under, onClick, modifier, lines = 2) {
         when (task.state) {
             Outgoing.State.Waiting -> Glyph(Icons.Clock, size = 17.dp, tint = colors.muted)
@@ -474,7 +475,7 @@ private fun Over(computer: Computer, onAgain: () -> Unit, onConnect: () -> Unit,
             words.again -> text(R.string.connect_again)
             else -> null
         }
-    Notice(words.what, words.how, modifier, button, if (removed) onConnect else onAgain)
+    Notice(words.what, words.how, modifier, button, if (removed) onConnect else onAgain, last = words.last)
 }
 
 @Composable

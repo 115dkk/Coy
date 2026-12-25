@@ -55,6 +55,8 @@ import dev.dkk115.coy.model.PlanLimit
 import dev.dkk115.coy.ui.files.Bar
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Edge
+import dev.dkk115.coy.ui.parts.Fact
+import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Hairline
 import dev.dkk115.coy.ui.parts.IconAct
@@ -336,7 +338,7 @@ private fun LimitLine(limit: PlanLimit, now: Long) {
         }
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-            Text(resources.limitName(limit), Modifier.weight(1f), style = Type.body)
+            Facts(resources.limitName(limit).map { Fact(it) }, Modifier.weight(1f), style = Type.body)
             // Of a bar for what is left there is nothing to be seen when nothing is.
             Text(resources.leftWords(limit), color = if (limit.nearlyUsedUp) colors.danger else colors.text, style = Type.body)
         }

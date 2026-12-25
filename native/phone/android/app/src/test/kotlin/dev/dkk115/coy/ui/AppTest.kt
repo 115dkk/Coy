@@ -266,7 +266,7 @@ class AppTest {
     fun `a limit that is nearly used up is seen at the ring, and the sheet says what is left`() {
         uses(use(), plan)
         assertEquals("nobody has looked", 0, asked("plan a") + asked("sizes a"))
-        rule.onNodeWithContentDescription("Context 62% used. Nearly used up: 7d\u00a0\u00b7 Fable (7% left)").performClick()
+        rule.onNodeWithContentDescription("Context 62% used. Nearly used up: 7d Fable (7% left)").performClick()
         settle()
         assertEquals(listOf(1, 1), listOf("plan a", "sizes a").map(::asked))
         for (words in listOf("310k / 500k", "62% left", "\$12.50 left")) rule.onNodeWithText(words, useUnmergedTree = true).assertIsDisplayed()

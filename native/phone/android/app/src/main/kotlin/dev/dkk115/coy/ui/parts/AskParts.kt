@@ -37,7 +37,6 @@ import dev.dkk115.coy.model.Request
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.Action
-import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.counted
 import dev.dkk115.coy.words.text
 
@@ -46,8 +45,7 @@ import dev.dkk115.coy.words.text
 @ReadOnlyComposable
 fun Asks.name(): String = when (this) {
     is Asks.Leave -> {
-        Action.of(tool)?.let { listOfNotNull(text(it.noun), receiver).joinToString(CoreText.AND) }
-            ?: tool.removePrefix("mcp__").replace("__", " \u203a ")
+        Action.of(tool)?.let { text(it.noun) } ?: tool.removePrefix("mcp__").replace("__", " \u203a ")
     }
 
     is Asks.Questions -> {
@@ -58,6 +56,11 @@ fun Asks.name(): String = when (this) {
         text(R.string.permission_request)
     }
 }
+
+/** What it is about, and whom it goes to. */
+@Composable
+@ReadOnlyComposable
+fun Asks.facts(): List<Fact> = facts(name()) + listOfNotNull((this as? Asks.Leave)?.receiver).map { Fact(it, givesWay = true) }
 
 /** The name of the phone that files are to be sent to. The person may have several, and somebody else's may be among them. */
 val Asks.Leave.receiver: String? get() = phone.takeIf { Action.of(tool) == Action.Phone }

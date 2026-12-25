@@ -33,12 +33,13 @@ fun Group(name: String?, modifier: Modifier = Modifier, content: @Composable Col
     }
 }
 
-/** An entry of the settings. [onClick]: it leads somewhere, or does something. */
+/** An entry of the settings. [under]: what there is to say of it, and [more] beside that. [onClick]: it leads somewhere, or does something. */
 @Composable
 fun Line(
     title: String,
     modifier: Modifier = Modifier,
     under: String? = null,
+    more: String? = null,
     icon: ImageVector? = null,
     tint: Color = Coy.colors.text,
     leads: Boolean = true,
@@ -53,7 +54,7 @@ fun Line(
             if (icon != null) Glyph(icon, size = 20.dp, tint = tint)
             Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                 Text(title, color = tint, style = Type.entry.breaking)
-                if (under != null) Text(under, color = Coy.colors.muted, style = Type.body.breaking)
+                Facts(facts(under, more), color = Coy.colors.muted, style = Type.body.breaking)
             }
             if (onClick != null && leads) Glyph(Icons.Right, size = 18.dp, tint = Coy.colors.muted)
         }
