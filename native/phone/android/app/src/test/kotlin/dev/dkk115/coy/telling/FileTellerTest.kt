@@ -100,6 +100,19 @@ class FileTellerTest {
     }
 
     @Test
+    fun `is silent about what the card in the open conversation says`() {
+        looking.value = Looking(Place.Talk(SessionRef("pc", "a")), list = false)
+        files(file("1", FileState.OFFERED, agent = "a"), net = Net.Metered)
+        files(file("1", FileState.DONE, agent = "a"), net = Net.Metered)
+        assertTrue(board.hanging.isEmpty())
+        // The other one comes from an agent that is not being looked at.
+        files(file("2", FileState.OFFERED, agent = "b"), file("1", FileState.DONE, agent = "a"), net = Net.Metered)
+        assertEquals(listOf(ask), board.loud)
+        files(file("2", FileState.DONE, agent = "b"), file("1", FileState.DONE, agent = "a"), net = Net.Metered)
+        assertEquals(listOf("2"), (board.hanging.getValue(came) as FileNote.Came).files.map { it.ref.id })
+    }
+
+    @Test
     fun `one that the person swiped away does not come back with the next`() {
         files(file("1", FileState.MOVING), file("2", FileState.MOVING))
         files(file("1", FileState.DONE), file("2", FileState.MOVING))

@@ -20,6 +20,8 @@ import dev.dkk115.coy.core.Way
 import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.store.Gate
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 
 /** The app as it is, with a book of computers that a test writes. */
 class TestApp : CoyApp() {
@@ -34,9 +36,13 @@ class TestApp : CoyApp() {
 
     val fakeDesk = FakeDesk()
 
+    /** At once, so that a test sees what comes of it. A core that really runs reads its notes where the app does. */
+    override val disk: CoroutineDispatcher get() = if (System.getProperty("coy.pairing") == null) Dispatchers.Unconfined else super.disk
+
     /** With a core that really runs the library's own. Its descriptors are copies: Android's way to give one away is a device's. */
     override fun desk(): FileDesk? {
-        if (System.getProperty("coy.pairing") == null) return fakeDesk
+        // A core that runs without a pairing passes no files, and its library takes none but its own.
+        if (System.getProperty("coy.pairing") == null) return fakeDesk.takeIf { System.getProperty("coy.core").isNullOrEmpty() }
         CallbackThreads.keep()
         val folder = SharedFolder(this, { null }, sources, handOver = { opened -> opened.use { Native.load("c", Machine::class.java).dup(it.fd) } })
         return FileDesk.open(filesDir.resolve("files").path, folder)

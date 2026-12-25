@@ -76,7 +76,7 @@ class NotificationsTest {
     }
 
     private fun asks(command: String) {
-        core.tell(PhoneUpdate.Requests(listOf(Request("r", "a", RequestKind.Tool("shell", command, null, null), "It makes the release.", "/w", 0, null))))
+        core.tell(PhoneUpdate.Requests(listOf(Request("r", "a", RequestKind.Tool("shell", command, null, null, null), "It makes the release.", "/w", 0, null))))
         settle()
     }
 

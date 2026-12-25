@@ -82,6 +82,45 @@ class ModelTest {
     }
 
     @Test
+    fun `files are a card of their own, and those of a message stand beside its words`() {
+        val sent = Content.Sent(here = true, "Pixel", listOf(SentFile("a.apk", 5, "1")))
+        val cells =
+            Cells().of(
+                talk(
+                    false,
+                    Row("u", null, Content.Person("Write this\n\n`./voice.m4a`", attached = listOf("pic.png"))),
+                    tool("1"),
+                    Row("s", null, sent),
+                    tool("2"),
+                    Row("e", null, Content.TurnEnd(Ending.Done, 5, null, 0, null)),
+                ),
+            )
+        assertEquals(listOf("Bubble", "Steps", "Sent", "Steps", "End"), cells.map { it::class.simpleName })
+        with(cells[0] as Cell.Bubble) { assertEquals("Write this" to listOf("pic.png", "voice.m4a"), text to attached) }
+        assertEquals(sent, (cells[2] as Cell.Sent).sent)
+        val alone = Cells().of(talk(false, Row("s", null, sent), Row("e", null, Content.TurnEnd(Ending.Done, 5, null, 0, null))))
+        assertTrue("to send files is work", (alone.last() as Cell.End).worked)
+    }
+
+    @Test
+    fun `a limit starts anew in whole minutes, and from a day on in whole hours`() {
+        val (minute, day) = 60_000L to 86_400_000L
+        fun resets(left: Long) = PlanLimit(null, "", emptyList(), 5, resetsAt = 1_000 + left).resetsIn(1_000)
+        assertEquals("the desktop's own cases (limits.rs)", listOf<Long?>(0, 0, minute), listOf(-1L, 0L, 1L).map(::resets))
+        assertEquals(listOf<Long?>(10 * minute, 134 * minute), listOf(10 * minute - 5_000, 134 * minute).map(::resets))
+        assertEquals(listOf<Long?>(day - minute, day, day + 60 * minute), listOf(day - minute, day, day + minute).map(::resets))
+        assertEquals(null, PlanLimit(null, "MONTH", emptyList(), 5).resetsIn(0))
+    }
+
+    @Test
+    fun `nobody is warned of a limit that has started anew since`() {
+        val low = PlanLimit(1, "", emptyList(), 3, nearlyUsedUp = true, resetsAt = 1_000)
+        val plan = Plan(listOf(low, low.copy(resetsAt = null), low.copy(nearlyUsedUp = false)), emptyList(), at = 0)
+        assertEquals(listOf(2, 1), listOf(999L, 1_000L).map { plan.nearlyUsedUp(it).size })
+        assertEquals(listOf(true, false), listOf(119_999L, 120_000L).map(plan::isRecent))
+    }
+
+    @Test
     fun `an answer that grows changes its last cell alone`() {
         val cells = Cells()
         val earlier = Row("a", null, Content.Reply("Before"))

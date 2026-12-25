@@ -310,11 +310,8 @@ impl Render for ContextSize {
     }
 }
 
-/// From this share on, the figure warns.
-const NEARLY_FULL: i64 = 80;
-
 pub fn context_ink(context: &ContextUse, app: &AppTheme) -> Hsla {
-    if context.percent() >= NEARLY_FULL { app.warning } else { app.text_muted }
+    if context.is_nearly_full() { app.warning } else { app.text_muted }
 }
 
 #[cfg(test)]

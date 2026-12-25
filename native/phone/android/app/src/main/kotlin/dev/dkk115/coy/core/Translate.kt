@@ -27,13 +27,19 @@ import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
 import dev.dkk115.coy.model.Agent as ModelAgent
 import dev.dkk115.coy.model.Change as ModelChange
+import dev.dkk115.coy.model.ContextSize as ModelContextSize
+import dev.dkk115.coy.model.ContextUse as ModelContextUse
 import dev.dkk115.coy.model.Doing as ModelDoing
 import dev.dkk115.coy.model.Ending as ModelEnding
 import dev.dkk115.coy.model.Failure as ModelFailure
 import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
+import dev.dkk115.coy.model.Plan as ModelPlan
+import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
+import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
+import dev.dkk115.coy.model.SentFile as ModelSentFile
 import dev.dkk115.coy.model.ToolState as ModelToolState
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
@@ -95,7 +101,7 @@ internal fun Request.toModel(computer: String): ModelRequest = ModelRequest(
     asks =
         when (val kind = kind) {
             is RequestKind.Tool -> {
-                Asks.Leave(kind.tool, kind.target?.ifBlank { null }, kind.lasting?.toModel(), kind.change?.toModel())
+                Asks.Leave(kind.tool, kind.target?.ifBlank { null }, kind.lasting?.toModel(), kind.change?.toModel(), kind.phone?.ifBlank { null })
             }
 
             is RequestKind.Questions -> {
@@ -158,6 +164,34 @@ internal fun ConversationState.toModel(): About = About(
     doing = doing?.toModel()?.takeIf { working },
     waiting = waiting.map { Waiting(it.name, it.text) },
     model = model,
+    use = context?.toModel(),
+    plan = plan?.toModel(),
+)
+
+private fun ContextUse.toModel(): ModelContextUse = ModelContextUse(
+    used = used,
+    window = window,
+    percent = percent.place(),
+    nearlyFull = nearlyFull,
+    sizes = sizes.map { ModelContextSize(it.tokens, it.said, it.byDefault, it.chosen, it.tight) },
+    next = next,
+    byPlan = byPlan,
+    compacts = compacts,
+)
+
+private fun Plan.toModel(): ModelPlan = ModelPlan(
+    limits = limits.map { ModelPlanLimit(it.span, it.label, it.models, it.left.place(), it.nearlyUsedUp, it.resetsAt) },
+    amounts =
+        amounts.map {
+            val kind =
+                when (it.kind) {
+                    AmountKind.BALANCE -> ModelPlanAmount.Kind.Balance
+                    AmountKind.REMAINING -> ModelPlanAmount.Kind.Remaining
+                    AmountKind.CREDITS -> ModelPlanAmount.Kind.Credits
+                }
+            ModelPlanAmount(kind, it.left)
+        },
+    at = updatedAt,
 )
 
 /** The core's words for what a turn does, as the desktop reads them (`Running::phrase` in composer.rs). */
@@ -227,6 +261,10 @@ private fun RowContent.toModel(computer: String): Content = when (this) {
                     ModelAgent(agent.name, agent.tag, agent.session?.let { SessionRef(computer, it) })
                 },
         )
+    }
+
+    is RowContent.Sent -> {
+        Content.Sent(here, phone, files.map { ModelSentFile(it.name, it.size, it.transfer, it.kept) })
     }
 
     is RowContent.TurnEnd -> {

@@ -37,6 +37,7 @@ import dev.dkk115.coy.model.Request
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.Action
+import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.counted
 import dev.dkk115.coy.words.text
 
@@ -44,10 +45,28 @@ import dev.dkk115.coy.words.text
 @Composable
 @ReadOnlyComposable
 fun Asks.name(): String = when (this) {
-    is Asks.Leave -> Action.of(tool)?.let { text(it.noun) } ?: tool.removePrefix("mcp__").replace("__", " \u203a ")
-    is Asks.Questions -> if (questions.size == 1) questions[0].header ?: counted(R.plurals.questions, 1) else counted(R.plurals.questions, questions.size)
-    is Asks.AtTheComputer -> text(R.string.permission_request)
+    is Asks.Leave -> {
+        Action.of(tool)?.let { listOfNotNull(text(it.noun), receiver).joinToString(CoreText.AND) }
+            ?: tool.removePrefix("mcp__").replace("__", " \u203a ")
+    }
+
+    is Asks.Questions -> {
+        if (questions.size == 1) questions[0].header ?: counted(R.plurals.questions, 1) else counted(R.plurals.questions, questions.size)
+    }
+
+    is Asks.AtTheComputer -> {
+        text(R.string.permission_request)
+    }
 }
+
+/** The name of the phone that files are to be sent to. The person may have several, and somebody else's may be among them. */
+val Asks.Leave.receiver: String? get() = phone.takeIf { Action.of(tool) == Action.Phone }
+
+/** What the core asks before a file goes to a phone that can hold a secret (`SECRET_QUESTION` in send_to_phone.rs): always the same sentence. */
+internal const val SECRET_QUESTION = "This can hold passwords, keys or other credentials. Send it to your phone?"
+
+/** Why something is asked. What an agent or a rule says for it stays as it is. */
+fun Resources.why(request: Request): String? = if (request.reason == SECRET_QUESTION) text(R.string.send_secret) else request.reason
 
 val Asks.icon: ImageVector
     get() =
@@ -57,6 +76,7 @@ val Asks.icon: ImageVector
                     Action.Command -> Icons.Terminal
                     Action.Edit -> Icons.Pencil
                     Action.Network -> Icons.Globe
+                    Action.Phone -> Icons.Phone
                     null -> Icons.Plug
                 }
             }

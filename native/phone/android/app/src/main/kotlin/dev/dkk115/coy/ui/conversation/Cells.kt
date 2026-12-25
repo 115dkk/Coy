@@ -82,10 +82,11 @@ fun gapAbove(before: Cell?, cell: Cell): Int = when {
     cell is Cell.End -> 4
     before is Cell.Bubble -> 18
     cell is Cell.Steps || cell is Cell.Helper -> 6
-    before is Cell.Steps || before is Cell.Helper -> 10
+    before is Cell.Steps || before is Cell.Helper || cell is Cell.Sent -> 10
     else -> 12
 }
 
+/** Draws a cell, but for the card of [Cell.Sent]: that is about more than the conversation, and the list draws it itself ([SentCard]). */
 @Composable
 fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, modifier: Modifier = Modifier) {
     when (cell) {
@@ -97,6 +98,7 @@ fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, mo
         is Cell.Break -> Break(cell.content, modifier)
         is Cell.Notice -> Notice(cell.notice, modifier)
         is Cell.Line -> Text(cell.text, modifier.fillMaxWidth(), color = Coy.colors.muted, style = Type.meta)
+        is Cell.Sent -> Unit
     }
 }
 
@@ -110,14 +112,16 @@ fun Bubble(text: String, attached: List<String>, modifier: Modifier = Modifier, 
     var whole by rememberSaveable { mutableStateOf(false) }
     var cut by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.End) {
-        attached.forEach { name ->
+        val named = if (attached.size > NAMED) listOf(counted(R.plurals.files, attached.countOfFiles())) else attached.map(::withoutDisguise)
+        named.forEach { name ->
             Row(
                 Modifier.background(colors.plate, InnerShape).padding(horizontal = 12.dp, vertical = 7.dp),
                 Arrangement.spacedBy(6.dp),
                 Alignment.CenterVertically,
             ) {
                 Glyph(Icons.File, size = 16.dp, tint = colors.muted)
-                Text(name, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The end of a name says what the file is.
+                Text(name, style = Type.meta, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }
         }
         if (text.isNotEmpty()) {
@@ -154,6 +158,9 @@ private fun Share(part: Float, content: @Composable () -> Unit) {
 /** More files than this are counted and not named. */
 private const val NAMED = 4
 
+/** An entry `+3` stands for those that the message did not name ([namedIn][dev.dkk115.coy.store.namedIn]). */
+private fun List<String>.countOfFiles() = sumOf { name -> name.takeIf { it.startsWith('+') }?.drop(1)?.toIntOrNull() ?: 1 }
+
 /** A message that the conversation does not show by itself yet. */
 @Composable
 fun OutgoingBubble(
@@ -167,15 +174,7 @@ fun OutgoingBubble(
     modifier: Modifier = Modifier,
 ) {
     val colors = Coy.colors
-    val names =
-        if (one.files.size >
-            NAMED
-        ) {
-            listOf(counted(R.plurals.files, one.files.size))
-        } else {
-            one.files.map { withoutDisguise(it.name.ifEmpty { text(R.string.file) }) }
-        }
-    Bubble(one.text, names, modifier) {
+    Bubble(one.text, one.files.map { it.name.ifEmpty { text(R.string.file) } }, modifier) {
         if (one.awaitsFiles) {
             val lost = files.any { it is PieceState.Lost }
             Pressable(onFiles, Modifier, RoundedCornerShape(8.dp), says = text(R.string.files_title)) {
@@ -410,7 +409,7 @@ private fun Helper(cell: Cell.Helper, onStep: (Row) -> Unit, onOpen: (SessionRef
         modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         plate = colors.plate.copy(alpha = colors.plate.alpha * 0.7f),
-        says = text(if (agent.session != null) R.string.open_session else R.string.details),
+        says = text(if (agent.session != null) R.string.open_conversation else R.string.details),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (tool.state == ToolState.Running) WorkingMark(size = 17.dp, color = colors.muted) else Glyph(Icons.Agent, tint = colors.muted)
@@ -556,7 +555,7 @@ private fun Break(content: Content, modifier: Modifier) {
             }
 
             Content.Forked -> {
-                text(R.string.session_forked)
+                text(R.string.conversation_forked)
             }
 
             else -> {

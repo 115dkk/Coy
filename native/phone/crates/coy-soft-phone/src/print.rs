@@ -21,7 +21,7 @@ pub fn session(session: &Session) -> String {
 pub fn request(request: &Request) -> String {
     let mut lines = Vec::new();
     match &request.kind {
-        RequestKind::Tool { tool, target, lasting, change } => {
+        RequestKind::Tool { tool, target, lasting, change, .. } => {
             lines.push(format!("? {tool}: {}", target.as_deref().unwrap_or("")));
             lines.extend(request.folder.as_ref().map(|folder| format!("  in {folder}")));
             lines.extend(request.reason.as_ref().map(|reason| format!("  {reason}")));

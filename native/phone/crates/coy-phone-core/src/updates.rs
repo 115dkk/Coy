@@ -4,11 +4,11 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use coy_presentation::mirror::{Batch, Mirror, RowOp, coalesce, edits};
-use coy_presentation::{Activity, ChangeReceiver, ContextUse, Queued, Route, Row};
+use coy_presentation::{Activity, ChangeReceiver, Queued, Route, Row};
 use tokio::sync::watch;
 
 use crate::connection::Inner;
-use crate::{LinkState, Request, Session};
+use crate::{Context, LinkState, Plan, Request, Session};
 use coy_presentation::{Progress, RunState};
 
 /// One edit of a list, to be made in the order they come.
@@ -60,7 +60,10 @@ pub struct ConversationState {
     pub queued: Vec<Queued>,
     /// The model that the next turn runs on.
     pub route: Option<Route>,
-    pub context: Option<ContextUse>,
+    /// `None` before the first reply.
+    pub context: Option<Context>,
+    /// What is left at the provider of the route.
+    pub plan: Option<Plan>,
     /// None when the session cannot have ultracode.
     pub ultracode: Option<bool>,
     pub runs: Vec<Run>,
@@ -202,14 +205,22 @@ impl Updates {
             let ops = match batch.delta(&session) {
                 _ if fresh => told.mirror.reorder(model.rows(&session)),
                 Some(mut delta) => {
-                    // Desktop cards carry a copy of the run. On the phone it belongs to the strip alone.
-                    if batch.runs && !delta.structure {
+                    // Desktop cards carry a copy of the run, and of how far each file is that was sent to a phone. Here these belong to the strip
+                    // and to the list of files.
+                    if !delta.structure {
                         delta.updated.retain(|id| {
-                            let Some(next) = model.row(&session, id).filter(|row| row.run().is_some()) else { return true };
+                            let Some(next) = model.row(&session, id).filter(|row| (batch.runs && row.run().is_some()) || row.sent().is_some()) else {
+                                return true;
+                            };
                             let Some(previous) = told.mirror.rows().iter().find(|row| row.id() == id) else { return true };
                             let mut shown = (*next).clone();
                             if let Row::ToolCall { card, .. } = &mut shown {
-                                card.run = previous.run().cloned().map(Box::new);
+                                if batch.runs {
+                                    card.run = previous.run().cloned().map(Box::new);
+                                }
+                                if let Some(sent) = previous.sent() {
+                                    card.sent = Some(Box::new(sent.clone()));
+                                }
                             }
                             &shown != previous.as_ref()
                         });

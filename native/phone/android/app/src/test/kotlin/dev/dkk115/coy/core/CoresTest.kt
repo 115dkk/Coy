@@ -2,6 +2,7 @@ package dev.dkk115.coy.core
 
 import dev.dkk115.coy.core.FakeCore.Companion.add
 import dev.dkk115.coy.core.FakeCore.Companion.cut
+import dev.dkk115.coy.core.FakeCore.Companion.file
 import dev.dkk115.coy.core.FakeCore.Companion.forever
 import dev.dkk115.coy.core.FakeCore.Companion.reply
 import dev.dkk115.coy.core.FakeCore.Companion.request
@@ -19,7 +20,9 @@ import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -31,6 +34,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -332,6 +336,33 @@ class CoresTest {
         assertEquals(Link.Ended(End.Failed), cores.computers.value.single().link)
         val refused = async { runCatching { cores.send(a, "n1", "hello") }.exceptionOrNull() }
         assertEquals(Refusal.Closed, (refused.await() as RefusedException).why)
+    }
+
+    @Test
+    fun `the notes of the files are read off the thread of the screens, and what nobody wants by then is closed`() = runTest {
+        val disk = ArrayDeque<Runnable>()
+        val later =
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    disk += block
+                }
+            }
+        val cores = Cores(backgroundScope, desk = CompletableDeferred<FileDesk?>(FakeDesk()), disk = later) { clock }
+        cores.add("home", "Home", way = core.way)
+        runCurrent()
+        assertTrue("whoever draws the screens does not wait for them", core.files.isEmpty() && disk.size == 1)
+        // The phone is connected with it once more while the disk still reads.
+        cores.add("home", "Home", anew = true, way = core.way)
+        runCurrent()
+        assertEquals("two at a time would write the same notes", 1, disk.size)
+        disk.removeFirst().run()
+        runCurrent()
+        assertTrue(core.files.single().stopped)
+        disk.removeFirst().run()
+        runCurrent()
+        assertEquals(listOf(true, false), core.files.map { it.stopped })
+        core.files(file("1", FileState.DONE))
+        assertEquals(1, cores.files.value.getValue("home").all.size)
     }
 
     @Test

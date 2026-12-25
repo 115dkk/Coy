@@ -51,6 +51,27 @@ test('no language was left in English', () => {
   }
 });
 
+test('the app calls a conversation by one word', () => {
+  // What the core tells of its sessions stays in the desktop's words (`core_…`).
+  const words = { en: /\bsessions?\b/i, de: /Sitzung/i, ko: /\uc138\uc158/, ja: /\u30bb\u30c3\u30b7\u30e7\u30f3/ };
+  for (const [language, word] of Object.entries(words)) {
+    const texts = strings.find(([other]) => other === language)[1];
+    const said = [...texts].filter(
+      ([name, forms]) => !name.startsWith('core_') && forms.some((text) => word.test(text))
+    );
+    assert.deepEqual(said, [], language);
+  }
+});
+
+test('nobody is told to try again with a computer that is too old', () => {
+  // Where trying again helps, the sentence for it is the last one: this one must not end like that.
+  for (const [language, texts] of strings) {
+    const [old, other] = ['file_too_old', 'file_protocol'].map((name) => [...texts.get(name)[0]].reverse());
+    const alike = old.findIndex((letter, at) => letter !== other[at]);
+    assert.ok(alike >= 0 && alike <= 5, `${language}: ${texts.get('file_too_old')}`);
+  }
+});
+
 test('a text is written as Android reads it', () => {
   assert.equal(
     resource("it's {{count}} of {{name}} <b> & 5%", ['name', 'count']),

@@ -20,6 +20,7 @@ pub mod reach;
 mod requests;
 mod sessions;
 mod updates;
+mod usage;
 
 pub use change::{Change, ChangeLine, Hunk, LineKind};
 pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, Project, Provider};
@@ -33,3 +34,4 @@ pub use mixdog_protocol::{ApprovalRemember, QuestionAnswer};
 pub use requests::{Answer, CoreOnly, Request, RequestKind};
 pub use sessions::{Session, Sessions};
 pub use updates::{ConversationState, Edit, Run, Update, Updates};
+pub use usage::{AmountKind, Context, ContextSize, Plan, PlanAmount, PlanLimit};

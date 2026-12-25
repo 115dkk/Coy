@@ -1,0 +1,91 @@
+package dev.dkk115.coy.model
+
+/** How full the context of a conversation is, and the sizes that it can have. Numbers of tokens come as they are written: `310k`. */
+data class ContextUse(
+    val used: String,
+    /** So many can be used. */
+    val window: String,
+    /** Of a hundred. */
+    val percent: Int,
+    val nearlyFull: Boolean = false,
+    /** From the smallest; none where there is nothing to choose, and until the computer was asked for them. */
+    val sizes: List<ContextSize> = emptyList(),
+    /** The size from the next message on, where that is another one. */
+    val next: String? = null,
+    /** A larger context uses up more of a plan. Else it costs more. */
+    val byPlan: Boolean = false,
+    /** A summary takes the place of a conversation that has no room. */
+    val compacts: Boolean = true,
+)
+
+data class ContextSize(
+    val tokens: Long,
+    val said: String,
+    /** The model has it by itself. */
+    val byDefault: Boolean = false,
+    /** The next message goes with it. */
+    val chosen: Boolean = false,
+    /** The conversation has no room in it. */
+    val tight: Boolean = false,
+)
+
+/** What is left at the provider for whoever goes on with a conversation. Nothing is known of a model that runs on the computer. */
+data class Plan(
+    /** Those that a message to the model counts for. */
+    val limits: List<PlanLimit>,
+    /** In the order in which they are shown. */
+    val amounts: List<PlanAmount>,
+    /** When the provider said so (epoch ms). */
+    val at: Long?,
+) {
+    /** The limits to be warned of. One whose time has come has started anew by [now]. */
+    fun nearlyUsedUp(now: Long): List<PlanLimit> = limits.filter { it.nearlyUsedUp && (it.resetsAt == null || it.resetsAt > now) }
+
+    /** For so long nobody has to say how old an answer is. */
+    fun isRecent(now: Long): Boolean = at == null || now - at < RECENT_MS
+
+    private companion object {
+        const val RECENT_MS = 120_000L
+    }
+}
+
+data class PlanLimit(
+    /** How long it runs, in milliseconds; null where the provider has a word of its own for that, which is [label]. */
+    val span: Long?,
+    val label: String,
+    /** The models it is for; none for all of them. */
+    val models: List<String>,
+    /** In percent. */
+    val left: Int,
+    val nearlyUsedUp: Boolean = false,
+    /** When it starts anew (epoch ms). */
+    val resetsAt: Long? = null,
+) {
+    /**
+     * In how many milliseconds it starts anew, by the rule of the desktop (`Limit::resets_in`): whole minutes, or whole hours from a day on.
+     * 0 when that is due.
+     */
+    fun resetsIn(now: Long): Long? {
+        val left = ((resetsAt ?: return null) - now).coerceAtLeast(0)
+        val step = if (left >= DAY) HOUR else MINUTE
+        return (left + step - 1) / step * step
+    }
+
+    private companion object {
+        const val MINUTE = 60_000L
+        const val HOUR = 60 * MINUTE
+        const val DAY = 24 * HOUR
+    }
+}
+
+/** [left]: as it is written, `$12.50` or `8,938`; null when there is no end to it. */
+data class PlanAmount(val kind: Kind, val left: String?) {
+    enum class Kind {
+        /** What somebody has paid in. */
+        Balance,
+
+        /** What a plan still has in money. */
+        Remaining,
+        Credits,
+    }
+}

@@ -259,3 +259,34 @@ fn a_connection_for_development_has_no_files() {
     let refused = phone.files(desk, Arc::new(Nothing));
     assert!(matches!(refused, Err(PhoneFailure::Refused { code: Some(code), .. }) if code == "notDirect"));
 }
+
+/// The core tells a phone of its own files alone, so an app has to know whose they are.
+#[test]
+fn a_card_of_files_says_whether_they_are_for_this_phone_and_why_one_was_kept_back() {
+    let meta = json!({"code":"send-to-phone","missing":[],"phone":"ph1","phoneName":"Pixel","files":[
+        {"name":"app.apk","transfer":"t1","size":2_834_112},{"name":"notes","why":"folder"}]});
+    let call = json!({"type":"toolCall","id":"c","name":"send_to_phone","input":{},"run":{"toolMeta":meta,"result":"Offered 1 of 2 files"}});
+    let row = coy_phone_core::Row::read(&call).unwrap();
+    let file = |name: &str, size, transfer: Option<&str>, kept: Option<&str>| SentFile {
+        name: name.into(),
+        size,
+        transfer: transfer.map(Into::into),
+        kept: kept.map(Into::into),
+    };
+    let files = vec![file("app.apk", Some(2_834_112), Some("t1"), None), file("notes", None, None, Some("folder"))];
+    for (phone, here) in [("ph1", true), ("ph2", false)] {
+        let content = RowItem::of(&row, phone).content;
+        assert_eq!(content, RowContent::Sent { here, phone: Some("Pixel".into()), files: files.clone() });
+    }
+}
+
+#[test]
+fn numbers_of_tokens_come_as_they_are_written() {
+    use coy_phone_core as core;
+    use coy_phone_core::presentation::ContextUse as Used;
+    let used = Used { used: 310_000, window: 380_000, size: 400_000 };
+    let sizes = vec![core::ContextSize { tokens: 1_000_000, is_default: true, is_chosen: false, is_tight: false }];
+    let context = ContextUse::from(core::Context { used, sizes, next: Some(272_000), is_by_plan: true, compacts: None });
+    assert_eq!([&context.used, &context.window, &context.sizes[0].said, context.next.as_ref().unwrap()], ["310k", "380k", "1M", "272k"]);
+    assert!(context.nearly_full && context.compacts, "until it is known the person is warned of the summary");
+}

@@ -2,6 +2,7 @@ package dev.dkk115.coy.model
 
 import dev.dkk115.coy.markdown.Block
 import dev.dkk115.coy.markdown.MarkdownText
+import dev.dkk115.coy.store.namedIn
 
 /**
  * A piece of a conversation that is laid out by itself. A row of the core can be many: a long answer is one for each of its paragraphs, so
@@ -24,6 +25,9 @@ sealed interface Cell {
 
     /** Work that was given to a sub-agent. */
     data class Helper(override val key: String, val row: Row, val tool: Content.Tool, val agent: Agent) : Cell
+
+    /** Files that an agent has sent to a phone. They go on after the call is over, so they are a card and no step. */
+    data class Sent(override val key: String, val sent: Content.Sent) : Cell
 
     /** [reply]: all that the turn answered, to be copied. [worked]: it did more than to answer. */
     data class End(override val key: String, val end: Content.TurnEnd, val reply: String, val worked: Boolean, val at: Long?) : Cell
@@ -93,7 +97,8 @@ class Cells {
                     // A core that was ended has not closed its turn.
                     reply.clear()
                     used = false
-                    cells += Cell.Bubble(row.id, content.text.trim(), content.attached, row.at)
+                    val (text, files) = namedIn(content.text.trim(), several = content.sentAs.size > 1)
+                    cells += Cell.Bubble(row.id, text, content.attached + files, row.at)
                 }
 
                 is Content.Reply -> {
@@ -107,6 +112,11 @@ class Cells {
                     cells += Cell.End(row.id, content, reply.toString(), worked, row.at)
                     reply.clear()
                     used = false
+                }
+
+                is Content.Sent -> {
+                    used = true
+                    cells += Cell.Sent(row.id, content)
                 }
 
                 is Content.Compacted, is Content.ModelChanged, Content.Forked -> {

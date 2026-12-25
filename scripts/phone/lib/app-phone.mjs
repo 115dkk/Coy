@@ -188,14 +188,52 @@ export class AppPhone {
     this.said.push(answer);
   }
 
+  /** The phone has the Wi-Fi again, over which files come without a question. */
+  async backOnWifi() {
+    await this.emulator.network(true, ['wifi']);
+    await until('the Wi-Fi again', async () => (await this.emulator.way()) === 'WIFI');
+  }
+
+  /**
+   * Has the agent send a file. The hook asks about the tool, and then about the file as about one that is to be read. On its card in the
+   * conversation the file has come by itself, and is opened from there.
+   */
+  async getsFromAgent(text, name, answer) {
+    const { emulator } = this;
+    await emulator.type(text);
+    await emulator.tap(word('보내기'));
+    await emulator.see(word('거부'));
+    await emulator.see(name);
+    await emulator.picture('asks-to-send');
+    await emulator.tap(word('허용'));
+    await emulator.see(/\bread\b/);
+    await emulator.tap(word('허용'));
+    await emulator.see(drawn(answer));
+    this.said.push(answer);
+    await emulator.see(/휴대폰으로 보내기.*이 휴대폰/);
+    await emulator.see(/받음/);
+    await emulator.see(word('열기'));
+    await emulator.picture('sent-by-the-agent');
+  }
+
   /** The app is thrown out of the memory, started again, and has the conversation. */
   async readsAll() {
     const { emulator } = this;
     await emulator.shell('am', 'force-stop', APP);
     await this.launch();
     await emulator.tap(/숫자 세기|하나부터/);
-    for (const answer of this.said) await emulator.see(drawn(answer));
+    await emulator.see(drawn(this.said.at(-1)));
     await emulator.picture('read-again');
+    // What was said before has left the screen by then, and is there for whoever reads further up.
+    for (const answer of this.said.slice(0, -1).reverse()) {
+      for (let swipes = 0; ; swipes += 1) {
+        const there = await emulator.see(drawn(answer), { seconds: 3 }).catch((error) => {
+          if (swipes === 5 || emulator.lost) throw error;
+        });
+        if (there) break;
+        await emulator.shell('input', 'swipe', '540', '800', '540', '1900', '400');
+      }
+    }
   }
 
   async refused() {

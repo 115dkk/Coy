@@ -5,6 +5,7 @@
     "app/subscribe": ["resumeFrom", "resumeFrom.epoch", "resumeFrom.seq"],
     "blob/put": ["bytesB64", "digest", "offset"],
     "blob/read": ["digest", "length", "offset"],
+    "config/getCompactionSettings": [],
     "desktop/attachment/thumbnail": ["attachmentRef"],
     "files/answer": ["accept", "id", "opId"],
     "files/cancel": ["id", "opId"],
@@ -31,6 +32,9 @@
       "route.provider",
       "route.model",
       "route.effort",
+      "route.contextTokens",
+      "route.modelParameters",
+      "route.modelParameters.*",
       "route.applyToCurrentSession",
       "route.keepMainModel"
     ],
@@ -142,7 +146,10 @@
       "threadId"
     ],
     "ultracode/list": ["threadId"],
-    "ultracode/stop": ["opId", "runId"]
+    "ultracode/stop": ["opId", "runId"],
+    "usage/getUsageDashboard": ["options", "options.refresh", "options.refreshProviders", "options.refreshSetup"]
   },
-  "optionalFields": {}
+  "optionalFields": {
+    "route/set": ["route.contextTokens", "route.modelParameters", "route.modelParameters.*"]
+  }
 }

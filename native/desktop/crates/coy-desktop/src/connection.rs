@@ -643,7 +643,7 @@ impl Core {
         client.call_raw("config/value/write", json!({ "path": section, "value": value }), CallOptions::default()).await.map(drop)
     }
 
-    /// `usage/getUsageDashboard`: what the providers report of their limits ([`crate::limits::Ask`]).
+    /// `usage/getUsageDashboard`: what the providers report of their limits ([`coy_presentation::limits::Ask`]).
     pub async fn usage(client: Arc<Client>, options: Value) -> Result<Value, ClientError> {
         client.call_raw("usage/getUsageDashboard", json!({ "options": options }), CallOptions::default()).await
     }

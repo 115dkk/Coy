@@ -125,13 +125,19 @@ fun FileQuestionCard(question: FileQuestion, session: String?, computer: String?
                 if (from.isNotEmpty()) Text(from.joinToString("\n"), color = colors.muted, style = Type.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
         }
-        // One more file may have come into the question while the finger was on its way, or the phone has left the Wi-Fi.
-        val about = question.files.map { it.ref } to question.metered
-        Replies(Modifier.fillMaxWidth().padding(top = 12.dp).calmAbout(about)) {
-            Act(text(if (question.comes) R.string.file_no else R.string.cancel), { onReply(Reply.No) })
-            if (question.metered) Act(text(if (question.comes) R.string.file_take_wifi else R.string.file_send_wifi), { onReply(Reply.OnWifi) })
-            Act(text(if (question.comes) R.string.file_take else R.string.send), { onReply(Reply.Now) }, look = Look.Filled)
-        }
+        FileReplies(question, onReply, Modifier.padding(top = 12.dp))
+    }
+}
+
+/** What can be said to a question about files. */
+@Composable
+internal fun FileReplies(question: FileQuestion, onReply: (Reply) -> Unit, modifier: Modifier = Modifier) {
+    // One more file may have come into the question while the finger was on its way, or the phone has left the Wi-Fi.
+    val about = question.files.map { it.ref } to question.metered
+    Replies(modifier.fillMaxWidth().calmAbout(about)) {
+        Act(text(if (question.comes) R.string.file_no else R.string.cancel), { onReply(Reply.No) })
+        if (question.metered) Act(text(if (question.comes) R.string.file_take_wifi else R.string.file_send_wifi), { onReply(Reply.OnWifi) })
+        Act(text(if (question.comes) R.string.file_take else R.string.send), { onReply(Reply.Now) }, look = Look.Filled)
     }
 }
 

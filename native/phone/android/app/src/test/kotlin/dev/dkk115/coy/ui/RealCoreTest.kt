@@ -8,10 +8,12 @@ import android.provider.MediaStore
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
@@ -25,9 +27,11 @@ import dev.dkk115.coy.core.LocalNetwork
 import dev.dkk115.coy.core.Pairing
 import dev.dkk115.coy.core.Ways
 import dev.dkk115.coy.core.phoneSettings
+import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.store.Destination
 import org.junit.Assert.assertEquals
@@ -126,6 +130,7 @@ class RealCoreTest {
         pair()
         converse()
         receive(shared)
+        fromTheAgent(shared)
         send()
         File(meeting, "remove").writeText("now")
         until("the end") { app.cores.computers.value.single().link == Link.Ended(End.Removed) }
@@ -162,6 +167,68 @@ class RealCoreTest {
         assertEquals(listOf("Download/Coy/film.mp4"), shared.shown())
         assertTrue("it is the same", shared.entries.values.single().file.readBytes().contentEquals(film.readBytes()))
         assertTrue("nothing is left of the way there", app.filesDir.resolve("files/places").list().orEmpty().isEmpty())
+    }
+
+    /** The agent sends one with its own tool, and its card in the conversation asks, follows it and leads to it. */
+    private fun fromTheAgent(shared: FakeMediaStore) {
+        val report = made("report.pdf", 5)
+        val ref = app.cores.computers.value.single().sessions.single().ref
+        rule.runOnUiThread { app.going.value = Place.Talk(ref) }
+        until("the conversation") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasSetTextAction()).performTextInput("Send it 휴대폰으로 보내 주세요")
+        settle()
+        rule.onNodeWithContentDescription("보내기").performClick()
+        // The hook asks about the tool, and then about each file as about one that is to be read.
+        val asked = LinkedHashMap<RequestRef, String>()
+        until("the card's question") {
+            val request = app.cores.computers.value.single().requests.firstOrNull()
+            if (request != null && request.ref !in asked && rule.onAllNodesWithText("허용").fetchSemanticsNodes().isNotEmpty()) {
+                picture("agent-asks")
+                val about = request.asks as Asks.Leave
+                assertTrue("the person sees what about", about.target.orEmpty().lines().all { it.startsWith("/") && shows(it) })
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+                settle()
+                rule.onNodeWithText("허용").performTouchInput { click() }
+                asked[request.ref] = about.tool
+            }
+            shows("모바일 데이터로 받을까요?")
+        }
+        assertEquals("the tool, and each file", listOf("send_to_phone", "read", "read"), asked.values.toList())
+        until("the end of the turn") { !app.cores.computers.value.single().sessions.single().working }
+        rule.onNodeWithText("모바일 데이터로 받을까요?").performScrollTo()
+        picture("card-asks")
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        settle()
+        rule.onNodeWithText("받기").performTouchInput { click() }
+        until("the file on its card") { shows("열기") }
+        assertTrue("the other one was never offered", shows("gone.txt") && files().none { it.name == "gone.txt" })
+        picture("card-done")
+        val landed = shared.entries.values.single { it.file.length() == report.length() }.file
+        assertTrue("it is the same", landed.readBytes().contentEquals(report.readBytes()))
+
+        rule.onNodeWithContentDescription("컨텍스트", substring = true).performClick()
+        until("the sheet") { shows("컨텍스트 사용량") }
+        picture("usage")
+        // Another size of the context, and the one it had: the core says of each that it goes on with it.
+        val use = { checkNotNull(app.cores.conversation(ref).value.about?.use) }
+        until("the sizes") { use().sizes.size > 1 }
+        val had = use().sizes.single { it.chosen }
+        for (size in listOf(use().sizes.first { !it.chosen }, had)) {
+            rule.onNodeWithText("컨텍스트 사용량").performClick()
+            settle()
+            rule.onAllNodesWithText(size.said, substring = true)[0].performClick()
+            settle()
+            if (use().sizes.single { it.tokens == size.tokens }.tight) {
+                picture("size-warned")
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+                settle()
+                rule.onNodeWithText("${size.said} 사용").performScrollTo().performClick()
+            }
+            until("the size ${size.said}") { use().sizes.single { it.chosen }.tokens == size.tokens }
+            assertEquals(size.said.takeIf { size != had }, use().next)
+        }
+        repeat(2) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
+        until("the list") { rule.onAllNodesWithContentDescription("설정").fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** A recording is shared into the conversation with a word, which goes when the recording is there. */
