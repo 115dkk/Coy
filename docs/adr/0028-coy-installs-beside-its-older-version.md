@@ -57,6 +57,19 @@ Today a person downloads an archive, unpacks it into a new folder and starts the
 - **The core no longer asks GitHub at its start** when the desktop starts it, which was one more question at each start.
 - **After going back, a version between the two can come.** Whoever goes back from the third to the first gets the second as an update, if it was released with a proof.
 
+## For all accounts of a computer (2026-12-25)
+
+The owner asked for it after the first installation, and for a way into the installed folder, since Windows hides `AppData`. It is a choice in the setup. "Only for me" stays the default, because it needs no administrator and updates without a question.
+
+1. **It lies in `C:\Program Files\Coy`, on Linux in `/opt/coy`,** and nowhere else. That people cannot write there is what all of this rests on. The path comes from Windows itself and never from a variable, which a person's own settings can change.
+2. **What each person's Coy writes lies with the person.** In the home for one account, `state.json` holds which version is current and also how the last starts went, which ones failed and whether the person went back. In a shared home it holds only what an administrator decides (`current`, `previous`, `made`, `setup`, `"shared": true`). The rest goes into `%LOCALAPPDATA%\Coy`, on Linux `~/.local/state/coy`: a state like today's, which begins anew whenever the shared home names another version than the one it was made for. So the starter and the desktop keep their rules, and one person's trouble with a version does not take it away from the others.
+3. **One program changes a shared home: `coy-setup` with an administrator's rights,** and each version brings its own in its folder. A setup that is years old never has to understand a new release.
+4. **An update is applied when a person presses the button, and never by itself.** The desktop looks and downloads as today, into the person's folder. The button starts the setup of the version that runs, and Windows asks. That question names an unknown publisher as long as nothing is signed. Whoever has no administrator's password is told once, quietly, that somebody else has to update, and works on.
+5. **The program with the rights believes nothing that it is given.** It copies the archive and the proof out of the person's folder into the shared home first, proves the copy, refuses what is not newer than the current version, and only then unpacks. What a program of the person changes in their folder meanwhile changes nothing.
+6. **The version before stays until the next update,** and not until a day has passed: nobody can say that it has worked for everybody. Programs of other accounts may run from any version, so tidying takes only folders from which nothing runs.
+7. **The window that a person started never gets the rights.** It closes that person's Coy, starts the setup once more as an administrator, waits, starts Coy with the person's own rights, and takes away a Coy that was installed for this account alone, whose conversations and settings stay. The second program does the computer's part: the home, the entry for all, the common Start menu and desktop. Removing works the same way, and never touches the files of other people.
+8. **Other people's programs cannot be asked to end.** An update does not need that. Repairing and removing say that another account uses Coy.
+
 ## To be found out next
 
 - What Windows' SmartScreen and Defender say about a program that Coy itself downloaded and unpacked.
