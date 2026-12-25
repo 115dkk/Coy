@@ -322,6 +322,7 @@
     <string name="core_search_count_patterns">搜索 %1$d 个模式</string>
     <string name="core_search_web">网页搜索</string>
     <string name="core_search_web_count_times">网页搜索 %1$d 次</string>
+    <string name="core_send_to_phone">发送到手机</string>
     <string name="core_session_creation">创建会话</string>
     <string name="core_session_management">会话管理</string>
     <string name="core_session_message">会话消息</string>

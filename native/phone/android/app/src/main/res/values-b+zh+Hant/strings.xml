@@ -322,6 +322,7 @@
     <string name="core_search_count_patterns">搜尋 %1$d 個模式</string>
     <string name="core_search_web">網路搜尋</string>
     <string name="core_search_web_count_times">網路搜尋 %1$d 次</string>
+    <string name="core_send_to_phone">傳送到手機</string>
     <string name="core_session_creation">建立工作階段</string>
     <string name="core_session_management">工作階段管理</string>
     <string name="core_session_message">工作階段訊息</string>

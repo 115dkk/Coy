@@ -322,6 +322,7 @@
     <string name="core_search_count_patterns">패턴 %1$d개 검색</string>
     <string name="core_search_web">웹 검색</string>
     <string name="core_search_web_count_times">웹 검색 %1$d회</string>
+    <string name="core_send_to_phone">휴대폰으로 보내기</string>
     <string name="core_session_creation">세션 생성</string>
     <string name="core_session_management">세션 관리</string>
     <string name="core_session_message">세션 메시지</string>

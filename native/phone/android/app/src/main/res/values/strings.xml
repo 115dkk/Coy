@@ -350,6 +350,7 @@
     <string name="core_search_count_patterns">Search %1$d patterns</string>
     <string name="core_search_web">Search web</string>
     <string name="core_search_web_count_times">Search web %1$d times</string>
+    <string name="core_send_to_phone">Send to phone</string>
     <string name="core_session_creation">Session creation</string>
     <string name="core_session_management">Session management</string>
     <string name="core_session_message">Session message</string>
