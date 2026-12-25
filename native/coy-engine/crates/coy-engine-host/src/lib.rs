@@ -5,6 +5,7 @@
 mod confine;
 mod core;
 mod engine;
+mod gaps;
 mod host;
 pub mod keys;
 pub mod pixels;
@@ -22,8 +23,9 @@ use std::io;
 use std::time::Duration;
 
 pub use confine::{Confined, confine};
-pub use coy_page_link::{Choice, DialogKind, Edit, Facts, Files, Menu, Row, Shows, ToDesktop};
+pub use coy_page_link::{Choice, DialogKind, Edit, Facts, Files, Menu, Missing, Row, Shows, ToDesktop, Why};
 pub use engine::{Engine, EngineError, Page, Painted, Size, Tell, Waker};
+pub use gaps::Gaps;
 pub use proof::prove;
 pub use start::Start;
 

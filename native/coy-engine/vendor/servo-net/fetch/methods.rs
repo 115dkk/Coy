@@ -51,6 +51,8 @@ use crate::devtools::{DevtoolsBodyBuffer, body_for_devtools};
 use crate::devtools::{
     send_early_httprequest_to_devtools, send_response_to_devtools, send_security_info_to_devtools,
 };
+// Coy: see failed_load.rs.
+use crate::failed_load;
 use crate::fetch::fetch_params::{
     ConsumePreloadedResources, FetchParams, SharedPreloadedResources,
 };
@@ -867,6 +869,11 @@ pub async fn main_fetch(
         // upload progress, so I'm keeping it here for now and pretending
         // the body got sent in one chunk
         target.process_request_body(request);
+    }
+
+    // Coy: the program hears of a page that is not there, before Servo's own one takes its place.
+    if let Some(error) = response.get_network_error() {
+        failed_load::ended(request, error);
     }
 
     // Step 22.

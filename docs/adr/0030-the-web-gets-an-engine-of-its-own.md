@@ -42,6 +42,11 @@ On Windows the system connects as well. Asked to judge a certificate, it fetches
 - **A link that asks for a tab of its own gets one, whichever engine shows it.** The engine says `Open` for both (`coy-page-link`), and the page stays where it is. As long as the web is closed, such a link goes to the person's own browser, as any to the web.
 - **Within the web only the engine sees where a link leads.** When it is a site that is known not to work, the desktop learns of it with the address and stops the load. A request or two has gone out by then.
 
+## Found in the third step, the trial (2026-12-25)
+
+- **A page that could not be loaded was told of by Servo's own page**, in English and with the same words for a name that leads nowhere, a server that is off and a certificate that has expired. So `servo-net` has a fourth change: it tells the engine why (`vendor/README.md`). The engine does not paint Servo's page then, and the desktop says in its own words what has happened, with another try and the person's own browser beside it. For a wrong certificate there is no other way than that browser, which judges for itself. A name that leads into the house is told of in the same way.
+- **The page itself was tried only by addresses that say where they lead.** The self test of the engine lets it go by a name of the web that leads to this computer as well, and there the rule for addresses alone stands in its way.
+
 ## In which order
 
 1. The core and the engine: the two kinds, the rule, the names on Windows, the count of pages. A person sees no difference.

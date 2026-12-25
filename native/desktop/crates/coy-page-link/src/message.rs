@@ -121,6 +121,55 @@ pub struct Facts {
     /// A PNG as a `data:` address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// There is no page at the address. What the engine paints then is its own words, for nobody but itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Missing>,
+}
+
+/// A page that could not be loaded.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Missing {
+    /// Who was asked last, as an address without a path. After a redirect that is not who was asked first.
+    pub at: String,
+    pub why: Why,
+}
+
+/// Why a page could not be loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Why {
+    /// The name leads nowhere, or nobody could be asked for it.
+    Name,
+    /// There is a computer, and no program listens on it.
+    Refused,
+    /// Nobody has answered in time.
+    Silent,
+    /// No network leads there.
+    NoWay,
+    /// It is an address of this computer or of the house, where no page of the web goes.
+    Home,
+    /// The proxy that the person has set is not there, or did not get through.
+    Proxy,
+    /// The certificate was good once.
+    Expired,
+    /// The certificate is not good yet.
+    NotYetValid,
+    /// The certificate is that of another address.
+    OtherName,
+    /// Nobody who is trusted has given the certificate.
+    UnknownIssuer,
+    /// Something else is wrong with the certificate.
+    Certificate,
+    /// The connection could not be encrypted.
+    Unencrypted,
+    /// The other side hung up before it had answered.
+    Broken,
+    /// Each address led to another one, without an end.
+    Redirects,
+    /// Anything else, and one of a later version.
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -247,13 +296,20 @@ mod tests {
             assert_eq!(serde_json::to_value(&message).unwrap(), expected);
             assert_eq!(serde_json::from_value::<ToEngine>(expected).unwrap(), message);
         }
-        let facts = Facts { url: "http://localhost/".into(), title: "T".into(), loading: true, back: true, forward: false, icon: None };
+        let facts = Facts { url: "http://localhost/".into(), title: "T".into(), loading: true, back: true, ..Facts::default() };
+        let missing =
+            Facts { url: "https://a.example/".into(), missing: Some(Missing { at: "https://b.example".into(), why: Why::NotYetValid }), ..Facts::default() };
         for (message, expected) in [
             (
                 ToDesktop::Ready { page_id: "p".into(), frames: "f".into(), max_width: 1, max_height: 2 },
                 json!({"type": "ready", "pageId": "p", "frames": "f", "maxWidth": 1, "maxHeight": 2}),
             ),
             (ToDesktop::Facts(facts), json!({"type": "facts", "url": "http://localhost/", "title": "T", "loading": true, "back": true, "forward": false})),
+            (
+                ToDesktop::Facts(missing),
+                json!({"type": "facts", "url": "https://a.example/", "title": "", "loading": false, "back": false, "forward": false,
+                    "missing": {"at": "https://b.example", "why": "notYetValid"}}),
+            ),
             (ToDesktop::Caret { x: 1., y: 2., width: 3., height: 4.5 }, json!({"type": "caret", "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.5})),
             (ToDesktop::CaretGone, json!({"type": "caretGone"})),
             (
@@ -304,6 +360,7 @@ mod tests {
             serde_json::from_value::<ToDesktop>(menu).unwrap(),
             ToDesktop::Menu(Menu { id: 1, edits: vec![Edit::Unknown, Edit::Copy], ..Menu::default() })
         );
+        assert_eq!(serde_json::from_value::<Missing>(json!({"at": "https://a.example", "why": "bored"})).unwrap().why, Why::Other);
         // A later version may also say more with a word that is known.
         assert_eq!(serde_json::from_value::<ToEngine>(json!({"type": "back", "steps": 2})).unwrap(), ToEngine::Back);
         for wrong in [json!({"type": "navigate"}), json!({"type": "visible", "on": 1}), json!({"kind": "back"}), json!([]), json!("back"), json!({"type": 7})] {

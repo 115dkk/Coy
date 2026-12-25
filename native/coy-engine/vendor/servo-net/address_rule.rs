@@ -51,6 +51,18 @@ impl fmt::Display for Refused {
 
 impl Error for Refused {}
 
+/// A name that leads to no address, for [`crate::failed_load`].
+#[derive(Debug)]
+pub(crate) struct NoSuchName(pub(crate) io::Error);
+
+impl fmt::Display for NoSuchName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl Error for NoSuchName {}
+
 /// Judges a host that is an address written out, read as hyper reads one. A name passes: it is judged by what it leads to.
 pub(crate) fn judge_written_out(host: &str) -> Result<(), Refused> {
     let bare = host
@@ -106,7 +118,9 @@ impl Service<Name> for Resolver {
     fn call(&mut self, name: Name) -> Self::Future {
         let (found, judges) = (self.inner.call(name), self.judges);
         Box::pin(async move {
-            let found = found.await?;
+            let found = found
+                .await
+                .map_err(|error| io::Error::new(error.kind(), NoSuchName(error)))?;
             if judges {
                 judge_found(found)
             } else {

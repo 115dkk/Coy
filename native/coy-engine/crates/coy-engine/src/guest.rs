@@ -74,7 +74,11 @@ pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), Engi
             page.times.spin.add(start.elapsed());
             spin_by = start + page.pace().unwrap_or(Duration::from_millis(250));
         }
-        for message in tell.take().1 {
+        let (facts, said) = tell.take();
+        if let Some(missing) = facts.and_then(|facts| facts.missing) {
+            emit(json!({"missing":missing}));
+        }
+        for message in said {
             if let ToDesktop::Elsewhere { url } = message {
                 emit(json!({"elsewhere":url}));
             }
