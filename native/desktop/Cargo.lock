@@ -1381,6 +1381,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
+ "chrono-tz",
  "coy-frame-channel",
  "coy-home",
  "coy-i18n",

@@ -12,6 +12,7 @@ use std::thread;
 
 use serde::{Deserialize, Serialize};
 
+use crate::automations::row::{Awaited, awaited_leniently};
 use crate::fonts::FontPrefs;
 use crate::last_window::LastWindow;
 use crate::updates::state::UpdatePrefs;
@@ -208,6 +209,10 @@ pub struct DesktopPrefs {
     /// The window that was closed last, for the next one that opens.
     #[serde(deserialize_with = "LastWindow::leniently", skip_serializing_if = "Option::is_none")]
     pub last_window: Option<LastWindow>,
+    /// When each automation was to run next as this desktop last saw it, by their names: the core does not note a time at which it did not
+    /// run. Written only when there are some.
+    #[serde(deserialize_with = "awaited_leniently", skip_serializing_if = "BTreeMap::is_empty")]
+    pub automations: BTreeMap<String, Awaited>,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,

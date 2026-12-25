@@ -13,6 +13,7 @@ pub mod approval;
 pub mod assets;
 pub mod attachments;
 pub mod auto_mode;
+pub mod automations;
 pub mod awake;
 pub mod base_instructions;
 pub mod cache_line;

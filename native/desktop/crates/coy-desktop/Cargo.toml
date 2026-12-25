@@ -45,7 +45,9 @@ coy-release = { path = "../../../install/crates/coy-release" }
 # The release version the core's version gate compares (`set_app_version`, as the core's own binaries do).
 mixdog-rt = { path = "../../../core/crates/mixdog-rt" }
 # The local time a turn ended at (the version GPUI already locks).
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+# The zones that automations run by: the core's own reader of a cron line, which the app builds from its source (automations.rs), needs them.
+chrono-tz = "0.10"
 # Pictures in a prompt; the core's own alphabet for them.
 base64 = "0.23"
 # What the engine says of a page comes as a stream.
