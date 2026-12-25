@@ -5,7 +5,7 @@ use crate::arguments::COMPUTERS_PART;
 use crate::install::{Found, Step};
 use crate::pages::Heard;
 use crate::{Failure, Places, Setup};
-use coy_release::{Stop, Work};
+use coy_release::{Error, Home, Stop, Work};
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -107,7 +107,18 @@ impl Setup {
         if computer.places.home.state().unwrap_or_default().current().is_some_and(|current| current >= waits) {
             return Ok(Ended::Well);
         }
-        self.has_done(&["--take".into(), folder.into()])
+        let ended = self.has_done(&["--take".into(), folder.into()]);
+        // The second program deletes nothing of a person's, and says that a damaged file is gone. So it goes here, and Coy brings it anew.
+        let is_of_no_use = [Error::Damaged, Error::Unproven].map(|error| Failure::Getting(error).code());
+        if matches!(ended, Ok(Ended::Badly(code)) if is_of_no_use.contains(&code)) {
+            let home = Home::at(computer.places.home.root());
+            let home = self.places.part.iter().fold(home, |home, part| home.with_part(part));
+            match Work::begin(&home) {
+                Ok(work) => work.forget_downloads(),
+                Err(error) => log::info!("what was downloaded stays: {error}"),
+            }
+        }
+        ended
     }
 
     /// Has the second program do the computer's part, and waits for it.

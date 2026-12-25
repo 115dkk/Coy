@@ -175,6 +175,13 @@ fn an_older_version_is_not_taken_whatever_its_proof_says() {
     assert_eq!(shared.take_from(&folder), Err(Error::Unproven));
     shared.assert_untouched();
     assert_eq!(shared.take_from(&folder.join("not there")), Ok(None));
+    // A virus scanner took the program out of the current one. It can come anew, and an older one still cannot.
+    std::fs::remove_file(folder.join(HERE.archive(&v("0.9.0")))).unwrap();
+    std::fs::remove_file(shared.trial.0.program(&v("0.2.0"))).unwrap();
+    assert_eq!(shared.take_from(&folder), Ok(Some(v("0.2.0"))));
+    std::fs::remove_file(shared.trial.0.program(&v("0.2.0"))).unwrap();
+    std::fs::remove_file(folder.join(HERE.archive(&v("0.2.0")))).unwrap();
+    assert_eq!(shared.take_from(&folder), Ok(None));
 }
 
 /// A program of the person changes the archive after it was compared, before the setup comes and while it copies.

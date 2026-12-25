@@ -382,8 +382,11 @@ fn the_second_window_begins_at_once_and_closes_itself() {
     assert_eq!(pages.view().heading, "다른 계정에서 Coy를 사용 중입니다");
     assert_eq!(pages.press(Button::Retry), Act::Begin(remove));
     assert_eq!(pages.hear(Heard::Removed(Left::default())), Some(Act::End(Ending::Done)));
-    let (mut pages, _) = second(take);
+    let (mut pages, _) = second(take.clone());
     assert_eq!(pages.press(Button::Cancel), Act::End(Ending::Cancelled));
+    let (mut pages, _) = second(take);
+    pages.hear(Heard::Failed(Failure::Getting(Error::Damaged)));
+    assert_eq!(buttons(&pages), [Button::Close], "the same file would be damaged once more");
 }
 
 /// Somebody starts every program as an administrator. Nothing is asked, and there is one window for all of it.

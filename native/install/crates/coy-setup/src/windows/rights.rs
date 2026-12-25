@@ -1,4 +1,5 @@
 //! An administrator's rights: whether this program has them, how it starts itself with them, and to whom a program belongs.
+use super::shell::with_com;
 use super::{wide, windows_folder};
 use std::ffi::OsString;
 use std::io;
@@ -39,8 +40,9 @@ pub fn as_administrator(program: &Path, arguments: &[OsString]) -> io::Result<Op
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };
+    // What the shell has for this may be made of COM.
     // SAFETY: every text ends with a zero and outlives the call, and the size is that of the structure.
-    if let Err(error) = unsafe { ShellExecuteExW(&mut asks) } {
+    if let Err(error) = with_com(|| unsafe { ShellExecuteExW(&mut asks) }) {
         return if error.code() == ERROR_CANCELLED.to_hresult() { Ok(None) } else { Err(error.into()) };
     }
     if asks.hProcess.is_invalid() {
@@ -132,6 +134,24 @@ mod tests {
             std::slice::from_raw_parts(read, count as usize).iter().map(|text| text.to_string().unwrap()).collect()
         };
         assert_eq!(read[1..], given);
+    }
+
+    /// Windows asks nobody who has the rights already, as on GitHub's runners. Whoever has none is not to be asked by a test.
+    #[test]
+    fn the_second_program_says_how_it_ended() {
+        if !is_administrator() {
+            eprintln!("not tried: Windows would ask for an administrator's rights");
+            return;
+        }
+        let test = ["--exact", "windows::rights::tests::ends_with_a_number", "--ignored"].map(OsString::from);
+        assert_eq!(as_administrator(&std::env::current_exe().unwrap(), &test).unwrap(), Some(27));
+        assert!(as_administrator(Path::new(r"C:\there is\none.exe"), &[]).is_err());
+    }
+
+    #[test]
+    #[ignore = "another test runs it as a program of its own"]
+    fn ends_with_a_number() {
+        std::process::exit(27);
     }
 
     #[test]

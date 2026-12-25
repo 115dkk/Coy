@@ -57,7 +57,7 @@ pub(crate) type Rename = fn(&Path, &Path, Duration) -> std::io::Result<()>;
 /// more, [`tidy`](Self::tidy) is about the downloads, and [`go_back`](Self::go_back) counts for this person alone.
 pub struct Work {
     home: Home,
-    /// Whose home it is that is only used here.
+    /// It is a shared home, and this is somebody who uses it.
     uses: bool,
     pub(crate) checker: Checker,
     pub(crate) wire: Wire,
@@ -155,8 +155,9 @@ impl Work {
     /// can read it either: somebody may have put a name there that leads to a file which is not theirs to see.
     pub fn take_from(&self, folder: &Path, stop: &Stop, seen: &mut dyn FnMut(Progress)) -> Result<Option<Version>, Error> {
         self.may_change()?;
-        let current = self.current();
-        let newer = |version: &Version| current.as_ref().is_none_or(|current| version > current);
+        let current = self.home.for_everybody().unwrap_or_default().current();
+        // The same one is of use if a virus scanner took the program out of it. An older one never is, whatever became of the current one.
+        let newer = |version: &Version| current.as_ref().is_none_or(|current| version > current || version == current && !self.home.has(current));
         let Some(version) = fetched(folder, self.wire.system).filter(newer) else { return Ok(None) };
         let not_right = |path: &Path| {
             let path = path.to_owned();
@@ -210,6 +211,11 @@ impl Work {
         // Nobody goes on from a copy.
         self.clear_downloads(&[]);
         taken.map(|()| Some(version))
+    }
+
+    /// Throws away what was downloaded, because whoever was to put it in found something wrong with it.
+    pub fn forget_downloads(&self) {
+        self.clear_downloads(&[]);
     }
 
     /// Downloads a release and compares it with its proof. The proof comes first: nothing is downloaded that would not be taken.

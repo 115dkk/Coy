@@ -521,6 +521,8 @@ impl Pages {
                 let buttons: &[_] = match failure {
                     failure if failure.needs_page() => &[Button::OpenPage, Button::Close],
                     Failure::NotStarted => &[Button::Close],
+                    // Coy downloads it once more. Here it would be the same file again.
+                    Failure::Getting(Error::Damaged) if matches!(job, Job::Take(_)) => &[Button::Close],
                     _ => &[Button::Retry, Button::Close],
                 };
                 let tone = if failure.is_grave() { Tone::Grave } else { Tone::Warning };

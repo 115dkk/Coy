@@ -1,5 +1,6 @@
 //! Coy for all accounts, on a computer of a test's own. The first program has no rights, and the second one is started by it as the system would do.
 use super::*;
+use crate::for_all::Ended;
 use std::ffi::OsString;
 use std::sync::Mutex;
 
@@ -198,6 +199,32 @@ fn an_update_comes_from_the_persons_folder() {
         std::fs::write(folder.join("next"), next).unwrap();
         assert_eq!(all.take(&folder, &stop, &mut |_| ()), Ok(v("0.1.0-pre.3")), "{next}");
     }
+}
+
+/// The first program, as Coy starts it: it passes on how the second one ended, and throws away what that has found to be wrong.
+#[test]
+fn what_the_second_program_says_of_an_update_is_passed_on() {
+    let both = Both::new();
+    both.installs();
+    let folder = both.trial.root.join("part").join("downloads");
+    let system = if cfg!(windows) { "win32-x64.zip" } else { "linux-x64.tar.gz" };
+    let fetches = || {
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("coy-0.1.0-pre.3-{system}")), b"").unwrap();
+        std::fs::write(folder.join("coy-0.1.0-pre.3.sigstore.json"), b"").unwrap();
+    };
+    let ends_with = |code: Option<u8>| {
+        both.trial.paper.runs.lock().unwrap().answers.push(Box::new(move |_| code));
+        let ended = both.trial.setup.has_taken(&folder);
+        (ended, std::fs::read_dir(&folder).unwrap().count())
+    };
+    fetches();
+    assert_eq!(ends_with(None), (Ok(Ended::No), 2), "it waits until somebody says yes");
+    assert_eq!(ends_with(Some(13)), (Ok(Ended::Badly(13)), 2));
+    assert_eq!(ends_with(Some(0)), (Ok(Ended::Well), 2), "Coy tidies it away");
+    assert_eq!(ends_with(Some(16)), (Ok(Ended::Badly(16)), 0));
+    fetches();
+    assert_eq!(ends_with(Some(17)), (Ok(Ended::Badly(17)), 0));
 }
 
 #[test]
