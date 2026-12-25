@@ -63,6 +63,7 @@ import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Reply
+import dev.dkk115.coy.ui.conversation.figure
 import dev.dkk115.coy.ui.files.FileQuestionCard
 import dev.dkk115.coy.ui.files.TrafficRow
 import dev.dkk115.coy.ui.parts.Act
@@ -83,6 +84,7 @@ import dev.dkk115.coy.ui.parts.LinkLine
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Notice
 import dev.dkk115.coy.ui.parts.Pressable
+import dev.dkk115.coy.ui.parts.StepRing
 import dev.dkk115.coy.ui.parts.Target
 import dev.dkk115.coy.ui.parts.TouchSize
 import dev.dkk115.coy.ui.parts.TroubleCard
@@ -417,8 +419,14 @@ private fun WorkingEntry(session: Session, home: Home, core: CoreText, chosen: B
             else -> emptyList()
         }
     val begins = session.begins.takeIf { state.isEmpty() }.orEmpty()
-    Entry(session.name(), state.map { Fact(it) } + session.place(home), onClick, modifier, chosen, said = begins) {
-        if (there) WorkingMark(size = 16.dp) else Glyph(Icons.Clock, size = 17.dp, tint = Coy.colors.muted)
+    val far = session.far
+    val facts = listOfNotNull(far?.figure(Coy.colors.text)) + state.map { Fact(it) } + session.place(home)
+    Entry(session.name(), facts, onClick, modifier, chosen, said = begins) {
+        when {
+            !there -> Glyph(Icons.Clock, size = 17.dp, tint = Coy.colors.muted)
+            far != null -> StepRing(far.part, size = 16.dp, moves = session.waitsFor == null)
+            else -> WorkingMark(size = 16.dp)
+        }
     }
 }
 

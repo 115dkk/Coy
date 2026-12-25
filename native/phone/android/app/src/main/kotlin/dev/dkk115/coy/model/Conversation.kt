@@ -26,6 +26,8 @@ data class About(
     /** Null before the first reply. */
     val use: ContextUse? = null,
     val plan: Plan? = null,
+    /** Null where the agent has set itself no steps. */
+    val progress: Progress? = null,
 )
 
 data class Waiting(val name: String, val text: String)
