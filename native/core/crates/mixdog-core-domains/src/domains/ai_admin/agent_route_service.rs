@@ -125,11 +125,21 @@ impl AgentRouteSetter {
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default();
-            resolved.push(if inactive {
-                entry.clone()
-            } else {
-                Value::Object(self.context.resolve_chain_entry(entry.as_object().unwrap_or(&Obj::new()), &previous).await?)
-            });
+            if inactive {
+                resolved.push(entry.clone());
+                continue;
+            }
+            let wanted = object(entry.clone());
+            // Coy: a fallback that stays as it was is no part of the change. Its provider may be signed out or gone by now, and the person
+            // can still change what stands before it, or take another one away. A run passes over one that cannot be used.
+            let untouched = !resolved.is_empty() && !previous.is_empty() && wanted.iter().all(|(key, value)| previous.get(key) == Some(value));
+            match self.context.resolve_chain_entry(&wanted, &previous).await {
+                Err(why) if untouched => {
+                    tracing::info!(%why, "a fallback that cannot be used now stays as it is stored");
+                    resolved.push(entry.clone());
+                }
+                answer => resolved.push(Value::Object(answer?)),
+            }
         }
         let mut rest = resolved.into_iter();
         let mut with_fallbacks = rest.next().map(object).unwrap_or_default();

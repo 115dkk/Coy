@@ -19,6 +19,9 @@ use super::chain::{RouteContext, RouteSender};
 /// The route provider an agent outside the loop serves.
 const AGENT: &str = "acp-agent";
 
+/// A provider that the person has removed.
+const GONE: &str = "custom-gone";
+
 struct Context;
 
 #[async_trait]
@@ -27,6 +30,9 @@ impl RouteContext for Context {
         Ok(json!({ "provider": "openai-oauth", "model": "main-model" }).as_object().unwrap().clone())
     }
     async fn resolve_chain_entry(&self, requested: &Obj, _: &Obj) -> Result<Obj, String> {
+        if requested.get("provider") == Some(&json!(GONE)) {
+            return Err(format!("unknown provider: {GONE}"));
+        }
         Ok(requested.clone())
     }
     async fn ensure_ready(&self, _: &str) -> Result<(), String> {
@@ -122,6 +128,27 @@ async fn a_saved_route_is_stored_answered_and_published_once() {
 async fn a_route_needs_a_provider_and_a_model() {
     let (setter, _, _dir) = rig().await;
     assert_eq!(setter.set_agent_route("reviewer", &request(json!({ "provider": "openai" }))).await.unwrap_err(), "agent route requires provider and model");
+}
+
+#[tokio::test]
+async fn a_fallback_whose_provider_is_gone_is_no_obstacle_to_a_change_beside_it() {
+    let (setter, _, _dir) = rig().await;
+    let (gone, other) = (json!({ "provider": GONE, "model": "coder" }), json!({ "provider": "openai", "model": "gpt-5" }));
+    let stored = json!({ "provider": "anthropic", "model": "claude-x", "fallbacks": [gone, other] });
+    setter.routes.save_route("reviewer", stored, false).await.unwrap();
+    let set = async |fallbacks: Value| {
+        let change = json!({ "provider": "anthropic", "model": "claude-x", "effort": "high", "fallbacks": fallbacks });
+        setter.set_agent_route("reviewer", &request(change)).await
+    };
+    let kept = set(json!([gone, other])).await.unwrap();
+    assert_eq!((&kept["effort"], &kept["fallbacks"]), (&json!("high"), &json!([gone, other])));
+    assert_eq!(set(json!([gone])).await.unwrap()["fallbacks"], json!([gone]), "the other one is taken away");
+    // What the change is about has to be there.
+    let changed = json!([{ "provider": GONE, "model": "coder", "effort": "low" }]);
+    assert_eq!(set(changed).await.unwrap_err(), format!("unknown provider: {GONE}"));
+    let first = setter.set_agent_route("reviewer", &request(json!({ "provider": GONE, "model": "coder" }))).await;
+    assert_eq!(first.unwrap_err(), format!("unknown provider: {GONE}"));
+    assert_eq!(set(json!([])).await.unwrap().get("fallbacks"), None);
 }
 
 #[tokio::test]
