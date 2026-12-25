@@ -453,7 +453,7 @@
   "They come after those of Coy, for every model. Sub-agents get them too.": "모든 모델에 전달하며 Coy의 지침 뒤에 붙습니다. 하위 에이전트에도 전달합니다.",
   "Open conversations keep the size that they have.": "열려 있는 대화는 지금 크기를 유지합니다.",
   "The whole context goes with every request, so a larger one costs more.": "요청할 때마다 컨텍스트 전체를 보내므로, 크게 잡을수록 비용이 더 듭니다.",
-  "The whole context goes with every request, so a larger one uses up more of the plan or costs more.": "요청할 때마다 컨텍스트 전체를 보내므로, 크게 잡을수록 구독 한도나 비용이 더 듭니다.",
+  "The whole context goes with every request, so a larger one uses up more of the plan or costs more.": "요청할 때마다 컨텍스트 전체를 보내므로, 크게 잡을수록 구독 한도를 더 많이 쓰거나 비용이 더 듭니다.",
   "The whole context goes with every request, so a larger one uses up more of the plan.": "요청할 때마다 컨텍스트 전체를 보내므로, 크게 잡을수록 구독 한도를 더 많이 씁니다.",
   "This conversation holds {{used}} tokens. Auto-compact is off, so it stays whole and goes past the size.": "지금 대화가 {{used}} 토큰입니다. 자동 압축이 꺼져 있어 대화는 요약되지 않고, 이 크기를 넘긴 채 이어집니다.",
   "This conversation holds {{used}} tokens. With your next message, a summary takes its place.": "지금 대화가 {{used}} 토큰입니다. 다음 메시지를 보내면 대화를 요약한 내용으로 바뀝니다.",
