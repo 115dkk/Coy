@@ -41,6 +41,8 @@ have changed. `-PcoyCore=<folder>` takes one that is built already: a folder wit
   files and of a provider's limits.
 - `ui/`: the screens. They are given state and callbacks and know nothing else; `Routes` connects them to what lives longer.
   `ui/files/FileLines` draws one file, for the page of the files and for the card of what an agent sent (`ui/conversation/SentCard`).
+  `ui/parts/Facts` puts several facts beside each other in a line, by space and not by a sign between them; where there is one text and
+  nothing else, as in a notification, `listed` has a comma. A test of `scripts/phone` refuses a middle dot.
   `ui/conversation/Usage` is the ring at the top of a conversation and its sheet: the context, its size and what is left of the plan.
 
 ## With a computer, during development
