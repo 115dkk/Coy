@@ -3,8 +3,9 @@
 //! What a plugin brings may run programs, which the page says where one is added.
 //!
 //! Here are the installed plugins, one of them opened, and the form to add one. The marketplaces that plugins come from
-//! (docs/adr/0025) have files of their own.
+//! (docs/adr/0025) have files of their own, and so has the question to Coy which agents should have which plugin (docs/adr/0035).
 
+pub mod allot;
 pub mod catalogue;
 pub mod claude;
 mod long_list;
@@ -38,6 +39,7 @@ use crate::strings::{I18n, local_time, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
+use self::allot::Allotting;
 use self::catalogue::Catalogue;
 use self::claude::{Bring, Found};
 use self::marketplaces::added;
@@ -244,6 +246,8 @@ enum View {
     Marketplace(Box<Catalogue>),
     /// What Claude Code has on this computer.
     Claude,
+    /// Which agents Coy would give the plugins to.
+    Allotting,
 }
 
 pub struct PluginsPanel {
@@ -271,6 +275,8 @@ pub struct PluginsPanel {
     looked: bool,
     found: Found,
     bring: Option<Bring>,
+    /// The question about all plugins, which goes on while the person is elsewhere.
+    allotting: Option<Allotting>,
     /// The agents of the plugin that is open can be chosen.
     choosing: bool,
     /// What was done, until something else is.
@@ -299,6 +305,7 @@ impl PluginsPanel {
             looked: false,
             found: Found::default(),
             bring: None,
+            allotting: None,
             choosing: false,
             done: None,
         }
@@ -334,6 +341,9 @@ impl PluginsPanel {
 
     /// The view changes to `view`, and takes the keys.
     fn turn(&mut self, view: View, cx: &mut Context<Self>) {
+        if matches!(self.view, View::Allotting) {
+            self.leave_allotting();
+        }
         match (&self.view, &view) {
             (View::List, View::List) => {}
             (_, View::List) => self.place.close(),
@@ -654,7 +664,11 @@ impl PluginsPanel {
         if rows.is_empty() {
             rows.push(div().py(px(20.)).child(widgets::muted(t(cx, "No plugins."), app)).into_any_element());
         }
-        let top = h_flex().w_full().gap(px(24.)).child(widgets::muted(about, app).flex_1().min_w_0()).child(self.add_button(app, cx));
+        let allot = plugins.iter().any(Plugin::is_offered).then(|| self.allot_button(app, cx));
+        let buttons = h_flex().flex_none().gap(px(8.)).children(allot).child(self.add_button(app, cx));
+        // In a narrow window the buttons go below the words.
+        let about = widgets::muted(about, app).flex_1().min_w(px(200.));
+        let top = h_flex().w_full().flex_wrap().gap_x(px(24.)).gap_y(px(8.)).child(about).child(buttons);
         let updates = self.updates(&plugins, app, cx);
         let installed = v_flex().w_full().gap(px(16.)).child(top).children(running).children(claude).children(updates).child(widgets::card(rows, app));
         v_flex().w_full().gap(px(32.)).child(installed).children(self.marketplaces(app, cx)).into_any_element()
@@ -1142,6 +1156,8 @@ impl Render for PluginsPanel {
         let gone = match &self.view {
             View::Opened(id) => lists.plugins.is_some() && self.plugin(id, cx).is_none(),
             View::Marketplace(open) => lists.marketplaces.is_some() && self.market(&open.id, cx).is_none(),
+            // The core that was asked is not there any more.
+            View::Allotting => self.allotting(cx).is_none(),
             _ => false,
         };
         if gone {
@@ -1181,6 +1197,7 @@ impl Render for PluginsPanel {
         let shown = match &self.view {
             View::Adding(form) => self.form(form, &app, cx),
             View::Claude => self.claude(&app, cx),
+            View::Allotting => self.allot_view(&app, cx),
             View::Opened(id) => match self.plugin(id, cx) {
                 Some(plugin) => self.opened(&plugin, &app, cx),
                 None => self.list(&app, cx),
