@@ -104,7 +104,12 @@ class CoreText(private val resources: Resources) {
     /** What a call was about, in the core's own words and in full: the facts of its summary. A command is one, with every dot in it. */
     fun about(tool: Content.Tool): List<String> = when {
         tool.summary.isBlank() -> emptyList()
+
         isShell(plain(tool.name)) -> listOf(tool.summary)
+
+        // The line over the field tells the steps. What is left to say is what the agent has noted of one.
+        plain(tool.name) == "todo" -> factsOf(tool.summary).filter { !it.startsWith("op=") && it !in STEP_ACTS }.map { it.removePrefix("note=") }
+
         else -> factsOf(tool.summary)
     }
 
@@ -314,6 +319,9 @@ class CoreText(private val resources: Resources) {
             }
             return facts
         }
+
+        /** What an agent does to its list of steps, by the core's words. */
+        private val STEP_ACTS = setOf("set", "init", "advance", "done", "start", "drop", "append", "rm", "view")
 
         /** The sentences that the core has put a value into. */
         private val TEMPLATES: List<Pair<Regex, Int>> =

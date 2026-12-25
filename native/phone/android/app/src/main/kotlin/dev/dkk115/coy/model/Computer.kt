@@ -98,6 +98,8 @@ data class Session(
     val said: String? = null,
     /** What it does now, when its conversation is followed. */
     val doing: Doing? = null,
+    /** How far it is with its steps, while it works and where that is told. */
+    val far: HowFar? = null,
 )
 
 enum class WaitsFor { Approval, Answer }

@@ -81,8 +81,9 @@ fun StepDetail(row: Row, modifier: Modifier = Modifier) {
                 item {
                     Head(content.state == ToolState.Running, content.icon, core.header(content), outcome.takeIf { content.state != ToolState.Failed }.orEmpty())
                 }
-                if (content.summary.isNotBlank()) {
-                    item { Piece(content.summary, Modifier.padding(top = 12.dp), core.about(content)) }
+                val about = core.about(content)
+                if (about.isNotEmpty()) {
+                    item { Piece(content.summary, Modifier.padding(top = 12.dp), about) }
                 }
                 content.blocked?.let { blocked ->
                     item {

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -49,6 +50,9 @@ data class Fact(
     val ink: Color = Color.Unspecified,
     /** It is cut before another goes, however short it is: a name can be told by its beginning, and a number cannot. */
     val givesWay: Boolean = words.length > LONG,
+    val weight: FontWeight? = null,
+    /** What a screen reader says for it, where that is something else: `2/7` is a fraction to it. */
+    val heard: String = words,
 )
 
 /** Those that are known. */
@@ -72,9 +76,11 @@ fun Facts(
     if (facts.isEmpty()) return
     val cut = if (lines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
     val one = @Composable { fact: Fact, place: Modifier, look: TextStyle ->
-        Text(fact.words, place, color = if (fact.ink == Color.Unspecified) color else fact.ink, style = look, maxLines = lines, overflow = cut)
+        val ink = if (fact.ink == Color.Unspecified) color else fact.ink
+        Text(fact.words, place, color = ink, fontWeight = fact.weight, style = look, maxLines = lines, overflow = cut)
     }
-    if (facts.size == 1) return one(facts[0], modifier, style)
+    val plain = facts.singleOrNull()?.takeIf { it.heard == it.words }
+    if (plain != null) return one(plain, modifier, style)
     val heard = modifier.heardAs(facts)
     if (lines == 1) {
         val between = Between.withText()
@@ -122,7 +128,7 @@ fun FactsAndText(
 
 @Composable
 private fun Modifier.heardAs(facts: List<Fact>): Modifier {
-    val phrase = LocalResources.current.listed(facts.map { it.words })
+    val phrase = LocalResources.current.listed(facts.map { it.heard })
     return clearAndSetSemantics { text = AnnotatedString(phrase) }
 }
 
@@ -142,8 +148,11 @@ private fun List<Fact>.running(gap: TextUnit): AnnotatedString = buildAnnotatedS
     }
 }
 
-private fun AnnotatedString.Builder.append(fact: Fact) =
-    if (fact.ink == Color.Unspecified) append(fact.words) else withStyle(SpanStyle(color = fact.ink)) { append(fact.words) }
+private fun AnnotatedString.Builder.append(fact: Fact) = if (fact.ink == Color.Unspecified && fact.weight == null) {
+    append(fact.words)
+} else {
+    withStyle(SpanStyle(color = fact.ink, fontWeight = fact.weight)) { append(fact.words) }
+}
 
 /** The texts that stand below each other, and how many of the [lines] each may take. [laid]: a text in the room that there is. */
 private fun List<Fact>.wrapped(gap: TextUnit, lines: Int, laid: (AnnotatedString) -> TextLayoutResult): List<Pair<AnnotatedString, Int>> {

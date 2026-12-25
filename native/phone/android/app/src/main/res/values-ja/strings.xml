@@ -4,6 +4,7 @@
     <string name="about">情報</string>
     <string name="add_computer">コンピューターを追加</string>
     <string name="add_to_message">メッセージに追加</string>
+    <string name="agents">エージェント</string>
     <string name="allow">許可</string>
     <string name="allow_agent">このエージェントに許可</string>
     <string name="allow_agent_means">今後、このエージェントからの同じ種類のリクエストは、確認せずに許可します。</string>
@@ -741,6 +742,12 @@
     <string name="this_phone">このスマートフォン</string>
     <string name="thought">思考</string>
     <string name="to_end">一番下へ</string>
+    <string name="todo">ステップ</string>
+    <string name="todo_all_done">すべてのステップが完了</string>
+    <string name="todo_done">完了したステップ %1$d件</string>
+    <string name="todo_done_of">ステップ %2$s件中%1$s件完了</string>
+    <string name="todo_dropped">取りやめたステップ</string>
+    <string name="todo_stopped">停止中</string>
     <string name="try_again">もう一度試す</string>
     <string name="turn_cancelled">キャンセル</string>
     <string name="turn_cancelled_after">%1$s 後にキャンセル</string>

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Looper
 import android.provider.MediaStore
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -46,6 +47,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSystemClock
@@ -284,6 +286,7 @@ class RealCoreTest {
         settle()
         rule.onNodeWithText("시작").performClick()
         until("the request") { shows("허용") }
+        until("the steps") { shows("단계 3개 중 0개 완료, 명령 실행하기") }
         picture("asked")
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
         settle()
@@ -291,7 +294,15 @@ class RealCoreTest {
         until("the answer") { shows("조각 59") }
         until("the end of the turn") { app.cores.computers.value.single().sessions.single().run { !working && waitsFor == null } }
         assertEquals("its card is gone", 0, rule.onAllNodesWithText("허용").fetchSemanticsNodes().size)
+        // Two are left that nobody is at, and after a while that is said.
+        until("the word that they rest") { shows("단계 3개 중 1개 완료, 멈춤, 결과 알리기") }
         picture("answered")
+        rule.onNodeWithText("단계 3개 중 1개 완료", substring = true).performClick()
+        until("all of them") { shows("정리하기") && shows("완료한 단계 1개") }
+        picture("steps")
+        // The sheet is a window of its own, and the way back leads out of that first.
+        rule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        until("the conversation again") { !shows("정리하기") }
 
         rule.onNode(hasSetTextAction()).performTextInput("고맙습니다. 이어서 해 주세요.")
         settle()

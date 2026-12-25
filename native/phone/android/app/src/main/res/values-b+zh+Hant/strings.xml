@@ -4,6 +4,7 @@
     <string name="about">關於</string>
     <string name="add_computer">新增電腦</string>
     <string name="add_to_message">加入訊息</string>
+    <string name="agents">代理</string>
     <string name="allow">允許</string>
     <string name="allow_agent">允許此代理</string>
     <string name="allow_agent_means">這個代理再提出同類請求時，系統會自動允許，不再詢問你。</string>
@@ -741,6 +742,12 @@
     <string name="this_phone">這支手機</string>
     <string name="thought">思考</string>
     <string name="to_end">跳至底部</string>
+    <string name="todo">步驟</string>
+    <string name="todo_all_done">所有步驟皆已完成</string>
+    <string name="todo_done">已完成的步驟：%1$d</string>
+    <string name="todo_done_of">%2$s 個步驟中已完成 %1$s 個</string>
+    <string name="todo_dropped">已放棄的步驟</string>
+    <string name="todo_stopped">已停下</string>
     <string name="try_again">再試一次</string>
     <string name="turn_cancelled">已取消</string>
     <string name="turn_cancelled_after">%1$s 後取消</string>

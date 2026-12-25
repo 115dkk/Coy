@@ -53,6 +53,13 @@ test('no language was left in English', () => {
   }
 });
 
+test('no text begins with the context that its key has for whoever translates it', () => {
+  assert.deepEqual(
+    ['deny', 'todo_stopped'].map((name) => english.get(name)[0]),
+    ['Deny', 'Stopped']
+  );
+});
+
 test('the app calls a conversation by one word', () => {
   // What the core tells of its sessions stays in the desktop's words (`core_…`).
   const words = { en: /\bsessions?\b/i, de: /Sitzung/i, ko: /\uc138\uc158/, ja: /\u30bb\u30c3\u30b7\u30e7\u30f3/ };

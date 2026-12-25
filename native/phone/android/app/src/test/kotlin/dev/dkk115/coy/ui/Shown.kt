@@ -1,5 +1,6 @@
 package dev.dkk115.coy.ui
 
+import dev.dkk115.coy.core.AgentSteps
 import dev.dkk115.coy.core.AmountKind
 import dev.dkk115.coy.core.Attachment
 import dev.dkk115.coy.core.Change
@@ -15,9 +16,12 @@ import dev.dkk115.coy.core.Doing
 import dev.dkk115.coy.core.Ending
 import dev.dkk115.coy.core.Failure
 import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.FakeCore.Companion.far
 import dev.dkk115.coy.core.FakeCore.Companion.file
 import dev.dkk115.coy.core.FakeCore.Companion.sent
 import dev.dkk115.coy.core.FakeCore.Companion.sentFile
+import dev.dkk115.coy.core.FakeCore.Companion.stepItem
+import dev.dkk115.coy.core.FakeCore.Companion.steps
 import dev.dkk115.coy.core.FileItem
 import dev.dkk115.coy.core.FileProblem
 import dev.dkk115.coy.core.FileState
@@ -41,6 +45,10 @@ import dev.dkk115.coy.core.RowEdit
 import dev.dkk115.coy.core.RowItem
 import dev.dkk115.coy.core.SessionEdit
 import dev.dkk115.coy.core.SessionItem
+import dev.dkk115.coy.core.StepItem
+import dev.dkk115.coy.core.StepState
+import dev.dkk115.coy.core.Steps
+import dev.dkk115.coy.core.StepsPace
 import dev.dkk115.coy.core.ToolState
 import dev.dkk115.coy.core.Verdict
 import dev.dkk115.coy.core.WaitingMessage
@@ -72,6 +80,7 @@ import dev.dkk115.coy.ui.files.Share
 import dev.dkk115.coy.ui.files.filesShown
 import dev.dkk115.coy.ui.parts.SECRET_QUESTION
 import dev.dkk115.coy.ui.settings.ComputerLine
+import dev.dkk115.coy.words.listed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -270,6 +279,16 @@ class Shown(private val korean: Boolean) {
         online()
         pc.sessions(SessionEdit.Splice(0u, 0u, sessions), more = true)
         pc.tell(PhoneUpdate.Requests(listOf(approval(), question())))
+        return homeNow()
+    }
+
+    /** Two tasks say how far they are, and a third keeps no list. */
+    fun progress(): Home {
+        online()
+        val written = phases(done = 2, dropped = false).flatMap { it.second }.first { it.state == StepState.IN_HAND }.words
+        val told = mapOf("notes" to far(2, 7, written), "flaky" to far(0, 12))
+        val works = sessions.map { it.copy(working = it.working || it.id == "import", needsApproval = false, howFar = told[it.id]) }
+        pc.sessions(SessionEdit.Splice(0u, 0u, works), more = true)
         return homeNow()
     }
 
@@ -853,6 +872,128 @@ class Shown(private val korean: Boolean) {
                 waiting = listOf(WaitingMessage("w1", say("날짜는 넣지 말아 주세요", "Bitte ohne Datum"))),
             ),
         )
+    }
+
+    // The steps that an agent has set itself, as the library tells them.
+
+    private fun phases(done: Int, dropped: Boolean): Array<Pair<String?, List<StepItem>>> {
+        var at = 0
+
+        fun step(words: String, note: String? = null): StepItem {
+            val state =
+                if (at < done) {
+                    StepState.DONE
+                } else if (at == done) {
+                    StepState.IN_HAND
+                } else {
+                    StepState.OPEN
+                }
+            at += 1
+            return stepItem(words, state, note)
+        }
+        val gather =
+            listOf(
+                step(say("마지막 태그 이후의 커밋 읽기", "Commits seit dem letzten Tag lesen"), say("46개", "46 Stück")),
+                step(say("사용자에게 보이는 변경 고르기", "Änderungen auswählen, die Benutzer bemerken")),
+            )
+        val write =
+            listOf(
+                step(
+                    say("한국어판 초안 쓰기", "Deutsche Fassung entwerfen"),
+                    say("새 기능 여섯 가지와 고친 문제 아홉 가지를 나누어 적습니다", "Sechs neue Funktionen und neun behobene Fehler, getrennt aufgeführt"),
+                ),
+                step(say("영어판을 같은 순서로 맞추기", "Englische Fassung in derselben Reihenfolge schreiben")),
+                step(say("문체와 링크 검사하기", "Stil und Links prüfen")),
+            )
+        val no =
+            stepItem(
+                say("스크린샷 새로 찍기", "Neue Bildschirmfotos aufnehmen"),
+                StepState.DROPPED,
+                say("지난 판에서 바뀐 화면이 없습니다", "Seit der letzten Version hat sich kein Bildschirm geändert"),
+            )
+        val publish =
+            listOf(
+                step(say("버전 번호 올리기", "Versionsnummer erhöhen")),
+                step(say("시험판으로 게시하고 내려받는 링크 확인하기", "Als Vorabversion veröffentlichen und Download-Link prüfen")),
+            )
+        return arrayOf(
+            say("변경 모으기", "Änderungen sammeln") to gather,
+            say("릴리스 노트 쓰기", "Release Notes schreiben") to write,
+            say("게시", "Veröffentlichen") to listOf(no).filter { dropped } + publish,
+        )
+    }
+
+    private val beside =
+        listOf(
+            AgentSteps("Writer", far(1, 3, say("영어판 제목 줄이기", "Englische Überschriften kürzen")), waits = false),
+            AgentSteps("Reviewer", null, waits = false),
+        )
+
+    private fun talkSteps(steps: Steps, working: Boolean, asks: Boolean = false): Talk {
+        online()
+        val far = steps.howFar.takeIf { working }
+        pc.sessions(SessionEdit.Splice(0u, 0u, listOf(sessions[0].copy(working = working, needsApproval = asks, howFar = far)) + sessions.drop(1)))
+        if (asks) pc.tell(PhoneUpdate.Requests(listOf(approval())))
+        val doing = Doing("tool-use", NOW - 125_000, null, false, null)
+        val said = say("커밋 46개를 읽었습니다. 사용자에게 보이는 변경만 골라 두 언어로 씁니다.", "46 Commits gelesen. Ich wähle aus, was Benutzer betrifft, und schreibe in zwei Sprachen.")
+        val rows =
+            listOf(person("u1", ask)) + this.steps +
+                if (working) {
+                    listOf(
+                        reply("a1", said),
+                        tool("t5", "write", "Created 1 file", "out/notes-ko.md", outcome = "+84 lines"),
+                    )
+                } else {
+                    listOf(reply("a1", answer), end("e1"))
+                }
+        return talk(rows, state(working, doing.takeIf { working && !asks }).copy(steps = steps))
+    }
+
+    /** Two of seven are done, in three phases, with one that was dropped and two agents beside. */
+    fun talkSteps(pace: StepsPace = StepsPace.GOES_ON, asks: Boolean = false): Talk {
+        val now = if (asks) StepsPace.RESTS else pace
+        val steps = steps(*phases(done = 2, dropped = true), pace = now, agents = beside.takeIf { now == StepsPace.GOES_ON }.orEmpty())
+        return talkSteps(steps, working = pace == StepsPace.GOES_ON, asks)
+    }
+
+    fun talkStepsDone() = talkSteps(steps(*phases(done = 7, dropped = false), pace = StepsPace.FINISHED), working = false)
+
+    fun talkStepsAway(): Talk {
+        val talk = talkSteps()
+        pc.away(attempt = 3)
+        return talkNow().let { it.copy(cells = talk.cells, computer = it.computer?.copy(lastThere = NOW - 3 * MINUTE)) }
+    }
+
+    /** Many steps without phases, and a long one in hand. */
+    fun talkStepsLong(): Talk {
+        val screens =
+            say(
+                "홈,대화,사용량,단계,허용 요청,질문,파일,보내기,받기,설정,컴퓨터,연결,잠금,알림",
+                "Startseite,Gespräch,Verbrauch,Schritte,Freigaben,Fragen,Dateien,Senden,Empfangen,Einstellungen,Computer,Verbindung,Sperre,Mitteilungen",
+            ).split(',')
+        val all =
+            screens.mapIndexed { at, name ->
+                when {
+                    at < 5 -> {
+                        stepItem(say("$name 화면에서 글자 크기 확인하기", "Schriftgröße prüfen: $name"), StepState.DONE)
+                    }
+
+                    at == 5 -> {
+                        stepItem(
+                            say(
+                                "바꾼 글자 크기를 질문 화면과 그 미리 보기에도 똑같이 반영하기",
+                                "Geänderte Schriftgröße auch auf dem Bildschirm mit den Fragen und in dessen Vorschau übernehmen",
+                            ),
+                            StepState.IN_HAND,
+                        )
+                    }
+
+                    else -> {
+                        stepItem(say("$name 화면에서 글자 크기 확인하기", "Schriftgröße prüfen: $name"))
+                    }
+                }
+            }
+        return talkSteps(steps(null to all), working = true)
     }
 
     fun talkAsked(): Talk {

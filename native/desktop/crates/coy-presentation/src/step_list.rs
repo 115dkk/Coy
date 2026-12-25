@@ -4,8 +4,9 @@
 //! The core tells the list of a session in its snapshot's `state.todo`, then by `thread/todo/updated`, and takes one of which nothing is left away
 //! with the next prompt. The agents that work beside the session's own say how far they are in the thread's `agents`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mixdog_app_server_client::Json;
 use mixdog_view_model::tool_primitives::display_agent_name;
@@ -29,6 +30,8 @@ pub enum StepState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub words: String,
+    /// How many steps before it in the list have the same words. With them it tells a step from every other one, also once the list has changed.
+    pub nth: usize,
     /// What the agent has noted of it: what came of it, or why it was dropped.
     pub note: Option<String>,
     pub state: StepState,
@@ -60,6 +63,24 @@ impl StepCount {
     }
 }
 
+/// How far somebody is, in the few words in which the core tells it where the list itself is not: in the summary of a thread, and of an agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HowFar {
+    pub count: StepCount,
+    /// The step in hand, where it is told.
+    pub in_hand: Option<String>,
+}
+
+impl HowFar {
+    /// From `{ completed, total, current? }`; `None` where there is no list. Unlike the total of a session's list, this one is without the dropped
+    /// steps.
+    pub fn read(todo: &Json) -> Option<Self> {
+        let number = |key: &str| todo[key].as_u64().and_then(|count| usize::try_from(count).ok());
+        let count = StepCount { done: number("completed")?, of: number("total")? };
+        (count.of > 0).then(|| HowFar { count, in_hand: words(&todo["current"]) })
+    }
+}
+
 /// The steps of one session, never without any.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepList {
@@ -75,18 +96,22 @@ impl StepList {
     /// `None` where there is none.
     pub(crate) fn read(todo: &Json) -> Option<Self> {
         let list = |value: &Json| value.as_array().cloned().unwrap_or_default();
-        let step = |step: &Json| {
+        let mut before: HashMap<String, usize> = HashMap::new();
+        let mut step = |step: &Json| {
             let state = match step["status"].as_str() {
                 Some("in_progress") => StepState::InHand,
                 Some("completed") => StepState::Done,
                 Some("abandoned") => StepState::Dropped,
                 _ => StepState::Open,
             };
-            Some(Step { words: words(&step["content"])?, note: words(&step["note"]), state })
+            let content = words(&step["content"])?;
+            let same = before.entry(content.clone()).or_default();
+            *same += 1;
+            Some(Step { nth: *same - 1, words: content, note: words(&step["note"]), state })
         };
         let phase = |phase: &Json| StepPhase {
             name: words(&phase["name"]).filter(|name| name != NO_PHASE),
-            steps: list(&phase["tasks"]).iter().filter_map(step).collect(),
+            steps: list(&phase["tasks"]).iter().filter_map(&mut step).collect(),
         };
         let phases: Vec<_> = list(&todo["phases"]).iter().map(phase).filter(|phase| !phase.steps.is_empty()).collect();
         (!phases.is_empty()).then_some(StepList { phases })
@@ -152,10 +177,9 @@ impl AgentSteps {
         };
         let read = |worker: &Json| {
             let name = words(&worker["tag"]).or_else(|| words(&worker["agent"]).map(|name| display_agent_name(&name)))?;
-            let number = |key: &str| worker["todo"][key].as_u64().and_then(|count| usize::try_from(count).ok());
-            // Unlike the total of a session's list, this one is without the dropped steps.
-            let count = number("completed").zip(number("total")).map(|(done, of)| StepCount { done, of }).filter(|count| count.of > 0);
-            Some(AgentSteps { name, count, in_hand: words(&worker["todo"]["current"]), waits: !worker["awaitingUser"].is_null() })
+            let far = HowFar::read(&worker["todo"]);
+            let (count, in_hand) = far.map_or((None, None), |far| (Some(far.count), far.in_hand));
+            Some(AgentSteps { name, count, in_hand, waits: !worker["awaitingUser"].is_null() })
         };
         let workers = agents["agentWorkers"].as_array().into_iter().flatten();
         let mut told: Vec<_> = workers.filter(|worker| worker["status"].as_str().is_some_and(is_at_work)).filter_map(read).collect();
@@ -175,6 +199,37 @@ pub enum Pace {
     Stopped,
     /// None is left.
     Finished,
+}
+
+/// When it is to be said that nobody is at the steps any more: [`STANDS_STILL`] after somebody was seen at them, and at once of a list that nobody was
+/// at when it was first looked at.
+#[derive(Debug, Default)]
+pub struct Stillness {
+    pace: Option<Pace>,
+    from: Option<Instant>,
+}
+
+impl Stillness {
+    /// `pace`: how the steps stand now, `None` where there are none.
+    pub fn follow(&mut self, pace: Option<Pace>, now: Instant) {
+        self.from = match (self.pace, pace) {
+            // A list that changes does not begin the while anew.
+            (Some(Pace::Stopped), Some(Pace::Stopped)) => self.from,
+            (None, Some(Pace::Stopped)) => Some(now),
+            (Some(_), Some(Pace::Stopped)) => Some(now + STANDS_STILL),
+            _ => None,
+        };
+        self.pace = pace;
+    }
+
+    pub fn is_still(&self, now: Instant) -> bool {
+        self.from.is_some_and(|from| from <= now)
+    }
+
+    /// When [`Self::is_still`] becomes true by the time alone.
+    pub fn due(&self, now: Instant) -> Option<Instant> {
+        self.from.filter(|from| *from > now)
+    }
 }
 
 /// How far the work of a session is.
@@ -201,10 +256,15 @@ impl Steps {
         Some(Steps { list: list.clone(), agents: agents.clone(), pace })
     }
 
+    /// The same in few words, as the summary of a thread has it.
+    pub fn how_far(&self) -> HowFar {
+        HowFar { count: self.list.count(), in_hand: self.list.in_hand().map(|step| step.words.clone()) }
+    }
+
     /// One without phases and agents, for a test of what is said of it.
     #[doc(hidden)]
     pub fn for_test(steps: &[(&str, StepState)], pace: Pace) -> Self {
-        let steps = steps.iter().map(|(words, state)| Step { words: (*words).into(), note: None, state: *state }).collect();
+        let steps = steps.iter().map(|(words, state)| Step { words: (*words).into(), nth: 0, note: None, state: *state }).collect();
         Steps { list: Arc::new(StepList { phases: vec![StepPhase { name: None, steps }] }), agents: Arc::default(), pace }
     }
 }
@@ -261,6 +321,45 @@ mod tests {
         assert_eq!(left(&later), [(Some("Two"), vec!["d", "c", "e"]), (Some("One"), vec!["a", "b"])]);
         let next = list(&[("Tasks", &[("a", "completed"), ("b", "pending"), ("c", "pending")])]);
         assert_eq!(next.in_hand().map(|step| step.words.as_str()), Some("b"), "of a list that names none, the next one is");
+    }
+
+    #[test]
+    fn a_step_is_known_again_by_its_words_and_by_how_many_before_it_have_the_same() {
+        let told = list(&[("One", &[("test", "completed"), ("write", "in_progress")]), ("Two", &[("test", "pending"), (" test ", "pending")])]);
+        let nth: Vec<_> = told.steps().map(|step| (step.words.as_str(), step.nth)).collect();
+        assert_eq!(nth, [("test", 0), ("write", 0), ("test", 1), ("test", 2)]);
+    }
+
+    #[test]
+    fn how_far_a_session_is_comes_in_few_words_too() {
+        let read = |todo: Json| HowFar::read(&todo).map(|far| (far.count.done, far.count.of, far.in_hand));
+        assert_eq!(read(json!({ "completed": 3, "total": 8 })), Some((3, 8, None)));
+        assert_eq!(read(json!({ "completed": 3, "total": 8, "current": " Write \n tests " })), Some((3, 8, Some("Write tests".into()))));
+        for none in [Json::Null, json!({}), json!({ "completed": 0, "total": 0 }), json!({ "completed": "3", "total": 8 }), json!({ "total": 8 })] {
+            assert_eq!(read(none), None);
+        }
+        let steps = Steps::for_test(&[("a", StepState::Done), ("b", StepState::Dropped), ("c", StepState::Open)], Pace::GoesOn);
+        assert_eq!(steps.how_far(), HowFar { count: StepCount { done: 1, of: 2 }, in_hand: Some("c".into()) });
+    }
+
+    #[test]
+    fn work_that_was_seen_to_go_on_is_said_to_have_stopped_only_after_a_while() {
+        let (start, second) = (Instant::now(), Duration::from_secs(1));
+        let mut still = Stillness::default();
+        still.follow(Some(Pace::GoesOn), start);
+        still.follow(Some(Pace::Stopped), start);
+        assert!(!still.is_still(start + second));
+        still.follow(Some(Pace::Stopped), start + second);
+        assert_eq!(still.due(start + second), Some(start + STANDS_STILL), "a list that changes does not begin the while anew");
+        assert!(still.is_still(start + STANDS_STILL) && still.due(start + STANDS_STILL).is_none());
+        still.follow(Some(Pace::GoesOn), start + STANDS_STILL);
+        assert!(!still.is_still(start + STANDS_STILL * 9));
+
+        let mut opened = Stillness::default();
+        opened.follow(Some(Pace::Stopped), start);
+        assert!(opened.is_still(start), "it had stopped before anybody looked");
+        opened.follow(None, start);
+        assert!(!opened.is_still(start) && opened.due(start).is_none());
     }
 
     #[test]

@@ -17,6 +17,7 @@ import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.HowFar
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Stage
@@ -218,14 +219,36 @@ class Notifications(
         return Notification.Action.Builder(null as Icon?, resources.text(name), sent).setAuthenticationRequired(allows).build()
     }
 
-    /** That the connections are held, and what for. */
+    /**
+     * That the connections are held, and what for. Of a task that works alone it says how far that is. What the task is called and which step is
+     * in hand are words of the person's work: they stand neither on a locked phone nor where the app has a lock.
+     */
     fun staying(stay: Stay?): Notification {
+        val bare = wordless(stay)
+        val task = stay?.task
+        if (task == null || veiled() || locked()) return bare.build()
+        val words = task.far.inHand
+        val far = if (words == null) task.far.said() else "${task.far.done}/${task.far.of}"
+        return wordless(stay)
+            .setContentTitle(task.title.ifEmpty { resources.text(R.string.new_task) })
+            .setContentText(resources.listed(listOfNotNull(far, words)))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(bare.build())
+            .build()
+    }
+
+    private fun HowFar.said() = resources.text(R.string.todo_done_of, done, of)
+
+    /** The same without a word of what is worked on. */
+    private fun wordless(stay: Stay?): Notification.Builder {
+        val far = stay?.task?.far
         val going =
             stay?.let {
                 val facts =
                     listOfNotNull(
                         resources.counted(R.plurals.staying_waits, it.waiting).takeIf { _ -> it.waiting > 0 },
                         resources.counted(R.plurals.staying_working, it.working).takeIf { _ -> it.working > 0 },
+                        far?.said(),
                     )
                 resources.listed(facts)
             }
@@ -238,14 +261,16 @@ class Notifications(
                 else -> resources.counted(R.plurals.staying_several, there.size)
             }
         val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return builder(Kind.Staying)
-            .setContentTitle(title)
-            .setContentText(going?.ifEmpty { null })
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
-            .build()
+        val notice =
+            builder(Kind.Staying)
+                .setContentTitle(title)
+                .setContentText(going?.ifEmpty { null })
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
+        if (far != null) notice.setProgress(far.of, far.done, false)
+        return notice
     }
 
     /** What the service shows ([staying], [files]), another way. */

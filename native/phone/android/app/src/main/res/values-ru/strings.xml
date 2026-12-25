@@ -4,6 +4,7 @@
     <string name="about">О программе</string>
     <string name="add_computer">Добавить компьютер</string>
     <string name="add_to_message">Добавить к сообщению</string>
+    <string name="agents">Агенты</string>
     <string name="allow">Разрешить</string>
     <string name="allow_agent">Разрешить для этого агента</string>
     <string name="allow_agent_means">Coy будет разрешать такие запросы от этого агента без вашего подтверждения.</string>
@@ -861,6 +862,12 @@
     <string name="this_phone">Этот телефон</string>
     <string name="thought">Обдумано</string>
     <string name="to_end">В конец</string>
+    <string name="todo">Шаги</string>
+    <string name="todo_all_done">Все шаги выполнены</string>
+    <string name="todo_done">Выполненные шаги: %1$d</string>
+    <string name="todo_done_of">Шаги: выполнено %1$s из %2$s</string>
+    <string name="todo_dropped">Отброшенный шаг</string>
+    <string name="todo_stopped">Стоит</string>
     <string name="try_again">Попробовать ещё раз</string>
     <string name="turn_cancelled">Отменено</string>
     <string name="turn_cancelled_after">Отменено через %1$s</string>

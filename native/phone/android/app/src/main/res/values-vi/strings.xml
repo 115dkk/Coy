@@ -4,6 +4,7 @@
     <string name="about">Giới thiệu</string>
     <string name="add_computer">Thêm máy tính</string>
     <string name="add_to_message">Thêm vào tin nhắn</string>
+    <string name="agents">Agent</string>
     <string name="allow">Cho phép</string>
     <string name="allow_agent">Cho phép cho agent này</string>
     <string name="allow_agent_means">Từ giờ, Coy sẽ tự động cho phép các yêu cầu cùng loại của agent này mà không hỏi lại bạn.</string>
@@ -741,6 +742,12 @@
     <string name="this_phone">Điện thoại này</string>
     <string name="thought">Đã suy nghĩ</string>
     <string name="to_end">Xuống cuối</string>
+    <string name="todo">Các bước</string>
+    <string name="todo_all_done">Đã xong tất cả các bước</string>
+    <string name="todo_done">Bước đã xong: %1$d</string>
+    <string name="todo_done_of">Bước: xong %1$s/%2$s</string>
+    <string name="todo_dropped">Bước đã bỏ</string>
+    <string name="todo_stopped">Đang dừng</string>
     <string name="try_again">Thử lại</string>
     <string name="turn_cancelled">Đã hủy</string>
     <string name="turn_cancelled_after">Đã hủy sau %1$s</string>

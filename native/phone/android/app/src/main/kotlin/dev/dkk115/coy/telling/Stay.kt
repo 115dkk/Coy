@@ -1,6 +1,7 @@
 package dev.dkk115.coy.telling
 
 import dev.dkk115.coy.model.Computer
+import dev.dkk115.coy.model.HowFar
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.store.Outgoing
@@ -16,7 +17,11 @@ data class Stay(
     val pairing: Boolean = false,
     /** Files are on their way. */
     val files: Boolean = false,
-)
+    /** The one task that works, when nothing else is to be told and it says how far it is. */
+    val task: Task? = null,
+) {
+    data class Task(val title: String, val far: HowFar)
+}
 
 /** What there is to do for files. */
 data class FileWork(
@@ -66,5 +71,8 @@ fun stayFor(
     // What another app has lent is held from the first moment: the share is over when its sheet is closed.
     val needed = if (inSight) lasting || files.lent || files.ready else pairing || deciding || going || passing || working + waiting > 0 || lasting
     if (!needed) return null
-    return Stay((if (always || deciding || files.lent || telling) held else lively).map { it.name to it.there }, working, waiting, pairing, passing)
+    val alone = lively.filter { it.there }.flatMap { it.sessions }.filter { it.working }.takeIf { working == 1 && waiting == 0 && !pairing }?.singleOrNull()
+    val task = alone?.far?.let { Stay.Task(alone.title.lineSequence().first(), it) }
+    val computers = (if (always || deciding || files.lent || telling) held else lively).map { it.name to it.there }
+    return Stay(computers, working, waiting, pairing, passing, task)
 }

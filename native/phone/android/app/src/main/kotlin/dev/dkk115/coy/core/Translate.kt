@@ -1,6 +1,7 @@
 package dev.dkk115.coy.core
 
 import dev.dkk115.coy.model.About
+import dev.dkk115.coy.model.AgentProgress
 import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Blocked
 import dev.dkk115.coy.model.ChangedLine
@@ -15,11 +16,13 @@ import dev.dkk115.coy.model.Hitch
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Option
 import dev.dkk115.coy.model.Parcel
+import dev.dkk115.coy.model.Progress
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Stage
+import dev.dkk115.coy.model.Step
 import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.Waiting
@@ -32,6 +35,7 @@ import dev.dkk115.coy.model.ContextUse as ModelContextUse
 import dev.dkk115.coy.model.Doing as ModelDoing
 import dev.dkk115.coy.model.Ending as ModelEnding
 import dev.dkk115.coy.model.Failure as ModelFailure
+import dev.dkk115.coy.model.HowFar as ModelHowFar
 import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
 import dev.dkk115.coy.model.Plan as ModelPlan
@@ -40,6 +44,7 @@ import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
 import dev.dkk115.coy.model.SentFile as ModelSentFile
+import dev.dkk115.coy.model.StepGroup as ModelStepGroup
 import dev.dkk115.coy.model.ToolState as ModelToolState
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
@@ -92,8 +97,48 @@ internal fun SessionItem.toModel(computer: String): Session {
                 needsApproval -> WaitsFor.Approval
                 else -> null
             },
+        far = howFar?.toModel(),
     )
 }
+
+private fun HowFar.toModel() = ModelHowFar(done.place(), of.place(), inHand)
+
+private fun Steps.toModel(): Progress = Progress(
+    far = howFar.toModel(),
+    pace =
+        when (pace) {
+            StepsPace.GOES_ON -> Progress.Pace.GoesOn
+            StepsPace.RESTS -> Progress.Pace.Rests
+            StepsPace.STOPPED -> Progress.Pace.Stopped
+            StepsPace.FINISHED -> Progress.Pace.Finished
+        },
+    left =
+        left.map { group ->
+            val heading =
+                when (val heading = group.heading) {
+                    StepHeading.None -> ModelStepGroup.Heading.None
+                    is StepHeading.Phase -> ModelStepGroup.Heading.Phase(heading.name)
+                    StepHeading.Others -> ModelStepGroup.Heading.Others
+                }
+            ModelStepGroup(heading, group.steps.map { it.toModel() })
+        },
+    dropped = dropped.map { it.toModel() },
+    done = done.map { it.toModel() },
+    agents = agents.map { AgentProgress(it.name, it.howFar?.toModel(), it.waits) },
+)
+
+private fun StepItem.toModel(): Step = Step(
+    id = id,
+    words = words,
+    note = note,
+    state =
+        when (state) {
+            StepState.OPEN -> Step.State.Open
+            StepState.IN_HAND -> Step.State.InHand
+            StepState.DONE -> Step.State.Done
+            StepState.DROPPED -> Step.State.Dropped
+        },
+)
 
 internal fun Request.toModel(computer: String): ModelRequest = ModelRequest(
     ref = RequestRef(computer, id),
@@ -166,6 +211,7 @@ internal fun ConversationState.toModel(): About = About(
     model = model,
     use = context?.toModel(),
     plan = plan?.toModel(),
+    progress = steps?.toModel(),
 )
 
 private fun ContextUse.toModel(): ModelContextUse = ModelContextUse(

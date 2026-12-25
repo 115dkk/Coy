@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use coy_phone_core::presentation::{Pace, STANDS_STILL};
 use coy_phone_core::{
     AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Edit, LinkState, Message, NewTask,
     PhoneError, QuestionAnswer, RequestKind, Row, Target, TransportHalves, Update, Updates,
@@ -440,6 +441,76 @@ async fn the_list_comes_page_by_page_and_stays_current() {
     assert_eq!(call["params"], json!({ "limit": 50 }));
     core.answer(&call, json!({ "data": [summary("only", 1, json!({}))] }));
     app.until("the new list", |app| app.sessions == ["only"]).await;
+}
+
+fn todo(steps: &[(&str, &str)]) -> Value {
+    let tasks: Vec<Value> = steps.iter().map(|(content, status)| json!({ "content": content, "status": status })).collect();
+    json!({ "phases": [{ "name": "Tasks", "tasks": tasks }], "updatedAt": 1 })
+}
+
+fn active(works: bool) -> Value {
+    json!({ "threadId": "a", "status": if works { json!({ "type": "active", "activeFlags": [] }) } else { json!({ "type": "idle" }) } })
+}
+
+/// How far each session of the list is.
+fn far(phone: &Connection) -> Vec<Option<(usize, usize)>> {
+    phone.sessions().items.iter().map(|session| session.how_far.as_ref().map(|far| (far.count.done, far.count.of))).collect()
+}
+
+/// The summaries are made up: the core of today says nothing of the steps in them, and is read as well.
+#[tokio::test]
+async fn the_list_says_how_far_each_is_that_works() {
+    let (net, phone, mut app) = phone();
+    let mut core = Core::greet(&net).await;
+    let call = core.page().await;
+    let works = |id: &str, at: i64, todo: Value| summary(id, at, json!({ "working": true, "todo": todo }));
+    let page = [
+        works("a", 9, json!({ "completed": 3, "total": 8 })),
+        works("b", 8, Value::Null),
+        summary("c", 7, json!({ "todo": { "completed": 1, "total": 2 } })),
+        summary("d", 6, json!({ "working": true })),
+    ];
+    core.answer(&call, json!({ "data": page }));
+    core.serve(app.until("the list", |app| app.sessions.len() == 4)).await;
+    assert_eq!(far(&phone), [Some((3, 8)), None, None, None], "one that does not work says nothing of its steps");
+    core.tell("app", 1, "thread/summary/updated", json!({ "thread": works("b", 10, json!({ "completed": 0, "total": 5, "current": "Look" })) }));
+    app.until("the news", |app| app.sessions[0] == "b").await;
+    assert_eq!(far(&phone)[..2], [Some((0, 5)), Some((3, 8))]);
+    assert_eq!(phone.sessions().items[0].how_far.as_ref().and_then(|far| far.in_hand.as_deref()), Some("Look"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_steps_go_on_with_the_conversation_and_are_said_to_have_stopped_after_a_while() {
+    let (_net, phone, mut app, core) = reading().await;
+    assert_eq!(app.state.steps, None);
+    core.tell("a", 2, "thread/status/changed", active(true));
+    core.tell(
+        "app",
+        1,
+        "thread/summary/updated",
+        json!({ "thread": summary("a", 2, json!({ "working": true, "title": "a2", "todo": { "completed": 1, "total": 2 } })) }),
+    );
+    app.until("its summary", |app| app.sessions == ["a2"]).await;
+    assert_eq!(far(&phone), [Some((1, 2))], "it is open, and its own list has not come yet");
+    core.tell("a", 3, "thread/todo/updated", json!({ "value": todo(&[("one", "completed"), ("two", "in_progress"), ("three", "pending")]) }));
+    app.until("the steps", |app| app.state.steps.is_some()).await;
+    let now = app.state.steps.clone().unwrap();
+    assert_eq!((now.steps.pace, now.is_still), (Pace::GoesOn, false));
+    assert_eq!(far(&phone), [Some((1, 3))], "its own list is known, whatever its summary says");
+
+    let ended = tokio::time::Instant::now();
+    core.tell("a", 4, "thread/status/changed", active(false));
+    app.until("the end of the turn", |app| app.state.steps.as_ref().is_some_and(|now| now.steps.pace == Pace::Stopped)).await;
+    assert!(!app.state.steps.as_ref().unwrap().is_still, "the next turn may begin right away");
+    assert_eq!(far(&phone), [None]);
+    // Nothing more comes from the core.
+    app.until("that they have stopped", |app| app.state.steps.as_ref().unwrap().is_still).await;
+    assert!(ended.elapsed() >= STANDS_STILL);
+
+    core.tell("a", 5, "thread/status/changed", active(true));
+    app.until("the next turn", |app| app.state.steps.as_ref().is_some_and(|now| !now.is_still && now.steps.pace == Pace::GoesOn)).await;
+    core.tell("a", 6, "thread/todo/updated", json!({ "value": null }));
+    app.until("a list that is taken away", |app| app.state.steps.is_none()).await;
 }
 
 #[tokio::test]

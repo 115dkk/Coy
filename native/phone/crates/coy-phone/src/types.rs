@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use coy_phone_core as core;
-use coy_phone_core::presentation::reading::short_tokens;
+use coy_phone_core::presentation::{self, reading::short_tokens};
 
 use crate::rows::RowItem;
 
@@ -140,6 +140,142 @@ pub struct SessionItem {
     pub working: bool,
     pub needs_approval: bool,
     pub has_question: bool,
+    /// How far it is with its steps. None for one that keeps no list, that does not work, or whose core does not say.
+    #[uniffi(default = None)]
+    pub how_far: Option<HowFar>,
+}
+
+/// So many steps are done, of those that were not dropped.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HowFar {
+    pub done: u32,
+    /// Never 0.
+    pub of: u32,
+    /// The words of the step in hand, where they are told.
+    pub in_hand: Option<String>,
+}
+
+/// The steps that an agent has set itself, as they are shown: what is in hand and what is left, then what was dropped, then what is done.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Steps {
+    pub how_far: HowFar,
+    pub pace: StepsPace,
+    /// The step in hand first and its phase with it. A phase has a name only where there are several.
+    pub left: Vec<StepGroup>,
+    pub dropped: Vec<StepItem>,
+    pub done: Vec<StepItem>,
+    /// The agents that work beside the session's own now, each always in the same place.
+    pub agents: Vec<AgentSteps>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StepsPace {
+    GoesOn,
+    /// Nobody is at them just now: the person is asked something, or a turn has ended a moment ago.
+    Rests,
+    /// Some are left, and nobody has been at them for a while.
+    Stopped,
+    /// None is left.
+    Finished,
+}
+
+/// What is left of a phase.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StepGroup {
+    pub heading: StepHeading,
+    pub steps: Vec<StepItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum StepHeading {
+    /// There is one group alone.
+    None,
+    Phase {
+        name: String,
+    },
+    /// The steps that belong to no phase, beside others that do.
+    Others,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StepItem {
+    /// Stays the same for as long as the step is on the list, whatever becomes of it.
+    pub id: String,
+    pub words: String,
+    /// What came of it, or why it was dropped.
+    pub note: Option<String>,
+    pub state: StepState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StepState {
+    Open,
+    InHand,
+    Done,
+    Dropped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AgentSteps {
+    pub name: String,
+    /// None when it keeps no list.
+    pub how_far: Option<HowFar>,
+    /// It waits for the person.
+    pub waits: bool,
+}
+
+fn whole(count: usize) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+impl From<presentation::HowFar> for HowFar {
+    fn from(far: presentation::HowFar) -> Self {
+        Self { done: whole(far.count.done), of: whole(far.count.of), in_hand: far.in_hand }
+    }
+}
+
+impl From<core::StepsNow> for Steps {
+    fn from(now: core::StepsNow) -> Self {
+        let presentation::Steps { list, agents, pace } = &now.steps;
+        let step = |step: &presentation::Step| StepItem {
+            id: format!("{} {}", step.nth, step.words),
+            words: step.words.clone(),
+            note: step.note.clone(),
+            state: match step.state {
+                presentation::StepState::Open => StepState::Open,
+                presentation::StepState::InHand => StepState::InHand,
+                presentation::StepState::Done => StepState::Done,
+                presentation::StepState::Dropped => StepState::Dropped,
+            },
+        };
+        let group = |(phase, steps): (&presentation::StepPhase, Vec<&presentation::Step>)| StepGroup {
+            heading: match &phase.name {
+                _ if !list.has_phases() => StepHeading::None,
+                Some(name) => StepHeading::Phase { name: name.clone() },
+                None => StepHeading::Others,
+            },
+            steps: steps.into_iter().map(step).collect(),
+        };
+        let over = |state| list.over(state).into_iter().map(step).collect();
+        let agent = |agent: &presentation::AgentSteps| AgentSteps {
+            name: agent.name.clone(),
+            how_far: agent.count.map(|count| presentation::HowFar { count, in_hand: agent.in_hand.clone() }.into()),
+            waits: agent.waits,
+        };
+        Self {
+            how_far: now.steps.how_far().into(),
+            pace: match pace {
+                presentation::Pace::GoesOn => StepsPace::GoesOn,
+                presentation::Pace::Stopped if now.is_still => StepsPace::Stopped,
+                presentation::Pace::Waits | presentation::Pace::Stopped => StepsPace::Rests,
+                presentation::Pace::Finished => StepsPace::Finished,
+            },
+            left: list.left().into_iter().map(group).collect(),
+            dropped: over(presentation::StepState::Dropped),
+            done: over(presentation::StepState::Done),
+            agents: agents.iter().map(agent).collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -160,6 +296,9 @@ pub struct ConversationState {
     /// None when the session cannot have ultracode.
     pub ultracode: Option<bool>,
     pub runs: Vec<Run>,
+    /// None where the agent has set itself no steps.
+    #[uniffi(default = None)]
+    pub steps: Option<Steps>,
 }
 
 /// Numbers of tokens come as they are written, `310k`.
@@ -652,8 +791,8 @@ impl From<core::CoreInfo> for CoreInfo {
 
 impl From<core::Session> for SessionItem {
     fn from(session: core::Session) -> Self {
-        let core::Session { id, title, preview, folder, active_at, working, needs_approval, has_question } = session;
-        Self { id, title, preview, folder, active_at, working, needs_approval, has_question }
+        let core::Session { id, title, preview, folder, active_at, working, needs_approval, has_question, how_far } = session;
+        Self { id, title, preview, folder, active_at, working, needs_approval, has_question, how_far: how_far.map(Into::into) }
     }
 }
 
@@ -674,6 +813,7 @@ impl From<Box<core::ConversationState>> for ConversationState {
             runs: state.runs.into_iter().map(Into::into).collect(),
             context: state.context.map(Into::into),
             plan: state.plan.map(Into::into),
+            steps: state.steps.map(Into::into),
         }
     }
 }

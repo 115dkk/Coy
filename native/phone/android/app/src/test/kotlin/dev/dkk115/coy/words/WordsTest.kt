@@ -121,6 +121,15 @@ class WordsTest {
     }
 
     @Test
+    fun `an agent's work on its steps leaves the note alone`() {
+        val en = CoreText(words("en-rUS"))
+        assertEquals(emptyList<String>(), en.about(tool("todo", summary = "op=done")))
+        assertEquals(emptyList<String>(), en.summary(tool("todo", summary = "op=start \u00b7 advance")))
+        assertEquals("46 commits", en.summary(tool("todo", summary = "done \u00b7 note=46 commits")).apart())
+        assertEquals("of no other tool", "op=done", en.summary(tool("deploy", summary = "op=done")).apart())
+    }
+
+    @Test
     fun `a sentence of the core's has no dot either`() {
         val en = CoreText(words("en-rUS"))
         fun said(text: String) = en.notice(Content.Notice(Tone.Info, text, null, emptyMap()))
