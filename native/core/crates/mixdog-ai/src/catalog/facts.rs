@@ -573,7 +573,8 @@ impl CatalogService {
     /// The route memo, dropped first when the registry's catalog revision moved (`syncCatalogRevision`).
     fn memo(&self) -> std::sync::MutexGuard<'_, MetaMemo> {
         let mut memo = self.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        memo.observe(self.catalog_revision());
+        // Coy: a row holds the size that its model gets by itself, so it is built anew when the person sets another for all.
+        memo.observe(self.catalog_revision().wrapping_add(crate::service::common_context::changes()));
         memo
     }
 

@@ -13,6 +13,9 @@ use std::time::Duration;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use mixdog_ai::netproxy::NetworkProxy;
+use mixdog_ai::netproxy::setting::Mode;
+use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine;
 use mixdog_core::run_host::native_tools::NativeTool;
 use mixdog_core::run_host::native_tools::NativeToolPaths;
 use mixdog_core_base::support::on_lane_wait;
@@ -44,12 +47,13 @@ const NAME_SERVERS: &str = "/etc/resolv.conf";
 /// The program of the package, or the one `COY_ENGINE_BIN` names.
 pub struct EngineProgram {
     paths: Arc<NativeToolPaths>,
+    proxy: Arc<NetworkProxy>,
     io: InteractiveIo,
 }
 
 impl EngineProgram {
-    pub fn new(paths: Arc<NativeToolPaths>, io: InteractiveIo) -> Self {
-        Self { paths, io }
+    pub fn new(paths: Arc<NativeToolPaths>, proxy: Arc<NetworkProxy>, io: InteractiveIo) -> Self {
+        Self { paths, proxy, io }
     }
 }
 
@@ -63,13 +67,52 @@ impl Launcher for EngineProgram {
         on_lane_wait(self.io, &CancellationToken::new(), |lane| name_servers(lane, Path::new(NAME_SERVERS))).await.ok().flatten()
     }
 
+    fn proxies(&self) -> u64 {
+        self.proxy.epoch()
+    }
+
     async fn start(&self, program: &Path, line: StartLine) -> Result<Box<dyn Started>, String> {
         let mut command = OwnedCommand::new(program).arg("--serve").bare();
         for (name, value) in std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(given)) {
             command = command.env(name, value);
         }
+        // The pages of this computer are not behind a proxy.
+        if line.shows == BrowserSurfaceEngine::Web {
+            for (name, value) in proxies(&self.proxy).await? {
+                command = command.env(name, value);
+            }
+        }
         start(&command, line).await.map(|running| Box::new(running) as Box<dyn Started>).map_err(|error| error.to_string())
     }
+}
+
+/// The proxies that the engine of the web goes by, as the variables that Servo reads: the same as the core's own connections (the person's
+/// setting, the variables, the system). Servo knows one proxy for each scheme and hosts to leave out, so where the system answers for each
+/// host by itself, the answer for a host that is nobody's counts for all. What the engine cannot use stops it, for a page that goes out
+/// beside the proxy would tell the network what the person has set the proxy to hide.
+async fn proxies(policy: &NetworkProxy) -> Result<Vec<(&'static str, String)>, String> {
+    let setting = policy.current().map_err(|error| error.to_string())?;
+    let mut given = Vec::new();
+    for (name, target) in [("https_proxy", "https://example.com/"), ("http_proxy", "http://example.com/")] {
+        let Some(proxy) = policy.route_with(target, &setting).await.map_err(|error| error.to_string())?.proxy else { continue };
+        if !["http://", "https://"].iter().any(|scheme| proxy.starts_with(scheme)) {
+            return Err("The page tab cannot use a SOCKS proxy.".to_owned());
+        }
+        if proxy.contains('@') {
+            // It shows pages that it cannot trust, and a password would lie in its memory.
+            return Err("The page tab cannot use a proxy that asks for a password.".to_owned());
+        }
+        given.push((name, proxy));
+    }
+    let variable = |name: &str| policy.env().get(name).or_else(|| policy.env().get(&name.to_lowercase()));
+    let beside = if setting.mode == Mode::Manual { Some(setting.exceptions) } else { variable("NO_PROXY") };
+    // For Servo `example.org` names what is below it as well, which the person may have written as `*.example.org`.
+    let hosts: Vec<_> = beside.iter().flat_map(|hosts| hosts.split([',', ';', ' ', '\n'])).map(|host| host.trim().trim_start_matches("*.")).collect();
+    let hosts = hosts.into_iter().filter(|host| !host.is_empty()).collect::<Vec<_>>().join(",");
+    if !given.is_empty() && !hosts.is_empty() {
+        given.push(("no_proxy", hosts));
+    }
+    Ok(given)
 }
 
 /// What the engine's fence opens for them (`name_servers` in `coy-engine-fence/src/linux/grounds.rs`): the folder where that is one for such
@@ -261,7 +304,9 @@ fn read_line(from: &mut impl BufRead, secret: &str) -> io::Result<Option<String>
 
 #[cfg(test)]
 mod tests {
-    use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceEngine;
+    use mixdog_ai::netproxy::SystemProxy;
+    use mixdog_ai::netproxy::route::EnvLookup;
+    use serde_json::json;
 
     use super::*;
 
@@ -298,6 +343,37 @@ mod tests {
         for name in ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS", "XCURSOR_THEME", "XCURSOR_SIZE"] {
             assert!(!given(name), "{name}");
         }
+    }
+
+    struct Variables(&'static [(&'static str, &'static str)]);
+
+    impl EnvLookup for Variables {
+        fn get(&self, name: &str) -> Option<String> {
+            self.0.iter().find(|(key, _)| *key == name).map(|(_, value)| (*value).to_owned())
+        }
+    }
+
+    #[tokio::test]
+    async fn the_engine_of_the_web_goes_by_the_proxy_that_the_core_goes_by() {
+        let none = json!(null);
+        let ask = async |variables, setting: &serde_json::Value| {
+            let policy = NetworkProxy::new(Arc::new(Variables(variables)), SystemProxy::default());
+            policy.adopt(setting);
+            proxies(&policy).await.map(|given| given.into_iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>())
+        };
+        assert_eq!(ask(&[], &none).await, Ok(vec![]));
+        let both = &[("HTTPS_PROXY", "http://127.0.0.1:8080"), ("http_proxy", "http://127.0.0.1:8081"), ("NO_PROXY", "example.org")];
+        assert_eq!(ask(both, &none).await.unwrap(), ["https_proxy=http://127.0.0.1:8080", "http_proxy=http://127.0.0.1:8081", "no_proxy=example.org"]);
+        assert_eq!(ask(both, &json!({ "mode": "off" })).await, Ok(vec![]), "the person wants none");
+        let own = json!({ "mode": "manual", "url": "http://proxy.example:3128", "exceptions": "*.example.org, 10.0.0.0/8" });
+        let given = ["https_proxy=http://proxy.example:3128", "http_proxy=http://proxy.example:3128", "no_proxy=example.org,10.0.0.0/8"];
+        assert_eq!(ask(both, &own).await.unwrap(), given);
+        // It would have to go beside them.
+        let socks = ask(&[], &json!({ "mode": "manual", "url": "socks5://127.0.0.1:1080" })).await;
+        assert_eq!(socks, Err("The page tab cannot use a SOCKS proxy.".to_owned()));
+        let locked = ask(&[("HTTPS_PROXY", "http://me:secret@127.0.0.1:8080")], &none).await;
+        assert_eq!(locked, Err("The page tab cannot use a proxy that asks for a password.".to_owned()));
+        assert!(ask(&[], &json!({ "mode": "manual", "url": "" })).await.is_err(), "nothing goes out before the address is set");
     }
 
     #[test]

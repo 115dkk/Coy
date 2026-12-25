@@ -228,6 +228,8 @@ const VALUES: &[(&str, &str, Verdict)] = &[
     ("providers/custom/responses.rs", "REJECTED", Reset("providers::custom::responses::reset_rejected()")),
     ("providers/openai/cache_key/lanes.rs", "ASSIGNMENTS", Reset("providers::openai::cache_key::reset_lane_assignments()")),
     ("providers/openai/cache_key/lanes.rs", "ROLE_WORKERS_SEEN", Reset("providers::openai::cache_key::reset_lane_assignments()")),
+    ("service/common_context.rs", "TOKENS", Reset("service::common_context::adopt(None)")),
+    ("service/common_context.rs", "CHANGES", NotState("counts the changes for who keeps what they settled: only that it is another number matters")),
     ("random.rs", "NEXT", Reset("random::script(Vec::new())")),
     ("random.rs", "JITTER", Reset("random::script_jitter(Vec::new())")),
     ("random.rs", "SCOPES", NotState("the source of fresh scope ids: a replay's scope is a new one each run")),
