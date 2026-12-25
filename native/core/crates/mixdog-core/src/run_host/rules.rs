@@ -845,9 +845,16 @@ pub(super) fn rule_omissions(header: &Header, denied: &[String]) -> Vec<String> 
     omit
 }
 
+/// The BP1 of a prompt that the core composed: one with a prompt identity has the composer's base rules there or nothing.
+fn composed_base(session: &Value) -> Option<&str> {
+    session.get("promptIdentity").filter(|identity| identity.is_object())?;
+    session.get(mixdog_core_prompt::prompt::blocks::BASE_KEY)?.as_str().filter(|base| !base.is_empty())
+}
+
 /// `_refreshSessionRuleVariantsForModel`: the BP1 block is the system message that holds the previous route's shared
 /// and route rules (rebuilt from the same inputs), alone or followed by prompt layers, whatever those layers say now: a layer
-/// edited since the prompt was composed does not hide the block. It is replaced by the new route's variant, its route
+/// edited since the prompt was composed does not hide the block. Nor does a shared rule edited since, where the header
+/// says that the core composed the prompt ([`composed_base`]). It is replaced by the new route's variant, its route
 /// rules and the prompt layers of `data_dir` included; a custom prompt without that block, and a same-variant switch,
 /// are left alone. Whether a message was replaced.
 pub fn refresh_rule_variants(
@@ -883,12 +890,14 @@ pub fn refresh_rule_variants(
     let bot_mode = !owner_is_agent && session.as_object().is_some_and(|header| session_mode_of(header) == "agent");
     let previous =
         base_before_layers(files, plugin_root, data_dir, &previous_provider, previous_model, &omit(previous_model), allow.as_deref(), owner_is_agent, bot_mode);
-    if previous.is_empty() {
+    let composed = composed_base(session).filter(|_| previous_provider != provider || previous_model != model).map(str::to_owned);
+    if previous.is_empty() && composed.is_none() {
         return false;
     }
     let next = build_base_rules(files, plugin_root, data_dir, &provider, &model, &omit(&model), allow.as_deref(), owner_is_agent, bot_mode);
-    let composed_for_previous =
-        |content: &str| content != next && content.strip_prefix(previous.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(PART_SEPARATOR));
+    let begins_as_previous =
+        |content: &str| !previous.is_empty() && content.strip_prefix(previous.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(PART_SEPARATOR));
+    let composed_for_previous = |content: &str| content != next && (composed.as_deref() == Some(content) || begins_as_previous(content));
     let Some(messages) = session.get_mut("messages").and_then(Value::as_array_mut) else { return false };
     let Some(message) = messages.iter_mut().find(|m| {
         m.get("role").and_then(Value::as_str) == Some("system")
@@ -1492,6 +1501,29 @@ mod tests {
         assert!(bp1.contains("- Claude layer.") && !bp1.contains("GPT layer"), "{bp1}");
         let custom = switched_to_claude(&files, json!({}), "Rules of my own.");
         assert_eq!(custom, (false, "Rules of my own.".to_owned()), "a BP1 the previous route does not compose is kept");
+    }
+
+    /// A shared rule edited after the prompt was composed does not hide BP1 either, where the header says who composed it.
+    #[test]
+    fn a_switch_replaces_bp1_after_a_shared_rule_was_edited() {
+        let layer = "---\nfamilies: [gpt]\n---\n- GPT layer.";
+        let stored = composed(&switching(layer), "openai", "gpt-5", &[]);
+        let mut files = switching(layer);
+        files.files.insert(PathBuf::from("/data/rules/shared/10-tools.md"), "# Tools\n\n- Shared rule, edited.".to_owned());
+        let identified = |base: &str| json!({ "promptIdentity": { "systemPrompt": "" }, "promptBase": base });
+        let (replaced, bp1) = switched_to_claude(&files, identified(&stored), &stored);
+        assert!(replaced);
+        assert_eq!(bp1, composed(&files, "anthropic", "claude-opus-5-5", &[]));
+        assert!(bp1.contains("Shared rule, edited.") && bp1.contains("- Claude layer.") && !bp1.contains("GPT layer"), "{bp1}");
+        assert!(!switched_to_claude(&files, json!({}), &stored).0, "nothing says that the core composed this one");
+        // The first message is not BP1 where the prompt has none.
+        assert_eq!(switched_to_claude(&files, json!({ "promptIdentity": {} }), "Skills."), (false, "Skills.".to_owned()));
+        // Another effort, not another model: the prompt that the provider holds stays as it is.
+        let mut session = identified(&stored);
+        session["provider"] = json!("openai");
+        session["model"] = json!("gpt-5");
+        session["messages"] = json!([{ "role": "system", "content": stored }]);
+        assert!(!refresh_rule_variants(&mut session, &files, Path::new("/plugin"), Some(Path::new("/data")), "gpt-5", Some("openai"), &NoPolicy));
     }
 
     /// A readonly thread's BP1 leaves `worktree` out, and so does the switch's rebuild of it: the switch finds BP1.
