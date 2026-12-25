@@ -103,6 +103,16 @@ val files =
         texts.from(licences.map { repository.file("LICENSES/$it.txt") })
     }
 
+// The release that the app belongs to: release.yml names it, and a build beside one is the first.
+val coyVersion = providers.gradleProperty("coyVersion").getOrElse("0.1.0")
+
+/** Android replaces an app only with a larger number: 0.2.13 is 2013, and 1.4.0 is 1004000. What stands behind a hyphen does not count. */
+fun numberOf(version: String): Int {
+    val (major, minor, patch) = version.substringBefore('-').split('.').map(String::toInt)
+    require(minor < 1_000 && patch < 1_000) { "$version has no number" }
+    return major * 1_000_000 + minor * 1_000 + patch
+}
+
 android {
     namespace = "dev.dkk115.coy"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -112,8 +122,8 @@ android {
         applicationId = "dev.dkk115.coy"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = numberOf(coyVersion)
+        versionName = coyVersion
     }
 
     // One APK for phones and tablets, and one for the emulator: nobody carries the library of the other. JNA brings one for every system.

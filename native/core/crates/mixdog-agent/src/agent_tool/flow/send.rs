@@ -21,6 +21,7 @@ use super::job_starter::StartContext;
 use super::preset::DIRECT_PRESET;
 use super::preset::agent_preset_name;
 use super::preset::preset_key;
+use super::preset::resolve_agent_route_candidate;
 use super::preset::resolve_agent_spawn_preset;
 use super::reconcile::JobHandle;
 use super::result::WorkerResult;
@@ -456,6 +457,7 @@ impl SendFlowImpl {
     /// `agentRouteToFollow`: a worker that runs on its agent's configured route follows that
     /// route, as a bot's home chat does: a model picked for the agent since the spawn applies
     /// from this send. A worker started on an explicit model or preset keeps it.
+    /// Coy: so does the worker of an agent without a model of its own, which began on the route of the session that started it.
     async fn agent_route_to_follow(&self, session: &mut Value) -> Result<Option<Value>, String> {
         let agent = normalize_agent_name(&clean(session.get("agent")));
         if agent.is_empty() {
@@ -463,6 +465,9 @@ impl SendFlowImpl {
         }
         let Some(config) = self.world.load_config().await? else { return Ok(None) };
         let candidates = self.world.route_candidates(&config, &agent).await?;
+        if !candidates.iter().any(|route| resolve_agent_route_candidate(&config, route).is_some()) {
+            return Ok(None);
+        }
         let Ok(current) = resolve_agent_spawn_preset(&config, &serde_json::json!({ "agent": agent }), &candidates) else {
             return Ok(None);
         };

@@ -78,8 +78,10 @@ use serde_json::Map;
 use serde_json::Value;
 
 use mixdog_core_config::config::Config;
+use mixdog_core_config::config::ConfigError;
 use mixdog_core_config::config::OutputStyles;
 use mixdog_core_config::config::Settings;
+use mixdog_core_config::config::own_rules;
 use mixdog_core_config::tool_modules::INSTRUCTION_FILES_MODES;
 use mixdog_core_config::tool_modules::ToolModules;
 use mixdog_core_config::tool_modules::ToolModulesError;
@@ -115,7 +117,7 @@ const DESKTOP_HOSTED: [&str; 2] = ["browser", "computer"];
 /// A request no window takes keeps the runtime-only install.
 const DESKTOP_PREPARED: [&str; 2] = ["git", "office"];
 
-const READ_ONLY: [&str; 13] = [
+const READ_ONLY: [&str; 14] = [
     "status",
     "open",
     "list_models",
@@ -129,6 +131,7 @@ const READ_ONLY: [&str; 13] = [
     "read_project_connectors",
     "list_harness_texts",
     "read_harness_text",
+    "read_rules",
 ];
 /// Actions that start or steer work rather than saving a setting.
 const BACKGROUND: [&str; 9] = [
@@ -146,6 +149,11 @@ const BACKGROUND: [&str; 9] = [
 const AGENT_DEFINITION: [&str; 4] = ["create_definition", "save_definition", "delete_definition", "restore_definition"];
 /// The harness instruction texts every conversation is prompted with: changed only from Mixy or the human's own session.
 const HARNESS_TEXT_WRITE: &str = "save_harness_text";
+/// Coy: what decides about the agents' own calls, changed from the same places, each with what a refusal calls it and its section.
+const OWN_RULES: [(&str, &str, &str); 2] = [
+    ("set_auto_mode", "auto mode", mixdog_core_config::config::auto_mode::SECTION),
+    ("set_command_rules", "the command permissions", mixdog_core_config::config::command_rules::SECTION),
+];
 /// `OWN_AGENT_ACTIONS`: actions on one agent's own settings.
 const OWN_AGENT: [&str; 4] = ["set_agent_route", "set_agent_permission", "set_agent_connector", "set_agent_connector_tool"];
 /// What an unattended run may still change.
@@ -185,7 +193,7 @@ const OPEN_TARGETS: [(&str, &str); 21] = [
     ("connection", "Desktop only: Settings → Connection"),
 ];
 
-const NATIVE: [&str; 19] = [
+const NATIVE: [&str; 22] = [
     "open",
     "status",
     "set_memory_enabled",
@@ -198,6 +206,9 @@ const NATIVE: [&str; 19] = [
     "set_bot_order",
     "set_cache_warming_enabled",
     "set_prompt_cache",
+    "read_rules",
+    "set_auto_mode",
+    "set_command_rules",
     "set_output_style",
     "set_desktop_settings",
     "set_appearance",
@@ -212,7 +223,7 @@ fn applies_to(action: &str) -> &'static str {
     const NEXT_TURN: &str = "every conversation, this one included, from its next turn";
     match action {
         "set_route" => {
-            "new sessions (an established conversation keeps its model); a changed fallback chain reaches running sessions on that route from their next fallback hop ([] stops further hops at once; the turn ends with the provider error): Lead conversations and agents that inherit Main"
+            "new sessions (an established conversation keeps its model); a changed fallback chain reaches running sessions on that route from their next fallback hop ([] stops further hops at once; the turn ends with the provider error): Lead conversations and bots that inherit Main"
         }
         "set_agent_route" => {
             "the bot's chats from their next turn (a running turn finishes on the old model); a changed fallback chain reaches running sessions on that route from their next fallback hop ([] stops further hops at once; the turn ends with the provider error): its chats and sub-agents; an agent switched on or off reaches open conversations from their next turn as an agent list reminder"
@@ -274,6 +285,7 @@ fn applies_to(action: &str) -> &'static str {
             "extensions now; running conversations see tool changes from their next turn"
         }
         "create_definition" | "save_definition" | "delete_definition" => "that definition now; running conversations see changes from their next turn",
+        "set_auto_mode" | "set_command_rules" => "the next tool call of every conversation, this one included",
         "save_harness_text" => "every conversation the text is part of, this one included, from its next turn",
         "set_desktop_settings" => "the Desktop app now",
         "set_appearance" => "the Desktop UI now",
@@ -525,7 +537,8 @@ impl SetupService {
     /// or one acting as her.
     async fn check_agent_editor(&self, scope: &CallerScope, acting: &str, action: &str, args: &Value) -> Result<(), PortError> {
         let agent_definition = AGENT_DEFINITION.contains(&action) && args.get("definitionKind").and_then(Value::as_str) == Some("agent");
-        if (agent_definition || action == HARNESS_TEXT_WRITE)
+        let own_rules = OWN_RULES.iter().find(|rules| rules.0 == action).map(|rules| rules.1);
+        if (agent_definition || own_rules.is_some() || action == HARNESS_TEXT_WRITE)
             && !matches!(scope, CallerScope::RoomMember | CallerScope::Headless)
             && !matches!(scope, CallerScope::Agent { unattended: true, .. })
         {
@@ -535,6 +548,10 @@ impl SetupService {
                 return Err(PortError::Denied(if agent_definition {
                     format!(
                         "Only {name} (the representative agent) can create, edit or delete agents (setup {action}); ask the user to do it with {name} or in the Agents settings"
+                    )
+                } else if let Some(rules) = own_rules {
+                    format!(
+                        "Only {name} (the representative agent) or the user's own session can change {rules} (setup {action}); ask the user to do it there or in Settings"
                     )
                 } else {
                     format!(
@@ -643,6 +660,14 @@ impl SetupService {
                 Ok(
                     serde_json::json!({ "promptCache": settings.set_prompt_cache(args.get("promptCache").unwrap_or(&Value::Null)).await.map_err(from_modules)? }),
                 )
+            }
+            "read_rules" => Ok(own_rules::saved(&self.config)),
+            name @ ("set_auto_mode" | "set_command_rules") => {
+                let section = OWN_RULES[usize::from(name == OWN_RULES[1].0)].2;
+                own_rules::change(&self.config, section, args.get(section).unwrap_or(&Value::Null)).await.map_err(|error| match error {
+                    ConfigError::InvalidParams { path, expected } => invalid(&path, format!("{path} takes {expected}; nothing was saved")),
+                    other => PortError::Failed { capability: "config".into(), message: other.to_string() },
+                })
             }
             "set_output_style" => {
                 let styles = self

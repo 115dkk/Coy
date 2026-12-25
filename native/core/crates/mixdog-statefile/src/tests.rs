@@ -68,6 +68,32 @@ fn rename_retries_follow_nodes_schedule_and_skip_read_only_targets() {
     mixdog_testkit::set_readonly(&target, true);
     assert!(crate::publish::next_rename_delay(&mixdog_fsio::Unlaned, &denied, 0, &target).is_none());
     mixdog_testkit::set_readonly(&target, false);
+
+    #[cfg(unix)]
+    let marked = crate::publish::next_rename_delay(&mixdog_fsio::Unlaned, &std::io::Error::from_raw_os_error(libc::EPERM), 0, &target);
+    #[cfg(unix)]
+    assert_eq!(marked, None, "a file that is marked as not to be changed stays so");
+}
+
+/// A folder that takes no new file is told at once, however long a held lock would be waited for.
+#[cfg(unix)]
+#[test]
+fn a_folder_without_the_right_to_write_is_no_held_lock() {
+    use std::os::unix::fs::PermissionsExt;
+    // SAFETY: reads the calling process's effective user id.
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("not tried: root may write everywhere");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("f.json");
+    let may = |mode| mixdog_fsio::set_permissions(&mixdog_fsio::Unlaned, dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+    may(0o555);
+    let started = Instant::now();
+    let refused = on_lane(move |lane| with_lock(lane, &file, &within(Duration::from_secs(60)), || ()).unwrap_err());
+    may(0o755);
+    assert!(matches!(&refused, crate::LockError::Io(error) if error.kind() == std::io::ErrorKind::PermissionDenied), "{refused}");
+    assert!(started.elapsed() < Duration::from_secs(30));
 }
 
 #[test]

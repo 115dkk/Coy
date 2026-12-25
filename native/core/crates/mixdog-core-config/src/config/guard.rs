@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use mixdog_rt::DurabilityIo;
 use mixdog_rt::InLane;
+use mixdog_statefile::LockError;
 use mixdog_statefile::LockOpts;
 use serde_json::Value;
 
@@ -241,7 +242,8 @@ impl Guard {
         let result = mixdog_statefile::with_lock(lane, &self.path, &LockOpts::default(), || body(self.baseline(lane)?));
         match result {
             Ok(done) => done,
-            Err(error) => Err(std::io::Error::other(error.to_string()).into()),
+            Err(LockError::Io(error)) => Err(error.into()),
+            Err(busy) => Err(std::io::Error::new(std::io::ErrorKind::ResourceBusy, busy.to_string()).into()),
         }
     }
 

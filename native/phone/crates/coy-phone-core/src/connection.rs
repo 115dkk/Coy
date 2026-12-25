@@ -1181,7 +1181,10 @@ mod tests {
                 let name = row["method"].as_str().unwrap();
                 // The core tells of its phones to clients on its own computer alone. The last two are ordinary strings too (job states and notice
                 // tones).
-                let desktop = matches!(name, "search/updated" | "search/completed" | "review/diff/get" | "reach/read" | "reach/updated");
+                let desktop = matches!(
+                    name,
+                    "search/updated" | "search/completed" | "review/diff/get" | "reach/read" | "reach/updated" | "thread/goal/updated" | "thread/goal/cleared"
+                );
                 if words.contains(name) && !desktop && !matches!(name, "error" | "warning") {
                     assert!(listed.contains(&name) || OPTIONAL_METHODS.contains(&name), "{name} is missing from {group}");
                 }

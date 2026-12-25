@@ -609,6 +609,51 @@ fn logged(rig: &Rig, head: &str) -> usize {
     lock(&rig.shared.log).iter().filter(|e| e == &&json!(head) || e[0] == head).count()
 }
 
+/// The preset the child is created with, as `caller` starts it: a session of the lead's, or none.
+async fn started_on(candidates: Value, more: Value, caller: &str) -> Value {
+    backend();
+    let mut host = host();
+    host["agent"]["candidates"] = candidates;
+    let route = |model: &str| {
+        json!({ "provider": "xai", "model": model, "effort": "low", "fast": true, "account": "acc", "modelParameters": { "verbosity": "low" },
+            "contextTokens": 200_000, "fallbacks": [{ "provider": "openai", "model": "alt", "account": "acc" }] })
+    };
+    host["routes"] = json!({ "lead": route("of-the-lead"), "sess_w0": route("of-the-worker") });
+    let mut args = args("scout");
+    args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let rig = rig(&spawn_scenario(json!([{ "return": { "content": "done" } }])), Some(&host));
+    let context = SpawnContext { caller_session_id: Some(caller.into()), ..lead() };
+    let job = rig.spawn.start_deferred_spawn_job(&args, "/work", &context, &context, SpawnOptions::default()).await.expect("the job starts");
+    settle().await;
+    settle().await;
+    let row = rig.shared.board.get(job.task_id(), &Scope::default()).unwrap();
+    assert_eq!(row.status, "completed", "{:?}", row.error);
+    let log = lock(&rig.shared.log);
+    let child = log.iter().find(|entry| entry[0] == "createChild").expect("a child");
+    child[1]["spec"]["preset"].clone()
+}
+
+/// An agent without a model of its own works on the route of the session that starts it, with all that is chosen there. The model a
+/// call names, a preset and the agent's own model go before it, and what no session starts works on Main.
+#[tokio::test(start_paused = true)]
+async fn an_agent_without_a_model_starts_on_the_route_of_the_session_that_starts_it() {
+    let none = json!({});
+    assert_eq!(
+        started_on(json!([]), none.clone(), "lead").await,
+        json!({ "id": "__caller__", "name": "__caller__", "type": "agent", "provider": "xai", "model": "of-the-lead", "effort": "low", "fast": true,
+            "modelParameters": { "verbosity": "low" }, "contextTokens": 200_000, "account": "acc",
+            "fallbacks": [{ "provider": "openai", "model": "alt", "fast": false }], "tools": "full" })
+    );
+    let model = async |candidates: Value, more: Value, caller: &str| started_on(candidates, more, caller).await["model"].clone();
+    assert_eq!(model(json!([]), none.clone(), "sess_w0").await, "of-the-worker", "an agent of an agent, which the lead owns");
+    assert_eq!(model(json!(["a preset that is gone"]), none.clone(), "lead").await, "of-the-lead");
+    assert_eq!(model(json!([{ "provider": "openai", "model": "gpt-5" }]), none.clone(), "lead").await, "gpt-5");
+    assert_eq!(model(json!([]), json!({ "provider": "google", "model": "named" }), "lead").await, "named");
+    assert_eq!(model(json!([]), json!({ "preset": "main-preset" }), "lead").await, "opus");
+    assert_eq!(model(json!([]), none, "routine_exec_1").await, "opus", "no session starts it");
+    assert_eq!(started_on(json!([]), json!({ "effort": "max" }), "lead").await["effort"], "max");
+}
+
 /// A spawn runs the worker's turn and the owner is told once that the agent completed, with the agent's identity;
 /// the job carries the route it runs on and the status of the board is published at the start and at the end.
 #[tokio::test(start_paused = true)]
@@ -963,6 +1008,17 @@ async fn a_send_makes_the_worker_follow_its_agents_configured_route() {
     assert!(route_calls(held, None).await.unwrap().is_empty(), "a held route that already is the agent's route is left");
     let own_preset = route_scenario("process", false, json!({ "presetName": "MY PRESET" }));
     assert!(route_calls(own_preset, None).await.unwrap().is_empty(), "a worker started on a preset of its own keeps it");
+}
+
+/// The worker of an agent without a model of its own keeps the route it began with, whatever Main's is: one that began on the route
+/// of its session, one that began on Main, and one whose agent had a model when it began.
+#[tokio::test(start_paused = true)]
+async fn a_send_leaves_the_worker_of_an_agent_without_a_model_on_its_route() {
+    for name in ["__caller__", "main-preset", "MAIN", "AGENT WORKER"] {
+        let mut scenario = route_scenario("canonical", false, json!({ "presetName": name }));
+        scenario["config"]["agents"] = json!({});
+        assert_eq!(route_calls(scenario, None).await.unwrap(), Vec::<Value>::new(), "{name}");
+    }
 }
 
 /// A follow-up send to a worker currently running on a fallback route keeps that healthy fallback when the agent's

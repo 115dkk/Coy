@@ -119,6 +119,25 @@ async fn the_rows_list_the_fixed_services_then_the_custom_agents_with_their_rout
 }
 
 #[tokio::test]
+async fn a_row_says_that_an_agent_without_a_model_follows_the_conversation() {
+    let (dir, agents) = world(json!({ "agents": { "ann": { "provider": "openai", "model": "gpt-ann" } } }), Facts::default()).await;
+    let (data, shipped) = (dir.path().join("data"), dir.path().join("shipped"));
+    put(&shipped, "agents/worker/AGENT.md", "---\nname: Worker\n---\nBody\n");
+    for (id, kind) in [("ann", "agent"), ("bob", "agent"), ("cat", "bot")] {
+        put(&data, &format!("agents/{id}/AGENT.md"), &agent_md(kind));
+    }
+    let catalog = agents.catalog().await.unwrap();
+    let follows = |id: &str| catalog.as_array().unwrap().iter().find(|row| row["id"] == id).unwrap()["routeFollows"].clone();
+    assert_eq!((follows("worker"), follows("bob")), (json!("conversation"), json!("conversation")));
+    assert_eq!(follows("ann"), Value::Null, "it has a model of its own");
+    for main in ["cat", "maintainer", "explore"] {
+        assert_eq!(follows(main), Value::Null, "{main}: no conversation starts a bot's chat or a service of the core's");
+    }
+    assert_eq!(agents.get("bob").await.unwrap()["routeFollows"], "conversation");
+    assert_eq!(agents.get("ann").await.unwrap().get("routeFollows"), None);
+}
+
+#[tokio::test]
 async fn the_contacts_are_the_enabled_user_agents_marked_bot_or_greeted_in_their_chat() {
     let (dir, agents) = world(
         json!({ "agents": { "ann": { "provider": "openai", "model": "gpt-ann" } }, "disabledAgents": ["bob"] }),

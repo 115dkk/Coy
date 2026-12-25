@@ -17,10 +17,12 @@ use super::job_starter::JobStarter;
 use super::job_starter::StartContext;
 use super::preset::SpawnPreset;
 use super::preset::bound_preset_for_session;
+use super::preset::caller_spawn_preset;
 use super::preset::merge_prepared_meta;
 use super::preset::pending_spawn_meta;
 use super::preset::prepared_spawn_meta;
 use super::preset::preset_descriptor;
+use super::preset::resolve_agent_route_candidate;
 use super::preset::resolve_agent_spawn_preset;
 use super::reconcile::JobHandle;
 use super::result::WorkerResult;
@@ -237,13 +239,18 @@ impl SpawnFlowImpl {
         self
     }
 
-    /// The routes the user gave `agent`. In a run an agent with none works on the route of the head.
-    async fn route_candidates(&self, config: &Obj, agent: &str) -> Result<Vec<Value>, String> {
+    /// What `agent` starts on: the model the call names, else the agent's own, else the route of the session that starts it, else Main.
+    async fn spawn_preset(&self, config: &Obj, args: &Value, agent: &str, context: &SpawnContext) -> Result<SpawnPreset, String> {
         let own = self.world.route_candidates(config, agent).await?;
-        match &self.run {
-            Some(run) if own.is_empty() => Ok((run.head_route)().await.into_iter().collect()),
-            _ => Ok(own),
+        let named = !clean(args.get("preset")).is_empty() || (truthy(args.get("provider")) && truthy(args.get("model")));
+        if !named
+            && !own.iter().any(|route| resolve_agent_route_candidate(config, route).is_some())
+            && let Some(route) = self.world.caller_route(config, &context.caller_id()).await?
+            && let Some(preset) = caller_spawn_preset(args, &route)
+        {
+            return Ok(preset);
         }
+        resolve_agent_spawn_preset(config, args, &own)
     }
 
     pub fn with_isolation(mut self, isolation: Option<Arc<dyn IsolationPort>>) -> Self {
@@ -252,14 +259,11 @@ impl SpawnFlowImpl {
     }
 
     /// Resolves config, route candidates, and planned preset once for a spawn.
-    async fn resolve_spawn_config(&self, args: &Value) -> ResolvedSpawnConfig {
+    async fn resolve_spawn_config(&self, args: &Value, context: &SpawnContext) -> ResolvedSpawnConfig {
         let config = self.world.load_config().await;
         let agent = normalize_agent_name(&clean(args.get("agent")));
         let preset = match &config {
-            Ok(cfg) if !agent.is_empty() => Some(match self.route_candidates(cfg, &agent).await {
-                Ok(candidates) => resolve_agent_spawn_preset(cfg, args, &candidates),
-                Err(error) => Err(error),
-            }),
+            Ok(cfg) if !agent.is_empty() => Some(self.spawn_preset(cfg, args, &agent, context).await),
             _ => None,
         };
         ResolvedSpawnConfig { config, preset }
@@ -288,7 +292,7 @@ impl SpawnFlowImpl {
         let world = &self.world;
         let resolved = match pre_resolved {
             Some(resolved) => resolved,
-            None => self.resolve_spawn_config(args).await,
+            None => self.resolve_spawn_config(args, context).await,
         };
         let config = resolved.config?;
         let agent = normalize_agent_name(&clean(args.get("agent")));
@@ -314,10 +318,7 @@ impl SpawnFlowImpl {
         let agent_perm = world.agent_permission(&agent).await?;
         let SpawnPreset { preset_name, preset } = match resolved.preset {
             Some(result) => result?,
-            None => {
-                let candidates = self.route_candidates(&config, &agent).await?;
-                resolve_agent_spawn_preset(&config, args, &candidates)?
-            }
+            None => self.spawn_preset(&config, args, &agent, context).await?,
         };
         let explicit = clean(args.get("tag"));
         // The tag is taken under the registry's admission, against the stored worker rows read whole for this spawn: a
@@ -573,7 +574,7 @@ impl SpawnFlowImpl {
         let missing = |key: &str| clean(args.get(key)).is_empty();
         // Only resolve config/candidates ahead of job registration when the pending card needs a route lookup;
         // a fully pinned spawn registers immediately and runs any lookup inside the timed preparation task.
-        let resolved_cfg = if missing("model") || missing("provider") { Some(self.resolve_spawn_config(&args).await) } else { None };
+        let resolved_cfg = if missing("model") || missing("provider") { Some(self.resolve_spawn_config(&args, context).await) } else { None };
         let resolved = resolved_cfg.as_ref().and_then(|cfg| cfg.preset.as_ref()).and_then(|res| res.as_ref().ok()).map(|s| &s.preset);
         let meta = pending_spawn_meta(&args, resolved, options.respawned);
         let start = StartContext::of(notify, true);

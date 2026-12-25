@@ -42,4 +42,4 @@ The first milestone is a phone on the same network as the PC: pair, list session
 
 - Windows can ask about the firewall the first time a program path listens. Unpacking another version elsewhere can prompt again. `listener.firewall` reports Windows Firewall's answer for the running executable and port when available. An allowance for some peers is not proof that a particular phone can connect.
 - A paired phone can do nearly everything Coy can do, including use a terminal. Removing it closes its connections and discards queued calls. Work already running can finish. See [Use Coy from an Android phone](../phone.md).
-- Signing the APK needs a keystore the owner keeps. An APK signed with another key cannot replace the installed app.
+- Signing the APK needs a keystore the owner keeps. An APK signed with another key cannot replace the installed app. `scripts/phone/signing-key.ps1` makes it once and puts it into two secrets of the repository, which one job of the release sees. Without them a release has no app, and all else of it (2026-12-25).

@@ -173,7 +173,12 @@ impl RouteSetService {
 
     async fn route_set(&self, req: &CoreRequest) -> Result<Value, CoreError> {
         let params: RouteSetParams = decode(req)?;
-        let selection = params.route.as_object().ok_or_else(|| invalid("route", "an object"))?;
+        // Coy: null takes an agent's own model away, which the setter knows as a route on no provider.
+        let none = Obj::from_iter([("provider".to_owned(), Value::from(""))]);
+        let selection = match &params.route {
+            Value::Null if params.agent_id.is_some() => &none,
+            route => route.as_object().ok_or_else(|| invalid("route", "an object"))?,
+        };
         // An agent's route is the agent's, whatever thread the call is addressed to: Node's `setAgentRoute(agentId, route)` never reads
         // the session it is called on, and the desktop addresses every call it makes with no session to its control thread.
         if let Some(agent) = params.agent_id.as_deref() {

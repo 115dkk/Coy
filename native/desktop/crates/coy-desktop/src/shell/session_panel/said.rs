@@ -189,11 +189,11 @@ impl Shell {
         let ready = self.state.status == LinkStatus::Ready;
         let begun = tab.thread_id.as_ref();
         let can = |command: Command| match command {
-            Command::NewTask | Command::Archived | Command::Settings | Command::Page(_) => true,
+            Command::NewTask | Command::Archived | Command::Automations | Command::Settings | Command::Page(_) => true,
             Command::Project => ready && begun.is_none(),
             Command::Compact => ready && begun.is_some(),
             Command::Context => begun.is_some_and(|thread| self.core.as_ref().is_some_and(|core| core.model.context(thread).is_some())),
-            Command::Model | Command::Effort => ready,
+            Command::Model | Command::Effort | Command::Goal => ready,
             Command::Daybreak => ready && tab.composer.read(cx).picker().read(cx).offers_daybreak(),
             Command::Ultracode => ready && self.ultracode_of(tab).is_some(),
         };
@@ -206,6 +206,7 @@ impl Shell {
         match command {
             Command::NewTask => return self.new_task(window, cx),
             Command::Settings => return self.show_page(Page::Settings, cx),
+            Command::Automations => return self.show_automations(None, window, cx),
             Command::Page(category) => return self.show_settings(category, cx),
             _ => self.show_page(Page::Sessions, cx),
         }

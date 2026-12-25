@@ -27,7 +27,6 @@ use mixdog_agent::agent_tool::board::Completion;
 use mixdog_agent::agent_tool::board::JobBoard;
 use mixdog_agent::agent_tool::board::JobOwner;
 use mixdog_agent::agent_tool::board::NewJob;
-use mixdog_agent::agent_tool::flow::seams::shown_route;
 use mixdog_agent::agent_tool::run_agents::RunAgents;
 use mixdog_agent::agent_tool::scope::Caller;
 use mixdog_agent::agent_tool::scope::Scope;
@@ -508,12 +507,6 @@ impl Runs {
 
     fn host(&self, start: &Start, id: &str, live: Arc<Live>) -> RunHost {
         let parts = &self.0.parts;
-        let (threads, head) = (parts.threads.clone(), start.thread.clone());
-        let head_route = Arc::new(move || {
-            let (threads, head) = (threads.clone(), head.clone());
-            let route = async move { threads.shared_header(&head).await.ok().map(|header| Value::Object(shown_route(&header, None))) };
-            Box::pin(route) as futures::future::BoxFuture<'static, Option<Value>>
-        });
         let caller = Caller {
             scope: Scope { caller_session_id: Some(start.thread.as_str().to_owned()), host_pid: None },
             cwd: start.cwd.clone(),
@@ -524,7 +517,7 @@ impl Runs {
         };
         RunHost {
             live,
-            agents: RunAgents::new(parts.parts.clone(), parts.agents.clone(), caller, head_route),
+            agents: RunAgents::new(parts.parts.clone(), parts.agents.clone(), caller),
             thread: start.thread.clone(),
             directory: parts.directory.clone(),
             clock: parts.clock.clone(),

@@ -96,6 +96,6 @@ Without a message the last line is: `Do not run it in another form or reach the 
 
 ## Who can change the lists
 
-You, in your own settings. A repository or a plugin cannot bring a list along, a paired phone cannot write one, and the `setup` tool of the agents has no action for it. The agents’ file tools (`write`, `edit` and `apply_patch`) refuse to write `mixdog-config.json`. A shell command can still write every file that you can write, and so can a tool that saves a file where it is told: the lists hold against slips, not against intent.
+You, on the page or by asking an agent. The agent has `read_rules` and `set_command_rules` in its `setup` tool. It is told to change them only because you asked for it, and its answer counts the entries before and after. A run that nobody watches, a sub-agent and a bot of another kind are refused there. A repository or a plugin cannot bring a list along, and a paired phone cannot write one. The lists hold against slips, not against intent: an agent can also write the settings file like every other file that you can write.
 
 If the settings file is damaged or gone, nothing is allowed by the list, and what was forbidden stays forbidden until Coy ends.

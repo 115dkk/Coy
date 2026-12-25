@@ -561,6 +561,13 @@ impl Core {
         route: Option<Value>,
         ultracode: Option<bool>,
     ) -> Result<ThreadSummary, ClientError> {
+        let params = Self::task_params(&client, folder, route, ultracode).await;
+        let answer = client.call_raw("thread/start", params, CallOptions::default()).await?;
+        serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
+    }
+
+    /// What `thread/start` is asked for a new task.
+    pub async fn task_params(client: &Arc<Client>, folder: Option<String>, route: Option<Value>, ultracode: Option<bool>) -> Value {
         let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {} });
         if let Some(folder) = folder {
             params["projectPath"] = json!(folder);
@@ -576,8 +583,7 @@ impl Core {
         if let Some(on) = ultracode {
             params["draft"]["ultracode"] = json!(on);
         }
-        let answer = client.call_raw("thread/start", params, CallOptions::default()).await?;
-        serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
+        params
     }
 
     /// `turn/start` with one prompt, under the name it is known by here ([`crate::outbox::Outbox::send`]).

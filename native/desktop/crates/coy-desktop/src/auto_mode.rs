@@ -321,7 +321,7 @@ impl AutoModePanel {
         match event {
             PickerEvent::Opened => cx.emit(PickerEvent::Opened),
             PickerEvent::Providers => cx.emit(PickerEvent::Providers),
-            PickerEvent::Picked(_) | PickerEvent::Default(_) => {}
+            PickerEvent::Picked(_) | PickerEvent::Unset | PickerEvent::Default(_) => {}
         }
     }
 

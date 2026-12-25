@@ -513,6 +513,24 @@ async fn an_agents_route_is_saved_for_the_agent_and_its_chats_are_told_once_per_
 }
 
 #[tokio::test]
+async fn null_takes_an_agents_own_model_away_and_leaves_its_switch() {
+    let rig = build(gpt_5_row(), false).await;
+    let call = async |op: u64, params: Value| value(&rig.service, request(ROUTE_SET, with_op(params, op), Some(op))).await;
+    let route = json!({ "provider": "openai", "model": "gpt-5", "fallbacks": [{ "provider": "anthropic", "model": "claude-y" }], "disabled": false });
+    for (op, off) in [(1, false), (3, true)] {
+        let mut route = route.clone();
+        route["disabled"] = json!(off);
+        call(op, json!({ "agentId": "bench", "route": route })).await.expect("an answer");
+        call(op + 1, json!({ "agentId": "bench", "route": null })).await.expect("an answer");
+        assert_eq!(rig.agent_routes.own_route("bench").await.unwrap(), json!({}), "with its fallbacks");
+        assert_eq!(rig.saved_agent()["agents"], json!({}));
+        assert_eq!(rig.agent_routes.is_disabled("bench"), off);
+    }
+    let error = call(5, json!({ "route": null })).await.expect_err("the main model cannot be taken away");
+    assert!(text(error).contains("an object"));
+}
+
+#[tokio::test]
 async fn an_agent_route_chosen_only_if_empty_leaves_the_route_the_agent_has() {
     let rig = build(gpt_5_row(), false).await;
     let first = with_op(json!({ "agentId": "bench", "route": { "provider": "openai", "model": "gpt-5" } }), 1);

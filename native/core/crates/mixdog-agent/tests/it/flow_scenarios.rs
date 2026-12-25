@@ -569,6 +569,9 @@ impl SpawnWorld for SpawnHost {
         }
         Ok(self.host["agent"]["candidates"].as_array().cloned().unwrap_or_default())
     }
+    async fn caller_route(&self, _: &Obj, caller: &str) -> Result<Option<Value>, String> {
+        Ok(self.host["routes"].get(caller).cloned())
+    }
     async fn agent_defined(&self, _: &str) -> Result<bool, String> {
         Ok(self.host["agent"]["defined"] == true)
     }

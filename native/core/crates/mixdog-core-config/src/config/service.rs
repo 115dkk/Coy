@@ -373,6 +373,10 @@ pub(super) fn core_error(error: ConfigError) -> CoreError {
     match error {
         ConfigError::Rejected(error) => error,
         ConfigError::InvalidParams { path, expected } => CoreError::InvalidParams { path: path.into(), expected: expected.into() },
+        // Coy: a file that cannot be written says why, in a code that a client can word and in the system's own words.
+        ConfigError::Io(ref file) | ConfigError::Publish(mixdog_statefile::PublishFailure { error: ref file, .. }) => {
+            CoreError::DomainError { domain: "config".into(), code: Some(file_code(file).into()), message: Some(error.to_string().into()), detail: None }
+        }
         other => CoreError::DomainError {
             domain: "config".into(),
             code: Some(
@@ -386,6 +390,19 @@ pub(super) fn core_error(error: ConfigError) -> CoreError {
             message: None,
             detail: None,
         },
+    }
+}
+
+/// Coy: what keeps the config from being written, as far as a person can do something about it.
+fn file_code(error: &std::io::Error) -> &'static str {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => "configNoAccess",
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "configDiskFull",
+        ErrorKind::ResourceBusy | ErrorKind::ExecutableFileBusy => "configInUse",
+        // Windows: a program holds the file, or a part of it.
+        _ if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) => "configInUse",
+        _ => "configFailed",
     }
 }
 

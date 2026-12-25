@@ -125,7 +125,7 @@ impl ScopeFields {
                 PickerEvent::Picked(pick) => this.add_model(&pick.model, window, cx),
                 PickerEvent::Opened => cx.emit(PickerEvent::Opened),
                 PickerEvent::Providers => cx.emit(PickerEvent::Providers),
-                PickerEvent::Default(_) => {}
+                PickerEvent::Unset | PickerEvent::Default(_) => {}
             }),
             cx.subscribe(&names, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {

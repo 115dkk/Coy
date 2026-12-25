@@ -3,8 +3,8 @@
 use std::{sync::Arc, time::Duration};
 
 use coy_presentation::{
-    Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, HandedBack, Job, JobState, NullReducer, PresentationModel, Queued, Remedy, Route, Row,
-    RunPart, RunState, SentCard, Tone, ToolCard,
+    Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, GoalState, HandedBack, Job, JobState, NullReducer, PresentationModel, Queued, Remedy,
+    Route, Row, RunPart, RunState, SentCard, Tone, ToolCard,
 };
 use mixdog_app_protocol::v2::thread::PendingUndoPhase;
 use mixdog_app_server_client::{
@@ -690,6 +690,23 @@ async fn an_open_session_says_which_size_of_the_context_it_goes_on_with() {
     peer.send("t", 3, "thread/route/updated", json!({"threadId":"t","value":route(Json::Null)}));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.chosen_window("t"), None);
+}
+
+#[tokio::test]
+async fn an_open_session_tells_its_goal_until_it_is_put_away() {
+    let goal = |status: &str| json!({"id":"g","objective":"All tests pass","status":status,"turnCount":2,"timeLimitMs":0,"timeUsedMs":4_000});
+    let mut peer = Peer::open().await;
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"items":[],"state":{"goal":goal("active")}}));
+    assert!(peer.change().await.lanes_changed);
+    let held = peer.model.goal("t").unwrap();
+    assert_eq!((held.words.as_str(), held.state, held.turns), ("All tests pass", GoalState::Active, 2));
+
+    peer.send("t", 2, "thread/goal/updated", json!({"threadId":"t","value":goal("complete")}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.goal("t").map(|goal| goal.state), Some(GoalState::Reached));
+    peer.send("t", 3, "thread/goal/cleared", json!({"threadId":"t"}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.goal("t"), None);
 }
 
 #[tokio::test]

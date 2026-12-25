@@ -21,6 +21,9 @@ impl AgentRow {
         out.insert("userOverride".into(), Value::Bool(self.user_override));
         out.insert("route".into(), self.route.clone());
         out.insert("routeConfigured".into(), Value::Bool(self.route_configured));
+        if !self.route_configured && follows_conversation(&self.id, self.kind.as_deref()) {
+            out.insert(ROUTE_FOLLOWS.into(), json!(CONVERSATION));
+        }
         if !self.fixed {
             out.insert("kind".into(), json!(self.kind));
         }
@@ -67,7 +70,7 @@ impl AgentDefinitions {
         let mut rows: Vec<_> = self.rows().await?.iter().map(AgentRow::to_value).collect();
         for agent in self.plugin_agents().await? {
             rows.push(json!({"id":agent.id, "label":agent.id, "plugin":agent.plugin, "kind":"agent", "locked":true, "editable":false,
-                "description":agent.description, "userOverride":false, "route": self.main(), "routeConfigured":false, "disabled":false,
+                "description":agent.description, "userOverride":false, "route": self.main(), "routeConfigured":false, ROUTE_FOLLOWS: CONVERSATION, "disabled":false,
                 "definition":{"id":agent.id,"name":agent.id,"kind":"agent","description":agent.description,"body":agent.body}}));
         }
         Ok(Value::Array(rows))

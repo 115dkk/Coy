@@ -39,9 +39,11 @@ use crate::workbench::{self, DiffOf, DocumentKey, FilePath, Open, Spot, links, p
 use crate::working_mark::WorkingMark;
 
 mod agent_card;
+mod automation_row;
 mod changes_card;
 mod context_card;
 mod find;
+mod goal_row;
 mod message_buttons;
 mod run_card;
 mod sent_card;
@@ -451,8 +453,7 @@ impl RowView {
 
     /// The person's message: what was attached, then the text, if there is any.
     fn user(&self, app: &AppTheme, text: &str, attached: &[MessageAttachment], focused: bool, cx: &mut Context<Self>) -> AnyElement {
-        let text = if attached.is_empty() { text.to_owned() } else { attachments::shown(text) };
-        let buttons = self.message_buttons(&text, focused, app, cx);
+        let buttons = self.message_buttons(text, focused, app, cx);
         let tiles: Vec<_> = attached
             .iter()
             .enumerate()
@@ -486,7 +487,7 @@ impl RowView {
                     .text_color(app.text)
                     .text_size(app.font_reply)
                     .line_height(app.line_prose)
-                    .child(self.marks.text(Part::Words, text, app));
+                    .child(self.marks.text(Part::Words, text.to_owned(), app));
                 message.child(self.landed(bubble, app, cx))
             });
         v_flex().group(message_buttons::GROUP).w_full().items_end().child(message).child(buttons).into_any_element()
@@ -559,6 +560,9 @@ impl RowView {
         }
         if card.sent.is_some() {
             return self.sent_card(app, cx);
+        }
+        if let Some(is_reached) = goal_row::ended(card) {
+            return goal_row::line(is_reached, app, cx).into_any_element();
         }
         let strings = cx.global::<I18n>().0;
         let state = rows::tool_state(card);
@@ -855,11 +859,16 @@ impl Render for RowView {
             Shape::User => match row.as_ref() {
                 Row::UserMessage { text, details, .. } => {
                     let focused = self.buttons.contains_focused(window, cx);
-                    self.user(&app, text, &details.attachments, focused, cx)
+                    let message = self.user(&app, &automation_row::words(text, details), &details.attachments, focused, cx);
+                    let sender = details.routine_trigger.is_some().then(|| automation_row::sender(&app, cx));
+                    v_flex().w_full().children(sender).child(message).into_any_element()
                 }
                 _ => div().into_any_element(),
             },
-            Shape::Agent => self.agent(&app, cx),
+            Shape::Agent => match row.as_ref() {
+                Row::AgentMessage { text, .. } if automation_row::says_nothing(text) => automation_row::nothing(&app, cx).into_any_element(),
+                _ => self.agent(&app, cx),
+            },
             Shape::Reasoning => self.reasoning(&app, cx),
             Shape::Tool => self.tool(&app, cx),
             Shape::TurnEnd => self.turn_end(&app, cx),

@@ -12,6 +12,7 @@ use std::thread;
 
 use serde::{Deserialize, Serialize};
 
+use crate::automations::row::{Awaited, awaited_leniently};
 use crate::fonts::FontPrefs;
 use crate::last_window::LastWindow;
 use crate::updates::state::UpdatePrefs;
@@ -189,9 +190,9 @@ pub struct DesktopPrefs {
     /// Whether a conversation goes without the dots that stand for the person's messages. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_message_rail: bool,
-    /// Whether the page tab opens the web, which is on trial. Written only when it does.
+    /// Whether a website that is typed into the page tab opens in the person's browser. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub web_in_tab: bool,
+    pub web_in_browser: bool,
     /// Whether the page Plugins no longer says what Claude Code has on this computer. Written only when it does not.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_claude_plugins: bool,
@@ -208,6 +209,10 @@ pub struct DesktopPrefs {
     /// The window that was closed last, for the next one that opens.
     #[serde(deserialize_with = "LastWindow::leniently", skip_serializing_if = "Option::is_none")]
     pub last_window: Option<LastWindow>,
+    /// When each automation was to run next as this desktop last saw it, by their names: the core does not note a time at which it did not
+    /// run. Written only when there are some.
+    #[serde(deserialize_with = "awaited_leniently", skip_serializing_if = "BTreeMap::is_empty")]
+    pub automations: BTreeMap<String, Awaited>,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,

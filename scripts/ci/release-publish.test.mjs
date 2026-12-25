@@ -492,12 +492,13 @@ test('publishing makes a new tag at the built commit, and never publishes under 
   const remote = join(base, 'owner', 'repo');
   mkdirSync(dirname(remote));
   git(base, 'clone', '-q', '--bare', repo, remote);
-  const publish = (tag, isNew, sha, { prerelease = true, published = '' } = {}) => {
+  const publish = (tag, isNew, sha, { prerelease = true, published = '', signer = '' } = {}) => {
     const work = mkdtempSync(join(base, 'work-'));
     copyTo(work, SCRIPTS);
     mkdirSync(join(work, 'dist'));
     for (const file of ['notes.md', 'dist/a.tar.gz', 'dist/b.zip', 'dist/coy-setup-c', 'dist/SHA256SUMS'])
       writeFileSync(join(work, file), '');
+    if (signer) writeFileSync(join(work, 'dist', `coy-phone-${tag.slice(1)}.apk`), '');
     const env = {
       TAG: tag,
       NEW_TAG: String(isNew),
@@ -514,6 +515,7 @@ test('publishing makes a new tag at the built commit, and never publishes under 
     const { gh, ...result } = run(scriptOf('publish', 'Publish the release'), work, {
       ...env,
       PROOF: 'attestation.json',
+      SIGNER: signer,
     });
     const at = gh.indexOf('release');
     return {
@@ -546,6 +548,11 @@ test('publishing makes a new tag at the built commit, and never publishes under 
     // The run's own commit: for an existing tag that is main's tip, and not the commit that was built.
     for (const line of proved) assert.match(line, / --source-digest the-runs-own .*release\.yml@refs\/heads\/main/);
   }
+  // Signed by the owner's key, the app for phones is one of the files, and proved like them.
+  const { status, said, made, proved } = publish('v0.1.0', true, built, { prerelease: false, signer: 'ab12' });
+  assert.equal(status, 0, said);
+  assert.match(made, / dist\/coy-setup-c dist\/coy-phone-0\.1\.0\.apk dist\/SHA256SUMS /);
+  assert.equal(proved.at(-1).split(' ')[1], 'dist/coy-phone-0.1.0.apk');
 
   for (const [{ status, said, made }, why] of [
     [publish('v0.1.0-pre.1', true, built), /changed during this run/], // made by someone else while this run was building
@@ -585,6 +592,7 @@ test('the notes name the version, what changed since the last one and the files'
       PREVIOUS: 'v0.1.0-pre.1',
       CHANGES: '### Fixed\n\n- A `b` $(c) (#1)',
       GITHUB_SERVER_URL: 'https://github.com',
+      SIGNER: '',
       ...env,
     });
     assert.equal(status, 0, said);
@@ -611,6 +619,16 @@ test('the notes name the version, what changed since the last one and the files'
     notes({ PREVIOUS: '', CHANGES: '' }),
     /^Coy v0\.1\.0-pre\.2, a pre-release built from abc\.\n\n## Files\n/
   );
+  assert.doesNotMatch(text, /Android/, "without the owner's key there is no app");
+  writeFileSync(join(work, 'dist/coy-phone-0.2.0.apk'), 'app');
+  assert.match(
+    notes({ TAG: 'v0.2.0', SIGNER: 'ab12' }),
+    /\n- `coy-phone-0\.2\.0\.apk` is the app for Android 12 and newer\. .* The SHA-256 of its signer is `ab12`\.\n- `coy-0\.2\.0-\*`/
+  );
+  assert.match(
+    readFileSync(join(work, 'dist/SHA256SUMS'), 'utf8'),
+    / {2}coy-setup-c\n[0-9a-f]{64} {2}coy-phone-0\.2\.0\.apk\n$/
+  );
 });
 
 test('the release builds neither restore nor save a cache', () => {
@@ -619,11 +637,10 @@ test('the release builds neither restore nor save a cache', () => {
   }
 });
 
-// A release's page tab opens pages of this computer only until the trial of ADR 0030 has passed. For a trial by hand the desktop is told
-// otherwise when it starts, and no release tells itself. The feature is the engine's alone, for its own trial.
-test('no release opens the web in its page tab', () => {
+// Whether the page tab opens the web is a setting of the person's (ADR 0030). The feature of that name is the engine's alone, for its own trial.
+test('no release has the feature for the trial of the web in its engine', () => {
   const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
-  assert.doesNotMatch(read('.github/workflows/release.yml'), /the-web|the_web|COY_WEB_IN_TAB/);
+  assert.doesNotMatch(read('.github/workflows/release.yml'), /the-web|the_web/);
   assert.match(read('.github/workflows/servo-spike.yml'), /inputs\.the_web && 'the-web' \|\| ''/);
   const steps = Object.values(release.jobs).flatMap((job) => job.steps ?? []);
   const engines = steps.filter((step) => step.uses === './.github/actions/build-engine');
@@ -632,11 +649,6 @@ test('no release opens the web in its page tab', () => {
   for (const crate of ['native/desktop/crates/coy-page-link', 'native/desktop/crates/coy-desktop']) {
     assert.doesNotMatch(read(`${crate}/Cargo.toml`), /the-web|^default = /m, crate);
   }
-  const leads = read('native/desktop/crates/coy-desktop/src/workbench/page/leads.rs');
-  assert.match(
-    leads,
-    /pub fn web_is_open\(\) -> bool \{[^}]*var_os\("COY_WEB_IN_TAB"\)\.is_some_and\(\|value\| value == "1"\)/
-  );
   assert.doesNotMatch(read('native/coy-engine/crates/coy-engine/Cargo.toml'), /^default = /m);
   // The core tells an engine what it shows (ADR 0030). What it is built with has no say in that: the feature brings the program's `--trial`.
   assert.match(read('native/coy-engine/crates/coy-engine/Cargo.toml'), /^the-web = \[\]$/m);

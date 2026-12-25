@@ -30,6 +30,12 @@ test('things with an id are compared by it, and what moves with the use of a hom
   );
 });
 
+test('a shipped file is the same one in the folder of the next version', () => {
+  const at = (digit, file) => ({ path: `/home/.coy/data/shipped/${digit.repeat(64)}/src/defaults/skills/${file}` });
+  assert.deepEqual(lost(at('a', 'pdf/SKILL.md'), at('b', 'pdf/SKILL.md')), []);
+  assert.equal(lost(at('a', 'pdf/SKILL.md'), at('b', 'docx/SKILL.md')).length, 1);
+});
+
 test('a change that is meant holds for homes from before it', () => {
   const changes = [{ after: '0.3.1', path: '/config/read/*/theme', why: 'The theme has moved.' }];
   const meant = (version, path) => changesFor(changes, version).some((change) => change.test(path));
