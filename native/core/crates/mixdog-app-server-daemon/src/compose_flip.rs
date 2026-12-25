@@ -3028,7 +3028,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             announce: plugins_announce.clone(),
         },
         setup_ui: late_setup_ui.clone(), // TRUE CYCLE (pool -> setup tool -> SetupRequests -> setup_ui -> directory -> pool): bound after `TurnPath::new`
-        network_proxy,
+        network_proxy: network_proxy.clone(),
         routed_clients,
         session_cwds: Arc::new(crate::compose_domains::HeaderCwds(late_headers.clone())),
         compaction_host: config_hosts.clone(),
@@ -6538,7 +6538,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let browser_engine = Arc::new(browser_engine);
     builder.register(browser_engine.clone())?;
     // browser/surface/{attach,close}, host/browser/pages: the pages of the engine hosts the core starts itself, for this computer's desktop.
-    let page_engine = crate::engine_process::ComposedEngine::new(&b.outgoing, &native_paths, b.tokens.interactive_io, &b.data_dir, &close_requested).await;
+    let page_engine =
+        crate::engine_process::ComposedEngine::new(&b.outgoing, &native_paths, &network_proxy, b.tokens.interactive_io, &b.data_dir, &close_requested).await;
     builder.register(page_engine.supervisor.clone())?;
     // The desktop's loopback browser bridge runs each command it accepts through the same engine and host commands (browser/bridge/*).
     builder.register(Arc::new(mixdog_tools::desktop::browser_bridge_run::BrowserBridgeRun::new(
