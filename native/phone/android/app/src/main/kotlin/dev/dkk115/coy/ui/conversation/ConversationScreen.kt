@@ -79,6 +79,9 @@ import dev.dkk115.coy.model.Waiting
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.namedIn
+import dev.dkk115.coy.ui.files.FilesActions
+import dev.dkk115.coy.ui.files.FilesTrouble
+import dev.dkk115.coy.ui.files.TroubleOfFile
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
@@ -127,6 +130,10 @@ data class Talk(
     val states: Map<String, PieceState> = emptyMap(),
     /** What is sent goes over mobile data. */
     val metered: Boolean = false,
+    /** The files that agents have sent to this phone, for the cards that are about them. */
+    val sent: SentShown = SentShown(),
+    /** One of them could not be opened. */
+    val trouble: FilesTrouble? = null,
 ) {
     val working: Boolean get() = conversation?.about?.working == true
 }
@@ -149,6 +156,8 @@ data class TalkActions(
     val files: () -> Unit = {},
     /** Sends a message although a file of it is not there. */
     val withoutFiles: (String) -> Unit = {},
+    /** What can be done with the files that agents have sent. */
+    val sent: FilesActions = FilesActions(),
 )
 
 /**
@@ -294,7 +303,12 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
     ) {
         itemsIndexed(cells, key = { _, cell -> cell.key }, contentType = { _, cell -> cell::class }) { place, cell ->
             val gap = remember(cells.getOrNull(place - 1), cell) { gapAbove(cells.getOrNull(place - 1), cell) }
-            CellView(cell, onStep, actions.open, Modifier.widthIn(max = ReadingColumn).padding(horizontal = Edge).padding(top = gap.dp))
+            val place = Modifier.widthIn(max = ReadingColumn).padding(horizontal = Edge).padding(top = gap.dp)
+            if (cell is Cell.Sent) {
+                SentCard(cell.sent, talk.sent, talk.computer?.there == true, actions.sent, place.calmTaps(list))
+            } else {
+                CellView(cell, onStep, actions.open, place)
+            }
         }
         itemsIndexed(talk.outgoing, key = { _, one -> "outgoing/${one.id}" }) { place, one ->
             val gap = if (place == 0 && cells.lastOrNull() !is Cell.Bubble) 28 else 10
@@ -393,6 +407,7 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         if (ask != null) {
             if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
         }
+        talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
         Composer(
             field,
             text(R.string.message_hint),

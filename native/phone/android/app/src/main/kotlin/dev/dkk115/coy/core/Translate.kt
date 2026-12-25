@@ -34,6 +34,7 @@ import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
+import dev.dkk115.coy.model.SentFile as ModelSentFile
 import dev.dkk115.coy.model.ToolState as ModelToolState
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
@@ -227,6 +228,9 @@ private fun RowContent.toModel(computer: String): Content = when (this) {
                     ModelAgent(agent.name, agent.tag, agent.session?.let { SessionRef(computer, it) })
                 },
         )
+
+    is RowContent.Sent -> {
+        Content.Sent(here, phone, files.map { ModelSentFile(it.name, it.size, it.transfer, it.kept) })
     }
 
     is RowContent.TurnEnd -> {

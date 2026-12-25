@@ -58,6 +58,9 @@ sealed interface Content {
         val agent: Agent? = null,
     ) : Content
 
+    /** Files that an agent has sent to a phone, or meant to. [here]: to this one. [phone]: what the phone is called, when that is known. */
+    data class Sent(val here: Boolean, val phone: String?, val files: List<SentFile>) : Content
+
     data class TurnEnd(val ending: Ending, val workedMs: Long, val tools: Int?, val changedFiles: Int, val failure: Failure?) : Content
 
     /** What came before was summed up to make room. */
@@ -71,6 +74,9 @@ sealed interface Content {
 
     data class Line(val text: String) : Content
 }
+
+/** [transfer]: what the list of files has it under; null for one that was not sent, for the reason [kept], which is a word of the core's. */
+data class SentFile(val name: String, val size: Long?, val transfer: String?, val kept: String? = null)
 
 enum class ToolState { Running, Done, Warned, Failed, Unknown }
 

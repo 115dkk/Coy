@@ -24,7 +24,7 @@ pub use files::{
     CoreFiles, DrawerFailure, FileDesk, FileDrawer, FileEdit, FileItem, FileProblem, FileState, FileWay, FilesObserver, LandedFile, NewFile, new_file_id,
 };
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
-pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
+pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, Verdict};
 pub use types::{
     Answer, Change, ChangeLine, Choice, Closing, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Hunk, Lasting, LineKind, LinkProblem, LinkState,
     Message, Model, ModelChoice, NewTask, PhoneFailure, PhoneUpdate, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit,
@@ -138,8 +138,9 @@ impl CoreConnection {
         let told = Arc::downgrade(&connection);
         // A thread of its own that lives as long as the connection: the Java side is called from here alone, and never while a worker
         // of the runtime waits for it.
+        let phone = connection.core().id.clone();
         let tell = move || {
-            if RUNTIME.block_on(tell(updates, &*observer)).is_err()
+            if RUNTIME.block_on(tell(updates, &phone, &*observer)).is_err()
                 && let Some(connection) = told.upgrade()
             {
                 RUNTIME.block_on(connection.close());
@@ -154,10 +155,11 @@ impl CoreConnection {
 /// carry its row as it is by then into Kotlin; what comes in this time is one.
 const BEAT: Duration = Duration::from_millis(30);
 
-async fn tell(mut updates: Updates, observer: &dyn PhoneObserver) -> Result<(), ObserverFailure> {
+/// `phone`: the association, by which the core knows the phone as well. A connection for development has another id, and no files.
+async fn tell(mut updates: Updates, phone: &str, observer: &dyn PhoneObserver) -> Result<(), ObserverFailure> {
     while let Some(update) = updates.next().await {
         let streams = matches!(update, coy_phone_core::Update::Conversation { .. });
-        observer.updated(update.into())?;
+        observer.updated(PhoneUpdate::of(update, phone))?;
         if streams {
             tokio::time::sleep(BEAT).await;
         }

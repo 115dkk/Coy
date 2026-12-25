@@ -537,6 +537,18 @@
     <string name="just_now">Just now</string>
     <string name="keep_connected">Stay connected</string>
     <string name="keep_connected_why">Keeps the connection even when nothing is running, so that new requests reach you at once. Uses more battery.</string>
+    <string name="kept_declined">You did not allow it to be sent.</string>
+    <string name="kept_folder">Folders cannot be sent. Ask the agent to pack it into an archive.</string>
+    <string name="kept_no_file">There is no such file.</string>
+    <string name="kept_no_phone">The phone was removed on the computer. Connect it again, then ask the agent to send the file again.</string>
+    <string name="kept_nobody">This file can hold passwords or keys, and nobody was there to allow it. Ask the agent to send it again.</string>
+    <string name="kept_not_a_file">This is not a file.</string>
+    <string name="kept_other">The file could not be sent. Ask the agent to send it again.</string>
+    <string name="kept_refused">This conversation may not read the file, so it was not sent.</string>
+    <string name="kept_stopped">The agent was stopped before the file was sent.</string>
+    <string name="kept_storage">The computer couldn’t save the transfer. Check that its disk has space, then ask the agent to send it again.</string>
+    <string name="kept_too_many">Too many files are on their way to the phone. Ask the agent to send it again once some have arrived.</string>
+    <string name="kept_unreadable">The file could not be read. Check its permissions, then ask the agent to send it again.</string>
     <string name="key_gone">All computers have been disconnected</string>
     <string name="key_gone_why">The connection key stored on this phone is gone. Connect your computers again. Your conversations and tasks are still on them.</string>
     <string name="last_connected">Last connected %1$s</string>
@@ -590,6 +602,7 @@
     <string name="open_conversation">Open conversation</string>
     <string name="opening">Opening the conversation</string>
     <string name="other_choices">More choices</string>
+    <string name="other_phone">Another phone</string>
     <string name="other_version">%1$s runs another version of Coy</string>
     <string name="other_version_why">The computer has %1$s and this app %2$s. Both must be the same to connect.</string>
     <string name="own_answer">Type your own answer</string>
@@ -674,6 +687,8 @@
     <string name="send_unsure">It’s unclear whether this was delivered</string>
     <string name="sending">Sending</string>
     <string name="sends_later">Will be sent when connected</string>
+    <string name="sent_elsewhere">To see how far the files are, look on the phone (%1$s) or on the computer.</string>
+    <string name="sent_forgotten">The outcome is no longer on record.</string>
     <string name="settings">Settings</string>
     <string name="share_computer">Computer to send to</string>
     <string name="share_downloads">Downloads folder</string>
@@ -720,6 +735,7 @@
     <string name="takeover">A step that you have to do yourself</string>
     <string name="text_size">Text size</string>
     <string name="text_size_sample">Conversations are shown at this size, on top of the text size set for the phone.</string>
+    <string name="this_phone">This phone</string>
     <string name="thought">Thought</string>
     <string name="to_end">Jump to the end</string>
     <string name="try_again">Try again</string>

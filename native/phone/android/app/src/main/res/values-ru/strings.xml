@@ -601,6 +601,18 @@
     <string name="just_now">Только что</string>
     <string name="keep_connected">Поддерживать подключение</string>
     <string name="keep_connected_why">Связь сохраняется, даже когда нет активных задач. Новые запросы приходят сразу, но батарея разряжается быстрее.</string>
+    <string name="kept_declined">Вы не разрешили отправку.</string>
+    <string name="kept_folder">Папки отправить нельзя. Попросите агента упаковать её в архив.</string>
+    <string name="kept_no_file">Такого файла нет.</string>
+    <string name="kept_no_phone">Телефон удалён на компьютере. Подключите его и попросите агента отправить файл снова.</string>
+    <string name="kept_nobody">Файл может содержать пароли или ключи, а разрешить отправку было некому. Попросите агента отправить его снова.</string>
+    <string name="kept_not_a_file">Это не файл.</string>
+    <string name="kept_other">Не удалось отправить файл. Попросите агента отправить его снова.</string>
+    <string name="kept_refused">Этой беседе не разрешено читать файл, поэтому он не отправлен.</string>
+    <string name="kept_stopped">Агент был остановлен до отправки файла.</string>
+    <string name="kept_storage">Компьютеру не удалось сохранить запись о передаче. Проверьте, есть ли место на его диске, и попросите агента отправить файл снова.</string>
+    <string name="kept_too_many">На телефон отправляется слишком много файлов. Когда часть из них дойдёт, попросите агента отправить файл снова.</string>
+    <string name="kept_unreadable">Не удалось прочитать файл. Проверьте права доступа к нему и попросите агента отправить его снова.</string>
     <string name="key_gone">Все компьютеры отключены</string>
     <string name="key_gone_why">На телефоне больше нет ключа подключения. Подключите компьютеры заново. Все беседы и задачи остались на компьютерах.</string>
     <string name="last_connected">Последняя связь: %1$s</string>
@@ -656,6 +668,7 @@
     <string name="open_conversation">Открыть беседу</string>
     <string name="opening">Открытие беседы</string>
     <string name="other_choices">Другие варианты</string>
+    <string name="other_phone">Другой телефон</string>
     <string name="other_version">На компьютере «%1$s» другая версия Coy</string>
     <string name="other_version_why">На компьютере установлена версия %1$s, в приложении — %2$s. Для подключения версии должны совпадать.</string>
     <string name="own_answer">Введите свой ответ</string>
@@ -744,6 +757,8 @@
     <string name="send_unsure">Неизвестно, доставлено ли сообщение</string>
     <string name="sending">Отправка</string>
     <string name="sends_later">Отправится при подключении</string>
+    <string name="sent_elsewhere">Ход передачи файлов смотрите на телефоне (%1$s) или на компьютере.</string>
+    <string name="sent_forgotten">Запись о результате передачи не сохранилась.</string>
     <string name="settings">Настройки</string>
     <string name="share_computer">Компьютер-получатель</string>
     <string name="share_downloads">Папка загрузок</string>
@@ -800,6 +815,7 @@
     <string name="takeover">Шаг, который нужно выполнить вам</string>
     <string name="text_size">Размер текста</string>
     <string name="text_size_sample">Так выглядит текст в беседах. Его размер можно менять с учётом настроек телефона.</string>
+    <string name="this_phone">Этот телефон</string>
     <string name="thought">Обдумано</string>
     <string name="to_end">В конец</string>
     <string name="try_again">Попробовать ещё раз</string>

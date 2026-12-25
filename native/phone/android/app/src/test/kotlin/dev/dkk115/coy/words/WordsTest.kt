@@ -150,6 +150,16 @@ class WordsTest {
         for (phone in listOf("ko-rKR", "de-rDE", "zh-rCN")) assertNotEquals(phone, SECRET_QUESTION, why(phone, SECRET_QUESTION))
         assertEquals("an agent's own words stay", listOf("It is needed.", null), listOf("It is needed.", null).map { why("ko-rKR", it) })
     }
+
+    @Test
+    fun `why a file was kept back has words for every code that the core has`() {
+        val en = words("en-rUS")
+        val tool = File("../../../core/crates/mixdog-tools/src/orch/send_to_phone.rs").readText()
+        val codes = Regex("NotSent::new\\(\\s*\"(\\w+)\"").findAll(tool).mapTo(HashSet()) { it.groupValues[1] } + listOf("tooMany", "noSuchPhone", "storage")
+        assertTrue("$codes", codes.containsAll(listOf("noSuchFile", "folder", "refused", "declined", "nobodyToAsk", "stopped")))
+        // The core cannot look at its files when it ends, which is over by the time that somebody reads it.
+        for (code in codes - "stopping") assertNotEquals(code, en.keptWords("another"), en.keptWords(code))
+    }
     fun `times are short, and a day is told once it matters`() {
         val now = ZonedDateTime.of(2026, 12, 23, 14, 30, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
         val ko = words("ko-rKR")

@@ -71,6 +71,24 @@ fun Resources.questionWords(question: FileQuestion, session: String?, computer: 
     return QuestionWords(text(title), listOf(what, left).joinToString(CoreText.AND), why, one?.note)
 }
 
+/** Why an agent's file was not sent, by the core's word for it (`files/send`, and the tool). */
+fun Resources.keptWords(why: String): String = text(
+    when (why) {
+        "noSuchFile" -> R.string.kept_no_file
+        "notAFile" -> R.string.kept_not_a_file
+        "folder" -> R.string.kept_folder
+        "unreadable" -> R.string.kept_unreadable
+        "refused" -> R.string.kept_refused
+        "declined" -> R.string.kept_declined
+        "nobodyToAsk" -> R.string.kept_nobody
+        "stopped" -> R.string.kept_stopped
+        "tooMany" -> R.string.kept_too_many
+        "noSuchPhone" -> R.string.kept_no_phone
+        "storage" -> R.string.kept_storage
+        else -> R.string.kept_other
+    },
+)
+
 /** Why a file did not get through, and what helps. */
 fun Resources.hitchWords(why: Hitch?, comes: Boolean): String = text(
     when (why) {

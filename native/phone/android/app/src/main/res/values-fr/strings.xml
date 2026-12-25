@@ -569,6 +569,18 @@
     <string name="just_now">À l’instant</string>
     <string name="keep_connected">Maintenir la connexion</string>
     <string name="keep_connected_why">La connexion reste active même si aucune tâche n’est en cours. Vous recevez ainsi les nouvelles demandes sans délai, mais la batterie se décharge plus vite.</string>
+    <string name="kept_declined">Vous n’avez pas autorisé l’envoi.</string>
+    <string name="kept_folder">Les dossiers ne peuvent pas être envoyés. Demandez à l’agent d’en faire une archive.</string>
+    <string name="kept_no_file">Ce fichier n’existe pas.</string>
+    <string name="kept_no_phone">Le téléphone a été retiré sur l’ordinateur. Reconnectez-le, puis demandez à l’agent de renvoyer le fichier.</string>
+    <string name="kept_nobody">Ce fichier peut contenir des mots de passe ou des clés, et personne n’était là pour autoriser l’envoi. Demandez à l’agent de le renvoyer.</string>
+    <string name="kept_not_a_file">Ce n’est pas un fichier.</string>
+    <string name="kept_other">Le fichier n’a pas pu être envoyé. Demandez à l’agent de le renvoyer.</string>
+    <string name="kept_refused">Cette conversation n’est pas autorisée à lire le fichier ; il n’a donc pas été envoyé.</string>
+    <string name="kept_stopped">L’agent a été arrêté avant l’envoi du fichier.</string>
+    <string name="kept_storage">L’ordinateur n’a pas pu enregistrer le transfert. Vérifiez son espace disque, puis demandez à l’agent de renvoyer le fichier.</string>
+    <string name="kept_too_many">Trop de fichiers sont en route vers le téléphone. Quand quelques-uns seront arrivés, demandez à l’agent de renvoyer celui-ci.</string>
+    <string name="kept_unreadable">Le fichier n’a pas pu être lu. Vérifiez ses droits d’accès, puis demandez à l’agent de le renvoyer.</string>
     <string name="key_gone">Tous les ordinateurs ont été déconnectés</string>
     <string name="key_gone_why">La clé de connexion n’est plus sur ce téléphone. Reconnectez vos ordinateurs. Vos conversations et vos tâches s’y trouvent toujours.</string>
     <string name="last_connected">Dernière connexion : %1$s</string>
@@ -623,6 +635,7 @@
     <string name="open_conversation">Ouvrir la conversation</string>
     <string name="opening">Ouverture de la conversation</string>
     <string name="other_choices">Autres options</string>
+    <string name="other_phone">Autre téléphone</string>
     <string name="other_version">La version de Coy sur %1$s est différente</string>
     <string name="other_version_why">L’ordinateur utilise la version %1$s et l’application, la version %2$s. Les versions doivent être identiques pour se connecter.</string>
     <string name="own_answer">Saisissez votre propre réponse</string>
@@ -709,6 +722,8 @@
     <string name="send_unsure">Impossible de savoir si le message est arrivé</string>
     <string name="sending">Envoi en cours</string>
     <string name="sends_later">Envoi dès la reconnexion</string>
+    <string name="sent_elsewhere">Pour voir où en sont les fichiers, consultez le téléphone (%1$s) ou l’ordinateur.</string>
+    <string name="sent_forgotten">Il n’y a plus de trace du résultat.</string>
     <string name="settings">Réglages</string>
     <string name="share_computer">Ordinateur de destination</string>
     <string name="share_downloads">Dossier de téléchargements</string>
@@ -760,6 +775,7 @@
     <string name="takeover">Une étape que vous devez effectuer vous-même</string>
     <string name="text_size">Taille du texte</string>
     <string name="text_size_sample">Voici la taille du texte dans les conversations. Ce réglage s’ajoute à celui du téléphone.</string>
+    <string name="this_phone">Ce téléphone</string>
     <string name="thought">Réflexion</string>
     <string name="to_end">Aller à la fin</string>
     <string name="try_again">Réessayer</string>

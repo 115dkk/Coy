@@ -68,6 +68,9 @@ interface FileBoard {
 /** Whether the person has the files of [computer] before their eyes. */
 fun Looking.seesFiles(computer: String) = list || place == Place.Files(computer)
 
+/** Whether they have this one: there, or on the card in the conversation whose agent has sent it. */
+fun Looking.sees(file: Parcel) = seesFiles(file.ref.computer) || (file.agent != null && place == Place.Talk(file.agent))
+
 /** Tells of files what the person would want to know and does not see. */
 class FileTeller(
     private val computers: StateFlow<List<Computer>>,
@@ -112,7 +115,10 @@ class FileTeller(
     private fun look(computers: List<Computer>, passing: Passing, at: Looking?) {
         fun name(id: String) = computers.find { it.id == id }?.name?.takeIf { computers.size > 1 }
         val questions =
-            passing.questions.filter { at?.seesFiles(it.computer) != true }.associateBy({ "${FileNote.ASKS}${it.computer}/${it.comes}" }) { it }
+            passing.questions
+                .filter { question ->
+                    at == null || question.files.any { !at.sees(it) }
+                }.associateBy({ "${FileNote.ASKS}${it.computer}/${it.comes}" }) { it }
         asked.retainAll(passing.files.values.flatMapTo(HashSet()) { parcels -> parcels.all.map { it.ref } })
         for ((tag, question) in questions) {
             val old = (notes[tag] as? FileNote.Asks)?.question
@@ -129,7 +135,7 @@ class FileTeller(
             if (at?.seesFiles(computer) == true) {
                 listOf(FileNote.CAME, FileNote.LOST, FileNote.PAUSED).forEach { take("$it$computer") }
             } else if (computer in known) {
-                val news = parcels.all.filter { before[it.ref] != null && before[it.ref] != it.stage }.sortedBy { it.changedAt }
+                val news = parcels.all.filter { before[it.ref] != null && before[it.ref] != it.stage && at?.sees(it) != true }.sortedBy { it.changedAt }
                 val came = news.filter { it.stage == Stage.Done && it.comes }
                 if (came.isNotEmpty()) put(FileNote.Came(computer, hanging<FileNote.Came>("${FileNote.CAME}$computer") { it.files } + came, name))
                 val lost = news.filter { it.stage == Stage.Failed }

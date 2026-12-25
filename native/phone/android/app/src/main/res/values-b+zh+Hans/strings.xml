@@ -505,6 +505,18 @@
     <string name="just_now">刚刚</string>
     <string name="keep_connected">保持连接</string>
     <string name="keep_connected_why">即使没有正在运行的任务，也会保持连接，让你立即收到新请求。这样会增加耗电量。</string>
+    <string name="kept_declined">你未允许发送。</string>
+    <string name="kept_folder">无法发送文件夹。请让代理将其打包成压缩文件。</string>
+    <string name="kept_no_file">没有这个文件。</string>
+    <string name="kept_no_phone">电脑上已移除该手机。请重新连接，然后让代理重新发送文件。</string>
+    <string name="kept_nobody">该文件可能含有密码或密钥，而当时无人批准，因此未发送。请让代理重新发送。</string>
+    <string name="kept_not_a_file">这不是文件。</string>
+    <string name="kept_other">无法发送该文件。请让代理重新发送。</string>
+    <string name="kept_refused">此对话无权读取该文件，因此未发送。</string>
+    <string name="kept_stopped">代理在发送文件之前已被停止。</string>
+    <string name="kept_storage">电脑无法保存传输记录。请检查电脑的磁盘空间，然后让代理重新发送。</string>
+    <string name="kept_too_many">正在发送到手机的文件过多。请等部分文件送达后，再让代理重新发送。</string>
+    <string name="kept_unreadable">无法读取该文件。请检查文件权限，然后让代理重新发送。</string>
     <string name="key_gone">已断开与所有电脑的连接</string>
     <string name="key_gone_why">此手机上保存的连接密钥已丢失。请重新连接电脑。对话和任务仍保留在电脑上。</string>
     <string name="last_connected">上次连接：%1$s</string>
@@ -557,6 +569,7 @@
     <string name="open_conversation">打开对话</string>
     <string name="opening">正在打开对话</string>
     <string name="other_choices">更多选项</string>
+    <string name="other_phone">另一部手机</string>
     <string name="other_version">%1$s 上的 Coy 版本与此应用不同</string>
     <string name="other_version_why">电脑版为 %1$s，手机版为 %2$s。版本一致才能连接。</string>
     <string name="own_answer">输入你的答案</string>
@@ -639,6 +652,8 @@
     <string name="send_unsure">无法确认消息是否已送达</string>
     <string name="sending">正在发送</string>
     <string name="sends_later">连接后发送</string>
+    <string name="sent_elsewhere">请在手机（%1$s）或电脑上查看文件的传输进度。</string>
+    <string name="sent_forgotten">传输结果的记录已不存在。</string>
     <string name="settings">设置</string>
     <string name="share_computer">目标电脑</string>
     <string name="share_downloads">下载文件夹</string>
@@ -680,6 +695,7 @@
     <string name="takeover">需要你亲自操作的步骤</string>
     <string name="text_size">文字大小</string>
     <string name="text_size_sample">对话中的文字会以这个大小显示。你可以在手机设定的字号基础上进一步调整。</string>
+    <string name="this_phone">此手机</string>
     <string name="thought">思考</string>
     <string name="to_end">跳到底部</string>
     <string name="try_again">再试一次</string>

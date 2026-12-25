@@ -1,9 +1,13 @@
 package dev.dkk115.coy.model
 
+import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.store.namedIn
 import dev.dkk115.coy.store.seen
 import dev.dkk115.coy.store.textWith
+import dev.dkk115.coy.ui.conversation.SentShown
+import dev.dkk115.coy.ui.conversation.Standing
+import dev.dkk115.coy.ui.conversation.sentShown
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -171,5 +175,29 @@ class FilesTest {
         // Two that waited for the turn went as one.
         assertEquals("One\nTwo" to listOf("a", "b"), namedIn("One\n\n`./a`\nTwo\n\n`./b`", several = true))
         assertEquals("Two" to listOf("a"), namedIn("`./a`\nTwo", several = true))
+    }
+
+    @Test
+    fun `a card knows of a file what the computer has said, and of another phone's nothing`() {
+        val moving = file("a", Stage.Moving)
+        val shown = SentShown(mapOf("a" to moving), known = true, turns = mapOf("a" to Turn.AwaitsWifi))
+        fun stands(id: String?, here: Boolean = true, known: Boolean = true) =
+            shown.copy(known = known).stands(SentFile(id.orEmpty(), 1, id, "folder".takeIf { id == null }), here)
+        assertEquals(Standing.Here(moving, Turn.AwaitsWifi), stands("a"))
+        assertEquals(Standing.Forgotten, stands("b"))
+        assertEquals("it may still say so", Standing.Unsaid, stands("b", known = false))
+        assertEquals(listOf(Standing.Unsaid, Standing.Unsaid), listOf("a", "b").map { stands(it, here = false) })
+        assertEquals(Standing.Kept("folder"), stands(null, here = false))
+    }
+
+    @Test
+    fun `the files of a card are its own, and of a computer that is given up nothing is said`() {
+        val files = Parcels(listOf(file("a", Stage.Done), file("b", Stage.Moving), file("c", Stage.Moving, comes = false)), known = true)
+        val passing = Passing(mapOf("pc" to files), Asking.OnMobile, Net.Metered)
+        val there = Computer("pc", "Office", Link.Online("1"))
+        fun of(computer: Computer?) = sentShown(passing, { 5 }, computer, setOf("a", "b", "c", "d"))
+        assertEquals(setOf("a", "b"), of(there).files.keys)
+        assertEquals(Turn.Ask, of(there).turns["b"])
+        assertEquals(listOf(true, false, false), listOf(there, there.copy(link = Link.Ended(End.Removed)), null).map { of(it).known })
     }
 }

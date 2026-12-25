@@ -537,6 +537,18 @@
     <string name="just_now">Gerade eben</string>
     <string name="keep_connected">Verbindung halten</string>
     <string name="keep_connected_why">Auch wenn keine Aufgabe läuft, bleibt die Verbindung bestehen. So erhalten Sie neue Anfragen sofort. Das verbraucht mehr Akku.</string>
+    <string name="kept_declined">Sie haben das Senden nicht erlaubt.</string>
+    <string name="kept_folder">Ordner können nicht gesendet werden. Bitten Sie den Agenten, ihn in ein Archiv zu packen.</string>
+    <string name="kept_no_file">Diese Datei gibt es nicht.</string>
+    <string name="kept_no_phone">Das Smartphone wurde auf dem Computer entfernt. Verbinden Sie es erneut und bitten Sie den Agenten, die Datei noch einmal zu senden.</string>
+    <string name="kept_nobody">Diese Datei kann Passwörter oder Schlüssel enthalten, und niemand war da, um das Senden zu erlauben. Bitten Sie den Agenten, sie erneut zu senden.</string>
+    <string name="kept_not_a_file">Das ist keine Datei.</string>
+    <string name="kept_other">Die Datei konnte nicht gesendet werden. Bitten Sie den Agenten, sie erneut zu senden.</string>
+    <string name="kept_refused">Diese Unterhaltung darf die Datei nicht lesen, daher wurde sie nicht gesendet.</string>
+    <string name="kept_stopped">Der Agent wurde gestoppt, bevor die Datei gesendet wurde.</string>
+    <string name="kept_storage">Der Computer konnte die Übertragung nicht speichern. Prüfen Sie dort den freien Speicherplatz und bitten Sie den Agenten, die Datei erneut zu senden.</string>
+    <string name="kept_too_many">Zu viele Dateien sind zum Smartphone unterwegs. Bitten Sie den Agenten, die Datei erneut zu senden, sobald einige angekommen sind.</string>
+    <string name="kept_unreadable">Die Datei konnte nicht gelesen werden. Prüfen Sie ihre Berechtigungen und bitten Sie den Agenten, sie erneut zu senden.</string>
     <string name="key_gone">Alle Computer wurden getrennt</string>
     <string name="key_gone_why">Der Verbindungsschlüssel auf diesem Smartphone ist nicht mehr vorhanden. Verbinden Sie Ihre Computer erneut. Ihre Unterhaltungen und Aufgaben sind dort weiterhin verfügbar.</string>
     <string name="last_connected">Zuletzt verbunden: %1$s</string>
@@ -590,6 +602,7 @@
     <string name="open_conversation">Unterhaltung öffnen</string>
     <string name="opening">Unterhaltung wird geöffnet</string>
     <string name="other_choices">Weitere Optionen</string>
+    <string name="other_phone">Anderes Smartphone</string>
     <string name="other_version">Auf %1$s läuft eine andere Version von Coy</string>
     <string name="other_version_why">Der Computer nutzt Version %1$s, die App Version %2$s. Für die Verbindung müssen beide Versionen übereinstimmen.</string>
     <string name="own_answer">Eigene Antwort eingeben</string>
@@ -674,6 +687,8 @@
     <string name="send_unsure">Zustellung nicht bestätigt</string>
     <string name="sending">Wird gesendet</string>
     <string name="sends_later">Wird gesendet, sobald die Verbindung steht</string>
+    <string name="sent_elsewhere">Wie weit die Dateien sind, sehen Sie auf dem Smartphone (%1$s) oder auf dem Computer.</string>
+    <string name="sent_forgotten">Das Ergebnis der Übertragung ist nicht mehr verzeichnet.</string>
     <string name="settings">Einstellungen</string>
     <string name="share_computer">Zielcomputer</string>
     <string name="share_downloads">Download-Ordner</string>
@@ -720,6 +735,7 @@
     <string name="takeover">Ein Schritt, den Sie selbst ausführen müssen</string>
     <string name="text_size">Schriftgröße</string>
     <string name="text_size_sample">So groß ist die Schrift in Unterhaltungen. Die hier gewählte Größe gilt zusätzlich zur Schriftgröße des Smartphones.</string>
+    <string name="this_phone">Dieses Gerät</string>
     <string name="thought">Gedanke</string>
     <string name="to_end">Zum Ende</string>
     <string name="try_again">Erneut versuchen</string>

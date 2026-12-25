@@ -569,6 +569,18 @@
     <string name="just_now">Ahora mismo</string>
     <string name="keep_connected">Mantener la conexión</string>
     <string name="keep_connected_why">La conexión se mantiene aunque no haya tareas en curso. Así recibes las solicitudes al instante, pero se consume más batería.</string>
+    <string name="kept_declined">No permitiste que se enviara.</string>
+    <string name="kept_folder">No se pueden enviar carpetas. Pídele al agente que la comprima en un archivo.</string>
+    <string name="kept_no_file">Ese archivo no existe.</string>
+    <string name="kept_no_phone">El teléfono se quitó en el equipo. Vuelve a conectarlo y pídele al agente que envíe el archivo de nuevo.</string>
+    <string name="kept_nobody">Este archivo puede contener contraseñas o claves y no había nadie para permitir el envío. Pídele al agente que lo envíe de nuevo.</string>
+    <string name="kept_not_a_file">Esto no es un archivo.</string>
+    <string name="kept_other">No se pudo enviar el archivo. Pídele al agente que lo envíe de nuevo.</string>
+    <string name="kept_refused">Esta conversación no puede leer el archivo, así que no se envió.</string>
+    <string name="kept_stopped">El agente se detuvo antes de enviar el archivo.</string>
+    <string name="kept_storage">El equipo no pudo guardar la transferencia. Comprueba que haya espacio en su disco y pídele al agente que lo envíe de nuevo.</string>
+    <string name="kept_too_many">Hay demasiados archivos en camino al teléfono. Cuando hayan llegado algunos, pídele al agente que lo envíe de nuevo.</string>
+    <string name="kept_unreadable">No se pudo leer el archivo. Comprueba sus permisos y pídele al agente que lo envíe de nuevo.</string>
     <string name="key_gone">Se desconectaron todos los equipos</string>
     <string name="key_gone_why">La clave de conexión ya no está en este teléfono. Vuelve a conectar tus equipos. Tus conversaciones y tareas siguen en ellos.</string>
     <string name="last_connected">Última conexión: %1$s</string>
@@ -623,6 +635,7 @@
     <string name="open_conversation">Abrir conversación</string>
     <string name="opening">Abriendo la conversación</string>
     <string name="other_choices">Más opciones</string>
+    <string name="other_phone">Otro teléfono</string>
     <string name="other_version">%1$s usa otra versión de Coy</string>
     <string name="other_version_why">El equipo usa la versión %1$s y la app, la %2$s. Las versiones deben coincidir para poder conectarse.</string>
     <string name="own_answer">Escribe tu propia respuesta</string>
@@ -709,6 +722,8 @@
     <string name="send_unsure">No se sabe si llegó el mensaje</string>
     <string name="sending">Enviando</string>
     <string name="sends_later">Se enviará cuando haya conexión</string>
+    <string name="sent_elsewhere">Para ver el progreso de los archivos, consulta el teléfono (%1$s) o el equipo.</string>
+    <string name="sent_forgotten">Ya no hay registro del resultado.</string>
     <string name="settings">Configuración</string>
     <string name="share_computer">Equipo de destino</string>
     <string name="share_downloads">Carpeta de descargas</string>
@@ -760,6 +775,7 @@
     <string name="takeover">Un paso que debes hacer tú</string>
     <string name="text_size">Tamaño del texto</string>
     <string name="text_size_sample">Así se ven las conversaciones. Este ajuste se suma al tamaño del texto del teléfono.</string>
+    <string name="this_phone">Este teléfono</string>
     <string name="thought">Pensado</string>
     <string name="to_end">Ir al final</string>
     <string name="try_again">Inténtalo de nuevo</string>

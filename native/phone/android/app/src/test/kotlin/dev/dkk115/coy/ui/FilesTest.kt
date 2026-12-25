@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,11 +35,15 @@ import dev.dkk115.coy.core.FakeCore.Companion.add
 import dev.dkk115.coy.core.FakeCore.Companion.file
 import dev.dkk115.coy.core.FakeCore.Companion.reply
 import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
+import dev.dkk115.coy.core.FakeCore.Companion.sent
+import dev.dkk115.coy.core.FakeCore.Companion.sentFile
 import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.FakeCore.Companion.state
 import dev.dkk115.coy.core.FileItem
+import dev.dkk115.coy.core.FileProblem
 import dev.dkk115.coy.core.FileState
 import dev.dkk115.coy.core.Paired
+import dev.dkk115.coy.core.SentFile
 import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.telling.Notifications
@@ -293,6 +298,85 @@ class FilesTest {
             }
         assertEquals(at, service.clipData?.getItemAt(0)?.uri)
         assertTrue(service.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    /** Opens the conversation "Release", in which an agent has sent these files. */
+    private fun card(vararg files: SentFile, here: Boolean = true) {
+        rule.onNodeWithText("Release").performClick()
+        settle()
+        core.rows("a", rowsAt(0, 0, sent("s", *files, here = here), reply("1", "Here they are")), state = state())
+        // The cells are made on another thread.
+        rule.waitUntil(5_000) {
+            settle()
+            rule.onAllNodesWithText(files[0].name, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        // A card that has just come takes no touch.
+        pause(1_000)
+    }
+
+    private fun shows(text: String) = rule.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun `the card of what an agent sent asks about mobile data right there, for its own files alone`() {
+        over(mobile = true)
+        files(
+            file("1", FileState.OFFERED, name = "film.mp4", size = 1_240_000_000),
+            file("2", FileState.OFFERED, name = "plan.txt", size = 35),
+            file("x", FileState.OFFERED, name = "of-another-call.zip", size = 5),
+        )
+        card(sentFile("film.mp4", "1", size = 1_240_000_000), sentFile("plan.txt", "2", size = 35))
+        assertTrue("a small size has a space too", shows("35\u00a0B"))
+        rule.onNodeWithText("Receive over mobile data?").assertIsDisplayed()
+        rule.onNodeWithText("Receive").performTouchInput { click() }
+        settle()
+        assertEquals(listOf("accept 1", "accept 2"), did.sorted())
+        assertEquals(false to listOf("1", "2"), app.fakeDesk.rules.last())
+        files(
+            file("1", FileState.MOVING, name = "film.mp4", size = 1_240_000_000, held = 340_000_000),
+            file("2", FileState.WAITING, name = "plan.txt", size = 35),
+        )
+        assertFalse(shows("Receive over mobile data?"))
+        assertTrue(shows("340\u00a0MB of 1.2\u00a0GB") && shows("Waiting for its turn"))
+        pause(1_000)
+        rule.onNodeWithContentDescription("Pause, film.mp4").performClick()
+        assertEquals("pause 1", did.last())
+    }
+
+    @Test
+    fun `a file that has landed is opened from its card, and one that is gone is said to be`() {
+        files(file("1", FileState.DONE, name = "coy.apk", place = "content://media/external_primary/downloads/7"))
+        shadowOf(app.contentResolver).registerInputStream(Uri.parse("content://media/external_primary/downloads/7"), ByteArrayInputStream(ByteArray(1)))
+        card(sentFile("coy.apk", "1"), sentFile("notes.txt", "2"))
+        assertTrue("the computer knows nothing of the other any more", shows("The outcome is no longer on record."))
+        rule.onNodeWithText("Install").performClick()
+        rule.waitUntil(5_000) {
+            settle()
+            shows("The file isn’t there any more") || shadowOf(app as Application).peekNextStartedActivity() != null
+        }
+        rule.onNodeWithContentDescription("More for this file, coy.apk").performClick()
+        settle()
+        rule.onNodeWithText("Share").assertIsDisplayed()
+        assertFalse("that is for the page with the list", shows("Remove from the list"))
+    }
+
+    @Test
+    fun `one that failed is tried again from the card, and one that was refused is only said to be`() {
+        val failed = file("1", FileState.FAILED, name = "a.zip", why = FileProblem.NO_SPACE)
+        files(failed, file("2", FileState.REFUSED, name = "b.zip"), file("3", FileState.FAILED, name = "c.zip", why = FileProblem.CHANGED))
+        card(sentFile("a.zip", "1"), sentFile("b.zip", "2"), sentFile("c.zip", "3"))
+        assertTrue(shows("Declined") && shows("The file was changed on the computer."))
+        rule.onNodeWithText("Try again").performClick()
+        assertEquals("the one whose file has changed has no such button", listOf("resume 1"), did)
+    }
+
+    @Test
+    fun `of the files for another phone the card says which they are and offers nothing`() {
+        files()
+        card(sentFile("a.zip", "1"), sentFile("dist", kept = "folder", size = null), here = false)
+        assertTrue(shows("Send to phone\u00a0\u00b7 Pixel") && shows("Folders cannot be sent.") && shows("look on the phone (Pixel)"))
+        assertFalse("it was never told of them", shows("The outcome is no longer on record."))
+        for (act in listOf("Pause", "Receive", "Open", "Cancel", "Try again")) assertEquals(act, 0, rule.onAllNodesWithText(act).fetchSemanticsNodes().size)
+    }
     }
 
     private fun box(says: String) = rule.onNodeWithContentDescription(says).fetchSemanticsNode().boundsInWindow

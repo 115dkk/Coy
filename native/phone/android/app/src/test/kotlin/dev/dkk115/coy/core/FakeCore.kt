@@ -134,6 +134,12 @@ class FakeCore {
 
         fun person(id: String, text: String, vararg names: String, at: Long? = null) = RowItem(id, at, RowContent.Person(text, names.toList(), emptyList()))
 
+        /** Files that an agent has sent: a name and the id of its transfer, or why it was kept back. */
+        fun sent(id: String, vararg files: SentFile, here: Boolean = true, phone: String? = "Pixel") =
+            RowItem(id, null, RowContent.Sent(here, phone, files.toList()))
+
+        fun sentFile(name: String, transfer: String? = null, kept: String? = null, size: Long? = 1_000) = SentFile(name, size, transfer, kept)
+
         fun rowsAt(at: Int, remove: Int, vararg rows: RowItem) = RowEdit.Splice(at.toUInt(), remove.toUInt(), rows.toList())
 
         fun row(at: Int, row: RowItem) = RowEdit.Replace(at.toUInt(), row)

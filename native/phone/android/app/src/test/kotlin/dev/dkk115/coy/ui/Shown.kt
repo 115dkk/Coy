@@ -13,6 +13,8 @@ import dev.dkk115.coy.core.Ending
 import dev.dkk115.coy.core.Failure
 import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.file
+import dev.dkk115.coy.core.FakeCore.Companion.sent
+import dev.dkk115.coy.core.FakeCore.Companion.sentFile
 import dev.dkk115.coy.core.FileItem
 import dev.dkk115.coy.core.FileProblem
 import dev.dkk115.coy.core.FileState
@@ -58,6 +60,7 @@ import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
+import dev.dkk115.coy.ui.conversation.sentShown
 import dev.dkk115.coy.ui.files.FilesShown
 import dev.dkk115.coy.ui.files.Share
 import dev.dkk115.coy.ui.files.filesShown
@@ -567,6 +570,75 @@ class Shown(private val korean: Boolean) {
 
     private fun state(working: Boolean, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList()) =
         ConversationState(sessions[0].title, working, doing, waiting, null, "Claude Opus 5.6", null, 34u, null, emptyList())
+
+    private val build = "coy-0.3.22-arm64-v8a.apk"
+    private val symbols = say("디버그 기호.zip", "Debugsymbole.zip")
+
+    /** What an agent has sent, and what the phone knows of it. */
+    private fun talkSent(card: RowItem, all: Passing = passing(), steady: Long? = null): Talk {
+        online()
+        val asked = person("u1", say("새 빌드와 시연 영상을 휴대폰으로 보내 주세요.", "Schick mir den neuen Build und das Video aufs Smartphone."))
+        val answer = reply("a1", say("보냈습니다. 빌드에는 서명이 되어 있습니다.", "Gesendet. Der Build ist bereits signiert."))
+        val talk = talk(listOf(asked, steps[1], card, answer, end("e1")), state(working = false))
+        val ids = (card.content as RowContent.Sent).files.mapNotNullTo(HashSet()) { it.transfer }
+        return talk.copy(sent = sentShown(all, { steady.takeIf { _ -> it.stage == Stage.Moving } }, talk.computer, ids))
+    }
+
+    private val two get() = sent("s1", sentFile(build, "f2", size = 48_200_000), sentFile(film, "f1", size = 1_240_000_000))
+
+    /** One is there, and the other on its way. */
+    fun sentMoving() = talkSent(
+        two,
+        passing(
+            moving("f1", film, 1_240_000_000, 340_000_000),
+            file("f2", FileState.DONE, name = build, size = 48_200_000, place = "content://media/1", changedAt = NOW - MINUTE),
+        ),
+        steady = 23_400_000,
+    )
+
+    /** On mobile data the person is asked right there. */
+    fun sentAsked() = talkSent(two, passing(offered("f1", film, 1_240_000_000), offered("f2", build, 48_200_000), net = Net.Metered))
+
+    private fun offered(id: String, name: String, size: Long) = file(id, FileState.OFFERED, name = name, size = size, at = NOW)
+
+    /** Paused, waiting for Wi-Fi, failed, refused. */
+    fun sentHeld() = talkSent(
+        sent("s1", sentFile(film, "f1"), sentFile(build, "f2"), sentFile(symbols, "f3"), sentFile("core.bin", "f4")),
+        passing(
+            moving("f1", film, 1_240_000_000, 340_000_000, state = FileState.PAUSED),
+            moving("f2", build, 48_200_000, 0, state = FileState.WAITING),
+            file("f3", FileState.FAILED, name = symbols, size = 6_100_000_000, why = FileProblem.NO_SPACE, changedAt = NOW - 4 * MINUTE),
+            file("f4", FileState.REFUSED, name = "core.bin", size = 9_000_000_000, changedAt = NOW - 3 * MINUTE),
+            net = Net.Metered,
+            words = mapOf("f2" to Word.WifiOnly),
+        ),
+    )
+
+    /** What was not sent, for each kind of reason, and one that the computer has forgotten. */
+    fun sentKept() = talkSent(
+        sent(
+            "s1",
+            sentFile(".env", kept = "declined", size = null),
+            sentFile("dist", kept = "folder", size = null),
+            sentFile(build, "gone", size = 48_200_000),
+        ),
+    )
+
+    fun sentElsewhere() = talkSent(
+        sent(
+            "s1",
+            sentFile(build, "f2", size = 48_200_000),
+            sentFile("dist", kept = "folder", size = null),
+            here = false,
+            phone = say("갤럭시 탭", "Galaxy Tab"),
+        ),
+    )
+
+    /** More than a card names at once. */
+    fun sentMany() = talkSent(
+        sent("s1", *Array(9) { sentFile("screen-$it.png", "f$it", size = 340_000) }),
+        passing(*Array(9) { file("f$it", FileState.DONE, name = "screen-$it.png", size = 340_000, place = "content://media/$it", changedAt = NOW - MINUTE) }),
+    )
 
     /** Files that the person has sent, in the message that speaks of them. */
     fun talkNamed(): Talk {

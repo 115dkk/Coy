@@ -2,6 +2,7 @@ package dev.dkk115.coy.ui.files
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,11 +14,11 @@ import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.core.FileAct
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Parcel
-import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.model.Turn
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.Places
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,43 +51,55 @@ internal fun FilesRoute(app: CoyApp, places: Places, id: String, back: Boolean) 
         LaunchedEffect(id) { places.drop(Place.Files(id)) }
         return
     }
-    val context = LocalContext.current
-    val opener = remember(context) { Opener(context) }
-    val scope = rememberCoroutineScope()
-    var trouble by remember { mutableStateOf<FilesTrouble?>(null) }
+    val openings = rememberOpenings()
+    val shown = remember(passing, computer) { filesShown(passing, computer) }
+    FilesScreen(
+        shown.copy(steady = steady, trouble = openings.trouble),
+        fileActions(app, openings).copy(
+            back = places::back.takeIf { back },
+            talk = { places.go(Place.Talk(it)) },
+            hide = { app.porter.hide(listOf(it)) },
+        ),
+    )
+}
 
-    fun landed(file: Parcel, use: (String) -> Boolean) {
-        val place = file.place?.takeIf { file.stage == Stage.Done } ?: return
+/** Opens files that have landed, and says so when that does not go. */
+@Stable
+internal class Openings(private val opener: Opener, private val scope: CoroutineScope) {
+    var trouble by mutableStateOf<FilesTrouble?>(null)
+
+    fun use(file: Parcel, how: Opener.(String) -> Boolean) {
+        val place = file.place?.takeIf { file.hasLanded } ?: return
         scope.launch {
             val there = withContext(Dispatchers.IO) { opener.isThere(place) }
             trouble =
                 if (!there) {
                     FilesTrouble.Gone
-                } else if (!use(place)) {
+                } else if (!opener.how(place)) {
                     FilesTrouble.NoApp
                 } else {
                     null
                 }
         }
     }
-    val shown = remember(passing, computer) { filesShown(passing, computer) }
-    FilesScreen(
-        shown.copy(steady = steady, trouble = trouble),
-        FilesActions(
-            back = places::back.takeIf { back },
-            answer = { question, reply ->
-                app.porter.answer(question.files.map { it.ref }, reply, question.metered)
-            },
-            pause = { app.porter.act(listOf(it), FileAct.Pause) },
-            resume = { app.porter.act(listOf(it), FileAct.Resume) },
-            cancel = { app.porter.act(listOf(it), FileAct.Cancel) },
-            goNow = app.porter::goNow,
-            open = { file -> landed(file) { opener.open(it, file.name) } },
-            share = { file -> landed(file) { opener.share(it, file.name) } },
-            folder = { file -> landed(file, opener::folder) },
-            talk = { places.go(Place.Talk(it)) },
-            hide = { app.porter.hide(listOf(it)) },
-            troubleRead = { trouble = null },
-        ),
-    )
 }
+
+@Composable
+internal fun rememberOpenings(): Openings {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    return remember(context, scope) { Openings(Opener(context), scope) }
+}
+
+/** What can be done with files wherever they are shown. */
+internal fun fileActions(app: CoyApp, openings: Openings) = FilesActions(
+    answer = { question, reply -> app.porter.answer(question.files.map { it.ref }, reply, question.metered) },
+    pause = { app.porter.act(listOf(it), FileAct.Pause) },
+    resume = { app.porter.act(listOf(it), FileAct.Resume) },
+    cancel = { app.porter.act(listOf(it), FileAct.Cancel) },
+    goNow = app.porter::goNow,
+    open = { file -> openings.use(file) { open(it, file.name) } },
+    share = { file -> openings.use(file) { share(it, file.name) } },
+    folder = { file -> openings.use(file) { folder(it) } },
+    troubleRead = { openings.trouble = null },
+)

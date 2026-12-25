@@ -505,6 +505,18 @@
     <string name="just_now">방금</string>
     <string name="keep_connected">계속 연결해 두기</string>
     <string name="keep_connected_why">진행 중인 작업이 없어도 연결을 유지해 새 요청을 바로 알립니다. 배터리를 더 사용합니다.</string>
+    <string name="kept_declined">보내기를 허용하지 않았습니다.</string>
+    <string name="kept_folder">폴더는 보낼 수 없습니다. 에이전트에게 압축 파일로 묶어 보내 달라고 요청하세요.</string>
+    <string name="kept_no_file">파일이 없습니다.</string>
+    <string name="kept_no_phone">컴퓨터에서 제거된 휴대폰입니다. 다시 연결한 뒤 에이전트에게 파일을 다시 보내 달라고 요청하세요.</string>
+    <string name="kept_nobody">비밀번호나 키가 들어 있을 수 있는 파일인데 승인할 사람이 없어 보내지 않았습니다. 에이전트에게 다시 보내 달라고 요청하세요.</string>
+    <string name="kept_not_a_file">파일이 아닙니다.</string>
+    <string name="kept_other">파일을 보내지 못했습니다. 에이전트에게 다시 보내 달라고 요청하세요.</string>
+    <string name="kept_refused">이 대화에서는 읽기가 허용되지 않은 파일이어서 보내지 않았습니다.</string>
+    <string name="kept_stopped">파일을 보내기 전에 에이전트가 중지되었습니다.</string>
+    <string name="kept_storage">컴퓨터에 전송 기록을 저장하지 못했습니다. 컴퓨터의 디스크 공간을 확인한 뒤 에이전트에게 다시 보내 달라고 요청하세요.</string>
+    <string name="kept_too_many">휴대폰으로 보내는 중인 파일이 너무 많습니다. 일부가 도착한 뒤 에이전트에게 다시 보내 달라고 요청하세요.</string>
+    <string name="kept_unreadable">파일을 읽지 못했습니다. 파일 권한을 확인한 뒤 에이전트에게 다시 보내 달라고 요청하세요.</string>
     <string name="key_gone">컴퓨터 연결이 모두 해제되었습니다</string>
     <string name="key_gone_why">휴대폰에 보관된 연결 키가 사라졌습니다. 컴퓨터를 다시 연결하세요. 대화와 작업은 컴퓨터에 그대로 있습니다.</string>
     <string name="last_connected">%1$s 마지막 연결</string>
@@ -557,6 +569,7 @@
     <string name="open_conversation">대화 열기</string>
     <string name="opening">대화를 여는 중</string>
     <string name="other_choices">다른 선택</string>
+    <string name="other_phone">다른 휴대폰</string>
     <string name="other_version">%1$s의 Coy와 버전이 다릅니다</string>
     <string name="other_version_why">컴퓨터는 %1$s, 앱은 %2$s 버전입니다. 같은 버전이어야 연결됩니다.</string>
     <string name="own_answer">직접 입력</string>
@@ -639,6 +652,8 @@
     <string name="send_unsure">전달되었는지 확인할 수 없습니다</string>
     <string name="sending">보내는 중</string>
     <string name="sends_later">연결되면 보냅니다</string>
+    <string name="sent_elsewhere">파일의 전송 상태는 휴대폰(%1$s)이나 컴퓨터에서 확인하세요.</string>
+    <string name="sent_forgotten">전송 결과 기록이 남아 있지 않습니다.</string>
     <string name="settings">설정</string>
     <string name="share_computer">보낼 컴퓨터</string>
     <string name="share_downloads">다운로드 폴더</string>
@@ -680,6 +695,7 @@
     <string name="takeover">직접 조작해야 하는 단계</string>
     <string name="text_size">글자 크기</string>
     <string name="text_size_sample">대화는 이 크기로 보입니다. 휴대폰 설정에서 정한 글자 크기에 더해집니다.</string>
+    <string name="this_phone">이 휴대폰</string>
     <string name="thought">깊이 있게 고민함</string>
     <string name="to_end">맨 아래로</string>
     <string name="try_again">다시 시도</string>

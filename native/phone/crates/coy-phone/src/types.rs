@@ -471,8 +471,9 @@ pub(crate) fn place(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 
-impl From<core::Update> for PhoneUpdate {
-    fn from(update: core::Update) -> Self {
+impl PhoneUpdate {
+    /// `phone`: what the core knows this phone by.
+    pub(crate) fn of(update: core::Update, phone: &str) -> Self {
         match update {
             core::Update::Link(state) => Self::Link { state: state.into() },
             core::Update::Sessions { edits, more, known } => {
@@ -488,9 +489,9 @@ impl From<core::Update> for PhoneUpdate {
             core::Update::Conversation { session, edits, state } => {
                 let edit = |edit: core::Edit<Arc<core::Row>>| match edit {
                     core::Edit::Splice { at, remove, insert } => {
-                        RowEdit::Splice { at: place(at), remove: place(remove), insert: insert.iter().map(|row| RowItem::of(row)).collect() }
+                        RowEdit::Splice { at: place(at), remove: place(remove), insert: insert.iter().map(|row| RowItem::of(row, phone)).collect() }
                     }
-                    core::Edit::Replace { at, item } => RowEdit::Replace { at: place(at), item: Box::new(RowItem::of(&item)) },
+                    core::Edit::Replace { at, item } => RowEdit::Replace { at: place(at), item: Box::new(RowItem::of(&item, phone)) },
                 };
                 Self::Conversation { session, edits: edits.into_iter().map(edit).collect(), state: state.map(|state| Box::new(state.into())) }
             }

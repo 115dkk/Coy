@@ -569,6 +569,18 @@
     <string name="just_now">Agora mesmo</string>
     <string name="keep_connected">Manter a conexão</string>
     <string name="keep_connected_why">A conexão fica ativa mesmo quando não há tarefas em andamento. Assim você recebe novas solicitações na hora, mas o celular consome mais bateria.</string>
+    <string name="kept_declined">Você não permitiu o envio.</string>
+    <string name="kept_folder">Não é possível enviar pastas. Peça ao agente para compactá-la em um arquivo.</string>
+    <string name="kept_no_file">Esse arquivo não existe.</string>
+    <string name="kept_no_phone">O celular foi removido no computador. Conecte-o novamente e peça ao agente para enviar o arquivo outra vez.</string>
+    <string name="kept_nobody">Este arquivo pode conter senhas ou chaves, e não havia ninguém para permitir o envio. Peça ao agente para enviá-lo novamente.</string>
+    <string name="kept_not_a_file">Isto não é um arquivo.</string>
+    <string name="kept_other">Não foi possível enviar o arquivo. Peça ao agente para enviá-lo novamente.</string>
+    <string name="kept_refused">Esta conversa não pode ler o arquivo, por isso ele não foi enviado.</string>
+    <string name="kept_stopped">O agente foi interrompido antes de enviar o arquivo.</string>
+    <string name="kept_storage">O computador não conseguiu salvar a transferência. Confira se há espaço no disco dele e peça ao agente para enviar o arquivo novamente.</string>
+    <string name="kept_too_many">Há arquivos demais a caminho do celular. Quando alguns tiverem chegado, peça ao agente para enviá-lo novamente.</string>
+    <string name="kept_unreadable">Não foi possível ler o arquivo. Confira as permissões dele e peça ao agente para enviá-lo novamente.</string>
     <string name="key_gone">Todos os computadores foram desconectados</string>
     <string name="key_gone_why">A chave de conexão não está mais neste celular. Conecte seus computadores novamente. Suas conversas e tarefas continuam nos computadores.</string>
     <string name="last_connected">Última conexão: %1$s</string>
@@ -623,6 +635,7 @@
     <string name="open_conversation">Abrir conversa</string>
     <string name="opening">Abrindo a conversa</string>
     <string name="other_choices">Mais opções</string>
+    <string name="other_phone">Outro celular</string>
     <string name="other_version">%1$s usa outra versão do Coy</string>
     <string name="other_version_why">O computador usa a versão %1$s e o app, a %2$s. As versões precisam ser iguais para que a conexão funcione.</string>
     <string name="own_answer">Digite sua própria resposta</string>
@@ -709,6 +722,8 @@
     <string name="send_unsure">Não dá para saber se a mensagem chegou</string>
     <string name="sending">Enviando</string>
     <string name="sends_later">Envio assim que a conexão voltar</string>
+    <string name="sent_elsewhere">Para ver o andamento dos arquivos, consulte o celular (%1$s) ou o computador.</string>
+    <string name="sent_forgotten">Não há mais registro do resultado.</string>
     <string name="settings">Configurações</string>
     <string name="share_computer">Computador de destino</string>
     <string name="share_downloads">Pasta de downloads</string>
@@ -760,6 +775,7 @@
     <string name="takeover">Uma etapa que você precisa fazer</string>
     <string name="text_size">Tamanho do texto</string>
     <string name="text_size_sample">O texto das conversas aparece assim. Você pode ajustar o tamanho a partir do que já definiu no celular.</string>
+    <string name="this_phone">Este celular</string>
     <string name="thought">Pensado</string>
     <string name="to_end">Ir para o fim</string>
     <string name="try_again">Tente novamente</string>

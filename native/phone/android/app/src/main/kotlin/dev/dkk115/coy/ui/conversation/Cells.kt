@@ -82,9 +82,11 @@ fun gapAbove(before: Cell?, cell: Cell): Int = when {
     cell is Cell.End -> 4
     before is Cell.Bubble -> 18
     cell is Cell.Steps || cell is Cell.Helper -> 6
+    before is Cell.Steps || before is Cell.Helper || cell is Cell.Sent -> 10
     else -> 12
 }
 
+/** Draws a cell, but for the card of [Cell.Sent]: that is about more than the conversation, and the list draws it itself ([SentCard]). */
 @Composable
 fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, modifier: Modifier = Modifier) {
     when (cell) {
@@ -96,6 +98,7 @@ fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, mo
         is Cell.Break -> Break(cell.content, modifier)
         is Cell.Notice -> Notice(cell.notice, modifier)
         is Cell.Line -> Text(cell.text, modifier.fillMaxWidth(), color = Coy.colors.muted, style = Type.meta)
+        is Cell.Sent -> Unit
     }
 }
 

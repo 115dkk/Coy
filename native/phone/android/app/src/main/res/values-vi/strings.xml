@@ -505,6 +505,18 @@
     <string name="just_now">Vừa xong</string>
     <string name="keep_connected">Duy trì kết nối</string>
     <string name="keep_connected_why">Ứng dụng vẫn giữ kết nối khi không có tác vụ nào đang chạy. Bạn sẽ nhận được yêu cầu mới ngay, nhưng điện thoại sẽ tốn pin hơn.</string>
+    <string name="kept_declined">Bạn đã không cho phép gửi.</string>
+    <string name="kept_folder">Không thể gửi thư mục. Hãy yêu cầu agent nén thư mục thành tệp lưu trữ.</string>
+    <string name="kept_no_file">Không có tệp này.</string>
+    <string name="kept_no_phone">Điện thoại đã bị gỡ trên máy tính. Hãy kết nối lại rồi yêu cầu agent gửi lại tệp.</string>
+    <string name="kept_nobody">Tệp này có thể chứa mật khẩu hoặc khóa, và không có ai ở đó để cho phép gửi. Hãy yêu cầu agent gửi lại.</string>
+    <string name="kept_not_a_file">Đây không phải là tệp.</string>
+    <string name="kept_other">Không gửi được tệp. Hãy yêu cầu agent gửi lại.</string>
+    <string name="kept_refused">Cuộc trò chuyện này không được phép đọc tệp nên tệp không được gửi.</string>
+    <string name="kept_stopped">Agent đã bị dừng trước khi gửi tệp.</string>
+    <string name="kept_storage">Máy tính không lưu được thông tin gửi tệp. Hãy kiểm tra dung lượng ổ đĩa của máy tính rồi yêu cầu agent gửi lại.</string>
+    <string name="kept_too_many">Có quá nhiều tệp đang được gửi đến điện thoại. Khi một số tệp đã đến nơi, hãy yêu cầu agent gửi lại.</string>
+    <string name="kept_unreadable">Không đọc được tệp. Hãy kiểm tra quyền của tệp rồi yêu cầu agent gửi lại.</string>
     <string name="key_gone">Đã ngắt kết nối với tất cả máy tính</string>
     <string name="key_gone_why">Khóa kết nối không còn trên điện thoại này. Hãy kết nối lại các máy tính của bạn. Các cuộc trò chuyện và tác vụ vẫn còn trên máy tính.</string>
     <string name="last_connected">Kết nối lần cuối: %1$s</string>
@@ -557,6 +569,7 @@
     <string name="open_conversation">Mở cuộc trò chuyện</string>
     <string name="opening">Đang mở cuộc trò chuyện</string>
     <string name="other_choices">Lựa chọn khác</string>
+    <string name="other_phone">Điện thoại khác</string>
     <string name="other_version">%1$s đang dùng phiên bản Coy khác</string>
     <string name="other_version_why">Máy tính dùng phiên bản %1$s, còn ứng dụng dùng phiên bản %2$s. Hai phiên bản phải giống nhau thì mới kết nối được.</string>
     <string name="own_answer">Nhập câu trả lời của bạn</string>
@@ -639,6 +652,8 @@
     <string name="send_unsure">Không thể xác nhận tin nhắn đã đến nơi hay chưa</string>
     <string name="sending">Đang gửi</string>
     <string name="sends_later">Sẽ gửi khi kết nối lại</string>
+    <string name="sent_elsewhere">Hãy xem tiến độ gửi tệp trên điện thoại (%1$s) hoặc trên máy tính.</string>
+    <string name="sent_forgotten">Không còn thông tin về kết quả gửi.</string>
     <string name="settings">Cài đặt</string>
     <string name="share_computer">Máy tính nhận</string>
     <string name="share_downloads">Thư mục tải xuống</string>
@@ -680,6 +695,7 @@
     <string name="takeover">Bước bạn cần tự thực hiện</string>
     <string name="text_size">Cỡ chữ</string>
     <string name="text_size_sample">Đây là cỡ chữ trong các cuộc trò chuyện. Bạn có thể điều chỉnh thêm từ cỡ chữ đã đặt trên điện thoại.</string>
+    <string name="this_phone">Điện thoại này</string>
     <string name="thought">Đã suy nghĩ</string>
     <string name="to_end">Xuống cuối</string>
     <string name="try_again">Thử lại</string>
