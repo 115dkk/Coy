@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
@@ -629,6 +630,82 @@ test('the notes name the version, what changed since the last one and the files'
     readFileSync(join(work, 'dist/SHA256SUMS'), 'utf8'),
     / {2}coy-setup-c\n[0-9a-f]{64} {2}coy-phone-0\.2\.0\.apk\n$/
   );
+});
+
+// Two stand-ins of the Android SDK and of Java. A key is a file that says "key of <name>", and an app that it signs has the digest of its name.
+test('the app of a release is signed by the key of the ones before it, or stays out', () => {
+  const digest = (name) => createHash('sha256').update(name).digest('hex');
+  const sdk = join(base, 'sdk');
+  const tools = join(sdk, 'build-tools', '37.0.0');
+  mkdirSync(tools, { recursive: true });
+  writeFileSync(
+    join(tools, 'apksigner'),
+    `#!/bin/sh
+if [ "$1" = sign ]; then
+  while [ $# -gt 1 ]; do case "$1" in --ks) store=$2 ;; --out) app=$2 ;; esac; shift; done
+  grep -q '^key of ' "$store" && [ "$PASSWORD" = "$(sed 1d "$store")" ] || exit 1
+  sed -n '1s/^key of //p' "$store" | tr -d '\\n' > "$app"
+else
+  for app; do :; done
+  echo "Signer #1 certificate SHA-256 digest: $(sha256sum < "$app" | cut -d' ' -f1)"
+fi
+`
+  );
+  writeFileSync(join(bin, 'keytool'), `#!/bin/sh\nprintf 'key of the run\\nof-this-run' > "$3"\n`);
+  for (const program of [join(tools, 'apksigner'), join(bin, 'keytool')]) chmodSync(program, 0o755);
+
+  const signed = (before, key, password = 'secret') => {
+    const cwd = mkdtempSync(join(base, 'signed-'));
+    writeFileSync(join(cwd, 'unsigned.apk'), '');
+    const ran = run(scriptOf('phone-app', 'Sign the app'), cwd, {
+      ANDROID_HOME: sdk,
+      RUNNER_TEMP: cwd,
+      VERSION: '0.3.0',
+      SIGNER_BEFORE: before,
+      KEYSTORE: key && Buffer.from(key).toString('base64'),
+      KEYSTORE_PASSWORD: key && password,
+    });
+    assert.equal(ran.status, 0, ran.said);
+    assert.ok(!existsSync(join(cwd, 'key.p12')), 'the key is gone with the step');
+    return { signer: ran.outputs.signer ?? '', error: /^::error::(.*)$/m.exec(ran.said)?.[1] ?? '', said: ran.said };
+  };
+  const mine = 'key of the owner\nsecret';
+  assert.deepEqual([signed('', mine).signer, signed('', mine).error], [digest('the owner'), '']);
+  assert.equal(signed(digest('the owner'), mine).signer, digest('the owner'));
+  assert.equal(
+    signed(digest('the owner'), mine, '\ufeffsecret\r\n').signer,
+    digest('the owner'),
+    'as Windows writes it'
+  );
+
+  const other = signed(digest('the owner'), 'key of somebody else\nsecret');
+  assert.equal(other.signer, '');
+  assert.match(
+    other.error,
+    new RegExp(`signed by ${digest('somebody else')}, and the releases before by ${digest('the owner')}`)
+  );
+  const wrong = signed(digest('the owner'), mine, 'another word');
+  assert.equal(wrong.signer, '');
+  assert.match(wrong.error, /key could not sign/);
+  const none = signed(digest('the owner'), '');
+  assert.deepEqual([none.signer, none.error], ['', '']);
+  assert.match(none.said, /::notice::The app is not signed by the owner's key/);
+});
+
+test('the key that signed the app is written down as Android tells it', () => {
+  const read = scriptOf('phone', 'Read whose key signs the app');
+  const cwd = mkdtempSync(join(base, 'signer-'));
+  mkdirSync(join(cwd, '.github'));
+  const of = (line) => {
+    writeFileSync(join(cwd, '.github', 'release.json'), JSON.stringify(line));
+    return run(read, cwd, {}).outputs.signer;
+  };
+  assert.equal(of({ stage: 'preview' }), '');
+  assert.equal(of({ stage: 'preview', androidSigner: 'ab12' }), 'ab12');
+  const { androidSigner } = JSON.parse(readFileSync(new URL('.github/release.json', ROOT), 'utf8'));
+  if (androidSigner !== undefined) assert.match(androidSigner, /^[0-9a-f]{64}$/);
+  assert.equal(release.jobs['phone-app'].steps.at(1).env.SIGNER_BEFORE, '${{ needs.phone.outputs.signer }}');
+  assert.equal(release.jobs.phone.outputs.signer, '${{ steps.signer.outputs.signer }}');
 });
 
 test('the release builds neither restore nor save a cache', () => {
