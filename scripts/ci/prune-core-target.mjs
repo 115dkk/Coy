@@ -11,21 +11,51 @@
 //   deps/        every file of a workspace package (`libmixdog_core-<hash>.rlib`, `.rmeta`, `.d`), and every executable
 //                (a test binary, a binary of the workspace: a file with no extension, or `.exe` with its `.pdb`)
 //   .fingerprint/ and build/   the directories of a workspace package (`mixdog-core-<hash>`)
-//   incremental/, examples/, and the profile's top-level executables
-// and <target>/nextest. A removed unit is simply built again; a kept one is a dependency that a rebuild would repeat.
+//   incremental/, examples/, and the profile's top-level executables and libraries
+// and <target>/nextest and <target>/tmp. A removed unit is simply built again; a kept one is a dependency that a rebuild would repeat.
+//
+// Since 1.100 cargo keeps each unit in build/<package>/<hash>/ (native/desktop). A workspace package's folder goes there as a whole.
+// With --lockfile the packages are those without a source in it, vendored ones included, and a unit goes too whose version is no longer
+// in it: an entry that began as the one of an older lockfile would otherwise grow with every change.
 //
 // Usage: node scripts/ci/prune-core-target.mjs --target <dir> --profile debug|release
-//          (--packages "<name> <name> ..." | --manifest-path <native/core/Cargo.toml>: the workspace's members from cargo metadata)
+//          (--packages "<name> <name> ..." | --manifest-path <native/core/Cargo.toml>: the workspace's members from cargo metadata
+//           | --lockfile <native/desktop/Cargo.lock>)
 import { execFileSync } from 'node:child_process';
-import { readdirSync, lstatSync, realpathSync, unlinkSync, rmdirSync } from 'node:fs';
+import { readdirSync, readFileSync, lstatSync, realpathSync, unlinkSync, rmdirSync } from 'node:fs';
 import { join, resolve, relative, isAbsolute, parse } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const HASH = /-[0-9a-f]{16}$/;
-const ALLOWED_CI_TARGETS = ['native/core/target', 'native/mixdog-spawn/target'];
+const ALLOWED_CI_TARGETS = ['native/core/target', 'native/desktop/target', 'native/mixdog-spawn/target'];
 
 const underscored = (name) => name.replaceAll('-', '_');
 export const packageNames = (value) => value.split(/\s+/).filter(Boolean);
+
+// What a lockfile says: the packages that are built from this checkout, and of the others `name-version` and the commit.
+export function readLockfile(text) {
+  const own = [];
+  const versions = new Set();
+  const commits = [];
+  for (const part of text.replaceAll('\r\n', '\n').split('[[package]]').slice(1)) {
+    const field = (name) => new RegExp(`^${name} = "(.*)"$`, 'm').exec(part)?.[1];
+    const source = field('source');
+    if (!source) own.push(field('name'));
+    else if (source.startsWith('git+')) commits.push(source.split('#').at(-1));
+    else versions.add(`${field('name')}-${field('version')}`);
+  }
+  if (own.length === 0 || versions.size === 0) throw new Error('not a lockfile of a workspace with dependencies');
+  return { own, versions, commits };
+}
+
+// Whether a unit was compiled from sources that the lockfile no longer has, by the paths in its dependency file. One that names neither
+// a registry nor a git checkout is not judged.
+export function isStale(dependencies, { versions, commits }) {
+  const crate = /[\\/]registry[\\/]src[\\/][^\\/]+[\\/]([^\\/]+)[\\/]/.exec(dependencies)?.[1];
+  if (crate) return !versions.has(crate);
+  const commit = /[\\/]git[\\/]checkouts[\\/][^\\/]+[\\/]([0-9a-f]{7,40})[\\/]/.exec(dependencies)?.[1];
+  return commit !== undefined && !commits.some((locked) => locked.startsWith(commit));
+}
 
 export function resolveVerifiedCacheRoot(target, workspace) {
   const resolved = resolve(target);
@@ -58,16 +88,16 @@ function deletionPlan(path, root, out = []) {
   return out;
 }
 
-export function pruneTarget({ target, profile, packages, cacheRoot }) {
+export function pruneTarget({ target, profile, packages, cacheRoot, locked = null }) {
   if (!['debug', 'release'].includes(profile)) throw new Error('profile must be debug or release');
   if (!cacheRoot || resolve(cacheRoot) !== resolve(target) || resolve(target) === parse(resolve(target)).root)
     throw new Error('target must equal the explicitly verified CI cache root');
   target = resolve(target);
   checked(target, target);
-  return deletePlans(planPrune(target, profile, packages), target);
+  return deletePlans(planPrune(target, profile, packages, locked), target);
 }
 
-function planPrune(target, profile, packages) {
+function planPrune(target, profile, packages, locked) {
   const plans = [];
   const planned = new Set();
   const remove = (path) => {
@@ -112,14 +142,25 @@ function planPrune(target, profile, packages) {
       if (names.has(underscored(entry.replace(HASH, '')))) remove(join(dir, kind, entry));
     }
   }
+  if (locked) {
+    for (const name of list(join(dir, 'build'))) {
+      const units = join(dir, 'build', name);
+      if (HASH.test(name) || planned.has(units)) continue;
+      for (const unit of list(units)) {
+        const out = join(units, unit, 'out');
+        const file = list(out).find((entry) => entry.endsWith('.d'));
+        if (file && isStale(readFileSync(join(out, file), 'utf8'), locked)) remove(join(units, unit));
+      }
+    }
+  }
   for (const entry of ['incremental', 'examples']) {
     if (list(dir).includes(entry)) remove(join(dir, entry));
   }
   for (const entry of list(dir)) {
-    if (entry.endsWith('.exe') || entry.endsWith('.pdb') || entry.endsWith('.d')) remove(join(dir, entry));
+    if (/\.(exe|pdb|d|rlib|rmeta|dll|lib|exp|so)$/.test(entry)) remove(join(dir, entry));
     else if (checked(join(dir, entry), target).isFile() && !entry.includes('.')) remove(join(dir, entry));
   }
-  if (list(target).includes('nextest')) remove(join(target, 'nextest'));
+  for (const entry of ['nextest', 'tmp']) if (list(target).includes(entry)) remove(join(target, entry));
   return plans;
 }
 
@@ -135,40 +176,37 @@ function deletePlans(plans, target) {
   return removed;
 }
 
+function workspaceMembers(manifest) {
+  const options = { cwd: resolve(manifest, '..'), encoding: 'utf8', maxBuffer: 1 << 28 };
+  const given = [
+    'metadata',
+    '--locked',
+    '--offline',
+    '--no-deps',
+    '--format-version',
+    '1',
+    '--manifest-path',
+    resolve(manifest),
+  ];
+  return JSON.parse(execFileSync('cargo', given, options)).packages.map((pkg) => pkg.name);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = Object.fromEntries(
     process.argv.slice(2).flatMap((arg, i, all) => (arg.startsWith('--') ? [[arg.slice(2), all[i + 1]]] : []))
   );
-  if (!args.target || !args.profile || !(args.packages || args['manifest-path']))
+  if (!args.target || !args.profile || !(args.packages || args['manifest-path'] || args.lockfile))
     throw new Error(
-      'usage: --target <dir> --profile <debug|release> (--packages "<names>" | --manifest-path <Cargo.toml>)'
+      'usage: --target <dir> --profile <debug|release> (--packages "<names>" | --manifest-path <Cargo.toml> | --lockfile <Cargo.lock>)'
     );
   if (process.env.GITHUB_ACTIONS !== 'true' || !process.env.GITHUB_WORKSPACE)
     throw new Error('cache pruning is restricted to GitHub Actions workspaces');
   const cacheRoot = resolveVerifiedCacheRoot(args.target, process.env.GITHUB_WORKSPACE);
+  const locked = args.lockfile ? readLockfile(readFileSync(args.lockfile, 'utf8')) : null;
   const packages = args.packages
     ? packageNames(args.packages)
-    : JSON.parse(
-        execFileSync(
-          'cargo',
-          [
-            'metadata',
-            '--locked',
-            '--offline',
-            '--no-deps',
-            '--format-version',
-            '1',
-            '--manifest-path',
-            resolve(args['manifest-path']),
-          ],
-          {
-            cwd: resolve(args['manifest-path'], '..'),
-            encoding: 'utf8',
-            maxBuffer: 1 << 28,
-          }
-        )
-      ).packages.map((pkg) => pkg.name);
-  const removed = pruneTarget({ target: args.target, profile: args.profile, packages, cacheRoot });
+    : (locked?.own ?? workspaceMembers(args['manifest-path']));
+  const removed = pruneTarget({ target: args.target, profile: args.profile, packages, cacheRoot, locked });
   console.log(
     `[prune-core-target] removed ${removed.entries} entries, ${(removed.bytes / 1048576).toFixed(0)} MiB, from ${args.target}/${args.profile}`
   );
