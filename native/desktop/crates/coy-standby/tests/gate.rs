@@ -292,7 +292,7 @@ fn when_the_first_one_dies_before_it_can_be_reached_another_takes_over() {
 #[test]
 fn a_version_that_hangs_gives_way_to_the_one_before() {
     let mut trial = Trial::installed(&["0.1.0", "0.2.0"]);
-    trial.does("hangs-0.2.0 arrives");
+    trial.does("hurries hangs-0.2.0 arrives");
     trial.start_many(5, &["--clicked"]);
     trial.until_noted("up 0.1.0", 1);
     trial.until_noted("handed over", 2);
@@ -306,7 +306,7 @@ fn a_version_that_hangs_gives_way_to_the_one_before() {
 #[test]
 fn one_that_hangs_ends_by_itself() {
     let mut trial = Trial::unpacked();
-    trial.does("hangs");
+    trial.does("hurries hangs");
     trial.start(&[]);
     assert_eq!(trial.children[0].wait().unwrap().code(), Some(coy_standby::STUCK_CODE));
     trial.does("");
@@ -329,7 +329,7 @@ fn one_that_was_killed_is_in_nobodys_way() {
 #[test]
 fn one_that_does_not_answer_is_ended_only_when_the_person_says_so() {
     for mut trial in [Trial::installed(&["0.1.0", "0.2.0"]), Trial::unpacked()] {
-        trial.does("mute asks");
+        trial.does("hurries mute asks");
         trial.start(&[]);
         trial.until("it is up", |trial| trial.notes().iter().any(|(_, note)| note.starts_with("up")));
         let one = trial.until_one_runs();
@@ -337,7 +337,7 @@ fn one_that_does_not_answer_is_ended_only_when_the_person_says_so() {
         trial.until_noted("leaves it", 1);
         assert_eq!(trial.until_one_runs(), one, "it is still there");
         assert_eq!((trial.count("silent"), trial.count("handed over")), (1, 9), "ten starts are one question");
-        trial.does("mute");
+        trial.does("hurries mute");
         trial.start(&[]);
         trial.until_noted("ended it", 1);
         trial.until("Coy is there again", |trial| trial.notes().iter().filter(|(_, note)| note.starts_with("up")).count() == 2);

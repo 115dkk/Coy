@@ -7,6 +7,8 @@
 //! - `mute`: it takes over from nobody, as a window that stands still.
 //! - `joins`: it becomes version 0.1.0, as when the core of that one still works for somebody.
 //! - `restarts`: it ends as soon as there is a file `restart`, and starts Coy again.
+//! - `hurries`: what it waits for has to come within a few seconds. On a computer that is busy, that says something only of one that hangs or is
+//!   mute.
 //! - `asks`: where one does not answer, it asks for a while and then lets it be. Otherwise it ends that one and starts Coy again.
 //!
 //! A word with a version after it, as `hangs-0.2.0`, is for that version alone. It is up until there is a file `end`. Called `Coy` it is the
@@ -86,7 +88,9 @@ impl StandsIn {
         let words = |given: &Given| given.arguments.iter().map(|argument| argument.to_string_lossy()).collect::<Vec<_>>().join("|");
         self.note(&format!("starts {name} {}", words(&given)));
         let mut gate = Gate::of(&self.runtime, around.clone());
-        (gate.stuck_after, gate.answers_within) = (Duration::from_secs(6), Duration::from_secs(2));
+        if self.does("hurries") {
+            (gate.stuck_after, gate.answers_within) = (Duration::from_secs(6), Duration::from_secs(2));
+        }
         if std::env::var_os("COY_STAND_IN_NO_LOCKS").is_some() {
             gate = gate.without_locks();
         }
@@ -136,7 +140,7 @@ impl StandsIn {
         if let Some((home, version)) = around.as_ref().filter(|_| self.does("arrives")) {
             home.arrived(version).expect("the state can be written");
         }
-        let until = Instant::now() + Duration::from_secs(40);
+        let until = Instant::now() + Duration::from_secs(120);
         while !self.beside("end").exists() && Instant::now() < until {
             if self.does("restarts") && self.beside("restart").exists() {
                 let _ = std::fs::remove_file(self.beside("restart"));

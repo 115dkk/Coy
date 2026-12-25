@@ -131,7 +131,7 @@ pub fn go_in(here: &Here) -> UnboundedReceiver<Visit> {
         };
         if let Some((home, version)) = here.home.as_ref().filter(|_| joins).and_then(|home| Some((home, to_join(here, home)?))) {
             joins = false;
-            log::info!("updates: {version} works, so this becomes its desktop");
+            log::info!("updates: {version} is in use, so this becomes a desktop of it");
             // The other version goes in itself.
             drop(door);
             // Nothing is known of this version by it. If that cannot be written down, this counts as a start that failed, and the next one may be better.

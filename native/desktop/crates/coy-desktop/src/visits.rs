@@ -20,9 +20,12 @@ fn take(visit: Visit, cx: &mut App) {
     let last = || cx.window_stack()?.into_iter().next();
     // Without a window the program is about to end. The later start hears that, and goes on as soon as this one is gone.
     let Some(window) = cx.active_window().or_else(last).or_else(|| cx.windows().into_iter().next()) else { return };
-    let shown = window.update(cx, |_, window, _| match &visit.given.token {
-        Some(token) => window.activate_window_by(token),
-        None => window.activate_window(),
+    let shown = window.update(cx, |_, window, _| {
+        if let Some(token) = &visit.given.token {
+            window.activate_window_by(token);
+        }
+        // Also with a token, which can be an old one: a terminal inherits that of the program that it was started from.
+        window.activate_window();
     });
     if let Err(error) = shown {
         return log::info!("the window could not be shown to a later start: {error}");
