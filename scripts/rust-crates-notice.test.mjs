@@ -97,7 +97,7 @@ test('the engine header names its program, lockfile and targets, and where the s
   assert.match(header, /^Rust crates linked into coy-engine, the browser engine/);
   assert.match(header, /native\/coy-engine\/Cargo\.lock/);
   assert.match(header, /x86_64-pc-windows-msvc\) and Linux/);
-  assert.match(header, /Mozilla Public License 2\.0[^]*https:\/\/crates\.io\/crates\/<name>\/<version>/);
+  assert.match(header, /Mozilla Public License 2\.0[\s\S]*https:\/\/crates\.io\/crates\/<name>\/<version>/);
   // The licence asks for the source of what was changed, and that is not on crates.io.
   const copies = readdirSync(new URL('../native/coy-engine/vendor/', import.meta.url), { withFileTypes: true });
   const changed = copies.filter((entry) => entry.isDirectory()).map(({ name }) => name);
