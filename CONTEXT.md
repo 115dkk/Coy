@@ -203,7 +203,11 @@ The one file that a person downloads (`coy-setup`). It installs Coy into the hom
 _Avoid_: installer (Windows Installer and the updates of the desktop are something else)
 
 **Arrive**:
-What a version does when its desktop has reached its core. A start that ends without it has failed.
+What a version does when its desktop has reached its core. A start that ends without it has failed, unless it handed over.
+
+**Gate**:
+What makes one start of Coy the desktop of its core and has every later one hand over to it and end (`coy-standby`, ADR 0033). It lies in the folder where the core says how it is reached, not in the Home, so an unpacked Coy has one as well.
+_Avoid_: single instance, mutex
 
 **Proof**:
 The file beside a release's archives (`coy-<version>.sigstore.json`) that shows that the release workflow on `main` made them. An installed Coy takes nothing without it.
