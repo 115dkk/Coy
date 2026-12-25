@@ -435,7 +435,6 @@
   "The site may be down for a moment. Try again later.": "Puede que el sitio no esté disponible en este momento. Inténtalo más tarde.",
   "{{address}} does not answer.": "{{address}} no responde.",
   "There is no connection to {{address}}.": "No hay conexión con {{address}}.",
-  "Check your internet connection.": "Comprueba tu conexión a internet.",
   "{{address}} leads to this computer or to a device in your network.": "{{address}} lleva a este equipo o a un dispositivo de tu red.",
   "Such an address does not open here. Open it in your browser.": "Este tipo de direcciones no se abre aquí. Ábrela en tu navegador.",
   "{{address}} could not be reached through the proxy.": "No se pudo acceder a {{address}} a través del proxy.",

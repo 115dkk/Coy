@@ -435,7 +435,6 @@
   "The site may be down for a moment. Try again later.": "网站可能暂时无法访问。请稍后重试。",
   "{{address}} does not answer.": "{{address}} 没有响应。",
   "There is no connection to {{address}}.": "无法连接到 {{address}}。",
-  "Check your internet connection.": "请检查网络连接。",
   "{{address}} leads to this computer or to a device in your network.": "{{address}} 指向这台电脑或您网络中的设备。",
   "Such an address does not open here. Open it in your browser.": "这类地址无法在此处打开。请在浏览器中打开。",
   "{{address}} could not be reached through the proxy.": "无法通过代理访问 {{address}}。",

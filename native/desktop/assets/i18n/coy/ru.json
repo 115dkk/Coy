@@ -435,7 +435,6 @@
   "The site may be down for a moment. Try again later.": "Возможно, сайт временно недоступен. Повторите попытку позже.",
   "{{address}} does not answer.": "{{address}} не отвечает.",
   "There is no connection to {{address}}.": "Нет подключения к {{address}}.",
-  "Check your internet connection.": "Проверьте подключение к интернету.",
   "{{address}} leads to this computer or to a device in your network.": "{{address}} ведёт на этот компьютер или на устройство в вашей сети.",
   "Such an address does not open here. Open it in your browser.": "Такие адреса здесь не открываются. Откройте его в браузере.",
   "{{address}} could not be reached through the proxy.": "Не удалось подключиться к {{address}} через прокси.",

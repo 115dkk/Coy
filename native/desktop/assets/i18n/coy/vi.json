@@ -435,7 +435,6 @@
   "The site may be down for a moment. Try again later.": "Trang web có thể đang tạm ngừng. Hãy thử lại sau.",
   "{{address}} does not answer.": "{{address}} không phản hồi.",
   "There is no connection to {{address}}.": "Không có kết nối tới {{address}}.",
-  "Check your internet connection.": "Hãy kiểm tra kết nối internet.",
   "{{address}} leads to this computer or to a device in your network.": "{{address}} dẫn tới máy tính này hoặc một thiết bị trong mạng của bạn.",
   "Such an address does not open here. Open it in your browser.": "Địa chỉ như vậy không mở được ở đây. Hãy mở trong trình duyệt.",
   "{{address}} could not be reached through the proxy.": "Không thể kết nối tới {{address}} qua proxy.",

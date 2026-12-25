@@ -435,7 +435,6 @@
   "The site may be down for a moment. Try again later.": "サイトが一時的に停止している可能性があります。しばらくしてからもう一度お試しください。",
   "{{address}} does not answer.": "{{address}} から応答がありません。",
   "There is no connection to {{address}}.": "{{address}} に接続できません。",
-  "Check your internet connection.": "インターネット接続を確認してください。",
   "{{address}} leads to this computer or to a device in your network.": "{{address}} はこのコンピューターまたは同じネットワークの機器につながります。",
   "Such an address does not open here. Open it in your browser.": "このようなアドレスはここでは開けません。ブラウザーで開いてください。",
   "{{address}} could not be reached through the proxy.": "プロキシ経由で {{address}} に接続できませんでした。",

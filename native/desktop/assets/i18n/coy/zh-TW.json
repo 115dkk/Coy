@@ -435,7 +435,6 @@
   "The site may be down for a moment. Try again later.": "網站可能暫時無法使用。請稍後再試。",
   "{{address}} does not answer.": "{{address}} 沒有回應。",
   "There is no connection to {{address}}.": "無法連線到 {{address}}。",
-  "Check your internet connection.": "請檢查網路連線。",
   "{{address}} leads to this computer or to a device in your network.": "{{address}} 會連到這台電腦或您網路中的裝置。",
   "Such an address does not open here. Open it in your browser.": "這類網址無法在此開啟。請在瀏覽器中開啟。",
   "{{address}} could not be reached through the proxy.": "無法透過 Proxy 連線到 {{address}}。",
