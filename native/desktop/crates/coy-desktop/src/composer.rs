@@ -31,6 +31,7 @@ use crate::plan_line::PlanLine;
 use crate::project::{self, Place};
 use crate::run_strip::RunStrip;
 use crate::settings::Category;
+use crate::steps_strip::StepsStrip;
 use crate::strings::{self, I18n, elapsed, t};
 use crate::task_folder::{Own, chip::FolderChip, choice::FolderChoice};
 use crate::theme::AppTheme;
@@ -190,6 +191,7 @@ pub struct Composer {
     stops: bool,
     queued: Vec<Queued>,
     goal: Entity<GoalStrip>,
+    steps: Entity<StepsStrip>,
     runs: Entity<RunStrip>,
     /// How full the session's context is.
     context: Option<ContextUse>,
@@ -289,6 +291,7 @@ impl Composer {
             stops: false,
             queued: Vec::new(),
             goal: cx.new(|_| GoalStrip::default()),
+            steps: cx.new(|_| StepsStrip::default()),
             runs: cx.new(|_| RunStrip::default()),
             context: None,
             context_open: false,
@@ -803,6 +806,11 @@ impl Composer {
         self.folder_chip.update(cx, |chip, cx| chip.set(task, cx));
     }
 
+    /// How far the agent is with its steps, over the field.
+    pub fn steps(&self) -> &Entity<StepsStrip> {
+        &self.steps
+    }
+
     /// The runs of ultracode over the field.
     pub fn runs(&self) -> &Entity<RunStrip> {
         &self.runs
@@ -1233,6 +1241,7 @@ impl Render for Composer {
             // As the line of the turn: while the connection is down nobody knows how they stand.
             .children(self.blocked.is_none().then(|| self.runs.clone()))
             .child(self.goal.clone())
+            .children(self.blocked.is_none().then(|| self.steps.clone()))
             .children(queue)
             .child(card)
             .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
