@@ -755,6 +755,12 @@ pub trait Tool: Send + Sync {
         None
     }
 
+    /// What the call would do, in the core's own words and facts, where its name and arguments do not show it: a judge that weighs
+    /// the call before it runs (auto mode) reads it beside them. It looks and changes nothing, and it asks nobody.
+    async fn effect(&self, _cwd: &std::path::Path, _args: &JsonValue) -> Option<JsonValue> {
+        None
+    }
+
     /// Set by a tool that is only the name of another tool's call (the bridge's `call_tool`): the
     /// loop replaces such a call by its target before anything judges it, so every layer sees the
     /// target itself (Node `resolveExecutionToolCalls`).
