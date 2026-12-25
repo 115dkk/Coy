@@ -8,7 +8,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use coy_release::{Error, Version};
+use coy_release::Version;
 
 use super::state::{Choice, Doing, Kind, Seen};
 use super::words::{self, notice_of, page_of, words_of};
@@ -39,7 +39,7 @@ impl SelectItem for Item {
 
 /// What this Coy can do with a newer version. One that was unpacked by hand does nothing by itself.
 fn choices(kind: Kind) -> &'static [Choice] {
-    if kind == Kind::Installed { &[Choice::ByItself, Choice::Tell, Choice::Never] } else { &[Choice::Tell, Choice::Never] }
+    if kind.downloads() { &[Choice::ByItself, Choice::Tell, Choice::Never] } else { &[Choice::Tell, Choice::Never] }
 }
 
 /// What holds of that: the choice may have been made in another Coy.
@@ -59,7 +59,7 @@ impl UpdatesPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let updates = Updates::of(cx);
         let kind = updates.read(cx).seen().kind;
-        let items = choices(kind).iter().map(|choice| Item { choice: *choice, label: t(cx, words::choice(*choice).0) }).collect();
+        let items = choices(kind).iter().map(|choice| Item { choice: *choice, label: t(cx, words::choice(*choice, kind).0) }).collect();
         let choices = cx.new(|cx| SelectState::new(items, None, window, cx));
         let subscriptions = [
             cx.observe(&updates, |_, _, cx| cx.notify()),
@@ -95,6 +95,14 @@ impl UpdatesPanel {
             }
             return button(words::restart(in_the_way), Look::Primary, |_, cx| cx.emit(UpdatesEvent::Restart), cx);
         }
+        if seen.putting_in {
+            return Some(act(cx, "Installing…", Look::Primary, false).into_any_element());
+        }
+        if seen.can_put_in().is_some() {
+            // Whoever has no administrator at hand is not called on again. The button is there for the one who comes by.
+            let look = if seen.without_rights { Look::Plain } else { Look::Primary };
+            return button("Install for all accounts", look, Updates::put_in, cx);
+        }
         if let Some(newer) = seen.newer.as_ref().filter(|_| seen.kind == Kind::Unpacked) {
             let page = page_of(newer);
             let button = act(cx, "Open the download page", Look::Primary, true);
@@ -107,7 +115,7 @@ impl UpdatesPanel {
             return None;
         }
         // Another window is at it, and its version appears here.
-        if seen.trouble.as_ref().is_some_and(|trouble| trouble.error == Error::Busy) {
+        if seen.is_busy() {
             return None;
         }
         if seen.can_look() {
@@ -148,16 +156,16 @@ impl UpdatesPanel {
         let select = Select::new(&self.choices).id("new-versions").accessibility_label(title.clone());
         let help = match (seen.kind, holds(seen)) {
             (Kind::Unpacked, Choice::Tell) => "A mark at the lower left says that there is a new version.",
-            (_, choice) => words::choice(choice).1,
+            (kind, choice) => words::choice(choice, kind).1,
         };
         widgets::setting(title, Some(t(cx, help)), div().w(px(200.)).child(select), true, app)
     }
 
     fn ask_to_go_back(&mut self, to: &Version, window: &mut Window, cx: &mut Context<Self>) {
-        let (to, from) = (to.to_string(), self.updates.read(cx).seen().running.to_string());
+        let (to, from, kind) = (to.to_string(), self.updates.read(cx).seen().running.to_string(), self.updates.read(cx).seen().kind);
         let versions = [("to", coy_i18n::Arg::Str(&to)), ("from", coy_i18n::Arg::Str(&from))];
         let restarts = t(cx, if self.updates.read(cx).in_the_way.is_some() { "Coy restarts when the work is done." } else { "Coy restarts." });
-        let after = t_with(cx, "After that {{from}} is not installed again by itself. Other new versions still are, as chosen under New versions.", &versions);
+        let after = t_with(cx, words::after_going_back(kind), &versions);
         let question = Question {
             title: t_with(cx, "Go back to {{to}}?", &versions),
             about: format!("{restarts} {after}").into(),
@@ -175,11 +183,12 @@ impl UpdatesPanel {
             this.back = !this.back;
             cx.notify();
         }));
+        let kind = seen.kind;
         let card = self.back.then(|| {
-            let (name, free) = (SharedString::from(format!("Coy {previous}")), seen.doing == Doing::Nothing);
+            let (name, free) = (SharedString::from(format!("Coy {previous}")), seen.doing == Doing::Nothing && !seen.putting_in);
             let back = widgets::button("go-back", t(cx, "Go back to this version"), Look::Plain, free, app);
             let back = if free { back.on_click(cx.listener(move |this, _, window, cx| this.ask_to_go_back(&previous, window, cx))) } else { back };
-            let help = t(cx, "It is kept until the version that runs now has worked for a day.");
+            let help = t(cx, words::before(kind));
             widgets::card(vec![widgets::setting(name, Some(help), back, true, app)], app)
         });
         Some(v_flex().w_full().gap(px(12.)).child(h_flex().child(title)).children(card).into_any_element())

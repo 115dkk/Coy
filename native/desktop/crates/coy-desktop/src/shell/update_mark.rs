@@ -1,5 +1,6 @@
 //! The small mark above Settings that is there when something is to be done about a newer version of Coy, and what the person can do from it:
-//! have Coy started again, now or when nothing is in the way. What is known of the versions is in `updates.rs`.
+//! have Coy started again, now or when nothing is in the way, and before that have the version put in where all accounts share Coy. What is
+//! known of the versions is in `updates.rs`.
 
 use std::time::Duration;
 
@@ -23,6 +24,8 @@ pub(super) struct UpdateMark {
     updates: Entity<Updates>,
     shown: Option<Mark>,
     open: bool,
+    /// The person has had the version put in from here, and hears here what came of it for as long as this is open.
+    asked: bool,
     /// The last key in a message field.
     pub(super) typed: Option<Instant>,
     /// Looks whether the restart can come, for as long as the person wants it.
@@ -35,23 +38,18 @@ impl UpdateMark {
     pub(super) fn new(window: &Window, cx: &mut Context<Shell>) -> (Self, [Subscription; 2]) {
         let updates = Updates::of(cx);
         let subscriptions = [
-            cx.observe(&updates, |shell, updates, cx| {
-                let mark = updates.read(cx).mark();
-                // How far a download is, is drawn in About alone.
-                if shell.update.shown != mark {
-                    shell.update.open &= mark.is_some();
-                    shell.update.shown = mark;
-                    shell.note_what_is_in_the_way(cx);
-                }
+            cx.observe(&updates, |shell, _, cx| {
+                shell.look_at_the_mark(cx);
                 cx.notify();
             }),
             cx.subscribe_in(&updates, window, |shell, _, event: &UpdatesEvent, window, cx| match event {
-                UpdatesEvent::Restart => shell.restart(window, cx),
+                UpdatesEvent::Restart => shell.restart(None, window, cx),
+                UpdatesEvent::RestartLater => shell.restart(shell.writes(), window, cx),
                 UpdatesEvent::Stay => shell.stay(cx),
             }),
         ];
         let fell_back = start::here().and_then(|here| here.fell_back_from.as_ref()).map(|version| version.to_string().into());
-        (UpdateMark { updates, shown: None, open: false, typed: None, waiting: None, fell_back }, subscriptions)
+        (UpdateMark { updates, shown: None, open: false, asked: false, typed: None, waiting: None, fell_back }, subscriptions)
     }
 }
 
@@ -67,6 +65,31 @@ impl UpdateMark {
 }
 
 impl Shell {
+    /// Shows the mark that there is now, or takes it away.
+    fn look_at_the_mark(&mut self, cx: &mut Context<Self>) {
+        let mark = self.update.updates.read(cx).mark(self.update.asked);
+        // How far a download is, is drawn in About alone.
+        if self.update.shown != mark {
+            self.update.open &= mark.is_some();
+            self.update.asked &= mark.is_some();
+            self.update.shown = mark;
+            self.note_what_is_in_the_way(cx);
+        }
+    }
+
+    /// Opens or closes what stands beside the mark. What was only an answer to the button there goes with it.
+    fn open_beside_the_mark(&mut self, open: bool, cx: &mut Context<Self>) {
+        (self.update.open, self.update.asked) = (open, false);
+        self.look_at_the_mark(cx);
+        self.note_what_is_in_the_way(cx);
+        cx.notify();
+    }
+
+    /// Whether the person is in the middle of a sentence.
+    fn writes(&self) -> Option<WaitsFor> {
+        self.update.typed.is_some_and(|at| at.elapsed() < WRITES).then_some(WaitsFor::Keys)
+    }
+
     /// What has to end before Coy starts again. A restart never cuts off a turn, in whichever tab or client it runs, and asks no question away.
     fn in_the_way(&self) -> Option<WaitsFor> {
         let Some(core) = self.core.as_ref().filter(|_| self.state.status == LinkStatus::Ready) else {
@@ -116,9 +139,9 @@ impl Shell {
         });
     }
 
-    /// Starts Coy again, at once or as soon as nothing is in the way.
-    fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let in_the_way = self.in_the_way();
+    /// Starts Coy again, at once or as soon as nothing is in the way. `also` is something else that is.
+    fn restart(&mut self, also: Option<WaitsFor>, window: &mut Window, cx: &mut Context<Self>) {
+        let in_the_way = self.in_the_way().or(also);
         if in_the_way.is_none() {
             return self.start_again(window, cx);
         }
@@ -129,8 +152,7 @@ impl Shell {
             loop {
                 cx.background_executor().timer(LOOKS).await;
                 let looked = this.update_in(cx, |shell, window, cx| {
-                    let writes = shell.update.typed.is_some_and(|at| at.elapsed() < WRITES).then_some(WaitsFor::Keys);
-                    let in_the_way = shell.in_the_way().or(writes);
+                    let in_the_way = shell.in_the_way().or(shell.writes());
                     shell.say_what_is_in_the_way(in_the_way, cx);
                     calm = if in_the_way.is_none() { calm + 1 } else { 0 };
                     if calm >= CALM {
@@ -164,18 +186,14 @@ impl Shell {
         let (waits, in_the_way) = (self.update.updates.read(cx).waits, self.update.updates.read(cx).in_the_way);
         let (icon, ink) = match mark {
             Mark::Unproven(_) => (Lucide::ShieldAlert, app.danger),
-            _ if waits => (Lucide::ClockArrowUp, app.accent_ink),
+            _ if waits || self.update.updates.read(cx).seen().putting_in => (Lucide::ClockArrowUp, app.accent_ink),
             _ => (Lucide::CircleArrowUp, app.accent_ink),
         };
         let title = t(cx, words::title(&mark, &self.update.updates.read(cx).seen().running));
         let button = Button::new("rail-update").ghost().w(px(36.)).h(px(36.)).p_0().accessibility_label(title.clone());
         let button = button.child(Icon::new(icon).size(px(20.)).text_color(ink)).when(!self.update.open, |button| button.tooltip(title.clone()));
         let popover = Popover::new("update-popover").anchor(Anchor::BottomLeft).open(self.update.open).trigger(button);
-        let popover = popover.on_open_change(cx.listener(|this, open: &bool, _, cx| {
-            this.update.open = *open;
-            this.note_what_is_in_the_way(cx);
-            cx.notify();
-        }));
+        let popover = popover.on_open_change(cx.listener(|this, open: &bool, _, cx| this.open_beside_the_mark(*open, cx)));
         let popover = popover.when(self.update.open, |popover| popover.child(self.about_update(&mark, title, waits, in_the_way, app, cx)));
         Some(div().w(px(47.)).h(px(44.)).flex_none().flex().items_center().justify_center().child(popover).into_any_element())
     }
@@ -196,16 +214,28 @@ impl Shell {
         // Always the same one, whatever it does now: it keeps the keys. If they went to the message field when it changes, the Esc that is to close
         // this would stop a turn.
         let button = |cx: &App, label: &str, look: Look| widgets::button("update-act", t(cx, label), look, true, app);
+        // Nothing can be pressed while the setup is at it, and the keys stay all the same.
+        let at_it = |cx: &App, label: &str| widgets::button("update-act", t(cx, label), Look::Primary, false, app).tab_index(0);
+        let seen = self.update.updates.read(cx).seen();
         let button = match mark {
+            Mark::Waiting(_) if seen.putting_in => at_it(cx, "Installing…"),
+            Mark::Waiting(_) if seen.is_busy() => at_it(cx, "Install for all accounts"),
+            Mark::Waiting(_) => button(cx, "Install for all accounts", Look::Primary).on_click(cx.listener(|this, _, _, cx| {
+                this.update.asked = true;
+                this.update.updates.update(cx, |updates, cx| updates.put_in(cx));
+            })),
+            Mark::WithoutRights(_) | Mark::Again(_) => {
+                button(cx, "Close", Look::Plain).on_click(cx.listener(|this, _, _, cx| this.open_beside_the_mark(false, cx)))
+            }
             Mark::Ready(_) if waits => button(cx, "Cancel", Look::Plain).on_click(cx.listener(|this, _, _, cx| this.stay(cx))),
-            Mark::Ready(_) => button(cx, words::restart(in_the_way), Look::Primary).on_click(cx.listener(|this, _, window, cx| this.restart(window, cx))),
+            Mark::Ready(_) => button(cx, words::restart(in_the_way), Look::Primary).on_click(cx.listener(|this, _, window, cx| this.restart(None, window, cx))),
             Mark::Offered(_) => button(cx, "Download now", Look::Primary).on_click(move |_, _, cx| updates.update(cx, |updates, cx| updates.take(cx))),
             Mark::ByHand(_) | Mark::Unproven(_) => {
                 let page = page.clone();
                 button(cx, "Open the download page", Look::Primary).on_click(move |_, _, cx| cx.open_url(&page))
             }
         };
-        let about = in_the_way.filter(|_| waits).map_or_else(|| words::about(mark, self.update.updates.read(cx).seen().kind), words::waiting);
+        let about = in_the_way.filter(|_| waits).map_or_else(|| words::about(mark, self.update.updates.read(cx).seen()), words::waiting);
         let name = SharedString::from(format!("Coy {version}"));
         let head = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title);
         let line = h_flex().w_full().flex_wrap().gap_x(px(12.)).justify_between().text_size(app.font_meta).line_height(app.line_meta);

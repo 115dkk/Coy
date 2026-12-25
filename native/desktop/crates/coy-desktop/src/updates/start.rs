@@ -60,7 +60,7 @@ pub fn look_around(release: &str) -> &'static Here {
         let (home, found) = around.unzip();
         let built_as = version(release).unwrap_or(Version::new(0, 0, 0));
         Here {
-            kind: if home.is_some() { Kind::Installed } else { if_unpacked(unpacked) },
+            kind: kind(home.as_ref(), unpacked),
             version: found.unwrap_or(built_as),
             home,
             fell_back_from: fell_back_from(std::env::args_os().skip(1)),
@@ -71,8 +71,13 @@ pub fn look_around(release: &str) -> &'static Here {
     })
 }
 
-fn if_unpacked(unpacked: bool) -> Kind {
-    if unpacked { Kind::Unpacked } else { Kind::NoRelease }
+fn kind(home: Option<&Home>, unpacked: bool) -> Kind {
+    match home {
+        Some(home) if home.is_shared() => Kind::Shared,
+        Some(_) => Kind::Installed,
+        None if unpacked => Kind::Unpacked,
+        None => Kind::NoRelease,
+    }
 }
 
 /// `None` in a program that has not looked around: the pairing screen, and a test.
@@ -401,6 +406,8 @@ mod tests {
         let there = || std::fs::read_dir(&root).unwrap().count();
         let before = there();
         let [one, other] = ["one", "other"].map(|person| Home::at(&root).with_part(folder.path().join(person)));
+        assert_eq!((kind(Some(&one), true), kind(Some(&Home::at(folder.path())), true)), (Kind::Shared, Kind::Installed));
+        assert_eq!((kind(None, true), kind(None, false)), (Kind::Unpacked, Kind::NoRelease));
         let window = one.window_lock().unwrap();
         window.try_lock_shared().unwrap();
         assert!(a_window_is_open(&one) && !a_window_is_open(&other));
