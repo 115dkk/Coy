@@ -4,6 +4,8 @@
 //!
 //! The engine's own folders are opened to that token by name (`grounds.rs`), and what is the other engine's is shut to it by name (`names.rs`). It is
 //! not an AppContainer, which Windows would cut off from `localhost`.
+#[cfg(feature = "around")]
+mod around;
 mod entries;
 mod grounds;
 mod lure;
@@ -27,6 +29,8 @@ use windows_sys::Win32::System::Registry::RegDisablePredefinedCache;
 use windows_sys::Win32::System::Threading::{ProcessStrictHandleCheckPolicy, SetEvent, SetProcessMitigationPolicy};
 
 use crate::{Bait, Grounds, Unfenced};
+#[cfg(feature = "around")]
+pub use around::{How, around, held};
 pub use lure::Lure;
 use names::worked;
 

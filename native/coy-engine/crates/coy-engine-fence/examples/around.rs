@@ -5,7 +5,10 @@
 //! around <program> <arguments>
 //! ```
 //!
-//! With `--serve` it stands in for `coy-engine` (`COY_ENGINE_BIN` names a script that calls it) and takes the profile from the core's line, which
+//! On Windows `around <how> <profile> <program> <arguments>`, where `<how>` is one of the names of `How`: `fence` is all of it, `low` the low
+//! level alone. `around held <process>…` says what holds each of these.
+//!
+//! On Linux, with `--serve` it stands in for `coy-engine` (`COY_ENGINE_BIN` names a script that calls it) and takes the profile from the core's line, which
 //! it hands on. With `--guest <channel> <address> <profile>` it is the engine of a self test. What such an engine makes in the temporary folder it
 //! finds in its folder for frames.
 #![allow(clippy::unwrap_used, reason = "a trial stops with a panic")]
@@ -49,5 +52,30 @@ fn main() {
     panic!("the engine did not start: {}", engine.exec());
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn main() {
+    use std::path::PathBuf;
+
+    use coy_engine_fence::{Grounds, How, around, held};
+
+    let mut args = std::env::args_os().skip(1);
+    let how = args.next().and_then(|how| how.into_string().ok()).expect("how");
+    if how == "held" {
+        for process in args {
+            let process = process.to_str().unwrap();
+            eprintln!("{process}: {}", held(process.parse().unwrap()).unwrap_or_else(|error| error.to_string()));
+        }
+        return;
+    }
+    let how = How::named(&how).expect("a name of `How`");
+    let profile = PathBuf::from(args.next().expect("the profile"));
+    let program = PathBuf::from(args.next().expect("the program that the fence is for"));
+    let beside = |name: &str| profile.parent().unwrap().join(name);
+    let grounds = Grounds { read: vec![beside("picked")], write: vec![profile.clone()], share: vec![beside("frames")], ..Grounds::default() };
+    let code = around(&grounds, how, &program, &args.collect::<Vec<_>>()).unwrap();
+    eprintln!("behind the fence it ended with {code:#x}");
+    std::process::exit(code);
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn main() {}
