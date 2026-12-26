@@ -97,9 +97,13 @@ async fn only_a_marked_current_folder_is_ready_and_the_profile_outlives_removal(
     files::write(target.join(MARKER), installer.marker());
     let installer = open().await;
     assert_eq!(locked(&installer.progress).status.state, GeckoState::Ready);
+    let rig = super::super::tests::rig_for_download();
+    files::remove_file(target.join(MARKER));
+    assert_eq!(installer.call(READ, &rig.gecko).await.unwrap().state, GeckoState::Absent);
+    files::write(target.join(MARKER), installer.marker());
+    let installer = open().await;
     let profile = data.path().join("engine/gecko/profile");
     files::create_dir_all(&profile);
-    let rig = super::super::tests::rig_for_download();
     let status = installer.call(REMOVE, &rig.gecko).await.unwrap();
     assert_eq!(status.state, GeckoState::Absent);
     assert!(!files::exists(target));

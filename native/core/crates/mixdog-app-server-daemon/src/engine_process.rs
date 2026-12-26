@@ -842,7 +842,15 @@ impl DomainService for EngineSupervisor {
         };
         if method.starts_with("browser/gecko/") {
             let installer = self.installer.as_ref().ok_or(NoPage::NotServing)?;
-            let status = installer.call(method, &self.gecko).await?;
+            // Removal holds the engine until its files are gone, even if the connection closes during the deletion.
+            let status = if method == gecko::REMOVE {
+                let (installer, engine) = (installer.clone(), self.gecko.clone());
+                mixdog_rt::spawn("gecko-remove", TaskClass::Work, async move { installer.call(gecko::REMOVE, &engine).await })
+                    .await
+                    .map_err(|_| NoPage::NotServing)??
+            } else {
+                installer.call(method, &self.gecko).await?
+            };
             return Ok(Reply::Value(json!(status)));
         }
         if method == CLOSE {

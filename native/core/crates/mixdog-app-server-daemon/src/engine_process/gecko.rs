@@ -203,10 +203,21 @@ impl Installer {
     }
 
     pub(super) async fn call(self: &Arc<Self>, method: &str, engine: &Arc<Inner>) -> Result<GeckoStatus, NoPage> {
-        if method == READ || self.pin.is_none() {
-            return Ok(locked(&self.progress).status.clone());
+        {
+            let progress = locked(&self.progress);
+            if self.pin.is_none() || (method == READ && progress.status.state != GeckoState::Ready) {
+                return Ok(progress.status.clone());
+            }
         }
         let _change = self.change.lock().await;
+        // A person may have removed the program outside Coy. Let the next install repair it without restarting the core.
+        let was_ready = locked(&self.progress).status.state == GeckoState::Ready;
+        if matches!(method, READ | INSTALL) && was_ready && !self.ready().await {
+            self.set(&mut locked(&self.progress), GeckoState::Absent, None);
+        }
+        if method == READ {
+            return Ok(locked(&self.progress).status.clone());
+        }
         if method == INSTALL {
             let mut progress = locked(&self.progress);
             if progress.transfer.is_none() && progress.status.state != GeckoState::Ready {
