@@ -4,6 +4,7 @@
 //! - `model.rs` says what follows from what GitHub tells, without a window: groups, the order of the checks, why something cannot be merged, and
 //!   what is written into the message field.
 //! - `gh.rs` makes the calls, and knows why something was refused.
+//! - `follow.rs` says when a request is read again and how much of it, and `agreed.rs` what can be done with it and what was agreed to.
 //! - `known.rs` keeps what is known of each folder, for all who show some of it.
 //! - `view.rs` is the list, and `setup.rs` what stands in its place until GitHub can be asked.
 //! - `document.rs` is a request, drawn by `draw.rs`, and `form.rs` a new one.
@@ -19,8 +20,10 @@ use super::side::AnySideView;
 use crate::connection::Core;
 use crate::strings::{self, I18n};
 
+mod agreed;
 mod document;
 mod draw;
+mod follow;
 pub(super) mod form;
 mod gh;
 pub(super) mod known;

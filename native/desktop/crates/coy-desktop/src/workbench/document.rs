@@ -71,6 +71,9 @@ pub enum DiffOf {
 /// A file of a pull request.
 #[derive(Clone, Debug)]
 pub struct PullFile {
+    /// The repository on GitHub, as `owner/name`, and where that is: the folder may have another remote later.
+    pub repo: SharedString,
+    pub host: SharedString,
     pub number: u64,
     /// From the root of the repository on.
     pub name: SharedString,
@@ -80,7 +83,7 @@ pub struct PullFile {
 
 impl PartialEq for PullFile {
     fn eq(&self, other: &PullFile) -> bool {
-        (self.number, &self.name) == (other.number, &other.name)
+        (self.number, &self.name, &self.repo, &self.host) == (other.number, &other.name, &other.repo, &other.host)
     }
 }
 
@@ -88,7 +91,7 @@ impl Eq for PullFile {}
 
 impl std::hash::Hash for PullFile {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        (self.number, &self.name).hash(state);
+        (self.number, &self.name, &self.repo, &self.host).hash(state);
     }
 }
 
@@ -412,8 +415,11 @@ mod tests {
         assert!(open.contains(&DocumentKey::file(FilePath::new(&folder, "./a.rs"))));
         assert!(!open.contains(&DocumentKey::Diff { of: DiffOf::File { path: FilePath::new(&folder, "a.rs"), staged: false } }));
         // A commit put another file before it, so it is on the next page of GitHub's list.
-        let of = |number, page| DocumentKey::Diff { of: DiffOf::Pull { file: PullFile { number, name: "a.rs".into(), page } } };
-        let open: std::collections::HashSet<DocumentKey> = [of(7, 1)].into();
-        assert!(open.contains(&of(7, 2)) && !open.contains(&of(8, 1)));
+        let of = |repo: &'static str, number, page| {
+            let (repo, host) = (repo.into(), "github.com".into());
+            DocumentKey::Diff { of: DiffOf::Pull { file: PullFile { repo, host, number, name: "a.rs".into(), page } } }
+        };
+        let open: std::collections::HashSet<DocumentKey> = [of("o/n", 7, 1)].into();
+        assert!(open.contains(&of("o/n", 7, 2)) && !open.contains(&of("o/n", 8, 1)) && !open.contains(&of("o/m", 7, 1)));
     }
 }

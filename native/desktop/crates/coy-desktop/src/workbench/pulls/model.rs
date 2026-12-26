@@ -67,6 +67,8 @@ pub struct Entry {
     #[serde(rename = "baseRefName")]
     pub base: String,
     pub is_draft: bool,
+    /// Its branch is one of somebody's copy of the repository, which may have the name of one here.
+    pub is_cross_repository: bool,
     /// `OPEN`, `MERGED` or `CLOSED`.
     pub state: String,
     pub url: String,
@@ -167,9 +169,12 @@ pub fn grouped<'a>(lists: &'a [Category], here: Option<&'a Entry>) -> Vec<(Group
         .collect()
 }
 
-/// The open request of a branch, as far as the lists have it.
+/// The open request of a branch, as far as the lists have it. One of somebody's copy is of another branch, whatever that is called.
 pub fn of_branch<'a>(lists: &'a [Category], branch: &str) -> Option<&'a Entry> {
-    lists.iter().flat_map(|list| &list.prs).find(|entry| entry.head == branch && matches!(entry.state(), State::Open | State::Draft))
+    lists
+        .iter()
+        .flat_map(|list| &list.prs)
+        .find(|entry| entry.head == branch && !entry.is_cross_repository && matches!(entry.state(), State::Open | State::Draft))
 }
 
 /// GitHub has more open requests than the core asks for.
@@ -192,6 +197,8 @@ pub struct Detail {
     pub mergeable: String,
     pub merge_state_status: String,
     pub created_at: String,
+    /// The commit that all of this is about.
+    pub head_ref_oid: String,
     pub timeline: Vec<Said>,
 }
 
@@ -306,6 +313,8 @@ pub struct Check {
 #[serde(default)]
 pub(super) struct CheckRun {
     id: u64,
+    /// The commit that it is a check of.
+    pub head_sha: String,
     name: String,
     status: String,
     conclusion: Option<String>,
@@ -408,7 +417,26 @@ pub struct Repo {
     pub may_write: Option<bool>,
 }
 
+/// Where a request is, by its address: the host, the repository as `owner/name`, and the number.
+pub fn address(url: &str) -> Option<(String, String, u64)> {
+    let url = url::Url::parse(url).ok()?;
+    let mut parts = url.path_segments()?;
+    let (owner, name, kind, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let number = number.parse().ok().filter(|_| kind == "pull" && !owner.is_empty() && !name.is_empty())?;
+    Some((url.host_str()?.to_owned(), format!("{owner}/{name}"), number))
+}
+
 impl Repo {
+    /// Whether a change that is made here is made to the repository of that host and name. GitHub does not mind the case of either.
+    pub fn is(&self, host: &str, name: &str) -> bool {
+        self.host.eq_ignore_ascii_case(host) && self.name.eq_ignore_ascii_case(name)
+    }
+
+    /// Its name in what is kept: one of the same name can be on another host.
+    pub fn key(&self) -> String {
+        format!("{}/{}", self.host, self.name).to_lowercase()
+    }
+
     /// The way of the last time, if it is allowed still.
     pub fn way(&self, last: Option<Way>) -> Way {
         last.filter(|way| self.ways.contains(way)).or(self.ways.first().copied()).unwrap_or_default()
@@ -753,6 +781,26 @@ mod tests {
         lists[0].prs[0].state = "MERGED".into();
         assert!(of_branch(&lists, "b1").is_none());
         assert!(!is_cut(&lists) && is_cut(&[Category { key: "all".into(), prs: vec![entry(1, "x"); ALL_OPEN] }]));
+    }
+
+    #[test]
+    fn a_branch_of_somebody_elses_copy_is_not_the_one_here() {
+        let mut lists = lists(&[("all", &[1])]);
+        lists[0].prs[0].is_cross_repository = true;
+        assert!(of_branch(&lists, "b1").is_none());
+        lists[0].prs.push(entry(9, "b1"));
+        assert_eq!(of_branch(&lists, "b1").map(|entry| entry.number), Some(9));
+    }
+
+    #[test]
+    fn a_request_is_where_its_address_says() {
+        assert_eq!(address("https://github.com/o/n/pull/7"), Some(("github.com".into(), "o/n".into(), 7)));
+        assert_eq!(address("https://git.example/O/n.x/pull/7/files"), Some(("git.example".into(), "O/n.x".into(), 7)));
+        for other in ["", "https://github.com/o/n/issues/7", "https://github.com/o/n", "https://github.com//n/pull/7", "o/n/pull/7"] {
+            assert_eq!(address(other), None, "{other}");
+        }
+        let repo = Repo { name: "o/n".into(), host: "github.com".into(), ..Repo::default() };
+        assert!(repo.is("GitHub.com", "O/N") && !repo.is("github.com", "o/m") && !repo.is("git.example", "o/n"));
     }
 
     #[test]

@@ -18,17 +18,17 @@ use gpui_kit::*;
 use super::super::changes_view::counts;
 use super::super::page;
 use super::super::side::{self, BAND, Side, band_button, reachable, says};
-use super::document::{Doing, FILE, Part, PullDocument, Row, elsewhere, more};
+use super::document::{Doing, FILE, Others, Part, PullDocument, Row, elsewhere, more};
 use super::gh::Looked;
 use super::model::{Check, Stand, State, Tally, Way, Went, Why, one_line, stand};
 use super::view::health_mark;
 use super::{follow, when};
 use crate::confirm::More;
-use crate::fonts;
+use crate::fonts::{self, CodeText};
 use crate::strings::{I18n, elapsed, t, t_with};
 use crate::theme::AppTheme;
 use crate::transcript::markdown_in;
-use crate::widgets::{self, Look, fact};
+use crate::widgets::{self, Look, Weight, fact};
 use crate::working_mark::WorkingMark;
 
 /// The room at both sides, and how wide a text gets.
@@ -83,7 +83,7 @@ impl PullDocument {
         let facts = [fact(format!("#{}", self.number)).counts(app.text)].into_iter();
         let facts = facts.chain(author.map(|author| fact(author).gives_way())).chain(time.map(|(time, _)| fact(time)));
         let reload = band_button("reload-pull", Lucide::RefreshCw, t(cx, "Refresh"), app).when(self.is_reading(), |button| button.opacity(0.5));
-        let reload = reload.on_click(cx.listener(|this, _, _, cx| this.read(cx)));
+        let reload = reload.on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let leads = self.url().map(str::to_owned).map(|url| {
             let button = band_button("pull-on-github", Lucide::ArrowUpRight, t(cx, "Open on GitHub"), app);
             button.on_click(move |event, window, cx| page::follow(&url, event.modifiers().control, window, cx))
@@ -97,7 +97,7 @@ impl PullDocument {
         let entry = &self.looked.as_ref()?.detail.entry;
         let name = |name: &str| div().min_w_0().truncate().text_color(app.text_soft).child(one_line(name));
         let icon = |icon: Icon| icon.size(px(13.)).flex_none().text_color(app.icon_muted);
-        let here = self.is_here().then(|| {
+        let here = self.is_here(cx).then(|| {
             let words = t(cx, "Checked out here");
             h_flex().flex_none().gap(px(4.)).text_color(app.text_muted).child(icon(IconName::Check.into())).child(words)
         });
@@ -112,8 +112,8 @@ impl PullDocument {
         if stand == Stand::Over {
             return None;
         }
-        let ready = matches!(stand, Stand::Ready | Stand::ReadyBut(_)) && self.doing.is_none();
-        let label = match self.doing.as_ref().map(|(doing, _)| *doing) {
+        let ready = self.may(cx).merge;
+        let label = match self.doing.as_ref().map(|(doing, ..)| *doing) {
             Some(Doing::Merging) => t(cx, "Merging…"),
             _ => t(cx, self.way(cx).does()),
         };
@@ -141,7 +141,7 @@ impl PullDocument {
             };
             line(Some(icon.into()), app.warning, t_with(cx, why.words(), &[("base", Arg::Str(&base))]))
         };
-        let doing = self.doing.as_ref().and_then(|(doing, _)| match doing {
+        let doing = self.doing.as_ref().and_then(|(doing, ..)| match doing {
             Doing::Closing => Some("Closing…"),
             Doing::CheckingOut => Some("Checking out the branch…"),
             Doing::Merging | Doing::Sending => None,
@@ -177,10 +177,15 @@ impl PullDocument {
             });
             side::trouble(trouble.words.clone(), trouble.detail.clone(), changes, close, app, cx)
         });
+        let new = self.has_new_commit().then(|| {
+            let see = widgets::button("see-files", t(cx, "Show files"), Look::Plain, true, app).role(Role::Button);
+            let see = see.on_click(cx.listener(|this, _, window, cx| this.see_files(window, cx)));
+            widgets::notice("new-commit", Weight::Warning, t(cx, NEW_COMMIT), [h_flex().child(see).into_any_element()], app)
+        });
         // What is shown is from before.
         let stale = self.looked.as_ref().and(self.refused.as_ref()).map(|refusal| widgets::warning_notice(refusal.words(cx).0, app));
         let frame = v_flex().w_full().flex_none().px(SIDES).pb(px(12.)).gap(px(10.)).border_b_1().border_color(app.border_muted);
-        frame.child(v_flex().w_full().child(self.bar(app, cx)).child(parts)).children(self.action(app, cx)).children(trouble).children(stale)
+        frame.child(v_flex().w_full().child(self.bar(app, cx)).child(parts)).children(new).children(self.action(app, cx)).children(trouble).children(stale)
     }
 
     pub(super) fn row(&mut self, at: usize, app: &AppTheme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -230,7 +235,7 @@ impl PullDocument {
             let label = div().flex_none().text_color(app.text_muted).child(t(cx, label));
             h_flex().w_full().items_start().gap(px(8.)).child(label).child(div().flex_1().min_w_0().text_color(app.text_soft).child(words))
         };
-        let steps = check.job.and_then(|(_, job)| self.steps.get(&job)).into_iter().flatten().map(|step| line("Step", step.clone()));
+        let steps = check.job.map(|(_, job)| self.steps.of(job)).into_iter().flatten().map(|step| line("Step", step.clone()));
         let title = check.title.clone().map(|title| line("Message", title));
         let about: Vec<Div> = steps.chain(title).collect();
         let about = (!about.is_empty()).then(|| v_flex().w_full().gap(px(2.)).text_size(app.font_meta).line_height(app.line_ui).children(about));
@@ -302,7 +307,7 @@ impl PullDocument {
         let Some(looked) = &self.looked else { return Empty.into_any_element() };
         let failed = looked.checks.iter().filter(|check| check.went.has_failed()).count() as u64;
         let runs = looked.checks.iter().filter(|check| check.went.goes_on()).count() as u64;
-        let tally = looked.detail.entry.checks;
+        let tally = looked.listed;
         let (failing, pending) = (tally.failing.saturating_sub(failed), tally.pending.saturating_sub(runs));
         let rest = Tally { total: elsewhere(looked), passing: 0, failing, pending }.health();
         let words = t_with(cx, "Checks only on GitHub: {{count}}", &[("count", Arg::Int(elsewhere(looked) as i64))]);
@@ -351,10 +356,16 @@ impl PullDocument {
             .into_any_element()
     }
 
-    fn more_files(&self, app: &AppTheme, cx: &App) -> AnyElement {
+    fn more_files(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let line = h_flex().w_full().min_h(LINE).px(px(12.)).gap(px(8.)).text_size(app.font_ui).text_color(app.text_muted);
-        if !self.files_cut {
-            return line.child(WorkingMark::new(app.status_running)).child(t(cx, "Loading…")).into_any_element();
+        match self.others {
+            Others::Come => return line.child(WorkingMark::new(app.status_running)).child(t(cx, "Loading…")).into_any_element(),
+            Others::Failed => {
+                let again = widgets::button("read-other-files", t(cx, "Try again"), Look::Plain, true, app).role(Role::Button);
+                let again = again.on_click(cx.listener(|this, _, _, cx| this.read_others(cx)));
+                return line.flex_wrap().child(t(cx, "The other files could not be read.")).child(again).into_any_element();
+            }
+            Others::OnGitHub => {}
         }
         let rest = self.looked.as_ref().map_or(0, |looked| looked.detail.changed_files.saturating_sub(self.files.len() as u64));
         let words = t_with(cx, "Files only on GitHub: {{count}}", &[("count", Arg::Int(rest as i64))]);
@@ -391,8 +402,8 @@ impl PullDocument {
     }
 
     fn write(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let sends = matches!(self.doing, Some((Doing::Sending, _)));
-        let ready = self.doing.is_none() && !self.typed(cx).is_empty();
+        let sends = matches!(self.doing, Some((Doing::Sending, ..)));
+        let ready = self.may(cx).comment;
         let label = if sends { "Sending…" } else { "Post comment" };
         let send = widgets::button("send-comment", t(cx, label), Look::Plain, ready, app).role(Role::Button);
         let send = send.when(ready, |button| button.on_click(cx.listener(|this, _, window, cx| this.send(window, cx))));
@@ -427,8 +438,13 @@ impl PullDocument {
     }
 }
 
-/// What the question before a merge says: which request, from where into what, and how.
-pub(super) fn about_merge(looked: &Looked, way: Way) -> More {
+/// What is said of a commit that came after the one that the person has seen, over the button and in the question.
+const NEW_COMMIT: &str = "New commits have come since you looked.";
+
+/// What the question before a merge says: which request, which commit, from where into what, and how. `is_new` says that the person has seen
+/// another commit.
+pub(super) fn about_merge(looked: &Looked, way: Way, is_new: bool) -> More {
+    let sha = looked.sha.clone();
     let entry = looked.detail.entry.clone();
     let but = if let Stand::ReadyBut(words) = stand(&looked.detail, looked.repo.may_write) { Some(words) } else { None };
     Rc::new(move |cx| {
@@ -439,10 +455,14 @@ pub(super) fn about_merge(looked: &Looked, way: Way) -> More {
         let from = h_flex().min_w_0().max_w_full().gap(px(6.)).child(icon(Lucide::GitBranch.into())).child(name(&entry.head));
         let into = h_flex().min_w_0().max_w_full().gap(px(6.)).child(icon(IconName::ArrowRight.into())).child(name(&entry.base));
         let branches = h_flex().w_full().flex_wrap().gap_x(px(8.)).gap_y(px(2.)).child(from).child(into);
+        let short = SharedString::from(sha.chars().take(7).collect::<String>());
+        let commit = div().id("commit-to-merge").role(Role::Label).aria_label(format!("{} {short}", t(cx, "Commit"))).code_font(cx).child(short);
+        let commit = h_flex().w_full().gap(px(6.)).child(icon(Lucide::GitCommitHorizontal.into())).child(commit.text_color(app.text));
+        let new = is_new.then(|| widgets::warning_notice(t(cx, NEW_COMMIT), &app));
         let how = h_flex().w_full().gap(px(6.)).child(icon(Lucide::GitMerge.into())).child(div().text_color(app.text_soft).child(t(cx, way.label())));
         let but = but.map(|words| h_flex().w_full().gap(px(6.)).child(icon(IconName::Info.into())).child(div().text_color(app.text_soft).child(t(cx, words))));
         let lines = v_flex().w_full().gap(px(8.)).text_size(app.font_ui).line_height(app.line_ui);
-        lines.child(title).child(branches).child(how).children(but).into_any_element()
+        lines.child(title).child(branches).child(commit).child(how).children(but).children(new).into_any_element()
     })
 }
 

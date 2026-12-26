@@ -1,12 +1,16 @@
 //! What is asked of GitHub, by way of the core and its `gh`: each question as the calls that it takes, and each refusal as a kind that has words
 //! of its own or is told in GitHub's. What the core does, tried against it on 2026-12-26 with a stand-in for `gh`:
-//! - It answers `github/pr/view` without the commit that the request is at. That comes from `github/request` with `pr.view`, which is asked
-//!   first: whoever merges what they have seen then never merges more than that.
+//! - `github/pr/view`, the lists, a checkout and a new request are of the repository that `gh` finds for the folder, and `github/request` is of the
+//!   one that it is told. So the address of a request is held against the repository that a change would go to ([`look`]).
+//! - `github/pr/view` is one start of `gh` and says the commit, the state and how many checks there are of each kind; the list of the checks is two
+//!   for each hundred, and the lists of requests are four together. How often they are asked for is said in `follow.rs`.
 //! - Only `github/request` is refused while GitHub is switched off in Coy. The lists come all the same, so the switch is asked for.
 //! - Behind each refusal of a change it puts that the change was not tried again. That is true of all of them, and is left out.
 //! - The checks are those that GitHub has as runs. What another service reports in the older way is only in the numbers.
 
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use gpui_kit::{App, SharedString};
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, engine::Client};
@@ -15,8 +19,9 @@ use serde_json::{Value, json};
 
 use super::super::changes_view::git;
 use super::super::folder::Folder;
-use super::super::fs::Trouble;
-use super::model::{Category, Check, CheckRun, Detail, Entry, File, Repo, Way, in_order};
+use super::super::fs::{GitStatus, Trouble};
+use super::follow::Follow;
+use super::model::{Category, Check, CheckRun, Detail, Entry, File, Repo, Tally, Way, address, in_order};
 use crate::connection::Core;
 use crate::strings::t;
 
@@ -45,6 +50,12 @@ pub enum Refusal {
     NoAccess,
     /// Something was pushed since the request was looked at.
     Moved,
+    /// Something else of what the person has agreed to is not so any more.
+    Changed,
+    /// What GitHub said of the request did not fit together, because it is changing.
+    Unsteady,
+    /// Another branch than that of the form is checked out.
+    OtherBranch,
     /// The repository does not allow this way to merge.
     NotThisWay,
     /// The branch has a request already.
@@ -84,6 +95,7 @@ impl Refusal {
             // It advises to sign in there as well, so it comes first.
             _ if says("no git remotes found") || says("point to a known GitHub host") => Refusal::NoRemote,
             _ if says("gh auth login") || says("Bad credentials") || says("(HTTP 401)") => Refusal::SignIn,
+            _ if says("but its response was unreadable") => Refusal::Unsure,
             _ if says("error connecting to") || says("did not answer within") || says("i/o timeout") || says("no such host") => {
                 if is_change {
                     Refusal::Unsure
@@ -124,6 +136,20 @@ impl Refusal {
         matches!(self, Refusal::NoGh | Refusal::SignIn | Refusal::NoRemote | Refusal::Off { .. })
     }
 
+    /// It may be otherwise in a while, without anybody doing something about it.
+    pub fn may_pass(&self) -> bool {
+        match self {
+            Refusal::NoAnswer | Refusal::TooOften | Refusal::Unsteady | Refusal::Unsure | Refusal::Said(_) => true,
+            Refusal::Git(git::Refusal::Other(trouble)) => matches!(trouble, Trouble::Unreachable | Trouble::Unknown | Trouble::Busy),
+            _ => false,
+        }
+    }
+
+    /// Of a change: nobody knows whether it was made.
+    pub fn is_lost(&self) -> bool {
+        matches!(self, Refusal::Unsure | Refusal::Git(git::Refusal::Other(Trouble::Unreachable | Trouble::Unknown)))
+    }
+
     pub fn is_unreachable(&self) -> bool {
         matches!(self, Refusal::Git(git::Refusal::Other(Trouble::Unreachable)))
     }
@@ -141,6 +167,9 @@ impl Refusal {
             Refusal::Gone => "GitHub does not have this pull request, or you may not see it.",
             Refusal::NoAccess => "Your GitHub account may not do this in this repository.",
             Refusal::Moved => "Something was pushed since you looked, so nothing was merged. Below is how it stands now.",
+            Refusal::Changed => "The pull request has changed since you were asked, so nothing was merged. Below is how it stands now.",
+            Refusal::Unsteady => "The pull request is changing right now. Try again in a moment.",
+            Refusal::OtherBranch => "Another branch is checked out now. Switch back to this one to open its pull request.",
             Refusal::NotThisWay => "This repository does not allow this way to merge. Choose another one in the menu.",
             Refusal::Exists => "This branch already has a pull request.",
             Refusal::NoCommits => "The branch has no new commits for a pull request.",
@@ -170,8 +199,11 @@ pub type Answer<T> = Result<T, Refusal>;
 pub struct Lists {
     pub categories: Vec<Category>,
     pub repo: Repo,
-    /// The request of a branch that no list has, because it is over or there are too many.
+    /// The request of a branch that no list has, because it is over or there are too many, or that GitHub's program knows it to be of although it
+    /// is one of somebody's copy.
     pub of_branch: Option<Entry>,
+    /// The branch that this was looked for.
+    pub branch: Option<String>,
 }
 
 /// A request as it is at one moment.
@@ -182,6 +214,8 @@ pub struct Looked {
     pub detail: Detail,
     /// In the order of the list.
     pub checks: Vec<Check>,
+    /// How many there were of each kind when they were listed.
+    pub listed: Tally,
     pub repo: Repo,
 }
 
@@ -200,17 +234,20 @@ pub struct New {
 /// A change to a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
-    /// Merges this commit and no other.
+    /// Merges this commit and no other, and only from this branch into that one.
     Merge {
         sha: String,
         way: Way,
+        head: String,
+        base: String,
     },
     Close,
     Checkout,
     Comment(String),
 }
 
-/// GitHub for a folder. Each call gives a future that any executor can await, and works on when it is dropped.
+/// GitHub for a folder. Each call gives a future that any executor can await, and those that change something work on when it is
+/// dropped.
 #[derive(Clone)]
 pub struct GitHub {
     core: Core,
@@ -232,18 +269,34 @@ impl GitHub {
         async move { answer.await.unwrap_or(Err(Refusal::Git(git::Refusal::Other(Trouble::Unreachable)))) }
     }
 
+    /// The same for what is only read: it ends when nobody waits for the answer any more.
+    fn wanted<T, W, F>(&self, work: W) -> impl Future<Output = Answer<T>> + Send + 'static + use<T, W, F>
+    where
+        T: Send + 'static,
+        F: Future<Output = Answer<T>> + Send + 'static,
+        W: FnOnce(Arc<Client>, String) -> F,
+    {
+        let answer = self.core.spawn_while_wanted(work(self.core.client.clone(), self.folder.path().to_owned()));
+        async move { answer.await.unwrap_or(Err(Refusal::Git(git::Refusal::Other(Trouble::Unreachable)))) }
+    }
+
     /// The requests of the folder; `branch` is the one that is checked out, if it can have one.
-    pub fn lists(&self, branch: Option<String>) -> impl Future<Output = Answer<Lists>> + Send + 'static + use<> {
-        self.run(async move |client, cwd| lists(&client, &cwd, branch).await)
+    pub fn lists(&self, branch: Option<String>, before: Option<Arc<Lists>>) -> impl Future<Output = Answer<Lists>> + Send + 'static + use<> {
+        self.wanted(async move |client, cwd| lists(&client, &cwd, branch, before.as_deref()).await)
     }
 
     pub fn look(&self, number: u64, repo: Option<Repo>) -> impl Future<Output = Answer<Looked>> + Send + 'static + use<> {
-        self.run(async move |client, cwd| look(&client, &cwd, number, repo).await)
+        self.wanted(async move |client, cwd| look(&client, &cwd, number, repo).await)
+    }
+
+    /// The same for one that is known, with no more calls than it takes.
+    pub fn again(&self, known: Looked, follow: Arc<Mutex<Follow>>) -> impl Future<Output = Answer<Looked>> + Send + 'static + use<> {
+        self.wanted(async move |client, cwd| again(&client, &cwd, &known, &follow, Instant::now()).await)
     }
 
     /// One page of the files, and whether there are more.
     pub fn files(&self, number: u64, repo: Repo, page: usize) -> impl Future<Output = Answer<(Vec<File>, bool)>> + Send + 'static + use<> {
-        self.run(async move |client, cwd| {
+        self.wanted(async move |client, cwd| {
             let input = json!({ "action": "pr.files", "number": number, "limit": PAGE, "page": page });
             let (files, more) = page_of(&client, &cwd, input, &repo).await?;
             Ok((files, more))
@@ -252,15 +305,12 @@ impl GitHub {
 
     /// The names of the steps that failed, by the job.
     pub fn steps(&self, run: u64, repo: Repo) -> impl Future<Output = Answer<Vec<(u64, Vec<String>)>>> + Send + 'static + use<> {
-        self.run(async move |client, cwd| {
-            let (jobs, _): (Vec<Value>, _) = page_of(&client, &cwd, json!({ "action": "run.jobs", "id": run, "limit": PAGE }), &repo).await?;
-            Ok(jobs.iter().filter_map(|job| Some((job["id"].as_u64()?, failed_steps(job)))).collect())
-        })
+        self.wanted(async move |client, cwd| steps_of(&client, &cwd, run, &repo).await)
     }
 
     /// All that a job has written.
     pub fn log(&self, job: u64, repo: Repo) -> impl Future<Output = Answer<String>> + Send + 'static + use<> {
-        self.run(async move |client, cwd| {
+        self.wanted(async move |client, cwd| {
             let answer = request(&client, &cwd, json!({ "action": "run.logs", "job": job }), &repo).await?;
             Ok(answer["data"].as_str().unwrap_or_default().to_owned())
         })
@@ -280,7 +330,12 @@ impl GitHub {
         self.run(async move |client, _| call(&client, "config/setBuiltinToolEnabled", json!({ "name": "git", "enabled": true })).await.map(drop))
     }
 
-    /// Any call that is not about the folder.
+    /// Any question that is not about the folder.
+    pub fn look_up(&self, method: &'static str, params: Value) -> impl Future<Output = Answer<Value>> + Send + 'static + use<> {
+        self.wanted(async move |client, _| call(&client, method, params).await)
+    }
+
+    /// Anything else that is not about the folder. It is done also when nobody waits for the answer.
     pub fn ask(&self, method: &'static str, params: Value) -> impl Future<Output = Answer<Value>> + Send + 'static + use<> {
         self.run(async move |client, _| call(&client, method, params).await)
     }
@@ -321,8 +376,10 @@ async fn is_on(client: &Client) -> Answer<()> {
     }
 }
 
-async fn repo(client: &Client, cwd: &str) -> Answer<Repo> {
-    let answer = request(client, cwd, json!({ "action": "repo.view" }), &Repo::default()).await?;
+/// The repository of that host and name, or else the one that the core finds for the folder.
+async fn repo(client: &Client, cwd: &str, at: Option<(String, String)>) -> Answer<Repo> {
+    let asked = at.map(|(host, name)| Repo { host, name, ..Repo::default() }).unwrap_or_default();
+    let answer = request(client, cwd, json!({ "action": "repo.view" }), &asked).await?;
     let data = &answer["data"];
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let allowed = |way: &Way| {
@@ -343,16 +400,28 @@ async fn repo(client: &Client, cwd: &str) -> Answer<Repo> {
     })
 }
 
-async fn lists(client: &Client, cwd: &str, branch: Option<String>) -> Answer<Lists> {
+/// `before` is what is known of the same folder. Of that the repository is not asked for again, nor the request of a branch that no list has.
+async fn lists(client: &Client, cwd: &str, branch: Option<String>, before: Option<&Lists>) -> Answer<Lists> {
     is_on(client).await?;
-    let (categories, repo) = tokio::join!(call(client, "github/pr/list", json!({ "cwd": cwd })), repo(client, cwd));
-    let (categories, repo): (Vec<Category>, _) = (read("github/pr/list", categories?)?, repo?);
-    let missing = branch.filter(|branch| *branch != repo.default_branch && super::model::of_branch(&categories, branch).is_none());
+    let categories: Vec<Category> = read("github/pr/list", call(client, "github/pr/list", json!({ "cwd": cwd })).await?)?;
+    let at = categories.iter().flat_map(|list| &list.prs).find_map(|entry| address(&entry.url)).map(|(host, name, _)| (host, name));
+    let before = before.filter(|before| at.as_ref().is_none_or(|(host, name)| before.repo.is(host, name)));
+    let repo = match before {
+        Some(before) => before.repo.clone(),
+        None => repo(client, cwd, at).await?,
+    };
+    if let Some(before) = before.filter(|before| before.branch == branch && branch.is_some()) {
+        // One that is in a list as well is as new as that.
+        let now = |entry: &Entry| categories.iter().flat_map(|list| &list.prs).find(|other| other.number == entry.number).cloned();
+        let of_branch = before.of_branch.clone().map(|entry| now(&entry).unwrap_or(entry));
+        return Ok(Lists { categories, repo, of_branch, branch });
+    }
+    let missing = branch.clone().filter(|branch| *branch != repo.default_branch && super::model::of_branch(&categories, branch).is_none());
     let of_branch = match missing {
         Some(branch) => of_branch(client, cwd, &branch).await,
         None => None,
     };
-    Ok(Lists { categories, repo, of_branch })
+    Ok(Lists { categories, repo, of_branch, branch })
 }
 
 /// The request of the branch that is checked out, also one that is over; `None` when it has none or that cannot be known.
@@ -363,28 +432,96 @@ async fn of_branch(client: &Client, cwd: &str, branch: &str) -> Option<Entry> {
     Some(detail.entry).filter(|entry| entry.head == branch)
 }
 
-async fn look(client: &Client, cwd: &str, number: u64, known: Option<Repo>) -> Answer<Looked> {
-    let of_folder = match known {
-        Some(repo) => repo,
-        None => repo(client, cwd).await?,
-    };
-    let first = request(client, cwd, json!({ "action": "pr.view", "number": number }), &of_folder).await?;
-    let sha = first["data"]["head"]["sha"].as_str().unwrap_or_default().to_owned();
-    let (detail, checks) = tokio::join!(call(client, "github/pr/view", json!({ "cwd": cwd, "value": number })), checks(client, cwd, number, &of_folder));
-    Ok(Looked { sha, detail: read("github/pr/view", detail?)?, checks: checks?, repo: of_folder })
+async fn view(client: &Client, cwd: &str, number: u64) -> Answer<Detail> {
+    read("github/pr/view", call(client, "github/pr/view", json!({ "cwd": cwd, "value": number })).await?)
 }
 
-async fn checks(client: &Client, cwd: &str, number: u64, repo: &Repo) -> Answer<Vec<Check>> {
-    let mut checks = Vec::new();
+/// Reads all of a request but the rest of its files. The core finds the repository of the folder by itself for some of the calls and is told it
+/// for the others, so what comes counts only when it is of the repository that a change would go to, and all of it of the commit that was asked
+/// for first. When something was pushed or the folder has another remote by now, it is read once more.
+async fn look(client: &Client, cwd: &str, number: u64, known: Option<Repo>) -> Answer<Looked> {
+    const TIMES: usize = 3;
+    let mut known = known;
+    for _ in 0..TIMES {
+        let of = match known.take() {
+            Some(repo) => repo,
+            None => {
+                let at = address(&view(client, cwd, number).await?.entry.url).map(|(host, name, _)| (host, name));
+                repo(client, cwd, at).await?
+            }
+        };
+        let first = request(client, cwd, json!({ "action": "pr.view", "number": number }), &of).await;
+        let (detail, checks) = tokio::join!(view(client, cwd, number), checks(client, cwd, number, &of));
+        let detail = detail?;
+        match address(&detail.entry.url) {
+            Some((host, name, its)) if its == number && of.is(&host, &name) => {}
+            // What the other calls said, or that there is no such request, is of another repository.
+            Some(_) => continue,
+            None => {
+                known = Some(of);
+                continue;
+            }
+        }
+        let (first, (checks, commits)) = (first?, checks?);
+        let sha = first["data"]["head"]["sha"].as_str().unwrap_or_default().to_owned();
+        if !sha.is_empty() && sha == detail.head_ref_oid && commits.iter().all(|commit| *commit == sha) {
+            return Ok(Looked { sha, listed: detail.entry.checks, detail, checks, repo: of });
+        }
+        known = Some(of);
+    }
+    Err(Refusal::Unsteady)
+}
+
+/// Looks how a request that is known stands now, and reads no more of it than can have changed.
+async fn again(client: &Client, cwd: &str, known: &Looked, follow: &Mutex<Follow>, now: Instant) -> Answer<Looked> {
+    let number = known.detail.entry.number;
+    let detail = view(client, cwd, number).await?;
+    let is_of = address(&detail.entry.url).is_some_and(|(host, name, its)| its == number && known.repo.is(&host, &name));
+    let (was, is) = (&known.detail.entry, &detail.entry);
+    let whole = async |repo: Option<Repo>| {
+        let looked = look(client, cwd, number, repo).await;
+        followed(follow).has_listed(now);
+        looked
+    };
+    if !is_of || detail.head_ref_oid != known.sha || (is.state(), &is.base, &is.head) != (was.state(), &was.base, &was.head) {
+        return whole(is_of.then(|| known.repo.clone())).await;
+    }
+    let mut looked = Looked { detail, ..known.clone() };
+    let wants = followed(follow).wants_checks(known, &looked.detail, now);
+    if wants {
+        let (checks, commits) = checks(client, cwd, number, &known.repo).await?;
+        if commits.iter().any(|commit| *commit != known.sha) {
+            return whole(Some(known.repo.clone())).await;
+        }
+        (looked.checks, looked.listed) = (checks, looked.detail.entry.checks);
+        followed(follow).has_listed(now);
+    }
+    Ok(looked)
+}
+
+/// Nobody holds it across a call, and what a panic left in it is only numbers.
+pub fn followed(follow: &Mutex<Follow>) -> std::sync::MutexGuard<'_, Follow> {
+    follow.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The checks of the last commit in their order, and the commits that they say they are of.
+async fn checks(client: &Client, cwd: &str, number: u64, repo: &Repo) -> Answer<(Vec<Check>, HashSet<String>)> {
+    let (mut checks, mut commits) = (Vec::new(), HashSet::new());
     for page in 1..=CHECK_PAGES {
         let input = json!({ "action": "pr.checks", "number": number, "limit": PAGE, "page": page });
         let (some, more): (Vec<CheckRun>, _) = page_of(client, cwd, input, repo).await?;
+        commits.extend(some.iter().map(|run| run.head_sha.clone()).filter(|commit| !commit.is_empty()));
         checks.extend(some.into_iter().map(Check::from));
         if !more {
             break;
         }
     }
-    Ok(in_order(checks))
+    Ok((in_order(checks), commits))
+}
+
+async fn steps_of(client: &Client, cwd: &str, run: u64, repo: &Repo) -> Answer<Vec<(u64, Vec<String>)>> {
+    let (jobs, _): (Vec<Value>, _) = page_of(client, cwd, json!({ "action": "run.jobs", "id": run, "limit": PAGE }), repo).await?;
+    Ok(jobs.iter().filter_map(|job| Some((job["id"].as_u64()?, failed_steps(job)))).collect())
 }
 
 /// A job that was stopped has a step that was, which is where it stood.
@@ -399,8 +536,19 @@ fn failed_steps(job: &Value) -> Vec<String> {
 }
 
 async fn do_it(client: &Client, cwd: &str, number: u64, act: Act, repo: &Repo) -> Answer<()> {
+    if let Act::Merge { sha, head, base, .. } = &act {
+        // GitHub holds on to the commit, and not to where it goes.
+        let now = request(client, cwd, json!({ "action": "pr.view", "number": number }), repo).await?;
+        let of = |side: &str, key: &str| now["data"][side][key].as_str().unwrap_or_default().to_owned();
+        if (of("head", "ref"), of("base", "ref")) != (head.clone(), base.clone()) || now["data"]["state"] != "open" {
+            return Err(Refusal::Changed);
+        }
+        if of("head", "sha") != *sha {
+            return Err(Refusal::Moved);
+        }
+    }
     let input = match act {
-        Act::Merge { sha, way } => json!({ "action": "pr.merge", "number": number, "sha": sha, "method": way.method() }),
+        Act::Merge { sha, way, .. } => json!({ "action": "pr.merge", "number": number, "sha": sha, "method": way.method() }),
         Act::Close => json!({ "action": "pr.close", "number": number }),
         Act::Comment(body) => json!({ "action": "pr.comment", "number": number, "body": body }),
         Act::Checkout => return call(client, "github/pr/checkout", json!({ "cwd": cwd, "value": number })).await.map(drop),
@@ -411,6 +559,11 @@ async fn do_it(client: &Client, cwd: &str, number: u64, act: Act, repo: &Repo) -
 async fn open(client: &Client, cwd: &str, new: New) -> Answer<Entry> {
     let New { base, head, title, body, draft, push } = new;
     if push {
+        // It is a push of whatever is checked out, so that is looked at right before it.
+        let now: GitStatus = read("git/status", call(client, "git/status", json!({ "cwd": cwd })).await?)?;
+        if now.detached || now.branch != head {
+            return Err(Refusal::OtherBranch);
+        }
         // As the view of the changes does it.
         git::call(client, "git/push", json!({ "cwd": cwd })).await.map_err(Refusal::Git)?;
     }
@@ -422,6 +575,9 @@ async fn open(client: &Client, cwd: &str, new: New) -> Answer<Entry> {
 mod tests {
     use std::prelude::v1::test;
 
+    use std::time::Duration;
+
+    use super::super::follow::{Steps, list_again};
     use super::*;
     use crate::connection::tests::{connected, sent};
     use crate::strings::tests::untranslated;
@@ -471,7 +627,8 @@ mod tests {
     fn every_refusal_has_words_in_every_catalog() {
         use Refusal::*;
         let on = [NoGh, SignIn, NoRemote, Off { fixed: false }, Off { fixed: true }, NoAnswer, TooOften, Gone, NoAccess, Moved, NotThisWay, Exists];
-        let missing = untranslated(on.iter().chain(&[NoCommits, Unsure, NotInstalled("".into()), NotFoundYet, Said("".into())]).map(Refusal::key));
+        let more = [Changed, Unsteady, OtherBranch];
+        let missing = untranslated(on.iter().chain(&more).chain(&[NoCommits, Unsure, NotInstalled("".into()), NotFoundYet, Said("".into())]).map(Refusal::key));
         assert!(missing.is_empty(), "{missing:#?}");
     }
 
@@ -506,79 +663,321 @@ mod tests {
         Repo { name: "o/n".into(), host: "github.com".into(), default_branch: "main".into(), ways: Way::ALL.into(), ..Repo::default() }
     }
 
-    #[tokio::test]
-    async fn what_was_pushed_meanwhile_is_not_merged() {
-        let (seen, now) = ("a".repeat(40), "b".repeat(40));
-        // GitHub takes the commit that it is told, or refuses.
-        let github = {
-            let now = now.clone();
-            move |_: &str, asked: &Value| match asked["action"].as_str() {
-                Some("pr.merge") if asked["sha"] != now.as_str() => Err("gh: Head branch was modified. Review and try the merge again. (HTTP 409)"),
-                Some("pr.merge") => Ok(json!({ "data": { "merged": true } })),
-                Some("pr.view") => Ok(json!({ "data": { "head": { "sha": now } } })),
-                Some("pr.checks") => Ok(json!({ "data": [], "hasMore": false })),
-                _ => Ok(json!({ "number": 7, "state": "OPEN", "headRefName": "x" })),
-            }
-        };
-        let merge = |sha: &str| Act::Merge { sha: sha.to_owned(), way: Way::Squash };
-        let act = merge(&seen);
-        let (calls, answer) = played(async move |client| do_it(&client, "/w", 7, act, &known()).await, &github).await;
-        assert_eq!(answer, Err(Refusal::Moved));
-        let asked = json!({ "action": "pr.merge", "number": 7, "sha": seen, "method": "squash", "repo": "o/n", "hostname": "github.com" });
-        assert_eq!(calls, [("github/request".to_owned(), asked)], "it says which commit it means, and nothing is tried again");
-        // The document looks again, and then the new one is what the person sees and merges.
-        let (_, looked) = played(async move |client| look(&client, "/w", 7, Some(known())).await, &github).await;
-        let act = merge(&looked.unwrap().sha);
-        assert_eq!(played(async move |client| do_it(&client, "/w", 7, act, &known()).await, &github).await.1, Ok(()));
+    /// GitHub as it is at a moment.
+    #[derive(Clone)]
+    struct World {
+        repo: &'static str,
+        sha: String,
+        base: &'static str,
+        state: &'static str,
+        status: &'static str,
+        checks: Vec<Value>,
+    }
+
+    impl Default for World {
+        fn default() -> World {
+            World { repo: "o/n", sha: "a".repeat(40), base: "main", state: "OPEN", status: "BLOCKED", checks: Vec::new() }
+        }
+    }
+
+    fn check(id: u64, status: &str, conclusion: Option<&str>) -> Value {
+        // Each is the job of a run of its own.
+        let url = format!("https://github.com/o/n/actions/runs/{id}/job/{id}");
+        json!({ "id": id, "name": format!("c{id}"), "status": status, "conclusion": conclusion, "details_url": url })
+    }
+
+    impl World {
+        fn entry(&self) -> Value {
+            let count = |of: &dyn Fn(&Value) -> bool| self.checks.iter().filter(|check| of(check)).count();
+            let (pending, passing) = (count(&|check| check["conclusion"].is_null()), count(&|check| check["conclusion"] == "success"));
+            let total = self.checks.len();
+            json!({ "number": 7, "title": format!("7 of {}", self.repo), "headRefName": "x", "baseRefName": self.base, "state": self.state,
+                "url": format!("https://github.com/{}/pull/7", self.repo),
+                "checks": { "total": total, "passing": passing, "pending": pending, "failing": total - passing - pending } })
+        }
+
+        fn answer(&self, method: &str, asked: &Value) -> Result<Value, &'static str> {
+            let named = asked["repo"].as_str().unwrap_or(self.repo).to_owned();
+            // Of another repository it knows that it is there, and that its seventh request is another one.
+            let sha = if named.eq_ignore_ascii_case(self.repo) { self.sha.clone() } else { "f".repeat(40) };
+            Ok(match (method, asked["action"].as_str()) {
+                ("config/getToolModuleSettings", _) => json!({ "git": { "enabled": true, "installed": true } }),
+                ("github/pr/list", _) => json!([{ "key": "all", "label": "x", "prs": [self.entry()] }]),
+                ("git/requestContext", _) => json!({ "pr": null }),
+                ("github/pr/view", _) => {
+                    let mut detail = self.entry();
+                    (detail["headRefOid"], detail["mergeStateStatus"], detail["mergeable"]) = (json!(self.sha), json!(self.status), json!("MERGEABLE"));
+                    detail
+                }
+                (_, Some("repo.view")) => json!({ "repo": named, "hostname": "github.com", "data": { "default_branch": "main" } }),
+                (_, Some("pr.view")) => {
+                    json!({ "data": { "state": self.state.to_lowercase(), "head": { "sha": sha, "ref": "x" }, "base": { "ref": self.base } } })
+                }
+                (_, Some("pr.checks")) => {
+                    let checks = self.checks.iter().map(|check| {
+                        let mut check = check.clone();
+                        check["head_sha"] = json!(sha);
+                        check
+                    });
+                    json!({ "data": checks.collect::<Vec<_>>(), "hasMore": false })
+                }
+                (_, Some("run.jobs")) => {
+                    let steps = json!([{ "name": "cargo test", "conclusion": "failure" }]);
+                    json!({ "data": [{ "id": asked["id"], "steps": steps }], "hasMore": false })
+                }
+                (_, Some("pr.merge")) if asked["sha"] != sha.as_str() => {
+                    return Err("gh: Head branch was modified. Review and try the merge again. (HTTP 409)");
+                }
+                (_, Some("pr.merge")) => json!({ "data": { "merged": true } }),
+                _ => panic!("{method} {asked}"),
+            })
+        }
+    }
+
+    fn actions(calls: &[(String, Value)]) -> Vec<&str> {
+        calls.iter().map(|(method, asked)| asked["action"].as_str().unwrap_or(method)).collect()
+    }
+
+    fn merge(sha: &str, base: &str) -> Act {
+        Act::Merge { sha: sha.to_owned(), way: Way::Squash, head: "x".into(), base: base.into() }
     }
 
     #[tokio::test]
-    async fn the_commit_is_asked_for_before_what_is_shown_of_it() {
-        let check =
-            |id: usize| json!({ "id": id, "name": format!("c{id}"), "status": "completed", "conclusion": if id == 150 { "failure" } else { "success" } });
-        let github = |method: &str, asked: &Value| match (method, asked["action"].as_str(), asked["page"].as_u64()) {
-            (_, Some("pr.view"), _) => Ok(json!({ "data": { "head": { "sha": "abc" } } })),
-            (_, Some("pr.checks"), Some(page)) => {
+    async fn what_was_pushed_meanwhile_is_not_merged() {
+        let (seen, world) = ("a".repeat(40), World { sha: "b".repeat(40), ..World::default() });
+        let github = |method: &str, asked: &Value| world.answer(method, asked);
+        let act = merge(&seen, "main");
+        let (calls, answer) = played(async move |client| do_it(&client, "/w", 7, act, &known()).await, github).await;
+        assert_eq!((answer, actions(&calls)), (Err(Refusal::Moved), vec!["pr.view"]), "nothing was sent");
+        // Pushed in the moment between: GitHub refuses, for it is told which commit is meant, and nothing is tried again.
+        let late = |method: &str, asked: &Value| {
+            let now = if asked["action"] == "pr.view" { World { sha: seen.clone(), ..world.clone() } } else { world.clone() };
+            now.answer(method, asked)
+        };
+        let act = merge(&seen, "main");
+        let (calls, answer) = played(async move |client| do_it(&client, "/w", 7, act, &known()).await, late).await;
+        let asked = json!({ "action": "pr.merge", "number": 7, "sha": "a".repeat(40), "method": "squash", "repo": "o/n", "hostname": "github.com" });
+        assert_eq!((answer, &calls[1].1, calls.len()), (Err(Refusal::Moved), &asked, 2));
+        // The document looks again, and then the new one is what the person sees and merges.
+        let (_, looked) = played(async move |client| look(&client, "/w", 7, Some(known())).await, github).await;
+        let act = merge(&looked.unwrap().sha, "main");
+        assert_eq!(played(async move |client| do_it(&client, "/w", 7, act, &known()).await, github).await.1, Ok(()));
+    }
+
+    /// Nobody has looked since the question was asked: GitHub holds on to the commit and not to the branch that it goes into.
+    #[tokio::test]
+    async fn a_merge_into_another_branch_than_the_one_named_is_not_sent() {
+        for world in [World { base: "release", ..World::default() }, World { state: "CLOSED", ..World::default() }] {
+            let act = merge(&world.sha, "main");
+            let github = |method: &str, asked: &Value| world.answer(method, asked);
+            let (calls, answer) = played(async move |client| do_it(&client, "/w", 7, act, &known()).await, github).await;
+            assert_eq!((answer, actions(&calls)), (Err(Refusal::Changed), vec!["pr.view"]));
+        }
+    }
+
+    /// A request was open, and the folder got another remote.
+    #[tokio::test]
+    async fn a_request_is_shown_of_the_repository_that_a_merge_goes_to() {
+        let world = World { repo: "o/other", sha: "b".repeat(40), ..World::default() };
+        let github = |method: &str, asked: &Value| world.answer(method, asked);
+        let (_, looked) = played(async move |client| look(&client, "/w", 7, Some(known())).await, github).await;
+        let looked = looked.unwrap();
+        assert_eq!((looked.repo.name.as_str(), looked.sha.as_str()), ("o/other", world.sha.as_str()));
+        assert_eq!(looked.detail.entry.title, "7 of o/other");
+        let before = Lists { repo: known(), ..Lists::default() };
+        let (_, lists) = played(async move |client| lists(&client, "/w", None, Some(&before)).await, github).await;
+        assert_eq!(lists.unwrap().repo.name, "o/other");
+        // One whose address never fits is not shown.
+        let nowhere = |method: &str, asked: &Value| {
+            world.answer(method, asked).map(|mut answer| {
+                if method == "github/pr/view" {
+                    answer["url"] = json!("https://github.com/o/n");
+                }
+                answer
+            })
+        };
+        assert_eq!(played(async move |client| look(&client, "/w", 7, Some(known())).await, nowhere).await.1, Err(Refusal::Unsteady));
+    }
+
+    /// A push between the first question and the others.
+    #[tokio::test]
+    async fn what_is_shown_is_all_of_one_commit() {
+        let pushed = std::cell::Cell::new(false);
+        let (before, after) = (World::default(), World { sha: "b".repeat(40), checks: vec![check(1, "queued", None)], ..World::default() });
+        let github = |method: &str, asked: &Value| {
+            let world = if pushed.replace(true) { &after } else { &before };
+            world.answer(method, asked)
+        };
+        let (_, looked) = played(async |client| look(&client, "/w", 7, Some(known())).await, github).await;
+        let looked = looked.unwrap();
+        assert_eq!((looked.sha.as_str(), looked.detail.head_ref_oid.as_str(), looked.checks.len()), (after.sha.as_str(), after.sha.as_str(), 1));
+        // The checks can be ahead of the rest as well.
+        let ahead = |method: &str, asked: &Value| if asked["action"] == "pr.checks" { &after } else { &before }.answer(method, asked);
+        assert_eq!(played(async |client| look(&client, "/w", 7, Some(known())).await, ahead).await.1, Err(Refusal::Unsteady));
+    }
+
+    #[tokio::test]
+    async fn all_pages_of_the_checks_are_read_after_the_commit() {
+        let world = World::default();
+        let github = |method: &str, asked: &Value| match asked["page"].as_u64() {
+            Some(page) => {
+                let one = |id| check(id, "completed", Some(if id == 150 { "failure" } else { "success" }));
                 let ids = if page == 1 { 0..100 } else { 100..180 };
-                Ok(json!({ "data": ids.map(check).collect::<Vec<_>>(), "hasMore": page == 1 }))
+                Ok(json!({ "data": ids.map(one).collect::<Vec<_>>(), "hasMore": page == 1 }))
             }
-            _ => Ok(json!({ "number": 7, "title": "T", "headRefName": "x", "files": [{ "path": "a", "additions": 1, "deletions": 0 }], "changedFiles": 1 })),
+            None => world.answer(method, asked),
         };
         let (calls, looked) = played(async |client| look(&client, "/w", 7, Some(known())).await, github).await;
         let looked = looked.unwrap();
-        assert_eq!((calls[0].1["action"].as_str(), looked.sha.as_str()), (Some("pr.view"), "abc"));
+        assert_eq!(calls[0].1["action"], "pr.view");
         assert_eq!((looked.checks.len(), looked.checks[0].name.as_str()), (180, "c150"), "all pages, and the one that failed first");
-        assert_eq!((looked.detail.entry.title.as_str(), looked.detail.files[0].path.as_str()), ("T", "a"));
+    }
+
+    /// So many times the core starts `gh` for a call (`gh/pr.rs` and `gh/client.rs` in its `mixdog-scm`): once for each group of the list, for the
+    /// checks once more to learn the commit, and once more for whatever does not name the repository.
+    fn starts(method: &str, asked: &Value) -> u32 {
+        match (method, asked["action"].as_str()) {
+            ("github/pr/list", _) => 4,
+            ("github/pr/view" | "git/requestContext", _) => 1,
+            (_, Some(action)) => 1 + u32::from(action == "pr.checks") + u32::from(asked["repo"].is_null()),
+            _ => 0,
+        }
+    }
+
+    /// Follows a request with its list beside it for an hour, as the document and the view do: how often `gh` was started, how often it was looked
+    /// at, and what is shown at the end.
+    async fn an_hour(world: impl Fn(u64) -> World) -> (u32, usize, Looked, Steps) {
+        let start = Instant::now();
+        let (mut at, mut listed, mut count, mut looks) = (Duration::ZERO, Duration::ZERO, 0, 0);
+        let follow = Mutex::new(Follow::new(start));
+        let (mut lists_known, mut shown, mut steps): (Option<Lists>, Option<Looked>, _) = (None, None, Steps::default());
+        while at < Duration::from_secs(3600) {
+            let (now, world) = (start + at, world(at.as_secs()));
+            let github = |method: &str, asked: &Value| world.answer(method, asked);
+            let mut add = |calls: Vec<(String, Value)>| count += calls.iter().map(|(method, asked)| starts(method, asked)).sum::<u32>();
+            if lists_known.is_none() || at - listed >= list_again(true) {
+                let before = lists_known.take();
+                // The branch here has a request in no list, which is looked for once.
+                let (calls, answer) = played(async move |client| lists(&client, "/w", Some("mine".into()), before.as_ref()).await, github).await;
+                (lists_known, listed) = (Some(answer.unwrap()), at);
+                add(calls);
+            }
+            let (known, repo) = (shown.clone(), lists_known.as_ref().map(|lists| lists.repo.clone()));
+            let (calls, answer) = match &known {
+                None => played(async move |client| look(&client, "/w", 7, repo).await, github).await,
+                Some(known) => {
+                    let (known, mine) = (known.clone(), Arc::new(Mutex::new(follow.lock().unwrap().clone())));
+                    let its = mine.clone();
+                    let answer = played(async move |client| again(&client, "/w", &known, &its, now).await, github).await;
+                    *follow.lock().unwrap() = mine.lock().unwrap().clone();
+                    answer
+                }
+            };
+            add(calls);
+            let looked = answer.unwrap();
+            while let Some(run) = steps.next(&looked.checks) {
+                if known.is_some() && !follow.lock().unwrap().may_ask(now) {
+                    break;
+                }
+                steps.begin(run, &looked.checks);
+                let repo = looked.repo.clone();
+                let (calls, answer) = played(async move |client| steps_of(&client, "/w", run, &repo).await, github).await;
+                add(calls);
+                steps.end(run, answer.unwrap());
+            }
+            looks += 1;
+            let wait = follow.lock().unwrap().wait(Some(&looked), None, now);
+            shown = Some(looked);
+            let Some(wait) = wait else { break };
+            at += wait;
+        }
+        (count, looks, shown.unwrap(), steps)
+    }
+
+    /// The limit is 240 starts in an hour for a request of a hundred checks that run, with its list.
+    #[tokio::test]
+    async fn an_hour_beside_checks_that_run_starts_gh_at_most_240_times() {
+        let all = |of: &dyn Fn(u64) -> Value| (1..=100).map(of).collect::<Vec<_>>();
+        // Nothing happens at all.
+        let still = |_| World { checks: all(&|id| check(id, "in_progress", None)), ..World::default() };
+        let (count, looks, ..) = an_hour(still).await;
+        assert!(count <= 240 && looks >= 119, "{count} starts, {looks} looks");
+        // At each look another one has ended, and every third has failed.
+        let ends = |at: u64| {
+            let one = |id: u64| match id * 34 <= at {
+                true => check(id, "completed", Some(if id.is_multiple_of(3) { "failure" } else { "success" })),
+                false => check(id, "in_progress", None),
+            };
+            World { checks: all(&one), status: if at < 900 { "UNKNOWN" } else { "BLOCKED" }, ..World::default() }
+        };
+        let (count, looks, shown, steps) = an_hour(ends).await;
+        assert!(count <= 240 && looks >= 115, "{count} starts, {looks} looks");
+        assert!(shown.checks.iter().all(|check| !check.went.goes_on()), "the last look is of all that has ended");
+        assert!(!steps.of(3).is_empty(), "the first that failed says where");
+    }
+
+    /// While nothing changes, a look is one call, and what changes is read.
+    #[tokio::test]
+    async fn a_look_reads_what_has_changed_and_no_more() {
+        let start = Instant::now();
+        let world = World { checks: vec![check(1, "in_progress", None)], ..World::default() };
+        let github = |method: &str, asked: &Value| world.answer(method, asked);
+        let shown = played(async |client| look(&client, "/w", 7, Some(known())).await, github).await.1.unwrap();
+        let at = async |after: u64, world: &World| {
+            let (shown, follow) = (shown.clone(), Mutex::new(Follow::new(start)));
+            let github = |method: &str, asked: &Value| world.answer(method, asked);
+            let now = start + Duration::from_secs(after);
+            let (calls, looked) = played(async move |client| again(&client, "/w", &shown, &follow, now).await, github).await;
+            (actions(&calls).join(" "), looked.unwrap())
+        };
+        assert_eq!(at(30, &world).await.0, "github/pr/view");
+        assert_eq!(at(300, &world).await.0, "github/pr/view pr.checks", "after five minutes all is read");
+        let ended = World { checks: vec![check(1, "completed", Some("failure"))], ..world.clone() };
+        let (calls, looked) = at(30, &ended).await;
+        assert_eq!((calls.as_str(), looked.checks[0].went.has_failed()), ("github/pr/view pr.checks", true));
+        let all = "github/pr/view pr.view github/pr/view pr.checks";
+        for other in [World { sha: "b".repeat(40), ..world.clone() }, World { base: "release", ..world.clone() }, World { state: "MERGED", ..world.clone() }] {
+            let (calls, looked) = at(30, &other).await;
+            assert_eq!((calls.as_str(), looked.sha, looked.detail.entry.base.as_str()), (all, other.sha.clone(), other.base));
+        }
     }
 
     #[tokio::test]
     async fn the_request_of_a_branch_is_looked_for_where_no_list_has_it() {
         let github = |method: &str, asked: &Value| {
+            let at = |number: u64| format!("https://github.com/o/n/pull/{number}");
             Ok(match method {
                 "config/getToolModuleSettings" => json!({ "git": { "enabled": true, "installed": true } }),
-                "github/pr/list" => json!([{ "key": "all", "label": "x", "prs": [{ "number": 1, "headRefName": "one", "state": "OPEN" }] }]),
-                "git/requestContext" => json!({ "pr": { "number": 5 } }),
-                "github/pr/view" => json!({ "number": asked["value"], "headRefName": "old", "state": "MERGED" }),
+                "github/pr/list" => json!([{ "key": "all", "label": "x", "prs": [
+                    { "number": 1, "headRefName": "one", "state": "OPEN", "url": at(1) },
+                    { "number": 5, "headRefName": "theirs", "state": "OPEN", "url": at(5), "isCrossRepository": true },
+                ] }]),
+                "git/requestContext" => json!({ "pr": { "number": 6 } }),
+                "github/pr/view" => json!({ "number": asked["value"], "headRefName": "old", "state": "MERGED", "url": at(6) }),
                 _ => json!({ "repo": "o/n", "hostname": "github.com", "data": { "default_branch": "main", "allow_squash_merge": false } }),
             })
         };
-        let of = async |branch: &str| {
+        let of = async |branch: &str, before: Option<Lists>| {
             let branch = Some(branch.to_owned());
-            let (calls, lists) = played(async move |client| lists(&client, "/w", branch).await, github).await;
-            (calls.iter().any(|(method, _)| method == "git/requestContext"), lists.unwrap())
+            let (calls, lists) = played(async move |client| lists(&client, "/w", branch, before.as_ref()).await, github).await;
+            (actions(&calls).contains(&"git/requestContext"), lists.unwrap())
         };
-        let (asked, lists) = of("old").await;
-        assert_eq!((asked, lists.of_branch.map(|entry| (entry.number, entry.state))), (true, Some((5, "MERGED".into()))));
+        let (asked, lists) = of("old", None).await;
+        assert_eq!((asked, lists.of_branch.as_ref().map(|entry| (entry.number, entry.state.as_str()))), (true, Some((6, "MERGED"))));
         assert_eq!(lists.repo.ways, [Way::Merge, Way::Rebase]);
-        assert!(!of("one").await.0 && !of("main").await.0, "a list has it, and the default branch has none");
-        assert_eq!(of("other").await.1.of_branch, None, "that is another branch's by now");
+        assert!(!of("one", None).await.0 && !of("main", None).await.0, "a list has it, and the default branch has none");
+        assert_eq!(of("other", None).await.1.of_branch, None, "that is another branch's by now");
+        assert!(of("theirs", None).await.0, "somebody else's branch of that name says nothing of this one");
+        let (asked, again) = of("old", Some(lists.clone())).await;
+        assert_eq!((asked, again.of_branch), (false, lists.of_branch.clone()), "it is looked for once");
+        assert!(of("other", Some(lists)).await.0, "and again for another branch");
     }
 
     #[tokio::test]
     async fn a_feature_that_is_off_is_told_before_anything_is_asked() {
         let off = |code: Value| move |_: &str, _: &Value| Ok(json!({ "git": { "enabled": false, "installed": true, "localGitUnavailableCode": code } }));
         for (code, fixed) in [(Value::Null, false), (json!("envDisabled"), true)] {
-            let (calls, answer) = played(async |client| lists(&client, "/w", None).await, off(code)).await;
+            let (calls, answer) = played(async |client| lists(&client, "/w", None, None).await, off(code)).await;
             assert_eq!((calls.len(), answer), (1, Err(Refusal::Off { fixed })));
         }
     }
@@ -587,16 +986,30 @@ mod tests {
     async fn a_branch_that_is_not_on_github_is_pushed_first() {
         let new = |push| New { base: "main".into(), head: "x".into(), title: "T".into(), body: "B".into(), draft: true, push };
         let opened = json!({ "number": 9, "title": "T" });
-        let core = |method: &str, _: &Value| Ok(if method == "git/push" { json!("") } else { opened.clone() });
+        let on = |branch: &'static str| {
+            let opened = opened.clone();
+            move |method: &str, _: &Value| {
+                Ok(match method {
+                    "git/status" => json!({ "repository": true, "branch": branch }),
+                    "git/push" => json!(""),
+                    _ => opened.clone(),
+                })
+            }
+        };
+        let core = on("x");
         let methods = |calls: Vec<(String, Value)>| calls.into_iter().map(|(method, _)| method).collect::<Vec<_>>();
-        let (calls, entry) = played(async move |client| open(&client, "/w", new(true)).await, core).await;
+        let (calls, entry) = played(async move |client| open(&client, "/w", new(true)).await, &core).await;
         assert_eq!(entry.unwrap().number, 9);
-        assert_eq!(calls[1].1["value"], json!({ "base": "main", "head": "x", "title": "T", "body": "B", "draft": true }));
-        assert_eq!(methods(calls), ["git/push", "github/pr/create"]);
-        assert_eq!(methods(played(async move |client| open(&client, "/w", new(false)).await, core).await.0), ["github/pr/create"]);
+        assert_eq!(calls[2].1["value"], json!({ "base": "main", "head": "x", "title": "T", "body": "B", "draft": true }));
+        assert_eq!(methods(calls), ["git/status", "git/push", "github/pr/create"]);
+        assert_eq!(methods(played(async move |client| open(&client, "/w", new(false)).await, &core).await.0), ["github/pr/create"]);
         // Without a push there is nothing that a request could be opened from.
-        let (calls, answer) = played(async move |client| open(&client, "/w", new(true)).await, |_, _| Err("! [rejected] x -> x (fetch first)")).await;
-        assert_eq!((methods(calls), answer), (vec!["git/push".to_owned()], Err(Refusal::Git(git::Refusal::RemoteIsAhead))));
+        let refuses = |method: &str, asked: &Value| if method == "git/push" { Err("! [rejected] x -> x (fetch first)") } else { core(method, asked) };
+        let (calls, answer) = played(async move |client| open(&client, "/w", new(true)).await, refuses).await;
+        assert_eq!((methods(calls), answer), (vec!["git/status".to_owned(), "git/push".to_owned()], Err(Refusal::Git(git::Refusal::RemoteIsAhead))));
+        // The push is one of whatever is checked out.
+        let (calls, answer) = played(async move |client| open(&client, "/w", new(true)).await, on("other")).await;
+        assert_eq!((methods(calls), answer), (vec!["git/status".to_owned()], Err(Refusal::OtherBranch)));
     }
 
     #[test]

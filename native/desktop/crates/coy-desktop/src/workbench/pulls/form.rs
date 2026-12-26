@@ -2,6 +2,8 @@
 //! subject of the last commit as the title, and the project's own template as the description. A branch that is not on GitHub yet, or lacks
 //! commits there, is pushed first, with the push of the view of the changes.
 
+use std::time::Instant;
+
 use coy_i18n::Arg;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::ButtonVariant;
@@ -21,8 +23,9 @@ use super::super::folder::{FilePath, Folder};
 use super::super::fs::{Content, Disk, GitStatus};
 use super::super::side::{self, BAND};
 use super::super::{ForPrompt, to_prompt, watch};
+use super::agreed::Filled;
 use super::gh::{GitHub, New, Refusal};
-use super::known::{Branch, Requests, requests};
+use super::known::{About, Branch, Requests, requests};
 use super::model::{one_line, to_write};
 use crate::confirm::Question;
 use crate::connection::Core;
@@ -59,6 +62,8 @@ struct NewPull {
     draft: bool,
     filling: Option<Task<()>>,
     doing: Option<Task<()>>,
+    /// When the answer to it was lost, until the list was read since.
+    lost: Option<Instant>,
     trouble: Option<(SharedString, Option<SharedString>)>,
     /// It is opened, so nothing is lost with the form.
     is_open: bool,
@@ -154,7 +159,15 @@ impl NewPull {
                     cx.notify();
                 }
             }),
-            cx.observe_in(&requests, window, |this, _, window, cx| {
+            cx.observe_in(&requests, window, |this, requests, window, cx| {
+                let requests = requests.read(cx);
+                if this.lost.is_some_and(|lost| requests.has_answered_since(lost)) {
+                    this.lost = None;
+                    // It was opened after all, which is said by itself.
+                    if this.had(cx).is_some() {
+                        this.trouble = None;
+                    }
+                }
                 this.choose_base(window, cx);
                 cx.notify();
             }),
@@ -174,6 +187,7 @@ impl NewPull {
             draft: false,
             filling: None,
             doing: None,
+            lost: None,
             trouble: None,
             is_open: false,
             focus: cx.focus_handle(),
@@ -244,9 +258,37 @@ impl NewPull {
         self.choice.read(cx).selected_value().cloned()
     }
 
+    /// The request that the branch has already: somebody has opened one meanwhile, or Coy did.
+    fn had(&self, cx: &App) -> Option<u64> {
+        let Branch::Has(entry) = self.requests.read(cx).of(self.status(cx)) else { return None };
+        (entry.head == self.branch.as_ref()).then_some(entry.number)
+    }
+
+    /// Why GitHub cannot be asked, where that is set right in the view at the side.
+    fn setup<'a>(&self, cx: &'a App) -> Option<&'a Refusal> {
+        self.requests.read(cx).refused().filter(|refusal| refusal.is_of_setup())
+    }
+
+    /// Whether it can be sent, for the button and for the keys.
     fn can(&self, cx: &App) -> bool {
-        let here = self.status(cx).is_some_and(|status| Stands::of(status, &self.branch).here);
-        here && self.core.is_some() && self.doing.is_none() && !self.is_open && self.base(cx).is_some() && !self.written(cx).0.trim().is_empty()
+        let filled = Filled {
+            connected: self.core.is_some(),
+            busy: self.doing.is_some() || self.is_open,
+            lost: self.lost.is_some(),
+            here: self.status(cx).is_some_and(|status| Stands::of(status, &self.branch).here),
+            base: self.base(cx).is_some(),
+            title: !self.written(cx).0.trim().is_empty(),
+            had: self.had(cx).is_some(),
+            setup: self.setup(cx).is_some(),
+        };
+        filled.can_open()
+    }
+
+    /// Asks which requests there are now.
+    fn read_list(&self, cx: &mut Context<Self>) {
+        if let Some(about) = self.status(cx).map(About::of) {
+            self.requests.update(cx, |requests, cx| requests.read(about, true, cx));
+        }
     }
 
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -260,9 +302,9 @@ impl NewPull {
             let answer = opening.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.doing = None;
+                this.lost = answer.as_ref().is_err_and(Refusal::is_lost).then(Instant::now);
                 // Also when it was refused: somebody else may have opened one.
-                let branch = Some(this.branch.to_string());
-                this.requests.update(cx, |requests, cx| requests.read(branch, cx));
+                this.read_list(cx);
                 match answer {
                     Ok(entry) => {
                         this.is_open = true;
@@ -350,15 +392,20 @@ impl Document for NewPull {
         self.held = Some((repository, hears));
         self.fill(window, cx);
         // The branch that others go into comes with the lists.
-        if self.requests.read(cx).lists().is_none() {
-            let branch = Some(self.branch.to_string());
-            self.requests.update(cx, |requests, cx| requests.read(branch, cx));
+        if self.requests.read(cx).lists().is_none() || self.lost.is_some() {
+            self.read_list(cx);
         }
     }
 
     fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         // Whether the request was opened is seen in the list.
-        (self.core, self.doing) = (core, None);
+        self.core = core;
+        if self.doing.take().is_some() {
+            (self.lost, self.trouble) = (Some(Instant::now()), Some(Refusal::Unsure.words(cx)));
+        }
+        if self.lost.is_some() {
+            self.read_list(cx);
+        }
         if self.bases.is_empty() {
             self.filling = None;
         }
@@ -372,27 +419,28 @@ impl Render for NewPull {
         let app = AppTheme::global(cx).clone();
         let status = self.status(cx);
         let stands = status.map(|status| Stands::of(status, &self.branch));
-        // Somebody has opened one meanwhile, or Coy did.
-        let requests = self.requests.read(cx);
-        let had = if let Branch::Has(entry) = requests.of(status) { (entry.head == self.branch.as_ref()).then_some(entry.number) } else { None };
-        // Without GitHub there is nothing to write for.
-        let setup = requests.refused().filter(|refusal| refusal.is_of_setup()).cloned();
+        let (had, setup) = (self.had(cx), self.setup(cx).cloned());
+        // What was sent is what is shown, so nothing can be written that would be lost with the form.
+        let is_sent = self.doing.is_some();
         let label = |words: &str| div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(t(cx, words));
         let icon = |icon: Icon| icon.size(px(14.)).flex_none().text_color(app.icon_muted);
         let from = h_flex().min_w_0().max_w_full().gap(px(6.)).text_size(app.font_ui).child(icon(Lucide::GitBranch.into()));
         let from = from.child(div().min_w_0().truncate().text_color(app.text_soft).child(one_line(&self.branch))).child(icon(IconName::ArrowRight.into()));
-        let into =
-            Select::new(&self.choice).id("pull-base").accessibility_label(t(cx, "Pull request base branch")).search_placeholder(t(cx, "Filter branches"));
+        let into = Select::new(&self.choice)
+            .id("pull-base")
+            .accessibility_label(t(cx, "Pull request base branch"))
+            .search_placeholder(t(cx, "Filter branches"))
+            .disabled(is_sent);
         let into = h_flex().w_full().flex_wrap().gap(px(8.)).child(from).child(div().w(px(220.)).max_w_full().child(into));
         let (folder, head, base) = (self.folder.clone(), self.branch.clone(), self.base(cx).unwrap_or_default());
         let prompt = to_write(&cx.global::<I18n>().0, &head, &base);
         let coy = widgets::button("coy-writes", t(cx, "Let Coy write it"), Look::Plain, true, &app).role(Role::Button);
         let coy = coy.on_click(move |_, window, cx| to_prompt(ForPrompt::Lines(prompt.clone()), window, cx));
-        let title = v_flex().w_full().gap(px(6.)).child(label("Title")).child(widgets::field(&self.title, &app));
+        let title = v_flex().w_full().gap(px(6.)).child(label("Title")).child(widgets::field_or_text(&self.title, is_sent, &app));
         let above = h_flex().w_full().flex_wrap().gap(px(8.)).justify_between().child(label("Description")).child(coy);
-        let body = v_flex().w_full().gap(px(6.)).child(above).child(widgets::text_plate("pull-body", &self.body, &app));
+        let body = v_flex().w_full().gap(px(6.)).child(above).child(widgets::text_plate_or_text("pull-body", &self.body, is_sent, &app));
         let this = cx.weak_entity();
-        let draft = Switch::new("pull-draft").checked(self.draft).disabled(self.doing.is_some()).on_change(move |on, _, cx| {
+        let draft = Switch::new("pull-draft").checked(self.draft).disabled(is_sent).on_change(move |on, _, cx| {
             let on = *on;
             let _ = this.update(cx, |this, cx| {
                 this.draft = on;
@@ -402,9 +450,9 @@ impl Render for NewPull {
         let draft = h_flex().gap(px(10.)).text_size(app.font_ui).text_color(app.text).child(draft).child(t(cx, "Create as draft"));
         let notes = v_flex().w_full().gap(px(4.)).text_size(app.font_ui).text_color(app.text_soft);
         let notes = stands.map(|stands| notes.children(self.notes(stands, &app, cx)));
-        let ready = self.can(cx) && had.is_none() && setup.is_none();
+        let ready = self.can(cx);
         let words = match stands {
-            _ if self.doing.is_some() => "Opening the pull request…",
+            _ if is_sent => "Opening the pull request…",
             Some(Stands { push: true, .. }) => "Push and open",
             _ => "Open the pull request",
         };

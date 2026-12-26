@@ -119,7 +119,7 @@ impl Setup {
         self.looks = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOK).await;
-                let Ok(Some(asking)) = this.read_with(cx, |this, _| Some(this.github()?.ask("github/status", json!({ "refresh": true })))) else { return };
+                let Ok(Some(asking)) = this.read_with(cx, |this, _| Some(this.github()?.look_up("github/status", json!({ "refresh": true })))) else { return };
                 if asking.await.is_ok_and(|status| status["installed"] == true) {
                     let _ = this.update(cx, |_, cx| cx.emit(Ready));
                     return;
@@ -167,8 +167,11 @@ impl Setup {
                     Ok(told) => {
                         let flow = told["flowId"].as_str().unwrap_or_default().to_owned();
                         this.step = Step::SignsIn { flow: flow.clone(), code: None };
-                        this.hear(&SignIn::of(&told), cx);
-                        this.follow(flow, cx);
+                        this.work = None;
+                        // Nobody looks at it any more: it goes on when somebody does ([`Self::shown`]), and opens no page before.
+                        if this.shown && this.hear(&SignIn::of(&told), cx) {
+                            this.follow(flow, cx);
+                        }
                     }
                     Err(refusal) => this.trouble = Some(refusal.words(cx)),
                 }
@@ -183,7 +186,7 @@ impl Setup {
             loop {
                 cx.background_executor().timer(ASK).await;
                 let asked = json!({ "flowId": flow });
-                let Ok(Some(asking)) = this.read_with(cx, |this, _| Some(this.github()?.ask("github/login/status", asked))) else { return };
+                let Ok(Some(asking)) = this.read_with(cx, |this, _| Some(this.github()?.look_up("github/login/status", asked))) else { return };
                 let answer = asking.await;
                 let goes_on = this.update(cx, |this, cx| match answer {
                     Ok(told) => this.hear(&SignIn::of(&told), cx),

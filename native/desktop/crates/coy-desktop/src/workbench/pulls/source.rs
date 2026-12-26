@@ -35,7 +35,9 @@ pub async fn read(disk: &Disk, cwd: &str, file: &PullFile) -> Answer<Reading> {
         if page > last {
             break;
         }
-        let input = json!({ "action": "pr.files", "number": file.number, "limit": PAGE, "page": page });
+        // Of the repository that the request was shown of, whatever remote the folder has by now.
+        let of = (file.repo.as_ref(), file.host.as_ref());
+        let input = json!({ "action": "pr.files", "number": file.number, "limit": PAGE, "page": page, "repo": of.0, "hostname": of.1 });
         let answer = disk.call("github/request", json!({ "cwd": cwd, "input": input })).await?;
         if answer["hasMore"] != true {
             last = last.min(page);

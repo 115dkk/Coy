@@ -1,8 +1,8 @@
 //! The pull requests of the folder, in the side panel: that of the branch which is checked out first, then those that wait for the person's
 //! review, their own, and the others. A click opens one beside the conversation.
 //!
-//! The list is read when the view is shown, when another branch is checked out, and every minute while checks run. What was known stays to be
-//! seen meanwhile.
+//! The list is read when the view is shown, when another branch is checked out, and now and then while checks run, less often
+//! beside a request that is shown, which tells it what it reads. What was known stays to be seen meanwhile.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -21,7 +21,8 @@ use super::super::folder::Folder;
 use super::super::fs::GitStatus;
 use super::super::side::{AnySideView, LINE, SideView, band, band_button, menu_by_key, says};
 use super::super::watch::{self, Known};
-use super::known::{Branch, Requests, requests};
+use super::follow::list_again;
+use super::known::{About, Branch, Requests, requests};
 use super::model::{Entry, Group, Health, State, grouped, is_cut, one_line};
 use super::setup::{Ready, Setup};
 use super::{form, when};
@@ -41,8 +42,8 @@ const VIEW: &str = "PullsView";
 const PULL: f32 = 46.;
 /// The line of a group, but for the first one: with room over it.
 const HEADING: f32 = 36.;
-/// How often the list is read while it is shown and checks run.
-const AGAIN: Duration = Duration::from_secs(60);
+/// How often it is looked whether the list is too old, while it is shown and checks run.
+const AGAIN: Duration = Duration::from_secs(30);
 /// A list that was read so long ago is read anew when it is shown.
 const FRESH: Duration = Duration::from_secs(20);
 
@@ -77,6 +78,8 @@ struct PullsView {
     /// While it is shown.
     held: Option<Held>,
     repository: Known,
+    /// What was asked about since it is shown.
+    asked: Option<About>,
     requests: Entity<Requests>,
     setup: Entity<Setup>,
     entries: Vec<Entry>,
@@ -118,6 +121,7 @@ impl PullsView {
             core,
             held: None,
             repository: Known::Reading,
+            asked: None,
             requests,
             setup,
             entries: Vec::new(),
@@ -131,15 +135,29 @@ impl PullsView {
         }
     }
 
-    fn branch(&self) -> Option<String> {
+    /// What is asked about, while it is shown.
+    fn about(&self) -> Option<About> {
         let Known::Status(status) = &self.repository else { return None };
-        (!status.detached && !status.unborn && !status.branch.is_empty()).then(|| status.branch.clone())
+        self.held.is_some().then(|| About::of(status))
     }
 
+    /// Reads all of it.
     fn read(&mut self, cx: &mut Context<Self>) {
-        if self.held.is_some() && matches!(self.repository, Known::Status(_)) {
-            let branch = self.branch();
-            self.requests.update(cx, |requests, cx| requests.read(branch, cx));
+        if let Some(about) = self.about() {
+            self.requests.update(cx, |requests, cx| requests.read(about, true, cx));
+        }
+    }
+
+    /// The same for a press. While the same is being asked, a second one does nothing.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.about().is_some_and(|about| !self.requests.read(cx).waits_for(&about)) {
+            self.read(cx);
+        }
+    }
+
+    fn read_if_older(&mut self, than: Duration, cx: &mut Context<Self>) {
+        if let Some(about) = self.about() {
+            self.requests.update(cx, |requests, cx| requests.read_if_older(than, about, cx));
         }
     }
 
@@ -147,9 +165,9 @@ impl PullsView {
     fn hear(&mut self, known: Known, cx: &mut Context<Self>) {
         self.repository = known;
         // Every branch is asked about once; the files that change meanwhile are nothing to GitHub.
-        if self.held.is_some() && matches!(self.repository, Known::Status(_)) {
-            let branch = self.branch();
-            self.requests.update(cx, |requests, cx| requests.read_if_older(FRESH, branch, cx));
+        if self.about().is_some_and(|about| self.asked.as_ref() != Some(&about)) {
+            self.asked = self.about();
+            self.read_if_older(FRESH, cx);
         }
         self.lay_out(cx);
     }
@@ -395,7 +413,7 @@ impl Focusable for PullsView {
 impl SideView for PullsView {
     fn shown(&mut self, shown: bool, _: &mut Window, cx: &mut Context<Self>) {
         if !shown {
-            self.held = None;
+            (self.held, self.asked) = (None, None);
             self.setup.update(cx, |setup, cx| setup.shown(false, false, cx));
             return;
         }
@@ -408,8 +426,9 @@ impl SideView for PullsView {
             loop {
                 cx.background_executor().timer(AGAIN).await;
                 let read = this.update(cx, |this: &mut Self, cx| {
-                    if this.entries.iter().any(|entry| entry.checks.health() == Health::Running) {
-                        this.read(cx);
+                    if this.entries.iter().any(|entry| entry.checks.pending > 0) {
+                        let beside = this.requests.read(cx).has_beside();
+                        this.read_if_older(list_again(beside), cx);
                     }
                 });
                 if read.is_err() {
@@ -446,7 +465,7 @@ impl Render for PullsView {
         // Also while the list cannot come: what was in its way may be gone, as when somebody has added a remote.
         let reload = (self.core.is_some() && matches!(self.repository, Known::Status(_))).then(|| {
             let reload = band_button("reload-pulls", Lucide::RefreshCw, t(cx, "Refresh"), &app).when(reading, |button| button.opacity(0.5));
-            reload.on_click(cx.listener(|this, _, _, cx| this.read(cx))).into_any_element()
+            reload.on_click(cx.listener(|this, _, _, cx| this.refresh(cx))).into_any_element()
         });
         if let Some(instead) = self.instead(&app, cx) {
             return frame.track_focus(&self.focus).child(band(title, reload, &app)).child(instead);
@@ -488,8 +507,7 @@ const OLD: Duration = Duration::from_secs(5 * 60);
 pub fn look_beside_changes(folder: &Folder, status: &GitStatus, cx: &mut App) {
     let host = status.remote_url.split("://").last().unwrap_or_default().split(['/', ':']).next().unwrap_or_default().to_lowercase();
     if host.contains("github") && !status.detached && !status.unborn {
-        let branch = Some(status.branch.clone());
-        requests(folder, cx).update(cx, |requests, cx| requests.read_if_older(OLD, branch, cx));
+        requests(folder, cx).update(cx, |requests, cx| requests.read_if_older(OLD, About::of(status), cx));
     }
 }
 
