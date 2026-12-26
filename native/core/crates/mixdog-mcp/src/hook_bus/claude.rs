@@ -291,6 +291,12 @@ pub(super) fn project(name: &str, args: &Value, cwd: &Path) -> Vec<Call> {
     vec![call]
 }
 
+/// The names and inputs under which Claude Code would have made this Coy call, in order; at least one.
+pub fn claude_calls(name: &str, args: &Value, cwd: &Path) -> Vec<(String, Value)> {
+    let calls: Vec<_> = project(name, args, cwd).into_iter().map(|call| (call.name, call.input)).collect();
+    if calls.is_empty() { vec![(name.to_owned(), args.clone())] } else { calls }
+}
+
 fn matches_command(pattern: &str, text: &str) -> bool {
     let Some(re) = glob_regex(pattern) else { return false };
     let matches = |cmd: &str| re.is_match(cmd) || pattern.strip_suffix(" *") == Some(cmd);

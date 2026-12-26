@@ -31,6 +31,7 @@ use serde_json::json;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+pub use self::claude::claude_calls;
 use self::config::FastLoad;
 use self::config::HookConfig;
 use self::config::SourceCache;

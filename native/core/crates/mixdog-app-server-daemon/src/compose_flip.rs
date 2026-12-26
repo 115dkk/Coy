@@ -3748,12 +3748,13 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         || mixdog_core_session::session::SessionLanes { cpu: b.tokens.cpu_interactive, io: b.tokens.interactive_io, durability: b.tokens.durability_io };
     // A hook payload's `transcript_path` (`hookTranscriptPath`): the bus asks the session's export just before a handler runs; a delete removes the file (the purge's `transcript_export`).
     hook_bus
-        .bind_transcripts(Arc::new(mixdog_core_session::session::transcript_export::TranscriptFiles::new(
-            &b.data_dir,
-            store_threads.clone(),
-            session_lanes(),
-            b.tokens.maintenance_io,
-        )))
+        .bind_transcripts(Arc::new(
+            mixdog_core_session::session::transcript_export::TranscriptFiles::new(&b.data_dir, store_threads.clone(), session_lanes(), b.tokens.maintenance_io)
+                .with_headers({
+                    let late = late.clone();
+                    Arc::new(move |session: &str| late.live_header(session))
+                }),
+        ))
         .map_err(|_| ComposeError::AlreadyBound("hook transcripts"))?;
     let stored_sessions = Arc::new(mixdog_core_session::session::search_backfill::StoredSearchSessions::new(store_threads.clone(), session_lanes()));
     let late_cycle_llm = Arc::new(crate::late_session::LateCycleLlm::default()); // bound after `TurnPath::new` (the memory stack is an input of it)

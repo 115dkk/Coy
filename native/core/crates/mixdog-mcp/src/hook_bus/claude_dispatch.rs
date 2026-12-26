@@ -1,5 +1,8 @@
 //! Select in each source's dialect, but fold decisions against the one original call.
 use std::collections::HashSet;
+use std::io::Read;
+use std::io::Seek;
+use std::io::SeekFrom;
 
 use super::*;
 use crate::hooks::match_field;
@@ -20,25 +23,43 @@ fn text(content: &Value) -> String {
         .join("\n")
 }
 
-/// Coy writes a session header and one `compacted` record containing its model messages,
-/// not Claude Code's one record per message. Stop hooks can use the text directly.
+/// How much of the end of a transcript is read first. An answer is nearly always the last thing in it.
+const TAIL_BYTES: u64 = 64 * 1024;
+
+/// The text of the answer that the transcript ends with, read from its end: a long conversation is not read for it.
+/// `None` when the person's last message has no answer yet.
+#[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "runs on the dedicated hooks I/O pool")]
 fn last_answer(path: &Path) -> Option<String> {
-    let bytes = mixdog_statefile::read_content(path).ok()??;
-    let last = bytes.rsplit(|b| *b == b'\n').find(|line| !line.is_empty())?;
-    let record = mixdog_statefile::parse_json_text(last).ok()?;
-    for message in record["messages"].as_array()?.iter().rev() {
-        match message["role"].as_str() {
-            Some("user") => break,
-            Some("assistant") => {
-                let answer = text(&message["content"]);
-                if !answer.is_empty() {
-                    return Some(answer);
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut take = TAIL_BYTES;
+    loop {
+        let from = len.saturating_sub(take);
+        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(from)).ok()?;
+        file.by_ref().take(len - from).read_to_end(&mut bytes).ok()?;
+        // What stands before the first line break may be the end of a longer line.
+        let whole = if from == 0 { 0 } else { bytes.iter().position(|b| *b == b'\n').map_or(bytes.len(), |at| at + 1) };
+        for line in bytes[whole..].rsplit(|b| *b == b'\n').filter(|line| !line.is_empty()) {
+            let Ok(record) = mixdog_statefile::parse_json_text(line) else { continue };
+            let content = &record["message"]["content"];
+            match record["type"].as_str() {
+                Some("assistant") => {
+                    let answer = text(content);
+                    if !answer.is_empty() {
+                        return Some(answer);
+                    }
                 }
+                // The result of a tool is a record of the user too.
+                Some("user") if content.pointer("/0/type").is_none_or(|kind| kind != "tool_result") => return None,
+                _ => {}
             }
-            _ => {}
         }
+        if from == 0 {
+            return None;
+        }
+        take = take.saturating_mul(8);
     }
-    None
 }
 
 async fn common_fields(data: &Path, event: &str, payload: &mut Value, common: &HookCommon) {
@@ -297,12 +318,20 @@ mod tests {
     async fn stop_reads_only_the_current_turns_assistant_text() {
         let dir = tempfile::tempdir().unwrap();
         let transcript = dir.path().join("s.log.jsonl");
-        let mut messages = vec![json!({"role":"assistant", "content":"previous"}), json!({"role":"user", "content":"question"})];
-        let write = |messages: &[Value]| std::fs::write(&transcript, format!("{{}}\n{}\n", json!({"t":"compacted", "messages":messages}))).unwrap();
-        write(&messages);
+        let record = |kind: &str, content: Value| json!({"type":kind, "message":{"role":kind, "content":content}});
+        let mut records = vec![record("assistant", json!([{"type":"text", "text":"previous"}])), record("user", json!("question"))];
+        let write = |records: &[Value]| {
+            let lines: String = records.iter().map(|record| format!("{record}\n")).collect();
+            std::fs::write(&transcript, lines).unwrap();
+        };
+        write(&records);
         assert_eq!(last_answer(&transcript), None);
-        messages.push(json!({"role":"assistant", "content":[{"type":"thinking", "text":"private"}, {"type":"text", "text":"answer"}]}));
-        write(&messages);
+        records.push(record("assistant", json!([{"type":"text", "text":"answer"}])));
+        // The answer is found before what comes after it, however much that is, and thinking is not taken for it.
+        records.push(record("assistant", json!([{"type":"tool_use", "id":"c", "name":"Read", "input":{}}])));
+        records.push(record("user", json!([{"type":"tool_result", "tool_use_id":"c", "content":"x".repeat(TAIL_BYTES as usize * 9)}])));
+        records.push(record("assistant", json!([{"type":"thinking", "thinking":"private"}])));
+        write(&records);
         let mut payload = json!({"session_id":"s", "transcript_path":transcript, "stop_hook_active":true});
         let common = HookCommon { model: Some("model".into()), ..Default::default() };
         common_fields(dir.path(), "Stop", &mut payload, &common).await;
