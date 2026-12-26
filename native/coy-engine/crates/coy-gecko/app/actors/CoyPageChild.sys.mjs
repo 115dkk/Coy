@@ -119,7 +119,8 @@ export class CoyPageChild extends JSWindowActorChild {
         if (this.top) this.icon();
         return;
       case 'MozAfterPaint': {
-        if (this.top && event.boundingClientRect.width > 0) this.sendAsyncMessage('damage');
+        // A frame of another site tells of its own: the page around it hears nothing of that.
+        if (event.boundingClientRect.width > 0) this.sendAsyncMessage('damage');
         return this.extent();
       }
       case 'scroll': case 'resize': return this.extent();

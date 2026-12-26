@@ -233,7 +233,9 @@ export class Frames {
   // Whatever a person does may change something that Gecko tells nobody of, as in a page of another site. So the compositor is asked soon, and
   // not when a page at rest would be asked next.
   input() {
-    if (this.showing && !this.white && this.picture) this.watch(3);
+    if (!this.showing || this.white || !this.picture) return;
+    this.lookAgain();
+    this.watch(3);
   }
 
   keyInput() {
@@ -273,8 +275,15 @@ export class Frames {
 
   painted() {
     if (!this.showing || this.white || !this.picture) return;
+    this.lookAgain();
     this.pending = true;
     this.schedule();
+  }
+
+  // What changes while the window is read cannot be told from what the read itself composites. Nobody tells of a canvas or a video either, so
+  // the whole view is read once more when all has been quiet for a moment.
+  lookAgain() {
+    this.lastLook = ChromeUtils.now() + 250;
   }
 
   // A window timer can be throttled with the document. This one watches the widget,
@@ -287,10 +296,16 @@ export class Frames {
       try {
         const composites = utils.stopFrameTimeRecording(this.index).length;
         this.index = utils.startFrameTimeRecording();
-        const moving = ChromeUtils.now() < this.movingUntil;
-        if (moving || composites || this.needsFullCheck) {
-          if (!moving && !composites) this.fullNext = true;
-          this.painted();
+        const now = ChromeUtils.now();
+        const moving = now < this.movingUntil;
+        const last = now >= this.lastLook;
+        if (moving || composites || this.needsFullCheck || last) {
+          if (last || !moving && !composites) this.fullNext = true;
+          // A read may composite once more after its end. That alone is no reason to look again.
+          if (last) this.lastLook = Infinity;
+          else if (moving || composites && now > this.readUntil) this.lookAgain();
+          this.pending = true;
+          this.schedule();
         }
         this.watch(moving || composites || ChromeUtils.now() < this.inputUntil ? 3 : Math.min(96, delay * 2));
       } catch (error) {
@@ -348,6 +363,7 @@ export class Frames {
       const utils = win.windowUtils;
       if (this.index != null) utils.stopFrameTimeRecording(this.index);
       this.index = utils.startFrameTimeRecording();
+      this.readUntil = ChromeUtils.now() + 60;
       const data = pen.getImageData(0, 0, w, h).data;
       const words = new Uint32Array(data.buffer, data.byteOffset, w * h);
       const scroll = !this.force && w === width && h === height && this.scrollUntil > now;
@@ -406,6 +422,8 @@ export class Frames {
     this.fullNext = this.needsFullCheck = false;
     this.movingUntil = 0;
     this.scrollUntil = 0;
+    this.readUntil = 0;
+    this.lastLook = Infinity;
     this.frameY = undefined;
     this.context = null;
     this.previous = null;

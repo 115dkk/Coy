@@ -109,6 +109,8 @@ async function start(t, { setup } = {}) {
       }
       if (kind === 'otherSite') return response.end(`${style}<iframe src="http://127.0.0.2:8123/moving?child"></iframe>
         <script>onkeydown=()=>frames[0].postMessage('change','*')</script>`);
+      if (kind === 'pointer') return response.end(`${style}<iframe src="http://127.0.0.2:8123/moving?hover"></iframe>`);
+      if (kind === 'hover') return response.end(`${style}<style>html{background:white}html:hover{background:blue}</style>`);
       if (kind === 'child') return response.end(`${style}<body><script>onmessage=()=>document.body.style.background='blue'</script>`);
       if (kind === 'settle') return response.end(`${style}<canvas width="320" height="240"></canvas><script>
         const pen=document.querySelector('canvas').getContext('2d');
@@ -446,6 +448,29 @@ test('BGRA, damage, back pressure, hidden pages, scale and resize', options, asy
   send('visible', { on: true });
   frame = await take('frame');
   assert.deepEqual([frame.width, frame.height, frame.w, frame.h], [503, 401, 503, 401]);
+  await end();
+});
+
+test('Each move of the pointer into and out of a page of another site is seen', options, async t => {
+  const { open, send, seen, frames, messages, end } = await start(t);
+  await open('/moving?pointer');
+  const sample = 4 * (size.width * 220 + 80);
+  const shown = () => readFileSync(frames).readUInt32BE(sample) === 0xff0000ff;
+  const until = async (wanted, ms) => {
+    for (const end = performance.now() + ms; performance.now() < end; await wait(5)) {
+      for (const frame of messages.splice(0).filter(m => m.type === 'frame')) seen(frame);
+      if (wanted()) return true;
+    }
+    return false;
+  };
+  await until(() => false, 600);
+  // One in twenty was lost when the change fell into the reading of the picture. The pauses are uneven, so that it falls anywhere.
+  for (let move = 0; move < 60; move++) {
+    const inside = move % 2 === 0;
+    send('pointer', { x: inside ? 100 : 500, y: 100, kind: 'move', button: 0, clicks: 0, modifiers: 0 });
+    assert(await until(() => shown() === inside, 1500), `move ${move} is seen`);
+    await until(() => false, 90 + move * 37 % 110);
+  }
   await end();
 });
 
