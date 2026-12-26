@@ -115,6 +115,36 @@ fn grounds(profile: &Path, shared: &Path) -> Grounds {
     Grounds { kind: Kind::Gecko, read: vec![profile.with_file_name("picked")], write: vec![profile.into()], share: vec![shared.into()], others: vec![] }
 }
 
+// The system names from the core's given(). The temporary folders are still the profile's own.
+fn inherited(windows: bool) -> impl Iterator<Item = &'static str> {
+    let system = [
+        "SYSTEMROOT",
+        "SYSTEMDRIVE",
+        "WINDIR",
+        "USERPROFILE",
+        "USERNAME",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMDATA",
+        "ALLUSERSPROFILE",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMW6432",
+        "COMMONPROGRAMFILES",
+        "NUMBER_OF_PROCESSORS",
+        "PROCESSOR_ARCHITECTURE",
+        "OS",
+        "PATH",
+    ];
+    ["LANG", "LC_ALL", "LC_CTYPE", "TZ", "COY_GECKO_LANGUAGES"].into_iter().chain(system.into_iter().filter(move |_| windows))
+}
+
+fn headless(command: &mut Command) {
+    command.env("MOZ_HEADLESS", "1").env("MOZ_HEADLESS_WIDTH", "3840").env("MOZ_HEADLESS_HEIGHT", "2400").env("MOZ_CRASHREPORTER_DISABLE", "1");
+}
+
 pub struct Child {
     #[cfg(target_os = "linux")]
     process: std::process::Child,
@@ -145,43 +175,13 @@ impl Child {
         }
         let mut command = Command::new(&program);
         command.arg("-app").arg(app).arg("-no-remote").arg("-profile").arg(profile).env_clear();
-        // The system names from the core's given(). The temporary folders below are still the profile's own.
-        #[cfg(windows)]
-        let system = [
-            "SYSTEMROOT",
-            "SYSTEMDRIVE",
-            "WINDIR",
-            "USERPROFILE",
-            "USERNAME",
-            "HOMEDRIVE",
-            "HOMEPATH",
-            "APPDATA",
-            "LOCALAPPDATA",
-            "PROGRAMDATA",
-            "ALLUSERSPROFILE",
-            "PROGRAMFILES",
-            "PROGRAMFILES(X86)",
-            "PROGRAMW6432",
-            "COMMONPROGRAMFILES",
-            "NUMBER_OF_PROCESSORS",
-            "PROCESSOR_ARCHITECTURE",
-            "OS",
-            "PATH",
-        ];
-        #[cfg(not(windows))]
-        let system = [];
-        for key in ["LANG", "LC_ALL", "LC_CTYPE", "TZ", "COY_GECKO_LANGUAGES"].into_iter().chain(system) {
+        for key in inherited(cfg!(windows)) {
             if let Some(value) = std::env::var_os(key) {
                 command.env(key, value);
             }
         }
-        command
-            .env("MOZ_HEADLESS", "1")
-            .env("MOZ_CRASHREPORTER_DISABLE", "1")
-            .env("HOME", profile)
-            .env("XDG_CACHE_HOME", profile.join("own-cache"))
-            .env("COY_GECKO_AT", link.at.to_string())
-            .env("COY_GECKO_KEY", &link.key);
+        headless(&mut command);
+        command.env("HOME", profile).env("XDG_CACHE_HOME", profile.join("own-cache")).env("COY_GECKO_AT", link.at.to_string()).env("COY_GECKO_KEY", &link.key);
         for key in ["TMPDIR", "TEMP", "TMP"] {
             command.env(key, profile.join("own-temp"));
         }
@@ -328,6 +328,26 @@ pub fn exec(parent: &str, program: &Path, arguments: &[std::ffi::OsString]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_headless_screen_fits_the_largest_frame() {
+        let mut command = Command::new("gecko");
+        headless(&mut command);
+        let env: std::collections::HashMap<_, _> = command.get_envs().collect();
+        for (key, value) in [("MOZ_HEADLESS_WIDTH", "3840"), ("MOZ_HEADLESS_HEIGHT", "2400")] {
+            assert_eq!(env.get(std::ffi::OsStr::new(key)), Some(&Some(std::ffi::OsStr::new(value))));
+        }
+    }
+
+    #[test]
+    fn only_system_names_and_languages_are_inherited() {
+        let common = ["LANG", "LC_ALL", "LC_CTYPE", "TZ", "COY_GECKO_LANGUAGES"];
+        assert_eq!(inherited(false).collect::<Vec<_>>(), common);
+        let windows = "SYSTEMROOT SYSTEMDRIVE WINDIR USERPROFILE USERNAME HOMEDRIVE HOMEPATH APPDATA LOCALAPPDATA PROGRAMDATA ALLUSERSPROFILE \
+                       PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 COMMONPROGRAMFILES NUMBER_OF_PROCESSORS PROCESSOR_ARCHITECTURE OS PATH";
+        let actual: std::collections::BTreeSet<_> = inherited(true).collect();
+        assert_eq!(actual, common.into_iter().chain(windows.split_whitespace()).collect());
+    }
 
     #[test]
     fn each_start_has_its_own_frame_folder() {
