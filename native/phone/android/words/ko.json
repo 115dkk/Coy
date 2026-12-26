@@ -40,6 +40,8 @@
   "computer_must_update_why": "이 앱은 Coy {{version}} 버전에 연결할 수 없습니다.",
   "computer_removed_phone": "{{computer}}에서 이 휴대폰을 제거했습니다",
   "computer_removed_phone_why": "계속 사용하려면 컴퓨터의 Coy에서 다시 연결하세요.",
+  "computer_settings": "이 컴퓨터의 설정",
+  "computer_settings_old": "설치된 버전에서는 휴대폰으로 설정을 바꿀 수 없습니다.",
   "computers": {
     "other": "컴퓨터 {{count}}대"
   },

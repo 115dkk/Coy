@@ -17252,7 +17252,7 @@
       "type": "object"
     },
     {
-      "description": "The decision models of the connected providers (`DecisionModels`: `models` and the providers that `failed`), which `model/list` leaves out: they answer yes or no with a probability and can only be auto mode's first judge. Asks the providers, so a client calls it when a person looks for one. For the Settings page of this machine, never a phone.",
+      "description": "The decision models of the connected providers (`DecisionModels`: `models` and the providers that `failed`), which `model/list` leaves out: they answer yes or no with a probability and can only be auto mode's first judge. Asks the providers, so a client calls it when a person looks for one. For the Settings page, on the computer and on a phone.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"
@@ -17281,7 +17281,7 @@
       "type": "object"
     },
     {
-      "description": "What the person's lists of commands, saved or not, make of a command line on this computer (ADR 0031): the verdict, each command in the line, and what an agent would read if it is forbidden. Runs nothing and reads no file. For the Settings page of this machine.",
+      "description": "What the person's lists of commands, saved or not, make of a command line on this computer (ADR 0031): the verdict, each command in the line, and what an agent would read if it is forbidden. Runs nothing and reads no file. For the Settings page, on the computer and on a phone.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"

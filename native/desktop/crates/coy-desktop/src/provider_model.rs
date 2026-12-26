@@ -30,18 +30,7 @@ fn rows(value: &Value) -> impl Iterator<Item = (&str, &Value)> {
     value.as_array().into_iter().flatten().filter_map(|row| Some((text(&row["id"])?, row)))
 }
 
-/// A status pill's tone (`settingsStatus`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    /// Ready or connected.
-    Positive,
-    /// In progress or needing attention.
-    Warning,
-    /// Failed or blocked.
-    Danger,
-    /// Inactive or unclassified.
-    Neutral,
-}
+pub use coy_presentation::settings::servers::Tone;
 
 /// A status pill with its catalog key and tone.
 #[derive(Debug, Clone, PartialEq, Eq)]

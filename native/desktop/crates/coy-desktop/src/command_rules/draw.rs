@@ -1,6 +1,7 @@
 //! What the page of the command permissions shows: the two lists with the rule that is being written, their marks, and what the agent reads.
 
 use coy_i18n::Arg;
+use coy_presentation::settings::words as settings_words;
 use gpui_kit::component::input::{Escape, IndentInline, OutdentInline, Paste, Textarea, TextareaState};
 use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -15,34 +16,7 @@ use crate::theme::AppTheme;
 use crate::widgets::{self, Look, Weight};
 use crate::workbench::side::small_button;
 
-pub(super) const ALLOWED: &str = "Allowed commands";
-pub(super) const FORBIDDEN: &str = "Forbidden commands";
-
-/// What stands around a list: its title, what it does, an example for an empty one, and what a person has to know of it.
-struct Words {
-    title: &'static str,
-    about: &'static str,
-    example: &'static str,
-    know: &'static str,
-}
-
-fn words(list: CommandList) -> Words {
-    match list {
-        CommandList::Allow => Words {
-            title: ALLOWED,
-            about: "They run without an approval and without auto mode. If a line has several commands, all of them have to be on the list.",
-            example: "For example: npm test. It also allows npm test -- --watch.",
-            know: "Coy still blocks a few commands that would destroy the system, such as one that wipes a disk. A line that cannot be taken apart \
-                into its commands goes the usual way.",
-        },
-        CommandList::Deny => Words {
-            title: FORBIDDEN,
-            about: "They are blocked without an approval and without auto mode. If one of several commands in a line is on the list, none runs.",
-            example: "For example: git push --force. It also blocks git push origin main --force.",
-            know: "A script or npm run can run anything, and the line does not show it. Neither list sees what runs that way.",
-        },
-    }
-}
+pub use coy_presentation::settings::commands::*;
 
 /// What a mark says, and whether the rule does something else than one would think.
 fn mark_words(mark: &Mark, list: CommandList) -> (&'static str, bool) {
@@ -210,7 +184,7 @@ impl CommandRulesPanel {
             }))
         });
         let (gone, ring) = (entry.clone(), app.border_strong);
-        let remove = small_button("remove", IconName::Close, t(cx, "Remove"), true, app)
+        let remove = small_button("remove", IconName::Close, t(cx, settings_words::REMOVE), true, app)
             .border_1()
             .border_color(transparent_black())
             .focus_visible(move |style| style.border_color(ring))
@@ -282,7 +256,7 @@ impl CommandRulesPanel {
         let told = editor.message.as_ref().map(|message| {
             let shown = preview(self.tried_part(&rule).as_deref(), &rule, &message.read(cx).value());
             let state = message.clone();
-            let field = text_field("message", message, t(cx, "Message for the agent"), window, app, cx).capture_action(cx.listener(
+            let field = text_field("message", message, t(cx, settings_words::MESSAGE_FOR_THE_AGENT), window, app, cx).capture_action(cx.listener(
                 move |this, _: &Escape, window, cx| {
                     // The first one gives up a syllable that is being composed, not the rule.
                     if !state.read(cx).is_composing() {
@@ -294,7 +268,7 @@ impl CommandRulesPanel {
             v_flex()
                 .w_full()
                 .gap(px(10.))
-                .child(v_flex().w_full().gap(px(4.)).child(title("Message for the agent")).child(field))
+                .child(v_flex().w_full().gap(px(4.)).child(title(settings_words::MESSAGE_FOR_THE_AGENT)).child(field))
                 .child(v_flex().w_full().gap(px(4.)).child(title("What the agent reads")).child(whole_text(shown, app, cx)))
         });
         let ready = !rule.is_empty() && !matches!(mark, Some(Mark::Double));
@@ -462,7 +436,7 @@ impl Render for CommandRulesPanel {
         let about = widgets::muted(t(cx, "Both lists always apply, whether auto mode is on or off."), &app);
         let page = page.child(v_flex().w_full().gap(px(12.)).child(about).children(error));
         if self.held.is_none() {
-            let waits = t(cx, if self.core.is_some() { "Loading…" } else { "Not connected" });
+            let waits = t(cx, if self.core.is_some() { "Loading…" } else { settings_words::NOT_CONNECTED });
             let waits = self.error.is_none().then(|| widgets::card(vec![div().py(px(20.)).child(widgets::muted(waits, &app)).into_any_element()], &app));
             return page.children(waits);
         }

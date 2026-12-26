@@ -1233,13 +1233,12 @@ fn project_undo_snapshots_wire_contract() {
     ));
 }
 
-/// `autoMode/models` asks the providers with this machine's keys: only a client on this machine may call it. It has no params,
-/// left out or empty.
+/// `autoMode/models` serves the Settings page, a phone's too (ADR 0042). It has no params, left out or empty.
 #[test]
-fn decision_models_are_listed_for_a_local_client_without_params() {
+fn decision_models_are_listed_without_params() {
     use mixdog_app_protocol::common::Origin;
     let row = CLIENT_METHODS.iter().find(|row| row.method == "autoMode/models").unwrap();
-    assert_eq!(row.origins, [Origin::Local]);
+    assert_eq!(row.origins, [Origin::Local, Origin::Ssh, Origin::Relay]);
     let decode = |params: Option<Value>| {
         let request = JsonRpcRequest { id: RequestId::Integer(1), method: "autoMode/models".into(), params, trace: None, lone_surrogates: Vec::new() };
         ClientRequest::from_jsonrpc(request)
@@ -1248,12 +1247,12 @@ fn decision_models_are_listed_for_a_local_client_without_params() {
     assert!(decode(Some(json!({"provider": "openrouter"}))).is_err());
 }
 
-/// `commandRules/check` answers the Settings page of this machine: a phone has no such page, and it changes nothing.
+/// `commandRules/check` answers the Settings page, a phone's too (ADR 0042), and it changes nothing.
 #[test]
-fn command_rules_are_checked_for_a_local_client_with_the_unsaved_section() {
+fn command_rules_are_checked_with_the_unsaved_section() {
     use mixdog_app_protocol::common::Origin;
     let row = CLIENT_METHODS.iter().find(|row| row.method == "commandRules/check").unwrap();
-    assert_eq!(row.origins, [Origin::Local]);
+    assert_eq!(row.origins, [Origin::Local, Origin::Ssh, Origin::Relay]);
     let decode = |params: Value| {
         let method = "commandRules/check".into();
         ClientRequest::from_jsonrpc(JsonRpcRequest { id: RequestId::Integer(1), method, params: Some(params), trace: None, lone_surrogates: Vec::new() })

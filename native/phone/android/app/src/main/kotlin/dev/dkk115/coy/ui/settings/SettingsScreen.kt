@@ -1,5 +1,6 @@
 package dev.dkk115.coy.ui.settings
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.Asking
@@ -120,14 +122,26 @@ fun SettingsScreen(
     }
 }
 
-/** A page of the settings: a title, and what scrolls below it in a column that can be read on a tablet. */
+/** A page of the settings: a title, with whose they are [under] it, and what scrolls below in a column that can be read on a tablet. */
 @Composable
-internal fun SettingsPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPage(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    under: String? = null,
+    scroll: ScrollState = rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(modifier.fillMaxSize().background(Coy.colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        TopBar(title, text(R.string.back), onBack)
+        TopBar(
+            title,
+            text(R.string.back),
+            onBack,
+            under = under?.let { { Text(it, color = Coy.colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        )
         Hairline()
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = Edge),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 14.dp, vertical = Edge),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) { Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), Arrangement.spacedBy(28.dp), content = content) }
     }

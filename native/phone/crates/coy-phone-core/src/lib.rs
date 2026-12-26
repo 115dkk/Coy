@@ -26,6 +26,7 @@ pub use change::{Change, ChangeLine, Hunk, LineKind};
 pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, OpenTask, Project, Provider, WaysOn};
 pub use coy_presentation as presentation;
 pub use coy_presentation::prompt::{FileRefusal, PromptFile};
+pub use coy_presentation::settings::{self, Refused as SettingsRefused, SettingChange, SettingsPage};
 pub use coy_presentation::{Activity, ContextUse, Question, Queued, Refused, Route, Row, RunState, WayOn};
 pub use error::PhoneError;
 pub use link::{Abilities, Closed, ConnectedFrom, CoreInfo, LinkProblem, LinkState};

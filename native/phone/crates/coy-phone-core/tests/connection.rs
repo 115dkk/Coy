@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
 
 mod contract;
+mod settings;
 
 use std::future::Future;
 use std::sync::mpsc::{Receiver, Sender, channel};

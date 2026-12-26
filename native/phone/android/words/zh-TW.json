@@ -40,6 +40,8 @@
   "computer_must_update_why": "這個應用程式無法連線至 Coy {{version}}。",
   "computer_removed_phone": "已在 {{computer}} 上移除這支手機",
   "computer_removed_phone_why": "如要繼續使用，請在電腦上的 Coy 中重新連接手機。",
+  "computer_settings": "這部電腦的設定",
+  "computer_settings_old": "已安裝的版本不支援從手機變更設定。",
   "computers": {
     "other": "{{count}} 台電腦"
   },

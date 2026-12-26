@@ -1,6 +1,7 @@
 //! Settings, Instructions (ADR 0011): what the models are told, on two tabs: the texts that every model gets (`base_instructions.rs`),
 //! and those for a model or a family of them (`layers.rs`). Each tab keeps what was typed on it, and the page the tab that was open.
 
+use coy_presentation::settings::words as settings_words;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
@@ -67,7 +68,7 @@ impl Render for InstructionsPage {
                 this.shown(cx);
                 cx.notify();
             }))
-            .children([Tab::new().label(t(cx, "Base instructions")), Tab::new().label(t(cx, "Model instructions"))]);
+            .children([Tab::new().label(t(cx, "Base instructions")), Tab::new().label(t(cx, settings_words::MODEL_INSTRUCTIONS))]);
         let shown = if self.on_layers { self.layers.clone().into_any_element() } else { self.base.clone().into_any_element() };
         v_flex().w_full().gap(px(20.)).child(h_flex().child(tabs)).child(shown)
     }

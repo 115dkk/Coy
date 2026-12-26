@@ -1,11 +1,56 @@
 {
   "fields": {
+    "agent/deleteAgentDefinition": ["agentId", "opId"],
+    "agent/getAgentDefinition": ["agentId"],
     "agent/getLeadHomeRoute": [],
+    "agent/resetAgentDefinition": ["agentId", "opId"],
+    "agent/saveAgentDefinition": [
+      "opId",
+      "payload",
+      "payload.body",
+      "payload.description",
+      "payload.expectedRevision",
+      "payload.id",
+      "payload.name"
+    ],
     "answer": ["answers", "answers.selected", "answers.text", "approved", "reason", "remember", "reply"],
     "app/subscribe": ["resumeFrom", "resumeFrom.epoch", "resumeFrom.seq"],
+    "autoMode/models": [],
     "blob/put": ["bytesB64", "digest", "offset"],
     "blob/read": ["digest", "length", "offset"],
     "config/getCompactionSettings": [],
+    "config/getNetworkProxy": ["options", "options.provider"],
+    "config/getOutputStyle": [],
+    "config/getProfile": [],
+    "config/getPromptCacheSettings": [],
+    "config/getSystemShell": [],
+    "config/getWhenStopped": [],
+    "config/read": ["keys"],
+    "config/setCacheWarmingEnabled": ["enabled", "opId"],
+    "config/setCompactionSettings": ["input", "input.auto", "input.onModelChange", "opId"],
+    "config/setNetworkProxy": [
+      "opId",
+      "options",
+      "options.provider",
+      "patch",
+      "patch.exceptions",
+      "patch.mode",
+      "patch.url"
+    ],
+    "config/setProfile": ["input", "input.experienceLevel", "input.language", "input.title", "opId"],
+    "config/setPromptCacheSettings": ["input", "input.before", "input.keep", "input.share", "input.whenGone", "opId"],
+    "config/setSystemShell": ["input", "input.command", "opId"],
+    "config/setWhenStopped": [
+      "input",
+      "input.by",
+      "input.route",
+      "input.route.effort",
+      "input.route.model",
+      "input.route.provider",
+      "opId"
+    ],
+    "config/testNetworkProxy": ["options", "options.provider"],
+    "config/value/write": ["mode", "opId", "path", "value"],
     "desktop/attachment/thumbnail": ["attachmentRef"],
     "files/answer": ["accept", "id", "opId"],
     "files/cancel": ["id", "opId"],
@@ -22,8 +67,48 @@
       "clientInfo.title",
       "clientInfo.version"
     ],
+    "instructions/deletePromptLayer": ["expectedRevision", "id", "opId"],
+    "instructions/deleteSystemRule": ["expectedRevision", "id", "opId"],
+    "instructions/getHarnessMeta": [],
+    "instructions/getInstructionFile": ["group", "id"],
+    "instructions/listInstructionFiles": ["group"],
+    "instructions/listPromptLayers": [],
+    "instructions/resetInstructionFile": ["expectedRevision", "group", "id", "opId"],
+    "instructions/saveHarnessMeta": ["input", "input.disabledBlocks", "opId"],
+    "instructions/saveInstructionFile": [
+      "input",
+      "input.body",
+      "input.expectedRevision",
+      "input.group",
+      "input.id",
+      "opId"
+    ],
+    "instructions/savePromptLayer": [
+      "input",
+      "input.body",
+      "input.enabled",
+      "input.expectedRevision",
+      "input.families",
+      "input.id",
+      "input.models",
+      "input.previousId",
+      "input.providers",
+      "opId"
+    ],
+    "instructions/saveSystemRule": ["input", "input.body", "input.expectedRevision", "input.id", "input.label", "opId"],
+    "mcp/addMcpServer": ["input", "input.args", "input.command", "input.name", "input.url", "opId"],
+    "mcp/mcpStatus": [],
+    "mcp/reconnectMcp": ["name", "opId"],
+    "mcp/removeMcpServer": ["name", "opId"],
+    "mcp/setMcpServerEnabled": ["enabled", "name", "opId"],
+    "mcp/signOutMcpServer": ["name", "opId"],
     "model/list": ["quick"],
+    "notify/test": ["opId", "target"],
     "op/status": ["fence", "opIds", "scope"],
+    "plugins/pluginsStatus": [],
+    "plugins/removePlugin": ["opId", "plugin"],
+    "plugins/setPluginEnabled": ["enabled", "opId", "plugin"],
+    "plugins/updatePlugin": ["opId", "plugin"],
     "project/list": [],
     "route/set": [
       "opId",
@@ -36,8 +121,24 @@
       "route.modelParameters",
       "route.modelParameters.*",
       "route.applyToCurrentSession",
-      "route.keepMainModel"
+      "route.keepMainModel",
+      "agentId",
+      "route.disabled",
+      "route.fallbacks"
     ],
+    "skills/saveSkill": [
+      "input",
+      "input.description",
+      "input.instructions",
+      "input.name",
+      "input.originalName",
+      "input.userOnly",
+      "input.whenToUse",
+      "opId"
+    ],
+    "skills/setSkillEnabled": ["enabled", "key", "opId"],
+    "skills/skillContent": ["name"],
+    "skills/skillsStatus": [],
     "thread/archive": ["opId", "threadId"],
     "thread/continueInModel": [
       "opId",
@@ -63,6 +164,7 @@
       "window",
       "window.lastItems"
     ],
+    "thread/setOutputStyle": ["opId", "value"],
     "thread/setUltracode": ["on", "opId", "threadId"],
     "thread/start": [
       "draft",
@@ -163,6 +265,13 @@
     "usage/getUsageDashboard": ["options", "options.refresh", "options.refreshProviders", "options.refreshSetup"]
   },
   "optionalFields": {
-    "route/set": ["route.contextTokens", "route.modelParameters", "route.modelParameters.*"]
+    "route/set": [
+      "route.contextTokens",
+      "route.modelParameters",
+      "route.modelParameters.*",
+      "agentId",
+      "route.disabled",
+      "route.fallbacks"
+    ]
   }
 }

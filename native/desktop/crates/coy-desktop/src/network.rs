@@ -4,6 +4,7 @@
 //! Who cannot sign in, or gets no answer because nothing can be reached, finds the same card in a dialog ([`open`]): the first setup covers
 //! the settings.
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -31,26 +32,15 @@ use crate::working_mark::WorkingMark;
 
 mod outcome;
 
-use outcome::{LOGIN, host_of};
+use outcome::LOGIN;
 pub use outcome::{NO_WAY_OUT, Outcome, outcome};
 
-const GROUP: &str = "Network";
-const CHOICES: [(Mode, &str); 3] = [(Mode::System, SYSTEM), (Mode::Manual, "Enter your own"), (Mode::Off, "No proxy")];
-pub const SYSTEM: &str = "Use the system setting";
+pub use coy_presentation::settings::network::*;
 
-/// What holds, below the name of the row.
-const FROM_SYSTEM: &str = "Connects through {{proxy}}, the proxy that is set on this computer.";
-const FROM_VARIABLE: &str = "Connects through {{proxy}}, which the environment variable {{variable}} names.";
-const WITHOUT: &str = "{{host}} is reached without a proxy.";
-const OFF: &str = "Connecting directly, without a proxy.";
-/// What an agent runs has the variables of the system, and so has the part of Coy that fetches its newer versions.
-const OWN: &str = "Providers and page tabs use this proxy. Commands and updates of Coy do not.";
-const ENTER_FIRST: &str = "This holds once you have entered an address.";
-
-const NO_ADDRESS: &str = "Enter the proxy address.";
+const NO_ADDRESS: &str = settings_words::ENTER_THE_PROXY_ADDRESS;
 const NOT_AN_ADDRESS: &str = "The address is not valid. Example: http://proxy.company.com:8080";
 const NO_EXCEPTION: &str = "An entry is not a valid address. Use host names, *.domain or IP addresses separated by commas.";
-const HAS_LOGIN: &str = "A user name and password cannot be saved here.";
+const HAS_LOGIN: &str = settings_words::A_USER_NAME_AND_PASSWORD_CANNOT_BE;
 const UNREAD: &str = "Couldn't load settings.";
 const NOT_CHECKED: &str = "Could not run the connection check. Try again.";
 
@@ -69,60 +59,6 @@ pub fn unreached(said: &str) -> bool {
     UNREACHED.iter().any(|part| said.contains(part)) || said.trim_end_matches('.') == "Connection error" || bare()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum Mode {
-    System,
-    Manual,
-    Off,
-}
-
-/// What holds, as the core said it last, and the way that it leads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Held {
-    mode: Mode,
-    url: String,
-    exceptions: String,
-    /// The computer that a check asks for.
-    host: String,
-    via: String,
-    proxy: String,
-    variable: String,
-}
-
-impl Held {
-    fn read(answer: &Value) -> Option<Held> {
-        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-        let mode = match answer["mode"].as_str()? {
-            "manual" => Mode::Manual,
-            "off" => Mode::Off,
-            _ => Mode::System,
-        };
-        let route = &answer["route"];
-        Some(Held {
-            mode,
-            url: text(&answer["url"]),
-            exceptions: text(&answer["exceptions"]),
-            host: host_of(&text(&answer["origin"])),
-            via: text(&route["via"]),
-            proxy: text(&route["proxy"]),
-            variable: text(&route["envVar"]),
-        })
-    }
-
-    /// The way, below the choices.
-    fn way(&self) -> Option<&'static str> {
-        match (self.mode, self.via.as_str()) {
-            (Mode::Off, _) => Some(OFF),
-            (_, "env") => Some(FROM_VARIABLE),
-            (_, "system") => Some(FROM_SYSTEM),
-            (_, "direct") => Some(WITHOUT),
-            (Mode::Manual, _) => Some(OWN),
-            _ => None,
-        }
-    }
-}
-
 /// What the person changes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 struct Change {
@@ -138,12 +74,6 @@ struct Change {
 enum Field {
     Address,
     Exceptions,
-}
-
-/// The address as the core takes it: nobody writes the scheme before that of a proxy, and the core asks for one.
-fn whole(typed: &str) -> String {
-    let typed = typed.trim();
-    if typed.contains("://") { typed.to_owned() } else { format!("http://{typed}") }
 }
 
 /// The address without its user name and password, where it has them. What cannot be told apart is given up, so that no password stays.
@@ -427,7 +357,7 @@ impl NetworkGroup {
             Some((_, field, words)) => self.refused = Some((*field, words)),
             None => {
                 log::warn!("config/setNetworkProxy: {error}");
-                self.trouble = Some(("The setting could not be saved.", error_text(error).into()));
+                self.trouble = Some((settings_words::THE_SETTING_COULD_NOT_BE_SAVED, error_text(error).into()));
             }
         }
     }
@@ -477,7 +407,14 @@ impl NetworkGroup {
         let way = if self.entering { Some(ENTER_FIRST) } else { held.way() };
         let way = way.map(|way| widgets::muted(t_with(cx, way, &args), app));
         // The buttons are on the line of the name: below it, they would move from under the pointer with each choice.
-        let name = h_flex().w_full().flex_wrap().justify_between().gap_x(px(24.)).gap_y(px(8.)).child(title(t(cx, "Proxy"), app)).child(buttons.max_w_full());
+        let name = h_flex()
+            .w_full()
+            .flex_wrap()
+            .justify_between()
+            .gap_x(px(24.))
+            .gap_y(px(8.))
+            .child(title(t(cx, settings_words::PROXY), app))
+            .child(buttons.max_w_full());
         v_flex().w_full().py(px(14.)).gap(px(4.)).border_b_1().border_color(app.border_muted).child(name).children(way).into_any_element()
     }
 
@@ -501,14 +438,16 @@ impl NetworkGroup {
             h_flex().w_full().gap(px(8.)).child(div().flex_1().min_w_0().child(widgets::field(input, app))).child(apply)
         };
         let typed = field("apply-proxy", &self.address, Field::Address, cx);
-        let help = self.below(Field::Address, "You can use an http, https or socks5 address.", app, cx);
-        let address = v_flex().w_full().gap(px(8.)).child(title(t(cx, "Proxy address"), app)).child(typed).child(help);
-        let fold = widgets::fold("proxy-exceptions", t(cx, "Exceptions"), self.more, app).text_size(app.font_ui).on_click(cx.listener(|this, _, _, cx| {
-            this.more = !this.more;
-            cx.notify();
-        }));
+        let help = self.below(Field::Address, settings_words::YOU_CAN_USE_AN_HTTP_HTTPS_OR, app, cx);
+        let address = v_flex().w_full().gap(px(8.)).child(title(t(cx, settings_words::PROXY_ADDRESS), app)).child(typed).child(help);
+        let fold = widgets::fold("proxy-exceptions", t(cx, settings_words::EXCEPTIONS), self.more, app).text_size(app.font_ui).on_click(cx.listener(
+            |this, _, _, cx| {
+                this.more = !this.more;
+                cx.notify();
+            },
+        ));
         let more = self.more.then(|| {
-            let help = self.below(Field::Exceptions, "Comma-separated addresses bypassing the proxy.", app, cx);
+            let help = self.below(Field::Exceptions, settings_words::COMMA_SEPARATED_ADDRESSES_BYPASSING_THE_PROXY, app, cx);
             v_flex().w_full().gap(px(8.)).child(field("apply-exceptions", &self.exceptions, Field::Exceptions, cx)).child(help)
         });
         let exceptions = v_flex().w_full().gap(px(8.)).child(h_flex().child(fold)).children(more);
@@ -521,7 +460,7 @@ impl NetworkGroup {
             Check::Said(said) => said_line(said, app, cx).into_any_element(),
             Check::Failed => widgets::muted(t(cx, NOT_CHECKED), app).text_color(app.danger).into_any_element(),
             Check::Not | Check::Runs => {
-                widgets::muted(t_with(cx, "Tries to connect to {{host}} with the current settings.", &[("host", Arg::Str(&held.host))]), app).into_any_element()
+                widgets::muted(t_with(cx, settings_words::TRIES_TO_CONNECT_TO_HOST_WITH_THE, &[("host", Arg::Str(&held.host))]), app).into_any_element()
             }
         };
         let label = match &self.check {
@@ -533,7 +472,7 @@ impl NetworkGroup {
         let button = widgets::button("check-connection", t(cx, label), Look::Plain, ready, app)
             .when(ready, |button| button.on_click(cx.listener(|this, _, window, cx| this.check(window, cx))));
         let mark = runs.then(|| WorkingMark::new(app.status_running).with_size(Size::Size(px(14.))));
-        let words = v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title(t(cx, "Check connection"), app)).child(below);
+        let words = v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title(t(cx, settings_words::CHECK_CONNECTION), app)).child(below);
         h_flex()
             .w_full()
             .flex_wrap()

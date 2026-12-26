@@ -40,6 +40,8 @@
   "computer_must_update_why": "Cette application ne peut pas se connecter à Coy {{version}}.",
   "computer_removed_phone": "Ce téléphone a été retiré de la liste des appareils sur {{computer}}",
   "computer_removed_phone_why": "Pour continuer à l’utiliser, reconnectez-le dans Coy sur l’ordinateur.",
+  "computer_settings": "Réglages de cet ordinateur",
+  "computer_settings_old": "La version installée ne permet pas de modifier les réglages depuis le téléphone.",
   "computers": {
     "one": "{{count}} ordinateur",
     "many": "{{count}} d’ordinateurs",

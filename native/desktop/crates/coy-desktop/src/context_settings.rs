@@ -2,6 +2,7 @@
 //! section `contextWindow` of the core's configuration: a number that no model's own default goes past, or the largest that each
 //! model has. A model's own size is chosen in the composer (`context_size.rs`), and goes back to the common one here.
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::VecDeque;
 
 use coy_i18n::{Arg, Strings};
@@ -11,7 +12,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_protocol::SectionName;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::account::error_text;
 use crate::connection::Core;
@@ -20,72 +21,21 @@ use crate::strings::{I18n, t};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
-pub const SECTION: &str = "contextWindow";
-
-/// The size that models get which have none of their own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Common {
-    /// A model's own default, and no more than this.
-    UpTo(i64),
-    /// The largest that the model has.
-    Largest,
+pub use coy_presentation::settings::context::*;
+trait Label {
+    fn label(self, strings: &Strings) -> String;
 }
-
-/// What holds without the section.
-const DEFAULT: Common = Common::UpTo(500_000);
-const OFFERED: [Common; 4] = [Common::UpTo(200_000), DEFAULT, Common::UpTo(1_000_000), Common::Largest];
-
-const TITLE: &str = "All models";
-const COST: &str = "The whole context goes with every request, so a larger one uses up more of the plan or costs more.";
-
-impl Common {
-    /// A value that is neither a size nor `max` is none, as for the core.
-    fn read(section: &Value) -> Common {
-        match &section["default"] {
-            Value::String(word) if word == "max" => Common::Largest,
-            size => size.as_i64().filter(|size| *size > 0).map_or(DEFAULT, Common::UpTo),
-        }
-    }
-
-    /// The section with this in it; what else it has stays.
-    fn write(self, section: Option<Value>) -> Value {
-        let mut section = section.filter(Value::is_object).unwrap_or_else(|| json!({}));
-        section["default"] = match self {
-            Common::UpTo(size) => json!(size),
-            Common::Largest => json!("max"),
-        };
-        section
-    }
-
+impl Label for Common {
     fn label(self, strings: &Strings) -> String {
         match self {
-            Common::Largest => strings.t("As large as the model has").into_owned(),
+            Common::Largest => strings.t(settings_words::AS_LARGE_AS_THE_MODEL_HAS).into_owned(),
             Common::UpTo(size) => {
                 let size = short_tokens(size);
-                let key = if self == DEFAULT { "Up to {{size}} (default)" } else { "Up to {{size}}" };
+                let key = if self == DEFAULT { settings_words::UP_TO_SIZE_DEFAULT } else { settings_words::UP_TO_SIZE };
                 strings.t_with(key, &[("size", Arg::Str(&size))])
             }
         }
     }
-
-    fn does(self) -> &'static str {
-        match self {
-            Common::UpTo(_) => "A model gets its own default size, and no more than this.",
-            Common::Largest => "A model gets the largest size that it has, also past its own default. Some providers charge more for that.",
-        }
-    }
-}
-
-/// What can be chosen, and what holds where that is something else.
-fn choices(held: Common) -> Vec<Common> {
-    let mut choices = OFFERED.to_vec();
-    if let Common::UpTo(size) = held
-        && !choices.contains(&held)
-    {
-        let at = choices.iter().position(|choice| !matches!(choice, Common::UpTo(other) if *other < size)).unwrap_or(choices.len());
-        choices.insert(at, held);
-    }
-    choices
 }
 
 /// A model with a size of its own.
@@ -200,7 +150,7 @@ impl ContextSizes {
                 sizes.waiting.pop_front();
                 if let Some(Err(error)) = answer {
                     log::warn!("writing {SECTION} failed: {error}");
-                    sizes.error = Some(("The setting could not be saved.", Some(error_text(&error).into())));
+                    sizes.error = Some((settings_words::THE_SETTING_COULD_NOT_BE_SAVED, Some(error_text(&error).into())));
                     // As it holds.
                     sizes.waiting.clear();
                     return sizes.read(cx);
@@ -224,10 +174,10 @@ impl ContextSizes {
                 sizes.leaves = None;
                 match answer {
                     Some(Ok(true)) | None => {}
-                    Some(Ok(false)) => sizes.error = Some(("The setting could not be saved.", None)),
+                    Some(Ok(false)) => sizes.error = Some((settings_words::THE_SETTING_COULD_NOT_BE_SAVED, None)),
                     Some(Err(error)) => {
                         log::warn!("the size of a model's context: {error}");
-                        sizes.error = Some(("The setting could not be saved.", Some(error_text(&error).into())));
+                        sizes.error = Some((settings_words::THE_SETTING_COULD_NOT_BE_SAVED, Some(error_text(&error).into())));
                     }
                 }
                 sizes.read(cx);
@@ -273,7 +223,7 @@ impl Render for ContextSizes {
         }
         let count = own.len();
         rows.extend(own.into_iter().enumerate().map(|(at, own)| self.own_row(at, own, at + 1 == count, &app, cx)));
-        v_flex().w_full().gap(px(8.)).children(error).child(widgets::group(t(cx, "Context size"), None, rows, &app))
+        v_flex().w_full().gap(px(8.)).children(error).child(widgets::group(t(cx, settings_words::CONTEXT_SIZE), None, rows, &app))
     }
 }
 
@@ -283,7 +233,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{COST, Common, DEFAULT, OFFERED, TITLE, choices, own_sizes};
+    use super::{COST, Common, DEFAULT, Label, OFFERED, TITLE, choices, own_sizes};
     use crate::model_picker::ModelChoice;
     use crate::strings::tests::untranslated;
 

@@ -2,6 +2,7 @@
 //! to the archive, after how many an archived one is deleted, and whether its copies of files go with it. The core does all
 //! three, while nobody uses the computer (`idle.rs`), and none of them until the person chooses days here.
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,23 +31,7 @@ pub const SECTION: &str = keys::DESKTOP;
 /// How long until a system that did not say how long nobody has used it is asked again.
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 
-/// The choices, as the core has them (`SESSION_AUTO_ARCHIVE_DAY_CHOICES`, `SESSION_AUTO_DELETE_DAY_CHOICES`); it refuses others.
-const ARCHIVE_AFTER: [i64; 6] = [0, 1, 7, 14, 30, 90];
-const DELETE_AFTER: [i64; 4] = [0, 7, 30, 90];
-
-const ARCHIVE: &str = "Auto-archive inactive sessions";
-const DELETE: &str = "Delete archived sessions after";
-
-fn label(days: i64) -> &'static str {
-    match days {
-        0 => "Never",
-        1 => "1 day",
-        7 => "7 days",
-        14 => "14 days",
-        30 => "30 days",
-        _ => "90 days",
-    }
-}
+use coy_presentation::settings::retention::*;
 
 #[derive(Clone)]
 struct Days {
@@ -67,34 +52,6 @@ impl SelectItem for Days {
 }
 
 type List = Entity<SelectState<Vec<Days>>>;
-
-/// What the core keeps to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Kept {
-    /// Days, 0 for never. `None` for a stored value that is none of the choices: the core then archives and deletes nothing.
-    archive: Option<i64>,
-    delete: Option<i64>,
-    copies: bool,
-}
-
-impl Kept {
-    /// From the stored values by their path. One that is missing has its default.
-    fn read(stored: &Value) -> Self {
-        let days = |path: &str, choices: &[i64]| match stored.get(path) {
-            None => Some(0),
-            Some(days) => days.as_i64().filter(|days| choices.contains(days)),
-        };
-        Kept {
-            archive: days(keys::DESKTOP_SESSION_AUTO_ARCHIVE_DAYS, &ARCHIVE_AFTER),
-            delete: days(keys::DESKTOP_SESSION_AUTO_DELETE_DAYS, &DELETE_AFTER),
-            copies: stored.get(keys::DESKTOP_SESSION_AUTO_DELETE_CHECKPOINTS).is_none_or(|copies| *copies == true),
-        }
-    }
-
-    fn deletes(self) -> bool {
-        self.delete.is_some_and(|days| days > 0)
-    }
-}
 
 impl Core {
     /// `config/read` of the three. The configuration's section would do, but where it is too long for the app feed it looks like
@@ -236,7 +193,7 @@ impl SessionsGroup {
             let _ = this.update(cx, |group, cx| {
                 if let Some(Err(error)) = answer {
                     log::warn!("writing {path} failed: {error}");
-                    group.error = Some(("The setting could not be saved.", error_text(&error).into()));
+                    group.error = Some((settings_words::THE_SETTING_COULD_NOT_BE_SAVED, error_text(&error).into()));
                 }
                 group.waiting.pop_front();
                 if group.waiting.is_empty() {
@@ -270,15 +227,10 @@ impl SessionsGroup {
             return self.delete_after(days, cx);
         }
         cx.notify();
-        let title = t(cx, "Delete archived sessions automatically?");
-        let about = t_with(
-            cx,
-            "A session is deleted for good {{days}} days after it was archived. Those archived longer ago are deleted the next time nobody uses the computer. \
-            This cannot be undone.",
-            &[("days", coy_i18n::Arg::Int(days))],
-        );
+        let title = t(cx, settings_words::DELETE_ARCHIVED_SESSIONS_AUTOMATICALLY);
+        let about = t_with(cx, settings_words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS, &[("days", coy_i18n::Arg::Int(days))]);
         let group = cx.entity().downgrade();
-        ask(Question { title, about, confirm: t(cx, "Turn on"), look: ButtonVariant::Danger }, window, cx, move |_, cx| {
+        ask(Question { title, about, confirm: t(cx, settings_words::TURN_ON), look: ButtonVariant::Danger }, window, cx, move |_, cx| {
             let _ = group.update(cx, |group, cx| group.delete_after(days, cx));
         });
     }
@@ -311,26 +263,20 @@ impl Render for SessionsGroup {
             }
         }));
         let about_copies = if deletes {
-            t(cx, "Coy copies files before it changes them, so that a change can be undone. Copies that another session needs stay.")
+            t(cx, settings_words::COY_COPIES_FILES_BEFORE_IT_CHANGES_THEM)
         } else {
-            t(cx, "Set a deletion period for archived sessions to enable cleanup.")
+            t(cx, settings_words::SET_A_DELETION_PERIOD_FOR_ARCHIVED_SESSIONS)
         };
         let rows = vec![
             widgets::setting(
                 t(cx, ARCHIVE),
-                Some(t(cx, "Moves idle sessions to the archive; restore anytime.")),
+                Some(t(cx, settings_words::MOVES_IDLE_SESSIONS_TO_THE_ARCHIVE_RESTORE)),
                 list(&self.archive, ARCHIVE, cx),
                 false,
                 &app,
             ),
-            widgets::setting(
-                t(cx, DELETE),
-                Some(t(cx, "Counted from the day a session was archived, even if you turn this on later. Deleted sessions cannot be restored.")),
-                list(&self.delete, DELETE, cx),
-                false,
-                &app,
-            ),
-            widgets::setting(t(cx, "Delete their copies of changed files too"), Some(about_copies), copies, true, &app),
+            widgets::setting(t(cx, DELETE), Some(t(cx, settings_words::COUNTED_FROM_THE_DAY_A_SESSION_WAS)), list(&self.delete, DELETE, cx), false, &app),
+            widgets::setting(t(cx, settings_words::DELETE_THEIR_COPIES_OF_CHANGED_FILES_TOO), Some(about_copies), copies, true, &app),
         ];
         let when = if self.idle_known == Some(false) {
             t(cx, "This system does not tell Coy whether anybody is using the computer, so Coy archives and deletes nothing by itself.")
@@ -341,13 +287,13 @@ impl Render for SessionsGroup {
             .w_full()
             .gap(px(12.))
             .children(self.error.clone().map(|(what, detail)| widgets::error_notice(t(cx, what), Some(detail), &app)))
-            .child(widgets::group(t(cx, "Sessions"), None, rows, &app))
+            .child(widgets::group(t(cx, settings_words::SESSIONS), None, rows, &app))
             .child(
                 v_flex()
                     .px(px(4.))
                     .gap(px(4.))
                     .child(widgets::muted(when, &app))
-                    .child(widgets::muted(t(cx, "Sessions that are open or still working are left alone."), &app)),
+                    .child(widgets::muted(t(cx, settings_words::SESSIONS_THAT_ARE_OPEN_OR_STILL_WORKING), &app)),
             )
     }
 }

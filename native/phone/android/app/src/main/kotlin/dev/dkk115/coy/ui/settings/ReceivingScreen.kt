@@ -7,22 +7,13 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.CoyApp
@@ -30,11 +21,11 @@ import dev.dkk115.coy.R
 import dev.dkk115.coy.core.SharedFolder
 import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.ui.Places
-import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Group
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Line
 import dev.dkk115.coy.ui.parts.Lines
+import dev.dkk115.coy.ui.parts.Option
 import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
@@ -69,7 +60,7 @@ fun ReceivingScreen(
                             Asking.OnMobile -> R.string.receive_mobile_why
                             Asking.Never -> R.string.receive_never_why
                         }
-                    @Composable { Chosen(text(one.title), text(why), one == asking) { onAsking(one) } }
+                    @Composable { Option(text(one.title), text(why), one == asking) { onAsking(one) } }
                 }
             Lines(*each.toTypedArray())
         }
@@ -87,26 +78,6 @@ fun ReceivingScreen(
 }
 
 private val USUAL = SharedFolder.FOLDER.trimEnd('/')
-
-/** One of several of which one holds. */
-@Composable
-private fun Chosen(title: String, why: String, chosen: Boolean, onChoose: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .selectable(chosen, role = Role.RadioButton, onClick = onChoose)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        Arrangement.spacedBy(14.dp),
-        Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(title, style = Type.entry.breaking)
-            Text(why, color = Coy.colors.muted, style = Type.body.breaking)
-        }
-        Glyph(Icons.Check, Modifier.alpha(if (chosen) 1f else 0f), tint = Coy.colors.accent)
-    }
-}
 
 /** What a person calls the folder: the last parts of the way to it. */
 private fun nameOf(context: Context, folder: Uri): String {

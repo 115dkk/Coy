@@ -40,6 +40,8 @@
   "computer_must_update_why": "このアプリは Coy {{version}} に接続できません。",
   "computer_removed_phone": "{{computer}} でこのスマートフォンの登録が解除されました",
   "computer_removed_phone_why": "引き続き使うには、コンピューターの Coy でもう一度接続してください。",
+  "computer_settings": "このコンピューターの設定",
+  "computer_settings_old": "インストールされているバージョンでは、スマートフォンから設定を変更できません。",
   "computers": {
     "other": "コンピューター{{count}}台"
   },

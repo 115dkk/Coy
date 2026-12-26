@@ -29,6 +29,10 @@ class FakeCore {
     var onModels: suspend () -> List<Provider> = { emptyList() }
     var onSize: suspend (Long) -> Unit = {}
 
+    /** The computer's settings: a page as it is asked for, and what becomes of a change. */
+    var onSettings: suspend (String) -> SettingsPage = { SettingsPage(it, Say("Settings", emptyMap(), false), emptyList(), false) }
+    var onSetting: suspend (String, String, SettingChange) -> SettingsPage = { page, _, _ -> onSettings(page) }
+
     /** The files of each connection, the last one's at the end. */
     val files = ArrayList<FakeFiles>()
 
@@ -122,7 +126,17 @@ class FakeCore {
 
         override suspend fun unarchive(session: String) = Unit
 
-        override suspend fun models() = emptyList<Provider>()
+        override suspend fun models(): List<Provider> = onModels()
+
+        override suspend fun settingsPage(id: String): SettingsPage {
+            asked += "settings $id"
+            return onSettings(id)
+        }
+
+        override suspend fun changeSetting(page: String, setting: String, change: SettingChange): SettingsPage {
+            asked += "set $page $setting"
+            return onSetting(page, setting, change)
+        }
 
         override suspend fun newTaskModel(): ModelChoice? = null
 

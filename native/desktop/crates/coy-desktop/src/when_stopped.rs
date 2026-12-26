@@ -2,6 +2,7 @@
 //! that the person picks, or nobody. One choice holds for the head and for every agent. The core keeps it, and asks about a picked model when
 //! it is chosen, for its absence would only show once an answer has stopped. What it refuses is told, and the choice before it holds on.
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -32,27 +33,9 @@ use crate::working_mark::WorkingMark;
 /// The section of the core's configuration that the choice is in.
 pub const SECTION: &str = "agent";
 
-const TITLE: &str = "When a safeguard stops an answer";
-const ABOUT: &str = "This holds for all conversations and agents.";
-const WHO: &str = "Who goes on";
-/// Each choice with what its button says and what it does. What a picked model does stands beside that model.
-const CHOICES: [(StoppedBy, &str, &str); 3] = [
-    (
-        StoppedBy::Provider,
-        "The provider's pick",
-        "Where Claude is stopped, another Claude model that Anthropic picks goes on. Other providers have no such model, and the answer ends.",
-    ),
-    (StoppedBy::Model, "A model that I pick", ""),
-    (StoppedBy::Nobody, "Nobody", "The answer ends, and the conversation says why."),
-];
-/// What there is to know before a model is picked.
-const PICKED: [&str; 2] = [
-    "It finishes that one answer, and your next message goes to the conversation's own model again.",
-    "It reads the whole conversation anew, which uses more. It does not take over harmful requests, nor those for the model's thinking.",
-];
-const PICK_FIRST: &str = "This holds once you have picked a model.";
+use coy_presentation::settings::stopped::*;
 const CHECKING: &str = "Checking the model…";
-const UNREAD: &str = "The saved choice could not be read, so the provider's pick holds. Choose again.";
+const UNREAD: &str = settings_words::THE_SAVED_CHOICE_COULD_NOT_BE_READ;
 const REFUSED: &str = "{{name}} cannot go on in place of another model.";
 
 /// What the core's refusals have in them, and what to tell of each.
@@ -294,7 +277,9 @@ impl StoppedGroup {
     }
 
     fn refused(&self, message: &str, asked: Option<&StoppedRoute>, cx: &App) -> Trouble {
-        let Some((why, route)) = reason(message).zip(asked) else { return (t(cx, "The setting could not be saved."), Some(message.to_owned().into())) };
+        let Some((why, route)) = reason(message).zip(asked) else {
+            return (t(cx, settings_words::THE_SETTING_COULD_NOT_BE_SAVED), Some(message.to_owned().into()));
+        };
         let known = self.models.0.known.iter().find(|model| matches_route(model, &label_of(route)));
         let name = known.map_or(route.model.as_str(), |model| model.name.as_str());
         (t_with(cx, REFUSED, &[("name", Arg::Str(name))]), Some(t(cx, why)))
@@ -326,7 +311,7 @@ impl StoppedGroup {
                 let mark = WorkingMark::new(app.status_running).with_size(Size::Size(px(12.)));
                 h_flex().flex_none().gap(px(6.)).child(mark).child(widgets::muted(t(cx, CHECKING), app))
             });
-            let name = h_flex().gap(px(12.)).child(title(t(cx, "Model"), app)).children(checks);
+            let name = h_flex().gap(px(12.)).child(title(t(cx, settings_words::MODEL), app)).children(checks);
             let help = PICKED.map(|words| widgets::muted(t(cx, words), app)).into_iter().chain(first);
             let words = v_flex().flex_grow(1.).flex_shrink(1.).flex_basis(px(420.)).min_w_0().gap(px(4.)).child(name).children(help);
             // The picker opens by itself, below its button: what there is to know before a model is picked stays in sight above it.

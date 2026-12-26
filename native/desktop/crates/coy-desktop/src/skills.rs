@@ -3,6 +3,7 @@
 //! which is in use. The list switches them on and off and is searched as one types; a skill is opened to be read, and one of the
 //! person's own to be changed.
 
+use coy_presentation::settings::words as settings_words;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,9 +20,7 @@ use serde_json::{Value, json};
 
 use crate::account::error_text;
 use crate::confirm::{Question, ask};
-use crate::extensions::{
-    self, Answer, Extensions, Words, area, at_hand, button, call, fact, head, is_escape, line, opener, search_field, section, text, title,
-};
+use crate::extensions::{Answer, Extensions, Words, area, at_hand, button, call, fact, head, is_escape, line, opener, search_field, section, title};
 use crate::fonts::CodeText;
 use crate::plugins::Plugin;
 use crate::provider_model::Tone;
@@ -35,137 +34,28 @@ use crate::widgets::{self, Look};
 const NAME_LIMIT: usize = 64;
 const TEXT_LIMIT: usize = 1024;
 
-/// What Coy's own skills do, in Mixdog's words (skill-presentation.ts): their files say it in English, for the model.
-const DESCRIPTIONS: [(&str, &str); 17] = [
-    ("browser-use", "Browse websites and complete tasks using signed-in sessions."),
-    ("computer-use", "Operate desktop apps with the mouse and keyboard."),
-    ("docx", "Create, edit, and review Word documents."),
-    ("pdf", "Read, create, and edit PDF documents."),
-    ("xlsx", "Create and analyze spreadsheets and CSV data."),
-    ("pptx", "Create, edit, and review slide presentations."),
-    ("image", "Generate and edit still images."),
-    ("video", "Generate, extend, and animate videos."),
-    ("history-recall", "Find information from previous conversations."),
-    ("memory-management", "Manage saved user preferences and constraints."),
-    ("local-provider", "Download and run AI models on this device."),
-    ("setup", "Configure models, tools, and application settings."),
-    ("setup-guide", "Guide first setup and explain Coy concepts."),
-    ("skill-creator", "Create, review, and improve reusable skills."),
-    ("code-tidy", "Format, lint, and tidy code across languages."),
-    ("test-suite", "Write, run, and maintain tests without overloading your machine."),
-    ("visualize", "Show mockups, documents, and other results beside the chat."),
-];
-
-/// Where a skill comes from.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Source {
-    Own,
-    /// The plugin's id.
-    Plugin(String),
-    Coy,
+pub use coy_presentation::settings::skills::*;
+trait SourceTitle {
+    fn title(&self, plugins: &[Plugin], cx: &App) -> SharedString;
 }
-
-impl Source {
-    fn read(key: &str) -> Source {
-        match key.strip_prefix("plugin:") {
-            Some(id) => Source::Plugin(id.to_owned()),
-            None if key == "builtin" => Source::Coy,
-            None => Source::Own,
-        }
-    }
-
+impl SourceTitle for Source {
     /// Its name: a plugin's title is in the list of plugins.
     fn title(&self, plugins: &[Plugin], cx: &App) -> SharedString {
         match self {
-            Source::Own => t(cx, "My skills"),
-            Source::Coy => t(cx, "Built-in"),
+            Source::Own => t(cx, settings_words::MY_SKILLS),
+            Source::Coy => t(cx, settings_words::BUILT_IN),
             Source::Plugin(id) => plugins.iter().find(|plugin| plugin.id == *id).map_or_else(|| id.into(), |plugin| SharedString::from(&plugin.title)),
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum State {
-    InUse,
-    /// `for_feature`: a built-in feature that it needs is off or not installed, and no switch of its own changes that.
-    Off {
-        for_feature: bool,
-    },
-    /// The skill of the same name from there is in use instead.
-    Hidden(Source),
+pub trait SkillWords {
+    fn about(&self, cx: &App) -> SharedString;
+    fn matches(&self, typed: &str, about: &str, source: &str) -> bool;
 }
-
-/// A skill as the core lists it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Skill {
-    pub name: String,
-    /// Its source and its name, by which the core knows it among others of the same name.
-    pub key: String,
-    pub source: Source,
-    pub state: State,
-    /// It can be switched. One that goes with a built-in feature cannot.
-    switchable: bool,
-    /// The person's own, to be changed and deleted.
-    editable: bool,
-    /// It is in use in place of Coy's skill of that name.
-    replaces: bool,
-    /// The model does not see it; and whether its file says so.
-    only_asked: bool,
-    only_asked_by_file: bool,
-    pub description: String,
-    trigger: String,
-    file: PathBuf,
-    /// The tools that are loaded with it, and what is wrong with their list.
-    tools: Vec<String>,
-    issues: Vec<String>,
-    /// The projects that it is only for.
-    projects: Vec<String>,
-}
-
-impl Skill {
-    fn read(row: &Value) -> Option<Skill> {
-        let name = text(row, "name");
-        let own = text(row, "description");
-        let source = Source::read(row["sourceKey"].as_str()?);
-        Some(Skill {
-            key: row["key"].as_str().filter(|_| !name.is_empty())?.to_owned(),
-            state: match row["state"].as_str() {
-                Some("off") => State::Off { for_feature: row["offBy"] == "feature" },
-                Some("hidden") => State::Hidden(Source::read(row["hiddenBy"].as_str().unwrap_or_default())),
-                _ => State::InUse,
-            },
-            switchable: row["switchable"] == true,
-            editable: row["editable"] == true,
-            replaces: row["replacesBuiltin"] == true,
-            only_asked: row["userOnly"] == true,
-            only_asked_by_file: row["userOnlyDefault"] == true,
-            // The key of a catalog, which stands for it in English too.
-            description: DESCRIPTIONS.iter().find(|(skill, _)| source == Source::Coy && *skill == name).map_or(own, |(_, words)| (*words).to_owned()),
-            trigger: text(row, "whenToUse"),
-            file: text(row, "filePath").into(),
-            tools: row["toolDependencies"].as_array().into_iter().flatten().map(|tool| text(tool, "value")).filter(|tool| !tool.is_empty()).collect(),
-            issues: row["dependencyIssues"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
-            projects: extensions::projects(row),
-            source,
-            name,
-        })
-    }
-
-    pub fn list(answer: &Value) -> Vec<Skill> {
-        answer["skills"].as_array().into_iter().flatten().filter_map(Skill::read).collect()
-    }
-
-    /// A command that a plugin brings. The core lists it among the skills, by the plugin's name and its own.
-    pub fn is_command(&self) -> bool {
-        matches!(self.source, Source::Plugin(_)) && self.name.contains(':')
-    }
-
-    fn is_on(&self) -> bool {
-        !matches!(self.state, State::Off { .. })
-    }
-
+impl SkillWords for Skill {
     /// What it is for, in the person's language where Coy has words for it.
-    pub fn about(&self, cx: &App) -> SharedString {
+    fn about(&self, cx: &App) -> SharedString {
         if self.source == Source::Coy { t(cx, &self.description) } else { SharedString::from(&self.description) }
     }
 
@@ -174,18 +64,6 @@ impl Skill {
         let shown = [&self.name, about, &self.trigger, source].map(str::to_lowercase);
         typed.to_lowercase().split_whitespace().all(|word| shown.iter().any(|text| text.contains(word)))
     }
-}
-
-/// The places of the skills in `skills` by where they come from: the person's own first, then as the core lists them.
-fn by_source(skills: &[Skill]) -> Vec<(Source, Vec<usize>)> {
-    let mut groups: Vec<(Source, Vec<usize>)> = vec![(Source::Own, Vec::new())];
-    for (at, skill) in skills.iter().enumerate() {
-        match groups.iter_mut().find(|(source, _)| *source == skill.source) {
-            Some((_, group)) => group.push(at),
-            None => groups.push((skill.source.clone(), vec![at])),
-        }
-    }
-    groups
 }
 
 /// What the form holds.
@@ -225,17 +103,12 @@ impl Draft {
     }
 }
 
-/// The text in an answer of `skills/skillContent`.
-fn body(content: &Value) -> String {
-    content["content"].as_str().unwrap_or_default().trim_end().to_owned()
-}
-
 /// What keeps a change from being saved. `skills/saveSkill` writes over whatever is there, so the file must hold what the form
 /// `began` with: the agent may write its skills too, and an editor has them open. `now` is what the file holds, `None` when it is gone.
 fn in_the_way(began: &Draft, now: Option<&Draft>) -> Option<&'static str> {
     match now {
         Some(now) if now == began => None,
-        Some(_) => Some("The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file."),
+        Some(_) => Some(settings_words::THE_FILE_CHANGED_ELSEWHERE_WHILE_THIS_EDIT),
         None => Some("The skill is no longer there."),
     }
 }
@@ -257,7 +130,7 @@ fn refusal(message: &str, named: &str, skills: &[Skill]) -> Option<&'static str>
     if message.starts_with("skill already exists") || message.starts_with("skill folder already exists") {
         let listed = skills.iter().any(|skill| skill.source == Source::Own && skill.name == named);
         return Some(match listed {
-            true => "That name is already in use. Choose another name.",
+            true => settings_words::THAT_NAME_IS_ALREADY_IN_USE_CHOOSE,
             false => "A folder with that name is already there, but the SKILL.md in it is not a skill. Choose another name, or correct the file.",
         });
     }
@@ -422,7 +295,7 @@ impl SkillsPanel {
                             reading.held = Some(Err(error_text(&error).into()));
                         }
                     }
-                    None if shown.is_none() => reading.held = Some(Err(t(cx, "Not connected"))),
+                    None if shown.is_none() => reading.held = Some(Err(t(cx, settings_words::NOT_CONNECTED))),
                     None => {}
                 }
                 cx.notify();
@@ -603,7 +476,7 @@ impl SkillsPanel {
                 "The folder of {{name}} and everything in it will be deleted from this computer. This cannot be undone.",
                 &[("name", Arg::Str(&skill.name))],
             ),
-            confirm: t(cx, "Delete"),
+            confirm: t(cx, settings_words::DELETE),
             look: ButtonVariant::Danger,
         };
         let (panel, skill) = (cx.entity().downgrade(), skill.clone());
@@ -648,7 +521,7 @@ impl SkillsPanel {
     fn list(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let lists = self.lists.read(cx);
         let Some(skills) = lists.skills.clone() else {
-            let waiting = if lists.core().is_some() { "Loading skills…" } else { "Not connected" };
+            let waiting = if lists.core().is_some() { "Loading skills…" } else { settings_words::NOT_CONNECTED };
             return widgets::card(vec![div().py(px(20.)).child(widgets::muted(t(cx, waiting), app)).into_any_element()], app).into_any_element();
         };
         let (plugins, connected) = (lists.plugins.clone().unwrap_or_default(), lists.core().is_some());
@@ -705,7 +578,7 @@ impl SkillsPanel {
             pills.push(widgets::pill(t(cx, "Overridden"), Tone::Neutral, app));
         }
         if self.lists.read(cx).on(&asked_key(&skill.key), skill.only_asked) {
-            pills.push(widgets::pill(t(cx, "Only when I ask"), Tone::Neutral, app));
+            pills.push(widgets::pill(t(cx, settings_words::ONLY_WHEN_I_ASK), Tone::Neutral, app));
         }
         pills
     }
@@ -747,7 +620,7 @@ impl SkillsPanel {
                     .when(read, |button| button.on_click(cx.listener(|this, _, window, cx| this.edit(window, cx)))),
             );
             actions.push(
-                button("delete-skill", t(cx, "Delete"), Look::Danger, idle, app)
+                button("delete-skill", t(cx, settings_words::DELETE), Look::Danger, idle, app)
                     .when(idle, |button| button.on_click(cx.listener(move |this, _, window, cx| this.delete(&delete, window, cx)))),
             );
         }
@@ -777,10 +650,10 @@ impl SkillsPanel {
             let skill = skill.clone();
             cx.listener(move |this, on: &bool, _, cx| this.only_when_asked(&skill, *on, cx))
         });
-        let about = t(cx, "The model does not see the skill. It is read only when you write $ and its name in a message.");
+        let about = t(cx, settings_words::THE_MODEL_DOES_NOT_SEE_THE_SKILL);
         let rows = vec![
             v_flex().w_full().py(px(16.)).gap(px(10.)).border_b_1().border_color(app.border_muted).children(facts).into_any_element(),
-            widgets::setting(t(cx, "Only when I ask"), Some(about), only_asked, true, app),
+            widgets::setting(t(cx, settings_words::ONLY_WHEN_I_ASK), Some(about), only_asked, true, app),
         ];
         let text = match &reading.held {
             None => widgets::muted(t(cx, "Loading skills…"), app).into_any_element(),
@@ -795,7 +668,7 @@ impl SkillsPanel {
             .child(top)
             .children(notes)
             .child(widgets::card(rows, app))
-            .child(widgets::group(t(cx, "Instructions"), None, vec![div().w_full().py(px(16.)).child(text).into_any_element()], app).gap(px(10.)))
+            .child(widgets::group(t(cx, settings_words::INSTRUCTIONS), None, vec![div().w_full().py(px(16.)).child(text).into_any_element()], app).gap(px(10.)))
             .into_any_element()
     }
 
@@ -822,14 +695,14 @@ impl SkillsPanel {
         let described = std::iter::once(help("One sentence on what this skill does. Shown in the skill list.")).chain(long(&draft.description)).collect();
         let triggered = [help("Phrases and situations that should call this skill, and what it should leave to others.")];
         let triggered = triggered.into_iter().chain(long(&draft.trigger)).collect();
-        let (description, trigger, text) = (t(cx, "Description"), t(cx, "Trigger"), t(cx, "Instructions"));
+        let (description, trigger, text) = (t(cx, "Description"), t(cx, "Trigger"), t(cx, settings_words::INSTRUCTIONS));
         let fields = vec![
-            section(t(cx, "Name"), vec![(t(cx, "Small letters a to z, digits and hyphens, at most 64."), name_ink)], false, app)
+            section(t(cx, settings_words::NAME), vec![(t(cx, "Small letters a to z, digits and hyphens, at most 64."), name_ink)], false, app)
                 .child(widgets::field(&form.name, app))
                 .into_any_element(),
             section(description.clone(), described, false, app).child(area(description, &form.description, app)).into_any_element(),
             section(trigger.clone(), triggered, false, app).child(area(trigger, &form.trigger, app)).into_any_element(),
-            section(text.clone(), vec![help("Instructions that define how this skill works.")], true, app)
+            section(text.clone(), vec![help(settings_words::INSTRUCTIONS_THAT_DEFINE_HOW_THIS_SKILL_WORKS)], true, app)
                 .child(area(text, &form.text, app))
                 .into_any_element(),
         ];
@@ -899,7 +772,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{DESCRIPTIONS, Draft, Opened, Skill, Source, State, by_source, in_the_way, nameable, refusal};
+    use super::{DESCRIPTIONS, Draft, Opened, Skill, SkillWords, Source, State, by_source, in_the_way, nameable, refusal};
 
     fn row(key: &str, more: Value) -> Value {
         let (source, name) = key.rsplit_once(':').unwrap();

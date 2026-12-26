@@ -3,6 +3,7 @@
 //! end, and what becomes of a conversation whose cache is gone. The core does all of it, and says with its answer which of the
 //! choices do anything: a summary needs Auto-compact (`general.rs`).
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_protocol::error::METHOD_NOT_FOUND;
-use mixdog_app_protocol::v2::cache::{CacheBefore, CacheRule, CacheWhenGone, PromptCacheChange, PromptCacheSettings};
+use mixdog_app_protocol::v2::cache::{CacheRule, PromptCacheChange, PromptCacheSettings};
 use mixdog_app_server_client::engine::Client;
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, ProtocolClientExt};
 use serde_json::json;
@@ -25,64 +26,13 @@ use crate::strings::{I18n, elapsed, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
-/// The shares of the lifetime that the core takes, in percent.
-const SHARES: (u8, u8) = (2, 20);
-/// The least share at which the core begins a summary (`cache_keep::choose`), and the least time before the end at which it does
-/// anything.
-const SUMMARY_SHARE: u8 = 15;
-const MARGIN_MS: u64 = 15_000;
-
-const HOUR_MS: u64 = 3_600_000;
-const FIVE_MINUTES_MS: u64 = 300_000;
-
-/// Some choices of which one holds.
-struct Choices<T: 'static> {
-    id: &'static str,
-    /// Each with what its button says and what it does.
-    all: &'static [(T, &'static str, &'static str)],
-    change: fn(T) -> PromptCacheChange,
-}
-
-impl<T: Copy + PartialEq> Choices<T> {
-    /// What the choice that holds does.
-    fn does(&self, held: T) -> &'static str {
-        self.all.iter().find(|(choice, ..)| *choice == held).map_or("", |(.., help)| help)
-    }
-}
-
-const BEFORE: Choices<CacheBefore> = Choices {
-    id: "cache-before",
-    all: &[
-        (CacheBefore::Refresh, "Refresh it", "The conversation stays as it is."),
-        (CacheBefore::Summary, "Prepare a summary", "It is written before the end, and used only if you come back after it."),
-    ],
-    change: |before| PromptCacheChange { before: Some(before), ..PromptCacheChange::default() },
-};
-const WHEN_GONE: Choices<CacheWhenGone> = Choices {
-    id: "cache-when-gone",
-    all: &[
-        (CacheWhenGone::HeadEdits, "The head tidies its context", "It takes out what it no longer needs. You can put everything back."),
-        (CacheWhenGone::Summarise, "Summarize", "The head goes on from a summary of the conversation. You can still read all of it."),
-        (CacheWhenGone::Leave, "Leave everything", "Your next message sends the whole conversation again, at the full price."),
-    ],
-    change: |when_gone| PromptCacheChange { when_gone: Some(when_gone), ..PromptCacheChange::default() },
-};
-/// What is said of a summary that was chosen while Auto-compact is off.
-const BEFORE_IDLE: &str = "Auto-compact is off, so the cache is refreshed instead.";
-const WHEN_GONE_IDLE: &str = "Auto-compact is off, so everything stays.";
-
-/// How long before the end the core does something, for a cache that lasts `ttl`.
-fn lead(settings: &PromptCacheSettings, share: u8, ttl: u64) -> u64 {
-    let summary = settings.before == CacheBefore::Summary && settings.before_applies;
-    let share = if summary { share.max(SUMMARY_SHARE) } else { share };
-    (ttl * u64::from(share) / 100).max(MARGIN_MS)
-}
+use coy_presentation::settings::cache::*;
 
 /// The share as times.
 fn leads(strings: &Strings, settings: &PromptCacheSettings, share: u8) -> String {
     let time = |ttl| elapsed(strings, lead(settings, share, ttl));
     let (hour, five) = (time(HOUR_MS), time(FIVE_MINUTES_MS));
-    strings.t_with("{{hour}} before the end of an hour, {{five}} before the end of 5 minutes.", &[("hour", Arg::Str(&hour)), ("five", Arg::Str(&five))])
+    strings.t_with(settings_words::HOUR_BEFORE_THE_END_OF_AN_HOUR, &[("hour", Arg::Str(&hour)), ("five", Arg::Str(&five))])
 }
 
 /// The settings as they will be once `change` is saved.
@@ -221,7 +171,7 @@ impl CacheGroup {
                     Some(Ok(settings)) => Some(settings),
                     Some(Err(error)) => {
                         log::warn!("config/setPromptCacheSettings: {error}");
-                        group.error = Some(("The setting could not be saved.", error_text(&error).into()));
+                        group.error = Some((settings_words::THE_SETTING_COULD_NOT_BE_SAVED, error_text(&error).into()));
                         None
                     }
                     None => None,
@@ -253,7 +203,7 @@ impl CacheGroup {
     /// When to act: how much of the time is left then.
     fn slider(&self, ready: bool, app: &AppTheme, cx: &App) -> Div {
         let left = t_with(cx, "{{left}} left", &[("left", Arg::Str(&format!("{}%", self.share)))]);
-        let line = Slider::new(&self.line).disabled(!ready).bg(app.accent_bg).accessibility_label(t(cx, "When to act"));
+        let line = Slider::new(&self.line).disabled(!ready).bg(app.accent_bg).accessibility_label(t(cx, settings_words::WHEN_TO_ACT));
         h_flex()
             .w(px(280.))
             .gap(px(12.))
@@ -279,22 +229,18 @@ impl Render for CacheGroup {
             .checked(on)
             .disabled(!connected)
             .on_click(cx.listener(|this, on: &bool, _, cx| this.change(PromptCacheChange { keep: Some(*on), ..PromptCacheChange::default() }, cx)));
-        let help = t(
-            cx,
-            "Coy prolongs the provider's cache while you are away, so that your next message stays cheap. It uses a little of your limit, at most as \
-            much as losing the cache once.",
-        );
-        let keep = widgets::wrapping_setting(t(cx, "Keep the cache during breaks"), help, keep, false, &app);
+        let help = t(cx, settings_words::COY_PROLONGS_THE_PROVIDER_S_CACHE_WHILE);
+        let keep = widgets::wrapping_setting(t(cx, settings_words::KEEP_THE_CACHE_DURING_BREAKS), help, keep, false, &app);
         let when = leads(&cx.global::<I18n>().0, &held, self.share);
-        let when = widgets::wrapping_setting(t(cx, "When to act"), when.into(), self.slider(connected && on, &app, cx), false, &app);
+        let when = widgets::wrapping_setting(t(cx, settings_words::WHEN_TO_ACT), when.into(), self.slider(connected && on, &app, cx), false, &app);
         let how = self.choices(&BEFORE, held.before, connected && on, &app, cx);
         // While nothing is done, nothing is done instead of it either.
         let help = if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE };
-        let how = widgets::wrapping_setting(t(cx, "How"), t(cx, help), how, false, &app);
+        let how = widgets::wrapping_setting(t(cx, settings_words::HOW), t(cx, help), how, false, &app);
         let gone = self.choices(&WHEN_GONE, held.when_gone, connected, &app, cx);
         let help = if held.when_gone_applies { WHEN_GONE.does(held.when_gone) } else { WHEN_GONE_IDLE };
-        let gone = widgets::wrapping_setting(t(cx, "When the cache is gone"), t(cx, help), gone, true, &app);
-        group.child(widgets::group(t(cx, "Prompt cache"), None, vec![keep, when, how, gone], &app))
+        let gone = widgets::wrapping_setting(t(cx, settings_words::WHEN_THE_CACHE_IS_GONE), t(cx, help), gone, true, &app);
+        group.child(widgets::group(t(cx, settings_words::PROMPT_CACHE), None, vec![keep, when, how, gone], &app))
     }
 }
 

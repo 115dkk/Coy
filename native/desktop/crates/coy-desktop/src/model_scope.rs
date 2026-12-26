@@ -1,6 +1,7 @@
 //! Which models a text of the person's is for, as Model instructions and Ultracode ask it: families to switch on, the names of models
 //! one a line, and which of the person's own models that comes to. The core says the last, for it alone knows the family of a model.
 
+use coy_presentation::settings::words as settings_words;
 use std::sync::Arc;
 
 use coy_i18n::Strings;
@@ -21,51 +22,23 @@ use crate::widgets::{self, Look};
 /// How many of the models that a text applies to are named.
 const NAMED: usize = 4;
 
-/// What a text names its models by. `None`: whatever the model is. An empty list is for none.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Scope {
-    pub families: Option<Vec<String>>,
-    pub models: Option<Vec<String>>,
-    /// Only a hand writes them.
-    pub providers: Option<Vec<String>>,
-}
+pub use coy_presentation::settings::scope::{Scope, family_name, listed};
 
-impl Scope {
+pub trait ScopeWords {
+    fn words(&self, strings: &Strings) -> String;
+}
+impl ScopeWords for Scope {
     /// The models it is for, as its keys say it.
-    pub fn words(&self, strings: &Strings) -> String {
+    fn words(&self, strings: &Strings) -> String {
         let families = self.families.iter().flatten().map(|family| family_name(family));
         let keys: Vec<&str> = families.chain(self.models.iter().chain(&self.providers).flatten().map(String::as_str)).collect();
         let lists = [&self.families, &self.models, &self.providers];
         match () {
-            _ if lists.into_iter().all(Option::is_none) => strings.t("All models").into_owned(),
-            _ if lists.into_iter().flatten().any(Vec::is_empty) => strings.t("No configured model matches").into_owned(),
+            _ if lists.into_iter().all(Option::is_none) => strings.t(settings_words::ALL_MODELS).into_owned(),
+            _ if lists.into_iter().flatten().any(Vec::is_empty) => strings.t(settings_words::NO_CONFIGURED_MODEL_MATCHES).into_owned(),
             _ => keys.join(", "),
         }
     }
-}
-
-/// A family as its vendor writes it.
-fn family_name(family: &str) -> &str {
-    match family {
-        "claude" => "Claude",
-        "gpt" => "GPT",
-        "gemini" => "Gemini",
-        "gemma" => "Gemma",
-        "grok" => "Grok",
-        "deepseek" => "DeepSeek",
-        "qwen" => "Qwen",
-        "glm" => "GLM",
-        "kimi" => "Kimi",
-        "mistral" => "Mistral",
-        "llama" => "Llama",
-        other => other,
-    }
-}
-
-/// What a field of model names holds: one a line. `None` for none.
-pub fn listed(text: &str) -> Option<Vec<String>> {
-    let names: Vec<String> = text.split(['\n', ',']).map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect();
-    (!names.is_empty()).then_some(names)
 }
 
 /// Names of models, the first few and how many more there are.
@@ -270,10 +243,11 @@ impl ScopeFields {
         let names: Vec<&str> = matches.iter().filter_map(|at| known.get(*at)).map(|model| model.name.as_str()).collect();
         let line = h_flex().w_full().gap(px(8.)).text_size(app.font_meta).line_height(app.line_meta);
         Some(if names.is_empty() {
-            line.text_color(app.warning).child(t(cx, "No configured model matches"))
+            line.text_color(app.warning).child(t(cx, settings_words::NO_CONFIGURED_MODEL_MATCHES))
         } else {
-            line.child(div().flex_none().text_color(app.text_muted).child(t(cx, "Applies to")))
-                .child(div().min_w_0().text_color(app.text).child(if names.len() == known.len() { t(cx, "All models") } else { named(&names).into() }))
+            line.child(div().flex_none().text_color(app.text_muted).child(t(cx, "Applies to"))).child(
+                div().min_w_0().text_color(app.text).child(if names.len() == known.len() { t(cx, settings_words::ALL_MODELS) } else { named(&names).into() }),
+            )
         })
     }
 }
@@ -294,7 +268,7 @@ impl Render for ScopeFields {
         let families_help = t(cx, "Choose none for every family.");
         let models_help = t(cx, "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.");
         v_flex().w_full().child(widgets::section(t(cx, "Model families"), Some(families_help), false, &app).child(self.family_plates(&app, cx))).child(
-            widgets::section(t(cx, "Models"), Some(models_help), self.last, &app)
+            widgets::section(t(cx, settings_words::MODELS), Some(models_help), self.last, &app)
                 .child(widgets::text_plate("scope-models", &self.names, &app))
                 .child(h_flex().gap(px(12.)).justify_between().child(div().min_w_0().flex_1().children(self.reach(&app, cx))).child(self.picker.clone()))
                 .children(providers),
@@ -306,7 +280,7 @@ impl Render for ScopeFields {
 mod tests {
     use coy_i18n::{Locale, Strings};
 
-    use super::{Scope, family_name, listed, named};
+    use super::{Scope, ScopeWords, family_name, listed, named};
 
     #[test]
     fn a_list_says_what_a_text_is_for() {

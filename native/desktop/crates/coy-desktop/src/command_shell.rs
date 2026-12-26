@@ -4,6 +4,7 @@
 //! The core goes by the choice on Windows alone, and there takes nothing but PowerShell. Elsewhere it always runs the bash that it finds
 //! (`chosen_shell` in the core's `shell_choice.rs`), and so there is no such group there.
 
+use coy_presentation::settings::words as settings_words;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -32,12 +33,7 @@ use crate::widgets::{self, Look};
 #[path = "../../../../core/crates/mixdog-app-server-daemon/src/shell_name.rs"]
 mod finder;
 
-const GROUP: &str = "Running commands";
-const SHELL: &str = "Shell program";
-const IN_USE: &str = "In use: {{path}}";
-const AUTOMATIC: &str = "Chosen automatically";
-const OWN: &str = "Another program";
-const PATH: &str = "Path of the program";
+use coy_presentation::settings::shell::*;
 
 const UNREAD: &str = "Couldn't load settings.";
 const NO_PATH: &str = "Enter the path of the program.";
@@ -368,7 +364,7 @@ impl ShellGroup {
                     Some(Ok(answer)) => (group.held, group.entering) = (Some(Held::read(&answer)), false),
                     Some(Err(error)) => {
                         log::warn!("config/setSystemShell: {error}");
-                        group.trouble = Some(("The setting could not be saved.", error_text(&error).into()));
+                        group.trouble = Some((settings_words::THE_SETTING_COULD_NOT_BE_SAVED, error_text(&error).into()));
                     }
                     None => {}
                 }

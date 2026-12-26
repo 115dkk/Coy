@@ -58,6 +58,14 @@ An agent cannot send a file that it may not read. Before a file goes that can ho
 
 The conversation has a card for the files. On the phone they are for, it shows how far each one is, asks before using mobile data and opens a file once it is there. On another phone it only names them.
 
+## Change the PC's settings
+
+Open the app's settings, choose the PC and tap **Settings of this computer**. You can change most of what the PC's own window offers: auto mode, allowed and forbidden commands, ultracode, instructions, agents and their models, MCP servers, skills, plugins, notifications and the general page. A change is saved on the PC at once and counts there as if you had made it in the window.
+
+If something was edited on the PC while you had it open on the phone, Coy keeps the PC's version and says so. Lists such as the allowed commands keep entries that were added on the PC meanwhile.
+
+These stay on the PC: which phones may connect, signing in to a provider, adding a plugin from a folder, and the look of the window. The PC needs the same version of Coy as the app or a newer one.
+
 ## See what is left of your plan
 
 The ring at the top of a conversation shows how full the model's context is. Tap it to see the limits of the plan the conversation runs on, how much of each is left and when it resets, and your credits. With an API key it shows the balance, if the provider reports one. A dot on the ring means that a limit for this model has 10 % or less left. For a model that runs on the PC there is only the context.

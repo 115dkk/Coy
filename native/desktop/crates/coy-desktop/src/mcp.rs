@@ -3,6 +3,7 @@
 //! It hands out the values of environment variables and headers as they are saved, so this page forgets them as it reads them: a
 //! change names only what is new and what goes, and the core keeps the rest.
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
@@ -25,7 +26,7 @@ use crate::account::{SignInTarget, error_text};
 use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts::{self, CodeText};
-use crate::provider_model::{Tone, failure_reason_summary};
+use crate::provider_model::failure_reason_summary;
 use crate::providers::SignInView;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
@@ -38,34 +39,7 @@ const LATER: Duration = Duration::from_secs(4);
 /// take half a minute and shows in the list.
 const REFUSED_WITHIN: Duration = Duration::from_millis(700);
 
-/// The core's codes for what it cannot do, in Mixdog's words (localized-error.ts).
-const FAILURES: [(&str, &str); 20] = [
-    ("MCP_NAME_REQUIRED", "Enter a server name."),
-    ("MCP_COMMAND_OR_URL_REQUIRED", "Enter a server command or URL."),
-    ("MCP_INVALID_URL", "The server URL is not valid."),
-    ("MCP_URL_CREDENTIALS", "The server URL must not include a username or password."),
-    ("MCP_INSECURE_URL", "The server URL must use https:// (http:// is only allowed for localhost)."),
-    ("MCP_INSECURE_WEBSOCKET_URL", "The WebSocket URL must use wss:// (ws:// is only allowed for localhost)."),
-    ("MCP_NOT_CONFIGURED", "This connector or server is not configured."),
-    ("MCP_NAME_TAKEN", "That name is already in use. Choose another name."),
-    ("MCP_PLUGIN_MANAGED", "This server is managed by a plugin and cannot be edited here."),
-    ("MCP_DISABLED", "This connector or server is turned off."),
-    ("MCP_NO_OAUTH", "This server does not use OAuth sign-in."),
-    ("MCP_NOT_SIGNED_IN", "This server is not signed in."),
-    ("MCP_MULTIPLE_ACCOUNTS", "Select the specific account to sign in."),
-    ("MCP_INVALID_CONFIG", "The server configuration is not valid."),
-    ("MCP_SESSION_UNAVAILABLE", "The session is no longer available."),
-    ("MCP_LOGIN_TIMED_OUT", "Sign-in timed out. Try again."),
-    ("MCP_LOGIN_NOT_PENDING", "Sign-in is no longer active. Start again."),
-    ("MCP_LOGIN_NOT_COMPLETED", "Sign-in was not completed."),
-    ("MCP_LOGIN_NOT_FOUND", "This sign-in request was not found. Start again."),
-    ("MCP_CREDENTIAL_STORE", "Couldn't access the saved sign-ins on this computer. Try again."),
-];
-
-/// The catalog key of one of the core's codes.
-pub fn code_key(code: &str) -> Option<&'static str> {
-    FAILURES.iter().find(|(known, _)| *known == code).map(|(_, key)| *key)
-}
+pub use coy_presentation::settings::servers::*;
 
 /// The catalog key of a failed call, when the core gave a code for it.
 pub fn failure_key(error: &ClientError) -> Option<&'static str> {
@@ -75,159 +49,6 @@ pub fn failure_key(error: &ClientError) -> Option<&'static str> {
 
 async fn call(client: Arc<Client>, method: &'static str, params: Value) -> Result<Value, ClientError> {
     client.call_raw(method, params, CallOptions::default()).await
-}
-
-/// How Coy reaches a server: it starts a program, or it goes to an address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Command,
-    Address,
-}
-
-impl Kind {
-    const ALL: [Kind; 2] = [Kind::Command, Kind::Address];
-
-    fn label(self) -> &'static str {
-        match self {
-            Kind::Command => "Command",
-            Kind::Address => "Address",
-        }
-    }
-
-    fn about(self) -> &'static str {
-        match self {
-            Kind::Command => "An MCP server that runs on this computer.",
-            Kind::Address => "A remote MCP server. If it needs a sign-in, you are guided right after.",
-        }
-    }
-
-    /// What of such a server the core keeps by name: the field, its title and what it is.
-    fn pairs(self) -> (&'static str, &'static str, &'static str) {
-        match self {
-            Kind::Command => ("env", "Environment", "Environment variables passed to the server."),
-            Kind::Address => ("headers", "Headers", "HTTP request headers."),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State {
-    Connected,
-    Connecting,
-    SignIn,
-    Failed,
-    Off,
-    Away,
-}
-
-impl State {
-    pub fn read(status: &str) -> State {
-        match status {
-            "connected" => State::Connected,
-            "pending" => State::Connecting,
-            "sign-in required" => State::SignIn,
-            "failed" => State::Failed,
-            "disabled" => State::Off,
-            _ => State::Away,
-        }
-    }
-
-    pub fn words(self) -> (&'static str, Tone) {
-        match self {
-            State::Connected => ("Connected", Tone::Positive),
-            State::Connecting => ("Connecting…", Tone::Neutral),
-            State::SignIn => ("Sign-in required", Tone::Warning),
-            State::Failed => ("Failed", Tone::Danger),
-            State::Off => ("Disabled", Tone::Neutral),
-            State::Away => ("Not connected", Tone::Neutral),
-        }
-    }
-}
-
-/// A server as the list shows it.
-#[derive(Clone, Debug, PartialEq)]
-struct Server {
-    name: String,
-    kind: Option<Kind>,
-    /// The program that is started, or the host of the address.
-    place: String,
-    state: State,
-    enabled: bool,
-    tools: i64,
-    error: Option<String>,
-    warnings: Vec<String>,
-    /// The plugin that brings the server, which is then not the person's to change.
-    plugin: Option<String>,
-    /// The configuration names it, and the plugin that brings it, if any, is on.
-    switchable: bool,
-    /// The person's own server, with one connection that the form can show.
-    editable: bool,
-    /// It stands in the person's configuration, and removing it by its name removes all of it.
-    removable: bool,
-    /// The name to sign in under, when the server has a sign-in. A server with accounts signs in by account.
-    account: Option<String>,
-    signed_in: bool,
-}
-
-impl Server {
-    /// A row of `mcp/mcpStatus`, and what the person's configuration holds under its name.
-    fn read(row: &Value, config: &Value) -> Option<Server> {
-        let text = |value: &Value| value.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
-        let name = text(&row["name"])?;
-        let kind = match row["transport"].as_str() {
-            Some("stdio") => Some(Kind::Command),
-            Some("http" | "sse" | "ws") => Some(Kind::Address),
-            _ => None,
-        };
-        let place = match kind {
-            Some(Kind::Command) => config["command"].as_str().map(program),
-            Some(Kind::Address) => config["url"].as_str().and_then(host),
-            None => None,
-        };
-        let plugin = row["owner"].is_object().then(|| text(&row["owner"]["id"]).unwrap_or_default());
-        let accounts: Vec<&Value> = row["accounts"].as_array().into_iter().flatten().collect();
-        let signed_in = |of: &&Value| of["oauth"]["signedIn"] == true;
-        let account = if accounts.is_empty() {
-            row["oauth"].is_object().then(|| name.clone())
-        } else {
-            let with_sign_in: Vec<&Value> = accounts.iter().copied().filter(|account| account["oauth"].is_object()).collect();
-            with_sign_in.iter().find(|account| account["authRequired"] == true).or(with_sign_in.first()).and_then(|account| text(&account["name"]))
-        };
-        let own = plugin.is_none() && row["configured"] == true;
-        Some(Server {
-            kind,
-            place: place.unwrap_or_default().to_owned(),
-            state: State::read(row["status"].as_str().unwrap_or_default()),
-            enabled: row["enabled"] != false,
-            tools: row["toolCount"].as_i64().unwrap_or_default(),
-            error: text(&row["error"]),
-            warnings: row["warnings"].as_array().into_iter().flatten().filter_map(text).collect(),
-            switchable: row["configured"] == true && row["pluginEnabled"] != false,
-            plugin,
-            editable: own && kind.is_some() && accounts.is_empty() && row["connector"].is_null(),
-            removable: own && accounts.len() < 2,
-            signed_in: signed_in(&row) || accounts.iter().any(signed_in),
-            account,
-            name,
-        })
-    }
-
-    /// The rows of an answer: a read is the status itself, a change that names its server has it inside.
-    fn list(answer: &Value, configs: &Value) -> Option<Vec<Server>> {
-        let rows = answer["servers"].as_array().or(answer["status"]["servers"].as_array())?;
-        Some(rows.iter().filter_map(|row| Server::read(row, &configs[row["name"].as_str()?])).collect())
-    }
-}
-
-/// The file name of a program: its folder says little, and is long.
-fn program(command: &str) -> &str {
-    command.trim().rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or_default()
-}
-
-/// The host of an address, with its port. What follows it may hold a key.
-fn host(url: &str) -> Option<&str> {
-    let rest = url.split_once("://")?.1;
-    rest.split(['/', '?', '#']).next()?.rsplit('@').next()
 }
 
 /// Why a server is not connected, as far as the core's text tells.
@@ -426,14 +247,6 @@ impl Draft {
     }
 }
 
-/// The core would put hyphens where it cannot take a character, so that a name in Korean comes to nothing. The form asks for a
-/// name that is saved as it is typed, but for capital letters, which become small.
-fn nameable(name: &str) -> bool {
-    let name = name.trim();
-    let allowed = name.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
-    allowed && !name.is_empty() && !name.starts_with('-') && !name.ends_with('-')
-}
-
 /// What the text of the command field comes to when it is more than a program: a command line that was pasted whole, as the
 /// instructions of most servers give it, or a path in quotes, as a file manager copies it. Quotes hold words together. `None` for a
 /// text that stays as it is, one with quotes that do not end or the path of a program that is there.
@@ -442,25 +255,7 @@ fn command_line(text: &str) -> Option<(String, Vec<String>)> {
     if Path::new(text).is_file() {
         return None;
     }
-    let (mut words, mut word, mut quote) = (Vec::new(), None::<String>, None);
-    for c in text.chars() {
-        match quote {
-            Some(open) if c == open => quote = None,
-            None if c == '"' || c == '\'' => {
-                quote = Some(c);
-                word.get_or_insert_default();
-            }
-            None if c.is_whitespace() => words.extend(word.take()),
-            _ => word.get_or_insert_default().push(c),
-        }
-    }
-    words.extend(word);
-    if quote.is_some() || words.first().is_none_or(|program| program.is_empty() || program == text) {
-        return None;
-    }
-    let program = words.remove(0);
-    words.retain(|word| !word.is_empty());
-    Some((program, words))
+    split_command_line(text)
 }
 
 /// Why something did not work, and the core's words for it.
@@ -741,7 +536,7 @@ impl McpPanel {
                     Some(Ok(answer)) => panel.adopt(&answer),
                     Some(Err(error)) => {
                         log::warn!("{method}: {error}");
-                        panel.error = Some(panel.words(&error, "The setting could not be saved.", cx));
+                        panel.error = Some(panel.words(&error, settings_words::THE_SETTING_COULD_NOT_BE_SAVED, cx));
                     }
                     None => {}
                 }
@@ -771,8 +566,8 @@ impl McpPanel {
     }
 
     fn remove(&mut self, server: &Server, window: &mut Window, cx: &mut Context<Self>) {
-        let about = t_with(cx, "{{name}} will be removed.", &[("name", Arg::Str(&server.name))]);
-        let question = Question { title: t(cx, "Remove MCP server?"), about, confirm: t(cx, "Remove"), look: ButtonVariant::Danger };
+        let about = t_with(cx, settings_words::NAME_WILL_BE_REMOVED, &[("name", Arg::Str(&server.name))]);
+        let question = Question { title: t(cx, settings_words::REMOVE_MCP_SERVER), about, confirm: t(cx, settings_words::REMOVE), look: ButtonVariant::Danger };
         let (panel, name) = (cx.entity().downgrade(), server.name.clone());
         ask(question, window, cx, move |_, cx| {
             let _ = panel.update(cx, |panel, cx| panel.change(&name, None, "mcp/removeMcpServer", json!({ "name": name }), cx));
@@ -1004,17 +799,17 @@ impl McpPanel {
 
     fn add_button(&self, app: &AppTheme, cx: &mut Context<Self>) -> Stateful<Div> {
         let connected = self.core.is_some();
-        self.button("add-mcp", t(cx, "Add MCP server"), Look::Primary, connected, app)
+        self.button("add-mcp", t(cx, settings_words::ADD_MCP_SERVER), Look::Primary, connected, app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))))
     }
 
     fn list(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Some(servers) = &self.servers else {
-            let waiting = if self.core.is_some() { "Loading MCP servers…" } else { "Not connected" };
+            let waiting = if self.core.is_some() { "Loading MCP servers…" } else { settings_words::NOT_CONNECTED };
             return widgets::card(vec![div().py(px(20.)).child(widgets::muted(t(cx, waiting), app)).into_any_element()], app).into_any_element();
         };
         if servers.is_empty() {
-            let about = t(cx, "MCP servers give the agent more tools, such as searching your issues or reading a database.");
+            let about = t(cx, settings_words::MCP_SERVERS_GIVE_THE_AGENT_MORE_TOOLS);
             let words = v_flex()
                 .gap(px(4.))
                 .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(t(cx, "No MCP servers yet")))
@@ -1114,16 +909,16 @@ impl McpPanel {
             offers.push((t(cx, "Edit"), Self::edit));
         }
         if server.enabled {
-            offers.push((t(cx, "Reconnect"), Self::reconnect));
+            offers.push((t(cx, settings_words::RECONNECT), Self::reconnect));
         }
         if server.account.is_some() {
             match server.signed_in {
-                true => offers.push((t(cx, "Sign out"), Self::sign_out)),
+                true => offers.push((t(cx, settings_words::SIGN_OUT), Self::sign_out)),
                 false if server.enabled => offers.push((t(cx, "Sign in"), Self::sign_in)),
                 false => {}
             }
         }
-        let remove = server.removable.then(|| t(cx, "Remove"));
+        let remove = server.removable.then(|| t(cx, settings_words::REMOVE));
         let nothing = offers.is_empty() && remove.is_none();
         let (panel, server) = (cx.entity().downgrade(), server.clone());
         Button::new(SharedString::from(format!("mcp-more-{}", server.name)))
@@ -1152,7 +947,7 @@ impl McpPanel {
     fn form_head(&self, form: &Form, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let saving = self.forms.held.is_some();
         let ready = self.core.is_some() && !saving && form.draft(cx).ready();
-        let title = form.saved.as_ref().map_or_else(|| t(cx, "Add MCP server"), |saved| SharedString::from(&saved.name));
+        let title = form.saved.as_ref().map_or_else(|| t(cx, settings_words::ADD_MCP_SERVER), |saved| SharedString::from(&saved.name));
         let title =
             div().flex_1().min_w_0().truncate().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(title);
         let cancel = self
@@ -1178,8 +973,8 @@ impl McpPanel {
         if form.saved.is_none() {
             let typed = form.name.read(cx).value();
             let ink = if typed.trim().is_empty() || nameable(&typed) { muted } else { app.danger };
-            let help = t(cx, "Letters a to z, digits, dots, hyphens and underscores. It cannot be changed later.");
-            fields.push(section(t(cx, "Name"), vec![(help, ink)], false).child(widgets::field(&form.name, app)));
+            let help = t(cx, settings_words::LETTERS_A_TO_Z_DIGITS_DOTS_HYPHENS);
+            fields.push(section(t(cx, settings_words::NAME), vec![(help, ink)], false).child(widgets::field(&form.name, app)));
         }
         let kinds = Kind::ALL.map(|kind| {
             let look = if kind == form.kind { Look::Primary } else { Look::Plain };
@@ -1193,8 +988,8 @@ impl McpPanel {
         fields.push(section(t(cx, "Connection"), vec![(t(cx, form.kind.about()), muted)], false).child(h_flex().gap(px(6.)).children(kinds)));
         match form.kind {
             Kind::Command => {
-                let help = t(cx, "The program that starts the server. You can paste a whole command line.");
-                fields.push(section(t(cx, "Command"), vec![(help, muted)], false).child(widgets::field(&form.command, app)));
+                let help = t(cx, settings_words::THE_PROGRAM_THAT_STARTS_THE_SERVER_YOU);
+                fields.push(section(t(cx, settings_words::COMMAND), vec![(help, muted)], false).child(widgets::field(&form.command, app)));
                 let arguments: Vec<_> = form.arguments.iter().map(|argument| self.argument(argument, form.arguments.len() == 1, app, cx)).collect();
                 let add = self.button("add-argument", t(cx, "Add"), Look::Plain, true, app).on_click(cx.listener(|this, _, window, cx| {
                     if let Some(field) = this.add_argument(window, cx) {
@@ -1204,7 +999,7 @@ impl McpPanel {
                 let section = section(t(cx, "Arguments"), vec![(t(cx, "One command argument per row."), muted)], false);
                 fields.push(section.children(arguments).child(h_flex().child(add)));
             }
-            Kind::Address => fields.push(section(t(cx, "Address"), vec![], false).child(widgets::field(&form.address, app))),
+            Kind::Address => fields.push(section(t(cx, settings_words::ADDRESS), vec![], false).child(widgets::field(&form.address, app))),
         }
         let (_, title, help) = form.kind.pairs();
         let hidden = t(cx, "Saved values are not shown. Write ${NAME} to use an environment variable of this computer.");
@@ -1263,7 +1058,11 @@ impl McpPanel {
 
 /// The cross at the end of a line of the form.
 fn remove_button(name: &'static str, id: usize, app: &AppTheme, cx: &App) -> Button {
-    Button::new((name, id)).ghost().size(px(28.)).icon(Icon::new(IconName::Close).size(px(14.)).text_color(app.icon_muted)).tooltip(t(cx, "Remove"))
+    Button::new((name, id))
+        .ghost()
+        .size(px(28.))
+        .icon(Icon::new(IconName::Close).size(px(14.)).text_color(app.icon_muted))
+        .tooltip(t(cx, settings_words::REMOVE))
 }
 
 /// A field whose text is dots until the person has it shown.
