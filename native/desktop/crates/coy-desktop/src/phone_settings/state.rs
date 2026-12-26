@@ -7,10 +7,13 @@
 //! - A state says not how new it is. The news come in their order, so an answer counts only when none came since its question.
 
 use std::collections::VecDeque;
+use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use mixdog_app_protocol::v2::reach::{
-    PairingEnd, PairingState, PairingUpdate, ReachFirewall, ReachListenerFailure, ReachListening, ReachPhoneState, ReachProblem, ReachProblemReason, ReachState,
+    PairingEnd, PairingState, PairingUpdate, ReachFirewall, ReachListenerFailure, ReachListening, ReachOutside, ReachOutsideReason, ReachOutsideSettings,
+    ReachOutsideState, ReachPhoneState, ReachProblem, ReachProblemReason, ReachState,
 };
 use serde_json::{Value, json};
 
@@ -18,17 +21,108 @@ use crate::widgets::Weight;
 
 pub const PORTS: std::ops::RangeInclusive<u16> = 1024..=65535;
 
+/// The ports that a router can have open on its other side.
+pub const OUTSIDE_PORTS: std::ops::RangeInclusive<u16> = 1..=65535;
+
 /// The core says of every removal that the disk does not have it yet, and takes it back once it has. That is no alarm before it lasts.
 pub const LASTS: Duration = Duration::from_secs(2);
 
 /// Once the port is open, the core asks Windows whether its firewall lets phones in. A core that cannot tell says nothing.
 pub const ANSWERS: Duration = Duration::from_millis(1_500);
 
+/// A state as the core sends it.
+pub struct Told {
+    state: ReachState,
+    /// It says how it stands with other networks. A core from before does not, and the state has a default in that place.
+    outside: bool,
+}
+
+impl Told {
+    pub fn read(value: Value) -> Result<Told, serde_json::Error> {
+        let outside = value.get("outside").is_some();
+        Ok(Told { state: serde_json::from_value(value)?, outside })
+    }
+}
+
+/// How a phone in another network reaches this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Coy asks the router for a port.
+    Auto,
+    /// The person has forwarded this port of the router.
+    Forward(u16),
+    /// The person knows the address, and the port with it.
+    Fixed(String),
+}
+
+impl Way {
+    /// As the core writes it; `None` for one that only a newer core knows.
+    fn of(text: &str) -> Option<Way> {
+        match text.split_once(' ') {
+            None => (text == "auto").then_some(Way::Auto),
+            Some(("forward", port)) => outside_port_of(port).map(Way::Forward),
+            Some(("fixed", address)) => Some(Way::Fixed(address.to_owned())),
+            Some(_) => None,
+        }
+    }
+
+    pub fn kind(&self) -> Kind {
+        match self {
+            Way::Auto => Kind::Auto,
+            Way::Forward(_) => Kind::Forward,
+            Way::Fixed(_) => Kind::Fixed,
+        }
+    }
+}
+
+impl fmt::Display for Way {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Way::Auto => f.write_str("auto"),
+            Way::Forward(port) => write!(f, "forward {port}"),
+            Way::Fixed(address) => write!(f, "fixed {address}"),
+        }
+    }
+}
+
+/// The [`Way`] without what the person has to enter for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Auto,
+    Forward,
+    Fixed,
+}
+
+/// What is wrong with a fixed address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// It is no address and no name.
+    Form,
+    /// The port is missing.
+    NoPort,
+    Port,
+    /// It leads nowhere from the Internet.
+    Home,
+}
+
+/// How it stands with other networks, while phones may come in from there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing<'a> {
+    /// `router`: it is asked for a port. Otherwise only the address is looked up.
+    Opening {
+        router: bool,
+    },
+    Open(&'a str),
+    Closed(ReachOutsideReason),
+}
+
 /// A change of the settings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Write {
     pub enabled: Option<bool>,
     pub port: Option<u16>,
+    /// The core takes the switch and the way together alone.
+    pub outside: Option<ReachOutsideSettings>,
     /// The page made it, not the person: one that fails is no news to them.
     pub aside: bool,
 }
@@ -61,6 +155,9 @@ impl Ask {
                 }
                 if let Some(port) = write.port {
                     params["port"] = json!(port);
+                }
+                if let Some(outside) = &write.outside {
+                    params["outside"] = json!(outside);
                 }
                 ("reach/write", params)
             }
@@ -222,6 +319,14 @@ pub struct Page {
     unsaved: Option<Instant>,
     /// The disk refused it to this page.
     refused_off: bool,
+    /// The core speaks of other networks.
+    knows_outside: bool,
+    /// The person has chosen a fixed address and has not entered one yet that the core takes.
+    entering: bool,
+    /// What is wrong with the one that they entered.
+    fault: Option<Fault>,
+    /// Phones could come in from other networks since access is on, and no longer can.
+    shut_outside: bool,
 }
 
 impl Page {
@@ -264,6 +369,63 @@ impl Page {
         self.held.is_some() && matches!(self.step, Step::Rest)
     }
 
+    /// Whether phones may come in from other networks, and by which way, as the core writes it. Both as they will be with what is on its way.
+    fn outside(&self) -> (bool, &str) {
+        let waits = self.writes.iter().rev().find_map(|write| write.outside.as_ref()).map(|outside| (outside.on, outside.way.as_str()));
+        waits.or_else(|| self.held.as_ref().map(|held| (held.outside.on, held.outside.way.as_str()))).unwrap_or((false, "auto"))
+    }
+
+    pub fn outside_on(&self) -> bool {
+        self.outside().0
+    }
+
+    pub fn way(&self) -> Option<Way> {
+        Way::of(self.outside().1)
+    }
+
+    /// The choice that is on: a fixed address also before there is one.
+    pub fn kind(&self) -> Option<Kind> {
+        if self.entering { Some(Kind::Fixed) } else { self.way().as_ref().map(Way::kind) }
+    }
+
+    pub fn is_entering(&self) -> bool {
+        self.entering
+    }
+
+    pub fn fault(&self) -> Option<Fault> {
+        self.fault
+    }
+
+    /// Other networks matter once a phone is paired and may come in at all.
+    pub fn offers_outside(&self) -> bool {
+        self.knows_outside && self.enabled() && !self.phones().is_empty()
+    }
+
+    pub fn standing(&self) -> Option<Standing<'_>> {
+        let held = self.held.as_ref().filter(|_| self.offers_outside() && self.outside_on())?;
+        // The core calls it a missing network when the port at home does not open. Why that is so stands over the page.
+        if held.listener.state == ReachListening::Failed {
+            return None;
+        }
+        // What the core said last is about the way before this one.
+        let changes = self.writes.iter().any(|write| write.outside.is_some());
+        Some(match (held.outside.state, &held.outside.address, held.outside.reason) {
+            (ReachOutsideState::Open, Some(address), _) if !changes => Standing::Open(address),
+            (ReachOutsideState::Closed, _, Some(reason)) if !changes => Standing::Closed(reason),
+            _ => Standing::Opening { router: self.way() == Some(Way::Auto) },
+        })
+    }
+
+    /// When a phone last came in from another network.
+    pub fn last_came_at(&self) -> Option<u64> {
+        self.held.as_ref()?.outside.last_came_at
+    }
+
+    /// No phone comes in from other networks, and what helps is another way.
+    pub fn needs_another_way(&self) -> bool {
+        matches!(self.standing(), Some(Standing::Closed(reason)) if reason != ReachOutsideReason::NoNetwork)
+    }
+
     pub fn is_going(&self, id: &str) -> bool {
         self.removing.iter().any(|(going, _)| going == id)
     }
@@ -291,9 +453,9 @@ impl Page {
     // ── what the core says ──
 
     /// `reach/updated`.
-    pub fn updated(&mut self, state: ReachState, now: Instant) -> Vec<Ask> {
+    pub fn updated(&mut self, told: Told, now: Instant) -> Vec<Ask> {
         self.news += 1;
-        self.take(state, now);
+        self.take(told, now);
         self.go_on_opening(now)
     }
 
@@ -307,7 +469,7 @@ impl Page {
         self.go_on_opening(now)
     }
 
-    fn take(&mut self, state: ReachState, now: Instant) {
+    fn take(&mut self, Told { state, outside }: Told, now: Instant) {
         if let Some(trouble) = failure(&state) {
             if matches!(self.step, Step::Opening | Step::Starting) || matches!(self.step, Step::Open(_)) && !self.came_up {
                 self.met = Some(trouble);
@@ -330,6 +492,9 @@ impl Page {
         let unsaved = settings && !state.enabled && !state.phones.is_empty();
         self.unsaved = unsaved.then(|| self.unsaved.unwrap_or(now));
         self.refused_off &= unsaved;
+        self.knows_outside = outside;
+        let was_open = self.held.as_ref().is_some_and(|held| held.enabled && held.outside.on);
+        self.shut_outside = state.enabled && !state.outside.on && (self.shut_outside || was_open);
         if state.problem.is_none() {
             self.unstored = None;
         }
@@ -379,9 +544,9 @@ impl Page {
     pub fn answered(&mut self, ask: &Ask, news: u64, answer: Result<Value, Refusal>, now: Instant) -> Vec<Ask> {
         if let Ok(value) = &answer
             && self.news == news
-            && let Ok(state) = serde_json::from_value::<ReachState>(value.clone())
+            && let Ok(told) = Told::read(value.clone())
         {
-            self.take(state, now);
+            self.take(told, now);
         }
         match (ask, answer) {
             (Ask::Read, Ok(_)) => {
@@ -449,15 +614,23 @@ impl Page {
         let write = self.writes.pop_front().unwrap_or_default();
         let mut asks = Vec::new();
         if let Some(refusal) = refusal {
-            let off = refusal.code == "storage" && write.enabled == Some(false);
+            let off = refusal.code == "storage" && self.turns_off(&write);
             let by_hand = !write.aside;
             if off && let Some(held) = &mut self.held {
                 // Access is off all the same, and the switch does not jump back. The refusal may come before the news of that.
-                held.enabled = false;
-                self.refused_off = !held.phones.is_empty();
+                if write.enabled == Some(false) {
+                    held.enabled = false;
+                    self.refused_off = !held.phones.is_empty();
+                }
+                if let Some(outside) = write.outside.filter(|outside| !outside.on) {
+                    self.shut_outside = held.enabled && (self.shut_outside || held.outside.on);
+                    held.outside = ReachOutside { way: outside.way, last_came_at: held.outside.last_came_at, ..ReachOutside::default() };
+                }
                 if by_hand {
                     asks.push(Ask::Read);
                 }
+            } else if refusal.code == "way" && write.outside.as_ref().is_some_and(|outside| self.refused_way(&outside.way)) {
+                // It is told below the field.
             } else if by_hand {
                 self.said = Some(match refusal.code.as_str() {
                     "stopping" => Said::Trouble(Trouble::Stopping),
@@ -467,12 +640,35 @@ impl Page {
             if self.step == Step::Opening {
                 self.step = Step::Rest;
             }
+        } else if write.outside.is_some_and(|outside| !outside.on) {
+            // The disk has it. What it does not take later is something else.
+            self.shut_outside = false;
         }
         match self.writes.front() {
-            Some(next) => asks.push(Ask::Write(*next)),
+            Some(next) => asks.push(Ask::Write(next.clone())),
             None => asks.extend(self.go_on_opening(now)),
         }
         asks
+    }
+
+    /// Whether it shuts phones out. The core does that at once, also when it cannot save it.
+    fn turns_off(&self, write: &Write) -> bool {
+        let shuts = |new: &ReachOutsideSettings, held: &ReachOutside| !new.on && (held.on || new.way == held.way);
+        write.enabled == Some(false) || write.outside.as_ref().zip(self.held.as_ref()).is_some_and(|(new, held)| shuts(new, &held.outside))
+    }
+
+    /// The core does not take this way. Answers whether the person hears of it at the field, or has chosen another one since.
+    fn refused_way(&mut self, refused: &str) -> bool {
+        let held = self.held.as_ref().map_or("auto", |held| &held.outside.way);
+        let mut chose_another = false;
+        for next in self.writes.iter_mut().filter_map(|write| write.outside.as_mut()) {
+            // The switch was pressed since, and goes with the way that holds.
+            if next.way == refused { held.clone_into(&mut next.way) } else { chose_another = true }
+        }
+        let Some(Way::Fixed(address)) = Way::of(refused).filter(|_| !chose_another) else { return chose_another };
+        self.fault = Some(if address.parse::<SocketAddr>().is_ok() { Fault::Home } else { Fault::Form });
+        self.entering = true;
+        true
     }
 
     /// The phone is out as soon as the core has heard of it, also when the disk refuses the change.
@@ -514,7 +710,7 @@ impl Page {
     }
 
     fn write(&mut self, write: Write) -> Vec<Ask> {
-        self.writes.push_back(write);
+        self.writes.push_back(write.clone());
         if self.writes.len() == 1 { vec![Ask::Write(write)] } else { Vec::new() }
     }
 
@@ -528,9 +724,55 @@ impl Page {
         self.write(Write { port: Some(port), ..Write::default() })
     }
 
+    /// The switch for other networks was pressed. It turns what the page shows, which is ahead of the core while a write is on its way: a
+    /// second press counts from there.
+    pub fn turn_outside(&mut self) -> Vec<Ask> {
+        self.said = None;
+        self.write_outside(!self.outside_on())
+    }
+
+    fn write_outside(&mut self, on: bool) -> Vec<Ask> {
+        let way = self.outside().1.to_owned();
+        self.write(Write { outside: Some(ReachOutsideSettings { on, way }), ..Write::default() })
+    }
+
+    /// One of the three ways. `port` and `address` stand in the fields. A way that needs a value goes to the core only with a good one.
+    pub fn choose(&mut self, kind: Kind, port: &str, address: &str) -> Vec<Ask> {
+        let way = match kind {
+            Kind::Auto => Some(Way::Auto),
+            Kind::Forward => outside_port_of(port).or(self.port()).map(Way::Forward),
+            Kind::Fixed => address_of(address).ok().map(Way::Fixed),
+        };
+        (self.said, self.fault, self.entering) = (None, None, way.is_none());
+        way.map(|way| self.go_by(way)).unwrap_or_default()
+    }
+
+    pub fn enter_address(&mut self, text: &str) -> Vec<Ask> {
+        match address_of(text) {
+            Ok(address) => self.go_by(Way::Fixed(address)),
+            Err(fault) => {
+                self.fault = Some(fault);
+                Vec::new()
+            }
+        }
+    }
+
+    /// The person goes on typing.
+    pub fn types_address(&mut self) {
+        self.fault = None;
+    }
+
+    pub fn go_by(&mut self, way: Way) -> Vec<Ask> {
+        (self.said, self.fault, self.entering) = (None, None, false);
+        if self.way().as_ref() == Some(&way) {
+            return Vec::new();
+        }
+        self.write(Write { outside: Some(ReachOutsideSettings { on: self.outside_on(), way: way.to_string() }), ..Write::default() })
+    }
+
     /// Writes the settings as they are, which takes the place of a file that could not be read or written.
     pub fn save_settings(&mut self) -> Vec<Ask> {
-        self.allow(self.enabled())
+        if self.may_open_again() { self.write_outside(false) } else { self.allow(self.enabled()) }
     }
 
     /// Another phone. `windows`: the system asks the person about the network, and does so once, before the first phone.
@@ -584,6 +826,7 @@ impl Page {
             self.step = Step::Rest;
         }
         (self.said, self.shut_out) = (None, false);
+        (self.entering, self.fault) = (false, None);
         self.close_if_empty()
     }
 
@@ -645,12 +888,15 @@ impl Page {
     /// Access without a phone serves nobody, and the page shows no switch for it then: it goes off. Only while the core vouches for the
     /// list: one that cannot be used may be put right, and its phones come in again as the person has it. What this page itself turned
     /// on for the pairing goes off in any case.
+    ///
+    /// Other networks go off too: otherwise the next phone that is paired at home would open a port to the Internet unasked.
     fn close_if_empty(&mut self) -> Vec<Ask> {
         let Some(held) = &self.held else { return Vec::new() };
         let sure = held.problem.as_ref().is_none_or(|problem| problem.reason == ReachProblemReason::PhonesUnwritten);
-        if self.step == Step::Rest && held.phones.is_empty() && (sure || self.lent) && self.enabled() {
+        let outside = (sure && self.outside_on()).then(|| ReachOutsideSettings { on: false, way: self.outside().1.to_owned() });
+        if self.step == Step::Rest && held.phones.is_empty() && ((sure || self.lent) && self.enabled() || outside.is_some()) {
             self.lent = false;
-            self.write(Write { enabled: Some(false), aside: true, ..Write::default() })
+            self.write(Write { enabled: Some(false), outside, aside: true, ..Write::default() })
         } else {
             Vec::new()
         }
@@ -690,6 +936,12 @@ impl Page {
         self.refused_off || self.unsaved.is_some_and(|since| since + LASTS <= now)
     }
 
+    /// Phones could come in from other networks again although that was turned off, while those at home may. A pairing that could not save that
+    /// it turned access on looks the same but for what went before.
+    fn may_open_again(&self) -> bool {
+        self.shut_outside && self.problem().is_some_and(|problem| problem.reason == ReachProblemReason::SettingsUnwritten)
+    }
+
     /// What is wrong, the gravest first, and then what came of the last thing the person did.
     pub fn notices(&self, now: Instant) -> Vec<Notice> {
         use Weight::{Grave, Quiet, Warning};
@@ -706,6 +958,12 @@ impl Page {
             let text = "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has \
                 space, then save again.";
             notices.push(Notice::new("off-unsaved", Grave, text).detail(detail).remedy(Remedy::SaveSettings));
+        }
+        if self.may_open_again() {
+            let text = "Phones cannot connect from other networks now, but this could not be saved, so they could connect again after Coy is restarted. \
+                Check that the disk has space, then save again.";
+            let detail = problem.map_or("", |problem| &problem.detail);
+            notices.push(Notice::new("outside-unsaved", Grave, text).detail(detail).remedy(Remedy::SaveSettings));
         }
         if let Some(problem) = problem {
             let port = self.port().unwrap_or_default();
@@ -733,7 +991,7 @@ impl Page {
                     .remedy(Remedy::KeepSettings),
                 ),
                 // It has been told above, or is about to be.
-                ReachProblemReason::SettingsUnwritten if !held_on => None,
+                ReachProblemReason::SettingsUnwritten if !held_on || self.may_open_again() => None,
                 ReachProblemReason::SettingsUnwritten => Some(
                     Notice::new(
                         "settings-unwritten",
@@ -824,10 +1082,78 @@ fn told(trouble: &Trouble) -> Notice {
     }
 }
 
+/// Why no phone comes in from other networks, and what to do. The first two and the last name a choice by what is written on it.
+pub fn closed(reason: ReachOutsideReason) -> Notice {
+    let text = match reason {
+        ReachOutsideReason::NoRouter => {
+            "The router did not answer. Turn on UPnP in the router's settings, or forward a port yourself and choose “Port forwarding” below."
+        }
+        ReachOutsideReason::Refused => "The router refused to open a port. Forward one yourself in the router's settings, then choose “Port forwarding” below.",
+        ReachOutsideReason::BehindAnother => {
+            "Another router or your Internet provider stands in front of this router. If you have two routers, forward the port on both. Otherwise install a \
+            VPN such as Tailscale on this computer and on the phone."
+        }
+        ReachOutsideReason::NoNetwork => "This computer is not connected to a network.",
+        ReachOutsideReason::PublicAddressUnavailable => "The public address could not be found. Enter it yourself under “Fixed address” below.",
+    };
+    Notice::new("outside-closed", Weight::Warning, text)
+}
+
 /// What was typed as a port that the core takes. A number that is out of the range is none: a port that is half typed must not become
 /// another one.
 pub fn port_of(text: &str) -> Option<u16> {
     text.trim().parse().ok().filter(|port| PORTS.contains(port))
+}
+
+/// The same for the port on the other side of the router.
+pub fn outside_port_of(text: &str) -> Option<u16> {
+    let text = text.trim();
+    text.bytes().all(|byte| byte.is_ascii_digit()).then(|| text.parse().ok()).flatten().filter(|port| OUTSIDE_PORTS.contains(port))
+}
+
+/// What was typed as an address or a name with its port, by the rules of the core, which has the last word.
+pub fn address_of(text: &str) -> Result<String, Fault> {
+    let text = text.trim();
+    let bare = text.strip_prefix('[').and_then(|text| text.strip_suffix(']')).unwrap_or(text);
+    if let Ok(address) = text.parse::<SocketAddr>() {
+        return match address {
+            _ if address.port() == 0 => Err(Fault::Port),
+            _ if is_home(address.ip()) => Err(Fault::Home),
+            _ => Ok(address.to_string()),
+        };
+    }
+    if bare.parse::<IpAddr>().is_ok() || is_name(text) {
+        return Err(Fault::NoPort);
+    }
+    let (host, port) = text.rsplit_once(':').ok_or(Fault::Form)?;
+    if !is_name(host) && host.parse::<Ipv4Addr>().is_err() {
+        return Err(Fault::Form);
+    }
+    match outside_port_of(port) {
+        Some(port) => Ok(format!("{host}:{port}")),
+        None if port.is_empty() => Err(Fault::NoPort),
+        None => Err(Fault::Port),
+    }
+}
+
+/// A name of the network. One of digits alone would be an address that is none.
+fn is_name(text: &str) -> bool {
+    let is_label = |label: &str| {
+        let letters = label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+        letters && (1..=63).contains(&label.len()) && !label.starts_with('-') && !label.ends_with('-')
+    };
+    text.len() <= 253 && text.bytes().any(|byte| byte.is_ascii_alphabetic()) && text.split('.').all(is_label)
+}
+
+/// An address that means something at home alone, as far as people come upon them.
+fn is_home(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(ip) => {
+            let shared = matches!(ip.octets(), [100, 64..=127, ..]);
+            shared || ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified()
+        }
+        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local() || ip == Ipv6Addr::LOCALHOST || ip == Ipv6Addr::UNSPECIFIED,
+    }
 }
 
 /// A port to offer in the place of one that another program has.
@@ -896,7 +1222,7 @@ mod tests {
         }
 
         fn news_of(&mut self, more: Value) -> Vec<Ask> {
-            self.updated(serde_json::from_value(state(more)).unwrap(), at())
+            self.updated(Told::read(state(more)).unwrap(), at())
         }
 
         fn pairing_is(&mut self, update: Value) -> Vec<Ask> {
@@ -916,8 +1242,8 @@ mod tests {
         Ok(json!({ "pairingId": id }))
     }
 
-    const OFF: Ask = Ask::Write(Write { enabled: Some(false), port: None, aside: true });
-    const ON: Ask = Ask::Write(Write { enabled: Some(true), port: None, aside: false });
+    const OFF: Ask = Ask::Write(Write { enabled: Some(false), port: None, outside: None, aside: true });
+    const ON: Ask = Ask::Write(Write { enabled: Some(true), port: None, outside: None, aside: false });
 
     // ── the state ──
 
@@ -1449,6 +1775,298 @@ mod tests {
         assert_eq!([beside(22690), beside(65535)], [22691, 65534]);
     }
 
+    // ── other networks ──
+
+    /// Access is on, a phone is paired, and this is how it stands with other networks.
+    fn at_home_and(outside: Value) -> Value {
+        json!({ "enabled": true, "listener": listening(), "phones": [phone("a", "One")], "outside": outside })
+    }
+
+    fn off() -> Value {
+        json!({ "on": false, "way": "auto", "state": "off" })
+    }
+
+    fn open(way: &str) -> Value {
+        json!({ "on": true, "way": way, "state": "open", "address": "203.0.113.24:22690" })
+    }
+
+    fn sent(on: bool, way: &str) -> Ask {
+        Ask::Write(Write { outside: Some(ReachOutsideSettings { on, way: way.into() }), ..Write::default() })
+    }
+
+    #[test]
+    fn other_networks_are_offered_once_a_phone_may_come_in() {
+        let page = Page::known(at_home_and(off()));
+        assert_eq!((page.offers_outside(), page.outside_on(), page.standing(), page.kind()), (true, false, None, Some(Kind::Auto)));
+        let mut page = Page::known(json!({ "outside": off() }));
+        assert!(!page.offers_outside(), "nobody is paired");
+        page.news_of(json!({ "phones": [phone("a", "One")], "outside": open("auto") }));
+        assert!(!page.offers_outside() && page.outside_on(), "phones may not connect, and the value stays");
+        page.allow(true);
+        assert!(page.offers_outside(), "as soon as the switch above is pressed");
+    }
+
+    /// The state has a default for what an older core leaves out, and that says neither on nor off.
+    #[test]
+    fn an_older_core_is_asked_for_nothing_that_it_does_not_know() {
+        let mut page = Page::known(json!({ "enabled": true, "listener": listening(), "phones": [phone("a", "One")] }));
+        assert!(!page.offers_outside() && page.standing().is_none() && !page.needs_another_way());
+        page.news_of(at_home_and(off()));
+        assert!(page.offers_outside(), "a newer one took its place");
+        page.news_of(json!({ "enabled": true, "listener": listening(), "phones": [phone("a", "One")] }));
+        assert!(!page.offers_outside());
+        let asks = [page.allow(false), page.set_port(4_000), page.hears(&Ask::Write(Write::default()), Err(refused("storage")))].concat();
+        assert!(asks.iter().all(|ask| ask.call(|| json!({})).1.get("outside").is_none()), "{asks:?}");
+    }
+
+    #[test]
+    fn the_switch_and_the_way_go_to_the_core_together() {
+        let mut page = Page::known(at_home_and(off()));
+        let on = page.turn_outside();
+        assert_eq!(on[0].call(|| json!({})), ("reach/write", json!({ "outside": { "on": true, "way": "auto" } })));
+        assert_eq!((page.outside_on(), page.standing()), (true, Some(Standing::Opening { router: true })), "it is told at once");
+        assert_eq!(page.choose(Kind::Forward, "443", ""), [], "it waits");
+        assert_eq!((page.kind(), page.standing()), (Some(Kind::Forward), Some(Standing::Opening { router: false })));
+        let news = json!({ "on": true, "way": "auto", "state": "opening" });
+        assert_eq!(page.hears(&on[0], Ok(state(at_home_and(news)))), [sent(true, "forward 443")], "with the switch as it is by then");
+        // What the core says wins.
+        page.news_of(at_home_and(open("fixed home.iptime.org:22690")));
+        page.hears(&sent(true, "forward 443"), Ok(json!({})));
+        assert_eq!((page.way(), page.standing()), (Some(Way::Fixed("home.iptime.org:22690".into())), Some(Standing::Open("203.0.113.24:22690"))));
+    }
+
+    #[test]
+    fn two_quick_presses_are_two_presses() {
+        let mut page = Page::known(at_home_and(off()));
+        assert_eq!(page.turn_outside(), [sent(true, "auto")]);
+        assert_eq!(page.turn_outside(), [], "one is written after the other");
+        assert!(!page.outside_on());
+        assert_eq!(page.hears(&sent(true, "auto"), Ok(state(at_home_and(open("auto"))))), [sent(false, "auto")]);
+        assert!(!page.outside_on(), "it does not jump on in between");
+        assert_eq!(page.hears(&sent(false, "auto"), Ok(state(at_home_and(off())))), [], "and that is all");
+        assert_eq!((page.outside_on(), page.standing(), page.says()), (false, None, vec![]));
+    }
+
+    #[test]
+    fn how_it_stands_is_what_the_core_says_of_the_way_that_is_chosen() {
+        let standing = |outside: Value| Page::known(at_home_and(outside)).standing().map(|standing| format!("{standing:?}"));
+        let is = |standing: Standing<'_>| Some(format!("{standing:?}"));
+        assert_eq!(standing(off()), None);
+        for (way, router) in [("auto", true), ("forward 443", false), ("fixed home.iptime.org:22690", false)] {
+            assert_eq!(standing(json!({ "on": true, "way": way, "state": "opening" })), is(Standing::Opening { router }), "{way}");
+        }
+        assert_eq!(standing(open("auto")), is(Standing::Open("203.0.113.24:22690")));
+        let reasons = [
+            ("noRouter", ReachOutsideReason::NoRouter, true),
+            ("refused", ReachOutsideReason::Refused, true),
+            ("behindAnother", ReachOutsideReason::BehindAnother, true),
+            ("publicAddressUnavailable", ReachOutsideReason::PublicAddressUnavailable, true),
+            ("noNetwork", ReachOutsideReason::NoNetwork, false),
+        ];
+        for (name, reason, another_way) in reasons {
+            let mut page = Page::known(at_home_and(json!({ "on": true, "way": "auto", "state": "closed", "reason": name })));
+            assert_eq!((page.standing(), page.needs_another_way()), (Some(Standing::Closed(reason)), another_way), "{name}");
+            assert!(page.says().is_empty(), "it stands below the switch and not over the page");
+            page.choose(Kind::Forward, "", "");
+            assert_eq!((page.standing(), page.needs_another_way()), (Some(Standing::Opening { router: false }), false), "that was the way before");
+        }
+        let mut page = Page::known(at_home_and(open("auto")));
+        assert_eq!(page.last_came_at(), None);
+        page.news_of(at_home_and(json!({ "on": true, "way": "auto", "state": "opening", "lastCameAt": NOW })));
+        assert_eq!(page.last_came_at(), Some(NOW));
+    }
+
+    /// The core says of a port that another program has that there is no network.
+    #[test]
+    fn a_port_that_does_not_open_at_home_is_told_once() {
+        let shut = json!({ "on": true, "way": "auto", "state": "closed", "reason": "noNetwork" });
+        let page = Page::known(json!({ "enabled": true, "listener": failed("portTaken"), "phones": [phone("a", "One")], "outside": shut }));
+        assert_eq!((page.offers_outside(), page.standing(), page.says()), (true, None, vec!["port-taken"]));
+    }
+
+    #[test]
+    fn a_way_that_needs_a_value_waits_for_a_good_one() {
+        let mut page = Page::known(at_home_and(open("auto")));
+        assert_eq!(page.choose(Kind::Fixed, "", ""), []);
+        assert_eq!((page.kind(), page.is_entering(), page.way()), (Some(Kind::Fixed), true, Some(Way::Auto)), "the way before goes on");
+        assert_eq!(page.standing(), Some(Standing::Open("203.0.113.24:22690")));
+        assert_eq!((page.enter_address("home.iptime.org"), page.fault()), (vec![], Some(Fault::NoPort)));
+        page.types_address();
+        assert_eq!(page.fault(), None, "the person is at it");
+        assert_eq!(page.enter_address(" home.iptime.org:22690 "), [sent(true, "fixed home.iptime.org:22690")]);
+        assert_eq!((page.kind(), page.is_entering()), (Some(Kind::Fixed), false));
+        assert_eq!(page.enter_address("home.iptime.org:22690"), [], "the same again is no change");
+        page.hears(&sent(true, "fixed home.iptime.org:22690"), Ok(state(at_home_and(open("fixed home.iptime.org:22690")))));
+        // Back to it with one press, since the field has kept it.
+        assert_eq!(page.choose(Kind::Auto, "", "home.iptime.org:22690"), [sent(true, "auto")]);
+        page.hears(&sent(true, "auto"), Ok(state(at_home_and(open("auto")))));
+        assert_eq!(page.choose(Kind::Fixed, "", "home.iptime.org:22690"), [sent(true, "fixed home.iptime.org:22690")]);
+        // Whoever thinks better of it, or leaves the page, has changed nothing.
+        for leaves in [|page: &mut Page| page.choose(Kind::Auto, "", ""), Page::left] {
+            let mut page = Page::known(at_home_and(open("auto")));
+            page.choose(Kind::Fixed, "", "");
+            page.enter_address("home");
+            assert_eq!((leaves(&mut page), page.kind(), page.fault()), (vec![], Some(Kind::Auto), None));
+        }
+    }
+
+    #[test]
+    fn a_forwarded_port_begins_with_the_one_of_the_page() {
+        for (typed, port) in [("", 22690), ("0", 22690), ("443", 443)] {
+            let mut page = Page::known(at_home_and(off()));
+            assert_eq!(page.choose(Kind::Forward, typed, ""), [sent(false, &format!("forward {port}"))], "{typed:?}");
+            assert!(!page.outside_on(), "a choice does not turn it on");
+            assert_eq!(page.go_by(Way::Forward(port)), []);
+        }
+    }
+
+    #[test]
+    fn a_way_that_the_core_refuses_is_told_at_the_field() {
+        let odd = "fixed 198.51.100.7:22690";
+        let mut page = Page::known(at_home_and(open("auto")));
+        page.choose(Kind::Fixed, "", "");
+        assert_eq!(page.enter_address("198.51.100.7:22690"), [sent(true, odd)]);
+        assert_eq!(page.hears(&sent(true, odd), Err(refused("way"))), []);
+        assert_eq!((page.kind(), page.fault(), page.way()), (Some(Kind::Fixed), Some(Fault::Home), Some(Way::Auto)));
+        assert!(page.says().is_empty(), "and nowhere else");
+        assert_eq!(page.enter_address("198.51.100.7:22690"), [sent(true, odd)], "it can be tried again");
+        // Turned off meanwhile: the core would refuse that too, and the port would stay open.
+        page.turn_outside();
+        assert_eq!(page.hears(&sent(true, odd), Err(refused("way"))), [sent(false, "auto")]);
+        page.hears(&sent(false, "auto"), Ok(state(at_home_and(off()))));
+        assert!(!page.outside_on());
+        // Another choice since makes up for it.
+        page.enter_address("198.51.100.7:22690");
+        page.choose(Kind::Auto, "", "");
+        assert_eq!(page.hears(&sent(false, odd), Err(refused("way"))), [sent(false, "auto")]);
+        assert_eq!((page.kind(), page.fault(), page.says()), (Some(Kind::Auto), None, vec![]));
+    }
+
+    #[test]
+    fn a_change_that_is_not_saved_goes_back_and_is_told() {
+        let mut page = Page::known(at_home_and(off()));
+        page.turn_outside();
+        page.hears(&sent(true, "auto"), Err(refused("storage")));
+        assert_eq!((page.outside_on(), page.says()), (false, vec!["not-saved"]));
+        page.choose(Kind::Forward, "443", "");
+        assert!(page.says().is_empty());
+        page.hears(&sent(false, "forward 443"), Err(refused("storage")));
+        assert_eq!((page.kind(), page.says()), (Some(Kind::Auto), vec!["not-saved"]));
+        page.turn_outside();
+        page.hears(&sent(true, "auto"), Err(refused("stopping")));
+        assert_eq!((page.outside_on(), page.says()), (false, vec!["stopping"]));
+    }
+
+    /// The core shuts the way before it writes that down. Whoever turns it off must hear when a restart would open it again.
+    #[test]
+    fn other_networks_that_are_off_but_not_saved_are_an_alarm() {
+        let mut unsaved = at_home_and(off());
+        unsaved["problem"] = problem("settingsUnwritten");
+        for order in [["news", "refusal"], ["refusal", "news"]] {
+            let mut page = Page::known(at_home_and(open("auto")));
+            assert_eq!(page.turn_outside(), [sent(false, "auto")]);
+            for step in order {
+                if step == "news" {
+                    page.news_of(at_home_and(off()));
+                    page.news_of(unsaved.clone());
+                } else {
+                    assert_eq!(page.hears(&sent(false, "auto"), Err(refused("storage"))), [Ask::Read], "the core has the last word");
+                }
+                assert!(!page.outside_on(), "it does not jump back");
+            }
+            let notice = page.notices(at()).remove(0);
+            assert_eq!((notice.id, notice.weight, notice.remedy), ("outside-unsaved", Weight::Grave, Some(Remedy::SaveSettings)));
+            assert_eq!(page.says(), ["outside-unsaved"], "phones at home may connect after a restart too, so nothing else is said");
+            assert_eq!(page.save_settings(), [sent(false, "auto")]);
+            page.hears(&sent(false, "auto"), Err(refused("storage")));
+            assert_eq!(page.says(), ["outside-unsaved"], "once");
+            page.news_of(at_home_and(off()));
+            assert!(page.says().is_empty(), "the core tries by itself too");
+        }
+        // Once the disk has it, the same state is about something else, whether the news or the answer comes first.
+        for news_first in [true, false] {
+            let mut page = Page::known(at_home_and(open("auto")));
+            page.turn_outside();
+            if news_first {
+                page.news_of(at_home_and(off()));
+            }
+            page.hears(&sent(false, "auto"), Ok(state(at_home_and(off()))));
+            page.news_of(at_home_and(off()));
+            page.news_of(unsaved.clone());
+            assert_eq!(page.says(), ["settings-unwritten"], "news first: {news_first}");
+        }
+        // Another window has seen it go off. After a pairing the same state says something else.
+        let mut page = Page::known(at_home_and(open("auto")));
+        page.news_of(unsaved.clone());
+        assert_eq!(page.says(), ["outside-unsaved"]);
+        let mut page = Page::known(json!({ "phones": [phone("a", "One")], "outside": off() }));
+        page.news_of(unsaved);
+        assert_eq!(page.says(), ["settings-unwritten"]);
+    }
+
+    /// A port to the Internet is nothing that a pairing at home may bring back.
+    #[test]
+    fn other_networks_go_off_with_the_last_phone() {
+        let both = |aside: bool| {
+            let outside = Some(ReachOutsideSettings { on: false, way: "forward 443".into() });
+            Ask::Write(Write { enabled: Some(false), port: None, outside, aside })
+        };
+        let empty = |enabled: bool| json!({ "enabled": enabled, "outside": open("forward 443") });
+        for enabled in [true, false] {
+            let (mut page, asks) = Page::of(empty(enabled));
+            assert_eq!(asks, [both(true)], "access was on: {enabled}");
+            assert_eq!(page.left(), [], "once is enough");
+            page.hears(&asks[0], Err(refused("storage")));
+            assert_eq!((page.enabled(), page.outside_on(), page.left(), page.says()), (false, false, vec![], vec![]));
+        }
+        let mut damaged = empty(true);
+        damaged["problem"] = problem("phonesDamaged");
+        assert_eq!(Page::of(damaged).1, [], "nobody knows whether it is empty");
+        let mut page = Page::known(at_home_and(open("auto")));
+        page.allow(false);
+        assert!(page.outside_on(), "whoever only turns access off finds it as it was");
+    }
+
+    #[test]
+    fn an_address_is_good_by_the_rules_of_the_core() {
+        for (typed, sent) in [
+            ("home.iptime.org:22690", "home.iptime.org:22690"),
+            ("  8.8.8.8:443\n", "8.8.8.8:443"),
+            ("[2606:4700::1]:1", "[2606:4700::1]:1"),
+            ("a-b.Example:65535", "a-b.Example:65535"),
+            ("home:00443", "home:443"),
+        ] {
+            assert_eq!(address_of(typed), Ok(sent.to_owned()), "{typed:?}");
+        }
+        let form = ["", " ", ":22690", "http://home.iptime.org:22690", ".a:7", "a..b:7", "-a:7", "a b:7", "1.2.3:7", "집.kr:7", "a:b:7"];
+        let wrong = [
+            (Fault::Form, form.as_slice()),
+            (Fault::NoPort, &["home.iptime.org", "home.iptime.org:", "8.8.8.8", "2606:4700::1", "[2606:4700::1]"]),
+            (Fault::Port, &["home:0", "8.8.8.8:0", "home:65536", "8.8.8.8:99999", "home:+7", "home:port", "home.iptime.org:22690/"]),
+            (Fault::Home, &["192.168.0.7:22690", "10.0.0.1:1", "127.0.0.1:1", "100.64.1.5:22690", "[::1]:7", "[fd00::1]:7", "[fe80::1]:7"]),
+        ];
+        for (fault, texts) in wrong {
+            for text in texts {
+                assert_eq!(address_of(text), Err(fault), "{text:?}");
+            }
+        }
+        let long = |letters: usize| format!("{}:1", vec!["a".repeat(letters); 4].join("."));
+        assert!(address_of(&long(62)).is_ok() && address_of(&long(63)).is_err() && address_of(&format!("{}:1", "a".repeat(64))).is_err());
+        assert_eq!(["1", " 443 ", "65535"].map(outside_port_of), [Some(1), Some(443), Some(65535)]);
+        assert_eq!(["", "0", "65536", "+7", "-1", "4 3"].map(outside_port_of), [None; 6]);
+    }
+
+    #[test]
+    fn a_way_is_read_as_the_core_writes_it() {
+        for text in ["auto", "forward 443", "fixed home.iptime.org:22690"] {
+            assert_eq!(Way::of(text).unwrap().to_string(), text);
+        }
+        // A newer core may have others. None of the three is on then, and the switch leaves it as it is.
+        let mut page = Page::known(at_home_and(open("relay example.org")));
+        assert_eq!((page.way(), page.kind()), (None, None));
+        assert_eq!(page.turn_outside(), [sent(false, "relay example.org")]);
+    }
+
     // ── what is wrong ──
 
     #[test]
@@ -1518,7 +2136,10 @@ mod tests {
         notices.extend(Page { unstored: Some("a".into()), ..Page::default() }.notices(at()));
         notices.extend(Page { shut_out: true, ..Page::default() }.notices(at()));
         notices.extend(Page { refused_off: true, ..Page::default() }.notices(at()));
-        assert_eq!(notices.len(), 16 + 4 + 1 + 1 + 1);
+        let mut unsaved = at_home_and(off());
+        unsaved["problem"] = problem("settingsUnwritten");
+        notices.extend(Page { shut_outside: true, ..Page::known(unsaved) }.notices(at()));
+        assert_eq!(notices.len(), 16 + 4 + 1 + 1 + 1 + 1);
         let ko = Strings::new(Locale::Ko);
         for notice in &notices {
             assert_ne!(ko.t(notice.text), notice.text, "{}", notice.id);

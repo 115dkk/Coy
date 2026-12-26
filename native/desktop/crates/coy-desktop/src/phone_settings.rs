@@ -3,6 +3,7 @@
 //!
 //! [`state`] has what the page knows and what follows from it. This is how it looks, and the way to the core.
 
+mod outside;
 mod state;
 
 use std::collections::BTreeSet;
@@ -29,7 +30,8 @@ use crate::strings::{I18n, elapsed, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Fact, Look, fact};
 
-use state::{Ask, Notice, PORTS, Page, Refusal, Remedy, Step, beside, port_of};
+use outside::{EXAMPLE, Typed};
+use state::{Ask, Notice, PORTS, Page, Refusal, Remedy, Step, Told, beside, port_of};
 
 /// The pages of Windows' settings that Microsoft names for this (https://learn.microsoft.com/windows/apps/develop/launch/launch-settings):
 /// the firewall is behind the first, and whether a network is private behind the second.
@@ -65,6 +67,9 @@ pub struct PhonePanel {
     /// The port in the place of one that another program has, and for which one it was offered.
     other: Entity<InputState>,
     offered: Option<u16>,
+    /// The port that the person has forwarded on the router, and the address by which they know that it is reached.
+    outside_port: Entity<InputState>,
+    address: Entity<InputState>,
     resting: Option<Task<()>>,
     details: bool,
     /// The notices whose system message is open.
@@ -76,13 +81,16 @@ pub struct PhonePanel {
     refocus: bool,
     window: AnyWindowHandle,
     _ticking: Task<()>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 4],
 }
 
 /// What a step may change that the page has to follow.
 struct Before {
     /// The field of the port holds something that is not saved.
     typed: bool,
+    way_typed: Typed,
+    /// The way in from other networks was shut already, and another way could help.
+    another_way: bool,
     step: Step,
     alarm: Option<Instant>,
     answer: Option<Instant>,
@@ -115,14 +123,20 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// When the phone was there last, in the largest unit alone: whoever looks for the phone they lost needs no seconds.
+/// How long ago something was, in the largest unit alone: whoever looks for the phone they lost needs no seconds. `None` for just now.
+fn ago(at: u64, now: u64, strings: &Strings) -> Option<String> {
+    let ago = now.saturating_sub(at);
+    let unit = [86_400_000, 3_600_000, 60_000].into_iter().find(|unit| ago >= *unit)?;
+    Some(elapsed(strings, ago / unit * unit))
+}
+
+/// When the phone was there last.
 fn last_there(phone: &ReachPhoneState, now: u64, strings: &Strings) -> String {
     let Some(at) = phone.last_seen_at else { return strings.t("Has not connected yet").into_owned() };
-    let ago = now.saturating_sub(at);
-    let Some(unit) = [86_400_000, 3_600_000, 60_000].into_iter().find(|unit| ago >= *unit) else {
-        return strings.t("Last connected just now").into_owned();
-    };
-    strings.t_with("Last connected {{time}} ago", &[("time", Arg::Str(&elapsed(strings, ago / unit * unit)))])
+    match ago(at, now, strings) {
+        Some(time) => strings.t_with("Last connected {{time}} ago", &[("time", Arg::Str(&time))]),
+        None => strings.t("Last connected just now").into_owned(),
+    }
 }
 
 /// Five digits between the two buttons of the field, in a large text too: 22690 without its end is another port.
@@ -141,7 +155,8 @@ impl PhonePanel {
     pub fn new(core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Without bounds: the field would make the nearest port of whatever stands in it when it is left, and `port_of` takes it for none.
         let field = |window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx).step(1.));
-        let (port, other) = (field(window, cx), field(window, cx));
+        let (port, other, outside_port) = (field(window, cx), field(window, cx), field(window, cx));
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder(EXAMPLE));
         let subscriptions = [
             cx.subscribe_in(&port, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => this.port_typed(window, cx),
@@ -151,6 +166,19 @@ impl PhonePanel {
             cx.subscribe_in(&other, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => cx.notify(),
                 InputEvent::PressEnter { .. } => this.use_other_port(window, cx),
+                InputEvent::Blur | InputEvent::Focus => {}
+            }),
+            cx.subscribe_in(&outside_port, window, |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { .. } => this.apply_way(window, cx),
+                InputEvent::Blur | InputEvent::Focus => {}
+            }),
+            cx.subscribe_in(&address, window, |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    this.page.types_address();
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => this.apply_way(window, cx),
                 InputEvent::Blur | InputEvent::Focus => {}
             }),
         ];
@@ -169,6 +197,8 @@ impl PhonePanel {
             port,
             other,
             offered: None,
+            outside_port,
+            address,
             resting: None,
             details: false,
             messages: BTreeSet::new(),
@@ -202,7 +232,13 @@ impl PhonePanel {
         let (panel, window) = (cx.entity(), self.window);
         // Whoever leaves a page does not always have the window at hand.
         cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| panel.update(cx, |panel, cx| panel.change(window, cx, Page::left)));
+            let _ = window.update(cx, |_, window, cx| {
+                panel.update(cx, |panel, cx| {
+                    panel.change(window, cx, Page::left);
+                    // What was typed and not applied is forgotten.
+                    panel.show_way(Typed::default(), window, cx);
+                });
+            });
         });
     }
 
@@ -215,8 +251,8 @@ impl PhonePanel {
     pub fn told(&mut self, notification: &RpcNotification, window: &mut Window, cx: &mut Context<Self>) {
         let params = notification.params.clone().unwrap_or_default();
         match notification.method.as_str() {
-            "reach/updated" => match serde_json::from_value(params) {
-                Ok(state) => self.change(window, cx, |page| page.updated(state, Instant::now())),
+            "reach/updated" => match Told::read(params) {
+                Ok(told) => self.change(window, cx, |page| page.updated(told, Instant::now())),
                 Err(error) => log::warn!("the state of the phones does not read: {error}"),
             },
             "reach/pairing/updated" => match serde_json::from_value(params) {
@@ -246,7 +282,14 @@ impl PhonePanel {
 
     /// Everything that happens to the page goes through here: the step itself, the calls that it asks for, and the fields after it.
     fn change(&mut self, window: &mut Window, cx: &mut Context<Self>, step: impl FnOnce(&mut Page) -> Vec<Ask>) {
-        let before = Before { typed: self.port_unsaved(cx), step: self.page.step().clone(), alarm: self.page.alarm_at(), answer: self.page.answer_due() };
+        let before = Before {
+            typed: self.port_unsaved(cx),
+            way_typed: self.typed(cx),
+            another_way: self.page.needs_another_way(),
+            step: self.page.step().clone(),
+            alarm: self.page.alarm_at(),
+            answer: self.page.answer_due(),
+        };
         let asks = step(&mut self.page);
         self.changed(&before, asks, window, cx);
     }
@@ -259,6 +302,9 @@ impl PhonePanel {
             self.show_port(window, cx);
         }
         self.offer_port(window, cx);
+        self.show_way(before.way_typed, window, cx);
+        // The notice says to choose another way below. It stays open then: the choice is not to go away under the hand that makes it.
+        self.details |= self.page.needs_another_way() && !before.another_way;
         // The button that had the focus has gone with its step.
         self.refocus |= *self.page.step() != before.step;
         if let Some(due) = self.page.alarm_at().filter(|due| Some(*due) != before.alarm) {
@@ -530,7 +576,9 @@ impl PhonePanel {
             .disabled(self.core.is_none())
             .on_click(cx.listener(|this, on: &bool, window, cx| this.change(window, cx, |page| page.allow(*on))));
         let price = t(cx, "Your phone can connect to this computer only while Coy is open or waits in the tray.");
-        let access = widgets::card(vec![widgets::setting(t(cx, "Let phones connect"), Some(price), switch, true, app)], app);
+        let outside = self.outside(app, cx);
+        let access = widgets::setting(t(cx, "Let phones connect"), Some(price), switch, outside.is_none(), app);
+        let access = widgets::card([access].into_iter().chain(outside).collect(), app);
 
         let count = self.page.phones().len();
         let rows = self.page.phones().iter().enumerate().map(|(at, phone)| self.row(phone, (at == 0, at + 1 == count), app, cx)).collect();
@@ -618,7 +666,7 @@ impl PhonePanel {
             .into_any_element()
     }
 
-    /// The port and the addresses, folded away: few will ever need them.
+    /// The way in from other networks, the port and the addresses, folded away: few will ever need them.
     fn details(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let unsaved = self.port_unsaved(cx);
         // A port that was typed and not saved is not folded away.
@@ -672,7 +720,7 @@ impl PhonePanel {
         let help = widgets::muted(t(cx, "Where a phone finds this computer while both are in the same network."), app);
         let copy = v_flex().gap(px(4.)).child(label(t(cx, "Addresses of this computer"))).child(help);
         let addresses = v_flex().w_full().py(px(14.)).gap(px(8.)).child(copy).child(found).into_any_element();
-        let card = widgets::card(port.into_iter().chain([addresses]).collect(), app);
+        let card = widgets::card(self.way_row(app, cx).into_iter().chain(port).chain([addresses]).collect(), app);
         v_flex().w_full().gap(px(12.)).child(h_flex().child(title)).child(card).into_any_element()
     }
 }
