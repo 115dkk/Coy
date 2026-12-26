@@ -1,0 +1,79 @@
+# What `coy-gecko` and its scripts say to each other
+
+`coy-gecko` (Rust) starts Gecko with the application in `app/`, whose scripts connect back to it (docs/adr/0040). Both sides are Coy's, but the scripts run in Gecko's first process, which a page may have taken over. So the program believes nothing that it is told: every address, length, number and size is checked before it is used, and a message that makes no sense ends the connection.
+
+## The connection
+
+The program listens on `127.0.0.1` at a port that the system chooses, for this alone and for the proxy (below). Gecko gets two variables: `COY_GECKO_AT` (`127.0.0.1:<port>`) and `COY_GECKO_KEY` (64 hex digits, new at every start). A connection whose first line is `COY <key>\n` is the one of the scripts; there is one, and a second is refused. Any other first line is a request to the proxy.
+
+From then on each side writes messages: one JSON object a line, UTF-8, no line longer than 1 MiB. `page` is the number of a page, which the program gives; it never comes again within a run.
+
+When the connection ends, Gecko ends itself, and the program takes it for dead.
+
+## The program says
+
+| `type` | with | |
+| :- | :- | :- |
+| `open` | `page`, `url`, `frames`, `width`, `height`, `scale` | A new page, hidden. `frames` is the path of its picture (below). The size is in device pixels, and `scale` says how many make a logical one. |
+| `close` | `page` | |
+| `navigate` | `page`, `url` | |
+| `back`, `forward`, `reload`, `stop` | `page` | |
+| `resize` | `page`, `width`, `height`, `scale` | |
+| `zoom` | `page`, `percent` | |
+| `scrollTo` | `page`, `x`, `y` | Logical pixels. An `extent` follows in any case. |
+| `visible`, `focus` | `page`, `on` | A hidden page paints nothing and is slowed down as Gecko does it with a tab in the background. |
+| `pointer` | `page`, `kind` (`move`, `down`, `up`), `x`, `y`, `button`, `clicks`, `modifiers` | Logical pixels. `button` is the DOM's number. `modifiers`: 1 Control, 2 Alt, 4 Shift, 8 Meta, added up. |
+| `wheel` | `page`, `x`, `y`, `dx`, `dy`, `modifiers` | Pixels; down and right are positive. |
+| `key` | `page`, `down`, `key`, `text`, `modifiers` | `key` is the DOM's name. `text` is there when it types something. |
+| `compose` | `page`, `text`, `selection` | What the input method composes now, `selection` as two offsets in UTF-16 units or null. |
+| `commit` | `page`, `text` | It has composed this. An empty text drops what was composed. |
+| `paste` | `page`, `text` | As a person's paste: the page gets a `paste` event and may take it over. |
+| `answer` | `page`, `id`, `accept`, `text` | To `dialog`. |
+| `choose` | `page`, `id`, `options` | To `choice`: these are chosen from now on, by their numbers without headings. |
+| `picked` | `page`, `id`, `paths` | To `files`. |
+| `edit` | `page`, `id`, `edit` (`cut`, `copy`, `selectAll`) | To `menu`. |
+| `leave` | `page`, `id` | The person has left the question `id`, and nothing changes. |
+| `seen` | `page`, `number` | The frame `number` has been taken. Until then the scripts paint no other. |
+| `connect` | `id`, `url` | A connection as a page's load makes it, or a page's web socket, for the proof of ADR 0030. |
+| `end` | | Close all pages, write the profile and end. |
+
+## The scripts say
+
+| `type` | with | |
+| :- | :- | :- |
+| `ready` | `gecko` | First of all: the version of Gecko. |
+| `facts` | `page`, `url`, `title`, `loading`, `back`, `forward`, `icon`, `missing` | All of them each time one has changed. `missing` as in `coy-page-link`: `{at, why}`, when the page could not be loaded. |
+| `frame` | `page`, `number`, `width`, `height`, `x`, `y`, `w`, `h` | The picture has been written, and this part of it is new. |
+| `cursor` | `page`, `kind` | The CSS name. |
+| `caret` | `page`, `x`, `y`, `width`, `height` | Logical pixels of the view, or no numbers when the page takes no text. |
+| `extent` | `page` and the fields of `Extent` | |
+| `opens` | `page`, `url` | The page wants a window of its own. |
+| `leads` | `page`, `url` | The page itself (no frame in it) begins to load this address: a link, a redirect, a script or a form. See "Which addresses". |
+| `copied` | `page`, `text` | |
+| `dialog` | `page`, `id`, `kind` (`alert`, `confirm`, `prompt`), `message`, `value` | The script of the page waits. |
+| `choice` | `page`, `id`, `x`, `y`, `width`, `height`, `multiple`, `rows` | As `Choice`. |
+| `files` | `page`, `id`, `multiple`, `folder`, `kinds` | As `Files`. |
+| `menu` | `page`, `id`, `x`, `y`, `link`, `picture`, `writes`, `edits` | As `Menu`. |
+| `gone` | `page`, `id` | Nobody waits for the answer any more. |
+| `failed` | `page`, `why` | The process of the page has died. |
+| `connected` | `id`, `ok` | To `connect`. |
+
+`id` is a number that the scripts give, new for each question of a run.
+
+## Frames
+
+The program makes a file for each page before it says `open`, `max(width) * max(height) * 4` bytes long, and never makes it shorter. The scripts map it into memory and write BGRA into it, rows of `width * 4` bytes without a gap, the whole view as it is. They write only what has changed, say `frame`, and touch nothing until `seen` comes. After `open`, `resize` and `visible` the first frame is whole.
+
+A page that rests is not painted. Gecko says when it has painted (`MozAfterPaint`), and that alone makes a frame.
+
+## The proxy
+
+All that Gecko asks of the network goes to the same port as `CONNECT host:port` or as a request with a whole address (`GET http://…`). The program looks the name up, asks `coy_engine_reach::lets_through` for each address that it led to, and connects only to one that is let through. Gecko itself looks up no name and connects to nothing else: `network.proxy.type` 1, no exceptions, `allow_hijacking_localhost` on, no failover without a proxy, `network.dns.disabled` where that does no harm, no HTTP/3, no WebRTC, no DNS over HTTPS, no prediction, no captive portal, no telemetry, no updates of anything.
+
+What it refuses it answers with 403 and the header `Coy-Why`, one of `home`, `name`, `refused`, `silent`, `noWay`, so that the program itself knows why a page is `missing`: it keeps the reason by host and port, and does not need the scripts for it.
+
+If the core goes by a proxy (`HTTPS_PROXY`, `HTTP_PROXY`), the program goes by it as well.
+
+## Which addresses
+
+Where a page itself goes, the scripts say with `leads` and go on. The program judges with `Tell::may_load`. An address that is not of the web gets nowhere in any case, because the proxy refuses it. So for such a one the program tells the desktop, sends `stop`, and says nothing of a page that is missing. A scheme that Gecko would hand to another program (`mailto:`, `vscode:`) is handed to nobody: the scripts tell it with `leads` as well, and the desktop asks the person. `file:`, `chrome:`, `resource:`, `moz-extension:` and `about:` but for `about:blank` are not loaded for a page at all.
