@@ -90,7 +90,7 @@ mod outside;
 /// The gateway's bounds and times. The defaults are the product's; a test shortens what it would have to wait for.
 #[derive(Clone, Debug)]
 pub struct Options {
-    /// Bounded Linux routing table reads. Without a lane, no router is selected on Linux.
+    /// Bounded reads of the system's networks. Without a lane, no router is selected on Linux and nobody is known to be at a cable.
     pub route_io: Option<mixdog_rt::InteractiveIo>,
     /// The addresses the port is opened at: all of the machine, IPv4 and IPv6.
     pub bind: Vec<IpAddr>,
@@ -173,8 +173,8 @@ pub trait Core: Send + Sync {
     fn interfaces(&self) -> Vec<(IpAddr, u8)>;
 
     /// Whether the connection with these ends came over a USB cable from the phone itself.
-    fn is_over_cable(&self, local: IpAddr, peer: IpAddr) -> bool {
-        crate::cable::from_the_phone_itself(local, peer)
+    fn is_over_cable(&self, lane: &mixdog_rt::InLane<mixdog_rt::InteractiveIo>, local: IpAddr, peer: IpAddr) -> bool {
+        crate::cable::from_the_phone_itself(lane, local, peer)
     }
 
     /// What a phone is to call this PC.
@@ -1338,7 +1338,10 @@ async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: 
             }
         }
         Ok(Ok(Entered::Pairing { key, socket })) => {
-            let cable = ends.is_ok_and(|(local, peer)| inner.core.is_over_cable(local, peer));
+            let cable = match ends {
+                Ok((local, peer)) => inner.is_over_cable(local, peer).await,
+                Err(_) => false,
+            };
             ceremony::greet(&inner, socket, key, deadline, stranger, cable).await;
         }
         Ok(Err(error)) => tracing::debug!(%error, "a socket at the phone listener did not get in"),
@@ -1347,6 +1350,16 @@ async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: 
 }
 
 impl Inner {
+    /// Asks the system about the cable where waiting for it is allowed. No answer in time counts as no: then the person types digits.
+    async fn is_over_cable(self: &Arc<Self>, local: IpAddr, peer: IpAddr) -> bool {
+        use mixdog_rt::LaneToken as _;
+        let Some(io) = self.options.route_io else { return false };
+        let (core, cancel) = (Arc::clone(&self.core), self.stop.child_token());
+        let _guard = cancel.clone().drop_guard();
+        let asked = async { io.submit_wait(&cancel, move |lane| core.is_over_cable(lane, local, peer)).await.ok()?.await.ok() };
+        mixdog_rt::time::timeout(Duration::from_secs(1), asked).await.ok().flatten().unwrap_or(false)
+    }
+
     /// The first message of a phone that dialled for a pairing, against the code that is shown now. The one that knows the
     /// secret takes the code with it.
     pub(crate) fn hello(&self, key: &PublicKey, text: &str) -> ceremony::Greeting {

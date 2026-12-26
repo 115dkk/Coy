@@ -21,6 +21,7 @@ use mixdog_parcel::Offer;
 use mixdog_parcel::Progress;
 use mixdog_parcel::Role;
 use mixdog_parcel::Why;
+use mixdog_parcel::already_landed;
 use mixdog_parcel::open;
 use mixdog_parcel::receive;
 use mixdog_parcel::send;
@@ -163,6 +164,11 @@ impl Host {
             tokio::spawn(async move {
                 let work = async {
                     open(&mut down, offer.id, Role::Receiver).await?;
+                    // The app notes that a file has landed before anybody hears of it. When the line goes in between, it only says so the
+                    // next time.
+                    if !receives.disk.landed().is_empty() {
+                        return already_landed(down).await;
+                    }
                     receive(down, receives.disk.store(&offer), offer.facts(), &Threads::default(), other, progress()).await.map(drop)
                 };
                 tokio::select! { ended = work => ended, gone = second => gone }
@@ -243,7 +249,9 @@ async fn two_hundred_megabytes_pass_in_both_ways_over_breaks_a_pause_and_a_resta
     host.core.comes_to(sent.id, Done).await;
     assert_eq!(host.core.state(phone.offer), Done);
     assert!(host.core.read("project/up.bin") == up, "the computer has the phone's file");
-    assert!(phone.disk.landed().len() == 1 && phone.disk.landed()[0].1 == down, "the phone has the computer's file");
+    let landed = phone.disk.landed();
+    assert_eq!(landed.iter().map(|(name, bytes)| (name.as_str(), bytes.len())).collect::<Vec<_>>(), [("down.bin", SIZE)]);
+    assert!(landed[0].1 == down, "the phone has the computer's file");
     assert_eq!(host.core.names("project"), ["up.bin"]);
 }
 

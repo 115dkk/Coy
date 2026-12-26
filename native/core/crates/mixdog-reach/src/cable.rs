@@ -6,10 +6,12 @@
 
 use std::net::IpAddr;
 
-/// `local` and `peer`: the ends of a connection that was made to this computer. It asks the system and may take a moment.
-pub(crate) fn from_the_phone_itself(local: IpAddr, peer: IpAddr) -> bool {
+use mixdog_rt::{InLane, InteractiveIo};
+
+/// `local` and `peer`: the ends of a connection that was made to this computer. It asks the system, which may take a moment: hence the lane.
+pub(crate) fn from_the_phone_itself(lane: &InLane<InteractiveIo>, local: IpAddr, peer: IpAddr) -> bool {
     let (IpAddr::V4(local), IpAddr::V4(peer)) = (local.to_canonical(), peer.to_canonical()) else { return false };
-    system::made_by_usb(local, peer)
+    system::made_by_usb(lane, local, peer)
 }
 
 #[cfg(target_os = "linux")]
@@ -17,10 +19,12 @@ mod system {
     use std::net::Ipv4Addr;
     use std::path::Path;
 
-    pub(super) fn made_by_usb(local: Ipv4Addr, peer: Ipv4Addr) -> bool {
-        let Ok(routes) = std::fs::read_to_string("/proc/net/route") else { return false };
+    use super::{InLane, InteractiveIo};
+
+    pub(super) fn made_by_usb(lane: &InLane<InteractiveIo>, local: Ipv4Addr, peer: Ipv4Addr) -> bool {
+        let Ok(routes) = mixdog_fsio::read_to_string(lane, "/proc/net/route") else { return false };
         let Some(interface) = routed_by(&routes, local, peer) else { return false };
-        let driver = std::fs::read_link(Path::new("/sys/class/net").join(interface).join("device/driver"));
+        let driver = mixdog_fsio::read_link(lane, Path::new("/sys/class/net").join(interface).join("device/driver"));
         driver.is_ok_and(|driver| driver.file_name().is_some_and(|name| ["rndis_host", "cdc_ncm", "cdc_ether"].iter().any(|own| name == *own)))
     }
 
@@ -63,11 +67,6 @@ mod system {
             assert_eq!(of(&twice, "192.168.42.37", "192.168.42.129"), None, "the same network twice");
             assert_eq!(of("", "192.168.42.37", "192.168.42.129"), None);
         }
-
-        #[test]
-        fn a_connection_within_this_computer_is_none_over_a_cable() {
-            assert!(!super::super::from_the_phone_itself("127.0.0.1".parse().unwrap(), "127.0.0.1".parse().unwrap()));
-        }
     }
 }
 
@@ -82,10 +81,12 @@ mod system {
     use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR, SOCKADDR_IN};
     use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 
+    use super::{InLane, InteractiveIo};
+
     /// The services of Windows' own drivers for a network over USB: RNDIS (two names) and NCM.
     const SERVICES: [&str; 4] = ["usbrndis6", "usb_rndisx", "usb_rndis", "usbncm"];
 
-    pub(super) fn made_by_usb(local: Ipv4Addr, peer: Ipv4Addr) -> bool {
+    pub(super) fn made_by_usb(_: &InLane<InteractiveIo>, local: Ipv4Addr, peer: Ipv4Addr) -> bool {
         let Some(adapter) = routed_by(local, peer) else { return false };
         let connection = format!(r"SYSTEM\CurrentControlSet\Control\Network\{{4D36E972-E325-11CE-BFC1-08002BE10318}}\{adapter}\Connection");
         let Some(device) = text(&connection, "PnPInstanceId").filter(|device| device.to_ascii_uppercase().starts_with(r"USB\")) else { return false };
@@ -163,16 +164,29 @@ mod system {
         use super::*;
 
         #[test]
-        fn a_connection_within_this_computer_is_none_over_a_cable() {
-            assert!(!super::super::from_the_phone_itself("127.0.0.1".parse().unwrap(), "127.0.0.1".parse().unwrap()));
-            assert!(text(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName").is_some_and(|name| name.contains("Windows")), "the registry is read");
+        fn the_registry_is_read() {
+            assert!(text(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName").is_some_and(|name| name.contains("Windows")));
         }
     }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod system {
-    pub(super) fn made_by_usb(_: std::net::Ipv4Addr, _: std::net::Ipv4Addr) -> bool {
+    pub(super) fn made_by_usb(_: &super::InLane<super::InteractiveIo>, _: std::net::Ipv4Addr, _: std::net::Ipv4Addr) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mixdog_rt::LaneToken as _;
+    use tokio_util::sync::CancellationToken;
+
+    #[tokio::test]
+    async fn a_connection_within_this_computer_is_none_over_a_cable() {
+        let here = "127.0.0.1".parse().unwrap();
+        let io = mixdog_rt::testing::tokens().interactive_io;
+        let asked = io.submit_wait(&CancellationToken::new(), move |lane| super::from_the_phone_itself(lane, here, here)).await;
+        assert!(!asked.ok().unwrap().await.unwrap());
     }
 }

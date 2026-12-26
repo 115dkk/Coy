@@ -672,7 +672,8 @@ async fn without_a_network_the_code_comes_with_the_cable() {
 /// Over the cable nobody else can come in: the phone is paired without digits.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_at_the_cable_needs_no_digits() {
-    let mut bench = fresh(quick()).await;
+    let route_io = Some(mixdog_rt::testing::tokens().interactive_io);
+    let mut bench = fresh(Options { route_io, ..quick() }).await;
     *bench.around.cable.lock().unwrap() = true;
     let (id, mut screen) = start(&mut bench).await;
     let invitation = code(&mut screen, FromScreen::Start).await;
