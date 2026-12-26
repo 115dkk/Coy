@@ -204,7 +204,7 @@ impl Refused {
 
 /// What the core says of an error that may pass, without the code that it may have behind it. (The phone takes these sentences for its strings:
 /// `scripts/phone/strings.mjs`.)
-const PASSING: [&str; 6] = [
+pub const PASSING: [&str; 6] = [
     "Provider is temporarily unavailable",
     "The provider is temporarily limiting requests",
     "Connection to the provider was lost",

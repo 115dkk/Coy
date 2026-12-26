@@ -155,8 +155,10 @@
     <string name="core_computer_action">コンピューター操作</string>
     <string name="core_computer_count_actions">コンピューター操作 %1$d 回</string>
     <string name="core_connection_or_server_error">接続またはサーバーエラー</string>
+    <string name="core_connection_to_the_provider_was_lost">プロバイダーとの接続が切断されました</string>
     <string name="core_content_search">内容の検索</string>
     <string name="core_context_too_long">コンテキスト超過</string>
+    <string name="core_could_not_reach_the_provider">プロバイダーに接続できません</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">会話を要約した後にセッションプロンプトを再構築できませんでした。</string>
     <string name="core_could_not_resume_the_goal">ゴールを再開できませんでした。</string>
     <string name="core_could_not_resume_the_goal_reason">ゴールを再開できませんでした（%1$s）。</string>
@@ -322,6 +324,7 @@
     <string name="core_project_selection">作業プロジェクトの指定</string>
     <string name="core_provider_authentication_failed">プロバイダーの認証に失敗しました</string>
     <string name="core_provider_busy">プロバイダー混雑中</string>
+    <string name="core_provider_is_temporarily_unavailable">プロバイダーは一時的に利用できません</string>
     <string name="core_provider_wait">プロバイダーから、再試行まで %1$s 待つよう求められました。</string>
     <string name="core_questions">質問</string>
     <string name="core_queued">順番待ち</string>
@@ -394,6 +397,7 @@
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">判定者が %1$s の呼び出しを判定できなかったため、通常の承認に従います。%2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">モデルが安全上の理由で応答を拒否しました。再試行するか、プロンプトの表現を変えてください。</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">プロバイダーは要求されたモデルまたはエンドポイントを見つけられませんでした。</string>
+    <string name="core_the_provider_did_not_respond_in_time">プロバイダーが時間内に応答しませんでした</string>
     <string name="core_the_provider_is_busy_right_now">プロバイダーは現在混み合っています。</string>
     <string name="core_the_provider_is_temporarily_limiting_requests">プロバイダーが一時的にリクエストを制限しています。</string>
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">プロバイダーは安全ポリシーに基づいてこのリクエストを拒否しました。</string>
@@ -413,7 +417,6 @@
     <string name="core_this_model_isn_t_available_for_this_account">このモデルはこのアカウントでは利用できません。</string>
     <string name="core_this_model_isn_t_included_in_your_plan">このモデルはご利用のプランに含まれていません。</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">このプロバイダーアカウントのクレジットが不足しているか、利用上限に達しています。</string>
-    <string name="core_this_turn_cannot_be_resumed_automatically_send_a_new">このターンは自動で再開できません。続けるには新しいメッセージを送信してください。</string>
     <string name="core_tidy_check">整理チェック</string>
     <string name="core_tidy_code">コード整理</string>
     <string name="core_tidy_code_count_times">コード整理 %1$d 回</string>
@@ -446,7 +449,6 @@
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">制限がリセットされるまで待つか、別のアカウントを選択してください。</string>
     <string name="core_worktree_management">ワークツリー管理</string>
     <string name="core_you_don_t_have_access_to_this_resource">このリソースにアクセスする権限がありません。</string>
-    <string name="core_you_reached_the_provider_usage_limit">プロバイダーの利用上限に達しました。</string>
     <string name="dark">ダーク</string>
     <string name="days_short">%1$s日</string>
     <string name="decision_failed">回答が届きませんでした。もう一度お試しください。</string>
@@ -544,6 +546,12 @@
     <string name="folders_failed">プロジェクトを読み込めませんでした</string>
     <string name="folders_none">このコンピューターにはまだプロジェクトがありません</string>
     <string name="go_on">続行</string>
+    <string name="go_on_again">再試行</string>
+    <string name="go_on_other">別のモデルで続行</string>
+    <string name="go_on_reset">上限がリセットされたら続行</string>
+    <string name="goes_on_at">%1$sに続行します</string>
+    <string name="goes_on_day">%1$s %2$sに続行します</string>
+    <string name="goes_on_tomorrow">明日 %1$sに続行します</string>
     <string name="home_empty">タスクはまだありません</string>
     <string name="home_empty_how">下に依頼内容を入力すると、%1$s で作業が始まります。</string>
     <plurals name="hours_ago">
@@ -572,6 +580,9 @@
     <string name="later_messages">このターンの終了後に送信</string>
     <string name="licenses">ライセンス</string>
     <string name="light">ライト</string>
+    <string name="limit_reached">%1$s の利用上限に達しました。</string>
+    <string name="limit_reached_any">プロバイダーの利用上限に達しました。</string>
+    <string name="limit_resets">%1$sにリセットされます。</string>
     <string name="loading">読み込み中</string>
     <string name="local_network">ローカルネットワークへのアクセスを許可してください</string>
     <string name="local_network_off">ローカルネットワークへのアクセスが許可されていません</string>
@@ -591,12 +602,17 @@
         <item quantity="other">%1$d分前</item>
     </plurals>
     <string name="minutes_short">%1$s分</string>
+    <string name="models_failed">モデルを読み込めませんでした</string>
+    <string name="models_none">利用可能なモデルがありません。</string>
     <string name="must_connect_anew">再接続が必要です</string>
     <string name="name">名前</string>
     <string name="network_request">ネットワークリクエスト</string>
     <string name="new_task">新規タスク</string>
     <string name="no_network">スマートフォンがネットワークに接続されていません</string>
     <string name="no_project">プロジェクトなし</string>
+    <string name="no_way_model">このモデルでは会話を続行できません。別のモデルを選択してください。</string>
+    <string name="no_way_nothing">この応答を再開できません。状態を確認するか、新しいメッセージを送信してください。</string>
+    <string name="no_way_planned">このターンは自動で再開できません。続けるには新しいメッセージを送信してください。</string>
     <string name="not_now">今はしない</string>
     <string name="note_ended">タスクが完了しました</string>
     <string name="note_failed">タスクが失敗しました</string>
@@ -605,6 +621,7 @@
     <string name="note_file_lost">届かなかったファイルがあります</string>
     <string name="note_file_lost_coming">受信できませんでした</string>
     <string name="note_file_lost_going">送信できませんでした</string>
+    <string name="note_limit">利用上限に達してタスクが止まりました</string>
     <string name="note_question">回答待ちの質問があります</string>
     <string name="note_request">許可待ちのリクエストがあります</string>
     <string name="notifications">通知</string>
@@ -765,6 +782,7 @@
     <string name="todo_done_of">全 %2$s ステップ中 %1$s ステップ完了</string>
     <string name="todo_dropped">取りやめたステップ</string>
     <string name="todo_stopped">停止中</string>
+    <string name="tomorrow_at">明日 %1$s</string>
     <string name="try_again">もう一度試す</string>
     <string name="turn_cancelled">キャンセル</string>
     <string name="turn_cancelled_after">%1$s 後にキャンセル</string>
@@ -775,6 +793,7 @@
     <string name="use_of_computer">画面、マウス、キーボードの使用</string>
     <string name="version">バージョン</string>
     <string name="version_there">Coy のバージョン</string>
+    <string name="wait_not_cancelled">キャンセルできませんでした。もう一度お試しください。</string>
     <string name="waiting_answer">回答を待っています</string>
     <string name="waiting_approval">承認待ち</string>
     <string name="waiting_for_you">回答待ち</string>

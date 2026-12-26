@@ -159,8 +159,10 @@
     <string name="core_computer_action">Action sur l\'ordinateur</string>
     <string name="core_computer_count_actions">%1$d actions sur l\'ordinateur</string>
     <string name="core_connection_or_server_error">erreur de connexion ou du serveur</string>
+    <string name="core_connection_to_the_provider_was_lost">Connexion au fournisseur perdue</string>
     <string name="core_content_search">Recherche de contenu</string>
     <string name="core_context_too_long">contexte trop long</string>
+    <string name="core_could_not_reach_the_provider">Impossible de joindre le fournisseur</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Impossible de reconstruire le prompt de la session après le résumé de la conversation.</string>
     <string name="core_could_not_resume_the_goal">Impossible de reprendre l\'objectif.</string>
     <string name="core_could_not_resume_the_goal_reason">Impossible de reprendre l\'objectif (%1$s).</string>
@@ -376,6 +378,7 @@
     <string name="core_project_selection">Sélection de projet</string>
     <string name="core_provider_authentication_failed">Échec de l\'authentification auprès du fournisseur</string>
     <string name="core_provider_busy">fournisseur occupé</string>
+    <string name="core_provider_is_temporarily_unavailable">Fournisseur temporairement indisponible</string>
     <string name="core_provider_wait">Le fournisseur a demandé d\'attendre %1$s avant de réessayer.</string>
     <string name="core_questions">Questions</string>
     <string name="core_queued">En file d’attente</string>
@@ -450,6 +453,7 @@
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">Le juge n\'a pas rendu de verdict sur %1$s ; les approbations habituelles s\'appliquent. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Le modèle a refusé de répondre (refus de sécurité) — réessayez ou reformulez votre prompt.</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">Le fournisseur n\'a pas trouvé le modèle ou le point de terminaison demandé.</string>
+    <string name="core_the_provider_did_not_respond_in_time">Le fournisseur n\'a pas répondu à temps</string>
     <string name="core_the_provider_is_busy_right_now">Le fournisseur est occupé pour le moment.</string>
     <string name="core_the_provider_is_temporarily_limiting_requests">Le fournisseur limite temporairement les requêtes.</string>
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">Le fournisseur a refusé cette requête en vertu de sa politique de sécurité.</string>
@@ -469,7 +473,6 @@
     <string name="core_this_model_isn_t_available_for_this_account">Ce modèle n\'est pas disponible pour ce compte.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">Ce modèle n\'est pas inclus dans votre offre.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">Ce compte fournisseur n’a plus de crédits ou a atteint sa limite de dépenses.</string>
-    <string name="core_this_turn_cannot_be_resumed_automatically_send_a_new">Ce tour ne peut pas être repris automatiquement. Envoyez un nouveau message pour continuer.</string>
     <string name="core_tidy_check">Vérification de Tidy</string>
     <string name="core_tidy_code">Nettoyer le code</string>
     <string name="core_tidy_code_count_times">Nettoyer le code %1$d fois</string>
@@ -502,7 +505,6 @@
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Attendez que la limite soit réinitialisée ou choisissez un autre compte.</string>
     <string name="core_worktree_management">Gestion des worktrees</string>
     <string name="core_you_don_t_have_access_to_this_resource">Vous n\'avez pas accès à cette ressource.</string>
-    <string name="core_you_reached_the_provider_usage_limit">Vous avez atteint la limite d’utilisation du fournisseur.</string>
     <string name="dark">Sombre</string>
     <string name="days_short">%1$s j</string>
     <string name="decision_failed">Votre réponse n’est pas arrivée. Réessayez.</string>
@@ -606,6 +608,12 @@
     <string name="folders_failed">Impossible de charger les projets</string>
     <string name="folders_none">Aucun projet sur cet ordinateur pour le moment</string>
     <string name="go_on">Continuer</string>
+    <string name="go_on_again">Réessayer</string>
+    <string name="go_on_other">Continuer avec un autre modèle</string>
+    <string name="go_on_reset">Reprendre quand la limite est réinitialisée</string>
+    <string name="goes_on_at">Reprise à %1$s</string>
+    <string name="goes_on_day">Reprise : %1$s à %2$s</string>
+    <string name="goes_on_tomorrow">Reprise demain à %1$s</string>
     <string name="home_empty">Pas encore de tâches</string>
     <string name="home_empty_how">Décrivez la tâche ci-dessous. Coy la lancera sur %1$s.</string>
     <plurals name="hours_ago">
@@ -636,6 +644,9 @@
     <string name="later_messages">Envoi après ce tour</string>
     <string name="licenses">Licences</string>
     <string name="light">Clair</string>
+    <string name="limit_reached">Vous avez atteint la limite d’utilisation %1$s.</string>
+    <string name="limit_reached_any">Vous avez atteint la limite d’utilisation du fournisseur.</string>
+    <string name="limit_resets">Réinitialisation : %1$s.</string>
     <string name="loading">Chargement</string>
     <string name="local_network">Autoriser l’accès au réseau local</string>
     <string name="local_network_off">L’accès au réseau local n’est pas autorisé</string>
@@ -657,12 +668,17 @@
         <item quantity="other">il y a %1$d min</item>
     </plurals>
     <string name="minutes_short">%1$s min</string>
+    <string name="models_failed">Impossible de charger les modèles</string>
+    <string name="models_none">Aucun modèle disponible.</string>
     <string name="must_connect_anew">Reconnexion nécessaire</string>
     <string name="name">Nom</string>
     <string name="network_request">Requête réseau</string>
     <string name="new_task">Nouvelle tâche</string>
     <string name="no_network">Ce téléphone n’est pas connecté au réseau</string>
     <string name="no_project">Aucun projet</string>
+    <string name="no_way_model">La conversation ne peut pas continuer avec ce modèle. Choisissez-en un autre.</string>
+    <string name="no_way_nothing">Impossible de reprendre cette réponse. Vérifiez son statut ou envoyez un nouveau message.</string>
+    <string name="no_way_planned">Ce tour ne peut pas être repris automatiquement. Envoyez un nouveau message pour continuer.</string>
     <string name="not_now">Pas maintenant</string>
     <string name="note_ended">Tâche terminée</string>
     <string name="note_failed">Échec de la tâche</string>
@@ -671,6 +687,7 @@
     <string name="note_file_lost">Certains fichiers ne sont pas passés</string>
     <string name="note_file_lost_coming">Non reçu</string>
     <string name="note_file_lost_going">Non envoyé</string>
+    <string name="note_limit">Tâche arrêtée par une limite d’utilisation</string>
     <string name="note_question">Une question attend votre réponse</string>
     <string name="note_request">Une demande attend votre accord</string>
     <string name="notifications">Notifications</string>
@@ -845,6 +862,7 @@
     <string name="todo_done_of">Étapes terminées : %1$s sur %2$s</string>
     <string name="todo_dropped">Étape abandonnée</string>
     <string name="todo_stopped">À l’arrêt</string>
+    <string name="tomorrow_at">Demain à %1$s</string>
     <string name="try_again">Réessayer</string>
     <string name="turn_cancelled">Annulé</string>
     <string name="turn_cancelled_after">Annulé après %1$s</string>
@@ -855,6 +873,7 @@
     <string name="use_of_computer">Utilisation de l’écran, de la souris et du clavier</string>
     <string name="version">Version</string>
     <string name="version_there">Version de Coy</string>
+    <string name="wait_not_cancelled">L’annulation a échoué. Réessayez.</string>
     <string name="waiting_answer">En attente de votre réponse</string>
     <string name="waiting_approval">En attente d\'approbation</string>
     <string name="waiting_for_you">En attente de votre réponse</string>
