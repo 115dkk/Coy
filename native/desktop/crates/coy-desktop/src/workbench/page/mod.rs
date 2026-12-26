@@ -1282,12 +1282,16 @@ impl PageDocument {
                 }))
             })
             .collect();
-        let buttons = (!buttons.is_empty()).then(|| h_flex().flex_none().gap(px(6.)).children(buttons).into_any_element());
+        let buttons = (!buttons.is_empty()).then(|| h_flex().max_w_full().flex_wrap().gap(px(6.)).children(buttons).into_any_element());
         Some(self.note(words, Some(address::shown(url.as_str()).into()), buttons, app, cx))
     }
 
     fn note(&self, words: SharedString, about: Option<SharedString>, button: Option<AnyElement>, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let cross = reachable(small_button("put-away", IconName::Close, t(cx, "Close"), true, app), app);
+        let about = about.map(|about| div().id("about").w_full().truncate().text_color(app.text_muted).child(about.clone()).tooltip(says(about)));
+        // In a narrow tab the buttons go below the words.
+        let said = h_flex().flex_1().min_w_0().flex_wrap().gap_x(px(8.)).gap_y(px(6.));
+        let said = said.child(v_flex().flex_1().min_w(px(180.)).child(words).children(about)).children(button);
         h_flex()
             .w_full()
             .flex_none()
@@ -1299,14 +1303,7 @@ impl PageDocument {
             .text_size(app.font_meta)
             .line_height(app.line_meta)
             .text_color(app.text)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(words)
-                    .children(about.map(|about| div().id("about").w_full().truncate().text_color(app.text_muted).child(about.clone()).tooltip(says(about)))),
-            )
-            .children(button)
+            .child(said)
             .child(cross.on_click(cx.listener(|this, _, window, cx| this.put_away(window, cx))))
             .into_any_element()
     }
