@@ -5,6 +5,7 @@ mod labels;
 mod unpack;
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -279,10 +280,10 @@ impl Installer {
     }
 
     async fn fill(&self, pin: &Release, scratch: &Path, cancel: &CancellationToken) -> Result<(), String> {
-        let download = scratch.join("download");
+        let downloads = scratch.join("download");
         let stage = scratch.join("stage");
-        fsio::create_dir_all(self.writes, &download).await.map_err(text)?;
-        let archive = download.join(if cfg!(windows) { "setup.exe" } else { "firefox.tar.xz" });
+        fsio::create_dir_all(self.writes, &downloads).await.map_err(text)?;
+        let archive = downloads.join(if cfg!(windows) { "setup.exe" } else { "firefox.tar.xz" });
         let mut last = Instant::now();
         let report = |received| {
             let now = Instant::now();
@@ -295,9 +296,7 @@ impl Installer {
         };
         tokio::select! {
             () = cancel.cancelled() => return Err("Cancelled".into()),
-            result = timeout(Duration::from_secs(600), fetch(&self.clients, &self.url, pin, self.bulk, &archive, report)) => {
-                result.map_err(|_| "The Gecko download timed out.")??;
-            }
+            result = download(fetch(&self.clients, &self.url, pin, self.bulk, &archive, report)) => result?,
         }
         if cancel.is_cancelled() {
             return Err("Cancelled".into());
@@ -352,13 +351,32 @@ fn collect(lane: &impl fs::WriteProof, root: &Path, version: &str) {
     }
 }
 
+/// The two hours cover all attempts together. Each wait for headers or more bytes has its own shorter limit.
+async fn download(work: impl Future<Output = Result<(), String>>) -> Result<(), String> {
+    timeout(Duration::from_secs(2 * 60 * 60), work).await.map_err(|_| "The Gecko download timed out.")?
+}
+
+async fn next_data<T>(work: impl Future<Output = T>) -> Result<T, String> {
+    timeout(Duration::from_secs(60), work).await.map_err(|_| "The Gecko download stopped for 60 seconds.".into())
+}
+
 /// The voice installer restarts a broken download. Use its lane writer and hash, but the routed client that follows no redirects.
 async fn fetch(clients: &RoutedClients, url: &str, pin: &Release, bulk: CpuBulk, archive: &Path, mut report: impl FnMut(u32)) -> Result<(), String> {
-    for attempt in 0..3 {
-        let client = clients.client_for(url).await.map_err(text)?;
-        let mut response = match client.get(url).header("Accept-Encoding", "identity").send().await {
-            Err(_) if attempt < 2 => continue,
-            other => other.map_err(text)?,
+    let mut left = 3;
+    let mut previous = 0;
+    loop {
+        left -= 1;
+        let request = async {
+            let client = clients.client_for(url).await.map_err(text)?;
+            Ok::<_, String>(client.get(url).header("Accept-Encoding", "identity").send().await)
+        };
+        let mut response = match next_data(request).await?? {
+            Ok(response) => response,
+            Err(error) if left == 0 => return Err(text(error)),
+            Err(_) => {
+                previous = 0;
+                continue;
+            }
         };
         if response.status() != reqwest::StatusCode::OK {
             return Err(format!("Gecko download: HTTP {}", response.status()));
@@ -369,7 +387,7 @@ async fn fetch(clients: &RoutedClients, url: &str, pin: &Release, bulk: CpuBulk,
         let mut writer = fsio::LaneWriter::create(bulk, archive).await.map_err(text)?;
         let mut received = 0;
         let end = loop {
-            let chunk = match response.chunk().await {
+            let chunk = match next_data(response.chunk()).await? {
                 Ok(Some(chunk)) => chunk,
                 Ok(None) => break Ok(()),
                 Err(e) => break Err(text(e)),
@@ -381,12 +399,17 @@ async fn fetch(clients: &RoutedClients, url: &str, pin: &Release, bulk: CpuBulk,
             writer.write(&chunk).await.map_err(text)?;
             report(received as u32);
         };
-        if attempt < 2 && (end.is_err() || received < pin.bytes) {
+        if end.is_err() || received < pin.bytes {
+            // An interrupted attempt that got further than the last does not cost a try.
+            if received > previous {
+                left += 1;
+            }
+            if left == 0 {
+                end?;
+                return Err(format!("Expected {} bytes of Gecko, received {received}.", pin.bytes));
+            }
+            previous = received;
             continue;
-        }
-        end?;
-        if received != pin.bytes {
-            return Err(format!("Expected {} bytes of Gecko, received {received}.", pin.bytes));
         }
         writer.finish().await.map_err(text)?;
         if sha256_file(bulk, archive).await.map_err(text)? != pin.sha256 {
@@ -394,7 +417,6 @@ async fn fetch(clients: &RoutedClients, url: &str, pin: &Release, bulk: CpuBulk,
         }
         return Ok(());
     }
-    Err("The Gecko download was interrupted.".into())
 }
 
 #[cfg(test)]
