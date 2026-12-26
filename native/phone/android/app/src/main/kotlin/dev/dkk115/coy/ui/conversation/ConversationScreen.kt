@@ -107,6 +107,7 @@ import dev.dkk115.coy.ui.parts.icon
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.name
 import dev.dkk115.coy.ui.parts.rememberNow
+import dev.dkk115.coy.ui.parts.roomOverKeyboard
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.ui.theme.Type
@@ -129,7 +130,7 @@ data class Talk(
     val outgoing: List<Outgoing> = emptyList(),
     /** What waits for the person in this session, the oldest first. */
     val asks: List<Ask> = emptyList(),
-    /** The files of the message that is being written. */
+    /** The pictures and files of the message that is being written. */
     val pieces: List<ShownPiece> = emptyList(),
     /** What has become of the files that messages speak of, by their ids. */
     val states: Map<String, PieceState> = emptyMap(),
@@ -157,7 +158,8 @@ data class TalkActions(
     val again: (String) -> Unit = {},
     val takeBack: (String) -> Unit = {},
     val openAgain: () -> Unit = {},
-    val pickFiles: () -> Unit = {},
+    /** How pictures and files come to the message. */
+    val add: Adding = Adding(),
     val dropPiece: (String) -> Unit = {},
     /** The page of the files. */
     val files: () -> Unit = {},
@@ -224,28 +226,30 @@ fun ConversationScreen(
             .background(colors.sheet)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
-        val place = facts(talk.computer?.name?.takeIf { talk.several }, talk.folder?.let(::folderName)).map { it.copy(givesWay = true) }
-        TopBar(
-            talk.title,
-            text(R.string.back),
-            actions.back,
-            under = {
-                val computer = talk.computer
-                if (computer != null && !computer.there) {
-                    LinkLine(computer, lines = 2)
-                } else {
-                    Facts(place, color = colors.muted, style = Type.meta, lines = 1)
-                }
-            },
-            end = {
-                val look = {
-                    uses = true
-                    actions.usage.look()
-                }
-                UsageRing(about?.use, about?.plan, look)
-            },
-        )
-        Hairline()
+        if (roomOverKeyboard()) {
+            val place = facts(talk.computer?.name?.takeIf { talk.several }, talk.folder?.let(::folderName)).map { it.copy(givesWay = true) }
+            TopBar(
+                talk.title,
+                text(R.string.back),
+                actions.back,
+                under = {
+                    val computer = talk.computer
+                    if (computer != null && !computer.there) {
+                        LinkLine(computer, lines = 2)
+                    } else {
+                        Facts(place, color = colors.muted, style = Type.meta, lines = 1)
+                    }
+                },
+                end = {
+                    val look = {
+                        uses = true
+                        actions.usage.look()
+                    }
+                    UsageRing(about?.use, about?.plan, look)
+                },
+            )
+            Hairline()
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val state = talk.conversation?.state
             when {
@@ -352,7 +356,7 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
             if (cell is Cell.Sent) {
                 SentCard(cell.sent, talk.sent, talk.computer?.there == true, actions.sent, place.calmTaps(list))
             } else {
-                CellView(cell, onStep, actions.open, place, ways.takeIf { cell.key == on?.row })
+                CellView(cell, talk.computer?.id.orEmpty(), onStep, actions.open, place, ways.takeIf { cell.key == on?.row })
             }
         }
         itemsIndexed(talk.outgoing, key = { _, one -> "outgoing/${one.id}" }) { place, one ->
@@ -449,13 +453,15 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         val there = talk.computer?.there == true
         // A request takes the room that a large text leaves, and comes first. What a computer that is away was to do by now nobody knows.
         val now = rememberNow(MINUTES_MS)
-        val plan = talk.conversation?.about?.goesOnAt?.takeIf { (ask == null || !largeText) && (there || it > now) }
+        // Where nothing but the field has room, only a request stands over it.
+        val room = roomOverKeyboard(if (largeText && talk.pieces.isNotEmpty()) 460.dp else 300.dp)
+        val plan = talk.conversation?.about?.goesOnAt?.takeIf { room && (ask == null || !largeText) && (there || it > now) }
         // While it waits nobody is at the steps. Where there is room for one of the two lines it is the one that says when that changes.
         val roomForBoth = plan == null || !(typing || largeText)
-        val progress = talk.conversation?.about?.progress?.takeIf { (ask == null || !largeText) && roomForBoth }
+        val progress = talk.conversation?.about?.progress?.takeIf { room && (ask == null || !largeText) && roomForBoth }
         // While the person types there is room for one line, and the ring says that it works.
-        if (ask == null && talk.working && !(typing && progress != null)) WorkLine(talk)
-        val waiting = talk.conversation?.about?.waiting.orEmpty()
+        if (room && ask == null && talk.working && !(typing && progress != null)) WorkLine(talk)
+        val waiting = if (room) talk.conversation?.about?.waiting.orEmpty() else emptyList()
         if (waiting.isNotEmpty()) Later(waiting)
         if (ask != null) {
             if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
@@ -464,13 +470,14 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         if (progress != null) ProgressLine(progress, there, typing, onProgress, Modifier.widthIn(max = FOOT))
         // Below the steps, as on the desktop: what the person can do something about lies nearer to the thumb.
         if (plan != null) WaitLine(plan, talk.ways, there, typing, actions.ways.stopWaiting, Modifier.widthIn(max = FOOT))
+        val where = text(if (talk.metered) R.string.file_into_folder_metered else R.string.file_into_folder)
         Composer(
             field,
             text(R.string.message_hint),
+            FieldFiles(talk.pieces, there, where, actions.dropPiece, actions.files, actions.add),
             onSend,
             Modifier.padding(top = if (progress == null && plan == null) 6.dp else 0.dp).widthIn(max = FOOT),
-            onStop = actions.stop.takeIf { talk.working && talk.computer?.there == true },
-            files = FieldFiles(talk.pieces, talk.metered, talk.computer?.there == true, actions.pickFiles, actions.dropPiece, actions.files),
+            onStop = actions.stop.takeIf { talk.working && there },
         )
     }
 }

@@ -280,11 +280,9 @@ class RealCoreTest {
     private fun converse() {
         until("the computer") { app.cores.computers.value.single().run { there && known } }
         picture("home")
-        rule.onNodeWithContentDescription("새 작업").performClick()
+        rule.onNodeWithContentDescription("새 작업").performTextInput("Build it 만들어 주세요")
         settle()
-        rule.onNode(hasSetTextAction()).performTextInput("Build it 만들어 주세요")
-        settle()
-        rule.onNodeWithText("시작").performClick()
+        rule.onNodeWithContentDescription("시작").performClick()
         until("the request") { shows("허용") }
         until("the steps") { shows("단계 3개 중 0개 완료, 명령 실행하기") }
         picture("asked")

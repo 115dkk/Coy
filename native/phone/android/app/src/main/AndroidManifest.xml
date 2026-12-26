@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- From Android 17 on, for the computers of the same network. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-    <!-- For the code that a computer shows, and nothing else. -->
+    <!-- For the code that a computer shows. Whoever asks for it needs it for the phone's own camera app as well, which takes the pictures. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- To stay connected to the person's own computers while something goes on there. A service of the type `connectedDevice` has to hold one
@@ -27,6 +27,12 @@
     <uses-feature
         android:name="android.hardware.camera.any"
         android:required="false" />
+    <!-- Without it the phone does not tell whether there is an app that takes pictures. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".CoyApp"
@@ -92,6 +98,17 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- One folder in which the phone's camera may write, each time for the one picture that it is asked for. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.taken"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/taken" />
+        </provider>
 
         <!-- It would ask Google's services for a font of emoji, which every Android that the app runs on has itself. -->
         <provider

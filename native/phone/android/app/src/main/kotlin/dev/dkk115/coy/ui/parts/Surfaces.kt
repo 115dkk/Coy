@@ -7,17 +7,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +77,22 @@ fun Hairline(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height
 
 @Composable
 fun UprightHairline(modifier: Modifier = Modifier) = Box(modifier.width(1.dp).background(Coy.colors.borderMuted))
+
+/**
+ * Whether the keyboard leaves room for more than what the person writes: at least so much is free over it. On a phone that lies on its side it
+ * does not.
+ */
+@Composable
+fun roomOverKeyboard(least: Dp = 300.dp): Boolean {
+    val density = LocalDensity.current
+    val keyboard = WindowInsets.ime
+    val high = LocalWindowInfo.current.containerDpSize.height
+    // Its way up has many steps, and the answer changes with one of them.
+    val room by remember(density, keyboard, high, least) {
+        derivedStateOf { keyboard.getBottom(density).let { it == 0 || high - with(density) { it.toDp() } > least } }
+    }
+    return room
+}
 
 /** The bar at the top of a screen that was gone to. */
 @Composable

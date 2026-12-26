@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where the phone's camera puts the picture that is taken for a message, and nothing else of this app. -->
+<paths>
+    <cache-path
+        name="taken"
+        path="taken/" />
+</paths>

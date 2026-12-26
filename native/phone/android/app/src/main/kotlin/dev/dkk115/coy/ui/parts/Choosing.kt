@@ -1,7 +1,12 @@
 package dev.dkk115.coy.ui.parts
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,11 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,13 +53,50 @@ internal fun Chip(icon: ImageVector, name: String, says: String, onClick: () -> 
     }
 }
 
-/** A page of a sheet on which one of several is chosen. */
+/** The same within the frame of a field, where the words of the person come first. The finger has as much room. */
 @Composable
-internal fun Choosing(title: String, onBack: () -> Unit, entries: LazyListScope.() -> Unit) {
+internal fun SmallChip(icon: ImageVector, name: String, says: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = Coy.colors
+    val source = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .clickable(source, indication = null, role = Role.Button, onClick = onClick)
+            .heightIn(min = TouchSize)
+            .semantics { contentDescription = "$says, $name" },
+        Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(colors.plate)
+                .indication(source, ripple(color = colors.text))
+                .heightIn(min = 34.dp)
+                .padding(start = 11.dp, end = 9.dp, top = 6.dp, bottom = 6.dp),
+            Arrangement.spacedBy(6.dp),
+            Alignment.CenterVertically,
+        ) {
+            Glyph(icon, size = 16.dp, tint = colors.muted)
+            Text(name, Modifier.weight(1f, fill = false), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Glyph(Icons.Unfold, size = 14.dp, tint = colors.muted)
+        }
+    }
+}
+
+/** A page of a sheet on which one of several is chosen. [onBack]: to the page before; null where it is the only one. */
+@Composable
+internal fun Choosing(title: String, onBack: (() -> Unit)? = null, entries: LazyListScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = Edge, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconAct(Icons.Back, text(R.string.back), onBack)
-            Text(title, Modifier.weight(1f).semantics { heading() }, style = Type.title)
+        if (onBack == null) {
+            Text(
+                title,
+                Modifier.padding(start = Edge, end = Edge, top = 18.dp, bottom = 6.dp).semantics { heading() },
+                style = Type.title,
+            )
+        } else {
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = Edge, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconAct(Icons.Back, text(R.string.back), onBack)
+                Text(title, Modifier.weight(1f).semantics { heading() }, style = Type.title)
+            }
         }
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 12.dp), content = entries)
     }

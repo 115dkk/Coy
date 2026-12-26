@@ -1,0 +1,194 @@
+package dev.dkk115.coy.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Shader
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import dev.dkk115.coy.R
+import dev.dkk115.coy.core.Folder
+import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.PieceState
+import dev.dkk115.coy.store.Inside
+import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.ui.conversation.AddDetail
+import dev.dkk115.coy.ui.conversation.Adding
+import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.FieldFiles
+import dev.dkk115.coy.ui.conversation.Keys
+import dev.dkk115.coy.ui.conversation.ShownPiece
+import dev.dkk115.coy.ui.conversation.Talk
+import dev.dkk115.coy.ui.conversation.TalkActions
+import dev.dkk115.coy.ui.home.HomeActions
+import dev.dkk115.coy.ui.home.HomeScreen
+import dev.dkk115.coy.ui.task.ComputerList
+import dev.dkk115.coy.ui.task.FolderList
+import dev.dkk115.coy.ui.task.Folders
+import dev.dkk115.coy.ui.task.TaskField
+import dev.dkk115.coy.ui.theme.Coy
+import dev.dkk115.coy.words.text
+import java.io.File
+import androidx.compose.ui.graphics.Color as Ink
+
+/** A keyboard is a plate of the usual height: the phone tells the app no more of it either. On a phone that lies on its side it is lower. */
+@Composable
+internal fun OverKeyboard(content: @Composable () -> Unit) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val high: Dp = if (view.resources.configuration.screenHeightDp < 480) 196.dp else 262.dp
+    LaunchedEffect(Unit) {
+        // With its first frames the window tells that there is no keyboard.
+        repeat(3) { withFrameNanos {} }
+        val keys = Insets.of(0, 0, 0, with(density) { high.roundToPx() })
+        val told = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), keys).setVisible(WindowInsetsCompat.Type.ime(), true).build()
+        ViewCompat.dispatchApplyWindowInsets(view.rootView, told)
+    }
+    Box {
+        content()
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(high).background(Ink(if (Coy.colors.dark) 0xFF303134 else 0xFFD5D8DD)))
+    }
+}
+
+/** The field for a new task as it is while nobody has touched it; null where there is no computer for one. */
+@Composable
+internal fun taskOf(
+    home: Home,
+    typed: String = "",
+    folder: String? = null,
+    pieces: List<ShownPiece> = emptyList(),
+    keys: Boolean = false,
+    adding: Adding = Adding(),
+): TaskField? {
+    val open = home.computers.filter { it.link !is Link.Ended }
+    val computer = open.firstOrNull() ?: return null
+    val words = remember { TextFieldState(typed) }
+    val held = remember { Keys().apply { if (keys) want() } }
+    val files = FieldFiles(pieces, computer.there, text(R.string.file_into_task_folder), {}, null, adding)
+    return TaskField(words, computer, folder, open, Folders.Known(listOf(Folder(FOLDER, "coy"), Folder(LONG, "payments"))), files, keys = held)
+}
+
+private const val FOLDER = "/home/mina/work/coy"
+private const val LONG = "/home/mina/work/customer-payments-reconciliation-service"
+
+/** Something that a camera could have taken, and that looks different for each [number]. */
+internal fun photo(number: Int, wide: Int = 480, high: Int = 360): File {
+    val map = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(map)
+    val hue = (number * 67 + 200) % 360f
+    val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun tone(turn: Float, full: Float, bright: Float) = Color.HSVToColor(floatArrayOf((hue + turn) % 360, full, bright))
+    ink.shader = LinearGradient(0f, 0f, 0f, high.toFloat(), tone(0f, 0.45f, 0.95f), tone(40f, 0.25f, 1f), Shader.TileMode.CLAMP)
+    canvas.drawPaint(ink)
+    ink.shader = null
+    ink.color = tone(180f, 0.2f, 1f)
+    canvas.drawCircle(wide * (0.3f + number % 3 * 0.2f), high * 0.32f, high * 0.11f, ink)
+    for ((at, bright) in listOf(0.55f to 0.55f, 0.72f to 0.38f)) {
+        ink.color = tone(20f, 0.5f, bright)
+        val hills = Path().apply { moveTo(0f, high * (at + 0.1f)) }
+        hills.cubicTo(wide * 0.25f, high * (at - 0.2f), wide * 0.45f, high * (at + 0.15f), wide.toFloat(), high * (at - 0.05f))
+        hills.lineTo(wide.toFloat(), high.toFloat())
+        hills.lineTo(0f, high.toFloat())
+        canvas.drawPath(hills.apply { close() }, ink)
+    }
+    return File.createTempFile("photo-$number-", ".png").apply {
+        deleteOnExit()
+        outputStream().use { map.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}
+
+internal fun photos(vararg states: Inside.State): List<Piece> = states.mapIndexed { at, state ->
+    val path = if (state == Inside.State.Ready) photo(at).path else "/nowhere"
+    Piece("photo$at", "photo-20261223-14320$at.jpg", inside = Inside(path, "image/png", state))
+}
+
+private val READY = Inside.State.Ready
+
+private fun List<Piece>.there() = map { ShownPiece(it, PieceState.There) }
+
+private val FILES = listOf(Piece("f1", "Quartalsbericht 2026.xlsx", landed = true), Piece("f2", "changelog.csv", landed = true))
+
+/** The field in every state that it can be in, on the first page and in a conversation. */
+internal val COMPOSER: Map<String, Screen> =
+    linkedMapOf(
+        "task-keys" to task(),
+        "task-one" to task({ line }),
+        "task-three" to task({ task }),
+        "task-thirty" to task({ List(30) { "${it + 1}. $line" }.joinToString("\n") }),
+        "task-kept" to task({ line }, keys = false),
+        "task-long-folder" to task({ task }, LONG, state = { several() }),
+        "task-photo" to task(pieces = { photos(READY) }),
+        "task-photos" to task({ line }, FOLDER, { photos(READY, READY, Inside.State.Preparing, Inside.State.Unreadable) }),
+        "task-photos-many" to task({ line }, null, { photos(*Array(8) { READY }, Inside.State.TooLarge) }),
+        "task-photos-files" to task({ line }, FOLDER, { photos(READY, READY) + FILES }),
+        "task-photos-kept" to task({ "" }, FOLDER, { photos(READY, READY) }, keys = false),
+        "task-add" to over({ busy() }) { task, _ -> AddDetail(Adding(), task.files.where) },
+        "task-add-refused" to over({ busy() }) { task, _ -> AddDetail(Adding().apply { cameraRefused = true }, task.files.where) },
+        "task-folders" to over({ busy() }) { task, _ -> FolderList(task) {} },
+        "task-computers" to over({ several() }) { task, _ -> ComputerList(task) {} },
+        "talk-keys" to talk(keys = true) { talkWorking() },
+        "talk-photos" to talk({ line }, keys = true) { talkWorking().copy(pieces = photos(READY, READY, Inside.State.Preparing).there()) },
+        "talk-photos-files" to talk { talkDone().copy(pieces = (photos(READY, Inside.State.TooLarge) + FILES).there()) },
+        "talk-photos-sent" to
+            talk {
+                val one = sent(line, photos(READY, READY, READY, Inside.State.Unreadable) + FILES[0], Outgoing.State.Going)
+                talkDone().copy(outgoing = listOf(one))
+            },
+        "talk-photo-sent" to talk { talkDone().copy(outgoing = listOf(sent("", photos(READY), Outgoing.State.Waiting))) },
+    )
+
+private fun sent(text: String, files: List<Piece>, state: Outgoing.State) = Outgoing("o1", "pc", "notes", null, false, text, Shown.NOW, state, "o1", files)
+
+private fun task(
+    typed: Shown.() -> String = { "" },
+    folder: String? = null,
+    pieces: () -> List<Piece> = { emptyList() },
+    keys: Boolean = true,
+    state: Shown.() -> Home = { calm() },
+): Screen = { shown, wide ->
+    val home = remember { shown.state() }
+    val all = remember { pieces().there() }
+    val screen = @Composable { HomeScreen(home, taskOf(home, shown.typed(), folder, all, keys), HomeActions()) }
+    val whole = @Composable { if (wide) Panes(screen) { Beside() } else screen() }
+    if (keys) OverKeyboard(whole) else whole()
+}
+
+/** A sheet of the field for a new task, over the first page. */
+private fun over(state: Shown.() -> Home, content: @Composable (TaskField, Shown) -> Unit): Screen = { shown, wide ->
+    val home = remember { shown.state() }
+    val task = taskOf(home, folder = FOLDER)!!
+    val screen = @Composable { HomeScreen(home, task, HomeActions()) }
+    if (wide) Panes(screen) { Beside() } else screen()
+    Sheet { content(task, shown) }
+}
+
+private fun talk(typed: Shown.() -> String = { "" }, keys: Boolean = false, state: Shown.() -> Talk): Screen = { shown, wide ->
+    val talk = remember { shown.state() }
+    val field = remember { TextFieldState(shown.typed()) }
+    val home = remember { shown.homeNow() }
+    val screen = @Composable { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide })) }
+    val whole = @Composable { if (wide) Panes({ HomeScreen(home, taskOf(home), HomeActions(), chosen = shown.home) }, screen) else screen() }
+    if (keys) OverKeyboard(whole) else whole()
+}

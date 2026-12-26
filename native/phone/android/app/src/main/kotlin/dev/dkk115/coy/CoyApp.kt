@@ -54,6 +54,8 @@ import dev.dkk115.coy.telling.fileWorkOf
 import dev.dkk115.coy.telling.stayFor
 import dev.dkk115.coy.telling.veil
 import dev.dkk115.coy.ui.Place
+import dev.dkk115.coy.ui.parts.Shots
+import dev.dkk115.coy.ui.smallPicture
 import dev.dkk115.coy.words.in24Hours
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +100,9 @@ open class CoyApp : Application() {
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
     val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope) }
     val pieces by lazy { Pieces(filesDir.resolve("pieces.json"), cores.files, scope) }
+
+    /** Pictures as small as they are shown. A test has them read at once. */
+    open val shots by lazy { Shots(fetch = { smallPicture(it) }) }
     val lastTalks by lazy { LastTalks(getSharedPreferences("talks", MODE_PRIVATE)) }
     val looks by lazy { Looks(this) }
     val gate by lazy { gate() }
