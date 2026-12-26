@@ -14,7 +14,7 @@ const exe = process.platform === 'win32' ? '.exe' : '';
 
 test('the page about hooks shows the examples word for word', () => {
   const page = readFileSync(join(DOCS, 'hooks.md'), 'utf8').replaceAll('\r\n', '\n');
-  const shown = [...page.matchAll(/<!-- example: (\S+) -->\n```\w+\n([\s\S]*?)```/g)];
+  const shown = [...page.matchAll(/<!-- example: (\S+) -->\n+```\w+\n([\s\S]*?)```/g)];
   assert.deepEqual(
     shown.map(([, name]) => name),
     ['guard.go', 'guard.rs', 'guard.c']

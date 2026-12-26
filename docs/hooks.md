@@ -36,6 +36,7 @@ In your own files the tools have Coy's names: `shell`, `read`, `write`, `edit`, 
 This one refuses to write to a `.env` file. It reads the call from standard input. To refuse, it ends with 2 and says why on standard error.
 
 <!-- example: guard.go -->
+
 ```go
 // A hook for PreToolUse: refuses to write to a .env file.
 package main
@@ -70,6 +71,7 @@ Build it with `go build -ldflags="-s -w" -o guard guard.go`.
 The same in Rust:
 
 <!-- example: guard.rs -->
+
 ```rust
 //! A hook for PreToolUse: refuses to write to a .env file. Needs the crate serde_json.
 use std::process::ExitCode;
@@ -94,6 +96,7 @@ fn main() -> ExitCode {
 And in C:
 
 <!-- example: guard.c -->
+
 ```c
 /* A hook for PreToolUse: refuses to write to a .env file. Needs the library cJSON. */
 #include <cjson/cJSON.h>
@@ -139,36 +142,36 @@ int main(void) {
 
 A hook is started anew for each call. For a compiled program that is hardly to be measured. A script waits for its interpreter each time.
 
-| Language | A call it ignores | A call it refuses |
-| :- | -: | -: |
-| C | 1.2 ms | 1.3 ms |
-| Go | 1.6 ms | 1.7 ms |
-| Rust | 1.6 ms | 1.8 ms |
-| C++ | 2.2 ms | 2.5 ms |
-| JavaScript or TypeScript with Bun | 22 ms | 22 ms |
-| Python | 26 ms | 25 ms |
-| JavaScript with Node | 30 ms | 31 ms |
-| TypeScript with Node | 64 ms | 65 ms |
+| Language                          | A call it ignores | A call it refuses |
+| :-------------------------------- | ----------------: | ----------------: |
+| C                                 |            1.2 ms |            1.3 ms |
+| Go                                |            1.6 ms |            1.7 ms |
+| Rust                              |            1.6 ms |            1.8 ms |
+| C++                               |            2.2 ms |            2.5 ms |
+| JavaScript or TypeScript with Bun |             22 ms |             22 ms |
+| Python                            |             26 ms |             25 ms |
+| JavaScript with Node              |             30 ms |             31 ms |
+| TypeScript with Node              |             64 ms |             65 ms |
 
 These are medians of one guard that does the same in each language, on a Linux machine with four processors, on 2026-12-25. They are the program alone. The start of a process in Coy comes to it, in our trials about 7 to 10 ms with a program in C.
 
 ## The fields of a handler
 
-| Field | For | What it does |
-| :- | :- | :- |
-| `type` | all | `command`, `http`, `mcp_tool` or `prompt`. |
-| `if` | all | Runs only for calls that fit, such as `edit(src/*)`. Tool events only. |
-| `timeout` | all | Seconds. Without it 600; for `prompt` and `UserPromptSubmit` 30. |
-| `onFailure` | all | `"block"` or `"continue"`. See [below](#when-a-hook-fails). |
-| `statusMessage` | all, in Claude plugins | A line for the log of hook events. |
-| `command` | `command` | The program, or a line for the shell when there is no `args`. |
-| `args` | `command` | The program's arguments. With it no shell runs. For a compiled program write `"args": []`. |
-| `shell` | `command` | `bash` or `powershell`, for a `command` without `args`. |
-| `async` | `command` | `true`: Coy does not wait, and the answer does not count. |
-| `platforms` | `command` | Which program is for which system. See [below](#one-hook-for-several-systems). |
-| `url`, `headers`, `allowedEnvVars`, `allowedHosts`, `allowPrivateHosts` | `http` | The input is sent there with POST, and the answer is read like what a program prints. |
-| `server`, `tool`, `input` | `mcp_tool` | A tool of an MCP server. See [below](#a-hook-that-stays-resident). |
-| `prompt` | `prompt` | A question to a model about the call. |
+| Field                                                                   | For                    | What it does                                                                               |
+| :---------------------------------------------------------------------- | :--------------------- | :----------------------------------------------------------------------------------------- |
+| `type`                                                                  | all                    | `command`, `http`, `mcp_tool` or `prompt`.                                                 |
+| `if`                                                                    | all                    | Runs only for calls that fit, such as `edit(src/*)`. Tool events only.                     |
+| `timeout`                                                               | all                    | Seconds. Without it 600; for `prompt` and `UserPromptSubmit` 30.                           |
+| `onFailure`                                                             | all                    | `"block"` or `"continue"`. See [below](#when-a-hook-fails).                                |
+| `statusMessage`                                                         | all, in Claude plugins | A line for the log of hook events.                                                         |
+| `command`                                                               | `command`              | The program, or a line for the shell when there is no `args`.                              |
+| `args`                                                                  | `command`              | The program's arguments. With it no shell runs. For a compiled program write `"args": []`. |
+| `shell`                                                                 | `command`              | `bash` or `powershell`, for a `command` without `args`.                                    |
+| `async`                                                                 | `command`              | `true`: Coy does not wait, and the answer does not count.                                  |
+| `platforms`                                                             | `command`              | Which program is for which system. See [below](#one-hook-for-several-systems).             |
+| `url`, `headers`, `allowedEnvVars`, `allowedHosts`, `allowPrivateHosts` | `http`                 | The input is sent there with POST, and the answer is read like what a program prints.      |
+| `server`, `tool`, `input`                                               | `mcp_tool`             | A tool of an MCP server. See [below](#a-hook-that-stays-resident).                         |
+| `prompt`                                                                | `prompt`               | A question to a model about the call.                                                      |
 
 In `command` and `args`, `${CLAUDE_PROJECT_DIR}` is the project, `${CLAUDE_PLUGIN_ROOT}` the plugin and `${CLAUDE_PLUGIN_DATA}` a folder in which the plugin may write. A program finds them in its environment under the same names.
 
@@ -176,28 +179,28 @@ In `command` and `args`, `${CLAUDE_PROJECT_DIR}` is the project, `${CLAUDE_PLUGI
 
 It gets one JSON object on standard input. Every event has these fields:
 
-| Field | |
-| :- | :- |
-| `session_id` | The conversation. |
-| `cwd` | The folder it works in. |
-| `hook_event_name` | The event. |
-| `transcript_path` | [The conversation as a file](#the-transcript). |
-| `permission_mode`, `effort` | As they are set. |
+| Field                       |                                                |
+| :-------------------------- | :--------------------------------------------- |
+| `session_id`                | The conversation.                              |
+| `cwd`                       | The folder it works in.                        |
+| `hook_event_name`           | The event.                                     |
+| `transcript_path`           | [The conversation as a file](#the-transcript). |
+| `permission_mode`, `effort` | As they are set.                               |
 
-| Event | When | Also has | `matcher` is about |
-| :- | :- | :- | :- |
-| `PreToolUse` | Before a tool runs. | `tool_name`, `tool_input`, `tool_use_id`, `provider`, `model` | the tool |
-| `PostToolUse` | After it. | the same, `tool_response` | the tool |
-| `PostToolUseFailure` | After it failed. | `tool_response`; in Claude plugins `error` | the tool |
-| `PostToolBatch` | After all tools of one answer. | | |
-| `UserPromptSubmit` | Before the model reads a message. | `prompt` | |
-| `Stop` | When the model ends its turn. | `stop_hook_active` | |
-| `StopFailure` | When a turn ends with an error. | `error_type` | the error |
-| `SubagentStart`, `SubagentStop` | When an agent begins or ends. | `agent_type` | the agent |
-| `SessionStart` | When a conversation opens. | `source`, `model` | the source: `startup`, `resume`, `clear` |
-| `SessionEnd` | When it closes. | `reason` | the reason: `clear`, `exit`, `other` |
-| `PreCompact`, `PostCompact` | Around a compaction. | `trigger` | the trigger |
-| `CwdChanged` | When the folder changes. | | |
+| Event                           | When                              | Also has                                                      | `matcher` is about                       |
+| :------------------------------ | :-------------------------------- | :------------------------------------------------------------ | :--------------------------------------- |
+| `PreToolUse`                    | Before a tool runs.               | `tool_name`, `tool_input`, `tool_use_id`, `provider`, `model` | the tool                                 |
+| `PostToolUse`                   | After it.                         | the same, `tool_response`                                     | the tool                                 |
+| `PostToolUseFailure`            | After it failed.                  | `tool_response`; in Claude plugins `error`                    | the tool                                 |
+| `PostToolBatch`                 | After all tools of one answer.    |                                                               |                                          |
+| `UserPromptSubmit`              | Before the model reads a message. | `prompt`                                                      |                                          |
+| `Stop`                          | When the model ends its turn.     | `stop_hook_active`                                            |                                          |
+| `StopFailure`                   | When a turn ends with an error.   | `error_type`                                                  | the error                                |
+| `SubagentStart`, `SubagentStop` | When an agent begins or ends.     | `agent_type`                                                  | the agent                                |
+| `SessionStart`                  | When a conversation opens.        | `source`, `model`                                             | the source: `startup`, `resume`, `clear` |
+| `SessionEnd`                    | When it closes.                   | `reason`                                                      | the reason: `clear`, `exit`, `other`     |
+| `PreCompact`, `PostCompact`     | Around a compaction.              | `trigger`                                                     | the trigger                              |
+| `CwdChanged`                    | When the folder changes.          |                                                               |                                          |
 
 Coy has no other events. Hooks for others stay in the file and never run.
 
@@ -229,10 +232,10 @@ The hooks of one event run at the same time, twelve at most. Their answers are c
 
 A hook fails when its program is not there, may not be executed, is for another system, takes too long or ends with a number other than 0 and 2.
 
-| | Without `onFailure` | `"continue"` | `"block"` |
-| :- | :- | :- | :- |
-| A hook of a Claude Code or Codex plugin | goes on | goes on | refuses |
-| Your own, a project's, and those of plugins made for Coy | refuses tool calls, goes on elsewhere | goes on | refuses |
+|                                                          | Without `onFailure`                   | `"continue"` | `"block"` |
+| :------------------------------------------------------- | :------------------------------------ | :----------- | :-------- |
+| A hook of a Claude Code or Codex plugin                  | goes on                               | goes on      | refuses   |
+| Your own, a project's, and those of plugins made for Coy | refuses tool calls, goes on elsewhere | goes on      | refuses   |
 
 `"block"` refuses wherever ending with 2 would refuse. `Stop` and `SubagentStop` are left out, for the model cannot repair a hook. With `"block"` an answer that is not JSON where JSON was meant is a failure too.
 
