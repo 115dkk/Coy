@@ -489,7 +489,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use coy_presentation::{Failure, Notice, PASSING};
 
-    use super::{Called, ITS_WORDS, PHRASES, REFUSED_UNTIL_IT_WORKS, WITHOUT_IT, failure, failure_reason, route_reason, stopped, text};
+    use super::{Called, ITS_WORDS, MESSAGE_REFUSED, PHRASES, REFUSED_UNTIL_IT_WORKS, WITHOUT_IT, failure, failure_reason, route_reason, stopped, text};
     use crate::model_picker::{ModelChoice, Names};
 
     fn notice(code: &str, params: &[(&str, &str)]) -> Notice {
