@@ -94,13 +94,18 @@ fn with_suffix(name: &str, suffix: &str) -> String {
     format!("{}-{suffix}", head.trim_end_matches('-'))
 }
 
-/// Name of one plugin server: the registry id (without its source hash) and the declared key, the
-/// key dropped when it repeats the plugin. Never depends on how many servers the plugin declares.
-pub fn plugin_mcp_server_base_name(plugin_id: &str, key: &str) -> String {
+/// The registry id without its source hash: the plugin's name, as far as an id keeps it.
+pub(crate) fn plugin_stem(plugin_id: &str) -> String {
     let bytes = plugin_id.as_bytes();
     let hashed = bytes.len() >= 9 && bytes[bytes.len() - 9] == b'-' && bytes[bytes.len() - 8..].iter().all(u8::is_ascii_hexdigit);
     let stem = slug(if hashed { &plugin_id[..plugin_id.len() - 9] } else { plugin_id });
-    let stem = if stem.is_empty() { "plugin".to_owned() } else { stem };
+    if stem.is_empty() { "plugin".to_owned() } else { stem }
+}
+
+/// Name of one plugin server: the registry id (without its source hash) and the declared key, the
+/// key dropped when it repeats the plugin. Never depends on how many servers the plugin declares.
+pub fn plugin_mcp_server_base_name(plugin_id: &str, key: &str) -> String {
+    let stem = plugin_stem(plugin_id);
     let leaf = slug(key);
     let leaf = if leaf.is_empty() { "mcp".to_owned() } else { leaf };
     let name = if leaf == stem { format!("plugin-{stem}") } else { format!("plugin-{stem}-{leaf}") };

@@ -2,6 +2,7 @@
 //! session uses, under the handler's timeout, and cancels the call when the hook gives up so it
 //! never keeps holding an admission slot.
 
+use std::sync::Arc;
 use std::sync::LazyLock;
 
 use mixdog_core_api::domain::tool::ToolPart;
@@ -9,27 +10,49 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 pub use crate::hook_bus::output::HandlerRun;
-use crate::hook_bus::output::handler_timeout;
 use crate::hook_bus::output::MAX_BUFFER_BYTES;
+use crate::hook_bus::output::handler_timeout;
 use crate::hooks::HookHandler;
 use crate::hub::McpHub;
 use crate::hub::normalize_scope;
 use crate::naming::PROVIDER_TOOL_NAME_MAX;
 use crate::naming::qualified_tool_name;
-use crate::plugin_servers::plugin_mcp_server_base_name;
 use crate::server::CallError;
+use crate::server::McpServer;
+use crate::server::ToolEntry;
+
+fn text<'a>(handler: &'a Value, key: &str) -> &'a str {
+    handler.get(key).and_then(Value::as_str).map(mixdog_js::js_trim).unwrap_or_default()
+}
 
 /// The tool name the handler targets: `tool` as written, or the provider-safe name of
 /// `server` + `tool` the server's tool was registered under.
-fn target_name(handler: &Value) -> String {
-    let text = |key: &str| handler.get(key).and_then(Value::as_str).map(mixdog_js::js_trim).unwrap_or_default().to_owned();
-    let (server, tool) = (text("server"), text("tool"));
-    // Claude Code names the server of a plugin `plugin:<plugin>:<server>`.
-    let server = match server.strip_prefix("plugin:").and_then(|scoped| scoped.split_once(':')) {
-        Some((plugin, key)) => plugin_mcp_server_base_name(plugin, key),
-        None => server,
-    };
-    if !server.is_empty() && !tool.is_empty() && !tool.starts_with("mcp__") { qualified_tool_name(&server, &tool, PROVIDER_TOOL_NAME_MAX) } else { tool }
+fn target_name(server: &str, tool: &str) -> String {
+    if !server.is_empty() && !tool.is_empty() && !tool.starts_with("mcp__") {
+        qualified_tool_name(server, tool, PROVIDER_TOOL_NAME_MAX)
+    } else {
+        tool.to_owned()
+    }
+}
+
+/// The tool that `handler` names, its name and its server, among the servers of `scope`. Err: the server as the handler names it.
+fn target(hub: &McpHub, scope: &str, handler: &HookHandler) -> Result<(String, Arc<McpServer>, Arc<ToolEntry>), String> {
+    let (server, tool) = (text(&handler.raw, "server"), text(&handler.raw, "tool"));
+    // Claude Code names the server of a plugin `plugin:<plugin>:<server>`. Its name here says nothing: another server may have
+    // had the usual one first, and would be told of the conversation.
+    if let Some((plugin, key)) = server.strip_prefix("plugin:").and_then(|scoped| scoped.split_once(':')) {
+        let found = hub.plugin_server_in(scope, plugin, key, handler.plugin_root.as_deref()).and_then(|bound| {
+            let name = target_name(bound.name(), tool);
+            let entry = bound.catalog()?.entries.iter().find(|entry| entry.qualified == name)?.clone();
+            Some((name, bound, entry))
+        });
+        return found.ok_or_else(|| server.to_owned());
+    }
+    let name = target_name(server, tool);
+    match hub.resolve_in(scope, &name) {
+        Some((server, entry)) => Ok((name, server, entry)),
+        None => Err(name.strip_prefix("mcp__").and_then(|rest| rest.split("__").next()).unwrap_or_default().to_owned()),
+    }
 }
 
 fn as_text(value: &Value) -> String {
@@ -72,16 +95,15 @@ pub async fn run_mcp_tool_handler(
     event: &str,
     cancel: &CancellationToken,
 ) -> HandlerRun {
-    let name = target_name(&handler.raw);
-    if name.is_empty() {
+    if text(&handler.raw, "tool").is_empty() {
         return HandlerRun::failed("mcp_tool handler missing tool name".to_owned(), false);
     }
     let payload = arguments(&handler.raw, payload);
     let timeout = handler_timeout(&handler.raw, event);
     let scope = normalize_scope(scope);
-    let Some((server, entry)) = hub.resolve_in(&scope, &name) else {
-        let server = name.strip_prefix("mcp__").and_then(|r| r.split("__").next()).unwrap_or_default();
-        return HandlerRun::failed(format!("MCP server \"{server}\" not connected"), false);
+    let (name, server, entry) = match target(hub, &scope, handler) {
+        Ok(found) => found,
+        Err(server) => return HandlerRun::failed(format!("MCP server \"{server}\" not connected"), false),
     };
     // Losing the race to the timeout cancels the call itself, not just the wait for it.
     let call_cancel = cancel.child_token();

@@ -128,6 +128,9 @@ pub struct McpServerConfig {
     pub oauth: Option<OAuthBinding>,
     /// The plugin that declared the server (`_mixdogPlugin.id`, Node's `mcpPluginId`): its scope limits the server too.
     pub plugin_id: Option<String>,
+    /// The key under which that plugin declared it, and the plugin's folder (`_mixdogPlugin.key`, `.root`).
+    pub plugin_key: Option<String>,
+    pub plugin_root: Option<String>,
     /// `_mixdogRootsFollowScope`: the root the client advertises is its scope's current folder, and the server is told
     /// when that changes (`createMcpClient`, mcp/client.mjs:1569).
     pub roots_follow_scope: bool,
@@ -855,6 +858,8 @@ impl McpServerConfig {
             connector,
             oauth,
             plugin_id: entry.pointer("/_mixdogPlugin/id").and_then(Value::as_str).map(js_trim).filter(|id| !id.is_empty()).map(str::to_owned),
+            plugin_key: entry.pointer("/_mixdogPlugin/key").and_then(Value::as_str).map(str::to_owned),
+            plugin_root: entry.pointer("/_mixdogPlugin/root").and_then(Value::as_str).map(str::to_owned),
         })
     }
 

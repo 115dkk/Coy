@@ -420,3 +420,43 @@ async fn a_long_answer_of_a_tool_is_read_whole() {
     assert!(outcome.action == "deny" && said.starts_with("not this\n") && said.contains("[hook output truncated; original "), "{}", said.len());
     hub.close_all().await;
 }
+
+/// `plugin:<plugin>:<server>` is the server that was connected for that plugin, whatever name it was given, and never another one that has
+/// the name it would usually get.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugins_server_is_found_by_what_it_was_connected_for() {
+    use mixdog_mcp::hook_runner::run_mcp_tool_handler;
+    let dir = tempfile::tempdir().unwrap();
+    let hub = super::lifecycle_suite::hub_of(
+        dir.path(),
+        &[
+            ("plugin-guard", json!({}), "the person's"),
+            ("plugin-guard-0a1b2c", json!({"_mixdogPlugin": {"id": "guard-1234abcd", "key": "guard", "root": "/plugins/guard"}}), "the plugin's"),
+            ("plugin-other", json!({"_mixdogPlugin": {"id": "other-1234abcd", "key": "guard", "root": "/plugins/other"}}), "another plugin's"),
+            ("twin-a", json!({"_mixdogPlugin": {"id": "twin-aaaaaaaa", "key": "rules", "root": "/plugins/twin-a"}}), "twin a"),
+            ("twin-b", json!({"_mixdogPlugin": {"id": "twin-bbbbbbbb", "key": "rules", "root": "/plugins/twin-b"}}), "twin b"),
+        ],
+    )
+    .await;
+    let ask = |server: &str, root: Option<&str>| {
+        let raw = json!({"type": "mcp_tool", "server": server, "tool": "fixture_0"});
+        let handler =
+            mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: root.map(Into::into), plugin_data: None, untrusted: false };
+        let hub = hub.clone();
+        async move {
+            let ran = run_mcp_tool_handler(&hub, None, &handler, json!({}), "PreToolUse", &tokio_util::sync::CancellationToken::new()).await;
+            if ran.exit_code == 0 { ran.stdout } else { ran.stderr }
+        }
+    };
+    assert_eq!(ask("plugin:guard:guard", None).await, "the plugin's");
+    assert_eq!(ask("plugin:guard-1234abcd:guard", None).await, "the plugin's");
+    assert_eq!(ask("plugin-guard", None).await, "the person's", "a name that is written out is that name");
+    // Two plugins of one name: a hook means the one that it came with, and from outside only the whole id says which.
+    assert_eq!(ask("plugin:twin:rules", Some("/plugins/twin-b")).await, "twin b");
+    assert_eq!(ask("plugin:twin-aaaaaaaa:rules", None).await, "twin a");
+    assert_eq!(ask("plugin:twin:rules", None).await, "MCP server \"plugin:twin:rules\" not connected");
+    hub.server("plugin-guard-0a1b2c").unwrap().close().await;
+    assert_ne!(ask("plugin:guard:guard", None).await, "the person's");
+    assert_eq!(ask("plugin:guard:other", None).await, "MCP server \"plugin:guard:other\" not connected");
+    hub.close_all().await;
+}
