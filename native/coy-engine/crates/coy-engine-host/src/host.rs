@@ -167,6 +167,13 @@ impl<E: Engine> Host<E> {
             }
             self.waker.heard();
             self.engine.turn();
+            if let Some(why) = self.engine.ended() {
+                // Do not leave the last failure behind the usual limit on how often a page is heard.
+                for held in self.pages.values_mut() {
+                    held.pass_on();
+                }
+                return End::Refused(why.into());
+            }
             self.turned = Instant::now();
             for held in self.pages.values_mut() {
                 held.tend(&self.limits);
@@ -486,7 +493,7 @@ impl<P: Page> Held<P> {
             }
             for message in said {
                 let opens = question(&message).filter(|_| !matches!(message, ToDesktop::Dialog(_)));
-                if self.astray.is_some() {
+                if self.astray.is_some() && !matches!(message, ToDesktop::Failed { .. }) {
                     // Nobody sees who asks. A script that waits is told no.
                     if let ToDesktop::Dialog(dialog) = message {
                         self.page.answer(dialog.id, false, None);

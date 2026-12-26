@@ -24,8 +24,22 @@ impl Drop for Program {
 }
 
 #[test]
-fn a_page_paints_takes_keys_and_closes_and_a_lost_process_is_replaced() {
-    let (mut program, listener, _other) = start("gecko");
+fn a_page_paints_takes_keys_and_closes_despite_bad_messages_and_too_many_questions() {
+    exercise("close");
+}
+
+#[test]
+fn losing_gecko_tells_the_page_and_ends_the_program() {
+    exercise("kill");
+}
+
+#[test]
+fn a_page_number_used_only_for_a_connection_proof_ends_the_program() {
+    exercise("unknown");
+}
+
+fn exercise(action: &str) {
+    let (mut program, listener, _other) = start(action);
     let folders = Folders::of(&program.1, Shows::Web);
     let deadline = Instant::now() + Duration::from_secs(35);
     let wait = || {
@@ -45,7 +59,7 @@ fn a_page_paints_takes_keys_and_closes_and_a_lost_process_is_replaced() {
     });
     core.socket.get_ref().set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     core.take_on();
-    for action in ["close", "kill", "nonsense", "close"] {
+    {
         let answer = core.attach(json!({"url":"https://www.example.com/","engine":"web"}));
         assert_eq!(core.next_count(), 1);
         let (client, incoming) = PageClient::connect(answer["address"].as_str().unwrap(), answer["token"].as_str().unwrap());
@@ -65,26 +79,38 @@ fn a_page_paints_takes_keys_and_closes_and_a_lost_process_is_replaced() {
         channel.send_input(&InputEvent::KeyDown { key: "a".into(), text: Some("a".into()), modifiers: 0 }).unwrap();
         client.input_waits(1).unwrap();
         while !matches!(next(), ToDesktop::Copied { text } if text == "a") {}
-        if action != "close" {
+        if action == "close" {
+            client.send(&ToEngine::Reload).unwrap();
+            let mut questions = 0;
+            loop {
+                match next() {
+                    ToDesktop::Dialog(_) => questions += 1,
+                    ToDesktop::Copied { text } if text == "left" => break,
+                    ToDesktop::Failed { why, .. } => panic!("{why}"),
+                    _ => {}
+                }
+            }
+            assert_eq!(questions, 64);
+            client.send(&ToEngine::Close).unwrap();
+            assert_eq!(core.next_count(), 0);
+            drop(core);
+        } else {
             if action == "kill" {
                 let id: i32 = fs::read_to_string(folders.profile().join("pid")).unwrap().parse().unwrap();
                 assert!(id > 1);
                 // SAFETY: this is the positive process number written by our stand-in.
                 assert_eq!(unsafe { libc::kill(id, libc::SIGKILL) }, 0);
             } else {
-                client.send(&ToEngine::Reload).unwrap();
+                client.send(&ToEngine::Stop).unwrap();
             }
             while !matches!(next(), ToDesktop::Failed { .. }) {}
         }
-        client.send(&ToEngine::Close).unwrap();
-        assert_eq!(core.next_count(), 0);
     }
-    drop(core);
     while program.0.try_wait().unwrap().is_none() {
         wait();
     }
-    assert!(program.0.wait().unwrap().success());
-    assert!(folders.profile().join("closed").exists());
+    assert_eq!(program.0.wait().unwrap().success(), action == "close");
+    assert_eq!(folders.profile().join("closed").exists(), action == "close");
 }
 
 #[test]

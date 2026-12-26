@@ -1,10 +1,10 @@
 //! One listener for the scripts and for the requests of pages. Nothing here has a reference to a page on the main thread.
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use coy_engine_host::{DialogKind, Edit, EngineError, Missing, Row};
 use serde::Deserialize;
@@ -14,6 +14,8 @@ use url::Url;
 use crate::proxy::Proxy;
 
 const LIMIT: usize = 1024 * 1024;
+const WAIT: Duration = Duration::from_secs(10);
+const QUEUED: usize = 16 * LIMIT;
 const SAFE: u64 = (1 << 53) - 1;
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -44,31 +46,44 @@ pub enum Body {
     Menu { id: u64, x: f32, y: f32, link: Option<String>, picture: Option<String>, writes: bool, edits: Vec<Edit> },
     Gone { id: u64 },
     Failed { why: String },
+    Closed,
 }
 
-fn decode(line: &[u8]) -> io::Result<Message> {
+fn decode(line: &[u8], issued: u64) -> io::Result<Option<Message>> {
     use Body::*;
     let invalid = io::ErrorKind::InvalidData;
     if line.len() > LIMIT {
         return Err(invalid.into());
     }
-    let message: Message = serde_json::from_slice(line)?;
+    let value: Value = match serde_json::from_slice(line) {
+        Ok(value) => value,
+        Err(_) => {
+            // A number outside Rust's range, for example, may still be JSON.
+            serde_json::from_slice::<serde::de::IgnoredAny>(line)?;
+            return Ok(None);
+        }
+    };
+    if let Some(id) = value.get("page").and_then(Value::as_u64)
+        && !(1..=issued).contains(&id)
+    {
+        return Err(invalid.into());
+    }
+    let Ok(message) = serde_json::from_value::<Message>(value) else { return Ok(None) };
     let number = |n: &u64| (1..=SAFE).contains(n);
     let address = |s: &String| s.len() <= 65536 && Url::parse(s).is_ok();
     let point = |x: f32, y: f32| x.abs() <= 1e9 && y.abs() <= 1e9;
     let size = |w: f32, h: f32| point(w, h) && w >= 0. && h >= 0.;
     let page = !matches!(message.body, Ready { .. } | Connected { .. });
     if message.page.is_some() != page || !message.page.as_ref().is_none_or(number) {
-        return Err(invalid.into());
+        return Ok(None);
     }
     let valid = match &message.body {
+        Closed => true,
         Ready { gecko } => !gecko.is_empty() && gecko.len() <= 128 && gecko.bytes().all(|b| b.is_ascii_graphic()),
         Connected { id, .. } | Gone { id } | Dialog { id, .. } => number(id),
         Facts { url, icon, missing, .. } => {
             address(url)
-                && icon.as_ref().is_none_or(|s| {
-                    (s.len() <= 512 * 1024 && s.starts_with("data:image/")) || (address(s) && (s.starts_with("http://") || s.starts_with("https://")))
-                })
+                && icon.as_ref().is_none_or(|s| s.len() <= 65536 && s.starts_with("data:image/png;base64,"))
                 && missing.as_ref().is_none_or(|m| address(&m.at) && Url::parse(&m.at).is_ok_and(|u| matches!(u.scheme(), "http" | "https")))
         }
         Frame { number: n, width, height, x, y, w, h } => {
@@ -97,7 +112,7 @@ fn decode(line: &[u8]) -> io::Result<Message> {
         }
         Failed { why } => !why.is_empty() && why.len() <= 16384,
     };
-    if valid { Ok(message) } else { Err(invalid.into()) }
+    Ok(valid.then_some(message))
 }
 
 pub struct Link {
@@ -106,11 +121,14 @@ pub struct Link {
     pub proxy: Arc<Proxy>,
     pub heard: Receiver<Message>,
     shared: Arc<Shared>,
+    outgoing: SyncSender<Vec<u8>>,
 }
 
 struct Shared {
     wake: Wake,
-    stream: Mutex<Option<TcpStream>>,
+    outgoing: Mutex<Option<Receiver<Vec<u8>>>>,
+    waiting: AtomicUsize,
+    issued: AtomicU64,
     closed: AtomicBool,
     claimed: AtomicBool,
     slots: Mutex<Vec<Arc<TcpStream>>>,
@@ -128,9 +146,9 @@ impl Shared {
         }
     }
 
-    fn handle(&self, client: TcpStream, key: &str, proxy: &Proxy, send: &SyncSender<Message>) -> io::Result<()> {
+    fn handle(self: &Arc<Self>, client: TcpStream, key: &str, proxy: &Proxy, send: &SyncSender<Message>) -> io::Result<()> {
         client.set_read_timeout(Some(Duration::from_secs(10)))?;
-        client.set_write_timeout(Some(Duration::from_secs(2)))?;
+        client.set_write_timeout(Some(WAIT))?;
         let mut reader = BufReader::new(client);
         let mut line = Vec::new();
         reader.by_ref().take(65536).read_until(b'\n', &mut line)?;
@@ -148,10 +166,21 @@ impl Shared {
         result
     }
 
-    fn listen(&self, mut reader: BufReader<TcpStream>, send: &SyncSender<Message>) -> io::Result<()> {
+    fn listen(self: &Arc<Self>, mut reader: BufReader<TcpStream>, send: &SyncSender<Message>) -> io::Result<()> {
         reader.get_ref().set_read_timeout(None)?;
         reader.get_ref().set_nodelay(true)?;
-        *self.stream.lock().map_err(|_| io::ErrorKind::BrokenPipe)? = Some(reader.get_ref().try_clone()?);
+        let outgoing = self.outgoing.lock().map_err(|_| io::ErrorKind::BrokenPipe)?.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let shared = self.clone();
+        let mut writer = reader.get_ref().try_clone()?;
+        std::thread::Builder::new().name("gecko-write".into()).spawn(move || {
+            for line in outgoing {
+                shared.waiting.fetch_sub(line.len(), Ordering::Relaxed);
+                if write_line(&mut writer, &line).is_err() {
+                    shared.close();
+                    break;
+                }
+            }
+        })?;
         let mut line = Vec::new();
         loop {
             line.clear();
@@ -159,24 +188,79 @@ impl Shared {
             if !line.ends_with(b"\n") {
                 return Ok(());
             }
-            send.send(decode(&line)?).map_err(|_| io::ErrorKind::BrokenPipe)?;
+            let Some(message) = decode(&line, self.issued.load(Ordering::Acquire))? else { continue };
+            send.send(message).map_err(|_| io::ErrorKind::BrokenPipe)?;
             (self.wake)();
         }
     }
 }
 
+// A short write does not buy another ten seconds.
+fn write_line(stream: &mut TcpStream, mut line: &[u8]) -> io::Result<()> {
+    let until = Instant::now() + WAIT;
+    while !line.is_empty() {
+        let left = until.checked_duration_since(Instant::now()).ok_or(io::ErrorKind::TimedOut)?;
+        stream.set_write_timeout(Some(left))?;
+        match stream.write(line) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => line = &line[n..],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn allow_descriptors() -> io::Result<()> {
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: both calls take a pointer to one rlimit. Only this process's soft limit changes.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if limit.rlim_cur < limit.rlim_max {
+            limit.rlim_cur = limit.rlim_max;
+            if libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Link {
     pub fn new(proxy: Proxy, wake: Wake) -> io::Result<Self> {
+        #[cfg(target_os = "linux")]
+        if let Err(error) = allow_descriptors() {
+            eprintln!("WARN cannot raise the limit on open files: {error}");
+        }
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let at = listener.local_addr()?;
         let key = random()?;
         let (send, heard) = mpsc::sync_channel(32);
-        let shared = Arc::new(Shared { wake, stream: Mutex::default(), closed: false.into(), claimed: false.into(), slots: Mutex::default() });
-        let link = Self { at, key: key.clone(), proxy: Arc::new(proxy), heard, shared: shared.clone() };
+        let (outgoing, lines) = mpsc::sync_channel(8192);
+        let shared = Arc::new(Shared {
+            wake,
+            outgoing: Mutex::new(Some(lines)),
+            waiting: 0.into(),
+            issued: 0.into(),
+            closed: false.into(),
+            claimed: false.into(),
+            slots: Mutex::default(),
+        });
+        let link = Self { at, key: key.clone(), proxy: Arc::new(proxy), heard, outgoing, shared: shared.clone() };
         let proxy = link.proxy.clone();
         std::thread::Builder::new().spawn(move || {
             for client in listener.incoming() {
-                let Ok(client) = client else { break };
+                let Ok(client) = client else {
+                    if shared.closed.load(Ordering::Acquire) {
+                        break;
+                    }
+                    // The system may have no descriptors to spare until a request ends.
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
                 let Ok(mut slots) = shared.slots.lock() else { break };
                 if shared.closed.load(Ordering::Acquire) {
                     break;
@@ -214,16 +298,26 @@ impl Link {
         self.shared.closed.load(Ordering::Acquire)
     }
 
+    pub fn next_page(&self) -> u64 {
+        self.shared.issued.load(Ordering::Relaxed) + 1
+    }
+
     pub fn say(&self, message: Value) -> Result<(), EngineError> {
         let failed = || EngineError("the connection to Gecko ended".into());
         let mut line = serde_json::to_vec(&message).map_err(|_| failed())?;
         line.push(b'\n');
         if line.len() > LIMIT {
-            return Err(EngineError("the message to Gecko is too long".into()));
+            return Ok(());
         }
-        let mut guard = self.shared.stream.lock().map_err(|_| failed())?;
-        if guard.as_mut().ok_or_else(failed)?.write_all(&line).is_err() {
-            self.shared.close();
+        if self.closed() {
+            return Err(failed());
+        }
+        if message["type"] == "open" {
+            self.shared.issued.fetch_add(1, Ordering::Release);
+        }
+        let bytes = self.shared.waiting.fetch_add(line.len(), Ordering::Relaxed) + line.len();
+        if bytes > QUEUED || self.outgoing.try_send(line).is_err() {
+            self.close();
             return Err(failed());
         }
         Ok(())
@@ -252,12 +346,38 @@ mod tests {
         for line in [
             r#"{"type":"caret","page":1,"x":0}"#,
             r#"{"type":"opens","page":1,"url":"not a url"}"#,
-            r#"{"type":"cursor","page":0,"kind":"text"}"#,
+            r#"{"type":"facts","page":1,"url":"https://example.org","title":"","icon":"http://","loading":true,"back":false,"forward":false}"#,
+            r#"{"type":"cursor","page":1,"kind":1e500}"#,
             r#"{"type":"ready","gecko":"1","extra":true}"#,
         ] {
-            assert!(decode(line.as_bytes()).is_err(), "{line}");
+            assert!(decode(line.as_bytes(), 1).unwrap().is_none(), "{line}");
         }
-        assert!(decode(br#"{"type":"caret","page":1}"#).is_ok());
+        assert!(decode(br#"{"type":"caret","page":1}"#, 1).unwrap().is_some());
+        for broken in [r#"{"page":1"#, r#"{"page":0}"#, r#"{"page":2,"type":"caret"}"#] {
+            assert!(decode(broken.as_bytes(), 1).is_err());
+        }
+    }
+
+    #[test]
+    fn long_pastes_and_bad_icons_leave_the_next_message_alone() {
+        let link = Link::new(Proxy::default(), Arc::new(|| {})).unwrap();
+        let mut stream = TcpStream::connect(link.at).unwrap();
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        let page = link.next_page();
+        link.shared.issued.store(page, Ordering::Release);
+        writeln!(stream, "COY {}", link.key).unwrap();
+        writeln!(
+            stream,
+            r#"{{"type":"facts","page":{page},"url":"https://example.org","title":"","icon":"http://","loading":true,"back":false,"forward":false}}"#
+        )
+        .unwrap();
+        writeln!(stream, r#"{{"type":"caret","page":{page}}}"#).unwrap();
+        assert!(matches!(link.heard.recv_timeout(WAIT).unwrap().body, Body::Caret { .. }));
+        link.say(serde_json::json!({"type":"paste","text":"x".repeat(LIMIT)})).unwrap();
+        link.say(serde_json::json!({"type":"reload"})).unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        assert_eq!(line.trim(), r#"{"type":"reload"}"#);
     }
 
     #[test]
@@ -289,6 +409,7 @@ mod tests {
         let mut reply = String::new();
         client.read_to_string(&mut reply).unwrap();
         assert!(reply.starts_with("HTTP/1.1 403 Forbidden\r\nCoy-Why: home\r\n"));
+        assert!(reply.contains("\r\nCoy-Elsewhere: 1\r\n"));
         assert_eq!(link.proxy.reason(&Url::parse("https://localhost:8002").unwrap()), None);
         let url = Url::parse("https://localhost:8001").unwrap();
         assert_eq!(link.proxy.reason(&url), Some(coy_engine_host::Why::Home));

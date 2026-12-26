@@ -1,6 +1,6 @@
-//! All page state stays on the host's thread. A page keeps a weak link to its own run, never to the one after it.
+//! All page state stays on the host's thread. The core starts a new program if this one loses Gecko.
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
@@ -14,8 +14,8 @@ use memmap2::MmapRaw;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::gecko::{Child, frames};
-use crate::link::{Body, Link, Message, Wake, random};
+use crate::gecko::Child;
+use crate::link::{Body, Link, Message, Wake};
 use crate::proxy::Proxy;
 
 const MAX: (u32, u32) = (3840, 2400);
@@ -27,28 +27,71 @@ fn failed(error: impl std::fmt::Display) -> EngineError {
 
 struct Picture {
     path: PathBuf,
-    map: MmapRaw,
+    source: Option<Source>,
+}
+
+enum Source {
+    Mapped(MmapRaw),
+    File(fs::File),
+}
+
+fn can_map() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        // Landlock first forbids shortening a shared file in version 3. On older kernels a mapped read could end the program with SIGBUS.
+        // SAFETY: LANDLOCK_CREATE_RULESET_VERSION takes neither a pointer nor a size.
+        unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, std::ptr::null::<libc::c_void>(), 0usize, 1u32) >= 3 }
+    }
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+impl Source {
+    fn read(&self, buffer: &mut [u8]) -> std::io::Result<()> {
+        match self {
+            Self::Mapped(map) => {
+                if buffer.len() > map.len() {
+                    return Err(std::io::ErrorKind::UnexpectedEof.into());
+                }
+                // SAFETY: both mappings have room for these bytes and are distinct files. Only a raw pointer sees the changing source.
+                unsafe { std::ptr::copy_nonoverlapping(map.as_ptr(), buffer.as_mut_ptr(), buffer.len()) };
+                Ok(())
+            }
+            #[cfg(unix)]
+            Self::File(file) => std::os::unix::fs::FileExt::read_exact_at(file, buffer, 0),
+            #[cfg(windows)]
+            Self::File(file) => {
+                use std::os::windows::fs::FileExt;
+                let mut at = 0;
+                while at < buffer.len() {
+                    let n = file.seek_read(&mut buffer[at..], at as u64)?;
+                    if n == 0 {
+                        return Err(std::io::ErrorKind::UnexpectedEof.into());
+                    }
+                    at += n;
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 impl Picture {
-    fn new(folder: &Path) -> Result<Self, EngineError> {
-        let path = folder.join(random().map_err(failed)?);
+    fn new(folder: &Path, id: u64) -> Result<Self, EngineError> {
+        let path = folder.join(id.to_string());
         let file = OpenOptions::new().create_new(true).read(true).write(true).open(&path).map_err(failed)?;
         file.set_len(u64::from(MAX.0) * u64::from(MAX.1) * 4).map_err(failed)?;
-        let map = memmap2::MmapOptions::new().map_raw_read_only(&file).map_err(failed)?;
-        Ok(Self { path, map })
+        let source = if can_map() { Source::Mapped(memmap2::MmapOptions::new().map_raw_read_only(&file).map_err(failed)?) } else { Source::File(file) };
+        Ok(Self { path, source: Some(source) })
     }
 
     fn copy(&self, writer: &mut FrameWriter, width: u32, height: u32, damage: Damage) -> Result<(), EngineError> {
-        if width == 0 || height == 0 || width > MAX.0 || height > MAX.1 || (width * height * 4) as usize > self.map.len() {
+        if width == 0 || height == 0 || width > MAX.0 || height > MAX.1 {
             return Err(failed("the picture does not fit"));
         }
         let buffer = writer.frame_buffer(width, height).map_err(failed)?;
         // The writer rotates slots. Each needs a whole picture even when the desktop will use only the damage.
-        // SAFETY: both mappings have room for these bytes and are distinct files. Only a raw pointer ever sees the changing source.
-        unsafe {
-            std::ptr::copy_nonoverlapping(self.map.as_ptr(), buffer.as_mut_ptr(), buffer.len());
-        }
+        self.source.as_ref().ok_or_else(|| failed("the picture is closed"))?.read(buffer).map_err(failed)?;
         writer.publish(damage).map_err(failed)?;
         Ok(())
     }
@@ -56,44 +99,32 @@ impl Picture {
 
 impl Drop for Picture {
     fn drop(&mut self) {
+        drop(self.source.take());
         let _ = fs::remove_file(&self.path);
     }
 }
 
-struct Run {
+pub struct Gecko {
     child: Child,
     link: Rc<Link>,
     pages: HashMap<u64, Weak<View>>,
     last_question: u64,
+    proof: u64,
+    wake: Wake,
+    lost: Option<&'static str>,
 }
 
-impl Drop for Run {
+impl Drop for Gecko {
     fn drop(&mut self) {
         self.child.finish(&self.link);
     }
 }
 
-pub struct Gecko {
-    folder: PathBuf,
-    profile: PathBuf,
-    guest: Option<Part>,
-    wake: Wake,
-    run: Option<Run>,
-    next: u64,
-    restarts: VecDeque<Instant>,
-}
-
 impl Gecko {
     pub fn new(folder: &Path, profile: &Path, guest: Option<Part>, wake: Wake) -> Result<(Self, String), EngineError> {
-        let mut engine = Self { folder: folder.into(), profile: profile.into(), guest, wake, run: None, next: 0, restarts: VecDeque::new() };
-        let how = engine.start()?;
-        Ok((engine, how))
-    }
-
-    fn start(&mut self) -> Result<String, EngineError> {
-        let link = Rc::new(Link::new(Proxy::new(self.guest), self.wake.clone()).map_err(failed)?);
-        let (mut child, how) = Child::start(&self.folder, &self.profile, &link)?;
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let link = Rc::new(Link::new(Proxy::new(guest), wake.clone()).map_err(failed)?);
+        let (mut child, how) = Child::start(folder, profile, &link)?;
+        let deadline = Instant::now() + Duration::from_secs(if cfg!(windows) { 45 } else { 20 });
         loop {
             if child.ended() || link.closed() || Instant::now() >= deadline {
                 return Err(failed("Gecko did not say it was ready"));
@@ -101,19 +132,21 @@ impl Gecko {
             match link.heard.recv_timeout(Duration::from_millis(50)) {
                 Ok(Message { body: Body::Ready { .. }, .. }) => break,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                _ => return Err(failed("Gecko did not begin with ready")),
+                Ok(_) => continue,
+                Err(_) => return Err(failed("Gecko did not begin with ready")),
             }
         }
-        self.run = Some(Run { child, link, pages: HashMap::new(), last_question: 0 });
-        Ok(how)
+        Ok((Self { child, link, pages: HashMap::new(), last_question: 0, proof: 0, wake, lost: None }, how))
     }
 
-    fn lost(&mut self) {
-        if let Some(run) = self.run.take() {
-            run.link.close();
-            for page in run.pages.values().filter_map(Weak::upgrade) {
-                page.tell.failed("Gecko ended");
-            }
+    fn lost(&mut self, why: &'static str) {
+        if self.lost.is_some() {
+            return;
+        }
+        self.lost = Some(why);
+        self.link.close();
+        for page in self.pages.values().filter_map(Weak::upgrade) {
+            page.tell.failed(why);
         }
     }
 }
@@ -121,29 +154,23 @@ impl Gecko {
 impl Engine for Gecko {
     type Page = Tab;
 
+    fn ended(&self) -> Option<&str> {
+        self.lost
+    }
+
     fn open(&mut self, url: &Url, tell: Tell) -> Result<Tab, EngineError> {
         self.turn();
-        if self.run.is_none() {
-            self.restarts.retain(|when| when.elapsed() < Duration::from_secs(60));
-            if self.restarts.len() >= 3 {
-                return Err(failed("Gecko has restarted three times in a minute"));
-            }
-            self.restarts.push_back(Instant::now());
-            self.start()?;
-            if self.guest.is_none() {
-                self.prove().map_err(failed)?;
-            }
+        if let Some(why) = self.lost {
+            return Err(failed(why));
         }
-        let run = self.run.as_mut().ok_or_else(|| failed("Gecko ended"))?;
-        self.next += 1;
-        let id = self.next;
-        let picture = Picture::new(&frames(&self.profile))?;
-        run.link.say(json!({"type":"open","page":id,"url":url.as_str(),"frames":picture.path,
+        let id = self.link.next_page();
+        let picture = Picture::new(&self.child.frames, id)?;
+        self.link.say(json!({"type":"open","page":id,"url":url.as_str(),"frames":picture.path,
             "width":INITIAL.width,"height":INITIAL.height,"scale":INITIAL.scale}))?;
         let view = Rc::new(View {
             tell,
             id,
-            link: Rc::downgrade(&run.link),
+            link: Rc::downgrade(&self.link),
             size: Cell::new(INITIAL),
             visible: Cell::default(),
             picture,
@@ -152,57 +179,57 @@ impl Engine for Gecko {
             questions: RefCell::default(),
             elsewhere: Cell::default(),
         });
-        run.pages.retain(|_, page| page.strong_count() != 0);
-        run.pages.insert(id, Rc::downgrade(&view));
+        self.pages.retain(|_, page| page.strong_count() != 0);
+        self.pages.insert(id, Rc::downgrade(&view));
         Ok(Tab { view, modifiers: 0, clicks: 0 })
     }
 
     fn connects(&mut self, url: &Url) -> Result<(), EngineError> {
-        let run = self.run.as_mut().ok_or_else(|| failed("Gecko ended"))?;
-        self.next += 1;
-        let id = self.next;
-        run.link.say(json!({"type":"connect","url":url.as_str(),"id":id}))?;
+        self.proof += 1;
+        let id = self.proof;
+        self.link.say(json!({"type":"connect","url":url.as_str(),"id":id}))?;
         let until = Instant::now() + Duration::from_secs(6);
-        while !run.link.closed() && Instant::now() < until {
-            match run.link.heard.recv_timeout(Duration::from_millis(50)) {
+        while !self.link.closed() && Instant::now() < until {
+            match self.link.heard.recv_timeout(Duration::from_millis(50)) {
                 Ok(Message { body: Body::Connected { id: answer, ok }, .. }) if answer == id => {
                     return if ok { Ok(()) } else { Err(failed("Gecko refused the connection")) };
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                _ => break,
+                Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => break,
             }
         }
-        self.lost();
+        self.lost("Gecko did not answer connect");
         Err(failed("Gecko did not answer connect"))
     }
 
     fn prove(&mut self) -> Result<(), String> {
-        let result = coy_engine_host::prove(|url| self.connects(url));
-        if result.is_err() || self.run.as_ref().is_none_or(|run| run.link.closed()) {
-            self.lost();
-            result?;
+        coy_engine_host::prove(|url| self.connects(url))?;
+        if self.link.closed() {
             return Err("Gecko ended before it proved its rule".into());
         }
         Ok(())
     }
 
     fn turn(&mut self) {
-        let Some(run) = &mut self.run else { return };
-        if run.link.closed() || run.child.ended() {
-            return self.lost();
+        if self.child.ended() {
+            return self.lost("Gecko's process ended");
+        }
+        if self.link.closed() {
+            return self.lost("the connection to Gecko ended");
         }
         for _ in 0..64 {
-            match run.link.heard.try_recv() {
-                Ok(Message { page: Some(page), body }) if page <= self.next => {
-                    // A last frame may be on its way when a page closes.
-                    if let Some(view) = run.pages.get(&page).and_then(Weak::upgrade)
-                        && view.hear(body, &mut run.last_question, &run.link.proxy).is_err()
-                    {
-                        return self.lost();
+            match self.link.heard.try_recv() {
+                Ok(Message { page: Some(page), body }) => {
+                    if let Some(view) = self.pages.get(&page).and_then(Weak::upgrade) {
+                        let _ = view.hear(body, &mut self.last_question, &self.link.proxy);
+                    } else if matches!(body, Body::Closed) {
+                        // Windows may have refused the first deletion while the scripts still had a mapping.
+                        let _ = fs::remove_file(self.child.frames.join(page.to_string()));
                     }
                 }
+                Ok(_) => continue,
                 Err(TryRecvError::Empty) => return,
-                _ => return self.lost(),
+                Err(TryRecvError::Disconnected) => return self.lost("the connection to Gecko ended"),
             }
         }
         (self.wake)();
@@ -249,15 +276,19 @@ impl View {
         };
         match &body {
             Body::Dialog { id, .. } | Body::Choice { id, .. } | Body::Files { id, .. } | Body::Menu { id, .. } => {
-                if *id <= *last_question || self.questions.borrow().len() >= 64 {
+                if *id <= *last_question {
                     return Err(());
                 }
                 *last_question = *id;
+                if self.questions.borrow().len() >= 64 {
+                    self.say(json!({"type":"leave","id":id}));
+                    return Ok(());
+                }
             }
             _ => {}
         }
         match body {
-            Body::Ready { .. } | Body::Connected { .. } => return Err(()),
+            Body::Ready { .. } | Body::Connected { .. } | Body::Closed => return Err(()),
             Body::Frame { number, width, height, x, y, w, h } => {
                 if width > MAX.0 || height > MAX.1 || number <= self.last.get() || self.pending.get().is_some() {
                     return Err(());
@@ -445,7 +476,7 @@ mod tests {
         let folder = std::env::temp_dir().join(crate::link::random().unwrap());
         std::fs::create_dir(&folder).unwrap();
         {
-            let frame = Picture::new(&folder).unwrap();
+            let frame = Picture::new(&folder, 1).unwrap();
             let mut writer = FrameWriter::create(&folder, "test", 2, 1).unwrap();
             let mut reader = FrameReader::open(&folder, "test").unwrap();
             let damage = Damage { x: 1, y: 0, width: 1, height: 1 };
@@ -457,6 +488,19 @@ mod tests {
             assert_eq!(shown.damage, damage);
             assert_eq!(shown.bgra, &[0, 1, 2, 3, 4, 5, 6, 7]);
         }
+        assert!(!folder.join("1").exists());
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_short_frame_is_an_error_where_the_fence_cannot_prevent_it() {
+        let path = std::env::temp_dir().join(crate::link::random().unwrap());
+        let file = fs::File::create_new(&path).unwrap();
+        file.set_len(8).unwrap();
+        let source = Source::File(file.try_clone().unwrap());
+        source.read(&mut [0; 8]).unwrap();
+        file.set_len(4).unwrap();
+        assert_eq!(source.read(&mut [0; 8]).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
+        fs::remove_file(path).unwrap();
     }
 }

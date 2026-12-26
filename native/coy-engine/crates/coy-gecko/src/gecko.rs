@@ -92,12 +92,26 @@ fn install(gecko: &Path) -> io::Result<(PathBuf, fs::File)> {
     Ok((folder.join("application.ini"), usage))
 }
 
-pub fn frames(profile: &Path) -> PathBuf {
-    profile.with_file_name("gecko-frames")
+fn frames(profile: &Path) -> io::Result<PathBuf> {
+    let parent = profile.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    for entry in fs::read_dir(parent)?.flatten() {
+        let name = entry.file_name();
+        let ours = name.to_str().and_then(|s| s.strip_prefix("gecko-frames-")).is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+        if (name == "gecko-frames" || ours) && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            // On Windows a previous mapping may still be going away.
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    let folder = parent.join(format!("gecko-frames-{}", crate::link::random()?));
+    let builder = &mut fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
+    builder.create(&folder)?;
+    Ok(folder)
 }
 
-fn grounds(profile: &Path) -> Grounds {
-    Grounds { kind: Kind::Web, read: vec![profile.with_file_name("picked")], write: vec![profile.into()], share: vec![frames(profile)], others: vec![] }
+fn grounds(profile: &Path, shared: &Path) -> Grounds {
+    Grounds { kind: Kind::Gecko, read: vec![profile.with_file_name("picked")], write: vec![profile.into()], share: vec![shared.into()], others: vec![] }
 }
 
 pub struct Child {
@@ -106,6 +120,7 @@ pub struct Child {
     #[cfg(windows)]
     process: coy_engine_fence::Child,
     _application: fs::File,
+    pub frames: PathBuf,
 }
 
 impl Child {
@@ -122,17 +137,7 @@ impl Child {
             }
         }
         let (app, usage) = install(folder).map_err(failed)?;
-        let shared = frames(profile);
-        if let Ok(info) = shared.symlink_metadata() {
-            if !info.is_dir() {
-                return Err(EngineError("the folder for Gecko's frames is not a directory".into()));
-            }
-            fs::remove_dir_all(&shared).map_err(failed)?;
-        }
-        let builder = &mut fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
-        builder.create(&shared).map_err(failed)?;
+        let shared = frames(profile).map_err(failed)?;
         let program = folder.join(if cfg!(windows) { "firefox.exe" } else { "firefox-bin" });
         if !program.is_absolute() || !program.is_file() {
             return Err(EngineError("Gecko's program is not in its folder".into()));
@@ -179,7 +184,7 @@ impl Child {
         for key in ["TMPDIR", "TEMP", "TMP"] {
             command.env(key, profile.join("own-temp"));
         }
-        let (child, how, log) = launch(command, profile, usage).map_err(failed)?;
+        let (child, how, log) = launch(command, profile, usage, shared).map_err(failed)?;
         std::thread::Builder::new().spawn(move || log_lines(log)).map_err(failed)?;
         Ok((child, how))
     }
@@ -223,18 +228,22 @@ fn log_lines(mut stream: BufReader<io::PipeReader>) {
 type Launched = (Child, String, BufReader<io::PipeReader>);
 
 #[cfg(windows)]
-fn launch(command: Command, profile: &Path, usage: fs::File) -> io::Result<Launched> {
-    let (process, log) = coy_engine_fence::start_child(&grounds(profile), &command)?;
-    Ok((Child { process, _application: usage }, "low level, restricted token with the person's name, private desktop and job".into(), BufReader::new(log)))
+fn launch(command: Command, profile: &Path, usage: fs::File, shared: PathBuf) -> io::Result<Launched> {
+    let (process, log) = coy_engine_fence::start_child(&grounds(profile, &shared), &command)?;
+    Ok((
+        Child { process, _application: usage, frames: shared },
+        "low level, restricted token with the person's name, private desktop and job".into(),
+        BufReader::new(log),
+    ))
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn launch(_: Command, _: &Path, _: fs::File) -> io::Result<Launched> {
+fn launch(_: Command, _: &Path, _: fs::File, _: PathBuf) -> io::Result<Launched> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(target_os = "linux")]
-fn launch(command: Command, _: &Path, usage: fs::File) -> io::Result<Launched> {
+fn launch(command: Command, _: &Path, usage: fs::File, shared: PathBuf) -> io::Result<Launched> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     let (reader, writer) = io::pipe()?;
@@ -244,6 +253,7 @@ fn launch(command: Command, _: &Path, usage: fs::File) -> io::Result<Launched> {
         .arg(command.get_program())
         .args(command.get_args())
         .env_clear()
+        .env("COY_GECKO_FRAMES", &shared)
         .envs(command.get_envs().filter_map(|(k, v)| Some((k, v?))))
         .current_dir("/")
         .process_group(0)
@@ -251,7 +261,7 @@ fn launch(command: Command, _: &Path, usage: fs::File) -> io::Result<Launched> {
         .stdout(writer.try_clone()?)
         .stderr(writer)
         .spawn()?;
-    let child = Child { process, _application: usage };
+    let child = Child { process, _application: usage, frames: shared };
     let mut log = BufReader::new(reader);
     let mut first = String::new();
     log.by_ref().take(4096).read_line(&mut first)?;
@@ -308,7 +318,8 @@ pub fn exec(parent: &str, program: &Path, arguments: &[std::ffi::OsString]) -> R
     }
     let profile = Path::new(arguments.last().ok_or("no profile")?);
     let port = std::env::var("COY_GECKO_AT").ok().and_then(|a| a.parse::<std::net::SocketAddr>().ok()).ok_or("no listener")?.port();
-    let how = coy_engine_fence::enter_child(&grounds(profile), program.parent().ok_or("no program folder")?, port).map_err(|error| error.0)?;
+    let shared = PathBuf::from(std::env::var_os("COY_GECKO_FRAMES").ok_or("no frame folder")?);
+    let how = coy_engine_fence::enter_child(&grounds(profile, &shared), program.parent().ok_or("no program folder")?, port).map_err(|error| error.0)?;
     eprintln!("fenced: {how}");
     Err(Command::new(program).args(arguments).exec().to_string())
 }
@@ -316,6 +327,22 @@ pub fn exec(parent: &str, program: &Path, arguments: &[std::ffi::OsString]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_start_has_its_own_frame_folder() {
+        let place = std::env::temp_dir().join(crate::link::random().unwrap());
+        let profile = place.join("profile");
+        fs::create_dir_all(&profile).unwrap();
+        let other = place.join("gecko-frames-unrelated");
+        fs::create_dir(&other).unwrap();
+        let previous = frames(&profile).unwrap();
+        let shared = frames(&profile).unwrap();
+        assert!(shared.is_dir() && !previous.exists() && other.exists());
+        let own = grounds(&profile, &shared);
+        assert_eq!(own.kind, Kind::Gecko);
+        assert_eq!(own.share, [shared]);
+        fs::remove_dir_all(place).unwrap();
+    }
 
     #[test]
     fn another_installation_stays_while_anyone_reads_it() {

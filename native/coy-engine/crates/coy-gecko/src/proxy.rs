@@ -170,7 +170,11 @@ impl Proxy {
                 }
                 let reason = serde_json::to_string(&why)?;
                 let word = reason.trim_matches('"');
-                return write!(client.get_mut(), "HTTP/1.1 403 Forbidden\r\nCoy-Why: {word}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                // A redirect can finish before the host's stop reaches Gecko. Keep the previous document when the address belongs elsewhere.
+                let shows = self.guest.map_or(coy_page_link::Shows::Web, Part::shows);
+                let elsewhere = if shows.takes(&url) { "" } else { "Coy-Elsewhere: 1\r\n" };
+                write!(client.get_mut(), "HTTP/1.1 403 Forbidden\r\nCoy-Why: {word}\r\n{elsewhere}")?;
+                return client.get_mut().write_all(b"Connection: close\r\nContent-Length: 0\r\n\r\n");
             }
         };
         self.reason(&url);

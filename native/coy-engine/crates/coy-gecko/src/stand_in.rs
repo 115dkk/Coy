@@ -35,9 +35,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some("key") => json!({"type":"copied","page":page,"text":said["text"]}),
             Some("close") => {
                 fs::write(profile.join("closed"), "yes")?;
+                json!({"type":"closed","page":page})
+            }
+            Some("reload") => {
+                writeln!(stream, "{}", json!({"type":"nonsense"}))?;
+                writeln!(stream, "{}", json!({"type":"frame","page":page,"number":1,"width":1280,"height":900,"x":0,"y":0,"w":1,"h":1}))?;
+                for id in 1..=65 {
+                    writeln!(stream, "{}", json!({"type":"dialog","kind":"alert","id":id,"page":page,"message":"question"}))?;
+                }
                 continue;
             }
-            Some("reload") => json!({"type":"nonsense"}),
+            Some("leave") if said["id"] == 65 => json!({"type":"copied","page":page,"text":"left"}),
+            Some("stop") => json!({"type":"caret","page":2}),
             Some("end") => break,
             _ => continue,
         };
