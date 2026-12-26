@@ -42,7 +42,19 @@ sealed interface Link {
     data class Ended(val why: End) : Link
 }
 
-enum class From { Home, Outside, Vpn }
+enum class From {
+    Home,
+    Outside,
+    Vpn,
+
+    /** In a network that this phone makes: over USB, or as a hotspot. */
+    Cable,
+    Hotspot,
+    ;
+
+    /** Nothing goes over the phone's own connection, whatever that costs. */
+    val near get() = this == Cable || this == Hotspot
+}
 
 /** Why the last try failed, as far as the person can do something about it. */
 enum class Trouble {

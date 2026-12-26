@@ -7,16 +7,16 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::code::Code;
-use super::conversation::{Phone, Press, Step};
+use super::conversation::{DIGITS, Phone, Press, Step};
 use super::layout::{Layout, Measure, Part, Rect, Sizes, Style};
-use super::pages::{Action, Bond, ESC, Figure, Page, grouped};
+use super::pages::{Action, Bond, ESC, Figure, Page};
 use crate::fonts::{self, Fonts};
 use crate::theme::AppTheme;
 
 fn weight(style: Style) -> FontWeight {
     match style {
         Style::Title => fonts::TITLE,
-        Style::Name | Style::PhoneName | Style::Button | Style::Digits => fonts::LABEL,
+        Style::Name | Style::PhoneName | Style::Button => fonts::LABEL,
         _ => fonts::BODY,
     }
 }
@@ -51,6 +51,8 @@ pub struct Card<'a> {
     pub code: Option<Rc<Code>>,
     /// A press the core has not answered yet: until then only the way out can be pressed.
     pub pressed: Option<Press>,
+    /// The digits so far.
+    pub typed: &'a str,
     pub focus: &'a dyn Fn(Press) -> FocusHandle,
     pub on_press: OnPress,
     pub scroll: &'a ScrollHandle,
@@ -107,7 +109,7 @@ impl Card<'_> {
             let spot = at(*rect);
             Some(match part {
                 Part::Title => self.set(spot, Style::Title).child(self.page.title.clone()),
-                Part::Lead => self.set(spot, Style::Lead).text_color(app.text_soft).child(self.page.lead.clone()?),
+                Part::Lead => self.set(spot, Style::Lead).text_color(if self.page.wrong { app.danger } else { app.text_soft }).child(self.page.lead.clone()?),
                 Part::Phone => self.phone(spot, self.page.phone.as_ref()?, app),
                 Part::Badge(at) => self
                     .set(spot, Style::Note)
@@ -165,29 +167,35 @@ impl Card<'_> {
         let plate = at(rect).rounded(app.radius_xl).bg(app.bg_layer_1).border_1().border_color(app.border_muted);
         match (&self.page.figure, self.step) {
             (Figure::Devices(bond), _) => plate.child(devices(*bond, app)).into_any_element(),
-            (Figure::Digits, Step::Compare { code, .. }) => {
-                let (first, second) = grouped(code);
-                let Some(digits) = &self.layout.digits else { return plate.into_any_element() };
-                let groups = [first, second].into_iter().zip(digits.groups).map(|(group, rect)| {
-                    at(rect)
+            (Figure::Digits, _) => {
+                let Some(entry) = &self.layout.entry else { return plate.into_any_element() };
+                let next = self.typed.len();
+                let fields = entry.fields.iter().enumerate().map(|(at_field, rect)| {
+                    let edge = if at_field == next && self.pressed.is_none() { app.accent_ink } else { app.border_strong };
+                    at(*rect)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .whitespace_nowrap()
-                        .text_size(px(digits.size))
-                        .line_height(px(rect.height))
-                        .font_weight(weight(Style::Digits))
-                        .child(group)
+                        .rounded(app.radius_md)
+                        .bg(app.popup_bg)
+                        .border_1()
+                        .border_color(edge)
+                        .text_size(px(entry.size))
+                        .line_height(px(rect.height - 2.))
+                        .font_weight(fonts::LABEL)
+                        .children(self.typed.get(at_field..=at_field).map(|digit| SharedString::from(digit.to_owned())))
                 });
-                div()
-                    .id("digits")
-                    .role(Role::Label)
-                    .aria_label(SharedString::from(code.clone()))
-                    .absolute()
-                    .inset_0()
-                    .child(plate)
-                    .children(groups)
-                    .into_any_element()
+                let keys = entry.keys.iter().map(|(press, rect)| {
+                    let (label, face) = match press {
+                        Press::Digit(digit) => (SharedString::from(digit.to_string()), SharedString::from(digit.to_string()).into_any_element()),
+                        _ => (self.page.erase.clone(), Icon::new(IconName::ArrowLeft).size(px(self.sizes.badge() * 0.8)).into_any_element()),
+                    };
+                    self.button(*press, label, *rect, false, self.pressed.is_none(), app).child(face)
+                });
+                let typed = SharedString::from(self.typed.to_owned());
+                let fields =
+                    div().id("digits").role(Role::TextInput).aria_label(self.page.title.clone()).aria_value(typed).absolute().inset_0().children(fields);
+                div().absolute().inset_0().child(plate).child(fields).children(keys).into_any_element()
             }
             (Figure::Code { renew }, _) => {
                 // White in both themes. On a white card it needs an edge to be seen as the same field as the others.
@@ -205,7 +213,6 @@ impl Card<'_> {
                 });
                 div().absolute().inset_0().child(field.children(modules)).children(over).into_any_element()
             }
-            (Figure::Digits, _) => plate.into_any_element(),
         }
     }
 
@@ -213,7 +220,8 @@ impl Card<'_> {
     fn action(&self, action: &Action, rect: Rect, ring: Hsla, app: &AppTheme) -> AnyElement {
         let meanwhile = action.meanwhile.as_ref().filter(|_| self.pressed == Some(action.press));
         let label = meanwhile.unwrap_or(&action.label).clone();
-        self.button(action.press, label.clone(), rect, action.leads, self.pressed.is_none(), app)
+        let ready = self.pressed.is_none() && (action.press != Press::Connect || self.typed.len() == DIGITS);
+        self.button(action.press, label.clone(), rect, action.leads, ready, app)
             .focus_visible(move |style| style.border_color(ring))
             .child(label)
             .into_any_element()
@@ -300,7 +308,7 @@ fn devices(bond: Bond, app: &AppTheme) -> impl IntoElement {
             shape(75., 104., 120., 66., 6., quiet.opacity(0.18), 1.5, quiet);
             shape(85., 116., 42., 5., 2.5, quiet, 0., none);
             shape(85., 127., 30., 5., 2.5, quiet.opacity(0.6), 0., none);
-            shape(85., 153., 24., 7., 3.5, if bond == Bond::None { quiet } else { accent }, 0., none);
+            shape(85., 153., 24., 7., 3.5, if matches!(bond, Bond::None | Bond::Plugged) { quiet } else { accent }, 0., none);
             // Something of a code on the card: three corners and a few modules.
             let code = if bond == Bond::Looking { ink } else { quiet };
             for (x, y) in [(145., 114.), (171., 114.), (145., 140.)] {
@@ -322,10 +330,22 @@ fn devices(bond: Bond, app: &AppTheme) -> impl IntoElement {
                     }
                 }
                 Bond::Made => shape(224., 176., 42., 42., 21., made, 0., none),
+                Bond::Plugged => shape(238., 270., 14., 13., 3., ink, 0., none),
                 Bond::None => shape(231., 195., 28., 4., 2., quiet, 0., none),
             }
+            let spot = |x: f32, y: f32| point(field.left() + px(x * unit), field.top() + px(y * unit));
+            if bond == Bond::Plugged {
+                let mut cable = PathBuilder::stroke(px(4. * unit));
+                cable.move_to(spot(135., 224.));
+                cable.line_to(spot(135., 274.));
+                cable.curve_to(spot(159., 298.), spot(135., 298.));
+                cable.line_to(spot(221., 298.));
+                cable.curve_to(spot(245., 283.), spot(245., 298.));
+                if let Ok(cable) = cable.build() {
+                    window.paint_path(cable, accent);
+                }
+            }
             if bond == Bond::Made {
-                let spot = |x: f32, y: f32| point(field.left() + px(x * unit), field.top() + px(y * unit));
                 let mut tick = PathBuilder::stroke(px(4. * unit));
                 tick.move_to(spot(235., 198.));
                 tick.line_to(spot(242.5, 205.));

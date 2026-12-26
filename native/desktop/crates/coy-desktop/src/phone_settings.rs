@@ -46,7 +46,7 @@ const UNREAD: &str = "Couldn't load settings.";
 const STEPS: [&str; 3] = [
     "Connect the phone to the same network (Wi-Fi) as this computer, then open Coy on it.",
     "A QR code appears over the whole screen. Scan it with Coy on the phone.",
-    "Check that the phone and this computer show the same number, then press [They match] here.",
+    "Type the number that then appears on the phone here.",
 ];
 
 /// A port is saved once the person has not changed it for this long, or has left the field.
@@ -811,6 +811,5 @@ mod tests {
         ]) {
             assert_ne!(ko.t(text), text);
         }
-        assert!(ko.t(STEPS[2]).contains(&*ko.t("They match")), "the step names the button by what is written on it");
     }
 }

@@ -2,6 +2,7 @@
 //! each text comes out. The card is one size on all steps: nothing jumps when the step changes, and the way out stays where it was.
 //! The text scrolls where the screen is too small for it. The code, the digits and the buttons never do.
 
+use super::conversation::{DIGITS, Press};
 use super::pages::{Action, ESC, Figure, Page};
 use crate::theme::AppTheme;
 
@@ -14,7 +15,6 @@ const GAP: f32 = 40.;
 const TEXT: f32 = 400.;
 const WIDEST_TEXT: f32 = 480.;
 const LEAST_TEXT: f32 = 300.;
-const DIGITS: f32 = 60.;
 
 /// A monitor in logical pixels, and its scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,7 +54,6 @@ pub enum Style {
     PhoneModel,
     Button,
     Key,
-    Digits,
 }
 
 /// The size and the line of each [`Style`], from the desktop's own with the person's text size in them.
@@ -99,7 +98,6 @@ impl Sizes {
             Style::Lead | Style::Step | Style::PhoneName => self.body,
             Style::Note | Style::PhoneModel => self.meta,
             Style::Key => (self.micro, self.ui.1),
-            Style::Digits => (DIGITS, DIGITS * 1.2),
         }
     }
 
@@ -138,7 +136,7 @@ pub struct Layout {
     pub figure: Rect,
     /// What lies on a code that ran out, where the code is large enough for it. Otherwise the button is the last of `actions`.
     pub renew: Option<Renew>,
-    pub digits: Option<Digits>,
+    pub entry: Option<Entry>,
     /// The plate the buttons stand on.
     pub footer: Rect,
     pub way_out: Rect,
@@ -159,11 +157,13 @@ pub struct Renew {
     pub button: Rect,
 }
 
-/// The six digits: their size, and a box for each group.
+/// Where the six digits are typed: a field for each, and under them the keys for whoever has no keyboard. The keys go where the figure
+/// is too small for them.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Digits {
+pub struct Entry {
     pub size: f32,
-    pub groups: [Rect; 2],
+    pub fields: [Rect; DIGITS],
+    pub keys: Vec<(Press, Rect)>,
 }
 
 struct Setter<'a> {
@@ -401,7 +401,7 @@ impl Frame {
             text_height,
             parts: parts.into_iter().map(|(part, rect)| (part, self.square(rect))).collect(),
             renew: renew.map(|renew| Renew { line: self.square(renew.line), button: self.square(renew.button) }),
-            digits: (page.figure == Figure::Digits).then(|| digits(measure, figure)),
+            entry: (page.figure == Figure::Digits).then(|| entry(figure, |rect| self.square(rect))),
             figure,
             footer: Rect { height: card.bottom() - footer.y, ..footer },
             way_out: self.on_card(pad, last_row, self.way_out, self.button),
@@ -429,18 +429,31 @@ fn renew(set: &Setter<'_>, page: &Page, figure: Rect) -> Option<Renew> {
     })
 }
 
-/// The digits as large as the field allows: the two groups side by side, and in a small field one below the other.
-fn digits(measure: &Measure<'_>, figure: Rect) -> Digits {
-    // The widest there is, so that the size does not depend on the number.
-    let group = ["000", "444", "888"].map(|digits| measure(digits, Style::Digits, None).0).into_iter().fold(0., f32::max);
-    let (gap, line) = (DIGITS * 0.4, DIGITS * 1.2);
-    let room = figure.width - (figure.width / 8.).min(40.);
-    let (abreast, stacked) = ((room / (2. * group + gap)).min(1.), (room / group).min(figure.height / (2. * line)).min(1.));
-    let stacks = abreast * DIGITS < 28. && stacked > abreast;
-    let share = if stacks { stacked } else { abreast };
-    let (width, height, gap) = ((group * share).ceil(), line * share, gap * share);
-    let whole = if stacks { (width, 2. * height) } else { (2. * width + gap, height) };
-    let (x, y) = (figure.x + (figure.width - whole.0) / 2., figure.y + (figure.height - whole.1) / 2.);
-    let second = if stacks { (x, y + height) } else { (x + width + gap, y) };
-    Digits { size: DIGITS * share, groups: [(x, y), second].map(|(x, y)| Rect { x, y, width, height }) }
+fn entry(figure: Rect, square: impl Fn(Rect) -> Rect) -> Entry {
+    let (edge, gap) = ((figure.width / 16.).min(20.), (figure.width / 50.).min(6.));
+    let width = figure.width - 2. * edge;
+    // The two groups of three stand a little apart, as one reads them out. Where that makes them tiny, one stands below the other.
+    let middle = 2. * gap;
+    let abreast = (width - 5. * gap - middle) / DIGITS as f32;
+    let rows = if abreast < 24. { 2 } else { 1 };
+    let field = if rows == 2 { (width - 2. * gap) / 3. } else { abreast }.max(0.);
+    let tall = (field * 1.25).min((figure.height - 2. * edge - (rows - 1) as f32 * gap) / rows as f32).max(0.);
+    let all = rows as f32 * tall + (rows - 1) as f32 * gap;
+    let key = (figure.height - all - 3. * edge - 3. * gap) / 4.;
+    let has_keys = key >= 28.;
+    let top = if has_keys { figure.y + edge } else { figure.y + (figure.height - all) / 2. };
+    let fields = std::array::from_fn(|at| {
+        let (group, place) = (at / 3, at % 3);
+        let (row, column) = if rows == 2 { (group, place) } else { (0, at) };
+        let x = figure.x + edge + column as f32 * (field + gap) + if rows == 1 { group as f32 * middle } else { 0. };
+        square(Rect { x, y: top + row as f32 * (tall + gap), width: field, height: tall })
+    });
+    let wide = (width - 2. * gap) / 3.;
+    let on = |row: usize, column: usize| {
+        let (x, y) = (figure.x + edge + column as f32 * (wide + gap), top + all + edge + row as f32 * (key + gap));
+        square(Rect { x, y, width: wide, height: key })
+    };
+    let digits = (1..=9u8).map(|digit| (Press::Digit(digit), on(usize::from(digit - 1) / 3, usize::from(digit - 1) % 3)));
+    let keys = digits.chain([(Press::Digit(0), on(3, 1)), (Press::Erase, on(3, 2))]);
+    Entry { size: field.min(tall) * 0.66, fields, keys: if has_keys { keys.collect() } else { Vec::new() } }
 }

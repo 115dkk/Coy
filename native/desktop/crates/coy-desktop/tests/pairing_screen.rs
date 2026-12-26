@@ -26,7 +26,9 @@ fn steps() -> Vec<Step> {
     let phone = || Phone { name: "민지의 아주 오래 써 온 Galaxy Z Fold7 회사 업무용 두 번째 휴대폰".into(), model: "SM-F966N".into() };
     let code = |expired| Step::Code { invitation: "coy-pair:1:abc".into(), expired };
     let ends = [Reason::Different, Reason::Expired, Reason::Left, Reason::Failed].map(Step::Ended);
-    let first = [Step::Intro, code(false), code(true), Step::Compare { code: "482913".into(), phone: phone() }, Step::Paired(phone())];
+    let cable = |code| Step::Cable { code };
+    let digits = |again| Step::Digits { phone: phone(), again };
+    let first = [Step::Intro, code(false), code(true), cable(false), cable(true), digits(false), digits(true), Step::Paired(phone())];
     first.into_iter().chain(ends).collect()
 }
 
@@ -64,7 +66,7 @@ impl Case<'_> {
                 faults.push(what.to_owned());
             }
         };
-        let Layout { card, name, text, text_height, parts, figure, renew, digits, footer, way_out, actions, .. } = self.layout;
+        let Layout { card, name, text, text_height, parts, figure, renew, entry, footer, way_out, actions, .. } = self.layout;
         let screen = Rect { x: 0., y: 0., width: self.area.width, height: self.area.height };
         // A monitor of 1280 × 720 logical pixels or more, either way up.
         let ample = self.area.width.max(self.area.height) >= 1280. && self.area.width.min(self.area.height) >= 720.;
@@ -125,7 +127,8 @@ impl Case<'_> {
             hold(whole <= side, "the code is larger than its field");
             hold(!ample || whole as f32 / self.area.scale >= 240., "a small code");
         }
-        for rect in renew.iter().flat_map(|renew| [&renew.line, &renew.button]).chain(digits.iter().flat_map(|digits| &digits.groups)) {
+        let typed: Vec<&Rect> = entry.iter().flat_map(|entry| entry.fields.iter().chain(entry.keys.iter().map(|(_, rect)| rect))).collect();
+        for rect in renew.iter().flat_map(|renew| [&renew.line, &renew.button]).chain(typed.iter().copied()) {
             hold(inside(rect, figure), "something reaches out of the figure");
         }
         if let (Some(renew), Figure::Code { renew: Some((line, action)) }) = (renew, &self.page.figure) {
@@ -133,11 +136,16 @@ impl Case<'_> {
             hold(label(&action.label) + 4. <= renew.button.width, "the button for a new code is cut");
             hold((self.measure)(line, Style::Note, Some(renew.line.width)).1 <= renew.line.height + 1. / self.area.scale, "the line over the button is cut");
         }
-        hold(digits.is_some() == (self.page.figure == Figure::Digits), "digits");
-        if let Some(digits) = digits {
-            hold(!overlap(&digits.groups[0], &digits.groups[1]) && digits.size >= 24., "digits too small to compare at a glance");
+        hold(entry.is_some() == (self.page.figure == Figure::Digits), "digits");
+        if let Some(entry) = entry {
+            for (at, rect) in typed.iter().enumerate() {
+                hold(!typed[..at].iter().any(|other| overlap(rect, other)), &format!("field or key {at} lies on another"));
+            }
+            hold(entry.size >= 10. && (!ample || entry.size >= 20.), "digits too small to read");
+            hold(entry.keys.iter().all(|(_, key)| key.width >= 24. && key.height >= 24.), "a key too small to press");
+            hold(entry.keys.len() == if ample { 11 } else { entry.keys.len().min(11) }, "no keypad on a monitor of ordinary size");
         }
-        for rect in blocks.into_iter().chain(buttons) {
+        for rect in blocks.into_iter().chain(buttons).chain(typed) {
             let whole = |value: f32| ((value * self.area.scale).round() - value * self.area.scale).abs() < 0.02;
             hold(whole(rect.x) && whole(rect.y) && whole(rect.width) && whole(rect.height), "an edge between two pixels");
         }
@@ -190,7 +198,7 @@ fn every_card_is_whole(cx: &mut App) {
             }
         }
     }
-    assert_eq!(cards, 6 * 12 * 7 * 7 * 9);
+    assert_eq!(cards, 6 * 12 * 7 * 7 * 12);
     let count = faults.len();
     faults.truncate(40);
     assert!(faults.is_empty(), "{count} faults, the first of them:\n{}", faults.join("\n"));

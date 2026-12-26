@@ -32,6 +32,13 @@
     <string name="book_damaged">연결한 컴퓨터 목록을 읽을 수 없습니다</string>
     <string name="book_damaged_why">파일이 손상되어 목록을 새로 만들었습니다. 컴퓨터를 다시 연결하세요.</string>
     <string name="book_newer_why">이 앱보다 새 버전에서 저장한 컴퓨터 목록이어서 읽을 수 없습니다.</string>
+    <string name="by_cable">USB 케이블로 연결</string>
+    <string name="cable_cost">USB 테더링이 켜져 있는 동안 컴퓨터가 이 휴대폰의 모바일 데이터로 인터넷을 쓸 수 있습니다.</string>
+    <string name="cable_on">USB 테더링 켜짐</string>
+    <string name="cable_open">테더링 설정 열기</string>
+    <string name="cable_plug">USB 케이블로 휴대폰과 컴퓨터를 연결하세요.</string>
+    <string name="cable_scan">컴퓨터 화면의 코드를 스캔하세요.</string>
+    <string name="cable_turn_on">USB 테더링을 켜세요.</string>
     <string name="camera">카메라</string>
     <string name="camera_settings">휴대폰 설정에서 Coy의 카메라 권한을 허용하세요</string>
     <string name="cancel">취소</string>
@@ -59,6 +66,8 @@
     <string name="connect_again">다시 연결</string>
     <string name="connect_computer">컴퓨터 연결</string>
     <string name="connected">연결됨</string>
+    <string name="connected_cable">USB 케이블로 연결됨</string>
+    <string name="connected_hotspot">이 휴대폰의 핫스팟으로 연결됨</string>
     <string name="connected_outside">다른 네트워크에서 연결됨</string>
     <string name="connected_vpn">VPN으로 연결됨</string>
     <string name="connecting">연결하는 중…</string>
@@ -666,8 +675,8 @@
     <string name="pair_camera_settings">휴대폰 설정에서 Coy의 카메라 권한을 허용하세요. 컴퓨터 화면의 코드를 읽을 때 사용합니다.</string>
     <string name="pair_camera_why">컴퓨터 화면의 코드를 읽을 때 사용합니다.</string>
     <string name="pair_cancelled">컴퓨터에서 연결을 취소했습니다</string>
-    <string name="pair_compare">컴퓨터의 숫자와 같은지 확인하세요</string>
-    <string name="pair_compare_how">6자리가 모두 같으면 컴퓨터에서 ‘같습니다’를, 하나라도 다르면 ‘다릅니다’를 누르세요.</string>
+    <string name="pair_compare">컴퓨터에 이 숫자를 입력하세요</string>
+    <string name="pair_compare_how">코드가 있던 화면에 입력하는 칸이 나타납니다. 나타나지 않으면 취소하고 다시 시작하세요.</string>
     <string name="pair_done">%1$s에 연결했습니다</string>
     <string name="pair_done_how">이제 이 휴대폰에서 대화를 이어 가고, 새 작업을 시작하고, 요청에 답할 수 있습니다.</string>
     <string name="pair_expired">코드를 쓸 수 있는 시간이 지났습니다</string>
@@ -687,7 +696,7 @@
     <string name="pair_start_anew">다시 연결하려면 컴퓨터의 Coy에서 연결을 새로 시작하세요.</string>
     <string name="pair_timed_out">확인할 시간이 지났습니다</string>
     <string name="pair_unreachable">컴퓨터에 연결할 수 없습니다</string>
-    <string name="pair_unreachable_why">휴대폰과 컴퓨터가 같은 네트워크(Wi-Fi)에 있는지, 컴퓨터의 방화벽이 Coy를 막고 있지 않은지 확인한 뒤 새 코드를 스캔하세요.</string>
+    <string name="pair_unreachable_why">휴대폰과 컴퓨터가 같은 네트워크(Wi-Fi)에 있는지, 컴퓨터의 방화벽이 Coy를 막고 있지 않은지 확인한 뒤 새 코드를 스캔하세요. 같은 네트워크를 쓸 수 없으면 USB 케이블로 연결하세요.</string>
     <string name="pair_used">이미 사용한 코드입니다</string>
     <string name="pair_version">Coy의 버전이 서로 맞지 않습니다</string>
     <string name="pair_version_why">컴퓨터의 Coy와 이 앱을 모두 업데이트한 뒤 다시 연결하세요.</string>

@@ -32,6 +32,13 @@
     <string name="book_damaged">The list of your computers couldn’t be read</string>
     <string name="book_damaged_why">The file was damaged, so the list starts anew. Connect your computers again.</string>
     <string name="book_newer_why">A newer version of this app saved the list of your computers, and this one can’t read it.</string>
+    <string name="by_cable">Connect with a USB cable</string>
+    <string name="cable_cost">While USB tethering is on, the computer can use this phone’s mobile data for the internet.</string>
+    <string name="cable_on">USB tethering is on</string>
+    <string name="cable_open">Open tethering settings</string>
+    <string name="cable_plug">Plug the phone into the computer with a USB cable.</string>
+    <string name="cable_scan">Scan the code on the computer’s screen.</string>
+    <string name="cable_turn_on">Turn on USB tethering.</string>
     <string name="camera">Camera</string>
     <string name="camera_settings">Allow the camera for Coy in your phone’s settings</string>
     <string name="cancel">Cancel</string>
@@ -60,6 +67,8 @@
     <string name="connect_again">Connect again</string>
     <string name="connect_computer">Connect a computer</string>
     <string name="connected">Connected</string>
+    <string name="connected_cable">Connected by USB cable</string>
+    <string name="connected_hotspot">Connected through this phone’s hotspot</string>
     <string name="connected_outside">Connected from another network</string>
     <string name="connected_vpn">Connected through a VPN</string>
     <string name="connecting">Connecting…</string>
@@ -699,8 +708,8 @@
     <string name="pair_camera_settings">Allow the camera for Coy in your phone’s settings. It is used to read the code on your computer’s screen.</string>
     <string name="pair_camera_why">It is used to read the code on your computer’s screen.</string>
     <string name="pair_cancelled">Connecting was cancelled on the computer</string>
-    <string name="pair_compare">Check that the computer shows the same number</string>
-    <string name="pair_compare_how">If all six digits are the same, press “They match” on the computer. If any of them differs, press “They differ”.</string>
+    <string name="pair_compare">Type this number on the computer</string>
+    <string name="pair_compare_how">The computer asks for it where the code was. If it doesn’t, cancel and start again.</string>
     <string name="pair_done">Connected to %1$s</string>
     <string name="pair_done_how">You can now continue conversations, start tasks and answer requests from this phone.</string>
     <string name="pair_expired">The code has expired</string>
@@ -720,7 +729,7 @@
     <string name="pair_start_anew">To connect, start again in Coy on the computer.</string>
     <string name="pair_timed_out">The numbers were not confirmed in time</string>
     <string name="pair_unreachable">Can’t connect to the computer</string>
-    <string name="pair_unreachable_why">Check that the phone and the computer are on the same network (Wi-Fi) and that the computer’s firewall isn’t blocking Coy. Then scan a new code.</string>
+    <string name="pair_unreachable_why">Check that the phone and the computer are on the same network (Wi-Fi) and that the computer’s firewall isn’t blocking Coy. Then scan a new code. Without a common network, use a USB cable.</string>
     <string name="pair_used">This code has already been used</string>
     <string name="pair_version">The versions of Coy don’t match</string>
     <string name="pair_version_why">Update Coy on the computer and this app, then connect again.</string>

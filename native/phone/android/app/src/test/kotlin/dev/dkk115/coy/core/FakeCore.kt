@@ -74,6 +74,12 @@ class FakeCore {
             asked += "more"
         }
 
+        var own = emptyList<OwnNetwork>()
+
+        override fun setOwnNetworks(networks: List<OwnNetwork>) {
+            own = networks
+        }
+
         override fun networkChanged() {
             asked += "network"
             onNetwork()

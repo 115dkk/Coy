@@ -14,8 +14,11 @@ pub const MAX_LINE_BYTES: u64 = 4096;
 const MAX_INVITATION_CHARS: usize = 512;
 
 /// A press this soon after a step came up was meant for the one before: the second click of a double click, or one on "Make a new
-/// code" that lands on "They match". The way out is not held back.
+/// code" that lands on another button. The way out is not held back.
 pub const SETTLE: Duration = Duration::from_millis(400);
+
+/// How many digits the phone shows.
+pub const DIGITS: usize = 6;
 
 /// How the person's Coy looks.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -51,7 +54,8 @@ pub enum Line {
     Look(Look),
     Intro {},
     Code { invitation: String },
-    Compare { code: String, phone: Phone },
+    Cable { code: bool },
+    Digits { phone: Phone, again: bool },
     Paired { phone: Phone },
     Ended { reason: Reason },
     Bye {},
@@ -64,7 +68,8 @@ impl fmt::Debug for Line {
             Line::Look(_) => "look",
             Line::Intro {} => "intro",
             Line::Code { .. } => "code",
-            Line::Compare { .. } => "compare",
+            Line::Cable { .. } => "cable",
+            Line::Digits { .. } => "digits",
             Line::Paired { .. } => "paired",
             Line::Ended { .. } => "ended",
             Line::Bye {} => "bye",
@@ -78,7 +83,6 @@ impl Line {
         let line: Line = serde_json::from_slice(line).map_err(|_| "a line this screen does not know")?;
         let sound = match &line {
             Line::Code { invitation } => (1..=MAX_INVITATION_CHARS).contains(&invitation.len()) && invitation.bytes().all(|byte| byte.is_ascii_graphic()),
-            Line::Compare { code, .. } => code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()),
             _ => true,
         };
         if sound { Ok(line) } else { Err("a code that is none") }
@@ -90,6 +94,8 @@ impl Line {
 pub enum Said {
     Ready,
     Alive,
+    /// The six digits that the person has read off the phone.
+    Typed(u32),
     Pressed(Press),
 }
 
@@ -98,22 +104,31 @@ pub enum Said {
 pub enum Press {
     Start,
     NewCode,
-    Matches,
-    Differs,
+    Cable,
+    /// A digit of the keypad on the screen.
+    Digit(u8),
+    Erase,
+    /// The six digits are typed.
+    Connect,
     Leave,
 }
 
 impl Said {
-    pub fn line(self) -> &'static str {
-        match self {
-            Said::Ready => "{\"type\":\"ready\"}\n",
-            Said::Alive => "{\"type\":\"alive\"}\n",
-            Said::Pressed(Press::Start) => "{\"type\":\"start\"}\n",
-            Said::Pressed(Press::NewCode) => "{\"type\":\"newCode\"}\n",
-            Said::Pressed(Press::Matches) => "{\"type\":\"matches\"}\n",
-            Said::Pressed(Press::Differs) => "{\"type\":\"differs\"}\n",
-            Said::Pressed(Press::Leave) => "{\"type\":\"leave\"}\n",
-        }
+    pub fn line(self) -> String {
+        let word = match self {
+            Said::Ready => "ready",
+            Said::Alive => "alive",
+            Said::Typed(digits) => return format!("{{\"type\":\"typed\",\"code\":\"{digits:06}\"}}\n"),
+            Said::Pressed(press) => match press {
+                Press::Start => "start",
+                Press::NewCode => "newCode",
+                Press::Cable => "cable",
+                Press::Leave => "leave",
+                // They change what is typed, and go to nobody.
+                Press::Digit(_) | Press::Erase | Press::Connect => "alive",
+            },
+        };
+        format!("{{\"type\":\"{word}\"}}\n")
     }
 }
 
@@ -126,21 +141,26 @@ pub enum Step {
         invitation: String,
         expired: bool,
     },
-    Compare {
-        code: String,
+    /// How to connect the phone by cable. `code`: there is a code to go back to.
+    Cable {
+        code: bool,
+    },
+    /// The person types the digits that the phone shows. `again`: those before were others.
+    Digits {
         phone: Phone,
+        again: bool,
     },
     Paired(Phone),
     Ended(Reason),
 }
 
 impl Step {
-    /// What has the focus when the step comes up, for Enter. Nothing has it while the numbers are compared, so that an Enter meant
-    /// for the step before confirms nothing, and nothing beside a fresh code, where the only button leaves.
+    /// What has the focus when the step comes up, for Enter. Nothing has it while the digits are typed: they go to no button, and
+    /// Enter counts once there are six. And nothing beside a fresh code, where the only button leaves.
     pub fn first_focus(&self) -> Option<Press> {
         match self {
             Step::Intro => Some(Press::Start),
-            Step::Code { expired: false, .. } | Step::Compare { .. } => None,
+            Step::Code { expired: false, .. } | Step::Cable { .. } | Step::Digits { .. } => None,
             Step::Code { expired: true, .. } => Some(Press::NewCode),
             Step::Paired(_) | Step::Ended(Reason::Different) => Some(Press::Leave),
             Step::Ended(_) => Some(Press::NewCode),
@@ -155,6 +175,8 @@ pub struct Conversation {
     step: Option<Step>,
     /// A press the core has not answered yet.
     pressed: Option<Press>,
+    /// The digits so far.
+    typed: String,
     /// Counts the steps shown, so that a press can tell which one it was meant for.
     turn: u64,
     over: bool,
@@ -177,14 +199,17 @@ impl Conversation {
             }
             (Line::Intro {}, None) => Step::Intro,
             (Line::Code { invitation }, Some(_)) => Step::Code { invitation, expired: false },
-            (Line::Compare { code, phone }, Some(Step::Code { .. })) => Step::Compare { code, phone },
-            (Line::Paired { phone }, Some(Step::Compare { .. })) => Step::Paired(phone),
+            (Line::Cable { code }, Some(_)) => Step::Cable { code },
+            (Line::Digits { phone, again }, Some(Step::Code { .. } | Step::Digits { .. })) => Step::Digits { phone, again },
+            // Over the cable a phone needs no digits.
+            (Line::Paired { phone }, Some(Step::Digits { .. } | Step::Code { .. })) => Step::Paired(phone),
             (Line::Ended { reason: Reason::Expired }, Some(Step::Code { invitation, .. })) => Step::Code { invitation: invitation.clone(), expired: true },
             (Line::Ended { reason }, Some(_)) => Step::Ended(reason),
             _ => return Err("a line out of its turn"),
         };
         self.step = Some(step);
         self.pressed = None;
+        self.typed.clear();
         self.turn += 1;
         Ok(())
     }
@@ -200,15 +225,36 @@ impl Conversation {
         } else if seen < SETTLE || self.pressed.is_some() || !self.offers(press) {
             return None;
         }
-        self.pressed = Some(press);
-        Some(Said::Pressed(press))
+        match press {
+            Press::Digit(digit) => {
+                if self.typed.len() < DIGITS {
+                    self.typed.push(char::from(b'0' + digit % 10));
+                }
+                return None;
+            }
+            Press::Erase => {
+                self.typed.pop();
+                return None;
+            }
+            _ => self.pressed = Some(press),
+        }
+        Some(if press == Press::Connect { Said::Typed(self.typed.parse().ok()?) } else { Said::Pressed(press) })
+    }
+
+    pub fn typed(&self) -> &str {
+        &self.typed
     }
 
     fn offers(&self, press: Press) -> bool {
         match &self.step {
             Some(Step::Intro) => press == Press::Start,
-            Some(Step::Code { expired, .. }) => *expired && press == Press::NewCode,
-            Some(Step::Compare { .. }) => matches!(press, Press::Matches | Press::Differs),
+            Some(Step::Code { expired, .. }) => press == if *expired { Press::NewCode } else { Press::Cable },
+            Some(Step::Cable { code }) => *code && press == Press::NewCode,
+            Some(Step::Digits { .. }) => match press {
+                Press::Digit(_) | Press::Erase => true,
+                Press::Connect => self.typed.len() == DIGITS,
+                _ => false,
+            },
             Some(Step::Ended(reason)) => *reason != Reason::Different && press == Press::NewCode,
             Some(Step::Paired(_)) | None => false,
         }
@@ -243,9 +289,16 @@ mod tests {
     const LOOK: &str = r#"{"type":"look","theme":"dark","locale":"ko","reducedMotion":true}"#;
     const INTRO: &str = r#"{"type":"intro"}"#;
     const CODE: &str = r#"{"type":"code","invitation":"coy-pair:1:abc"}"#;
-    const COMPARE: &str = r#"{"type":"compare","code":"004213","phone":{"name":"내 휴대폰","model":"SM-F966N"}}"#;
+    const COMPARE: &str = r#"{"type":"digits","phone":{"name":"내 휴대폰","model":"SM-F966N"},"again":false}"#;
+    const AGAIN: &str = r#"{"type":"digits","phone":{"name":"내 휴대폰","model":"SM-F966N"},"again":true}"#;
     const PAIRED: &str = r#"{"type":"paired","phone":{"name":"내 휴대폰","model":"SM-F966N"}}"#;
     const BYE: &str = r#"{"type":"bye"}"#;
+
+    fn type_in(talk: &mut Conversation, digits: &str) {
+        for digit in digits.bytes() {
+            assert_eq!(talk.press(Press::Digit(digit - b'0'), SETTLE), None, "what is typed goes to nobody yet");
+        }
+    }
 
     fn ended(reason: &str) -> String {
         format!(r#"{{"type":"ended","reason":"{reason}"}}"#)
@@ -266,7 +319,7 @@ mod tests {
         assert_eq!(Line::read(LOOK.as_bytes()), Ok(Line::Look(look)));
         assert_eq!(Line::read(INTRO.as_bytes()), Ok(Line::Intro {}));
         assert_eq!(Line::read(CODE.as_bytes()), Ok(Line::Code { invitation: "coy-pair:1:abc".into() }));
-        assert_eq!(Line::read(COMPARE.as_bytes()), Ok(Line::Compare { code: "004213".into(), phone: phone.clone() }));
+        assert_eq!(Line::read(COMPARE.as_bytes()), Ok(Line::Digits { phone: phone.clone(), again: false }));
         assert_eq!(Line::read(PAIRED.as_bytes()), Ok(Line::Paired { phone }));
         for (word, reason) in [("different", Reason::Different), ("expired", Reason::Expired), ("left", Reason::Left), ("failed", Reason::Failed)] {
             assert_eq!(Line::read(ended(word).as_bytes()), Ok(Line::Ended { reason }));
@@ -288,8 +341,8 @@ mod tests {
             r#"{"type":"code","invitation":""}"#,
             r#"{"type":"code","invitation":"two words"}"#,
             r#"{"type":"compare","code":"12345","phone":{"name":"a","model":""}}"#,
-            r#"{"type":"compare","code":"12345a","phone":{"name":"a","model":""}}"#,
-            r#"{"type":"compare","code":"123456","phone":{"name":"a"}}"#,
+            r#"{"type":"digits","code":"123456","phone":{"name":"a","model":""},"again":false}"#,
+            r#"{"type":"digits","phone":{"name":"a"},"again":false}"#,
             r#"{"type":"ended","reason":"bored"}"#,
             r#"{"type":"bye"} {"type":"bye"}"#,
         ];
@@ -302,7 +355,7 @@ mod tests {
 
     #[test]
     fn what_only_the_screen_may_know_is_not_in_debug() {
-        assert_eq!(format!("{:?} {:?}", Line::read(CODE.as_bytes()).unwrap(), Line::read(COMPARE.as_bytes()).unwrap()), "code compare");
+        assert_eq!(format!("{:?} {:?}", Line::read(CODE.as_bytes()).unwrap(), Line::read(COMPARE.as_bytes()).unwrap()), "code digits");
     }
 
     #[test]
@@ -314,12 +367,32 @@ mod tests {
         talk.hear(Line::read(CODE.as_bytes()).unwrap()).unwrap();
         assert!(matches!(talk.step(), Some(Step::Code { expired: false, .. })));
         assert_eq!(talk.pressed(), None);
-        for press in [Press::Start, Press::NewCode, Press::Matches, Press::Differs] {
+        for press in [Press::Start, Press::NewCode, Press::Digit(1), Press::Erase, Press::Connect] {
             assert_eq!(talk.press(press, SETTLE), None, "{press:?}: the code has no such button");
         }
+        assert_eq!(talk.press(Press::Cable, SETTLE), Some(Said::Pressed(Press::Cable)));
+        talk.hear(Line::read(br#"{"type":"cable","code":true}"#).unwrap()).unwrap();
+        assert_eq!(talk.press(Press::NewCode, SETTLE), Some(Said::Pressed(Press::NewCode)), "back to a code");
+        talk.hear(Line::read(br#"{"type":"cable","code":false}"#).unwrap()).unwrap();
+        assert_eq!(talk.press(Press::NewCode, SETTLE), None, "there is none before the phone is connected");
+        talk.hear(Line::read(CODE.as_bytes()).unwrap()).unwrap();
         talk.hear(Line::read(COMPARE.as_bytes()).unwrap()).unwrap();
-        assert_eq!(talk.press(Press::Matches, SETTLE), Some(Said::Pressed(Press::Matches)));
-        assert_eq!(talk.press(Press::Differs, SETTLE), None, "the answer is given");
+        assert_eq!(talk.press(Press::Connect, SETTLE), None, "nothing is typed yet");
+        type_in(&mut talk, "0042139");
+        assert_eq!(talk.typed(), "004213", "six and no more");
+        talk.press(Press::Erase, SETTLE);
+        assert_eq!(talk.typed(), "00421");
+        assert_eq!(talk.press(Press::Connect, SETTLE), None, "five are too few");
+        type_in(&mut talk, "8");
+        assert_eq!(talk.press(Press::Connect, SETTLE), Some(Said::Typed(4218)));
+        type_in(&mut talk, "1");
+        talk.press(Press::Erase, SETTLE);
+        assert_eq!(talk.typed(), "004218", "the answer is given");
+        assert_eq!(talk.press(Press::Connect, SETTLE), None);
+        talk.hear(Line::read(AGAIN.as_bytes()).unwrap()).unwrap();
+        assert_eq!(talk.typed(), "", "they are typed anew");
+        type_in(&mut talk, "004213");
+        assert_eq!(talk.press(Press::Connect, SETTLE), Some(Said::Typed(4213)));
         talk.hear(Line::read(PAIRED.as_bytes()).unwrap()).unwrap();
         assert_eq!(talk.press(Press::NewCode, SETTLE), None);
         assert!(!talk.is_over());
@@ -332,12 +405,13 @@ mod tests {
     fn one_can_leave_from_every_step_and_while_a_press_is_on_its_way() {
         let left = ended("left");
         let expired = ended("expired");
-        let steps: [&[&str]; 7] = [
+        let steps: [&[&str]; 8] = [
             &[],
             &[LOOK],
             &[LOOK, INTRO],
             &[LOOK, INTRO, CODE],
             &[LOOK, INTRO, CODE, &expired],
+            &[LOOK, INTRO, r#"{"type":"cable","code":false}"#],
             &[LOOK, INTRO, CODE, COMPARE],
             &[LOOK, INTRO, CODE, COMPARE, &left],
         ];
@@ -347,7 +421,8 @@ mod tests {
             assert!(talk.is_over());
         }
         let mut talk = after(&[LOOK, INTRO, CODE, COMPARE]);
-        talk.press(Press::Matches, SETTLE);
+        type_in(&mut talk, "004213");
+        talk.press(Press::Connect, SETTLE);
         assert_eq!(talk.press(Press::Leave, SETTLE), Some(Said::Pressed(Press::Leave)));
     }
 
@@ -355,13 +430,8 @@ mod tests {
     fn a_press_meant_for_the_step_before_is_none() {
         let expired = ended("expired");
         let failed = ended("failed");
-        let steps: [(&[&str], Press); 5] = [
-            (&[LOOK, INTRO], Press::Start),
-            (&[LOOK, INTRO, CODE, &expired], Press::NewCode),
-            (&[LOOK, INTRO, CODE, COMPARE], Press::Matches),
-            (&[LOOK, INTRO, CODE, COMPARE], Press::Differs),
-            (&[LOOK, INTRO, &failed], Press::NewCode),
-        ];
+        let steps: [(&[&str], Press); 3] =
+            [(&[LOOK, INTRO], Press::Start), (&[LOOK, INTRO, CODE, &expired], Press::NewCode), (&[LOOK, INTRO, &failed], Press::NewCode)];
         for (lines, press) in steps {
             let mut talk = after(lines);
             assert_eq!(talk.press(press, Duration::ZERO), None, "{press:?}");
@@ -402,7 +472,9 @@ mod tests {
             (&[LOOK][..], CODE),
             (&[LOOK, INTRO][..], INTRO),
             (&[LOOK, INTRO][..], COMPARE),
-            (&[LOOK, INTRO, CODE][..], PAIRED),
+            (&[LOOK, INTRO, r#"{"type":"cable","code":true}"#][..], COMPARE),
+            (&[LOOK][..], r#"{"type":"cable","code":true}"#),
+            (&[LOOK, INTRO][..], PAIRED),
         ] {
             assert!(after(before).hear(Line::read(line.as_bytes()).unwrap()).is_err(), "{line} after {before:?}");
         }
@@ -414,14 +486,13 @@ mod tests {
     #[test]
     fn nothing_that_confirms_has_the_focus_unasked() {
         let phone = Phone { name: "a".into(), model: String::new() };
-        assert_eq!(Step::Compare { code: "123456".into(), phone: phone.clone() }.first_focus(), None);
+        assert_eq!(Step::Digits { phone: phone.clone(), again: false }.first_focus(), None);
         assert_eq!(Step::Code { invitation: "a".into(), expired: false }.first_focus(), None);
         let all =
             [Step::Intro, Step::Code { invitation: "a".into(), expired: true }, Step::Paired(phone), Step::Ended(Reason::Different), Step::Ended(Reason::Left)];
         for step in all {
             let mut talk = Conversation { step: Some(step.clone()), ..Conversation::default() };
             let press = step.first_focus().unwrap();
-            assert!(!matches!(press, Press::Matches | Press::Differs));
             assert!(talk.press(press, SETTLE).is_some(), "what has the focus can be pressed");
         }
     }
@@ -441,12 +512,12 @@ mod tests {
             (Said::Alive, "alive"),
             (Said::Pressed(Press::Start), "start"),
             (Said::Pressed(Press::NewCode), "newCode"),
-            (Said::Pressed(Press::Matches), "matches"),
-            (Said::Pressed(Press::Differs), "differs"),
+            (Said::Pressed(Press::Cable), "cable"),
             (Said::Pressed(Press::Leave), "leave"),
         ];
         for (said, word) in all {
             assert_eq!(said.line(), format!("{{\"type\":\"{word}\"}}\n"));
         }
+        assert_eq!(Said::Typed(4213).line(), "{\"type\":\"typed\",\"code\":\"004213\"}\n");
     }
 }

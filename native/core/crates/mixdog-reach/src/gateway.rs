@@ -172,6 +172,11 @@ pub trait Core: Send + Sync {
     /// Up interfaces and their prefix lengths. Zero means unknown.
     fn interfaces(&self) -> Vec<(IpAddr, u8)>;
 
+    /// Whether the connection with these ends came over a USB cable from the phone itself.
+    fn is_over_cable(&self, local: IpAddr, peer: IpAddr) -> bool {
+        crate::cable::from_the_phone_itself(local, peer)
+    }
+
     /// What a phone is to call this PC.
     fn host_name(&self) -> String;
 
@@ -222,8 +227,6 @@ pub enum ReachError {
     Phones(String),
     #[error("phones cannot reach this PC: {0}")]
     Listener(String),
-    #[error("this PC has no address in a network")]
-    NoAddress,
     #[error("the pairing screen did not start: {0}")]
     Screen(String),
     #[error("it could not be stored: {0}")]
@@ -336,7 +339,7 @@ pub(crate) struct Inner {
     state: watch::Sender<ReachState>,
     ways: watch::Sender<ReachWays>,
     route: watch::Sender<Option<outside::Route>>,
-    interfaces: watch::Sender<Vec<(IpAddr, u8)>>,
+    pub(crate) interfaces: watch::Sender<Vec<(IpAddr, u8)>>,
     strangers: Strangers,
     seen: Notify,
     pub(crate) stop: CancellationToken,
@@ -527,9 +530,6 @@ impl Gateway {
         let opening = async {
             let host = self.inner.listening().await?;
             self.inner.readdress();
-            if self.inner.invitation_addresses().is_empty() {
-                return Err(ReachError::NoAddress);
-            }
             let link = self.inner.screen.open().await.map_err(ReachError::Screen)?;
             Ok((host, link))
         };
@@ -1297,6 +1297,7 @@ async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: 
     let deadline = accepted + inner.options.enter_within;
     let hello_by = accepted + Duration::from_secs(2);
     let outside = stranger.outside;
+    let ends = stream.local_addr().and_then(|local| Ok((local.ip(), stream.peer_addr()?.ip())));
     let proved = |key: &PublicKey| {
         if outside {
             let mut live = inner.live();
@@ -1336,7 +1337,10 @@ async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: 
                 inner.let_file_in(outside, &key, stream, cut);
             }
         }
-        Ok(Ok(Entered::Pairing { key, socket })) => ceremony::greet(&inner, socket, key, deadline, stranger).await,
+        Ok(Ok(Entered::Pairing { key, socket })) => {
+            let cable = ends.is_ok_and(|(local, peer)| inner.core.is_over_cable(local, peer));
+            ceremony::greet(&inner, socket, key, deadline, stranger, cable).await;
+        }
         Ok(Err(error)) => tracing::debug!(%error, "a socket at the phone listener did not get in"),
         Err(_) => tracing::debug!("a socket at the phone listener took too long"),
     }

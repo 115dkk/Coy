@@ -32,6 +32,13 @@
     <string name="book_damaged">Computerliste nicht lesbar</string>
     <string name="book_damaged_why">Die Datei war beschädigt. Die Liste wurde neu angelegt. Verbinden Sie Ihre Computer erneut.</string>
     <string name="book_newer_why">Die Computerliste wurde mit einer neueren Version der App gespeichert. Diese Version kann sie nicht lesen.</string>
+    <string name="by_cable">Per USB-Kabel verbinden</string>
+    <string name="cable_cost">Bei aktiviertem USB-Tethering kann der Computer über die mobilen Daten dieses Smartphones ins Internet gehen.</string>
+    <string name="cable_on">USB-Tethering ist aktiviert</string>
+    <string name="cable_open">Tethering-Einstellungen öffnen</string>
+    <string name="cable_plug">Verbinden Sie das Smartphone per USB-Kabel mit dem Computer.</string>
+    <string name="cable_scan">Scannen Sie den QR-Code auf dem Computerbildschirm.</string>
+    <string name="cable_turn_on">Aktivieren Sie „USB-Tethering“.</string>
     <string name="camera">Kamera</string>
     <string name="camera_settings">Erlauben Sie Coy in den Einstellungen des Smartphones den Kamerazugriff</string>
     <string name="cancel">Abbrechen</string>
@@ -60,6 +67,8 @@
     <string name="connect_again">Erneut verbinden</string>
     <string name="connect_computer">Computer verbinden</string>
     <string name="connected">Verbunden</string>
+    <string name="connected_cable">Über USB-Kabel verbunden</string>
+    <string name="connected_hotspot">Über den Hotspot dieses Smartphones verbunden</string>
     <string name="connected_outside">Aus einem anderen Netzwerk verbunden</string>
     <string name="connected_vpn">Über VPN verbunden</string>
     <string name="connecting">Verbinden…</string>
@@ -699,8 +708,8 @@
     <string name="pair_camera_settings">Erlauben Sie Coy in den Einstellungen des Smartphones den Kamerazugriff. Damit scannt Coy den Code auf dem Computerbildschirm.</string>
     <string name="pair_camera_why">Damit scannt Coy den Code auf dem Computerbildschirm.</string>
     <string name="pair_cancelled">Verbindungsaufbau am Computer abgebrochen</string>
-    <string name="pair_compare">Vergleichen Sie die Zahl mit der auf dem Computer</string>
-    <string name="pair_compare_how">Stimmen alle sechs Ziffern überein, klicken Sie am Computer auf „Gleich“. Weicht auch nur eine Ziffer ab, klicken Sie auf „Verschieden“.</string>
+    <string name="pair_compare">Geben Sie diese Nummer am Computer ein</string>
+    <string name="pair_compare_how">Auf dem Computer erscheint anstelle des QR-Codes ein Eingabefeld. Falls nicht, brechen Sie den Vorgang ab und beginnen Sie von vorn.</string>
     <string name="pair_done">Mit %1$s verbunden</string>
     <string name="pair_done_how">Sie können jetzt auf diesem Smartphone Unterhaltungen fortsetzen, Aufgaben starten und Anfragen beantworten.</string>
     <string name="pair_expired">Der Code ist abgelaufen</string>
@@ -720,7 +729,7 @@
     <string name="pair_start_anew">Starten Sie den Verbindungsaufbau in Coy auf dem Computer erneut.</string>
     <string name="pair_timed_out">Zeit zum Bestätigen der Zahlen abgelaufen</string>
     <string name="pair_unreachable">Keine Verbindung zum Computer möglich</string>
-    <string name="pair_unreachable_why">Prüfen Sie, ob Smartphone und Computer im selben Netzwerk (WLAN) sind und die Firewall des Computers Coy nicht blockiert. Scannen Sie dann einen neuen Code.</string>
+    <string name="pair_unreachable_why">Prüfen Sie, ob Smartphone und Computer im selben Netzwerk (WLAN) sind und die Firewall des Computers Coy nicht blockiert. Scannen Sie dann einen neuen QR-Code. Wenn kein gemeinsames Netzwerk verfügbar ist, verwenden Sie ein USB-Kabel.</string>
     <string name="pair_used">Dieser Code wurde schon verwendet</string>
     <string name="pair_version">Die Coy-Versionen stimmen nicht überein</string>
     <string name="pair_version_why">Aktualisieren Sie Coy auf dem Computer und diese App. Verbinden Sie sich dann erneut.</string>

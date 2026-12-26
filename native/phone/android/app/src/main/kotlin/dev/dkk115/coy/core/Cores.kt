@@ -232,6 +232,14 @@ class Cores(
     /** The phone has another network, or has one again. */
     fun networkChanged() = connections().forEach { it.networkChanged() }
 
+    /** The networks that the phone makes now. The computers are looked for in them. */
+    fun ownNetworks(now: List<OwnNetwork>) {
+        own = now
+        connections().forEach { it.setOwnNetworks(now) }
+    }
+
+    private var own = emptyList<OwnNetwork>()
+
     /** Connects again to a computer that is not tried any more. */
     fun again(id: String) {
         val one = synchronized(held) { held[id] } ?: return
@@ -267,6 +275,7 @@ class Cores(
                     return@launch
                 }
             if (one.generation != generation) return@launch end(connection)
+            if (own.isNotEmpty()) connection.setOwnNetworks(own)
             one.made.value = connection
             followed.keys.filter { it.computer == id }.forEach { open(it) }
             openFiles(id, one, connection, generation)

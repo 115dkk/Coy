@@ -32,6 +32,13 @@
     <string name="book_damaged">Não foi possível ler a lista de computadores</string>
     <string name="book_damaged_why">O arquivo estava danificado, então uma nova lista foi criada. Conecte seus computadores novamente.</string>
     <string name="book_newer_why">A lista de computadores foi salva por uma versão mais recente do app. Esta versão não consegue ler a lista.</string>
+    <string name="by_cable">Conectar com um cabo USB</string>
+    <string name="cable_cost">Enquanto o tethering USB estiver ativado, o computador poderá usar os dados móveis deste celular para acessar a internet.</string>
+    <string name="cable_on">Tethering USB ativado</string>
+    <string name="cable_open">Abrir configurações de tethering</string>
+    <string name="cable_plug">Conecte o celular ao computador com um cabo USB.</string>
+    <string name="cable_scan">Leia o QR code na tela do computador.</string>
+    <string name="cable_turn_on">Ative a opção “Tethering USB”.</string>
     <string name="camera">Câmera</string>
     <string name="camera_settings">Nas configurações do celular, permita que o Coy use a câmera</string>
     <string name="cancel">Cancelar</string>
@@ -61,6 +68,8 @@
     <string name="connect_again">Reconectar</string>
     <string name="connect_computer">Conectar um computador</string>
     <string name="connected">Conectado</string>
+    <string name="connected_cable">Conectado por cabo USB</string>
+    <string name="connected_hotspot">Conectado pelo ponto de acesso deste celular</string>
     <string name="connected_outside">Conectado a partir de outra rede</string>
     <string name="connected_vpn">Conectado por VPN</string>
     <string name="connecting">Conectando…</string>
@@ -732,8 +741,8 @@
     <string name="pair_camera_settings">Nas configurações do celular, permita que o Coy use a câmera. Ela é usada para ler o código na tela do computador.</string>
     <string name="pair_camera_why">A câmera é usada para ler o código na tela do computador.</string>
     <string name="pair_cancelled">Conexão cancelada no computador</string>
-    <string name="pair_compare">Confira se o computador mostra o mesmo número</string>
-    <string name="pair_compare_how">Se os seis dígitos coincidirem com os da tela do computador, clique em “São iguais” no computador. Se algum for diferente, clique em “São diferentes”.</string>
+    <string name="pair_compare">Digite este número no computador</string>
+    <string name="pair_compare_how">No computador, o campo para digitar o número aparece no lugar do QR code. Se o campo não aparecer, cancele e comece de novo.</string>
     <string name="pair_done">Conexão estabelecida com %1$s</string>
     <string name="pair_done_how">Agora você pode continuar conversas, iniciar tarefas e responder a solicitações por este celular.</string>
     <string name="pair_expired">O código expirou</string>
@@ -753,7 +762,7 @@
     <string name="pair_start_anew">Inicie a conexão de novo no Coy do computador.</string>
     <string name="pair_timed_out">O tempo para confirmar os números acabou</string>
     <string name="pair_unreachable">Não é possível conectar ao computador</string>
-    <string name="pair_unreachable_why">Confira se o celular e o computador estão na mesma rede (Wi-Fi) e se o firewall do computador não está bloqueando o Coy. Depois, escaneie um novo código.</string>
+    <string name="pair_unreachable_why">Verifique se o celular e o computador estão conectados à mesma rede Wi-Fi e se o firewall do computador não está bloqueando o Coy. Em seguida, leia um novo QR code. Se não houver uma rede em comum, use um cabo USB.</string>
     <string name="pair_used">Este código já foi usado</string>
     <string name="pair_version">As versões do Coy são diferentes</string>
     <string name="pair_version_why">Atualize o Coy no computador e também este app. Depois, tente se conectar novamente.</string>

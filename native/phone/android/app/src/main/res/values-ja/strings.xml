@@ -32,6 +32,13 @@
     <string name="book_damaged">コンピューターの一覧を読み込めませんでした</string>
     <string name="book_damaged_why">ファイルが破損していたため、一覧を作り直しました。コンピューターをもう一度接続してください。</string>
     <string name="book_newer_why">コンピューターの一覧は、このアプリより新しいバージョンで保存されたため読み込めません。</string>
+    <string name="by_cable">USB ケーブルで接続</string>
+    <string name="cable_cost">USB テザリングがオンの間は、パソコンがこのスマートフォンのモバイルデータ通信を使ってインターネットに接続することがあります。</string>
+    <string name="cable_on">USB テザリングはオンです</string>
+    <string name="cable_open">テザリングの設定を開く</string>
+    <string name="cable_plug">スマートフォンとパソコンを USB ケーブルで接続してください。</string>
+    <string name="cable_scan">パソコンの画面に表示された QR コードをスキャンしてください。</string>
+    <string name="cable_turn_on">「USB テザリング」をオンにしてください。</string>
     <string name="camera">カメラ</string>
     <string name="camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください</string>
     <string name="cancel">キャンセル</string>
@@ -59,6 +66,8 @@
     <string name="connect_again">再接続</string>
     <string name="connect_computer">コンピューターを接続</string>
     <string name="connected">接続済み</string>
+    <string name="connected_cable">USB ケーブルで接続済み</string>
+    <string name="connected_hotspot">このスマートフォンの Wi-Fi アクセス ポイント経由で接続済み</string>
     <string name="connected_outside">別のネットワークから接続済み</string>
     <string name="connected_vpn">VPN 経由で接続済み</string>
     <string name="connecting">接続中…</string>
@@ -666,8 +675,8 @@
     <string name="pair_camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください。カメラでコンピューターの画面に表示されたコードを読み取ります。</string>
     <string name="pair_camera_why">カメラでコンピューターの画面に表示されたコードを読み取ります。</string>
     <string name="pair_cancelled">コンピューターで接続がキャンセルされました</string>
-    <string name="pair_compare">コンピューターと同じ数字か確認してください</string>
-    <string name="pair_compare_how">6桁すべてが一致したら、コンピューターで「同じです」を押してください。1桁でも違う場合は「違います」を押してください。</string>
+    <string name="pair_compare">この番号をパソコンに入力してください</string>
+    <string name="pair_compare_how">パソコンで QR コードが表示されていた場所に、番号の入力欄が表示されます。表示されない場合は、キャンセルして最初からやり直してください。</string>
     <string name="pair_done">%1$s に接続しました</string>
     <string name="pair_done_how">このスマートフォンから会話を続けたり、タスクを開始したり、リクエストに答えたりできます。</string>
     <string name="pair_expired">コードの有効期限が切れました</string>
@@ -687,7 +696,7 @@
     <string name="pair_start_anew">コンピューターの Coy で接続の手順を最初からやり直してください。</string>
     <string name="pair_timed_out">数字を確認する時間が過ぎました</string>
     <string name="pair_unreachable">コンピューターに接続できません</string>
-    <string name="pair_unreachable_why">スマートフォンとコンピューターが同じネットワーク（Wi-Fi）に接続されているか、コンピューターのファイアウォールが Coy をブロックしていないか確認してください。その後、新しいコードをスキャンしてください。</string>
+    <string name="pair_unreachable_why">スマートフォンとパソコンが同じネットワーク（Wi-Fi）に接続されていることと、パソコンのファイアウォールが Coy をブロックしていないことを確認してから、新しい QR コードをスキャンしてください。同じネットワークに接続できない場合は、USB ケーブルをお使いください。</string>
     <string name="pair_used">このコードは使用済みです</string>
     <string name="pair_version">Coy のバージョンが一致しません</string>
     <string name="pair_version_why">コンピューターの Coy とこのアプリを両方とも更新してから、もう一度接続してください。</string>

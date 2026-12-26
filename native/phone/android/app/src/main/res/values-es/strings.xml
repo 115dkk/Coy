@@ -32,6 +32,13 @@
     <string name="book_damaged">No se pudo leer la lista de equipos</string>
     <string name="book_damaged_why">El archivo estaba dañado y se creó una lista nueva. Vuelve a conectar tus equipos.</string>
     <string name="book_newer_why">La lista de equipos se guardó con una versión más reciente de la app. Esta versión no puede leerla.</string>
+    <string name="by_cable">Conectar con un cable USB</string>
+    <string name="cable_cost">Mientras esté activada la opción «Compartir conexión por USB», el ordenador podrá usar los datos móviles de este teléfono para acceder a Internet.</string>
+    <string name="cable_on">Opción «Compartir conexión por USB» activada</string>
+    <string name="cable_open">Abrir ajustes de conexión compartida</string>
+    <string name="cable_plug">Conecte el teléfono al ordenador con un cable USB.</string>
+    <string name="cable_scan">Escanee el código QR que aparece en la pantalla del ordenador.</string>
+    <string name="cable_turn_on">Active «Compartir conexión por USB».</string>
     <string name="camera">Cámara</string>
     <string name="camera_settings">En los ajustes del teléfono, permite que Coy use la cámara</string>
     <string name="cancel">Cancelar</string>
@@ -61,6 +68,8 @@
     <string name="connect_again">Volver a conectar</string>
     <string name="connect_computer">Conectar un equipo</string>
     <string name="connected">Conectado</string>
+    <string name="connected_cable">Conectado por cable USB</string>
+    <string name="connected_hotspot">Conectado a través del punto de acceso de este teléfono</string>
     <string name="connected_outside">Conectado desde otra red</string>
     <string name="connected_vpn">Conectado por VPN</string>
     <string name="connecting">Conectando…</string>
@@ -732,8 +741,8 @@
     <string name="pair_camera_settings">En los ajustes del teléfono, permite que Coy use la cámara. Se usa para leer el código en la pantalla del equipo.</string>
     <string name="pair_camera_why">La cámara se usa para leer el código en la pantalla del equipo.</string>
     <string name="pair_cancelled">Se canceló la conexión desde el equipo</string>
-    <string name="pair_compare">Comprueba si el número coincide con el del equipo</string>
-    <string name="pair_compare_how">Si las seis cifras coinciden, pulsa «Coinciden» en el equipo. Si alguna es distinta, pulsa «No coinciden».</string>
+    <string name="pair_compare">Introduzca este número en el ordenador</string>
+    <string name="pair_compare_how">El ordenador le pedirá el número donde antes aparecía el código QR. Si no se lo pide, cancele y vuelva a empezar.</string>
     <string name="pair_done">Conexión establecida con %1$s</string>
     <string name="pair_done_how">Ya puedes continuar conversaciones, iniciar tareas y responder a solicitudes desde este teléfono.</string>
     <string name="pair_expired">El código ha caducado</string>
@@ -753,7 +762,7 @@
     <string name="pair_start_anew">Inicia de nuevo la conexión desde Coy en el equipo.</string>
     <string name="pair_timed_out">Se agotó el plazo para confirmar los números</string>
     <string name="pair_unreachable">No se puede conectar al equipo</string>
-    <string name="pair_unreachable_why">Comprueba que el teléfono y el equipo estén en la misma red (Wi-Fi) y que el cortafuegos del equipo no bloquee Coy. Luego escanea un código nuevo.</string>
+    <string name="pair_unreachable_why">Compruebe que el teléfono y el ordenador estén conectados a la misma red Wi-Fi y que el cortafuegos del ordenador no bloquee Coy. A continuación, escanee un nuevo código QR. Si no dispone de una red común, use un cable USB.</string>
     <string name="pair_used">Este código ya se ha usado</string>
     <string name="pair_version">Las versiones de Coy no coinciden</string>
     <string name="pair_version_why">Actualiza Coy en el equipo y también esta app. Luego vuelve a conectarte.</string>

@@ -32,6 +32,13 @@
     <string name="book_damaged">Не удалось прочитать список компьютеров</string>
     <string name="book_damaged_why">Файл был повреждён, поэтому создан новый список. Подключите компьютеры заново.</string>
     <string name="book_newer_why">Список компьютеров сохранён в более новой версии приложения. Эта версия не может его прочитать.</string>
+    <string name="by_cable">Подключить по USB</string>
+    <string name="cable_cost">Пока включён USB-модем, компьютер может расходовать мобильный трафик этого телефона для доступа в интернет.</string>
+    <string name="cable_on">USB-модем включён</string>
+    <string name="cable_open">Открыть настройки точки доступа и модема</string>
+    <string name="cable_plug">Подключите телефон к компьютеру с помощью USB-кабеля.</string>
+    <string name="cable_scan">Отсканируйте QR-код на экране компьютера.</string>
+    <string name="cable_turn_on">Включите «USB-модем».</string>
     <string name="camera">Камера</string>
     <string name="camera_settings">В настройках телефона разрешите Coy доступ к камере</string>
     <string name="cancel">Отмена</string>
@@ -62,6 +69,8 @@
     <string name="connect_again">Подключиться снова</string>
     <string name="connect_computer">Подключить компьютер</string>
     <string name="connected">Подключено</string>
+    <string name="connected_cable">Подключено по USB-кабелю</string>
+    <string name="connected_hotspot">Подключено через точку доступа этого телефона</string>
     <string name="connected_outside">Подключено из другой сети</string>
     <string name="connected_vpn">Подключено через VPN</string>
     <string name="connecting">Подключение…</string>
@@ -765,8 +774,8 @@
     <string name="pair_camera_settings">В настройках телефона разрешите Coy доступ к камере. Она нужна для сканирования кода на экране компьютера.</string>
     <string name="pair_camera_why">Камера нужна для сканирования кода на экране компьютера.</string>
     <string name="pair_cancelled">Подключение отменено на компьютере</string>
-    <string name="pair_compare">Сравните цифры с теми, что на компьютере</string>
-    <string name="pair_compare_how">Если все шесть цифр совпадают, нажмите «Совпадают» на компьютере. Если отличается хотя бы одна цифра, нажмите «Не совпадают».</string>
+    <string name="pair_compare">Введите эти цифры на компьютере</string>
+    <string name="pair_compare_how">На экране компьютера вместо QR-кода появится поле для ввода. Если оно не появится, отмените подключение и начните заново.</string>
     <string name="pair_done">Установлена связь с «%1$s»</string>
     <string name="pair_done_how">Теперь с этого телефона можно продолжать беседы, запускать задачи и отвечать на запросы.</string>
     <string name="pair_expired">Срок действия кода истёк</string>
@@ -786,7 +795,7 @@
     <string name="pair_start_anew">Начните подключение заново в Coy на компьютере.</string>
     <string name="pair_timed_out">Время на подтверждение чисел истекло</string>
     <string name="pair_unreachable">Не удаётся подключиться к компьютеру</string>
-    <string name="pair_unreachable_why">Убедитесь, что телефон и компьютер подключены к одной сети (Wi-Fi) и что брандмауэр на компьютере не блокирует Coy. Затем отсканируйте новый код.</string>
+    <string name="pair_unreachable_why">Убедитесь, что телефон и компьютер подключены к одной сети Wi-Fi, а брандмауэр компьютера не блокирует Coy. Затем отсканируйте новый QR-код. Если общей сети нет, используйте USB-кабель.</string>
     <string name="pair_used">Этот код уже использован</string>
     <string name="pair_version">Версии Coy не совпадают</string>
     <string name="pair_version_why">Обновите Coy на компьютере и это приложение, затем подключитесь снова.</string>

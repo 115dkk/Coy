@@ -68,6 +68,8 @@ private fun ConnectedFrom.toModel(): From = when (this) {
     ConnectedFrom.HOME -> From.Home
     ConnectedFrom.OUTSIDE -> From.Outside
     ConnectedFrom.VPN -> From.Vpn
+    ConnectedFrom.CABLE -> From.Cable
+    ConnectedFrom.HOTSPOT -> From.Hotspot
 }
 
 /** No try that follows can go better. */

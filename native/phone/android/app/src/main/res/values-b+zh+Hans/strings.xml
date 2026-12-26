@@ -32,6 +32,13 @@
     <string name="book_damaged">无法读取电脑列表</string>
     <string name="book_damaged_why">列表文件已损坏，已创建新列表。请重新连接电脑。</string>
     <string name="book_newer_why">电脑列表由较新版本的应用保存，当前版本无法读取。</string>
+    <string name="by_cable">用 USB 数据线连接</string>
+    <string name="cable_cost">开启“USB 网络共享”后，电脑可能会使用这部手机的移动数据上网。</string>
+    <string name="cable_on">USB 网络共享已开启</string>
+    <string name="cable_open">打开网络共享设置</string>
+    <string name="cable_plug">请用 USB 数据线将手机连接到电脑。</string>
+    <string name="cable_scan">请扫描电脑屏幕上的二维码。</string>
+    <string name="cable_turn_on">请开启“USB 网络共享”。</string>
     <string name="camera">相机</string>
     <string name="camera_settings">请在手机设置中允许 Coy 使用相机</string>
     <string name="cancel">取消</string>
@@ -59,6 +66,8 @@
     <string name="connect_again">重新连接</string>
     <string name="connect_computer">连接电脑</string>
     <string name="connected">已连接</string>
+    <string name="connected_cable">已通过 USB 数据线连接</string>
+    <string name="connected_hotspot">已通过本机热点连接</string>
     <string name="connected_outside">已从其他网络连接</string>
     <string name="connected_vpn">已通过 VPN 连接</string>
     <string name="connecting">正在连接…</string>
@@ -666,8 +675,8 @@
     <string name="pair_camera_settings">请在手机设置中允许 Coy 使用相机，以扫描电脑屏幕上的二维码。</string>
     <string name="pair_camera_why">相机用于扫描电脑屏幕上的二维码。</string>
     <string name="pair_cancelled">已在电脑上取消连接</string>
-    <string name="pair_compare">请核对数字是否与电脑上显示的一致</string>
-    <string name="pair_compare_how">如果两边的 6 位数字完全一致，请在电脑上点击“一致”。只要有一位不同，就点击“不一致”。</string>
+    <string name="pair_compare">请在电脑上输入以下数字</string>
+    <string name="pair_compare_how">电脑上原先显示二维码的位置会出现输入框。如果没有出现，请取消并重新开始。</string>
     <string name="pair_done">已连接到 %1$s</string>
     <string name="pair_done_how">现在你可以用这部手机继续对话、开始新任务和回应请求。</string>
     <string name="pair_expired">二维码已过期</string>
@@ -687,7 +696,7 @@
     <string name="pair_start_anew">请在电脑上的 Coy 中重新发起连接。</string>
     <string name="pair_timed_out">未能在规定时间内确认数字</string>
     <string name="pair_unreachable">无法连接到电脑</string>
-    <string name="pair_unreachable_why">请确认手机和电脑连在同一个网络（Wi-Fi）上，且电脑的防火墙没有拦截 Coy，然后扫描新的二维码。</string>
+    <string name="pair_unreachable_why">请确认手机和电脑已连接到同一网络（Wi-Fi），且电脑的防火墙没有拦截 Coy，然后扫描新的二维码。如果无法连接到同一网络，请使用 USB 数据线。</string>
     <string name="pair_used">这个二维码已使用过</string>
     <string name="pair_version">Coy 版本不一致</string>
     <string name="pair_version_why">请更新电脑上的 Coy 和此应用，然后重新连接。</string>

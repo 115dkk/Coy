@@ -28,7 +28,7 @@ use crate::requests::Asked;
 use crate::sessions::{PAGE, SessionList, shown};
 use crate::updates::{ConversationState, StepsNow, Updates};
 use crate::usage::Known;
-use crate::{Answer, Closed, LinkState, PhoneError, Request, Session, Sessions};
+use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Session, Sessions};
 
 mod ways;
 
@@ -335,6 +335,13 @@ impl Connection {
             pinned.network_changed();
         }
         self.wake();
+    }
+
+    /// [`PinnedConnector::set_own_networks`].
+    pub fn set_own_networks(&self, networks: Vec<crate::reach::OwnNetwork>) {
+        if self.pinned.as_ref().is_some_and(|pinned| pinned.set_own_networks(networks)) {
+            self.wake();
+        }
     }
 
     pub fn add_hint(&self, endpoint: std::net::SocketAddr) {
@@ -1094,8 +1101,8 @@ async fn first_connection(inner: &Inner, options: &ConnectionOptions) -> Option<
 
 /// Connects, and follows the connection for as long as there is one.
 async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<PinnedConnector>>) {
-    use mixdog_app_protocol::v2::reach::{ReachWayKind, ReachWays};
-    let from = || pinned.as_ref().map_or(ReachWayKind::Home, |p| p.connected_from());
+    use mixdog_app_protocol::v2::reach::ReachWays;
+    let from = || pinned.as_ref().map_or(ConnectedFrom::Home, |p| p.connected_from());
     let Some(client) = first_connection(&inner, &options).await else { return };
     let client = Arc::new(client);
     let (mut events, mut sections) = (client.events(), client.store().subscribe());

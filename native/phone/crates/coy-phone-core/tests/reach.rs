@@ -6,8 +6,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use coy_phone_core::reach::{Address, Association, AssociationId, DialFailure, Hosts, Pairing, PairingError, PhoneDescription, PinnedConnector};
-use coy_phone_core::{Closed, Connection, Connector, LinkProblem, LinkState, Target, TransportEvent, TransportHalves, Update, Updates};
+use coy_phone_core::reach::{Address, Association, AssociationId, DialFailure, Hosts, OwnNetwork, Pairing, PairingError, PhoneDescription, PinnedConnector};
+use coy_phone_core::{Closed, ConnectedFrom, Connection, Connector, LinkProblem, LinkState, Target, TransportEvent, TransportHalves, Update, Updates};
 use futures::{SinkExt, StreamExt};
 use mixdog_reach_wire::contract::{self, UpgradeRequired};
 use mixdog_reach_wire::pairing::{self, HostSide, RefusedReason};
@@ -267,6 +267,24 @@ async fn network_change_restarts_a_dial_and_a_hint_can_rescue_it() {
     })
     .await
     .unwrap();
+}
+
+/// The phone shares its connection over USB. The computer has an address there that nobody has told it.
+#[tokio::test]
+async fn the_computer_is_found_in_a_network_that_the_phone_makes() {
+    let host = Host::new().await;
+    let stale = SocketAddr::from(([127, 0, 9, 9], host.address().port()));
+    let (connection, mut updates) = host.connect(&[stale]);
+    connection.set_own_networks(vec![OwnNetwork { address: "127.0.0.9".parse().unwrap(), prefix: 24, cable: true }]);
+    let online = link(&mut updates, |state| matches!(state, LinkState::Online(_)));
+    let greeted = async {
+        // It looks whether the port is open first.
+        drop(host.listener.accept().await);
+        host.greet().await
+    };
+    let (_socket, state) = timeout(5 * SECOND, async { tokio::join!(greeted, online) }).await.unwrap();
+    let LinkState::Online(core) = state else { unreachable!() };
+    assert_eq!(core.connected_from, ConnectedFrom::Cable);
 }
 
 #[tokio::test]
@@ -629,5 +647,5 @@ async fn a_saved_name_is_dialled_and_the_winning_way_reaches_the_screen() {
     let (_socket, state) =
         timeout(SECOND, async { tokio::join!(host.greet(), link(&mut updates, |state| matches!(state, LinkState::Online(_)))) }).await.unwrap();
     let LinkState::Online(info) = state else { panic!("expected a live connection") };
-    assert_eq!(info.connected_from, ReachWayKind::Outside);
+    assert_eq!(info.connected_from, ConnectedFrom::Outside);
 }

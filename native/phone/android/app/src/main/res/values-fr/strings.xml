@@ -32,6 +32,13 @@
     <string name="book_damaged">Impossible de lire la liste des ordinateurs</string>
     <string name="book_damaged_why">Le fichier était endommagé. Une nouvelle liste a été créée. Reconnectez vos ordinateurs.</string>
     <string name="book_newer_why">La liste des ordinateurs a été enregistrée avec une version plus récente de l’application. Cette version ne peut pas la lire.</string>
+    <string name="by_cable">Se connecter par câble USB</string>
+    <string name="cable_cost">Tant que le partage de connexion via USB est activé, l’ordinateur peut utiliser les données mobiles de ce téléphone pour accéder à Internet.</string>
+    <string name="cable_on">Partage de connexion via USB activé</string>
+    <string name="cable_open">Ouvrir les paramètres de partage de connexion</string>
+    <string name="cable_plug">Reliez le téléphone à l’ordinateur avec un câble USB.</string>
+    <string name="cable_scan">Scannez le code QR affiché sur l’écran de l’ordinateur.</string>
+    <string name="cable_turn_on">Activez « Partage de connexion via USB ».</string>
     <string name="camera">Appareil photo</string>
     <string name="camera_settings">Dans les paramètres du téléphone, autorisez Coy à utiliser l’appareil photo</string>
     <string name="cancel">Annuler</string>
@@ -61,6 +68,8 @@
     <string name="connect_again">Se reconnecter</string>
     <string name="connect_computer">Connecter un ordinateur</string>
     <string name="connected">Connecté</string>
+    <string name="connected_cable">Connexion par câble USB</string>
+    <string name="connected_hotspot">Connexion via le point d’accès de ce téléphone</string>
     <string name="connected_outside">Connecté depuis un autre réseau</string>
     <string name="connected_vpn">Connecté par VPN</string>
     <string name="connecting">Connexion…</string>
@@ -732,8 +741,8 @@
     <string name="pair_camera_settings">Dans les paramètres du téléphone, autorisez Coy à utiliser l’appareil photo. Il sert à lire le code affiché sur l’écran de l’ordinateur.</string>
     <string name="pair_camera_why">L’appareil photo sert à lire le code affiché sur l’écran de l’ordinateur.</string>
     <string name="pair_cancelled">Connexion annulée sur l’ordinateur</string>
-    <string name="pair_compare">Vérifiez que l’ordinateur affiche le même nombre</string>
-    <string name="pair_compare_how">Si les six chiffres correspondent, cliquez sur « Identiques » sur l’ordinateur. Si au moins un chiffre diffère, cliquez sur « Différents ».</string>
+    <string name="pair_compare">Saisissez ce numéro sur l’ordinateur</string>
+    <string name="pair_compare_how">Un champ de saisie apparaît sur l’ordinateur à la place du code QR. Si ce n’est pas le cas, annulez et recommencez.</string>
     <string name="pair_done">Connexion établie avec %1$s</string>
     <string name="pair_done_how">Vous pouvez maintenant poursuivre vos conversations, lancer des tâches et répondre aux demandes depuis ce téléphone.</string>
     <string name="pair_expired">Le code a expiré</string>
@@ -753,7 +762,7 @@
     <string name="pair_start_anew">Relancez la connexion dans Coy sur l’ordinateur.</string>
     <string name="pair_timed_out">Le délai de confirmation a expiré</string>
     <string name="pair_unreachable">Impossible de se connecter à l’ordinateur</string>
-    <string name="pair_unreachable_why">Vérifiez que le téléphone et l’ordinateur sont sur le même réseau (Wi-Fi) et que le pare-feu de l’ordinateur ne bloque pas Coy. Scannez ensuite un nouveau code.</string>
+    <string name="pair_unreachable_why">Vérifiez que le téléphone et l’ordinateur sont connectés au même réseau Wi-Fi et que le pare-feu de l’ordinateur ne bloque pas Coy. Scannez ensuite un nouveau code QR. Si vous n’avez pas de réseau commun, utilisez un câble USB.</string>
     <string name="pair_used">Ce code a déjà été utilisé</string>
     <string name="pair_version">Les versions de Coy sont différentes</string>
     <string name="pair_version_why">Mettez à jour Coy sur l’ordinateur ainsi que cette application, puis reconnectez-vous.</string>

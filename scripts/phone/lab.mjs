@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The phone lab: a phone is paired with a `coyd` that runs, over the real pairing screen, and then used. The programs are the
 // ones a person has and know nothing of the lab; only the model is played. What a person would look at is read from the picture
-// of the screen (the QR code, the six digits), and what a person would press is pressed.
-//   1. The core opens the pairing screen, the phone reads the code from it, both show the same digits, and the phone is in.
+// of the screen (the QR code), and what a person would press or type is pressed and typed.
+//   1. The core opens the pairing screen, the phone reads the code from it and shows six digits. Others get it nowhere, its own let it in.
 //   2. A task starts from the phone, and its answer grows there and is whole.
 //   3. A command waits for leave. The phone gives it, and the command runs once. With the app the message that asks for it has a picture,
 //      pasted from the phone's clipboard, and the model gets that.
@@ -376,12 +376,16 @@ async function lab(options) {
       return code && { code, picture: screen.square(picture) };
     });
     const onPhone = await phone.pair(seen);
-    const onScreen = await until('the digits on the screen', async () => screen.digits(await screen.picture('digits')));
-    assert.equal(onScreen, onPhone, 'the PC shows the digits of the phone');
-    // The buttons take no key in the first moment here either.
+    // No key counts in the first moment here either.
     await delay(1000);
-    // Nothing has the focus at this step: the person goes to "They match" with the keys and presses it.
-    await screen.press('Tab', 'Tab', 'Tab', 'Return');
+    await screen.picture('digits');
+    // A slip of the fingers first: the last digit is another.
+    const type = (digits) => screen.press(...digits, 'Return');
+    await type(onPhone.slice(0, -1) + ((Number(onPhone.at(-1)) + 1) % 10));
+    await delay(1000);
+    await screen.picture('other-digits');
+    assert.deepEqual((await reach()).phones, [], 'other digits let nobody in');
+    await type(onPhone);
     await phone.paired();
     await delay(1000);
     await screen.picture('paired');
@@ -392,7 +396,7 @@ async function lab(options) {
       return now.phones.length && now;
     });
     assert.deepEqual([state.enabled, state.phones.length, state.phones[0].name], [true, 1, phone.name]);
-    say(`   paired as ${state.phones[0].name}, both with ${onPhone}`);
+    say(`   paired as ${state.phones[0].name} with ${onPhone}, typed at the PC`);
 
     say('2. a task from the phone');
     await phone.start(folder, COUNT, FIRST_HALF);

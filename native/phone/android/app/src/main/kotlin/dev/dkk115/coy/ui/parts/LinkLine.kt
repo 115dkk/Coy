@@ -46,6 +46,8 @@ val From.words: Int
             From.Home -> R.string.connected
             From.Outside -> R.string.connected_outside
             From.Vpn -> R.string.connected_vpn
+            From.Cable -> R.string.connected_cable
+            From.Hotspot -> R.string.connected_hotspot
         }
 
 /** The words for how [computer] stands; null while it is there. */

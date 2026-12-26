@@ -1,8 +1,8 @@
 //! The pairing screen, as the core sees it: a port ([`PairingScreen`]), the lines that pass over it, and the real one, a
 //! program the core starts itself and speaks to over its standard input and output.
 //!
-//! The screen is the only place that is told the invitation and the six digits, and the only one that can say that they
-//! match. It decides nothing: it draws what it is told and reports what was pressed.
+//! The screen is the only place that is told the invitation, and the only one that can hand on the six digits that the person reads off
+//! the phone. It is never told which they are. It decides nothing: it draws what it is told and reports what was pressed and typed.
 //!
 //! Each line is one JSON object with its `type`:
 //!
@@ -10,17 +10,19 @@
 //! core → screen   look { theme, locale, reducedMotion }   first, and once
 //!                 intro
 //!                 code { invitation }
-//!                 compare { code, phone: { name, model } }
+//!                 cable { code }        how to connect the phone by cable
+//!                 digits { phone: { name, model }, again }
 //!                 paired { phone: { name, model } }
 //!                 ended { reason }      different | expired | left | failed
 //!                 bye                   the program goes back to the person's desktop and ends
 //! screen → core   ready                 the first frame is painted
 //!                 alive                 at least every two seconds, from the thread that draws
-//!                 start | newCode | matches | differs | leave
+//!                 start | newCode | cable | typed { code } | leave
 //! ```
 //!
 //! After `expired`, `left` and `failed` the person may ask for a new code; after `different` and `paired` only leave.
 
+use std::fmt;
 use std::io;
 use std::io::BufRead as _;
 use std::io::Read as _;
@@ -86,9 +88,22 @@ pub enum Ended {
 pub enum ToScreen {
     Look(Look),
     Intro,
-    Code { invitation: InvitationText },
-    Compare { code: ComparisonCode, phone: PhoneDescription },
-    Paired { phone: PhoneDescription },
+    Code {
+        invitation: InvitationText,
+    },
+    /// How to connect the phone by cable (ADR 0043). `code`: there is an address already, and so a code to go back to.
+    Cable {
+        code: bool,
+    },
+    /// The person is to type the digits that this phone shows. They are never sent here: what stands on this screen cannot prove that
+    /// somebody has looked at the phone. `again`: those before were others.
+    Digits {
+        phone: PhoneDescription,
+        again: bool,
+    },
+    Paired {
+        phone: PhoneDescription,
+    },
     Ended(Ended),
     Bye,
 }
@@ -104,7 +119,8 @@ impl ToScreen {
             Self::Look(look) => json!({ "type": "look", "theme": look.theme, "locale": look.locale, "reducedMotion": look.reduced_motion }),
             Self::Intro => json!({ "type": "intro" }),
             Self::Code { invitation } => json!({ "type": "code", "invitation": invitation.as_str() }),
-            Self::Compare { code, phone } => json!({ "type": "compare", "code": code.as_str(), "phone": described(phone) }),
+            Self::Cable { code } => json!({ "type": "cable", "code": code }),
+            Self::Digits { phone, again } => json!({ "type": "digits", "phone": described(phone), "again": again }),
             Self::Paired { phone } => json!({ "type": "paired", "phone": described(phone) }),
             Self::Ended(ended) => {
                 let reason = match ended {
@@ -121,9 +137,29 @@ impl ToScreen {
     }
 }
 
+/// Six digits that the person has typed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Digits([u8; 6]);
+
+impl Digits {
+    pub fn read(text: &str) -> Option<Self> {
+        let digits: [u8; 6] = text.as_bytes().try_into().ok()?;
+        digits.iter().all(u8::is_ascii_digit).then_some(Self(digits))
+    }
+
+    pub(crate) fn are(self, code: &ComparisonCode) -> bool {
+        self.0 == *code.as_str().as_bytes()
+    }
+}
+
+impl fmt::Debug for Digits {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Digits(..)")
+    }
+}
+
 /// What the screen says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FromScreen {
     /// Its first frame is painted.
     Ready,
@@ -131,8 +167,9 @@ pub enum FromScreen {
     /// The person read the introduction and goes on.
     Start,
     NewCode,
-    Matches,
-    Differs,
+    /// The person wants to connect the phone by cable.
+    Cable,
+    Typed(Digits),
     Leave,
 }
 
@@ -140,10 +177,25 @@ pub enum FromScreen {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Said {
-    r#type: FromScreen,
+    r#type: String,
+    code: Option<String>,
 }
 
 impl FromScreen {
+    fn read(line: &[u8]) -> Option<Self> {
+        let said: Said = serde_json::from_slice(line).ok()?;
+        Some(match (said.r#type.as_str(), said.code) {
+            ("ready", None) => Self::Ready,
+            ("alive", None) => Self::Alive,
+            ("start", None) => Self::Start,
+            ("newCode", None) => Self::NewCode,
+            ("cable", None) => Self::Cable,
+            ("typed", Some(code)) => Self::Typed(Digits::read(&code)?),
+            ("leave", None) => Self::Leave,
+            _ => return None,
+        })
+    }
+
     /// Whether the person did something.
     pub(crate) fn is_input(self) -> bool {
         !matches!(self, Self::Ready | Self::Alive)
@@ -255,7 +307,7 @@ fn read_lines(output: impl io::Read, lines: &mpsc::Sender<FromScreen>) {
             Ok(read) if read > 0 && line.ends_with(b"\n") => {}
             _ => return,
         }
-        let Ok(Said { r#type: said }) = serde_json::from_slice(&line) else {
+        let Some(said) = FromScreen::read(&line) else {
             tracing::warn!("the pairing screen said something this core does not know");
             return;
         };
@@ -421,13 +473,23 @@ mod tests {
             drop(lines);
             std::iter::from_fn(|| heard.blocking_recv()).collect::<Vec<_>>()
         };
-        let all = "{\"type\":\"ready\"}\n{\"type\":\"alive\"}\n{\"type\":\"start\"}\r\n{\"type\":\"newCode\"}\n{\"type\":\"matches\"}\n{\"type\":\"differs\"}\n{\"type\":\"leave\"}\n";
+        let all = "{\"type\":\"ready\"}\n{\"type\":\"alive\"}\n{\"type\":\"start\"}\r\n{\"type\":\"newCode\"}\n{\"type\":\"cable\"}\n{\"type\":\"typed\",\"code\":\"004213\"}\n{\"type\":\"leave\"}\n";
         assert_eq!(
             read(all),
-            [FromScreen::Ready, FromScreen::Alive, FromScreen::Start, FromScreen::NewCode, FromScreen::Matches, FromScreen::Differs, FromScreen::Leave]
+            [
+                FromScreen::Ready,
+                FromScreen::Alive,
+                FromScreen::Start,
+                FromScreen::NewCode,
+                FromScreen::Cable,
+                FromScreen::Typed(Digits::read("004213").unwrap()),
+                FromScreen::Leave
+            ]
         );
-        for wrong in ["matches", "{\"type\":\"Matches\"}", "{\"type\":\"matches\",\"code\":\"1\"}", "\"matches\"", "{}", ""] {
-            assert_eq!(read(&format!("{{\"type\":\"ready\"}}\n{wrong}\n{{\"type\":\"matches\"}}\n")), [FromScreen::Ready], "{wrong:?} ends it");
+        assert_eq!(format!("{:?}", FromScreen::Typed(Digits::read("004213").unwrap())), "Typed(Digits(..))");
+        let typed = [r#"{"type":"typed"}"#, r#"{"type":"typed","code":"12345"}"#, r#"{"type":"typed","code":"12345a"}"#, r#"{"type":"typed","code":"١٢٣"}"#];
+        for wrong in ["start", "{\"type\":\"Start\"}", "{\"type\":\"start\",\"code\":\"1\"}", "\"start\"", "{}", ""].into_iter().chain(typed) {
+            assert_eq!(read(&format!("{{\"type\":\"ready\"}}\n{wrong}\n{{\"type\":\"start\"}}\n")), [FromScreen::Ready], "{wrong:?} ends it");
         }
         assert!(read("{\"type\":\"matches\"}").is_empty(), "a line that was cut off is none");
         assert!(read(&format!("{{\"type\":\"matches\"{}}}\n", " ".repeat(300))).is_empty(), "nor is one without an end");

@@ -74,6 +74,19 @@ pub enum ConnectedFrom {
     Home,
     Outside,
     Vpn,
+    /// In a network that this phone makes, over a USB cable.
+    Cable,
+    /// The same over its hotspot.
+    Hotspot,
+}
+
+/// This phone's address in a network that it makes: USB tethering or a hotspot.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OwnNetwork {
+    /// IPv4.
+    pub address: String,
+    pub prefix: u8,
+    pub cable: bool,
 }
 
 /// What a core says of itself. The app goes by what it can do, not by the kind of device it runs on.
@@ -867,9 +880,11 @@ impl From<core::CoreInfo> for CoreInfo {
     fn from(info: core::CoreInfo) -> Self {
         let core::CoreInfo { version, system, can, connected_from } = info;
         let connected_from = match connected_from {
-            core::ReachWayKind::Home => ConnectedFrom::Home,
-            core::ReachWayKind::Outside => ConnectedFrom::Outside,
-            core::ReachWayKind::Vpn => ConnectedFrom::Vpn,
+            core::ConnectedFrom::Home => ConnectedFrom::Home,
+            core::ConnectedFrom::Outside => ConnectedFrom::Outside,
+            core::ConnectedFrom::Vpn => ConnectedFrom::Vpn,
+            core::ConnectedFrom::Cable => ConnectedFrom::Cable,
+            core::ConnectedFrom::Hotspot => ConnectedFrom::Hotspot,
         };
         let core::Abilities { browser, computer, voice, office, folders, downloads } = can;
         Self { connected_from, version, system, browser, computer, voice, office, folders, downloads }

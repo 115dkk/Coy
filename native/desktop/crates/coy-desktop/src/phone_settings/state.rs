@@ -201,7 +201,6 @@ pub enum Trouble {
         port: u16,
         detail: String,
     },
-    NoAddress,
     TooMany(usize),
     /// The pairing screen did not come up, or it went away.
     Screen(String),
@@ -602,7 +601,6 @@ impl Page {
             "listener" => {
                 met.unwrap_or_else(|| Trouble::Listener { why: ReachListenerFailure::System, port: self.port().unwrap_or_default(), detail: refusal.text })
             }
-            "noAddress" => Trouble::NoAddress,
             "tooManyPhones" => Trouble::TooMany(self.phones().len()),
             "screen" => Trouble::Screen(refusal.text),
             "stopping" => Trouble::Stopping,
@@ -1064,10 +1062,6 @@ fn told(trouble: &Trouble) -> Notice {
             let text = "The key by which the paired phones know this computer is gone, so they cannot connect. Remove all phones, then connect them again.";
             Notice::new("key-lost", Warning, text).detail(detail).remedy(Remedy::RemoveAll)
         }
-        Trouble::NoAddress => {
-            let text = "This computer is not connected to a network. Connect it to the same network (Wi-Fi) as the phone, then try again.";
-            Notice::new("no-address", Warning, text)
-        }
         Trouble::TooMany(count) => {
             let text = "{{count}} phones are paired, and no more can be added. Remove one that you no longer use, then try again.";
             Notice::new("too-many", Warning, text).with("count", count)
@@ -1425,7 +1419,7 @@ mod tests {
         }
         let mut page = at_the_firewall();
         page.go_on();
-        assert_eq!(page.hears(&Ask::Start, Err(refused("noAddress"))), [OFF]);
+        assert_eq!(page.hears(&Ask::Start, Err(refused("tooManyPhones"))), [OFF]);
         // Coy was closed in the middle of it.
         assert_eq!(Page::of(open).1, [OFF]);
         // With a phone it is the person's own.
@@ -1440,7 +1434,7 @@ mod tests {
             let mut asks = page.left();
             asks.extend(page.cancel());
             asks.extend(ends.iter().flat_map(|end| page.pairing_is(end.clone())).collect::<Vec<_>>());
-            asks.extend(page.hears(&Ask::Start, Err(refused("noAddress"))));
+            asks.extend(page.hears(&Ask::Start, Err(refused("tooManyPhones"))));
             asks.extend(page.hears(&Ask::Cancel("p".into()), Err(refused("noSuchPairing"))));
             asks.extend(page.waited(at()));
             asks.retain(|ask| matches!(ask, Ask::Write(_)));
@@ -1599,7 +1593,7 @@ mod tests {
         page.connect(false);
         page.hears(&Ask::Start, Err(refused("listener")));
         assert_eq!(page.notices(at())[0].detail.as_deref(), Some("in its own words"));
-        for (code, told) in [("noAddress", "no-address"), ("tooManyPhones", "too-many"), ("screen", "screen"), ("stopping", "stopping"), ("", "not-started")] {
+        for (code, told) in [("tooManyPhones", "too-many"), ("screen", "screen"), ("stopping", "stopping"), ("", "not-started")] {
             page.connect(false);
             page.hears(&Ask::Start, Err(refused(code)));
             assert_eq!((page.says(), page.step()), (vec![told], &Step::Rest), "{code}");
@@ -2113,7 +2107,6 @@ mod tests {
     fn every_notice_is_in_the_catalogs() {
         let why = [ReachListenerFailure::PortTaken, ReachListenerFailure::System, ReachListenerFailure::KeyUnavailable, ReachListenerFailure::KeyLost];
         let troubles = why.into_iter().map(|why| Trouble::Listener { why, port: 22690, detail: String::new() }).chain([
-            Trouble::NoAddress,
             Trouble::TooMany(32),
             Trouble::Screen(String::new()),
             Trouble::Stopping,
@@ -2139,7 +2132,7 @@ mod tests {
         let mut unsaved = at_home_and(off());
         unsaved["problem"] = problem("settingsUnwritten");
         notices.extend(Page { shut_outside: true, ..Page::known(unsaved) }.notices(at()));
-        assert_eq!(notices.len(), 16 + 4 + 1 + 1 + 1 + 1);
+        assert_eq!(notices.len(), 15 + 4 + 1 + 1 + 1 + 1);
         let ko = Strings::new(Locale::Ko);
         for notice in &notices {
             assert_ne!(ko.t(notice.text), notice.text, "{}", notice.id);

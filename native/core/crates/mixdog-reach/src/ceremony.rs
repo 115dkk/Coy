@@ -1,9 +1,12 @@
 //! A pairing from the core's side: the conversation with the pairing screen, and the phone that answers its code.
 //!
 //! The screen shows an introduction, then a code. The first phone that knows the code's secret takes it: it proves its key and
-//! its value, both show six digits, and the person says whether they match. Only then is the phone stored, and only then told.
-//! A code is good for two minutes and one phone; "a new code" is a new secret.
+//! its value, both work out six digits, the phone shows them and the person types them here. Only when they are the same is the phone
+//! stored, and only then told. A phone at the other end of a USB cable needs no digits: nobody else can come in that way.
+//! A code is good for two minutes and one phone; "a new code" is a new secret. Where there is no address for a code, and when the
+//! person asks for it, the screen says how to connect the phone by cable, and the code comes with the address that this brings.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use futures::SinkExt as _;
@@ -21,10 +24,12 @@ use mixdog_reach_wire::pairing::RefusedReason;
 use mixdog_rt::TaskClass;
 use mixdog_rt::time::Instant;
 use tokio::sync::oneshot;
+use tokio::sync::watch;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
+use crate::addresses::invitation_addresses;
 use crate::door::PairingSocket;
 use crate::gateway::Inner;
 use crate::screen::Ended;
@@ -50,6 +55,8 @@ pub(crate) struct Arrived {
     phone: PhoneSocket,
     key: PublicKey,
     compares: HostCompares,
+    /// It is the phone that is plugged in.
+    cable: bool,
 }
 
 /// What a phone's first message came to.
@@ -63,6 +70,9 @@ pub(crate) enum Greeting {
 /// The pings and pongs a phone may send in a whole pairing: one every few seconds for as long as a person may take. A phone that
 /// sends them without end would keep the core reading, and the person's own word waiting behind them.
 const MOST_PINGS: u32 = 200;
+
+/// How often the digits may be typed. A slip of the fingers is no attack, and nobody who tries numbers gets far with three.
+const TRIES: u8 = 3;
 
 /// The phone's end of a pairing: one JSON text a frame.
 struct PhoneSocket {
@@ -112,7 +122,7 @@ impl PhoneSocket {
 }
 
 /// A connection made for a pairing, after its upgrade. Until it has said the secret it is a stranger's like any other.
-pub(crate) async fn greet(inner: &Arc<Inner>, socket: PairingSocket, key: PublicKey, deadline: Instant, stranger: Stranger) {
+pub(crate) async fn greet(inner: &Arc<Inner>, socket: PairingSocket, key: PublicKey, deadline: Instant, stranger: Stranger, cable: bool) {
     let mut phone = PhoneSocket { socket, inner: Arc::clone(inner), pings_left: MOST_PINGS };
     let hello = tokio::select! {
         () = inner.stop.cancelled() => return,
@@ -124,7 +134,7 @@ pub(crate) async fn greet(inner: &Arc<Inner>, socket: PairingSocket, key: Public
             drop(stranger);
             // When the phone fails here, the screen hears of it because `arrived` is dropped.
             if let Some(compares) = prove(&mut phone, *challenges).await
-                && let Err(Some(late)) = arrived.send(Some(Arrived { phone, key, compares }))
+                && let Err(Some(late)) = arrived.send(Some(Arrived { phone, key, compares, cable }))
             {
                 late.phone.refuse(RefusedReason::Cancelled).await;
             }
@@ -156,8 +166,10 @@ enum Step {
     Introducing,
     /// A code is shown, good until `until` or for the first phone.
     Showing { arrival: oneshot::Receiver<Option<Arrived>>, until: Instant },
-    /// Six digits are shown. The only step in which "they match" means anything.
-    Comparing(Box<Arrived>),
+    /// The screen says how to connect the phone by cable, until there is an address that is none of `known`.
+    Plugging { interfaces: watch::Receiver<Vec<(IpAddr, u8)>>, known: Vec<IpAddr> },
+    /// The phone shows six digits. The only step in which typed ones mean anything. `left`: how often they may still be others.
+    Comparing { arrived: Box<Arrived>, left: u8 },
     /// An end is shown. `again`: the person may ask for a new code.
     Over { again: bool },
 }
@@ -191,7 +203,12 @@ impl Step {
                     Err(_) => Event::PhoneFailed,
                 },
             },
-            Self::Comparing(arrived) => match arrived.phone.hear().await {
+            Self::Plugging { interfaces, known } => {
+                let come = interfaces.wait_for(|now| invitation_addresses(now.iter().map(|&(ip, _)| ip)).iter().any(|address| !known.contains(address)));
+                let come = come.await.is_ok();
+                if come { Event::NetworkChanged } else { std::future::pending().await }
+            }
+            Self::Comparing { arrived, .. } => match arrived.phone.hear().await {
                 Some(_) => Event::PhoneFailed,
                 None => Event::PhoneLeft,
             },
@@ -299,9 +316,19 @@ impl Ceremony {
                     }
                     said
                 }
+                Event::Arrived(arrived) if arrived.cable => {
+                    step = self.pair(*arrived).await.map_or_else(
+                        |ended| self.over(ended),
+                        |()| {
+                            outcome = Ok(());
+                            Step::Over { again: false }
+                        },
+                    );
+                    continue;
+                }
                 Event::Arrived(arrived) => {
-                    self.show(ToScreen::Compare { code: arrived.compares.code().clone(), phone: arrived.compares.phone().clone() });
-                    step = Step::Comparing(arrived);
+                    self.show(ToScreen::Digits { phone: arrived.compares.phone().clone(), again: false });
+                    step = Step::Comparing { arrived, left: TRIES };
                     continue;
                 }
                 Event::NetworkChanged => {
@@ -322,7 +349,7 @@ impl Ceremony {
                     continue;
                 }
                 Event::Cancelled | Event::ScreenGone | Event::Idle => {
-                    if let Step::Comparing(arrived) = step {
+                    if let Step::Comparing { arrived, .. } = step {
                         arrived.phone.dismiss(RefusedReason::Cancelled);
                     }
                     let end = match event {
@@ -336,24 +363,33 @@ impl Ceremony {
             // What was pressed counts only where the screen has a button for it; a press that comes too late means nothing.
             step = match (said, step) {
                 (FromScreen::Leave, step) => {
-                    if let Step::Comparing(arrived) = step {
+                    if let Step::Comparing { arrived, .. } = step {
                         arrived.phone.dismiss(RefusedReason::Cancelled);
                     }
                     return outcome;
                 }
-                (FromScreen::Start, Step::Introducing) | (FromScreen::NewCode, Step::Showing { .. } | Step::Over { again: true }) => self.show_code(),
-                (FromScreen::Differs, Step::Comparing(arrived)) => {
-                    arrived.phone.dismiss(RefusedReason::Different);
-                    outcome = Err(PairingEnd::Different);
-                    self.over(Ended::Different)
+                (FromScreen::Start, Step::Introducing) | (FromScreen::NewCode, Step::Showing { .. } | Step::Plugging { .. } | Step::Over { again: true }) => {
+                    self.show_code()
                 }
-                (FromScreen::Matches, Step::Comparing(arrived)) => match self.pair(*arrived).await {
-                    Ok(()) => {
-                        outcome = Ok(());
-                        Step::Over { again: false }
+                (FromScreen::Cable, Step::Showing { .. } | Step::Over { again: true }) => self.show_cable(),
+                (FromScreen::Typed(digits), Step::Comparing { arrived, left }) => {
+                    if digits.are(arrived.compares.code()) {
+                        match self.pair(*arrived).await {
+                            Ok(()) => {
+                                outcome = Ok(());
+                                Step::Over { again: false }
+                            }
+                            Err(ended) => self.over(ended),
+                        }
+                    } else if left > 1 {
+                        self.show(ToScreen::Digits { phone: arrived.compares.phone().clone(), again: true });
+                        Step::Comparing { arrived, left: left - 1 }
+                    } else {
+                        arrived.phone.dismiss(RefusedReason::Different);
+                        outcome = Err(PairingEnd::Different);
+                        self.over(Ended::Different)
                     }
-                    Err(ended) => self.over(ended),
-                },
+                }
                 (_, step) => step,
             };
         }
@@ -365,8 +401,19 @@ impl Ceremony {
         Step::Over { again: ended != Ended::Different }
     }
 
+    fn show_cable(&mut self) -> Step {
+        self.inner.withdraw_code();
+        let interfaces = self.inner.interfaces.subscribe();
+        let known = self.inner.invitation_addresses();
+        self.show(ToScreen::Cable { code: !known.is_empty() });
+        Step::Plugging { interfaces, known }
+    }
+
     /// A new secret, and with it a new code in place of any before.
     fn show_code(&mut self) -> Step {
+        if self.inner.invitation_addresses().is_empty() {
+            return self.show_cable();
+        }
         let (arrived, arrival) = oneshot::channel();
         let invitation = self.inner.offer(|port, addresses| {
             let secret = PairingSecret::random().map_err(|error| error.to_string())?;
@@ -385,10 +432,10 @@ impl Ceremony {
         Step::Showing { arrival, until: Instant::now() + self.inner.options.code_lasts }
     }
 
-    /// The person said that the digits match. The phone is stored first and told then: one that was told and not stored would
+    /// The phone is the person's. It is stored first and told then: one that was told and not stored would
     /// knock at a door that does not know it.
     async fn pair(&mut self, arrived: Arrived) -> Result<(), Ended> {
-        let Arrived { mut phone, key, compares } = arrived;
+        let Arrived { mut phone, key, compares, .. } = arrived;
         let described = compares.phone().clone();
         let id = match self.inner.add(&key, described.name(), described.model()).await {
             Ok(id) => id,

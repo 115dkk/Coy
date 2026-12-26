@@ -10,6 +10,7 @@
 //! What a phone and a host share is `mixdog-reach-wire`.
 
 mod addresses;
+mod cable;
 mod ceremony;
 mod cut;
 mod door;

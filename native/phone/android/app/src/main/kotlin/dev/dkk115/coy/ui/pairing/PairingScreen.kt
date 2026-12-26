@@ -1,5 +1,6 @@
 package dev.dkk115.coy.ui.pairing
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,11 +18,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,11 +97,14 @@ data class PairingActions(
     val again: () -> Unit = {},
     val notes: () -> Unit = {},
     val done: () -> Unit = {},
+    /** Opens the page of the phone's settings where USB tethering is turned on. */
+    val tethering: () -> Unit = {},
 )
 
 /**
  * Connects a computer. One thing at a time: the camera, the six digits, the end. [networkRefused]: the phone does not ask for the local
- * network any more. [offersNotes]: the phone was not asked for notifications yet. [camera] draws what it sees.
+ * network any more. [offersNotes]: the phone was not asked for notifications yet. [camera] draws what it sees. [cable]: USB tethering is on.
+ * [byCable]: it opens with how to connect by cable.
  */
 @Composable
 fun PairingScreen(
@@ -104,15 +114,26 @@ fun PairingScreen(
     offersNotes: Boolean,
     actions: PairingActions,
     modifier: Modifier = Modifier,
+    cable: Boolean = false,
+    byCable: Boolean = false,
     camera: @Composable (Modifier) -> Unit,
 ) {
+    var plugging by rememberSaveable { mutableStateOf(byCable) }
+    // Then the code is what is left.
+    LaunchedEffect(cable) { if (cable) plugging = false }
+    BackHandler(plugging && state is Pairing.Scanning) { plugging = false }
     Column(modifier.fillMaxSize().background(Coy.colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        TopBar(text(R.string.connect_computer), text(R.string.back), actions.leave)
+        val back = { if (plugging && state is Pairing.Scanning) plugging = false else actions.leave() }
+        TopBar(text(R.string.connect_computer), text(R.string.back), back)
         when (state) {
+            is Pairing.Scanning if plugging -> {
+                ByCable(actions.tethering)
+            }
+
             is Pairing.Scanning -> {
                 when (sight) {
                     Sight.On -> {
-                        Scanning(state.other, camera)
+                        Scanning(state.other, cable, { plugging = true }, camera)
                     }
 
                     Sight.Asks -> {
@@ -239,7 +260,7 @@ private fun ColumnScope.Foot(buttons: @Composable ColumnScope.() -> Unit) {
 private val WIDTH = 440.dp
 
 @Composable
-private fun ColumnScope.Scanning(other: Boolean, camera: @Composable (Modifier) -> Unit) {
+private fun ColumnScope.Scanning(other: Boolean, cable: Boolean, onCable: () -> Unit, camera: @Composable (Modifier) -> Unit) {
     val words = @Composable { place: Modifier ->
         Column(place, Arrangement.spacedBy(10.dp)) {
             // It has its place all the time, so that nothing moves under the eyes of someone who aims.
@@ -247,6 +268,11 @@ private fun ColumnScope.Scanning(other: Boolean, camera: @Composable (Modifier) 
                 if (other) Text(text(R.string.pair_other_code), color = Coy.colors.warning, style = Type.body.breaking)
             }
             Text(text(R.string.pair_where), style = Type.reading.breaking)
+            if (cable) {
+                Text(text(R.string.cable_on), color = Coy.colors.success, style = Type.body.breaking)
+            } else {
+                Act(text(R.string.by_cable), onCable, look = Look.Bare)
+            }
         }
     }
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -272,6 +298,32 @@ private fun ColumnScope.Scanning(other: Boolean, camera: @Composable (Modifier) 
             }
         }
     }
+}
+
+/** How the phone is connected without a network in common (ADR 0043). */
+@Composable
+private fun ColumnScope.ByCable(onTethering: () -> Unit) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Edge, vertical = 16.dp),
+        Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        Alignment.CenterHorizontally,
+    ) {
+        Column(Modifier.widthIn(max = WIDTH).fillMaxWidth(), Arrangement.spacedBy(18.dp)) {
+            Text(text(R.string.by_cable), Modifier.semantics { heading() }, style = Type.page)
+            listOf(R.string.cable_plug, R.string.cable_turn_on, R.string.cable_scan).forEachIndexed { place, step ->
+                Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp)) {
+                    BesideLine(Type.reading) {
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(Coy.colors.plate), Alignment.Center) {
+                            Text("${place + 1}", color = Coy.colors.muted, style = Type.label)
+                        }
+                    }
+                    Text(text(step), style = Type.reading.breaking)
+                }
+            }
+            Text(text(R.string.cable_cost), color = Coy.colors.muted, style = Type.body.breaking)
+        }
+    }
+    Foot { Act(text(R.string.cable_open), onTethering, Modifier.fillMaxWidth(), Look.Filled) }
 }
 
 /** What the camera sees, with the corners of a frame that the code belongs in. */

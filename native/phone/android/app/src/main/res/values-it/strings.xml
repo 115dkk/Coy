@@ -32,6 +32,13 @@
     <string name="book_damaged">Impossibile leggere l’elenco dei computer</string>
     <string name="book_damaged_why">Il file era danneggiato, quindi è stato creato un nuovo elenco. Ricollega i tuoi computer.</string>
     <string name="book_newer_why">L’elenco dei computer è stato salvato con una versione più recente dell’app. Questa versione non può leggerlo.</string>
+    <string name="by_cable">Collega con un cavo USB</string>
+    <string name="cable_cost">Quando il tethering USB è attivo, il computer può usare i dati mobili di questo telefono per accedere a Internet.</string>
+    <string name="cable_on">Tethering USB attivo</string>
+    <string name="cable_open">Apri le impostazioni di tethering</string>
+    <string name="cable_plug">Colleghi il telefono al computer con un cavo USB.</string>
+    <string name="cable_scan">Scansioni il codice QR sullo schermo del computer.</string>
+    <string name="cable_turn_on">Attivi «Tethering USB».</string>
     <string name="camera">Fotocamera</string>
     <string name="camera_settings">Nelle impostazioni del telefono, consenti a Coy di usare la fotocamera</string>
     <string name="cancel">Annulla</string>
@@ -61,6 +68,8 @@
     <string name="connect_again">Riconnetti</string>
     <string name="connect_computer">Collega un computer</string>
     <string name="connected">Connesso</string>
+    <string name="connected_cable">Connessione tramite cavo USB</string>
+    <string name="connected_hotspot">Connessione tramite l’hotspot di questo telefono</string>
     <string name="connected_outside">Connesso da un’altra rete</string>
     <string name="connected_vpn">Connesso tramite VPN</string>
     <string name="connecting">Connessione…</string>
@@ -732,8 +741,8 @@
     <string name="pair_camera_settings">Nelle impostazioni del telefono, consenti a Coy di usare la fotocamera. Serve a leggere il codice sullo schermo del computer.</string>
     <string name="pair_camera_why">La fotocamera serve a leggere il codice sullo schermo del computer.</string>
     <string name="pair_cancelled">Connessione annullata dal computer</string>
-    <string name="pair_compare">Verifica che sul computer appaia lo stesso numero</string>
-    <string name="pair_compare_how">Se tutte e sei le cifre coincidono, fai clic su “Coincidono” sul computer. Se anche una sola è diversa, fai clic su “Non coincidono”.</string>
+    <string name="pair_compare">Inserisca questo numero sul computer</string>
+    <string name="pair_compare_how">Sul computer, al posto del codice QR, compare un campo in cui inserire il numero. Se non compare, annulli l’operazione e ricominci.</string>
     <string name="pair_done">Connessione stabilita con %1$s</string>
     <string name="pair_done_how">Ora puoi continuare le conversazioni, avviare attività e rispondere alle richieste da questo telefono.</string>
     <string name="pair_expired">Il codice è scaduto</string>
@@ -753,7 +762,7 @@
     <string name="pair_start_anew">Per connetterti, riavvia la procedura da Coy sul computer.</string>
     <string name="pair_timed_out">Tempo scaduto per confermare i numeri</string>
     <string name="pair_unreachable">Impossibile connettersi al computer</string>
-    <string name="pair_unreachable_why">Verifica che il telefono e il computer siano sulla stessa rete (Wi-Fi) e che il firewall del computer non blocchi Coy. Poi scansiona un nuovo codice.</string>
+    <string name="pair_unreachable_why">Verifichi che il telefono e il computer siano connessi alla stessa rete Wi-Fi e che il firewall del computer non blocchi Coy. Poi scansioni un nuovo codice QR. Se non è disponibile una rete comune, usi un cavo USB.</string>
     <string name="pair_used">Questo codice è già stato usato</string>
     <string name="pair_version">Le versioni di Coy non coincidono</string>
     <string name="pair_version_why">Aggiorna sia Coy sul computer sia questa app, poi riprova a connetterti.</string>

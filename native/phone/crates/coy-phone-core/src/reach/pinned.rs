@@ -11,7 +11,8 @@ use tokio::sync::watch;
 use tokio::time::{Instant, timeout};
 use tokio_rustls::client::TlsStream;
 
-use super::{Association, DialFailure, Hosts, Signer, dial, hosts, transport};
+use super::{Association, DialFailure, Hosts, OwnNetwork, Signer, dial, hosts, own, transport};
+use crate::link::ConnectedFrom;
 use crate::{Connector, Target, TransportHalves};
 
 /// One association, for one connection and its reconnects. Keep this handle for address and network changes.
@@ -29,7 +30,9 @@ struct State {
     writer: Option<watch::Sender<ReachWays>>,
     hints: Vec<(SocketAddr, Instant)>,
     version: Option<String>,
-    connected_from: ReachWayKind,
+    /// The networks that this phone makes.
+    own: Vec<OwnNetwork>,
+    connected_from: ConnectedFrom,
     failure: Option<DialFailure>,
 }
 
@@ -45,6 +48,19 @@ impl State {
         addresses
     }
 
+    /// The ports at which the computer was reached in a network like this phone's own. The router's, for the ways from outside, are others.
+    fn ports(&self) -> Vec<u16> {
+        let ways = self.host.ways.iter().filter(|way| way.kind != ReachWayKind::Outside).filter_map(|way| way.address.parse::<SocketAddr>().ok());
+        let known = self.host.addresses.iter().map(|address| address.endpoint).chain(self.hints.iter().map(|(hint, _)| *hint)).chain(ways);
+        let mut ports: Vec<u16> = Vec::new();
+        for endpoint in known {
+            if !ports.contains(&endpoint.port()) && ports.len() < 4 {
+                ports.push(endpoint.port());
+            }
+        }
+        ports
+    }
+
     fn discard(&mut self, endpoint: SocketAddr) {
         self.hints.retain(|(hint, _)| *hint != endpoint);
     }
@@ -53,7 +69,7 @@ impl State {
 impl PinnedConnector {
     pub fn new(mut host: Association, hosts: Hosts, signer: Arc<dyn Signer>) -> Self {
         host.addresses.sort_by_key(|a| Reverse(a.last_worked));
-        let state = State { host, writer: None, hints: Vec::new(), version: None, connected_from: ReachWayKind::Home, failure: None };
+        let state = State { host, writer: None, hints: Vec::new(), version: None, own: Vec::new(), connected_from: ConnectedFrom::Home, failure: None };
         Self { signer, hosts, state: Mutex::new(state), network: watch::Sender::new(()), talk: watch::Sender::new(None) }
     }
 
@@ -61,7 +77,7 @@ impl PinnedConnector {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn connected_from(&self) -> ReachWayKind {
+    pub(crate) fn connected_from(&self) -> ConnectedFrom {
         self.state().connected_from
     }
 
@@ -96,6 +112,16 @@ impl PinnedConnector {
         state.discard(endpoint);
         state.hints.insert(0, (endpoint, Instant::now()));
         state.hints.truncate(8);
+    }
+
+    /// The networks that this phone makes are these now. Whoever tells it says so with every change; the same ones again change nothing.
+    /// Whether they are others than before.
+    pub fn set_own_networks(&self, networks: Vec<OwnNetwork>) -> bool {
+        let changed = std::mem::replace(&mut self.state().own, networks.clone()) != networks;
+        if changed {
+            self.network_changed();
+        }
+        changed
     }
 
     /// Probe an open socket or abandon a dial on the old network. Also wake a connection waiting on its ladder.
@@ -136,18 +162,25 @@ impl PinnedConnector {
     async fn connect(&self) -> Result<TransportHalves, DialFailure> {
         let mut network = self.network.subscribe();
         let opened = loop {
-            let (addresses, key) = {
+            let (addresses, key, own, ports) = {
                 let mut state = self.state();
-                (dial::Addresses { numeric: state.addresses(), ways: state.host.ways.clone() }, state.host.host)
+                let addresses = dial::Addresses { numeric: state.addresses(), ways: state.host.ways.clone() };
+                (addresses, state.host.host, state.own.clone(), state.ports())
             };
-            let race = dial::race(addresses, key, self.signer.clone(), Alpn::Phone, |endpoint| self.state().discard(endpoint));
+            let race = |addresses| dial::race(addresses, key, self.signer.clone(), Alpn::Phone, |endpoint| self.state().discard(endpoint));
+            let search = own::search(&own, &ports, |endpoint| race(dial::Addresses { numeric: vec![endpoint], ways: Vec::new() }));
             tokio::select! {
                 _ = network.changed() => continue,
-                result = race => break result?,
+                result = own::beside(race(addresses), search) => break result?,
             }
         };
         let mut state = self.state();
-        state.connected_from = opened.kind;
+        let own = state.own.iter().find(|own| own.holds(opened.endpoint.ip()));
+        state.connected_from = match own {
+            Some(OwnNetwork { cable: true, .. }) => ConnectedFrom::Cable,
+            Some(_) => ConnectedFrom::Hotspot,
+            None => opened.kind.into(),
+        };
         state.version = opened.version;
         state.failure = None;
         state.discard(opened.endpoint);

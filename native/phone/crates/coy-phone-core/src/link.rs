@@ -76,10 +76,32 @@ impl Closed {
     }
 }
 
+/// Which way the connection goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectedFrom {
+    Home,
+    Vpn,
+    Outside,
+    /// In a network that this phone makes (ADR 0043), over a USB cable.
+    Cable,
+    /// The same over its hotspot.
+    Hotspot,
+}
+
+impl From<ReachWayKind> for ConnectedFrom {
+    fn from(kind: ReachWayKind) -> Self {
+        match kind {
+            ReachWayKind::Home => Self::Home,
+            ReachWayKind::Vpn => Self::Vpn,
+            ReachWayKind::Outside => Self::Outside,
+        }
+    }
+}
+
 /// What a core says of itself when it is greeted. An app goes by what the core can do and not by the kind of device it runs on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreInfo {
-    pub connected_from: ReachWayKind,
+    pub connected_from: ConnectedFrom,
     pub version: String,
     /// The system it runs on, in the core's words (`windows`, `linux`).
     pub system: String,
@@ -105,7 +127,7 @@ pub struct Abilities {
 
 impl Default for CoreInfo {
     fn default() -> Self {
-        Self { version: String::new(), system: String::new(), connected_from: ReachWayKind::Home, can: Abilities::default() }
+        Self { version: String::new(), system: String::new(), connected_from: ConnectedFrom::Home, can: Abilities::default() }
     }
 }
 
@@ -114,7 +136,7 @@ impl From<&InitializeResponse> for CoreInfo {
         let there = |state: &CapabilityState| *state == CapabilityState::Available;
         let can = &answer.capabilities;
         Self {
-            connected_from: ReachWayKind::Home,
+            connected_from: ConnectedFrom::Home,
             version: answer.server_version.clone(),
             system: answer.platform_os.clone(),
             can: Abilities {
@@ -131,7 +153,7 @@ impl From<&InitializeResponse> for CoreInfo {
 
 impl LinkState {
     /// `answer`: what the core said when it was greeted last.
-    pub(crate) fn of(status: &ConnectionStatus, answer: &InitializeResponse, failure: Option<DialFailure>, connected_from: ReachWayKind) -> Self {
+    pub(crate) fn of(status: &ConnectionStatus, answer: &InitializeResponse, failure: Option<DialFailure>, connected_from: ConnectedFrom) -> Self {
         match status {
             ConnectionStatus::Ready { .. } => Self::Online(CoreInfo { connected_from, ..answer.into() }),
             ConnectionStatus::Reconnecting { attempt } => Self::Reconnecting { attempt: *attempt, problem: failure.map(Into::into) },

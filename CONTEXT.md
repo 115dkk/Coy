@@ -186,7 +186,7 @@ The candidate addresses the phone tries for a PC. The first list comes from the 
 _Avoid_: route advertisement, endpoint list
 
 **Pairing ceremony**:
-The one-time enrollment of a phone: QR, a six-digit comparison code built by commit-then-reveal, and per-device keys.
+The one-time enrollment of a phone: QR, a six-digit comparison code built by commit-then-reveal, which the phone shows and the person types on the PC, and per-device keys. At a USB cable the digits are left out.
 _Avoid_: claim, login
 
 **Association**:

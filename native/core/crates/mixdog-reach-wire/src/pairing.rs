@@ -10,7 +10,7 @@
 //! phone → host  hello      { version, secret, commitment, phone: { name, model } }
 //! host → phone  challenge  { random }
 //! phone → host  reveal     { reveal }
-//!               both show the six digits, and the person at the host compares them
+//!               the phone shows the six digits, and the person types them at the host, which compares
 //! host → phone  paired     { associationId, hostName }   or   refused { reason }
 //! ```
 //!
@@ -170,7 +170,7 @@ impl fmt::Display for AssociationId {
     }
 }
 
-/// The six digits a person compares. At the host they are for the pairing screen alone, so `Debug` hides them.
+/// The six digits that the phone shows and a person types at the host. The host shows them to nobody (ADR 0044), so `Debug` hides them.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ComparisonCode(String);
 

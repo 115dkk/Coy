@@ -146,6 +146,8 @@ pub struct Around {
     /// In words, why the config section cannot be written.
     pub refuses_settings: Mutex<Option<String>>,
     pub addresses: Mutex<Vec<IpAddr>>,
+    /// Every connection is one over the cable.
+    pub cable: Mutex<bool>,
     pub connected: Mutex<Vec<ConnectionId>>,
     /// The connections for files, with their phones, which nobody serves unless a test does.
     pub files: Mutex<Vec<(String, FilesStream)>>,
@@ -179,6 +181,9 @@ impl mixdog_reach::Core for Around {
         self.files.lock().unwrap().push((association.to_owned(), stream));
     }
 
+    fn is_over_cable(&self, _: IpAddr, _: IpAddr) -> bool {
+        *self.cable.lock().unwrap()
+    }
     fn interfaces(&self) -> Vec<(IpAddr, u8)> {
         self.addresses.lock().unwrap().iter().map(|&ip| (ip, 0)).collect()
     }
@@ -353,6 +358,7 @@ impl Bench {
             ended: Mutex::default(),
             refuses_settings: Mutex::default(),
             addresses: Mutex::new(vec!["127.0.0.1".parse().unwrap(), "192.168.0.7".parse().unwrap()]),
+            cable: Mutex::default(),
             connected: Mutex::default(),
             files: Mutex::default(),
             updates: updates_in,

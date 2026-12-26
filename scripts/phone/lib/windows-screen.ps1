@@ -5,7 +5,7 @@
 # A line on the standard input for each thing to do, a line on the standard output for each answer:
 #   desktop          the name of the desktop that has the input
 #   picture <file>   writes what the monitors show as a PNG
-#   press <key>      Return, Tab or Escape
+#   press <key>      Return, Tab, Escape or a digit
 $ErrorActionPreference = 'Stop'
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
@@ -101,6 +101,7 @@ public static class InputDesktop
 '@
 [InputDesktop]::Sharp()
 $keys = @{ Return = 0x0D; Tab = 0x09; Escape = 0x1B }
+0..9 | ForEach-Object { $keys["$_"] = 0x30 + $_ }
 [Console]::Out.WriteLine('ready')
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $what, $with = $line -split ' ', 2
