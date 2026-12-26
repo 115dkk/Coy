@@ -8,7 +8,7 @@ Coy's desktop showed the conversation and nothing of the work itself. Whoever wa
 
 ## Decisions
 
-1. **Two places, each with one task.** The side panel at the left shows lists to choose from: sessions, files, a search, changes. The work pane at the right of the conversation shows documents in tabs: a file, a diff, a terminal, later a web page. Nothing else opens a pane of its own.
+1. **Two places, each with one task.** The side panel at the left shows lists to choose from: sessions, files, a search, changes, pull requests. The work pane at the right of the conversation shows documents in tabs: a file, a diff, a terminal, a pull request, later a web page. Nothing else opens a pane of its own.
 2. **Both belong to the folder, not to the session.** Two sessions in one folder work on the same files, so they share the tree, the changes and what is open. A session of another folder brings its own pane back as it was left. What decides whether two folders are one is `project.rs`, as for the list of sessions.
 3. **A document is known by a key** (`DocumentKey`): the file, what a diff compares, a terminal's id. Opening a key that is open shows that tab. Nothing in the frame assumes that a document has a path, since a terminal has none and a web page will not.
 4. **A single click looks, and a double click keeps.** What is opened to look at stands in one preview tab, which the next one replaces. An edit, a double click or a second opening gives it a tab of its own. Without this, walking through a list of changes leaves twenty tabs behind.
@@ -22,6 +22,7 @@ Coy's desktop showed the conversation and nothing of the work itself. Whoever wa
 12. **A prompt that was begun outlives the window.** What stands in a message field, with what is attached to it, is written to `desktop-drafts/` in Coy's home a moment after the last key and when the window closes (`drafts.rs`), one draft for each session and one for each new task of a folder. It is the person's own text: only their account can read it, it never lies in the project, and the core does not hear of it before it is sent. It goes when it is sent, emptied, or its session is deleted.
 13. **What the core refuses is told by its code** (`fs.rs`, `changes_view/git.rs`), in the person's language and with what to do next. The core's own English stands below that as a detail, and only where the code says nothing more than that it failed (`COMMAND_FAILED`, `io`).
 14. **What is left out is said.** A search names what it did not look in, a diff that cannot unfold its lines says why, and a line that is cut has a mark with the number of characters behind it.
+15. **A pull request is a document, and Coy merges only what was seen.** The question before a merge names the request and both branches, and the commit that was shown goes with the answer, so GitHub refuses when something was pushed in the meantime. GitHub is asked only by the core with GitHub's own program `gh`, and Coy never sees a token. What others wrote there is shown and quoted, never followed: its links open only the person's browser and only on the web, its pictures are not loaded, and "Fix with Coy" writes a message that the person sends (`pulls/`).
 
 ## Consequences
 
@@ -33,3 +34,4 @@ Coy's desktop showed the conversation and nothing of the work itself. Whoever wa
 - Git itself says what it ignores (`git/checkIgnore`), for the folders that are open in the tree. The desktop reads no `.gitignore`.
 - Of a stash the core gives the patch and nothing else, and of a turn no pictures, so these diffs cannot be unfolded or show a picture.
 - The number of changes on the rail keeps one `git/watch` for the folder that is shown, all the time.
+- The core gives neither the commit of a request with the request itself, nor the names of commit statuses, nor which checks are required. So a request takes a second call, some checks are only counted, with a link to GitHub, and why a rule forbids a merge is to be read there.
