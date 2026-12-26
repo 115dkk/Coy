@@ -188,9 +188,9 @@ export class CoyPageChild extends JSWindowActorChild {
     const extent = {
       x: win.scrollX - win.scrollMinX, y: win.scrollY - win.scrollMinY,
       width: win.scrollMaxX - win.scrollMinX + viewWidth, height: win.scrollMaxY - win.scrollMinY + viewHeight,
-      viewWidth, viewHeight,
+      viewWidth, viewHeight, fullZoom: this.browsingContext.fullZoom,
     };
-    const key = JSON.stringify([this.browsingContext.fullZoom, extent]);
+    const key = JSON.stringify(extent);
     if (force || key !== this.lastExtent) this.sendAsyncMessage('extent', extent);
     this.lastExtent = key;
   }

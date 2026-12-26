@@ -637,6 +637,24 @@ test('Only the top document can announce a navigation', async t => {
   assert.deepEqual(sent, ['leads']);
 });
 
+test('An extent in flight keeps the zoom at which it was measured', async t => {
+  globalThis.JSWindowActorParent = class {};
+  globalThis.ChromeUtils = { registerWindowActor() {} };
+  t.after(() => {
+    delete globalThis.JSWindowActorParent;
+    delete globalThis.ChromeUtils;
+  });
+  const { register, CoyPageParent } = await import('../app/actors/CoyPageParent.sys.mjs');
+  const sent = [];
+  register(() => ({ scale: 1.5, zoom: 80, send: (name, data) => sent.push(data) }));
+  const actor = new CoyPageParent();
+  actor.manager = { isCurrentGlobal: true };
+  actor.browsingContext = {};
+  actor.browsingContext.top = actor.browsingContext;
+  actor.receiveMessage({ name: 'extent', data: { fullZoom: 1.5, viewWidth: 800 } });
+  assert.deepEqual(sent, [{ percent: 100, viewWidth: 800 }]);
+});
+
 test('Icons use image requests, stay within budget and arrive once as small PNGs', options, async t => {
   const { open, send, take, keypress, requests, stopped, messages, end } = await start(t);
   const first = await open('/icon?svg');
