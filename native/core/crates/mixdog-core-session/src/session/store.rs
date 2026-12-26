@@ -521,8 +521,8 @@ fn writer_lost() -> BarrierError {
 
 /// A test build's hold at a named point of a log's barrier, run on the barrier's own lane thread: of its sensitive rewrite,
 /// `planned` once the plan has read the log and `held` while the rewrite holds the reads; `appended` once the batch is in
-/// the log and before its projection is sent. `exported`: a session's transcript is made and not written yet, on the lane of
-/// that write. Compiled only into a build that asks for `crash-gates`.
+/// the log and before its projection is sent. `exported`: what a session's transcript is to have more is made and not written yet, on
+/// the lane of that write; `written`: it is. Compiled only into a build that asks for `crash-gates`.
 #[cfg(feature = "crash-gates")]
 pub mod rewrite_holds {
     type Hold = std::sync::Arc<dyn Fn() + Send + Sync>;
