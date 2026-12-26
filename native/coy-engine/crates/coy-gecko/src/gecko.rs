@@ -111,21 +111,33 @@ const NAMED: [&str; 2] = ["Coy", "Gecko engine"];
 /// The setup takes them away with Coy.
 #[cfg(windows)]
 fn application_data() -> io::Result<()> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Security::{TOKEN_IMPERSONATE, TOKEN_QUERY};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_RoamingAppData};
+    let mut token = std::ptr::null_mut();
+    // SAFETY: the process is this one, and the output is a writable handle.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_IMPERSONATE, &raw mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the call has just given it, and nobody else has it.
+    let person = unsafe { OwnedHandle::from_raw_handle(token) };
     [FOLDERID_RoamingAppData, FOLDERID_LocalAppData]
         .iter()
-        .try_for_each(|id| fs::create_dir_all(NAMED.iter().fold(known_folder(id)?, |folder, name| folder.join(name))))
+        .try_for_each(|id| fs::create_dir_all(NAMED.iter().fold(known_folder(id, &person)?, |folder, name| folder.join(name))))
 }
 
-/// Gecko asks Windows for them as well, and not the environment.
+/// Where Gecko looks: its first thread has a token of its own, and then Windows goes by the person's account. Without one it would go by this
+/// process's `USERPROFILE`, which somebody may have set to another folder.
 #[cfg(windows)]
-fn known_folder(id: &windows_sys::core::GUID) -> io::Result<PathBuf> {
+fn known_folder(id: &windows_sys::core::GUID, person: &std::os::windows::io::OwnedHandle) -> io::Result<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
     let mut found = std::ptr::null_mut();
-    // SAFETY: the id is borrowed, no token means this process's own person, and the output is a writable pointer.
-    let answer = unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &raw mut found) };
+    // SAFETY: the id and the token are borrowed, and the output is a writable pointer.
+    let answer = unsafe { SHGetKnownFolderPath(id, 0, person.as_raw_handle(), &raw mut found) };
     let folder = (answer == 0).then(|| {
         // SAFETY: on success this is a text that ends with a zero.
         let text = unsafe { std::slice::from_raw_parts(found, (0..).take_while(|&at| *found.add(at) != 0).count()) };

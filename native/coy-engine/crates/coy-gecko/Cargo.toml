@@ -38,7 +38,9 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Networking_WinSock",
-    "Win32_System_Com", # Give back the memory that the next one has made.
+    "Win32_Security",
+    "Win32_System_Com", # Give back the memory that the next but one has made.
+    "Win32_System_Threading", # This process's own token.
     "Win32_UI_Shell", # Where the person's application data lie.
 ] }
 

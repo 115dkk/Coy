@@ -24,7 +24,7 @@ on:
         default: ""
 
       core_run:
-        description: "Nothing of the above: Windows, the core that this run of the release has packed starts Gecko, and all that Gecko does is recorded"
+        description: "Nothing of the above: a run of the release, whose packed core opens a page of the web on Windows with the coy-gecko of this branch"
         type: string
         default: ""
 
@@ -144,6 +144,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # A change of coy-gecko under a real core within minutes. The rehearsal of a release builds that core for an hour first.
   packed-core:
     if: inputs.core_run != ''
     name: Gecko by the packed core (windows)
@@ -174,58 +175,12 @@ jobs:
           path: engine
           run-id: ${{ inputs.core_run }}
           github-token: ${{ github.token }}
-      - name: Assemble what the core needs
+      - name: Build coy-gecko
+        run: cd native/coy-engine && cargo build --locked -p coy-gecko --target-dir "$RUNNER_TEMP/ct"
+      - name: Open a page of the web with it
         run: |
-          mkdir -p dist/core evidence
+          mkdir -p dist/core
           tar -xzf core-archive/coy-core-*-win32-x64.tar.gz -C dist/core
           cp -r engine dist/core/native-tools/engine
-          curl -sSfL -o procmon.zip https://download.sysinternals.com/files/ProcessMonitor.zip
-          mkdir procmon && (cd procmon && 7z x -y ../procmon.zip > /dev/null)
-          (cd native/coy-engine && cargo build --locked -p coy-gecko --features trace --target-dir "$RUNNER_TEMP/ct")
           cp "$RUNNER_TEMP/ct/debug/coy-gecko.exe" dist/core/native-tools/engine/
-      - name: Start Gecko with a home under a short name, and record it
-        run: |
-          cat > scripts/record.mjs <<'EOF'
-          import { spawn, spawnSync } from 'node:child_process';
-          import { withCore } from './bundle-core.mjs';
-          const [, , log] = process.argv;
-          const monitor = 'procmon\\Procmon64.exe';
-          await withCore({ bundle: 'dist', engine: 'coy-gecko', seconds: 420 }, async ({ call }) => {
-            await call('browser/gecko/install');
-            let status;
-            do {
-              await new Promise((done) => setTimeout(done, 300));
-              status = (await call('browser/gecko/read')).result;
-            } while (status.state !== 'ready' && status.state !== 'failed');
-            console.log(JSON.stringify(status));
-            if (log) {
-              spawn(monitor, ['/AcceptEula', '/Quiet', '/Minimized', '/BackingFile', log], { detached: true, stdio: 'ignore' });
-              spawnSync(monitor, ['/AcceptEula', '/WaitForIdle']);
-            }
-            const began = Date.now();
-            console.log(JSON.stringify(await call('browser/surface/attach', { engine: 'gecko', url: 'https://example.com/' })), Date.now() - began, 'ms');
-            if (log) spawnSync(monitor, ['/AcceptEula', '/Terminate']);
-          });
-          EOF
-          echo "home under $TEMP"
-          node scripts/record.mjs "$(cygpath -w "$RUNNER_TEMP/gecko.pml")" 2>&1 | tee evidence/short.txt || true
-      - name: Once more
-        run: |
-          ls -la "$APPDATA/Coy" "$LOCALAPPDATA/Coy" || true
-          node scripts/record.mjs 2>&1 | tee evidence/again.txt || true
-      - name: Read the record
-        if: always()
-        shell: pwsh
-        run: |
-          Start-Process -Wait procmon\Procmon64.exe -ArgumentList '/AcceptEula', '/Quiet', '/OpenLog', "$env:RUNNER_TEMP\gecko.pml", '/SaveAs', "$env:RUNNER_TEMP\gecko.csv"
-          Select-String -Path "$env:RUNNER_TEMP\gecko.csv" -Pattern '"(firefox|coy-gecko)\.exe"' -Raw | Set-Content evidence\gecko.csv
-          Get-Item "$env:RUNNER_TEMP\gecko.pml", "$env:RUNNER_TEMP\gecko.csv", evidence\gecko.csv | Select-Object Name, Length
-          Compress-Archive evidence\gecko.csv evidence\gecko.zip
-          Remove-Item evidence\gecko.csv
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: gecko-by-the-packed-core
-          path: evidence
-          if-no-files-found: ignore
-          retention-days: 7
+          node scripts/check-bundle-gecko.mjs --bundle dist
