@@ -33,7 +33,7 @@ What is not there yet:
 Get the setup from the newest release on the [Releases page](https://github.com/115dkk/Coy/releases):
 
 - **Windows**: run `coy-setup-win32-x64.exe`. "Only for me" needs no administrator. "For all accounts of this computer" puts Coy into `C:\Program Files\Coy`, and Windows asks for an administrator's rights then and at each update. Windows shows a SmartScreen warning because Coy is not signed: choose **More info**, then **Run anyway**.
-- **Linux**: `chmod +x coy-setup-linux-x64`, then run it in a terminal. With `--all-accounts` it installs Coy into `/opt/coy` for everybody, and `sudo` asks for your password. Coy needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
+- **Linux**: `chmod +x coy-setup-linux-x64`, then run it in a terminal. With `--all-accounts` it installs Coy into `/opt/coy` for everybody, and `sudo` asks for your password. Coy needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver. The Gecko engine needs GTK 3 and ALSA as well (`libgtk-3`, `libasound`).
 
 The setup downloads the newest version and installs it only if it is proven to come from this repository's release workflow. From then on Coy keeps itself up to date: it downloads a new version in the background, once a day at most, and changes to it at the next start. A small mark at the lower left says when one is ready, and **Settings → About** has the choice to be told only, or not to look at all. Where Coy is there for all accounts, it downloads in the same way, and the version is installed when you press the button beside the mark. If a new version does not start twice, the one before it is used again.
 
