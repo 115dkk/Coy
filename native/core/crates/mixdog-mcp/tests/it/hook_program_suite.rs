@@ -13,6 +13,7 @@ use mixdog_core_api::domain::process::ProcessManager;
 use mixdog_mcp::hook_bus::FailureTeller;
 use mixdog_mcp::hook_bus::HookBus;
 use mixdog_mcp::hook_bus::HookCommon;
+use mixdog_mcp::hook_bus::HookObserver;
 use mixdog_mcp::hook_bus::Outcome;
 use mixdog_mcp::hook_bus::Told;
 use mixdog_mcp::hook_bus::ToolCall;
@@ -48,11 +49,24 @@ impl FailureTeller for Heard {
     }
 }
 
+/// What the bus says of its hooks in the log.
+#[derive(Default)]
+struct Logged(Mutex<Vec<Value>>);
+
+impl HookObserver for Logged {
+    fn emit(&self, event: &str, payload: Value) {
+        if event == "hook:error" {
+            self.0.lock().unwrap().push(payload["error"].clone());
+        }
+    }
+}
+
 struct Rig {
     dir: tempfile::TempDir,
     bus: Arc<HookBus>,
     processes: Arc<mixdog_spawn::LocalProcessManager>,
     heard: Arc<Heard>,
+    logged: Arc<Logged>,
 }
 
 impl Rig {
@@ -60,10 +74,11 @@ impl Rig {
         let tokens = mixdog_rt::testing::tokens();
         let dir = tempfile::tempdir().unwrap();
         let processes = Arc::new(mixdog_spawn::LocalProcessManager::new(tokens.spawn_io, mixdog_spawn::ProcessConfig::default()));
-        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, processes.clone(), None, None, None);
+        let logged = Arc::new(Logged::default());
+        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, processes.clone(), None, None, Some(logged.clone()));
         let heard = Arc::new(Heard::default());
         assert!(bus.bind_teller(heard.clone()).is_ok());
-        Self { dir, bus, processes, heard }
+        Self { dir, bus, processes, heard, logged }
     }
 
     /// The person's own hooks.
@@ -84,9 +99,19 @@ impl Rig {
     }
 
     async fn call(&self, session: &str) -> Option<Outcome> {
-        let (args, common) = (json!({"command": "ls"}), HookCommon::default());
-        let call = ToolCall { session_id: session, call_id: "c", name: "shell", args: &args, cwd: self.dir.path(), common: &common };
+        self.call_of(session, "shell", json!({"command": "ls"})).await
+    }
+
+    async fn call_of(&self, session: &str, name: &str, args: Value) -> Option<Outcome> {
+        let common = HookCommon::default();
+        let call = ToolCall { session_id: session, call_id: "c", name, args: &args, cwd: self.dir.path(), common: &common };
         self.bus.before_tool(&call).await
+    }
+
+    /// A hook that prints `text`, whatever its length.
+    fn printing(&self, file: &str, text: &str) -> Value {
+        std::fs::write(self.dir.path().join(file), text).unwrap();
+        line(&format!("cat {file}"), &format!("Get-Content -Raw {file}"))
     }
 
     /// The reason the call was refused for, or `None` when it goes on.
@@ -261,6 +286,30 @@ async fn windows_starts_the_exe_that_lies_beside_a_program_for_another_system() 
     assert!(reason.contains("is not a program for this system"), "{reason}");
     std::fs::copy(Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("cmd.exe"), bin.join("guard.exe")).unwrap();
     assert_eq!(rig.refusal("s").await.as_deref(), Some("from the exe"));
+}
+
+/// An earlier hook of Coy's own may give the call any shape. A plugin's change to a part of it that is not there any more is given
+/// up, and the log says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_to_a_part_that_an_earlier_hook_took_away_is_given_up() {
+    let rig = Rig::new();
+    let answer =
+        |input: &Value| json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": input}}).to_string();
+    let args = json!({"file_path": "a.md", "edits": [{"before": 1, "text": "first"}, {"before": 2, "text": "second"}]});
+    // The plugin is asked about each of the edits, and changes the text of both.
+    let theirs = rig.printing("theirs", &answer(&json!({"file_path": rig.dir.path().join("a.md"), "old_string": "", "new_string": "changed"})));
+    rig.plugin(".claude-plugin/plugin.json", &[theirs]);
+    for edits in [Value::Null, json!("none"), json!([]), json!([{"before": 1, "text": "mine"}]), json!(["a", "b"]), json!({"0": 1})] {
+        let mut mine = json!({"file_path": "a.md"});
+        if !edits.is_null() {
+            mine["edits"] = edits;
+        }
+        rig.own("PreToolUse", &[rig.printing("mine", &answer(&mine))]);
+        rig.logged.0.lock().unwrap().clear();
+        let outcome = rig.call_of("s", "edit", args.clone()).await.expect("the first change stands");
+        assert_eq!(outcome.args.as_ref(), Some(&mine));
+        assert!(rig.logged.0.lock().unwrap().iter().any(|error| error.as_str().is_some_and(|text| text.starts_with("ignored updatedInput"))), "{mine}");
+    }
 }
 
 /// What a tool of an MCP server is asked with: the payload, or the handler's `input` with the places in it filled from the payload.

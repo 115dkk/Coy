@@ -325,12 +325,17 @@ impl HookBus {
                     && let Some(call) = call
                 {
                     let original = agg.updated_input.as_ref().unwrap_or(&payload["tool_input"]);
-                    if let Some(new) = call.rewrite(original, update) {
-                        if (agg.updated_input.is_none() || !rewritten.is_empty()) && rewritten.insert(i) {
-                            agg.updated_input = Some(new);
-                        }
+                    let ignored = if changed {
+                        Some("ignored updatedInput: an earlier hook has changed this call")
+                    } else if let Some(new) = call.rewrite(original, update) {
+                        agg.updated_input = Some(new);
+                        rewritten.insert(i);
+                        None
                     } else {
-                        self.emit("hook:error", json!({"name":error_name, "error":"ignored updatedInput: no lossless mapping to this Coy call"}));
+                        Some("ignored updatedInput: no lossless mapping to this Coy call")
+                    };
+                    if let Some(error) = ignored {
+                        self.emit("hook:error", json!({"name":error_name, "error":error}));
                     }
                 }
                 if agg.blocked && parsed.block {
@@ -344,6 +349,8 @@ impl HookBus {
                 agg.reason = parsed.reason.clone();
             }
             agg.fold(parsed);
+                    // The first change stands. One of Coy's own hooks may have given the call any shape.
+                    let changed = agg.updated_input.is_some() && (rewritten.is_empty() || rewritten.contains(&i));
             if agg.blocked && short_circuit && (!group.claude || projected.len() <= 1) {
                 return agg;
             }
