@@ -28,6 +28,8 @@ import dev.dkk115.coy.core.netOf
 import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.dev.DevDoor
 import dev.dkk115.coy.model.Stage
+import dev.dkk115.coy.store.Attaching
+import dev.dkk115.coy.store.Attachments
 import dev.dkk115.coy.store.Computers
 import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Drafts
@@ -37,7 +39,6 @@ import dev.dkk115.coy.store.Lock
 import dev.dkk115.coy.store.Looks
 import dev.dkk115.coy.store.Outbox
 import dev.dkk115.coy.store.PhoneGate
-import dev.dkk115.coy.store.Pieces
 import dev.dkk115.coy.store.Porter
 import dev.dkk115.coy.store.Remembered
 import dev.dkk115.coy.telling.Awake
@@ -98,8 +99,9 @@ open class CoyApp : Application() {
     val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note) }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
-    val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope) }
-    val pieces by lazy { Pieces(filesDir.resolve("pieces.json"), cores.files, scope) }
+    val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope, porter = porter) }
+    private val attachments by lazy { Attachments(filesDir, contentResolver, cores, porter, outbox, scope) }
+    val attaching: Attaching by lazy { attachments }
 
     /** Pictures as small as they are shown. A test has them read at once. */
     open val shots by lazy { Shots(fetch = { smallPicture(it) }) }
@@ -193,14 +195,11 @@ open class CoyApp : Application() {
     fun send(to: Destination, files: List<Uri>, names: Map<Uri, Handed>, words: String, share: Boolean, metered: Boolean) {
         // Before the sheet is closed, with which the right to read them ends.
         if (share) files.chunked(AT_A_TIME).forEach { StayService.start(this, clipOf(it)) }
-        val sent = if (files.isEmpty()) emptyList() else porter.send(to, files, names, share, metered)
-        val talk = to.session ?: return
-        // Without a word they lie in the field of the conversation, for the person to say there what to do with them.
-        if (words.isNotBlank()) outbox.send(talk, words.trim(), sent) else pieces.add(talk, sent)
+        attachments.send(to, files, names, words, share, metered)
     }
 
     /** The person gives up what is still got ready to go to [computer]. No message that is being written speaks of it any more. */
-    fun giveUpReadying(computer: String) = pieces.drop(porter.giveUpReadying(computer))
+    fun giveUpReadying(computer: String) = attachments.drop(porter.giveUpReadying(computer))
 
     private fun clipOf(files: List<Uri>) = ClipData.newRawUri(null, files[0]).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } }
 
@@ -238,7 +237,7 @@ open class CoyApp : Application() {
         computers.remove(computer)
         drafts.forget(computer)
         outbox.forget(computer)
-        pieces.forget(computer)
+        attachments.forget(computer)
     }
 
     override fun onCreate() {
@@ -248,6 +247,7 @@ open class CoyApp : Application() {
         notifications.open()
         computers.start()
         teller.start()
+        attachments
         porter.start()
         fileTeller.start()
         scope.launch { porter.passing.map { it.wantsWifi }.distinctUntilChanged().collect { WifiJob.plan(this@CoyApp, it) } }

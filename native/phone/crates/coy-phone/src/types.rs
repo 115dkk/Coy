@@ -613,6 +613,16 @@ impl From<core::ModelChoice> for ModelChoice {
     }
 }
 
+/// A task whose first message must wait for files. Keep its operation name until the session is on disk.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OpenTask {
+    pub folder: Option<String>,
+    pub model: Option<ModelChoice>,
+    pub ultracode: Option<bool>,
+    /// A saved UUIDv7. The first message will have its own submission id.
+    pub name: String,
+}
+
 /// The first message and the settings chosen for a new conversation.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct NewTask {

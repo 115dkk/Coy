@@ -4,20 +4,8 @@ import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Parcels
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Stage
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
-import java.io.File
-import java.io.IOException
 
 /** What the person is writing: a message to a conversation, or a new task, which has none yet. */
 sealed interface Slot {
@@ -32,10 +20,17 @@ sealed interface Slot {
  * message names it there. [name]: what it is called where it [landed], and what it was sent as before; empty until the app that has the file
  * has said it.
  */
-data class Piece(val id: String, val name: String, val landed: Boolean = false, val inside: Inside? = null)
+data class Piece(
+    val id: String,
+    val name: String,
+    val landed: Boolean = false,
+    val inside: Inside? = null,
+    val source: String? = null,
+    val metered: Boolean = false,
+)
 
 /** The copy of a picture. [path]: where it lies once it is [State.Ready]; until then nothing can be shown of it. */
-data class Inside(val path: String, val mime: String, val state: State = State.Preparing) {
+data class Inside(val path: String, val mime: String, val state: State = State.Preparing, val bytes: Long = 0) {
     enum class State {
         /** It is copied, and made smaller or turned into another format where it has to be. */
         Preparing,
@@ -54,7 +49,7 @@ fun List<Piece>.seen(files: Parcels?): List<Piece> = if (files == null || all { 
     this
 } else {
     map { piece ->
-        val file = if (piece.landed) null else files.all.find { it.ref.id == piece.id }
+        val file = if (piece.landed || piece.inside != null) null else files.all.find { it.ref.id == piece.id }
         if (file == null) piece else piece.copy(name = file.name, landed = file.stage == Stage.Done)
     }
 }
@@ -64,13 +59,14 @@ private const val NAMED = 20
 
 /** The message as the agent gets it: the files lie in the folder that it works in, and are named by the way from there. */
 fun textWith(text: String, pieces: List<Piece>): String {
-    if (pieces.isEmpty()) return text
+    val files = pieces.filter { it.inside == null }
+    if (files.isEmpty()) return text
     val names =
-        pieces.take(NAMED).map { piece ->
+        files.take(NAMED).map { piece ->
             val mark = if ('`' in piece.name) "``" else "`"
             "$mark./${piece.name}$mark"
         }
-    val more = listOfNotNull("… +${pieces.size - NAMED}".takeIf { pieces.size > NAMED })
+    val more = listOfNotNull("… +${files.size - NAMED}".takeIf { files.size > NAMED })
     return (listOfNotNull(text.ifBlank { null }?.plus("\n")) + names + more).joinToString("\n")
 }
 
@@ -96,77 +92,45 @@ fun namedIn(text: String, several: Boolean = false): Pair<String, List<String>> 
     return words.trim() to names
 }
 
-/** The files that belong to the message being written in each conversation, on disk like the words of it ([Drafts]). */
-class Pieces(
-    private val file: File,
-    files: StateFlow<Map<String, Parcels>>,
-    private val scope: CoroutineScope,
-    private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
-) {
-    private val box = MutableStateFlow(read())
-    val all: StateFlow<Map<SessionRef, List<Piece>>> = box.asStateFlow()
+internal fun List<Piece>.json() = JSONArray(
+    map { piece ->
+        val row = JSONObject().put("id", piece.id).put("name", piece.name).put("landed", piece.landed)
+        if (piece.source != null) row.put("source", piece.source).put("metered", piece.metered)
+        piece.inside?.let { row.put("path", it.path).put("mime", it.mime).put("state", it.state.name).put("bytes", it.bytes) }
+        row
+    },
+)
 
-    init {
-        scope.launch { box.collect { withContext(disk) { write(it) } } }
-        scope.launch {
-            files.collect { now ->
-                box.update { all -> if (all.isEmpty()) all else all.mapValues { (ref, pieces) -> pieces.seen(now[ref.computer]) } }
-            }
-        }
-    }
-
-    fun of(ref: SessionRef): List<Piece> = box.value[ref].orEmpty()
-
-    fun add(ref: SessionRef, pieces: List<Piece>) = box.update { all -> all + (ref to (all[ref].orEmpty() + pieces).distinctBy { it.id }) }
-
-    /** Answers what was taken out. */
-    fun drop(ref: SessionRef, id: String? = null): List<Piece> {
-        var gone = emptyList<Piece>()
-        box.update { all ->
-            gone = all[ref].orEmpty().filter { id == null || it.id == id }
-            val left = all[ref].orEmpty() - gone.toSet()
-            if (left.isEmpty()) all - ref else all + (ref to left)
-        }
-        return gone
-    }
-
-    /** These are not wanted any more, whichever message they belong to. */
-    fun drop(ids: Set<String>) = box.update { all ->
-        if (ids.isEmpty()) all else all.mapValues { (_, pieces) -> pieces.filter { it.id !in ids } }.filterValues { it.isNotEmpty() }
-    }
-
-    fun forget(computer: String) = box.update { all -> all.filterKeys { it.computer != computer } }
-
-    private fun read(): Map<SessionRef, List<Piece>> = try {
-        if (file.exists()) {
-            val all = JSONArray(file.readText())
-            List(all.length()) { all.getJSONObject(it) }.associate {
-                SessionRef(it.getString("computer"), it.getString("session")) to
-                    it.getJSONArray("files").pieces()
-            }
+internal fun JSONArray.pieces(): List<Piece> = List(length()) { index ->
+    val row = getJSONObject(index)
+    val picture =
+        if (row.has("path")) {
+            val state = Inside.State.entries.find { it.name == row.optString("state") }
+            // A stream does not survive a restart. A partial copy must never be sent.
+            val restored = state?.takeUnless { it == Inside.State.Preparing } ?: Inside.State.Unreadable
+            Inside(row.getString("path"), row.getString("mime"), restored, row.optLong("bytes", 0))
         } else {
-            emptyMap()
+            null
         }
-    } catch (_: IOException) {
-        emptyMap()
-    } catch (_: JSONException) {
-        emptyMap()
-    }
+    Piece(row.getString("id"), row.getString("name"), row.getBoolean("landed"), picture, row.optString("source").ifEmpty { null }, row.optBoolean("metered"))
+}
 
-    private fun write(all: Map<SessionRef, List<Piece>>) {
-        val text = JSONArray(all.map { (ref, pieces) -> JSONObject().put("computer", ref.computer).put("session", ref.session).put("files", pieces.json()) })
-        try {
-            if (all.isEmpty()) file.delete() else file.replaceWith(text.toString())
-        } catch (_: IOException) {
-            // The disk is full. The files themselves go on.
+fun Piece.ref(session: SessionRef) = FileRef(session.computer, id)
+
+internal fun List<Piece>.limited(): List<Piece> {
+    var left = TOTAL_BYTES
+    var count = 0
+    return map { piece ->
+        val picture = piece.inside
+        if (picture == null || picture.state == Inside.State.Unreadable || picture.state == Inside.State.TooLarge) {
+            piece
+        } else if (++count > MOST_PICTURES || picture.bytes > left) {
+            piece.copy(inside = picture.copy(state = Inside.State.TooLarge))
+        } else {
+            left -= picture.bytes
+            piece
         }
     }
 }
 
-internal fun List<Piece>.json() = JSONArray(map { JSONObject().put("id", it.id).put("name", it.name).put("landed", it.landed) })
-
-internal fun JSONArray.pieces(): List<Piece> = List(length()) {
-    getJSONObject(it)
-}.map { Piece(it.getString("id"), it.getString("name"), it.getBoolean("landed")) }
-
-fun Piece.ref(session: SessionRef) = FileRef(session.computer, id)
+internal fun List<Piece>.updated(piece: Piece) = map { if (it.id == piece.id) piece else it }.limited()

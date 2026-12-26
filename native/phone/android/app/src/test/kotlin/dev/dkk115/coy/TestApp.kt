@@ -18,8 +18,12 @@ import dev.dkk115.coy.core.RustBook
 import dev.dkk115.coy.core.SharedFolder
 import dev.dkk115.coy.core.Way
 import dev.dkk115.coy.core.phoneSettings
+import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.store.Gate
+import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.store.Slot
 import dev.dkk115.coy.ui.parts.Shots
+import dev.dkk115.coy.ui.smallPicture
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +31,15 @@ import kotlinx.coroutines.Dispatchers
 /** The app as it is, with a book of computers that a test writes. */
 class TestApp : CoyApp() {
     val book = FakeBook()
+
+    // Older screen fixtures still refer to the conversation-only store.
+    val pieces = Fixtures()
+
+    inner class Fixtures {
+        val all get() = attaching.all
+        fun add(ref: SessionRef, files: List<Piece>) = attaching.giveBack(Slot.Talk(ref), files)
+        fun of(ref: SessionRef) = all.value[Slot.Talk(ref)].orEmpty()
+    }
 
     /** Whether the phone has a lock, and who has been asked for. A test says yes by [opens]. */
     val asked = ArrayList<String>()
@@ -41,7 +54,7 @@ class TestApp : CoyApp() {
     override val disk: CoroutineDispatcher get() = if (System.getProperty("coy.pairing") == null) Dispatchers.Unconfined else super.disk
 
     /** Robolectric's own ImageDecoder ends the whole run now and then when another thread uses it. */
-    override val shots by lazy { Shots(Dispatchers.Unconfined) }
+    override val shots by lazy { Shots(Dispatchers.Unconfined) { smallPicture(it) } }
 
     /** With a core that really runs the library's own. Its descriptors are copies: Android's way to give one away is a device's. */
     override fun desk(): FileDesk? {

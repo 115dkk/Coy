@@ -717,6 +717,38 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
     assert_eq!(soon("the refusal", starting).await.unwrap(), Err(PhoneError::Refused { code: None, message: "No model is chosen.".into() }));
 }
 
+#[tokio::test]
+async fn an_empty_task_keeps_its_operation_name_across_a_lost_answer_and_a_restart() {
+    let (net, phone, _app, mut core) = online().await;
+    let task = coy_phone_core::OpenTask {
+        folder: Some("/w/app".into()),
+        model: Some(coy_phone_core::ModelChoice { provider: "a".into(), model: "b".into(), effort: None }),
+        ultracode: Some(true),
+        name: "0190f3c2-7a31-7c00-8000-000000000522".into(),
+    };
+    let start = || {
+        let (phone, task) = (phone.clone(), task.clone());
+        tokio::spawn(async move { phone.open_task(task).await })
+    };
+    let first = start();
+    let call = core.asked("thread/start").await;
+    let params = &call["params"];
+    assert!(params.get("initialInput").is_none());
+    assert_eq!(params["opId"], task.name);
+    assert_eq!(params["projectPath"], "/w/app");
+    assert_eq!(params["draft"], json!({"projectPath":"/w/app", "ultracode":true, "route":{"provider":"a", "model":"b"}}));
+    core.conn.server_close(1006, "gone");
+    let mut core = Core::greet(&net).await;
+    let status = core.asked("op/status").await;
+    core.refuse(&status, json!({ "reason": "invalidParams", "path": "scope", "expected": "an op scope of this core" }));
+    for opening in std::iter::once(first).chain(std::iter::once_with(start)) {
+        let again = core.asked("thread/start").await;
+        assert_eq!(&again["params"], params);
+        core.answer(&again, json!({"thread":summary("new",50,json!({}))}));
+        assert_eq!(soon("the empty task", opening).await.unwrap().unwrap().id, "new");
+    }
+}
+
 fn approval(id: &str, order: u64) -> Value {
     json!({ "id": id, "method": "item/tool/requestApproval", "params": { "threadId": "a", "kind": "shell", "tool": "bash", "order": order, "requestedAt": 5,
         "request": { "reason": "It writes files.", "remember": ["once", "session"], "args": { "command": "mkdir build", "cwd": "/w" } } } })
