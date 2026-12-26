@@ -25,22 +25,8 @@ impl Drop for Program {
 
 #[test]
 fn a_page_paints_takes_keys_and_closes_and_a_lost_process_is_replaced() {
-    let data = support::data("gecko");
-    let folders = Folders::of(&data, Shows::Web);
-    let install = data.join("install");
-    fs::create_dir_all(&install).unwrap();
-    let binary = std::env::current_exe().unwrap();
-    let stand_in = binary.ancestors().map(|p| p.join("examples/gecko-stand-in")).find(|p| p.is_file()).unwrap();
-    fs::copy(stand_in, install.join("firefox-bin")).unwrap();
-    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    fs::write(install.join("other"), other.local_addr().unwrap().to_string()).unwrap();
-    fs::write(data.join("outside"), "private").unwrap();
-    let (listener, line) = support::listen_for(&data, Shows::Web);
-    let mut start: Value = serde_json::from_str(&line).unwrap();
-    start["gecko"] = json!(install);
-    let child = Command::new(env!("CARGO_BIN_EXE_coy-gecko")).arg("--serve").stdin(Stdio::piped()).spawn().unwrap();
-    let mut program = Program(child, data);
-    writeln!(program.0.stdin.take().unwrap(), "{start}").unwrap();
+    let (mut program, listener, _other) = start("gecko");
+    let folders = Folders::of(&program.1, Shows::Web);
     let deadline = Instant::now() + Duration::from_secs(35);
     let wait = || {
         assert!(Instant::now() < deadline, "the program did not answer");
@@ -99,4 +85,39 @@ fn a_page_paints_takes_keys_and_closes_and_a_lost_process_is_replaced() {
     }
     assert!(program.0.wait().unwrap().success());
     assert!(folders.profile().join("closed").exists());
+}
+
+#[test]
+fn a_child_that_does_not_answer_the_proof_never_claims() {
+    let (mut program, listener, _other) = start("no-proof");
+    listener.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while program.0.try_wait().unwrap().is_none() {
+        assert!(listener.accept().is_err(), "joined the core without proving the rule");
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!program.0.wait().unwrap().success());
+}
+
+fn start(test: &str) -> (Program, std::net::TcpListener, std::net::TcpListener) {
+    let data = support::data(test);
+    let install = data.join("install");
+    fs::create_dir_all(&install).unwrap();
+    let binary = std::env::current_exe().unwrap();
+    let stand_in = binary.ancestors().map(|p| p.join("examples/gecko-stand-in")).find(|p| p.is_file()).unwrap();
+    fs::copy(stand_in, install.join("firefox-bin")).unwrap();
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    fs::write(install.join("other"), other.local_addr().unwrap().to_string()).unwrap();
+    fs::write(data.join("outside"), "private").unwrap();
+    if test == "no-proof" {
+        fs::write(install.join("no-proof"), "").unwrap();
+    }
+    let (listener, line) = support::listen_for(&data, Shows::Web);
+    let mut start: Value = serde_json::from_str(&line).unwrap();
+    start["gecko"] = json!(install);
+    let child = Command::new(env!("CARGO_BIN_EXE_coy-gecko")).arg("--serve").stdin(Stdio::piped()).spawn().unwrap();
+    let mut program = Program(child, data);
+    writeln!(program.0.stdin.take().unwrap(), "{start}").unwrap();
+    (program, listener, other)
 }

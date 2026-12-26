@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use coy_engine_host::self_test::metrics::{CLOSE, Order, emit, peak_bytes};
 use coy_engine_host::self_test::pixels::LARGE;
 use coy_engine_host::self_test::reach::Part;
-use coy_engine_host::{Engine, EngineError, Page, Painted, Size, Tell, ToDesktop, for_child, prove};
+use coy_engine_host::{Engine, EngineError, Page, Painted, Size, Tell, ToDesktop, for_child};
 use coy_frame_channel::{FrameWriter, InputEvent};
 use serde_json::json;
 use url::Url;
@@ -32,7 +32,7 @@ pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), Engi
     let mut writer = FrameWriter::create(&folders.frames(), name, LARGE.0, LARGE.1).map_err(|_| failed("channel creation"))?;
     let mut times = coy_engine_host::self_test::metrics::Timings::default();
     if part == Part::Web {
-        let proof = prove(|url| engine.connects(url));
+        let proof = engine.prove();
         emit(json!({"proof":{"holds":proof.is_ok(),"why":proof.err()}}));
     }
     let url = Url::parse(url).map_err(|_| failed("fixture URL"))?;

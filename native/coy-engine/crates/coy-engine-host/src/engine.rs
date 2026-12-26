@@ -25,6 +25,11 @@ pub trait Engine {
     /// this computer's own addresses before it claims, and has to refuse them ([`crate::prove`]).
     fn connects(&mut self, url: &Url) -> Result<(), EngineError>;
 
+    /// A child engine must also distinguish a refusal from the loss of its connection to the child.
+    fn prove(&mut self) -> Result<(), String> {
+        crate::prove(|url| self.connects(url))
+    }
+
     /// Works off what has come in. It is called after each wait of the main loop, whatever ended it.
     fn turn(&mut self);
 }

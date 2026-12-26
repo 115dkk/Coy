@@ -110,6 +110,7 @@ impl Gecko {
 
     fn lost(&mut self) {
         if let Some(run) = self.run.take() {
+            run.link.close();
             for page in run.pages.values().filter_map(Weak::upgrade) {
                 page.tell.failed("Gecko ended");
             }
@@ -129,6 +130,9 @@ impl Engine for Gecko {
             }
             self.restarts.push_back(Instant::now());
             self.start()?;
+            if self.guest.is_none() {
+                self.prove().map_err(failed)?;
+            }
         }
         let run = self.run.as_mut().ok_or_else(|| failed("Gecko ended"))?;
         self.next += 1;
@@ -158,19 +162,28 @@ impl Engine for Gecko {
         self.next += 1;
         let id = self.next;
         run.link.say(json!({"type":"connect","url":url.as_str(),"id":id}))?;
-        match run.link.heard.recv_timeout(Duration::from_secs(6)) {
-            Ok(Message { body: Body::Connected { id: answer, ok }, .. }) if answer == id => {
-                if ok {
-                    Ok(())
-                } else {
-                    Err(failed("Gecko refused the connection"))
+        let until = Instant::now() + Duration::from_secs(6);
+        while !run.link.closed() && Instant::now() < until {
+            match run.link.heard.recv_timeout(Duration::from_millis(50)) {
+                Ok(Message { body: Body::Connected { id: answer, ok }, .. }) if answer == id => {
+                    return if ok { Ok(()) } else { Err(failed("Gecko refused the connection")) };
                 }
-            }
-            _ => {
-                self.lost();
-                Err(failed("Gecko did not answer connect"))
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                _ => break,
             }
         }
+        self.lost();
+        Err(failed("Gecko did not answer connect"))
+    }
+
+    fn prove(&mut self) -> Result<(), String> {
+        let result = coy_engine_host::prove(|url| self.connects(url));
+        if result.is_err() || self.run.as_ref().is_none_or(|run| run.link.closed()) {
+            self.lost();
+            result?;
+            return Err("Gecko ended before it proved its rule".into());
+        }
+        Ok(())
     }
 
     fn turn(&mut self) {
@@ -402,6 +415,7 @@ impl Page for Tab {
                 pointer("down", x, y, button, clicks)
             }
             PointerUp { x, y, button } => pointer("up", x, y, button, self.clicks),
+            // The channel says which way the paper moves, the DOM which way the reader goes.
             Scroll { x, y, dx, dy } => json!({"type":"wheel","x":x,"y":y,"dx":-dx,"dy":-dy,"modifiers":bits}),
             KeyDown { key, text, modifiers } => {
                 self.modifiers = modifiers;

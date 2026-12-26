@@ -64,7 +64,7 @@ fn run<E: Engine>(start: Start, folders: coy_page_link::Folders, build: impl FnO
     // The claim says that pages can be opened, so the engine is there before it.
     let mut engine = build(&start, waker.clone()).map_err(|error| error.0)?;
     if start.shows == Shows::Web {
-        prove(|url| engine.connects(url))?;
+        engine.prove()?;
     }
     let core = core::Core::connect(&start, queue.0.clone(), GRACE, || {
         eprintln!("the engine did not close in time");

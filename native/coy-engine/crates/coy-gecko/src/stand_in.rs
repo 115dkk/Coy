@@ -22,6 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let said: Value = serde_json::from_str(&line?)?;
         let page = &said["page"];
         let reply = match said["type"].as_str() {
+            Some("connect") if install.join("no-proof").exists() => break,
             Some("connect") => json!({"type":"connected","id":said["id"],"ok":false}),
             Some("open") => {
                 path = said["frames"].as_str().ok_or("no frames")?.into();
