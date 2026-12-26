@@ -40,6 +40,7 @@ mod makers;
 pub mod page;
 mod pane;
 mod prefs;
+mod pulls;
 pub mod search_view;
 pub mod side;
 pub mod terminal;
@@ -446,6 +447,7 @@ impl Workbench {
         self.core = core;
         watch::set_core(self.core.clone(), cx);
         page::set_core(self.core.as_ref(), cx);
+        pulls::known::set_core(self.core.clone(), cx);
         for pane in self.panes.values().cloned().collect::<Vec<_>>() {
             pane.update(cx, |pane, cx| pane.set_core(self.core.clone(), window, cx));
         }

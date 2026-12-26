@@ -305,7 +305,7 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    fn of(error: &ClientError) -> Refusal {
+    pub fn of(error: &ClientError) -> Refusal {
         let data = if let ClientError::Rpc(body) = error { body.data.as_ref() } else { None };
         data.and_then(Refusal::told).unwrap_or_else(|| Refusal::Other(Trouble::of(error)))
     }
@@ -313,7 +313,7 @@ impl Refusal {
     /// From what the core says of it. Git has no codes, so what it prints is looked at, by the commands in it where it has some; the core has
     /// it speak English, whatever the system speaks. It is what Git says on both of its outputs, and after a stash that is the whole
     /// status, so what is sure comes first here. What is not known is shown as Git wrote it ([`Trouble::Git`]).
-    fn told(data: &Value) -> Option<Refusal> {
+    pub fn told(data: &Value) -> Option<Refusal> {
         let message = data["message"].as_str().unwrap_or_default();
         let says = |words: &str| message.contains(words);
         Some(match data["code"].as_str().unwrap_or_default() {
@@ -471,7 +471,7 @@ fn with(mut params: Value, key: &str, value: Value) -> Value {
     params
 }
 
-pub(super) async fn call(client: &Client, method: &str, params: Value) -> Result<Value, Refusal> {
+pub(in crate::workbench) async fn call(client: &Client, method: &str, params: Value) -> Result<Value, Refusal> {
     client.call_raw(method, params, CallOptions::default()).await.map_err(|error| {
         log::debug!("{method}: {error}");
         Refusal::of(&error)
