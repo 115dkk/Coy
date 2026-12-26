@@ -1,5 +1,5 @@
 //! Settings, General: what holds for the whole program. What Coy knows of the person (`about_you.rs`), whether the computer stays awake
-//! while Coy works on it, what closing the window does (`standby.rs`), the proxy (`network.rs`), whether dots beside a conversation stand for the person's messages, whether page tabs open the web and what is stored there, what becomes of
+//! while Coy works on it, what closing the window does (`standby.rs`), the proxy (`network.rs`) and the shell (`command_shell.rs`), whether dots beside a conversation stand for the person's messages, whether page tabs open the web and what is stored there, what becomes of
 //! the provider's cache (`prompt_cache.rs`), how large a context is (`context_settings.rs`), whether the core compacts a conversation by itself, and how long
 //! it keeps sessions (`retention.rs`). To compact is to put a summary in place of what was said, so a person who wants to choose the
 //! moment switches it off and compacts from the composer's context button.
@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use crate::about_you::AboutYou;
 use crate::account::error_text;
 use crate::awake;
+use crate::command_shell::{self, ShellGroup};
 use crate::confirm::{self, Question};
 use crate::connection::Core;
 use crate::context_settings::ContextSizes;
@@ -70,10 +71,12 @@ pub struct GeneralPanel {
     about: Option<Entity<AboutYou>>,
     /// Made when the page is first drawn.
     network: Option<Entity<NetworkGroup>>,
+    /// Made when the page is first drawn, where the core goes by it.
+    shell: Option<Entity<ShellGroup>>,
     /// Made when the page is first drawn.
     sessions: Option<Entity<SessionsGroup>>,
     folders: Entity<TaskFolders>,
-    /// Hears when another window, or an agent that sets Coy up, has changed the proxy.
+    /// Hears when another window, or an agent that sets Coy up, has changed the proxy or the shell.
     following: Option<Task<()>>,
 }
 
@@ -84,7 +87,7 @@ impl GeneralPanel {
         standby::follow(cx).into_iter().for_each(Subscription::detach);
         let sizes = cx.new(|cx| ContextSizes::new(None, cx));
         let folders = cx.new(|cx| TaskFolders::new(None, cx));
-        let (about, network, sessions) = (None, None, None);
+        let (about, network, shell, sessions) = (None, None, None, None);
         let mut panel = GeneralPanel {
             core: None,
             data: SiteData::Kept,
@@ -94,6 +97,7 @@ impl GeneralPanel {
             sizes,
             about,
             network,
+            shell,
             sessions,
             folders,
             following: None,
@@ -108,6 +112,9 @@ impl GeneralPanel {
         }
         if let Some(network) = &self.network {
             network.update(cx, |network, cx| network.set_core(core.clone(), cx));
+        }
+        if let Some(shell) = &self.shell {
+            shell.update(cx, |shell, cx| shell.set_core(core.clone(), cx));
         }
         if let Some(sessions) = &self.sessions {
             sessions.update(cx, |sessions, cx| sessions.set_core(core.clone(), cx));
@@ -135,6 +142,9 @@ impl GeneralPanel {
                 let told = this.update(cx, |panel, cx| {
                     if let Some(network) = &panel.network {
                         network.update(cx, |network, cx| network.read_again(cx));
+                    }
+                    if let Some(shell) = &panel.shell {
+                        shell.update(cx, |shell, cx| shell.read_again(cx));
                     }
                 });
                 if told.is_err() {
@@ -169,6 +179,9 @@ impl GeneralPanel {
         }
         if let Some(network) = &self.network {
             network.update(cx, |network, cx| network.shown(cx));
+        }
+        if let Some(shell) = &self.shell {
+            shell.update(cx, |shell, cx| shell.shown(cx));
         }
         self.compaction(None, cx);
         standby::read_again(cx);
@@ -290,6 +303,9 @@ impl Render for GeneralPanel {
         let core = self.core.clone();
         let about = self.about.get_or_insert_with(|| cx.new(|cx| AboutYou::new(core.clone(), window, cx))).clone();
         let network = self.network.get_or_insert_with(|| cx.new(|cx| NetworkGroup::new(core.clone(), None, false, window, cx))).clone();
+        if self.shell.is_none() && command_shell::is_offered() {
+            self.shell = Some(cx.new(|cx| ShellGroup::new(core.clone(), window, cx)));
+        }
         let sessions = self.sessions.get_or_insert_with(|| cx.new(|cx| SessionsGroup::new(core, window, cx))).clone();
         v_flex()
             .w_full()
@@ -299,6 +315,7 @@ impl Render for GeneralPanel {
             .child(widgets::card(vec![awake], &app))
             .children(standby::group(&app, cx))
             .child(network)
+            .children(self.shell.clone())
             .child(widgets::group(t(cx, "Conversation"), None, vec![rail], &app))
             .children(web)
             .children((!self.cache.read(cx).is_empty()).then(|| self.cache.clone()))
