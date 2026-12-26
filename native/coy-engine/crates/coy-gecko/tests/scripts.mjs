@@ -31,6 +31,12 @@ const html = `<!doctype html><meta charset="utf-8"><title>loaded</title><link re
 <a href="mailto:test@example.invalid">mail</a>
 <button onclick="document.title='armed';onbeforeunload=()=>true">arm</button>`;
 
+function chromeScript(app, source) {
+  const page = join(app, 'content', 'page.xhtml');
+  writeFileSync(page, readFileSync(page, 'utf8').replace('</window>', '<script src="chrome://coy/content/test.js"/></window>'));
+  writeFileSync(join(app, 'content', 'test.js'), source);
+}
+
 async function start(t, { setup } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'coy-scripts-'));
   const profile = join(home, 'profile');
@@ -72,6 +78,12 @@ async function start(t, { setup } = {}) {
         data: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'),
       }[url.search.slice(1)];
       return response.end(`<title>icon</title><link rel="icon" href="${href}"><body onkeydown="document.querySelector('link').href='/badge.png'">`);
+    }
+    if (url.pathname === '/quick') {
+      return response.end(`<title>quick</title><script>onkeydown=async event=>{
+        if (event.key==='a') await navigator.clipboard.writeText('first');
+        document.title=event.key;
+      }</script>`);
     }
     if (url.pathname === '/copy') {
       return response.end(`<title>copy</title><style>button{display:block;height:40px;width:200px}</style>
@@ -418,6 +430,21 @@ test('A second window keeps its own scale when the first zooms or moves screens'
   await end();
 });
 
+test('A key before the next clipboard check does not discard a completed copy', options, async t => {
+  const { open, keypress, title, take, end } = await start(t, { setup({ app }) {
+    // Hold the first clipboard poll until both key events have arrived.
+    chromeScript(app, `const later = window.setTimeout.bind(window);
+      window.setTimeout = (fn, delay, ...args) => later(fn, delay === 4 ? 10000 : delay, ...args);`);
+  } });
+  await open('/quick');
+  keypress('a');
+  await title('a');
+  keypress('b');
+  await title('b');
+  assert.equal((await take('copied')).text, 'first');
+  await end();
+});
+
 test('Copy buttons and keyboard handlers copy only during a focused gesture', options, async t => {
   const { open, send, take, click, keypress, messages, end } = await start(t);
   await open('/copy');
@@ -691,9 +718,7 @@ test('Icons use image requests, stay within budget and arrive once as small PNGs
 
 test('Reload opens a missing frame file again and navigation recovers from a failed picture', options, async t => {
   const { send, take, frames, title, end } = await start(t, { setup({ app }) {
-    const page = join(app, 'content', 'page.xhtml');
-    writeFileSync(page, readFileSync(page, 'utf8').replace('</window>', '<script src="chrome://coy/content/draw.js"/></window>'));
-    writeFileSync(join(app, 'content', 'draw.js'), `
+    chromeScript(app, `
       const draw = CanvasRenderingContext2D.prototype.drawWindow;
       CanvasRenderingContext2D.prototype.drawWindow = function(...args) {
         if (this.canvas.width === 600) throw new Error('Cannot draw this picture');

@@ -27,8 +27,10 @@ function clipboard() {
 
 // There is one headless clipboard for the entire process. A later paste must not look like the result of a copy.
 let pendingCopy = null;
+let copySession = 0;
 
 function stopCopy() {
+  copySession++;
   if (!pendingCopy) return;
   pendingCopy.page.win.clearTimeout(pendingCopy.timer);
   pendingCopy = null;
@@ -36,32 +38,38 @@ function stopCopy() {
 
 function watchCopy(page, command = false) {
   if (!page.input.focused || !page.visible) return;
-  stopCopy();
+  if (pendingCopy?.page === page) pendingCopy.finish?.();
+  else if (pendingCopy) stopCopy();
+  const session = copySession;
   const source = clipboard();
   const before = source.getDataSnapshotSync([plain], globalClipboard);
   const document = page.browser.browsingContext.currentWindowGlobal;
   // Copy and cut finish asynchronously in content. A snapshot becomes invalid even if the new text equals the old text.
-  const request = { page, timer: null };
+  const request = { page, timer: null, finish };
   pendingCopy = request;
   const until = Date.now() + (command ? 1024 : Services.prefs.getIntPref('dom.user_activation.transient.timeout', 5000));
-  async function check(delay) {
+  function check(delay) {
     if (pendingCopy !== request) return;
     if (before.valid && Date.now() < until) {
       request.timer = page.win.setTimeout(() => check(Math.min(256, delay * 2)), delay);
       return;
     }
+    finish();
+  }
+  async function finish() {
+    page.win.clearTimeout(request.timer);
+    request.finish = null;
     try {
       if (before.valid || !source.hasDataMatchingFlavors([plain], globalClipboard)) return;
-      // The menu command has its own approval. For a button, ask Gecko, not a countdown, whether the gesture still holds.
-      const after = source.getDataSnapshotSync([plain], globalClipboard);
-      if (!command && !await document.getActor('CoyPage').sendQuery('gesture')) return;
-      if (pendingCopy !== request || !after.valid || !page.input.focused || !page.visible || !document.isCurrentGlobal) return;
-      if (Services.focus.activeWindow !== page.win) return;
+      // Take the text before the next key can replace it, but do not send it until Gecko confirms the gesture.
       const data = transferable();
       source.getData(data, globalClipboard);
       const result = {};
       data.getTransferData(plain, result);
       const text = result.value.QueryInterface(Ci.nsISupportsString).data;
+      if (!command && !await document.getActor('CoyPage').sendQuery('gesture')) return;
+      if (session !== copySession || !page.input.focused || !page.visible || !document.isCurrentGlobal) return;
+      if (Services.focus.activeWindow !== page.win) return;
       if (text.length <= 900 * 1024 && new TextEncoder().encode(text).length <= 900 * 1024) page.send('copied', { text: text.toWellFormed() });
     } catch {
       // The document or the clipboard may have changed while the query was in flight.
