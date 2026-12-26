@@ -7,10 +7,10 @@
 use std::sync::Arc;
 
 use mixdog_app_server_client::Json;
-use mixdog_protocol::ItemMeta;
+use mixdog_protocol::{ItemMeta, ThreadSummary};
 
 use crate::limits::{is_named, moment};
-use crate::rows::Row;
+use crate::rows::{Failure, Remedy, Row};
 
 /// The models of the provider that a limit is for, as the core tells it with the stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +125,16 @@ impl Plan {
     pub(crate) fn read(resume: &Json) -> Option<Plan> {
         Some(Plan { at: moment(&resume["resetAt"]).filter(|_| resume["state"] == "waiting")? })
     }
+
+    /// As the row of a session in the list says it (`quotaResumeAt`). An older core tells it of open threads alone.
+    pub fn of(summary: &ThreadSummary) -> Option<Plan> {
+        // By its name on the wire, so that this reads a summary with and without it.
+        Self::in_row(&serde_json::to_value(summary).ok()?)
+    }
+
+    fn in_row(row: &Json) -> Option<Plan> {
+        moment(&row["quotaResumeAt"]).map(|at| Plan { at })
+    }
 }
 
 /// One way on, as a button has it.
@@ -167,6 +177,89 @@ impl Stop {
         };
         around.has_other.then_some(WayOn::OtherModel).into_iter().chain(then).collect()
     }
+}
+
+/// Why the core did not go on with a turn that the person wanted to go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// Nothing goes on for it: the turn is not the last one any more, or something else is on its way.
+    NothingWent,
+    /// The turn has nothing that could be sent again by itself.
+    CannotBePlanned,
+    /// The conversation cannot go on in the model that was picked.
+    Model,
+}
+
+impl Refused {
+    /// From what the core `said` to the call for `way`. It has no code for any of these.
+    pub fn read(way: WayOn, said: &str) -> Refused {
+        match way {
+            _ if said.starts_with("This turn cannot be resumed automatically") => Refused::CannotBePlanned,
+            _ if said.starts_with("latest turn did not fail") => Refused::NothingWent,
+            WayOn::OtherModel => Refused::Model,
+            WayOn::WhenReset(_) | WayOn::Now | WayOn::Again => Refused::NothingWent,
+        }
+    }
+}
+
+/// What the core says of an error that may pass, without the code that it may have behind it. (The phone takes these sentences for its strings:
+/// `scripts/phone/strings.mjs`.)
+const PASSING: [&str; 6] = [
+    "Provider is temporarily unavailable",
+    "The provider is temporarily limiting requests",
+    "Connection to the provider was lost",
+    "Could not reach the provider",
+    "The provider did not respond in time",
+    "The provider is busy right now",
+];
+
+/// Said for any other, as a bare 500.
+const UNAVAILABLE: &str = PASSING[0];
+const LIMITING: &str = PASSING[1];
+
+/// What a button for the same offers.
+const ADVICE: [&str; 4] = [
+    "Try again in a moment.",
+    "Try again in a moment, or switch to another model.",
+    "Check the connection, then try again.",
+    "Review the details, then try again.",
+];
+
+impl Failure {
+    /// As it is said where the ways on stand below it: without what they offer already, and without the codes that say nothing to a person.
+    /// One that cannot go on is said as it is.
+    pub fn over_ways(&self) -> Failure {
+        match self.stop.as_deref().map(|stop| &stop.by) {
+            Some(StoppedBy::Limit(_)) if self.remedy == Some(Remedy::Usage) => Failure { recovery: String::new(), ..self.clone() },
+            Some(StoppedBy::PassingError) => self.over_another_try(),
+            Some(StoppedBy::Limit(_)) | None => self.clone(),
+        }
+    }
+
+    fn over_another_try(&self) -> Failure {
+        // `(UND_ERR_SOCKET)`, which says nothing to a person.
+        let bare = self.summary.trim_end_matches('.');
+        // Of the refusals only one for too many requests passes.
+        let bare = if bare == "The provider rejected this request" { LIMITING } else { bare };
+        let known = [bare, bare.split_once(" (").map_or(bare, |(sentence, _)| sentence)].into_iter().find(|sentence| PASSING.contains(sentence));
+        // How long the provider wants one to wait is the one that says more than the button.
+        let recovery = if ADVICE.contains(&self.recovery.as_str()) { String::new() } else { self.recovery.clone() };
+        match known {
+            Some(sentence) => Failure { summary: format!("{sentence}."), recovery, ..self.clone() },
+            None if self.recovery.is_empty() => {
+                let details = Some(self.details.clone()).filter(|details| !details.is_empty()).unwrap_or_else(|| self.summary.clone());
+                Failure { summary: format!("{UNAVAILABLE}."), details, ..self.clone() }
+            }
+            None => self.clone(),
+        }
+    }
+}
+
+/// The limits that turns of a conversation have run into and that have not started anew since.
+pub fn still_spent(rows: &[Arc<Row>], now: i64) -> impl Iterator<Item = &Spent> {
+    let stops = rows.iter().filter_map(|row| if let Row::TurnEnd { failure, .. } = row.as_ref() { failure.as_ref()?.stop.as_ref() } else { None });
+    let limits = stops.filter_map(|stop| if let StoppedBy::Limit(spent) = &stop.by { Some(spent) } else { None });
+    limits.filter(move |spent| spent.until.is_some_and(|until| until > now))
 }
 
 /// The stop that the conversation ends with, and the row that says it. As the core sees it, what the person sent since has begun another turn; a
@@ -346,5 +439,52 @@ mod tests {
         let plan = json!({ "state": "waiting", "turnKey": "attempt:a", "provider": "p", "model": "m", "resetAt": 1_798_254_215_000.5, "attempts": 0 });
         assert_eq!(Plan::read(&plan), Some(Plan { at: 1_798_254_215_000 }));
         assert_eq!(Plan::read(&Json::Null), None);
+        let row = json!({ "id": "a", "quotaResumeAt": 1_798_254_215_000_i64 });
+        assert_eq!([Plan::in_row(&row), Plan::in_row(&json!({ "id": "a" }))], [Some(Plan { at: 1_798_254_215_000 }), None], "in the list");
+    }
+
+    #[test]
+    fn what_the_core_refuses_is_known_by_what_it_says_and_what_was_asked() {
+        // As `thread_route_service.rs` and `route_service.rs` say it.
+        let no_limit = "latest turn did not fail on exhausted provider quota";
+        assert_eq!(Refused::read(WayOn::OtherModel, no_limit), Refused::NothingWent);
+        assert_eq!(Refused::read(WayOn::WhenReset(1), &format!("{no_limit} with a known reset time")), Refused::NothingWent);
+        let unsendable = "This turn cannot be resumed automatically. Send a new message to continue.";
+        assert_eq!(Refused::read(WayOn::WhenReset(1), unsendable), Refused::CannotBePlanned);
+        assert_eq!(Refused::read(WayOn::OtherModel, "fast mode is not available for p/m"), Refused::Model);
+        assert_eq!([Refused::read(WayOn::Again, ""), Refused::read(WayOn::OtherModel, "")], [Refused::NothingWent, Refused::Model], "it says nothing");
+    }
+
+    #[test]
+    fn what_a_button_offers_is_not_told_to_do_beside_it() {
+        let over = |more: Json| {
+            let end = end("e", more);
+            let Row::TurnEnd { failure: Some(failure), .. } = end.as_ref() else { panic!("{end:?}") };
+            let said = failure.over_ways();
+            (said.summary, said.recovery, said.details)
+        };
+        let said = |summary: &str, recovery: &str, details: &str| (summary.to_owned(), recovery.to_owned(), details.to_owned());
+        assert_eq!(over(limit(json!(NOW + HOUR), Json::Null)), said("You reached the provider usage limit.", "", ""));
+        let lost = "Connection to the provider was lost (UND_ERR_SOCKET).";
+        let (summary, recovery, _) = over(error("transient", "und_err_socket", 0, lost));
+        assert_eq!((summary.as_str(), recovery.as_str()), ("Connection to the provider was lost.", ""));
+        let broken = over(error("transient", "api_error", 500, "Anthropic OAuth API 500"));
+        assert_eq!(broken, said("Provider is temporarily unavailable.", "", "Anthropic OAuth API 500"));
+        assert_eq!(over(error("overloaded", "", 529, "Provider is busy at capacity.")).0, "The provider is busy right now.");
+        let many = over(error("rate_limited", "rate_limit_error", 429, "Anthropic OAuth API 429 request rejected retryAfter=37s"));
+        assert_eq!(many.0, "The provider is temporarily limiting requests.");
+        // Nothing stands below this one, so what to do is said.
+        assert_ne!(over(error("auth", "authentication_error", 401, "Provider authentication failed.")).1, "");
+    }
+
+    #[test]
+    fn a_limit_of_an_earlier_turn_holds_until_it_starts_anew() {
+        let limits = [
+            end("a", limit(json!(NOW + HOUR), Json::Null)),
+            message(),
+            end("b", limit(json!(NOW - HOUR), Json::Null)),
+            end("c", limit(Json::Null, Json::Null)),
+        ];
+        assert_eq!(still_spent(&limits, NOW).map(|spent| spent.until).collect::<Vec<_>>(), [Some(NOW + HOUR)]);
     }
 }
