@@ -17,6 +17,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { caller } from './bundle-core.mjs';
 import { isolatedEnv, isolatedPaths } from './rust-core/lib/core-session.mjs';
 
 const EXPECTED = {
@@ -118,16 +119,11 @@ async function use(doc) {
     headers: { Authorization: `Bearer ${doc.endpoints.session.token}` },
   });
   const signal = AbortSignal.timeout(90_000);
-  let id = 0;
+  const ask = caller(socket, signal);
   const call = async (method, params) => {
-    socket.send(JSON.stringify({ id: ++id, method, params }));
-    for (;;) {
-      const [event] = await once(socket, 'message', { signal });
-      const reply = typeof event.data === 'string' ? JSON.parse(event.data) : {};
-      if (reply.id !== id || reply.method) continue;
-      assert(!reply.error, `${method}: ${reply.error?.message}`);
-      return reply.result;
-    }
+    const { result, error } = await ask(method, params);
+    assert(!error, `${method}: ${error?.message}`);
+    return result;
   };
   await once(socket, 'open', { signal });
   const clientInfo = { name: 'egress', version: doc.core.version, kind: 'desktop' };

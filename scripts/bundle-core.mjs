@@ -25,19 +25,18 @@ async function serving(child, runtimeRoot, signal) {
   }
 }
 
-async function client(doc, signal) {
-  const socket = new WebSocket(`ws://127.0.0.1:${doc.core.rpc.port}/rpc`, {
-    headers: { Authorization: `Bearer ${doc.endpoints.session.token}` },
-  });
-  await once(socket, 'open', { signal });
+/**
+ * How a client of the core asks it over its socket: the answer is `{ result }` or `{ error }`. One listener hears them all: two messages can come at
+ * once, and whoever waits for the next one alone misses the second.
+ */
+export function caller(socket, signal) {
   let id = 0;
-  // One listener for all: two messages can come at once, and one that waits for the next alone would miss the second.
   const waiting = new Map();
   socket.addEventListener('message', ({ data }) => {
     const reply = JSON.parse(data);
     if (!reply.method) waiting.get(reply.id)?.(reply);
   });
-  const call = async (method, params = {}) => {
+  return async (method, params = {}) => {
     const asked = ++id;
     const { promise, resolve: done, reject } = Promise.withResolvers();
     const late = () => reject(new Error(`${method}: no answer`));
@@ -51,6 +50,14 @@ async function client(doc, signal) {
       signal.removeEventListener('abort', late);
     }
   };
+}
+
+async function client(doc, signal) {
+  const socket = new WebSocket(`ws://127.0.0.1:${doc.core.rpc.port}/rpc`, {
+    headers: { Authorization: `Bearer ${doc.endpoints.session.token}` },
+  });
+  await once(socket, 'open', { signal });
+  const call = caller(socket, signal);
   const clientInfo = { name: 'bundle', version: doc.core.version, kind: 'desktop' };
   const greeting = await call('initialize', { clientInfo, capabilities: {} });
   assert(greeting.result, JSON.stringify(greeting));

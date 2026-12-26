@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { caller } from './bundle-core.mjs';
 import { isolatedEnv, isolatedPaths } from './rust-core/lib/core-session.mjs';
 
 const { values } = parseArgs({ options: { programs: { type: 'string' } } });
@@ -26,17 +27,11 @@ async function exchange(doc, dataDir, signal) {
   const socket = new WebSocket(`ws://127.0.0.1:${doc.core.rpc.port}/rpc`, {
     headers: { Authorization: `Bearer ${doc.endpoints.session.token}` },
   });
-  let id = 0;
+  const ask = caller(socket, signal);
   async function call(method, params) {
-    socket.send(JSON.stringify({ id: ++id, method, params }));
-    for (;;) {
-      const [event] = await once(socket, 'message', { signal });
-      if (typeof event.data !== 'string') continue;
-      const reply = JSON.parse(event.data);
-      if (reply.id !== id || reply.method) continue;
-      assert(!reply.error, `${method}: ${reply.error?.message}`);
-      return reply.result;
-    }
+    const { result, error } = await ask(method, params);
+    assert(!error, `${method}: ${error?.message}`);
+    return result;
   }
   try {
     await once(socket, 'open', { signal });
