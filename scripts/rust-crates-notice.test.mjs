@@ -94,7 +94,7 @@ test('the desktop header names the shipped programs, lockfile and targets', () =
 
 test('the engine header names its program, lockfile and targets, and where the source of its Mozilla crates is', () => {
   const [header] = renderNotice([], 'engine').split('## Crates');
-  assert.match(header, /^Rust crates linked into coy-engine, the browser engine/);
+  assert.match(header, /^Rust crates linked into coy-engine and coy-gecko, which the core runs/);
   assert.match(header, /native\/coy-engine\/Cargo\.lock/);
   assert.match(header, /x86_64-pc-windows-msvc\) and Linux/);
   assert.match(header, /Mozilla Public License 2\.0[\s\S]*https:\/\/crates\.io\/crates\/<name>\/<version>/);
