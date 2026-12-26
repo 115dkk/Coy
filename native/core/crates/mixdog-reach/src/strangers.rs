@@ -33,6 +33,7 @@ pub(crate) enum Progress {
 struct Place {
     origin: IpAddr,
     familiar: bool,
+    outside: bool,
     progress: Progress,
     cut: Arc<CancellationToken>,
 }
@@ -100,7 +101,12 @@ impl Strangers {
         Self { most, most_of_one, places: Arc::default() }
     }
 
-    pub(crate) fn admit(&self, address: IpAddr) -> Option<Stranger> {
+    #[cfg(test)]
+    fn admit(&self, address: IpAddr) -> Option<Stranger> {
+        self.admit_from(address, false)
+    }
+
+    pub(crate) fn admit_from(&self, address: IpAddr, outside: bool) -> Option<Stranger> {
         let origin = origin(address);
         let mut places = lock(&self.places);
         let familiar = places.proved.contains(&origin);
@@ -109,21 +115,22 @@ impl Strangers {
         }
         let own = places.count(origin) >= self.most_of_one;
         let shared_full = !familiar && places.held.iter().filter(|p| !p.familiar).count() >= self.most - self.most / 4;
-        if own || shared_full || places.held.len() >= self.most {
-            let eligible = |p: &Place| if own { p.origin == origin } else { !shared_full || !p.familiar };
+        let outside_full = outside && places.held.iter().filter(|p| p.outside).count() >= 16;
+        if own || outside_full || shared_full || places.held.len() >= self.most {
+            let eligible = |p: &Place| (!own || p.origin == origin) && (!outside_full || p.outside) && (!shared_full || !p.familiar);
             let candidates = places.held.iter().enumerate().filter(|(_, p)| eligible(p));
-            if let Some((at, _)) = candidates.min_by_key(|(_, p)| (Reverse(places.count(p.origin)), p.progress)) {
-                places.held.remove(at).cut.cancel();
-            }
+            let (at, _) = candidates.min_by_key(|(_, p)| (Reverse(places.count(p.origin)), p.progress))?;
+            places.held.remove(at).cut.cancel();
         }
         let cut = Arc::new(CancellationToken::new());
-        places.held.push(Place { origin, familiar, progress: Progress::Silent, cut: cut.clone() });
-        Some(Stranger { cut, places: Arc::clone(&self.places) })
+        places.held.push(Place { origin, outside, familiar, progress: Progress::Silent, cut: cut.clone() });
+        Some(Stranger { outside, cut, places: Arc::clone(&self.places) })
     }
 }
 
 /// The token belongs to the socket, not to the place a later socket may have taken from it.
 pub(crate) struct Stranger {
+    pub(crate) outside: bool,
     pub(crate) cut: Arc<CancellationToken>,
     places: Arc<Mutex<Places>>,
 }
@@ -193,6 +200,21 @@ mod tests {
         assert!(oldest.cut.is_cancelled());
         let _next = strangers.admit(address(90));
         assert!(held[8].cut.is_cancelled() && !held[0].cut.is_cancelled());
+    }
+
+    #[test]
+    fn outside_never_takes_a_seventeenth_place_even_with_proved_keys() {
+        let strangers = Strangers::new(32, 4);
+        let home = strangers.admit(address(1)).unwrap();
+        let outside: Vec<_> = (2..=22)
+            .map(|n| {
+                let stranger = strangers.admit_from(address(n), true).unwrap();
+                stranger.proved();
+                stranger
+            })
+            .collect();
+        assert_eq!(outside.iter().filter(|s| !s.cut.is_cancelled()).count(), 16);
+        assert!(!home.cut.is_cancelled());
     }
 
     #[test]

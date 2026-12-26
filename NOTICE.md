@@ -352,6 +352,8 @@ The TLS configuration, the public key form and the pairing's commitment and
 six digits of `native/core/crates/mixdog-reach-wire/` come from the crates
 `secure-channel` and `service-protocol` of that repository, and the exclusive
 bind on Windows of `native/core/crates/mixdog-reach/` from `windows-port-owner`.
+The router mappings and address discovery of `native/core/crates/mixdog-reach-way/`
+come from `direct-network`.
 It is licensed under the GPL-2.0-or-later; its sole author, the owner of 115dkk,
 relicensed these crates to Apache-2.0 for inclusion in Coy on 2026-12-20
 (`docs/adr/0004-uac-crates-relicensed-to-apache-for-coy.md`). Each file that

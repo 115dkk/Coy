@@ -17,6 +17,8 @@ pub struct ReachState {
     pub enabled: bool,
     pub port: u16,
     pub listener: ReachListener,
+    #[serde(default)]
+    pub outside: ReachOutside,
     pub phones: Vec<ReachPhoneState>,
     /// The list of phones could not be read or a change to it has not yet been saved.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -181,6 +183,8 @@ pub struct ReachWriteParams {
     pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<ReachOutsideSettings>,
 }
 has_op_id!(ReachWriteParams);
 
@@ -235,4 +239,84 @@ pub struct ReachLook {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReachPairingStarted {
     pub pairing_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReachOutsideSettings {
+    pub on: bool,
+    /// `auto`, `forward <port>` or `fixed <address>:<port>`.
+    pub way: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct ReachOutside {
+    pub on: bool,
+    pub way: String,
+    pub state: ReachOutsideState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<ReachOutsideReason>,
+    /// A candidate, not proof that a phone gets through.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// Last proof of a paired key from another network, in milliseconds since 1970.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub last_came_at: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ReachOutsideState {
+    Off,
+    Opening,
+    Open,
+    Closed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ReachOutsideReason {
+    NoRouter,
+    Refused,
+    BehindAnother,
+    NoNetwork,
+    PublicAddressUnavailable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ReachWays {
+    pub ways: Vec<ReachWay>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ReachWay {
+    pub address: String,
+    pub kind: ReachWayKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ReachWayKind {
+    Home,
+    Outside,
+    Vpn,
+}
+
+// A previous core did not offer outside access. Its state still describes the paired phones.
+impl Default for ReachOutside {
+    fn default() -> Self {
+        Self { on: false, way: "auto".into(), state: ReachOutsideState::Off, reason: None, address: None, last_came_at: None }
+    }
 }
