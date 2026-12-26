@@ -1082,7 +1082,7 @@ fn told(trouble: &Trouble) -> Notice {
     }
 }
 
-/// Why no phone comes in from other networks, and what to do. The first two and the last name a choice by what is written on it.
+/// Why no phone comes in from other networks, and what to do. All but the missing network name a choice by what is written on it.
 pub fn closed(reason: ReachOutsideReason) -> Notice {
     let text = match reason {
         ReachOutsideReason::NoRouter => {
@@ -1090,8 +1090,8 @@ pub fn closed(reason: ReachOutsideReason) -> Notice {
         }
         ReachOutsideReason::Refused => "The router refused to open a port. Forward one yourself in the router's settings, then choose “Port forwarding” below.",
         ReachOutsideReason::BehindAnother => {
-            "Another router or your Internet provider stands in front of this router. If you have two routers, forward the port on both. Otherwise install a \
-            VPN such as Tailscale on this computer and on the phone."
+            "Another router or your Internet provider stands in front of this router. If you have two routers, forward the port on both, then choose \
+            “Port forwarding” below. Otherwise install a VPN such as Tailscale on this computer and on the phone."
         }
         ReachOutsideReason::NoNetwork => "This computer is not connected to a network.",
         ReachOutsideReason::PublicAddressUnavailable => "The public address could not be found. Enter it yourself under “Fixed address” below.",

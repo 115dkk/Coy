@@ -286,9 +286,9 @@ mod tests {
     #[test]
     fn a_way_that_is_shut_names_the_choice_that_helps() {
         let names = |reason: ReachOutsideReason| match reason {
-            ReachOutsideReason::NoRouter | ReachOutsideReason::Refused => Some("Port forwarding"),
+            ReachOutsideReason::NoRouter | ReachOutsideReason::Refused | ReachOutsideReason::BehindAnother => Some("Port forwarding"),
             ReachOutsideReason::PublicAddressUnavailable => Some("Fixed address"),
-            ReachOutsideReason::BehindAnother | ReachOutsideReason::NoNetwork => None,
+            ReachOutsideReason::NoNetwork => None,
         };
         for strings in Locale::ALL.map(Strings::new) {
             for (reason, choice) in REASONS.into_iter().filter_map(|reason| Some((reason, names(reason)?))) {

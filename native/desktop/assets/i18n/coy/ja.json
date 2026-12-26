@@ -770,7 +770,7 @@
   "No phone has connected from another network yet. To try it, turn off Wi-Fi on the phone and open Coy.": "ほかのネットワークから接続したスマートフォンはまだありません。試すには、スマートフォンの Wi-Fi をオフにして Coy を開いてください。",
   "The router did not answer. Turn on UPnP in the router's settings, or forward a port yourself and choose “Port forwarding” below.": "ルーターから応答がありません。ルーターの設定で UPnP を有効にするか、ポート転送を自分で設定してから、下の「ポート転送」を選んでください。",
   "The router refused to open a port. Forward one yourself in the router's settings, then choose “Port forwarding” below.": "ルーターがポートの開放を拒否しました。ルーターの設定でポート転送を自分で設定してから、下の「ポート転送」を選んでください。",
-  "Another router or your Internet provider stands in front of this router. If you have two routers, forward the port on both. Otherwise install a VPN such as Tailscale on this computer and on the phone.": "このルーターの手前に、別のルーターか通信事業者の機器があります。ルーターが 2 台ある場合は、両方でポート転送を設定してください。1 台だけの場合は、このコンピューターとスマートフォンに Tailscale などの VPN をインストールしてください。",
+  "Another router or your Internet provider stands in front of this router. If you have two routers, forward the port on both, then choose “Port forwarding” below. Otherwise install a VPN such as Tailscale on this computer and on the phone.": "このルーターの手前に、別のルーターか通信事業者の機器があります。ルーターが 2 台ある場合は、両方でポート転送を設定してから、下の「ポート転送」を選んでください。1 台だけの場合は、このコンピューターとスマートフォンに Tailscale などの VPN をインストールしてください。",
   "The public address could not be found. Enter it yourself under “Fixed address” below.": "グローバルアドレスを確認できませんでした。下の「固定アドレス」に自分で入力してください。",
   "Outside connection": "外部接続の方法",
   "Port forwarding": "ポート転送",

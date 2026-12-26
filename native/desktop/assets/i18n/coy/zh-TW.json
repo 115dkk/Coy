@@ -770,7 +770,7 @@
   "No phone has connected from another network yet. To try it, turn off Wi-Fi on the phone and open Coy.": "還沒有手機從其他網路連線過。若要測試，請關閉手機的 Wi-Fi，然後開啟 Coy。",
   "The router did not answer. Turn on UPnP in the router's settings, or forward a port yourself and choose “Port forwarding” below.": "路由器沒有回應。請在路由器設定中開啟 UPnP，或自行設定連接埠轉送，然後在下方選擇「連接埠轉送」。",
   "The router refused to open a port. Forward one yourself in the router's settings, then choose “Port forwarding” below.": "路由器拒絕開啟連接埠。請在路由器設定中自行設定連接埠轉送，然後在下方選擇「連接埠轉送」。",
-  "Another router or your Internet provider stands in front of this router. If you have two routers, forward the port on both. Otherwise install a VPN such as Tailscale on this computer and on the phone.": "這台路由器前面還有另一台路由器或電信業者的設備。如果您有兩台路由器，請在兩台上都設定連接埠轉送。如果只有一台，請在這台電腦和手機上安裝 Tailscale 等 VPN。",
+  "Another router or your Internet provider stands in front of this router. If you have two routers, forward the port on both, then choose “Port forwarding” below. Otherwise install a VPN such as Tailscale on this computer and on the phone.": "這台路由器前面還有另一台路由器或電信業者的設備。如果您有兩台路由器，請在兩台上都設定連接埠轉送，然後在下方選擇「連接埠轉送」。如果只有一台，請在這台電腦和手機上安裝 Tailscale 等 VPN。",
   "The public address could not be found. Enter it yourself under “Fixed address” below.": "找不到公開 IP 位址。請在下方的「固定位址」中自行輸入。",
   "Outside connection": "外部連線方式",
   "Port forwarding": "連接埠轉送",
