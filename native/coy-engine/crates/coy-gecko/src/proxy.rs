@@ -16,7 +16,7 @@ const HEADER: usize = 64 * 1024;
 #[derive(Default)]
 pub struct Proxy {
     // Only the guest has a street and a house, and a run for comparison with the rule switched off.
-    pub guest: Option<Part>,
+    guest: Option<Part>,
     refused: Mutex<VecDeque<(String, Why)>>,
 }
 
@@ -173,7 +173,7 @@ impl Proxy {
             stream.set_read_timeout(Some(Duration::from_secs(300)))?;
             stream.set_write_timeout(Some(WAIT))?;
         }
-        let mut length = None;
+        let mut upload = Upload::Tunnel;
         if method == "CONNECT" {
             if via {
                 write!(remote, "CONNECT {address} HTTP/1.1\r\nHost: {address}\r\n\r\n")?;
@@ -181,18 +181,24 @@ impl Proxy {
                 client.get_mut().write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
             }
         } else {
+            let mut length = None;
             let path = if via { url.as_str() } else { &url[Position::BeforePath..] };
             let mut out =
                 format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n", &url[Position::BeforeHost..Position::AfterPort]).into_bytes();
             for header in parsed.headers {
                 match header.name.to_ascii_lowercase().as_str() {
                     "host" | "connection" | "proxy-connection" | "proxy-authorization" | "keep-alive" => continue,
+                    "transfer-encoding" if length.is_none() && header.value.eq_ignore_ascii_case(b"chunked") => length = Some(Upload::Chunks),
                     "transfer-encoding" => return Err(io::ErrorKind::InvalidData.into()),
                     "content-length" => {
                         if length.is_some() {
                             return Err(io::ErrorKind::InvalidData.into());
                         }
-                        length = Some(std::str::from_utf8(header.value).ok().and_then(|n| n.parse::<u64>().ok()).ok_or(io::ErrorKind::InvalidData)?);
+                        let digits = std::str::from_utf8(header.value).map_err(|_| io::ErrorKind::InvalidData)?;
+                        if !digits.bytes().all(|b| b.is_ascii_digit()) {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
+                        length = Some(Upload::Bytes(digits.parse().map_err(|_| io::ErrorKind::InvalidData)?));
                     }
                     _ => {}
                 }
@@ -202,21 +208,59 @@ impl Proxy {
             }
             out.extend_from_slice(b"\r\n");
             remote.write_all(&out)?;
-            length = Some(length.unwrap_or(0));
+            upload = length.unwrap_or(Upload::Bytes(0));
         }
-        relay(client, remote, length)
+        relay(client, remote, upload)
+    }
+}
+
+enum Upload {
+    Tunnel,
+    Bytes(u64),
+    Chunks,
+}
+
+/// The upstream proxy must see one request only. Send fresh chunk boundaries and no extensions or trailers.
+fn chunks(input: &mut impl BufRead, out: &mut impl Write) -> io::Result<()> {
+    let bad = io::ErrorKind::InvalidData;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        input.by_ref().take(8192).read_line(&mut line)?;
+        let digits = line.strip_suffix("\r\n").ok_or(bad)?.split(';').next().ok_or(bad)?;
+        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(bad.into());
+        }
+        let n = u64::from_str_radix(digits, 16).map_err(|_| bad)?;
+        write!(out, "{n:x}\r\n")?;
+        if io::copy(&mut input.by_ref().take(n), out)? != n {
+            return Err(bad.into());
+        }
+        let mut end = [0; 2];
+        input.read_exact(&mut end)?;
+        if end != *b"\r\n" {
+            return Err(bad.into());
+        }
+        out.write_all(&end)?;
+        if n == 0 {
+            return Ok(());
+        }
     }
 }
 
 /// Keep the bytes that arrived with the headers. A server may answer before the upload is done.
-fn relay(client: BufReader<TcpStream>, mut remote: TcpStream, length: Option<u64>) -> io::Result<()> {
+fn relay(mut client: BufReader<TcpStream>, mut remote: TcpStream, upload: Upload) -> io::Result<()> {
     let mut to_client = client.get_ref().try_clone()?;
     let mut to_server = remote.try_clone()?;
     std::thread::scope(|scope| {
-        if length != Some(0) {
+        if !matches!(upload, Upload::Bytes(0)) {
             std::thread::Builder::new().spawn_scoped(scope, move || {
-                let _ = io::copy(&mut client.take(length.unwrap_or(u64::MAX)), &mut to_server);
-                let _ = to_server.shutdown(Shutdown::Write);
+                let result = match upload {
+                    Upload::Tunnel => io::copy(&mut client, &mut to_server).map(drop),
+                    Upload::Bytes(n) => io::copy(&mut client.take(n), &mut to_server).map(drop),
+                    Upload::Chunks => chunks(&mut client, &mut to_server),
+                };
+                let _ = to_server.shutdown(if result.is_ok() { Shutdown::Write } else { Shutdown::Both });
             })?;
         }
         let result = io::copy(&mut remote, &mut to_client);
@@ -237,5 +281,31 @@ mod tests {
         assert_eq!(addresses(&url, None, |_, _| Ok(vec![local])), Err(Why::Home));
         assert_eq!(addresses(&url, None, |_, _| Ok(vec![local, global, local])), Ok(vec![global]));
         assert_eq!(addresses(&url, None, |_, _| Ok(vec![])), Err(Why::Name));
+    }
+
+    #[test]
+    fn a_chunked_upload_ends_before_the_next_request() {
+        let mut input = &b"2;part=1\r\nab\r\n1\r\nc\r\n0\r\n\r\nGET / HTTP/1.1\r\n"[..];
+        let mut out = Vec::new();
+        chunks(&mut input, &mut out).unwrap();
+        assert_eq!(out, b"2\r\nab\r\n1\r\nc\r\n0\r\n\r\n");
+        assert_eq!(input, b"GET / HTTP/1.1\r\n");
+        for bad in ["1\r\nx", "zzz\r\n", "0\r\nGET / HTTP/1.1\r\n"] {
+            assert!(chunks(&mut bad.as_bytes(), &mut Vec::new()).is_err());
+        }
+    }
+
+    #[test]
+    fn only_an_authority_opens_a_tunnel_and_exceptions_end_on_a_label() {
+        for bad in ["host", "host:0", "host:300000", "one@host:80", "host/path:80"] {
+            assert!(request("CONNECT", bad).is_none());
+        }
+        let url = request("CONNECT", "a.example.com:443").unwrap();
+        assert!(except(&url, "test, .example.com"));
+        assert!(!except(&url, "ample.com"));
+        let six = request("CONNECT", "[::1]:443").unwrap();
+        assert_eq!(host(&six), "::1");
+        assert!(except(&six, "::1/128"));
+        assert_eq!(connect(&six, None).unwrap_err(), Why::Home);
     }
 }
