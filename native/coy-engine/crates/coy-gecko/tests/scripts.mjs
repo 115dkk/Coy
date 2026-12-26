@@ -72,6 +72,11 @@ async function start(t, { setup } = {}) {
       }
       return response.end();
     }
+    if (url.pathname === '/restricted') {
+      response.setHeader('Content-Security-Policy', "img-src 'self'");
+      return response.end(`<title>restricted</title><script>onsecuritypolicyviolation=e=>document.title='blocked '+e.blockedURI</script>
+        <link rel="icon" href="/badge.svg">`);
+    }
     if (url.pathname === '/icon') {
       const href = {
         bad: 'http://', port: 'http://127.0.0.1:99999/', large: '/badge.svg?large', svg: 'http://127.0.0.2:8123/badge.svg',
@@ -680,6 +685,17 @@ test('An extent in flight keeps the zoom at which it was measured', async t => {
   actor.browsingContext.top = actor.browsingContext;
   actor.receiveMessage({ name: 'extent', data: { fullZoom: 1.5, viewWidth: 800 } });
   assert.deepEqual(sent, [{ percent: 100, viewWidth: 800 }]);
+});
+
+test('Drawing an allowed SVG icon needs no data permission from the document', options, async t => {
+  const { open, take, requests, end } = await start(t);
+  const first = await open('/restricted');
+  const result = first.icon || first.title.startsWith('blocked') ? first : await take('facts', m => m.icon || m.title.startsWith('blocked'));
+  assert.equal(result.title, 'restricted');
+  assert.match(result.icon, /^data:image\/png;base64,/);
+  assert.equal(requests.filter(r => r.url.pathname === '/badge.svg').length, 1);
+  assert(!requests.some(r => r.url.pathname === '/script'));
+  await end();
 });
 
 test('Icons use image requests, stay within budget and arrive once as small PNGs', options, async t => {

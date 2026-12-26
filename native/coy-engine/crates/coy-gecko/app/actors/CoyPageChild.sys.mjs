@@ -48,7 +48,6 @@ function readIcon(channel) {
 }
 
 async function drawIcon(win, blob) {
-  let image;
   if (blob.type === 'image/svg+xml') {
     // ImageBitmap cannot decode SVG in this ESR. Only load it as an image, never as a scriptable document.
     const reader = new FileReader();
@@ -57,12 +56,25 @@ async function drawIcon(win, blob) {
       reader.onerror = reject;
       reader.readAsDataURL(blob);
     });
-    image = new win.Image();
-    image.src = src;
-    await image.decode();
-  } else {
-    image = await win.createImageBitmap(blob);
+    // Decode the bytes outside the page. Its image policy was checked on the original channel, not on our synthetic data: URL.
+    const tools = Cc['@mozilla.org/image/tools;1'].getService(Ci.imgITools);
+    const uri = Services.io.newURI(src);
+    const principal = Services.scriptSecurityManager.createNullPrincipal({});
+    const channel = Services.io.newChannelFromURI(uri, null, principal, principal,
+      Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_INHERITS_SEC_CONTEXT | Ci.nsILoadInfo.SEC_DISALLOW_SCRIPT, Ci.nsIContentPolicy.TYPE_IMAGE);
+    // The channel finishes before an SVG has its size. Wait for both notifications.
+    const loaded = Promise.withResolvers();
+    const observer = tools.createScriptedObserver({ loadComplete: loaded.resolve });
+    const decoded = await new Promise((resolve, reject) => {
+      tools.decodeImageFromChannelAsync(uri, channel, (image, status) => image ? resolve(image) : reject(status), observer);
+    });
+    await loaded.promise;
+    const ratio = Math.min(1, 32 / decoded.width, 32 / decoded.height);
+    const stream = tools.encodeScaledImage(decoded, 'image/png',
+      Math.max(1, Math.round(decoded.width * ratio)), Math.max(1, Math.round(decoded.height * ratio)));
+    return 'data:image/png;base64,' + btoa(NetUtil.readInputStreamToString(stream, stream.available()));
   }
+  const image = await win.createImageBitmap(blob);
   try {
     const canvas = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
     const ratio = Math.min(1, 32 / image.width, 32 / image.height);
