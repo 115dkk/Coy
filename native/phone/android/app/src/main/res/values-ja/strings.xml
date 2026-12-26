@@ -396,9 +396,12 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">セッションが閉じられたため、続行プロンプトを保存できませんでした。</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">保存される前に続行プロンプトがキャンセルされました。</string>
     <string name="core_the_conversation_is_too_long_for_this_model">会話がこのモデルには長すぎます。</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">%1$s フック「%2$s」: このイベントではモデルに問い合わせることができません。</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">%1$s フック「%2$s」: 利用できるモデルがなかったため、問い合わせられませんでした。</string>
     <string name="core_the_event_hook_program_ended_with_the_exit_code">%1$s フック「%2$s」: コード %3$s で終了しました。</string>
     <string name="core_the_event_hook_program_failed">%1$s フック「%2$s」: 実行に失敗しました。</string>
     <string name="core_the_event_hook_program_gave_an_answer_that_is">%1$s フック「%2$s」: 応答が JSON 形式ではありません。</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">%1$s フック「%2$s」: モデルの応答から許可か拒否かを読み取れませんでした。</string>
     <string name="core_the_event_hook_program_has_no_field_in_its">%1$s フック「%2$s」: 設定に「%3$s」がありません。</string>
     <string name="core_the_event_hook_program_is_not_a_program_for">%1$s フック「%2$s」: このシステム（%3$s）用のプログラムではありません。</string>
     <string name="core_the_event_hook_program_is_of_the_type_type">%1$s フック「%2$s」: Coy はフックの種類「%3$s」を認識できません。</string>

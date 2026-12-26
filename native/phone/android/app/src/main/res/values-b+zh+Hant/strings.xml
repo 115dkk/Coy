@@ -396,9 +396,12 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">工作階段已關閉，無法儲存續行提示。</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">續行提示在儲存前已取消。</string>
     <string name="core_the_conversation_is_too_long_for_this_model">對話對此模型來說太長了。</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">%1$s 掛鉤「%2$s」：這個事件不支援向模型提問。</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">%1$s 掛鉤「%2$s」：沒有可用的模型，因此無法請模型判斷。</string>
     <string name="core_the_event_hook_program_ended_with_the_exit_code">%1$s 掛鉤「%2$s」：程式已結束，結束代碼為 %3$s。</string>
     <string name="core_the_event_hook_program_failed">%1$s 掛鉤「%2$s」：執行失敗。</string>
     <string name="core_the_event_hook_program_gave_an_answer_that_is">%1$s 掛鉤「%2$s」：回傳的內容不是 JSON 格式。</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">%1$s 掛鉤「%2$s」：無法從模型的回覆判斷是否允許這項操作。</string>
     <string name="core_the_event_hook_program_has_no_field_in_its">%1$s 掛鉤「%2$s」：設定中缺少「%3$s」欄位。</string>
     <string name="core_the_event_hook_program_is_not_a_program_for">%1$s 掛鉤「%2$s」：此程式不適用於目前的系統（%3$s）。</string>
     <string name="core_the_event_hook_program_is_of_the_type_type">%1$s 掛鉤「%2$s」：Coy 無法辨識掛鉤類型「%3$s」。</string>

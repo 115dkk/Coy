@@ -424,9 +424,12 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">The continuation prompt could not be saved because the session closed.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">The continuation prompt was cancelled before it could be saved.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">The conversation is too long for this model.</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">The %1$s hook %2$s cannot ask a model on this event.</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">The %1$s hook %2$s could not ask a model because none was ready.</string>
     <string name="core_the_event_hook_program_ended_with_the_exit_code">The %1$s hook %2$s ended with the exit code %3$s.</string>
     <string name="core_the_event_hook_program_failed">The %1$s hook %2$s failed.</string>
     <string name="core_the_event_hook_program_gave_an_answer_that_is">The %1$s hook %2$s gave an answer that is not JSON.</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">The %1$s hook %2$s got no valid verdict from the model.</string>
     <string name="core_the_event_hook_program_has_no_field_in_its">The %1$s hook %2$s has no \"%3$s\" in its settings.</string>
     <string name="core_the_event_hook_program_is_not_a_program_for">The %1$s hook %2$s is not a program for this system (%3$s).</string>
     <string name="core_the_event_hook_program_is_of_the_type_type">The %1$s hook %2$s is of the type %3$s, which Coy does not know.</string>
