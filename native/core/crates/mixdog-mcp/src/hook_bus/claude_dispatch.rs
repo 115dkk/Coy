@@ -6,6 +6,7 @@ use std::io::SeekFrom;
 
 use futures::StreamExt;
 
+use super::failure::OnFailure;
 use super::*;
 use crate::hooks::HookGroup;
 use crate::hooks::match_field;
@@ -254,6 +255,21 @@ impl HookBus {
         self.run_one(one.handler, one.kind, event, &one.payload, loaded).await
     }
 
+    /// Tells the person of `failure`, once for each hook and conversation.
+    fn tell(&self, session: &Value, event: &str, handler: &HookHandler, failure: &Failure, refused: bool) {
+        let (Some(session), Some(teller)) = (session.as_str().filter(|id| !id.is_empty()), self.teller.get().cloned()) else { return };
+        if !self.told.first(session, handler) {
+            return;
+        }
+        let told = Told { session: session.to_owned(), event: event.to_owned(), plugin: handler.plugin_root.clone(), failure: failure.clone(), refused };
+        let (once, session, handler) = (Arc::clone(&self.told), session.to_owned(), handler.clone());
+        drop(mixdog_rt::spawn("hook-failure-notice", mixdog_rt::TaskClass::Work, async move {
+            if !teller.tell(told).await {
+                once.forget(&session, &handler);
+            }
+        }));
+    }
+
     /// Runs the handlers of `event` at the same time and counts them in the order in which they stand: those before a refusal
     /// have ended by then, and those after it that still run are ended with it.
     pub(super) async fn run_event(&self, event: &str, payload: &Value, loaded: &SharedLoaded, common: &HookCommon, question: bool) -> Aggregate {
@@ -277,16 +293,23 @@ impl HookBus {
         let mut rewritten = HashSet::new();
         for one in &selected {
             agg.handlers_run += 1;
-            let Some(Some(run)) = runs.next().await else { continue };
+            let Some(Some(mut run)) = runs.next().await else { continue };
             let (group, call, i) = (one.group, one.group.claude.then(|| projected.get(one.call)).flatten(), one.call);
-            let what = ["command", "url", "type"].iter().find_map(|k| one.handler.raw[*k].as_str().filter(|s| !s.is_empty())).unwrap_or_default();
-            if let Some(failure) = run_failure(&run, &rules::shell_count_for(one.handler), what) {
-                self.emit("hook:error", json!({"name": error_name, "error": failure}));
-                if event == "PreToolUse" {
-                    agg.fail_closed(&failure);
+            let on_failure = OnFailure::of(one.handler, group);
+            if on_failure == OnFailure::Continue && failure::answered_in_json(&run) {
+                run.exit_code = 0;
+            }
+            if let Some(failure) = failure::of(&run, one.handler, event, on_failure) {
+                let refused = on_failure.refuses(event, &failure);
+                self.emit("hook:error", json!({"name": error_name, "error": failure.text()}));
+                self.tell(&payload["session_id"], event, one.handler, &failure, refused);
+                if refused {
+                    agg.fail_closed(event, &failure.text());
                     return agg;
                 }
-                continue;
+                if !failure.answered {
+                    continue;
+                }
             }
             let mut parsed = parse_handler_output(&run, event);
             if group.claude && event == "PreToolUse" {

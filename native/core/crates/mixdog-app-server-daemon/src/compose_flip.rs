@@ -2082,6 +2082,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     });
     let late = Arc::new(LateDirectory::default());
     hook_bus.bind_scopes(compose_parts::hook_scope(late.clone())).map_err(|_| ComposeError::AlreadyBound("hook scopes"))?;
+    hook_bus.bind_teller(Arc::new(mixdog_core::run_host::hook_notices::HookNotices(late.clone()))).map_err(|_| ComposeError::AlreadyBound("hook notices"))?;
     // `sessionProjectPaths`: a project's connector switches apply where a loaded thread runs, read off its live header.
     connector_policy.set_thread_paths({
         let late = late.clone();

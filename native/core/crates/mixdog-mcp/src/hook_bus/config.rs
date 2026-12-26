@@ -361,14 +361,15 @@ fn cache_key(entries: &[HookConfigEntry]) -> (String, bool) {
                 Some("error".to_owned())
             });
             format!(
-                "{}|{}|{:?}|{:?}|{:?}|{}|{}",
+                "{}|{}|{:?}|{:?}|{:?}|{}|{}|{}",
                 e.path.display(),
                 stamp.unwrap_or_default(),
                 e.source_type,
                 e.plugin_root,
                 e.plugin_data,
                 e.untrusted,
-                e.claude
+                e.claude,
+                e.from_other_program
             )
         })
         .collect();

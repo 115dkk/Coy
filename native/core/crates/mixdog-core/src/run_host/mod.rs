@@ -74,6 +74,7 @@ mod grep_args;
 pub mod group_usage_tokens;
 pub mod handoff_env;
 pub mod heartbeat_parts;
+pub mod hook_notices;
 pub mod hooks;
 pub mod host_seams;
 pub mod image_supply;

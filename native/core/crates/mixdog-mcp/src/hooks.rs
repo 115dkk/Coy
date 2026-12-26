@@ -142,13 +142,15 @@ pub struct HookConfigEntry {
     pub path: PathBuf,
     pub source_type: SourceType,
     pub(crate) claude: bool,
+    /// From a plugin made for Claude Code or Codex, where a hook that fails lets the call go on.
+    pub(crate) from_other_program: bool,
     pub untrusted: bool,
     pub plugin_root: Option<PathBuf>,
     pub plugin_data: Option<PathBuf>,
 }
 
 fn entry(path: PathBuf, source_type: SourceType) -> HookConfigEntry {
-    HookConfigEntry { path, source_type, claude: false, untrusted: false, plugin_root: None, plugin_data: None }
+    HookConfigEntry { path, source_type, claude: false, from_other_program: false, untrusted: false, plugin_root: None, plugin_data: None }
 }
 
 /// Comparison key for a path: Windows paths are case-insensitive.
@@ -287,6 +289,7 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
             for path in paths {
                 let mut e = entry(path, SourceType::Plugin);
                 e.claude = claude;
+                e.from_other_program = matches!(format, PluginFormat::Claude | PluginFormat::Codex);
                 e.plugin_root = Some(plugin.root.clone());
                 e.plugin_data = Some(data.clone());
                 all.push(e);
@@ -386,6 +389,8 @@ pub struct HookHandler {
 #[derive(Clone, Debug)]
 pub struct HookGroup {
     pub(crate) claude: bool,
+    /// [`HookConfigEntry::from_other_program`] of its file.
+    pub(crate) from_other_program: bool,
     pub matcher_text: Option<String>,
     pub matcher: Matcher,
     pub handlers: Vec<HookHandler>,
@@ -427,7 +432,13 @@ pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -
                 continue;
             }
             let text = group.get("matcher").and_then(Value::as_str);
-            kept.push(HookGroup { claude: origin.claude, matcher_text: text.map(str::to_owned), matcher: Matcher::parse(text), handlers });
+            kept.push(HookGroup {
+                claude: origin.claude,
+                from_other_program: origin.from_other_program,
+                matcher_text: text.map(str::to_owned),
+                matcher: Matcher::parse(text),
+                handlers,
+            });
         }
         if !kept.is_empty() {
             events.insert(event.clone(), kept);

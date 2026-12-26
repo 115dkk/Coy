@@ -2,13 +2,19 @@
 //! system, and several of them at once.
 #![allow(clippy::disallowed_methods, reason = "the tests lay out their hooks and programs with blocking calls on the test thread")]
 
+#[cfg(windows)]
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use mixdog_core_api::domain::process::ProcessManager;
+use mixdog_mcp::hook_bus::FailureTeller;
 use mixdog_mcp::hook_bus::HookBus;
 use mixdog_mcp::hook_bus::HookCommon;
 use mixdog_mcp::hook_bus::Outcome;
+use mixdog_mcp::hook_bus::Told;
 use mixdog_mcp::hook_bus::ToolCall;
 use mixdog_mcp::hook_bus::platforms::OS;
 use serde_json::Value;
@@ -25,10 +31,28 @@ fn refusing(reason: &str) -> Value {
     line(&format!("echo '{reason}' >&2; exit 2"), &format!("[Console]::Error.Write('{reason}'); exit 2"))
 }
 
+fn missing(more: Value) -> Value {
+    let mut handler = json!({"type": "command", "command": std::env::temp_dir().join("no-such-guard"), "args": []});
+    handler.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    handler
+}
+
+#[derive(Default)]
+struct Heard(Mutex<Vec<Told>>);
+
+#[async_trait]
+impl FailureTeller for Heard {
+    async fn tell(&self, told: Told) -> bool {
+        self.0.lock().unwrap().push(told);
+        true
+    }
+}
+
 struct Rig {
     dir: tempfile::TempDir,
     bus: Arc<HookBus>,
     processes: Arc<mixdog_spawn::LocalProcessManager>,
+    heard: Arc<Heard>,
 }
 
 impl Rig {
@@ -37,7 +61,9 @@ impl Rig {
         let dir = tempfile::tempdir().unwrap();
         let processes = Arc::new(mixdog_spawn::LocalProcessManager::new(tokens.spawn_io, mixdog_spawn::ProcessConfig::default()));
         let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, processes.clone(), None, None, None);
-        Self { dir, bus, processes }
+        let heard = Arc::new(Heard::default());
+        assert!(bus.bind_teller(heard.clone()).is_ok());
+        Self { dir, bus, processes, heard }
     }
 
     /// The person's own hooks.
@@ -67,6 +93,82 @@ impl Rig {
     async fn refusal(&self, session: &str) -> Option<String> {
         self.call(session).await.filter(|outcome| outcome.action == "deny").map(|outcome| outcome.reason.unwrap_or_default())
     }
+
+    /// What was told once `count` tellings have come.
+    async fn heard(&self, count: usize) -> Vec<Told> {
+        for _ in 0..400 {
+            if self.heard.0.lock().unwrap().len() >= count {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        self.heard.0.lock().unwrap().clone()
+    }
+}
+
+/// Without a word on it a hook of the person's own refuses, and one of a plugin for Claude Code or Codex goes on; `onFailure`
+/// says it for both. The person is told once for each hook and conversation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hook_that_cannot_start_refuses_or_goes_on_as_it_says() {
+    let rig = Rig::new();
+    let reason = "PreToolUse policy check failed: the hook no-such-guard was not found";
+    rig.own("PreToolUse", &[missing(json!({}))]);
+    assert_eq!(rig.refusal("s1").await.as_deref(), Some(reason));
+    assert_eq!(rig.refusal("s1").await.as_deref(), Some(reason));
+    let told = rig.heard(1).await;
+    assert_eq!((told.len(), told[0].refused, told[0].failure.why, told[0].event.as_str()), (1, true, "notFound", "PreToolUse"));
+    assert_eq!((told[0].session.as_str(), &told[0].plugin), ("s1", &None));
+
+    rig.own("PreToolUse", &[missing(json!({"onFailure": "continue"}))]);
+    assert_eq!(rig.refusal("s2").await, None);
+    assert!(rig.refusal("s1").await.is_none(), "the same hook in the first conversation");
+    assert_eq!(rig.heard(2).await.len(), 2, "the second conversation is told, the first is not told again");
+
+    // Where the word means nothing, the guard does not stand open.
+    rig.own("PreToolUse", &[missing(json!({"onFailure": "contiune"}))]);
+    assert!(rig.refusal("s1").await.is_some());
+
+    rig.own("PreToolUse", &[]);
+    for manifest in [".claude-plugin/plugin.json", ".codex-plugin/plugin.json"] {
+        rig.plugin(manifest, &[missing(json!({}))]);
+        assert_eq!(rig.refusal("s3").await, None, "{manifest}");
+        rig.plugin(manifest, &[missing(json!({"onFailure": "block"}))]);
+        assert_eq!(rig.refusal("s3").await.as_deref(), Some(reason), "{manifest}");
+        std::fs::remove_file(rig.dir.path().join("plugins/guard").join(manifest)).unwrap();
+    }
+    let told = rig.heard(3).await;
+    assert!(told[2].plugin.as_ref().is_some_and(|root| root.ends_with("guard")), "{told:?}");
+    rig.plugin("plugin.json", &[missing(json!({}))]);
+    assert!(rig.refusal("s4").await.is_some(), "a plugin made for Coy is as the person's own");
+}
+
+/// Exit 1 is no verdict, and fields that a plugin's program printed count all the same, as in Claude Code. `"block"` refuses a
+/// prompt too, and never the end of a turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hook_that_ends_with_another_number_is_a_failure() {
+    let rig = Rig::new();
+    let ends = |more: Value| {
+        let mut handler = line("echo 'no rules' >&2; exit 3", "[Console]::Error.Write('no rules'); exit 3");
+        handler.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        handler
+    };
+    rig.own("PreToolUse", &[ends(json!({}))]);
+    let reason = rig.refusal("s").await.unwrap();
+    assert!(reason.ends_with(" ended with 3: no rules"), "{reason}");
+    rig.own("PreToolUse", &[]);
+    let deny = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"not this"}}"#;
+    let printed = line(&format!("echo '{deny}'; exit 1"), &format!("'{deny}'; exit 1"));
+    rig.plugin(".claude-plugin/plugin.json", &[ends(json!({})), printed]);
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("not this"));
+    std::fs::remove_dir_all(rig.dir.path().join("plugins")).unwrap();
+
+    let common = HookCommon::default();
+    rig.own("UserPromptSubmit", &[ends(json!({}))]);
+    assert!(!rig.bus.user_prompt_submit("s", &json!("go"), rig.dir.path(), &common).await.blocked);
+    rig.own("UserPromptSubmit", &[ends(json!({"onFailure": "block"}))]);
+    assert!(rig.bus.user_prompt_submit("s", &json!("go"), rig.dir.path(), &common).await.blocked);
+    rig.own("Stop", &[ends(json!({"onFailure": "block"}))]);
+    assert!(!rig.bus.stop("s", rig.dir.path(), &common, false).await.blocked);
 }
 
 /// Each of two hooks waits for a file that the other one makes: one after the other they would wait for ever.
@@ -101,6 +203,7 @@ async fn the_first_refusal_in_order_answers_and_ends_what_still_runs() {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     assert!(ended() && rig.processes.list().len() == 3, "the hook that still ran was ended");
+    assert!(rig.heard.0.lock().unwrap().is_empty(), "to be ended is no failure of the hook");
 }
 
 /// A plugin with programs for three systems runs the one for this system. With none for it the hook is left out, which is no
@@ -116,6 +219,48 @@ async fn a_plugin_runs_the_program_for_this_system() {
     handler["platforms"][OS] = Value::Null;
     rig.plugin(".claude-plugin/plugin.json", &[handler]);
     assert_eq!(rig.call("s").await, None);
+    assert!(rig.heard.0.lock().unwrap().is_empty());
+}
+
+/// Programs that lie there and cannot run are told apart, and a file for another system is never given to a shell.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_that_cannot_run_is_named_with_what_is_wrong() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new();
+    let program = |name: &str, bytes: &[u8], mode: u32| {
+        let path = rig.dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        json!({"type": "command", "command": path, "args": []})
+    };
+    rig.own("PreToolUse", &[program("guard", b"#!/bin/sh\nexit 0\n", 0o644)]);
+    let reason = rig.refusal("s").await.unwrap();
+    assert!(reason.ends_with("the hook guard may not be executed"), "{reason}");
+    // As a script this file would refuse by itself: its first line is no command, and its second one ends with 2.
+    let foreign: &[u8] = if cfg!(target_os = "macos") { b"\x7fELF\nexit 2\n" } else { b"\xcf\xfa\xed\xfe\nexit 2\n" };
+    rig.own("PreToolUse", &[program("guard-other", foreign, 0o755)]);
+    let reason = rig.refusal("s").await.unwrap();
+    assert!(reason.contains("the hook guard-other is not a program for this system ("), "{reason}");
+    assert_eq!(rig.heard(2).await.iter().map(|told| told.failure.why).collect::<std::collections::BTreeSet<_>>().len(), 2);
+}
+
+/// `bin/guard` with `args` starts `bin/guard.exe` on Windows, also where a `guard` for another system lies beside it: one hooks
+/// file serves both.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn windows_starts_the_exe_that_lies_beside_a_program_for_another_system() {
+    let rig = Rig::new();
+    let bin = rig.dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("guard"), b"\x7fELF for Linux").unwrap();
+    let handler = |command: String| json!({"type": "command", "command": command, "args": ["/d", "/c", "echo from the exe>&2& exit 2"]});
+    let named = format!("{}/bin/guard", rig.dir.path().display());
+    rig.own("PreToolUse", &[handler(named.clone())]);
+    let reason = rig.refusal("s").await.unwrap();
+    assert!(reason.contains("is not a program for this system"), "{reason}");
+    std::fs::copy(Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("cmd.exe"), bin.join("guard.exe")).unwrap();
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("from the exe"));
 }
 
 /// What a tool of an MCP server is asked with: the payload, or the handler's `input` with the places in it filled from the payload.
