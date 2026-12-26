@@ -1,0 +1,268 @@
+// The chrome window owns the widget. Gecko routes its events to the focused frame, including frames in a different process.
+const control = 1;
+const shift = 4;
+const modifiers = [[control, 'Control'], [2, 'Alt'], [shift, 'Shift'], [8, 'Meta']];
+const buttons = [1, 4, 2, 8, 16];
+
+function mouseModifiers(bits) {
+  // nsIDOMWindowUtils numbers Alt and Control in the opposite order.
+  return ((bits & 1) << 1) | ((bits & 2) >> 1) | (bits & 12);
+}
+
+const plain = 'text/plain';
+const globalClipboard = Ci.nsIClipboard.kGlobalClipboard;
+
+function transferable() {
+  const data = Cc['@mozilla.org/widget/transferable;1'].createInstance(Ci.nsITransferable);
+  data.init(null);
+  data.addDataFlavor(plain);
+  return data;
+}
+
+// The headless widget uses an in-memory clipboard on both platforms. Never bridge the system clipboard.
+function clipboard() {
+  if (!Cc['@mozilla.org/gfx/info;1'].getService(Ci.nsIGfxInfo).isHeadless) throw new Error('Expected a headless widget');
+  return Services.clipboard;
+}
+
+// There is one headless clipboard for the entire process. A later paste must not look like the result of a copy.
+let pendingCopy = null;
+
+function stopCopy() {
+  if (!pendingCopy) return;
+  pendingCopy.page.win.clearTimeout(pendingCopy.timer);
+  pendingCopy = null;
+}
+
+function watchCopy(page) {
+  stopCopy();
+  const source = clipboard();
+  const before = source.getDataSnapshotSync([plain], globalClipboard);
+  // Copy and cut finish asynchronously in content. A snapshot becomes invalid even if the new text equals the old text.
+  const request = { page, timer: null };
+  pendingCopy = request;
+  function check(delay) {
+    if (pendingCopy !== request) return;
+    if (before.valid && delay <= 512) {
+      request.timer = page.win.setTimeout(() => check(delay * 2), delay);
+      return;
+    }
+    pendingCopy = null;
+    if (before.valid || !source.hasDataMatchingFlavors([plain], globalClipboard)) return;
+    const data = transferable();
+    source.getData(data, globalClipboard);
+    const result = {};
+    data.getTransferData(plain, result);
+    const text = result.value.QueryInterface(Ci.nsISupportsString).data;
+    if (text.length <= 900 * 1024 && new TextEncoder().encode(text).length <= 900 * 1024) page.send('copied', { text: text.toWellFormed() });
+  }
+  check(4);
+}
+
+function paste(win, text) {
+  stopCopy();
+  const data = transferable();
+  const value = Cc['@mozilla.org/supports-string;1'].createInstance(Ci.nsISupportsString);
+  value.data = text;
+  data.setTransferData(plain, value);
+  clipboard().setData(data, null, globalClipboard);
+  // pasteTransferable does not populate clipboardData for text inputs. Use the same command as a native paste instead.
+  win.windowUtils.sendContentCommandEvent('paste');
+}
+
+function compose(tip, text, selection) {
+  if (!text) {
+    if (tip.hasComposition) tip.cancelComposition();
+    return;
+  }
+  const [anchor, focus] = (selection ?? [text.length, text.length]).map(n => Math.max(0, Math.min(n, text.length)));
+  const start = Math.min(anchor, focus);
+  const end = Math.max(anchor, focus);
+  tip.setPendingCompositionString(text);
+  if (start === end) {
+    tip.appendClauseToPendingComposition(text.length, tip.ATTR_RAW_CLAUSE);
+  } else {
+    if (start) tip.appendClauseToPendingComposition(start, tip.ATTR_RAW_CLAUSE);
+    tip.appendClauseToPendingComposition(end - start, tip.ATTR_SELECTED_RAW_CLAUSE);
+    if (end < text.length) tip.appendClauseToPendingComposition(text.length - end, tip.ATTR_RAW_CLAUSE);
+  }
+  tip.setCaretInPendingComposition(focus);
+  tip.flushPendingComposition();
+}
+
+export class Input {
+  constructor(page) {
+    this.page = page;
+    this.buttons = 0;
+    this.held = new Map();
+    this.focused = false;
+    this.caret = null;
+    this.tip = Cc['@mozilla.org/text-input-processor;1'].createInstance(Ci.nsITextInputProcessor);
+    this.notify = (tip, event) => {
+      if (event.type === 'request-to-commit') tip.commitComposition();
+      else if (event.type === 'request-to-cancel') tip.cancelComposition();
+      else if (event.type === 'notify-end-input-transaction') this.attached = false;
+      else if (event.type === 'notify-blur') this.reportCaret(null);
+      else this.queueCaret();
+      return true;
+    };
+    this.attach();
+  }
+
+  attach() {
+    // On Linux the headless widget has no GTK key bindings. This transaction uses Gecko's built-in platform bindings
+    // for word movement, deletion and selection. The page still gets the key first and may prevent its default action.
+    if (!this.attached) this.attached = this.tip.beginInputTransactionForTests(this.page.win, this.notify);
+    return this.attached;
+  }
+
+  focus(on) {
+    const { win, browser } = this.page;
+    this.focused = on;
+    if (on) {
+      this.attach();
+      win.focus();
+      browser.focus();
+      this.queueCaret();
+    } else {
+      this.buttons = 0;
+      this.held.clear();
+      if (this.tip.hasComposition) this.tip.commitComposition();
+      browser.blur();
+      this.reportCaret(null);
+    }
+  }
+
+  pointer({ kind, x, y, button = 0, clicks, modifiers: bits }) {
+    if (kind === 'down') {
+      if (!this.focused) this.focus(true);
+      this.buttons |= buttons[button];
+    } else if (kind === 'up') {
+      this.buttons &= ~buttons[button];
+    }
+    const clickCount = kind === 'move' ? 0 : Math.max(1, Math.min(3, clicks || 1));
+    const event = { button: kind === 'move' ? 0 : button, buttons: this.buttons, clickCount, modifiers: mouseModifiers(bits) };
+    const { win } = this.page;
+    // APZ hits the surface of an out-of-process frame. Synchronous dispatch
+    // would send the event to the iframe element in its parent instead.
+    const options = { isAsyncEnabled: true };
+    win.synthesizeMouseEvent(`mouse${kind}`, x, y, event, options);
+    if (button === 2 && kind === (Services.appinfo.OS === 'WINNT' ? 'up' : 'down')) {
+      win.synthesizeMouseEvent('contextmenu', x, y, { ...event, clickCount: 0 }, options);
+    }
+  }
+
+  key({ down, key, text, modifiers: bits }) {
+    const letter = key.toLowerCase();
+    if (key === 'Paste' || (letter === 'v' && (bits & ~shift) === control) || (key === 'Insert' && bits === shift)) return;
+    if (key === 'Copy' || key === 'Cut') {
+      if (down) this.edit(letter);
+      return;
+    }
+    if (!this.attach()) return;
+    const { win } = this.page;
+    const tip = this.tip;
+    // TIP ignores the KeyboardEvent modifier flags. Reconcile its state with each wire event, even after a lost keyup.
+    for (const [bit, name] of modifiers) {
+      const active = !!(bits & bit);
+      if (key === name || active === tip.getModifierState(name)) continue;
+      const event = new win.KeyboardEvent('', { key: name, code: tip.computeCodeValueOfNonPrintableKey(name) });
+      tip[active ? 'keydown' : 'keyup'](event, tip.KEY_DONT_DISPATCH_MODIFIER_KEY_EVENT);
+    }
+    const character = Array.from(key).length === 1;
+    const namedCode = character ? '' : tip.computeCodeValueOfNonPrintableKey(key);
+    // Unknown toolkit names must not be inserted literally or rejected by TIP as invalid named keys.
+    const typed = !namedCode && text && !/[\x00-\x1f\x7f]/.test(text) ? text : '';
+    const value = typed || (character || namedCode ? key : 'Unidentified');
+    const code = character ? tip.guessCodeValueOfPrintableKeyInUSEnglishKeyboardLayout(key) : namedCode;
+    const keyCode = character ? tip.guessKeyCodeValueOfPrintableKeyInUSEnglishKeyboardLayout(key) : 0;
+    const repeat = down && this.held.has(key);
+    const init = { key: value, code, keyCode, repeat };
+    const flags = character || typed ? tip.KEY_FORCE_PRINTABLE_KEY : tip.KEY_NON_PRINTABLE_KEY;
+    if (down) {
+      this.held.set(key, { init, flags });
+      if ((bits === control && ['c', 'x', 'insert'].includes(letter)) || (bits === shift && key === 'Delete')) watchCopy(this.page);
+      tip.keydown(new win.KeyboardEvent('', init), flags);
+    } else {
+      const held = this.held.get(key) ?? { init, flags };
+      this.held.delete(key);
+      tip.keyup(new win.KeyboardEvent('', { ...held.init, repeat: false }), held.flags);
+    }
+  }
+
+  edit(edit) {
+    if (!this.page) return;
+    if (!this.focused) this.focus(true);
+    const { win } = this.page;
+    if (edit === 'selectAll') {
+      win.document.commandDispatcher.getControllerForCommand('cmd_selectAll')?.doCommand('cmd_selectAll');
+    } else if (edit === 'cut' || edit === 'copy') {
+      watchCopy(this.page);
+      win.windowUtils.sendContentCommandEvent(edit);
+    }
+  }
+
+  queueCaret() {
+    if (!this.focused || this.queued) return;
+    this.queued = true;
+    Services.tm.dispatchToMainThread(() => {
+      this.queued = false;
+      if (!this.focused || !this.page?.visible) return;
+      const { win } = this.page;
+      const utils = win.windowUtils;
+      if (utils.IMEStatus === utils.IME_STATUS_DISABLED) return this.reportCaret(null);
+      // BrowserParent translates the focused process's cached rect to the chrome widget, in device pixels.
+      const selection = utils.sendQueryContentEvent(utils.QUERY_SELECTED_TEXT, 0, 0, 0, 0);
+      if (!selection.succeeded || selection.notFound) return this.reportCaret(null);
+      const offset = selection.offset + (selection.reversed ? 0 : selection.text.length);
+      const rect = utils.sendQueryContentEvent(utils.QUERY_CARET_RECT, offset, 0, 0, 0);
+      if (!rect.succeeded) return this.reportCaret(null);
+      const scale = win.devicePixelRatio;
+      this.reportCaret({ x: rect.left / scale, y: rect.top / scale, width: rect.width / scale, height: rect.height / scale });
+    });
+  }
+
+  reportCaret(rect) {
+    if (!this.page || JSON.stringify(rect) === JSON.stringify(this.caret)) return;
+    this.caret = rect;
+    this.page.send('caret', rect ?? {});
+  }
+
+  handle(message) {
+    if (!this.page) return;
+    const { win } = this.page;
+    const { x, y, dx, dy, text } = message;
+    switch (message.type) {
+      case 'focus': return this.focus(message.on);
+      case 'pointer': return this.pointer(message);
+      case 'wheel': return win.windowUtils.sendWheelEvent(x, y, dx, dy, 0, win.WheelEvent.DOM_DELTA_PIXEL, mouseModifiers(message.modifiers), 0, 0, 0);
+      case 'key': return this.key(message);
+      case 'compose':
+        if (this.attach()) compose(this.tip, text, message.selection);
+        break;
+      case 'commit':
+        if (!this.attach()) return;
+        if (this.tip.hasComposition) {
+          if (text) this.tip.commitCompositionWith(text);
+          else this.tip.cancelComposition();
+        } else if (text) {
+          // A direct commit has no preedit. Do not invent another compositionstart and compositionend.
+          win.windowUtils.sendContentCommandEvent('insertText', null, text);
+        }
+        break;
+      case 'paste':
+        if (!this.focused) this.focus(true);
+        paste(win, text);
+        break;
+    }
+  }
+
+  close() {
+    if (!this.page) return;
+    if (pendingCopy?.page === this.page) stopCopy();
+    this.focused = false;
+    this.page = null;
+    if (this.tip.hasComposition) this.tip.cancelComposition();
+    this.tip = null;
+  }
+}
