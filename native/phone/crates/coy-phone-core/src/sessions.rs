@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use coy_presentation::listing::{self, SessionIndex};
-use coy_presentation::{Approval, HowFar, Lane};
+use coy_presentation::{Approval, HowFar, Lane, Plan};
 use mixdog_app_server_client::RpcNotification;
 use mixdog_protocol::ThreadSummary;
 
@@ -27,24 +27,28 @@ pub struct Session {
     pub has_question: bool,
     /// How far it is with its steps, while it works.
     pub how_far: Option<HowFar>,
+    /// A limit has stopped it, and this is when the core goes on with it by itself (epoch ms).
+    pub goes_on_at: Option<i64>,
 }
 
 impl Session {
     /// `how_far`: what is known of its steps, whether it works or not.
-    pub(crate) fn of(summary: &ThreadSummary, lanes: &[Lane], asked: &[Approval], how_far: Option<HowFar>) -> Self {
+    pub(crate) fn of(summary: &ThreadSummary, lanes: &[Lane], asked: &[Approval], how_far: Option<HowFar>, plan: Option<Plan>) -> Self {
         let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str());
         let marks = listing::marks(summary, lane, asked);
+        let working = marks.working && plan.is_none();
         Self {
             id: summary.id.to_string(),
             title: summary.title.clone(),
             preview: summary.preview.clone(),
             folder: listing::folder_of(summary).map(str::to_owned),
             active_at: summary.activity_at.unwrap_or(summary.updated_at).max(summary.updated_at),
-            working: marks.working,
+            working,
             needs_approval: marks.approval,
             has_question: marks.question,
             // A list that is left behind rests, and says nothing of what goes on.
-            how_far: how_far.filter(|_| marks.working),
+            how_far: how_far.filter(|_| working),
+            goes_on_at: plan.map(|plan| plan.at),
         }
     }
 }
@@ -121,8 +125,14 @@ impl SessionList {
         self.meanwhile.clear();
     }
 
-    /// `open`: how far the sessions are whose own lists are known here, which say more than their summaries.
-    pub fn view(&self, lanes: &[Lane], asked: &[Approval], open: &HashMap<String, HowFar>) -> Sessions {
+    /// Whether the session is the person's own, and not that of an agent that works for another.
+    pub fn is_persons(&self, session: &str) -> bool {
+        self.index.get(session).is_some_and(|summary| summary.agent_session != Some(true) && summary.parent_thread_id.is_none())
+    }
+
+    /// `open`: how far the sessions are whose own lists are known here, which say more than their summaries. `plan`: when the core goes on with
+    /// one by itself.
+    pub fn view(&self, lanes: &[Lane], asked: &[Approval], open: &HashMap<String, HowFar>, plan: impl Fn(&ThreadSummary) -> Option<Plan>) -> Sessions {
         // One that is just being opened has a lane without its list yet.
         let how_far = |summary: &ThreadSummary| open.get(summary.id.as_str()).cloned().or_else(|| HowFar::of(summary));
         let items = self
@@ -130,7 +140,7 @@ impl SessionList {
             .listed()
             .into_iter()
             .filter(|summary| !self.hiding.contains(summary.id.as_str()))
-            .map(|summary| Session::of(summary, lanes, asked, how_far(summary)))
+            .map(|summary| Session::of(summary, lanes, asked, how_far(summary), plan(summary)))
             .collect();
         Sessions { items, more: self.cursor.is_some(), known: self.known }
     }

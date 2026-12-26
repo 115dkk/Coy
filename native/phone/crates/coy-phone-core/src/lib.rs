@@ -23,10 +23,10 @@ mod updates;
 mod usage;
 
 pub use change::{Change, ChangeLine, Hunk, LineKind};
-pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, Project, Provider};
+pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, Project, Provider, WaysOn};
 pub use coy_presentation as presentation;
 pub use coy_presentation::prompt::{FileRefusal, PromptFile};
-pub use coy_presentation::{Activity, ContextUse, Question, Queued, Route, Row, RunState};
+pub use coy_presentation::{Activity, ContextUse, Question, Queued, Refused, Route, Row, RunState, WayOn};
 pub use error::PhoneError;
 pub use link::{Abilities, Closed, CoreInfo, LinkProblem, LinkState};
 pub use mixdog_app_server_client::{Connector, Target, TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};
