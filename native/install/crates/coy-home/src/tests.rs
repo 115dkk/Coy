@@ -165,7 +165,10 @@ fn a_start_that_leaves_the_person_to_an_older_window_says_nothing() {
         let state = click();
         assert_eq!((state.starts(), state.arrived()), (vec![], None), "it neither failed nor worked");
     }
-    // It speaks for itself alone.
+    // It speaks for itself alone, also when one that has ended had the same number.
+    trial.change(|state| state.started(std::process::id()));
+    assert_eq!(click().starts(), [std::process::id()]);
+    trial.0.left_to_another().unwrap();
     trial.start();
     assert_eq!(click().starts(), [0]);
 }

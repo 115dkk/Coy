@@ -242,8 +242,13 @@ impl State {
 
     /// This one neither arrived nor failed.
     pub(crate) fn not_started(&mut self, process: u32) {
-        let others: Vec<_> = self.starts().into_iter().filter(|start| *start != process).collect();
-        self.0.insert("starts".into(), json!(others));
+        let mut starts = self.starts();
+        // Its own is the last one with this number. One before it may have had the same: Windows soon gives the number of a process that has
+        // ended to another.
+        if let Some(own) = starts.iter().rposition(|start| *start == process) {
+            starts.remove(own);
+        }
+        self.0.insert("starts".into(), json!(starts));
     }
 
     pub(crate) fn arrive(&mut self, now: u64, by: u32) {
