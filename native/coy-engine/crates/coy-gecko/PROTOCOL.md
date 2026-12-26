@@ -14,7 +14,8 @@ From then on each side writes messages: one JSON object a line, UTF-8, no line l
 it never comes again within a run.
 
 Broken JSON or UTF-8, a line over the limit or a page number never given ends the connection. A late message for a closed page is harmless. The program
-drops an overlong outgoing message and writes the others in order on a separate thread, with a bounded queue and ten seconds per line.
+rejects an overlong `open` without issuing a page number. It drops other overlong outgoing messages and writes the rest in order on a separate thread,
+with a bounded queue and ten seconds per line.
 
 When the connection ends, Gecko ends itself. The program tells its pages that it failed and exits. Only the core starts another program.
 
@@ -63,25 +64,34 @@ When the connection ends, Gecko ends itself. The program tells its pages that it
 | `files` | `page`, `id`, `multiple`, `folder`, `kinds` | As `Files`. |
 | `menu` | `page`, `id`, `x`, `y`, `link`, `picture`, `writes`, `edits` | As `Menu`. |
 | `gone` | `page`, `id` | Nobody waits for the answer any more. |
-| `failed` | `page`, `why` | The process or a command of the page failed. Reload or navigate to try again. |
+| `failed` | `page`, `why` | The process, a command or the picture of the page failed. Reload or navigate to try again. |
 | `closed` | `page` | The scripts have released the frame file after `close`. |
 | `connected` | `id`, `ok` | To `connect`. |
 
 `id` is a number that the scripts give, new for each question of a run. Beyond 64 open questions on one page the program answers `leave`.
 
 In `facts`, `missing` is `{at, why}` as in `coy-page-link` when a page did not load. `icon` is null or a `data:image/png;base64,…` image no larger than 32
-by 32 pixels. The page loads at most 512 KiB with its own principal.
+by 32 pixels. The page loads at most 512 KiB with its own principal and image policy. Decoding an SVG needs no second image load in the page.
+
+Each page can have 32 unanswered `opens`. The scripts keep the requesting principal for each address in order, until Gecko loads it, the requesting
+page closes or one minute passes. A full page cannot use the share of another page.
+
+A new key or press checks for text already copied by the previous gesture before watching for another copy. Focus and gesture checks still apply.
 
 `scale` counts device pixels per logical pixel. `modifiers` adds 1 for Control, 2 for Alt, 4 for Shift and 8 for Meta.
 
 Window coordinates are logical pixels. Each page has its own screen scale. The chrome window counts device pixels; the browser zoom includes the screen
-scale. Gecko rounds the result to whole layout units per device pixel. The `percent` of `extent` is the page zoom alone.
+scale. The headless screen is 3840 by 2400 device pixels. Gecko rounds the result to whole layout units per device pixel. The `percent` of `extent` is
+computed from the full zoom at measurement time divided by the screen scale, not from a later zoom command.
 
 ## Frames
 
 In a fresh folder for each start, the program makes a file for each page before it says `open`, `max(width) * max(height) * 4` bytes long, and never makes
 it shorter. The scripts map it into memory and write BGRA into it, rows of `width * 4` bytes without a gap, the whole view as it is. They write only what
 has changed, say `frame`, and touch nothing until `seen` comes. After `open`, `resize` and `visible` the first frame is whole.
+
+If opening, mapping or drawing the picture fails, the page is dead. The next `reload` or `navigate` opens the file again and retries with the latest
+size. Frame numbers keep increasing across retries.
 
 A page that rests is not painted. Gecko says when it has painted (`MozAfterPaint`), and that alone makes a frame.
 
@@ -93,14 +103,17 @@ name and connects to nothing else: `network.proxy.type` 1, no exceptions, `allow
 `network.dns.disabled` where that does no harm, no HTTP/3, no WebRTC, no DNS over HTTPS, no prediction, no captive portal, no telemetry, no updates of
 anything.
 
-What it refuses it answers with 403 and the header `Coy-Why`, one of `home`, `name`, `refused`, `silent`, `noWay`, so that the program itself knows why a
-page is `missing`: it keeps the reason by host and port, and does not need the scripts for it.
+A refusal carries `Coy-Why`, one of `home`, `name`, `refused`, `silent`, `noWay`. The program keeps the reason by host and port so that it knows why a
+page is `missing` without asking the scripts.
 
-A refusal for an address that belongs elsewhere also carries `Coy-Elsewhere: 1`. The scripts cancel that load without replacing the previous page, even if
-the refusal comes before `stop`.
+The status is 403 except for a `CONNECT` to an address that belongs elsewhere, which gets 421. Both kinds of refusal for addresses that belong elsewhere
+carry `Coy-Elsewhere: 1`. The scripts see that header for HTTP and the proxy error for 421 for HTTPS. They leave the previous page in place even if the
+refusal comes before `stop`.
 
 Both directions share the time of the last byte. A tunnel uses TCP keep-alive and waits an hour, a plain request five minutes. Only a tunnel half closes
-its upload. The proxy tries the same allowed addresses again with what remains of the connection deadline.
+its upload. After Gecko ends the upload the tunnel has at most one minute left, even if the server keeps sending. The relay waits for sockets to be
+ready in either direction rather than retrying a timed-out transfer. The proxy tries the same allowed addresses again with what remains of the connection
+deadline.
 
 If the core goes by a proxy (`HTTPS_PROXY`, `HTTP_PROXY`), the program goes by it as well.
 
