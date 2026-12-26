@@ -27,6 +27,7 @@ use crate::notifications::{self, Shown};
 use crate::prefs::Prefs;
 use crate::strings::{I18n, t};
 use crate::updates::Updates;
+use crate::workbench::page::gecko::{self, Gecko};
 use crate::{leaving, windows};
 
 /// How long a Coy that waits leaves it before it starts another core.
@@ -222,7 +223,8 @@ impl Program {
     fn has_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
         self.core = core.clone();
         Thumbnails::set_core(core.clone(), cx);
-        Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(core, cx));
+        Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(core.clone(), cx));
+        Gecko::shared(cx).update(cx, |gecko, cx| gecko.set_core(core, cx));
     }
 
     fn follow_link(mut events: UnboundedReceiver<LinkEvent>, generation: u64, cx: &mut Context<Self>) -> Task<()> {
@@ -266,6 +268,10 @@ impl Program {
             }
             // The model has it and hands it to the cards that show the file. Its steps come several times a second, and nothing else goes by them.
             LinkEvent::App(notification) if notification.method == "files/changed" => {}
+            // How far the download is comes several times a second, too.
+            LinkEvent::App(notification) if notification.method == gecko::UPDATED => {
+                Gecko::shared(cx).update(cx, |gecko, cx| gecko.is_told(&notification, cx));
+            }
             LinkEvent::App(notification) => {
                 if self.sessions.apply(&notification) {
                     cx.notify();
@@ -274,6 +280,7 @@ impl Program {
             }
             LinkEvent::Relist => {
                 self.list(cx);
+                Gecko::shared(cx).update(cx, Gecko::read_again);
                 cx.emit(Told::Relist);
             }
         }

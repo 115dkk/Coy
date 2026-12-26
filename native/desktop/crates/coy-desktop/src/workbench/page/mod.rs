@@ -26,6 +26,7 @@ mod dialog;
 pub mod engines;
 mod field;
 mod files;
+pub mod gecko;
 mod input;
 mod known;
 mod leads;
