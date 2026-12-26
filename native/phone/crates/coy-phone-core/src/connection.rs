@@ -259,6 +259,16 @@ pub struct ModelChoice {
     pub effort: Option<String>,
 }
 
+/// A task whose first message must wait for files. Keep its operation name until the session is on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenTask {
+    pub folder: Option<String>,
+    pub model: Option<ModelChoice>,
+    pub ultracode: Option<bool>,
+    /// A saved UUIDv7. The first message will have its own submission id.
+    pub name: String,
+}
+
 /// What a new task starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewTask {
@@ -600,8 +610,26 @@ impl Connection {
     /// request: either both are there afterwards or neither, and there is one of them however often the connection ends.
     pub async fn start_task(&self, task: NewTask) -> Result<Session, PhoneError> {
         let name = self.inner.remember(task.name)?;
-        let mut params =
-            json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {}, "initialInput": input(&name,task.text,task.files).await? });
+        let first = input(&name, task.text, task.files).await?;
+        let settings = OpenTask { folder: task.folder, model: task.model, ultracode: task.ultracode, name };
+        self.create_task(settings, Some(first)).await
+    }
+
+    /// Opens a task before sending files into it. A lost reply is asked for under the same operation id.
+    pub async fn open_task(&self, task: OpenTask) -> Result<Session, PhoneError> {
+        if !uuid::Uuid::try_parse(&task.name).is_ok_and(|id| id.get_version_num() == 7 && id.to_string() == task.name) {
+            return Err(PhoneError::Refused { code: Some("invalidName".into()), message: "An opening name must be a UUIDv7.".into() });
+        }
+        self.create_task(task, None).await
+    }
+
+    async fn create_task(&self, task: OpenTask, first: Option<Json>) -> Result<Session, PhoneError> {
+        let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {} });
+        if let Some(input) = first {
+            params["initialInput"] = input;
+        } else {
+            params["opId"] = json!(task.name);
+        }
         if let Some(on) = task.ultracode {
             params["draft"]["ultracode"] = json!(on);
         }
@@ -617,8 +645,7 @@ impl Connection {
         }
         let answer = loop {
             match client.call_raw("thread/start", params.clone(), CallOptions::default()).await {
-                // The core knows a new task by the name of its message and answers the one it has, so it may be asked again also when
-                // nobody can tell what became of it.
+                // The receipt names the first message or, without one, the opening operation.
                 Err(ClientError::ConnectionLost | ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => {}
                 answer => break answer?,
             }

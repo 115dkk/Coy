@@ -23,7 +23,7 @@ mod updates;
 mod usage;
 
 pub use change::{Change, ChangeLine, Hunk, LineKind};
-pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, Project, Provider, WaysOn};
+pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, OpenTask, Project, Provider, WaysOn};
 pub use coy_presentation as presentation;
 pub use coy_presentation::prompt::{FileRefusal, PromptFile};
 pub use coy_presentation::{Activity, ContextUse, Question, Queued, Refused, Route, Row, RunState, WayOn};

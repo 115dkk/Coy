@@ -27,8 +27,8 @@ pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, 
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
     AmountKind, Answer, Change, ChangeLine, Choice, Closing, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Hunk, Lasting,
-    LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, PromptFile,
-    Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage, WayOn, WaysOn,
+    LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project,
+    PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -380,6 +380,13 @@ impl CoreConnection {
         let connection = self.connection.clone();
         let projects = run(async move { connection.projects().await }).await?;
         Ok(projects.into_iter().map(|project| Project { path: project.path, name: project.name }).collect())
+    }
+
+    /// Opens the folder for a task that needs files before its first message.
+    pub async fn open_task(&self, task: OpenTask) -> Result<SessionItem, PhoneFailure> {
+        let connection = self.connection.clone();
+        let task = coy_phone_core::OpenTask { folder: task.folder, model: task.model.map(Into::into), ultracode: task.ultracode, name: task.name };
+        Ok(run(async move { connection.open_task(task).await }).await?.into())
     }
 
     /// Starts a task with its first message, in a folder of the core or in none, and answers its session.
