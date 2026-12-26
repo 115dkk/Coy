@@ -460,8 +460,9 @@ mod tests {
         let env = |name: &str| (name == "SystemRoot").then(|| root.clone());
         let look = || installed(true, Some(newer.path().as_os_str()), &env, &|path| path.exists());
         let own = look();
-        let bundled = folder.join("powershell.exe").to_string_lossy().into_owned();
-        assert_eq!((own.iter().filter(|path| **path == bundled).count(), own.last()), (1, Some(&bundled)), "it stands once");
+        // As paths: on Windows both slashes part them.
+        let bundled: Vec<_> = own.iter().map(|path| std::path::Path::new(path) == folder.join("powershell.exe")).collect();
+        assert_eq!((bundled.iter().filter(|it| **it).count(), bundled.last()), (1, Some(&true)), "it stands once: {own:?}");
         // One that is installed on the machine of the test is found first, in its fixed place.
         assert!(own.iter().rev().skip(1).all(|path| stem(path) == "pwsh"), "{own:?}");
         std::fs::write(newer.path().join("pwsh.exe"), "").unwrap();
