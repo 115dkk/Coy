@@ -138,6 +138,11 @@ async function start(t, { setup } = {}) {
           document.createElement('canvas').getContext('webgl')].map(Boolean).join();</script>`);
     }
     if (url.pathname === '/missing') return response.writeHead(403, { 'Coy-Why': 'name' }).end();
+    if (url.pathname === '/elsewhere') return response.writeHead(403, { 'Coy-Why': 'home', 'Coy-Elsewhere': '1', 'Content-Length': 0 }).end();
+    // A page that goes on to where it is not let, each time a key is pressed.
+    if (url.pathname === '/restless') {
+      return response.end(`<title>0</title><script>let n=0;onkeydown=()=>{location.href='/elsewhere?'+(++n);setTimeout(()=>document.title=n,0)}</script>`);
+    }
     if (url.pathname === '/next') return response.end('<title>next</title>');
     if (url.pathname === '/new') return response.end(`<title>from ${request.headers['sec-fetch-site']}</title>`);
     if (url.pathname === '/languages') {
@@ -847,6 +852,21 @@ test('A refused CONNECT for another engine keeps the current document without st
   assert.equal(after.url, site + '/copy');
   keypress('a');
   assert.equal((await take('copied')).text, 'a');
+  await end();
+});
+
+test('A page stays when it goes to what another engine shows, however the stop falls in', options, async t => {
+  const { open, take, send, keypress, messages, end } = await start(t);
+  await open('/restless');
+  for (let n = 1; n <= 80; n += 1) {
+    keypress('a');
+    await take('leads', m => m.url === `${site}/elsewhere?${n}`);
+    // As the program does, sooner or later than the answer of the proxy.
+    if (n % 4) await wait((n % 4) - 1);
+    send('stop');
+    await take('facts', m => m.title === String(n) && !m.loading);
+    assert.deepEqual(messages.filter(m => m.type === 'facts' && m.missing), [], `the page is gone after ${n}`);
+  }
   await end();
 });
 

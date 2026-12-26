@@ -51,7 +51,13 @@ export class Pages {
       if (!['home', 'name', 'refused', 'silent', 'noWay'].includes(why)) return;
       channel.cancel(Cr.NS_BINDING_ABORTED);
       // The proxy can be quicker than stop. A page opened elsewhere must not replace this one with about:blank.
-      try { if (channel.getResponseHeader('Coy-Elsewhere') === '1') return; } catch {}
+      let elsewhere = false;
+      try { elsewhere = channel.getResponseHeader('Coy-Elsewhere') === '1'; } catch {}
+      if (elsewhere) {
+        // Unless the page has gone on to another address by now.
+        page.halted ||= channel.URI.spec === page.wanted;
+        return;
+      }
       page.missing(channel.URI, why);
     }
   }
@@ -127,6 +133,8 @@ class Page {
   pending = [];
   zoom = 100;
   scale = 1;
+  // The load that goes on is not to come here. However Gecko says that it has ended, the page that is there stays.
+  halted = false;
   emptying = 0;
   next = null;
   facts = { title: '', loading: true, icon: null, missing: null };
@@ -240,7 +248,7 @@ class Page {
   }
 
   navigate(url, replacement = false) {
-    if (!replacement) this.replacing = false;
+    if (!replacement) this.replacing = this.halted = false;
     if (!allowed(url)) return this.send('leads', { url });
     if (this.dead) {
       byBrowser.delete(this.browser);
@@ -281,7 +289,9 @@ class Page {
     switch (message.type) {
       case 'back': return this.browser.goBack(false);
       case 'forward': return this.browser.goForward();
-      case 'stop': return this.browser.stop();
+      case 'stop':
+        this.halted = true;
+        return this.browser.stop();
       case 'zoom':
         this.zoom = message.percent;
         this.browser.fullZoom = this.scale * message.percent / 100;
@@ -293,7 +303,10 @@ class Page {
   }
 
   leads(url) {
-    if (url !== this.wanted) this.send('leads', { url });
+    if (url !== this.wanted) {
+      this.halted = false;
+      this.send('leads', { url });
+    }
     this.wanted = url;
   }
 
@@ -308,7 +321,7 @@ class Page {
   }
 
   missing(uri, reason) {
-    if (!uri || !['http', 'https'].includes(uri.scheme) || (this.facts.missing && !this.facts.loading)) return;
+    if (this.halted || !uri || !['http', 'https'].includes(uri.scheme) || (this.facts.missing && !this.facts.loading)) return;
     this.frames.blank(true);
     this.update({ url: uri.spec, loading: false, icon: null, missing: { at: new URL(uri.spec).origin, why: reason } });
     this.replacing = true;
