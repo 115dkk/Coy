@@ -33,7 +33,11 @@ const APP: &[(&str, &[u8])] = app![
 
 // Gecko's content sandbox cannot import the actors out of the profile. Keep the application under its read-only installation instead.
 // Several guests may use it at once. Publish one complete folder, and never overwrite a file another process might be reading.
-fn install(gecko: &Path) -> io::Result<PathBuf> {
+fn lock_file(path: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path)
+}
+
+fn install(gecko: &Path) -> io::Result<(PathBuf, fs::File)> {
     let root = gecko.join("coy-gecko-app");
     fs::create_dir_all(&root)?;
     let mut hash = Sha256::new();
@@ -42,7 +46,7 @@ fn install(gecko: &Path) -> io::Result<PathBuf> {
         hash.update(bytes);
     }
     let folder = root.join(format!("app-{:x}", hash.finalize()));
-    let lock = fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("install"))?;
+    let lock = lock_file(&root.join("install"))?;
     lock.lock()?;
     for entry in fs::read_dir(&root)? {
         let entry = entry?;
@@ -50,7 +54,14 @@ fn install(gecko: &Path) -> io::Result<PathBuf> {
         if entry.path() != folder
             && name.to_str().and_then(|s| s.strip_prefix("app-")).is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         {
-            let _ = fs::remove_dir_all(entry.path());
+            // The installation lock keeps a new user out while we look. The shared lock covers later reads by new page processes.
+            if entry.file_type()?.is_dir()
+                && let Ok(usage) = lock_file(&entry.path().join("use"))
+                && usage.try_lock().is_ok()
+            {
+                drop(usage);
+                let _ = fs::remove_dir_all(entry.path());
+            }
         }
     }
     if !folder.exists() {
@@ -63,9 +74,22 @@ fn install(gecko: &Path) -> io::Result<PathBuf> {
             }
             fs::write(path, bytes)?;
         }
-        fs::rename(stage, &folder)?;
+        let until = Instant::now() + Duration::from_secs(2);
+        loop {
+            match fs::rename(&stage, &folder) {
+                Ok(()) => break,
+                // A scanner on Windows may still have one of the files open.
+                Err(_) if cfg!(windows) && Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
+                Err(error) => {
+                    let _ = fs::remove_dir_all(stage);
+                    return Err(error);
+                }
+            }
+        }
     }
-    Ok(folder.join("application.ini"))
+    let usage = lock_file(&folder.join("use"))?;
+    usage.lock_shared()?;
+    Ok((folder.join("application.ini"), usage))
 }
 
 pub fn frames(profile: &Path) -> PathBuf {
@@ -81,6 +105,7 @@ pub struct Child {
     process: std::process::Child,
     #[cfg(windows)]
     process: coy_engine_fence::Child,
+    _application: fs::File,
 }
 
 impl Child {
@@ -96,7 +121,7 @@ impl Child {
                 return Err(failed(error));
             }
         }
-        let app = install(folder).map_err(failed)?;
+        let (app, usage) = install(folder).map_err(failed)?;
         let shared = frames(profile);
         if let Ok(info) = shared.symlink_metadata() {
             if !info.is_dir() {
@@ -114,7 +139,32 @@ impl Child {
         }
         let mut command = Command::new(&program);
         command.arg("-app").arg(app).arg("-no-remote").arg("-profile").arg(profile).env_clear();
-        for key in ["SystemRoot", "WINDIR", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "COY_GECKO_LANGUAGES"] {
+        // The system names from the core's given(). The temporary folders below are still the profile's own.
+        #[cfg(windows)]
+        let system = [
+            "SYSTEMROOT",
+            "SYSTEMDRIVE",
+            "WINDIR",
+            "USERPROFILE",
+            "USERNAME",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "PROGRAMDATA",
+            "ALLUSERSPROFILE",
+            "PROGRAMFILES",
+            "PROGRAMFILES(X86)",
+            "PROGRAMW6432",
+            "COMMONPROGRAMFILES",
+            "NUMBER_OF_PROCESSORS",
+            "PROCESSOR_ARCHITECTURE",
+            "OS",
+            "PATH",
+        ];
+        #[cfg(not(windows))]
+        let system = [];
+        for key in ["LANG", "LC_ALL", "LC_CTYPE", "TZ", "COY_GECKO_LANGUAGES"].into_iter().chain(system) {
             if let Some(value) = std::env::var_os(key) {
                 command.env(key, value);
             }
@@ -129,7 +179,7 @@ impl Child {
         for key in ["TMPDIR", "TEMP", "TMP"] {
             command.env(key, profile.join("own-temp"));
         }
-        let (child, how, log) = launch(command, profile).map_err(failed)?;
+        let (child, how, log) = launch(command, profile, usage).map_err(failed)?;
         std::thread::Builder::new().spawn(move || log_lines(log)).map_err(failed)?;
         Ok((child, how))
     }
@@ -173,18 +223,18 @@ fn log_lines(mut stream: BufReader<io::PipeReader>) {
 type Launched = (Child, String, BufReader<io::PipeReader>);
 
 #[cfg(windows)]
-fn launch(command: Command, profile: &Path) -> io::Result<Launched> {
+fn launch(command: Command, profile: &Path, usage: fs::File) -> io::Result<Launched> {
     let (process, log) = coy_engine_fence::start_child(&grounds(profile), &command)?;
-    Ok((Child { process }, "low level, restricted token with the person's name, private desktop and job".into(), BufReader::new(log)))
+    Ok((Child { process, _application: usage }, "low level, restricted token with the person's name, private desktop and job".into(), BufReader::new(log)))
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn launch(_: Command, _: &Path) -> io::Result<Launched> {
+fn launch(_: Command, _: &Path, _: fs::File) -> io::Result<Launched> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(target_os = "linux")]
-fn launch(command: Command, _: &Path) -> io::Result<Launched> {
+fn launch(command: Command, _: &Path, usage: fs::File) -> io::Result<Launched> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     let (reader, writer) = io::pipe()?;
@@ -201,7 +251,7 @@ fn launch(command: Command, _: &Path) -> io::Result<Launched> {
         .stdout(writer.try_clone()?)
         .stderr(writer)
         .spawn()?;
-    let child = Child { process };
+    let child = Child { process, _application: usage };
     let mut log = BufReader::new(reader);
     let mut first = String::new();
     log.by_ref().take(4096).read_line(&mut first)?;
@@ -265,6 +315,28 @@ pub fn exec(parent: &str, program: &Path, arguments: &[std::ffi::OsString]) -> R
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn another_installation_stays_while_anyone_reads_it() {
+        let place = std::env::temp_dir().join(crate::link::random().unwrap());
+        let old = place.join("coy-gecko-app").join(format!("app-{}", "a".repeat(64)));
+        fs::create_dir_all(&old).unwrap();
+        let held = lock_file(&old.join("use")).unwrap();
+        held.lock_shared().unwrap();
+        let (app, first) = install(&place).unwrap();
+        assert!(old.exists() && app.is_file());
+        drop(held);
+        let (_, second) = install(&place).unwrap();
+        assert!(!old.exists());
+        let check = lock_file(&app.parent().unwrap().join("use")).unwrap();
+        drop(first);
+        assert!(matches!(check.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        drop(second);
+        check.try_lock().unwrap();
+        drop(check);
+        fs::remove_dir_all(place).unwrap();
+    }
 
     #[test]
     fn the_application_supplies_the_protections_that_gecko_alone_lacks() {
