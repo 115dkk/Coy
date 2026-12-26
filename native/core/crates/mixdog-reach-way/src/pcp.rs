@@ -20,6 +20,7 @@ const MAP_BYTES: usize = 60;
 pub(super) struct Lease {
     pub(super) external: SocketAddr,
     pub(super) expires: Instant,
+    pub(super) lifetime: u32,
     nonce: [u8; 12],
     epoch: u32,
     cleanup_only: bool,
@@ -29,7 +30,7 @@ impl Lease {
     /// Synthetic ownership state only; wire behavior uses real UDP fixtures.
     #[cfg(test)]
     pub(super) fn ownership_fixture(expires: Instant) -> Self {
-        Self { external: "8.8.8.8:45000".parse().unwrap(), expires, nonce: [1; 12], epoch: 1, cleanup_only: false }
+        Self { external: "8.8.8.8:45000".parse().unwrap(), expires, lifetime: LEASE_SECONDS, nonce: [1; 12], epoch: 1, cleanup_only: false }
     }
 
     #[cfg(test)]
@@ -58,13 +59,10 @@ impl Lease {
         let epoch_regressed = parsed.epoch < self.epoch;
         self.external = parsed.external;
         self.expires = begun + Duration::from_secs(u64::from(parsed.lifetime));
+        self.lifetime = parsed.lifetime;
         self.epoch = parsed.epoch;
         self.cleanup_only = epoch_regressed || !parsed.within_candidate_policy();
         Ok(())
-    }
-
-    pub(super) async fn release(mut self, network: &Network) {
-        let _ = self.cleanup(network).await;
     }
 
     pub(super) async fn cleanup(&mut self, network: &Network) -> bool {
@@ -115,15 +113,13 @@ async fn map_at(network: &Network, stop: &CancellationToken, nonce: [u8; 12], po
         let begun = Instant::now();
         match exchange(network, &request, stop, port).await {
             Ok(response) => {
-                if matches!(response.get(..4), Some([2, 0x81, 0, 2 | 8 | 11 | 12])) {
-                    return Err(io::Error::from(io::ErrorKind::PermissionDenied));
-                }
                 let parsed = parse(&response, network.internal.port(), &nonce)?;
                 return Ok(Lease {
                     external: parsed.external,
                     expires: begun + Duration::from_secs(u64::from(parsed.lifetime)),
                     nonce,
                     epoch: parsed.epoch,
+                    lifetime: parsed.lifetime,
                     cleanup_only: !parsed.within_candidate_policy(),
                 });
             }
@@ -170,7 +166,7 @@ struct Response {
 
 impl Response {
     fn within_candidate_policy(&self) -> bool {
-        self.lifetime <= LEASE_SECONDS && global(self.external.ip())
+        (10..=LEASE_SECONDS).contains(&self.lifetime) && global(self.external.ip())
     }
 }
 
@@ -179,6 +175,9 @@ fn deletion_ack(data: &[u8], internal_port: u16, nonce: &[u8; 12]) -> bool {
 }
 
 fn parse(data: &[u8], internal_port: u16, nonce: &[u8; 12]) -> io::Result<Response> {
+    if matches!(data.get(..4), Some([2, 0x81, 0, 2 | 8 | 11 | 12])) {
+        return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+    }
     if !header_matches(data, internal_port, nonce) {
         return Err(invalid_response());
     }
@@ -290,8 +289,8 @@ mod tests {
     }
 
     #[test]
-    fn long_positive_grant_is_owned_but_outside_candidate_policy() {
-        for lifetime in [601_u32, 7200, u32::MAX] {
+    fn short_and_long_grants_are_owned_but_outside_candidate_policy() {
+        for lifetime in [1_u32, 9, 601, 7200, u32::MAX] {
             let mut data = response([7; 12]);
             data[4..8].copy_from_slice(&lifetime.to_be_bytes());
             let parsed = parse(&data, 7443, &[7; 12]).unwrap();

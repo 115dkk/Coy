@@ -90,6 +90,8 @@ mod outside;
 /// The gateway's bounds and times. The defaults are the product's; a test shortens what it would have to wait for.
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// Bounded Linux routing table reads. Without a lane, no router is selected on Linux.
+    pub route_io: Option<mixdog_rt::InteractiveIo>,
     /// The addresses the port is opened at: all of the machine, IPv4 and IPv6.
     pub bind: Vec<IpAddr>,
     /// Exercise the outside policy with a real loopback socket.
@@ -123,6 +125,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            route_io: None,
             bind: vec![std::net::Ipv4Addr::UNSPECIFIED.into(), std::net::Ipv6Addr::UNSPECIFIED.into()],
             #[cfg(feature = "test-support")]
             outside_loopback: false,
@@ -343,6 +346,7 @@ pub(crate) struct Inner {
 pub struct Gateway {
     inner: Arc<Inner>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    routing: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Drop for Gateway {
@@ -412,8 +416,8 @@ impl Gateway {
         });
         let listening = mixdog_rt::spawn("reach.listen", TaskClass::Control, keep_listening(Arc::clone(&inner)));
         let noting = mixdog_rt::spawn("reach.seen", TaskClass::Work, keep_noting(Arc::clone(&inner)));
-        let routing = mixdog_rt::spawn("reach.outside", TaskClass::Work, outside::keep(Arc::clone(&inner), io));
-        Self { inner, tasks: Mutex::new(vec![listening, noting, routing]) }
+        let routing = mixdog_rt::spawn("reach.outside", TaskClass::Work, outside::keep(Arc::clone(&inner)));
+        Self { inner, tasks: Mutex::new(vec![listening, noting]), routing: Mutex::new(Some(routing)) }
     }
 
     /// `reach/read`.
@@ -608,6 +612,10 @@ impl Gateway {
         }
         self.inner.flush().await;
         self.inner.publish();
+        let routing = self.routing.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(task) = routing {
+            let _ = task.await;
+        }
     }
 }
 

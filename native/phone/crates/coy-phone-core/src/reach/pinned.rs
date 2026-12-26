@@ -26,6 +26,7 @@ pub struct PinnedConnector {
 
 struct State {
     host: Association,
+    writer: Option<watch::Sender<ReachWays>>,
     hints: Vec<(SocketAddr, Instant)>,
     version: Option<String>,
     connected_from: ReachWayKind,
@@ -52,7 +53,7 @@ impl State {
 impl PinnedConnector {
     pub fn new(mut host: Association, hosts: Hosts, signer: Arc<dyn Signer>) -> Self {
         host.addresses.sort_by_key(|a| Reverse(a.last_worked));
-        let state = State { host, hints: Vec::new(), version: None, connected_from: ReachWayKind::Home, failure: None };
+        let state = State { host, writer: None, hints: Vec::new(), version: None, connected_from: ReachWayKind::Home, failure: None };
         Self { signer, hosts, state: Mutex::new(state), network: watch::Sender::new(()), talk: watch::Sender::new(None) }
     }
 
@@ -64,18 +65,30 @@ impl PinnedConnector {
         self.state().connected_from
     }
 
-    pub(crate) async fn learn(&self, answer: ReachWays) {
-        let ways = answer.ways;
-        if ways.len() > 32 || ways.iter().any(|w| w.address.len() > 260) {
+    pub(crate) fn learn(&self, answer: ReachWays) {
+        if answer.ways.len() > 32 || answer.ways.iter().any(|w| w.address.len() > 260) {
             return;
         }
-        let (id, key) = {
-            let mut state = self.state();
-            state.host.ways.clone_from(&ways);
-            (state.host.id.clone(), state.host.host)
-        };
-        let hosts = self.hosts.clone();
-        let _ = tokio::task::spawn_blocking(move || hosts.ways(&id, key, ways)).await;
+        let mut state = self.state();
+        state.host.ways.clone_from(&answer.ways);
+        if let Some(writer) = &state.writer {
+            writer.send_replace(answer);
+            return;
+        }
+        let (writer, mut pending) = watch::channel(answer);
+        state.writer = Some(writer);
+        let (hosts, id, key) = (self.hosts.clone(), state.host.id.clone(), state.host.host);
+        // One write in flight. changed() still delivers the last unseen value after the connector drops.
+        tokio::spawn(async move {
+            loop {
+                let ways = pending.borrow_and_update().ways.clone();
+                let (hosts, id) = (hosts.clone(), id.clone());
+                let _ = tokio::task::spawn_blocking(move || hosts.ways(&id, key, ways)).await;
+                if pending.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
     }
 
     pub fn add_hint(&self, endpoint: SocketAddr) {
@@ -172,6 +185,41 @@ impl Connector for PinnedConnector {
 mod tests {
     use super::*;
     use crate::reach::{Address, AssociationId, SoftwareKey};
+
+    #[tokio::test]
+    async fn locked_store_does_not_delay_learning_and_drop_keeps_the_last_list() {
+        use mixdog_app_protocol::v2::reach::ReachWay;
+        let folder = tempfile::tempdir().unwrap();
+        let hosts = Hosts::open(folder.path()).unwrap().0;
+        let host = Association {
+            id: AssociationId::random().unwrap(),
+            host: SoftwareKey::generate().unwrap().public_key().digest(),
+            name: None,
+            host_name: None,
+            addresses: Vec::new(),
+            ways: Vec::new(),
+            paired_at: 1,
+            last_online: None,
+        };
+        hosts.add(host.clone()).unwrap();
+        let connector = PinnedConnector::new(host, hosts.clone(), Arc::new(SoftwareKey::generate().unwrap()));
+        let lock = hosts::lock_folder(folder.path()).unwrap();
+        let answer = |port| ReachWays { ways: vec![ReachWay { address: format!("home.test:{port}"), kind: ReachWayKind::Outside }] };
+        for port in 1..=3 {
+            connector.learn(answer(port));
+            assert_eq!(connector.state().host.ways, answer(port).ways);
+            tokio::task::yield_now().await;
+        }
+        drop(connector);
+        drop(lock);
+        timeout(Duration::from_secs(3), async {
+            while hosts.list().unwrap()[0].ways != answer(3).ways {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 
     #[tokio::test(start_paused = true)]
     async fn successes_then_invitation_order_then_only_eight_recent_hints() {

@@ -1125,7 +1125,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
             answer = async { ways.as_mut().expect("guarded").await }, if ways.is_some() => {
                 ways = None;
                 if let Some(pinned) = &pinned && let Ok(answer) = answer && let Ok(answer) = ReachWays::deserialize(answer) {
-                    pinned.learn(answer).await;
+                    pinned.learn(answer);
                 }
                 continue;
             }
@@ -1152,7 +1152,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
                 {
                     // The update supersedes an earlier read even when both arrived in the same poll.
                     ways = None;
-                    pinned.learn(answer).await;
+                    pinned.learn(answer);
                 }
                 false
             }

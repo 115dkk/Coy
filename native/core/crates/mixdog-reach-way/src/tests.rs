@@ -59,18 +59,35 @@ fn public_classification_excludes_local_cgnat_documentation_and_transition_range
 fn owner_rejects_invalid_or_scoped_local_endpoints_before_spawning() {
     assert!(
         DirectGatewayOwner::start_with_mapping_nonce(
-            mixdog_rt::testing::tokens().durability_io,
+            Some(mixdog_rt::testing::tokens().interactive_io),
             "192.168.1.2:7443".parse().unwrap(),
             ExternalAccess::Automatic,
-            [0; 12]
+            [0; 12],
+            &mut MappingObligations::new()
         )
         .is_err()
     );
     for address in ["0.0.0.0:7443", "127.0.0.1:7443", "192.168.1.2:0", "224.0.0.1:7443", "[::]:7443", "[fe80::1%3]:7443", "[2001:db8::1]:7443"] {
-        assert!(DirectGatewayOwner::start(mixdog_rt::testing::tokens().durability_io, address.parse().unwrap(), ExternalAccess::Automatic).is_err());
+        assert!(
+            DirectGatewayOwner::start(
+                Some(mixdog_rt::testing::tokens().interactive_io),
+                address.parse().unwrap(),
+                ExternalAccess::Automatic,
+                &mut MappingObligations::new()
+            )
+            .is_err()
+        );
     }
     for access in [ExternalAccess::RouterForward { external_port: 0 }, ExternalAccess::Fixed { address: "192.168.1.9:7443".parse().unwrap() }] {
-        assert!(DirectGatewayOwner::start(mixdog_rt::testing::tokens().durability_io, "192.168.1.2:7443".parse().unwrap(), access).is_err());
+        assert!(
+            DirectGatewayOwner::start(
+                Some(mixdog_rt::testing::tokens().interactive_io),
+                "192.168.1.2:7443".parse().unwrap(),
+                access,
+                &mut MappingObligations::new()
+            )
+            .is_err()
+        );
     }
 }
 
@@ -243,21 +260,21 @@ fn candidate_debug_is_redacted_and_validity_expires() {
 }
 
 #[tokio::test]
-async fn snapshot_is_nonblocking_and_drain_retains_owner_until_task_finished() {
+async fn router_news_wakes_the_gateway_and_drain_retains_owner_until_task_finished() {
     let stop = CancellationToken::new();
-    let shared = Arc::new(Mutex::new(DirectGatewaySnapshot::new(DirectGatewayState::LanOnly, vec!["192.168.1.2:7443".parse().unwrap()], 60)));
+    let (publish, shared) = watch::channel(DirectGatewaySnapshot::empty(DirectGatewayState::Discovering));
     let (send, receive) = tokio::sync::oneshot::channel();
     let _tokens = mixdog_rt::testing::tokens();
     let worker = mixdog_rt::spawn("test.owner", mixdog_rt::TaskClass::Work, async move {
         receive.await.unwrap();
+        MappingObligations::new()
     });
-    let mut owner = DirectGatewayOwner { stop, shared: shared.clone(), worker: Some(worker), access: ExternalAccess::Automatic };
+    let mut owner = DirectGatewayOwner { stop, shared, worker: Some(worker), access: ExternalAccess::Automatic };
     assert_eq!(owner.access(), ExternalAccess::Automatic);
+    assert_eq!(owner.snapshot().state, DirectGatewayState::Discovering);
+    publish.send_replace(DirectGatewaySnapshot::new(DirectGatewayState::LanOnly, vec!["192.168.1.2:7443".parse().unwrap()], 60));
+    mixdog_rt::time::timeout(Duration::from_millis(100), owner.changed()).await.unwrap();
     assert_eq!(owner.snapshot().candidates().len(), 1);
-    {
-        let _locked = shared.lock().unwrap();
-        assert_eq!(owner.snapshot().state, DirectGatewayState::Discovering);
-    }
     assert!(!owner.drain());
     assert_eq!(owner.remaining_owners(), 1);
     assert_eq!(owner.snapshot().state, DirectGatewayState::Stopped);
@@ -286,4 +303,24 @@ fn fixed_names_travel_to_the_phone_without_a_lookup() {
         assert_eq!(Way::parse(invalid), None);
     }
     assert_eq!(Way::parse(&format!("fixed {}:1", "a".repeat(254))), None);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(start_paused = true)]
+async fn route_reads_use_the_interactive_lane_and_stop_waiting() {
+    let tokens = mixdog_rt::testing::tokens();
+    let held = mixdog_rt::testing::hold_full(mixdog_rt::LaneKind::InteractiveIo);
+    let start = Instant::now();
+    let stop = CancellationToken::new();
+    assert!(read_route(tokens.interactive_io, lan(), &stop).await.is_none());
+    assert!(mixdog_rt::time::timeout(Duration::from_secs(1), held.met_by_a_submit()).await.is_ok());
+    assert!(start.elapsed() <= Duration::from_millis(1001));
+    let start = Instant::now();
+    let cancel = async {
+        tokio::task::yield_now().await;
+        stop.cancel();
+    };
+    let (route, ()) = tokio::join!(read_route(tokens.interactive_io, lan(), &stop), cancel);
+    assert!(route.is_none());
+    assert_eq!(start.elapsed(), Duration::ZERO);
 }
