@@ -283,6 +283,8 @@ struct Peeks {
     first_ended: tokio::sync::watch::Sender<bool>,
     /// Told as the first run starts: the scripted stream ends only then ([`streamed_behind`]).
     first_started: Arc<tokio::sync::Notify>,
+    /// The same for the change it reads, which is made only then ([`Edits`]).
+    first_running: tokio::sync::watch::Sender<bool>,
 }
 
 #[async_trait]
@@ -294,6 +296,7 @@ impl Tool for Peeks {
         let run = self.runs.fetch_add(1, Ordering::SeqCst) + 1;
         if run == 1 {
             self.first_started.notify_one();
+            self.first_running.send_replace(true);
         }
         match (run, &self.first_held) {
             (1, Some(held)) => held.notified().await,
@@ -311,8 +314,9 @@ impl Tool for Peeks {
     }
 }
 
-/// The change [`Peeks`] reads.
-struct Edits(ToolSpec, Arc<AtomicBool>);
+/// The change [`Peeks`] reads. It is made once the first read runs: both start as they stream, and a read that starts after the change has
+/// ended is behind nothing and is not run again.
+struct Edits(ToolSpec, Arc<Peeks>);
 
 #[async_trait]
 impl Tool for Edits {
@@ -320,7 +324,8 @@ impl Tool for Edits {
         &self.0
     }
     async fn call(&self, _ctx: &ToolContext, _args: JsonValue) -> ToolOutcome {
-        self.1.store(true, Ordering::SeqCst);
+        let _ = self.1.first_running.subscribe().wait_for(|running| *running).await;
+        self.1.edited.store(true, Ordering::SeqCst);
         Ok(ToolOutput { parts: vec![ToolPart::Text("edited".into())], ..ToolOutput::default() })
     }
 }
@@ -359,19 +364,19 @@ fn tool_spec(name: &str, read_only: bool) -> ToolSpec {
 /// only then. The first run's read is recovered in neither.
 async fn a_read_run_again_is_recovered_as_its_last_run(first_run_first: bool) {
     let spec = tool_spec;
-    let edited = Arc::new(AtomicBool::new(false));
     let first_held = (!first_run_first).then(|| Arc::new(tokio::sync::Notify::new()));
     let peeks = Arc::new(Peeks {
         spec: spec("peek", true),
-        edited: edited.clone(),
+        edited: Arc::new(AtomicBool::new(false)),
         runs: std::sync::atomic::AtomicUsize::new(0),
         first_held: first_held.clone(),
         first_ended: tokio::sync::watch::Sender::new(false),
         first_started: Arc::new(tokio::sync::Notify::new()),
+        first_running: tokio::sync::watch::Sender::new(false),
     });
     let (blocked, release) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
     let more: Vec<Arc<dyn Tool>> =
-        vec![Arc::new(Edits(spec("edit", false), edited)), peeks.clone(), Arc::new(Blocker(spec("holder", true), blocked.clone(), release.clone()))];
+        vec![Arc::new(Edits(spec("edit", false), peeks.clone())), peeks.clone(), Arc::new(Blocker(spec("holder", true), blocked.clone(), release.clone()))];
     let (rig, workspace) = (Rig::new(), tempfile::tempdir().unwrap());
     let provider = streamed_behind(&peeks);
     let directory = restartable_with(&rig, &provider, workspace.path(), more);
@@ -485,10 +490,11 @@ async fn a_read_behind_an_edit_the_surface_refused_is_recovered_by_its_one_run()
         first_held: None,
         first_ended: tokio::sync::watch::Sender::new(false),
         first_started: Arc::new(tokio::sync::Notify::new()),
+        first_running: tokio::sync::watch::Sender::new(false),
     });
     let (blocked, release) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
     let more: Vec<Arc<dyn Tool>> = vec![
-        Arc::new(Edits(tool_spec("edit", false), edited.clone())),
+        Arc::new(Edits(tool_spec("edit", false), peeks.clone())),
         peeks.clone(),
         Arc::new(Blocker(tool_spec("holder", true), blocked.clone(), release.clone())),
     ];
