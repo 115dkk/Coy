@@ -5,7 +5,8 @@
 //! around <program> <arguments>
 //! ```
 //!
-//! On Windows `around fence|low <profile> <program> <arguments>`: behind all of the fence, or at the low level alone.
+//! On Windows `around <how> <profile> <program> <arguments>`, where `<how>` is one of the names of `How`: `fence` is all of it, `low` the low
+//! level alone. `around held <process>…` says what holds each of these.
 //!
 //! On Linux, with `--serve` it stands in for `coy-engine` (`COY_ENGINE_BIN` names a script that calls it) and takes the profile from the core's line, which
 //! it hands on. With `--guest <channel> <address> <profile>` it is the engine of a self test. What such an engine makes in the temporary folder it
@@ -55,10 +56,18 @@ fn main() {
 fn main() {
     use std::path::PathBuf;
 
-    use coy_engine_fence::{Grounds, How, around};
+    use coy_engine_fence::{Grounds, How, around, held};
 
     let mut args = std::env::args_os().skip(1);
-    let how = if args.next().is_some_and(|how| how == "low") { How::Low } else { How::Fence };
+    let how = args.next().and_then(|how| how.into_string().ok()).expect("how");
+    if how == "held" {
+        for process in args {
+            let process = process.to_str().unwrap();
+            eprintln!("{process}: {}", held(process.parse().unwrap()).unwrap_or_else(|error| error.to_string()));
+        }
+        return;
+    }
+    let how = How::named(&how).expect("a name of `How`");
     let profile = PathBuf::from(args.next().expect("the profile"));
     let program = PathBuf::from(args.next().expect("the program that the fence is for"));
     let beside = |name: &str| profile.parent().unwrap().join(name);

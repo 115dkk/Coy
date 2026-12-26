@@ -26,8 +26,25 @@ use crate::Grounds;
 pub enum How {
     /// The engine's own token.
     Fence,
-    /// The person's token at the low level: it reads what the person may, and changes nothing but what is at that level.
+    /// The same, but what it makes is not shut to the processes that a program keeps behind a fence of its own (the mark `RESTRICTED`).
+    Unmarked,
+    /// The same, but the person's own name counts, in both of the system's looks. So it reads what the person may.
+    Named,
+    /// The person's token at the low level, without groups that a program has no use for: it reads what the person may, and changes nothing but
+    /// what is at that level.
     Low,
+}
+
+impl How {
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "fence" => Self::Fence,
+            "unmarked" => Self::Unmarked,
+            "named" => Self::Named,
+            "low" => Self::Low,
+            _ => return None,
+        })
+    }
 }
 
 /// Starts `program` and gives the code that it ends with.
@@ -36,10 +53,11 @@ pub fn around(own: &Grounds, how: How, program: &Path, arguments: &[OsString]) -
     grounds::open(own, &person)?;
     let name = new_name()?;
     let other = denies_the_other(own.kind, ";GA");
-    let rights = Rights::parse(&format!("D:(D;;GA;;;RC){other}(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})(A;;GA;;;{name})", person.name, person.session))?;
+    let marked = if how == How::Unmarked { "" } else { "(D;;GA;;;RC)" };
+    let rights = Rights::parse(&format!("D:{marked}{other}(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})(A;;GA;;;{name})", person.name, person.session))?;
     let (kept, first) = match how {
-        How::Fence => {
-            let tokens = person.tokens(own.kind, &name, &rights)?;
+        How::Fence | How::Unmarked | How::Named => {
+            let tokens = person.tokens_for(own.kind, &name, &rights, how == How::Named)?;
             (tokens.kept, Some(tokens.first))
         }
         How::Low => (person.at_the_low_level()?, None),
@@ -130,4 +148,25 @@ fn line_of(program: &Path, arguments: &[OsString]) -> Vec<u16> {
         quoted.into_iter().for_each(|part| line.push(part));
     }
     wide(&line)
+}
+
+/// What holds a process, in a line for a log: its level, whether its token has a list of names that alone count, and whether it is in a job.
+pub fn held(process: u32) -> io::Result<String> {
+    use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+    use windows_sys::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+    let mut token = std::ptr::null_mut();
+    let mut in_job = 0;
+    // SAFETY: the process and its token are opened here, and every place for an answer is there for the length of its call.
+    let token = unsafe {
+        let open = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+        if open.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let open = OwnedHandle::from_raw_handle(open);
+        worked(OpenProcessToken(open.as_raw_handle(), windows_sys::Win32::Security::TOKEN_QUERY, &raw mut token))?;
+        worked(IsProcessInJob(open.as_raw_handle(), std::ptr::null_mut(), &raw mut in_job))?;
+        OwnedHandle::from_raw_handle(token)
+    };
+    let (level, restricted) = super::token::seen(&token)?;
+    Ok(format!("level {level:#x}, restricted {restricted}, in a job {}", in_job != 0))
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Runs the trial once and says what it found: node run.mjs --gecko <folder> --out <folder> --what measure[,sites] [--urls "<url> …"]
-// [--around <program>] [--how fence|low] [--scale 2] [--seconds 90]
-import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// [--around <program>] [--how fence|unmarked|named|low] [--scale 2] [--seconds 90] [--log <MOZ_LOG>]
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 
 const text = { type: 'string' };
 const { values: asked } = parseArgs({
-  options: { gecko: text, out: text, what: text, urls: text, around: text, how: text, scale: text, seconds: text, app: text },
+  options: { gecko: text, out: text, what: text, urls: text, around: text, how: text, scale: text, seconds: text, log: text, look: text },
 });
 const here = dirname(fileURLToPath(import.meta.url));
 const windows = process.platform === 'win32';
@@ -61,22 +61,46 @@ const own = {
   TRIAL_REVERT: asked.around && windows ? '1' : '',
   TRIAL_CA: process.env.TRIAL_CA ?? '',
   TRIAL_PROXY: process.env.TRIAL_PROXY ?? '',
+  ...(asked.log ? { MOZ_LOG: asked.log, MOZ_LOG_FILE: join(place('frames'), 'log'), MOZ_SANDBOX_LOGGING: '1' } : {}),
   ...(windows ? { TEMP: place('frames'), TMP: place('frames') } : { HOME: place('home'), TMPDIR: place('frames') }),
 };
 let said = '';
 const child = spawn(start[0], start.slice(1), { env: { ...process.env, ...own }, stdio: ['ignore', 'pipe', 'pipe'] });
 for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (said += data));
+// The processes of Gecko while it works, and what holds each of them.
+let held = [];
+const look = setTimeout(() => {
+  try {
+    held = windows ? onWindows() : onLinux();
+  } catch (error) {
+    held = [String(error)];
+  }
+}, 12_000);
+function onWindows() {
+  const list = 'Get-CimInstance Win32_Process -Filter "Name=\'firefox.exe\'" | ForEach-Object { "$($_.ProcessId) from $($_.ParentProcessId) $($_.CommandLine)" }';
+  const lines = execFileSync('powershell', ['-NoProfile', '-Command', list], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
+  if (!lines.length) return ['none'];
+  const seen = asked.look ? spawnSync(asked.look, ['held', ...lines.map((line) => line.split(' ')[0])], { encoding: 'utf8' }).stderr : '';
+  return [...lines.map((line) => line.replace(/-(app|profile) \S+/g, '').slice(0, 230)), ...seen.split(/\r?\n/).filter(Boolean)];
+}
+function onLinux() {
+  const of = (process, what) => readFileSync(`/proc/${process}/${what}`, 'utf8');
+  const ours = readdirSync('/proc').filter((name) => /^\d+$/.test(name) && existsSync(`/proc/${name}/cmdline`) && of(name, 'cmdline').includes(place('profile')));
+  return ours.map((process) => `${process} ${of(process, 'comm').trim()} ${(of(process, 'status').match(/^Seccomp_filters:.*$/m) ?? [''])[0].replace(/\s+/, ' ')}`);
+}
 const patience = setTimeout(() => child.kill('SIGKILL'), Number(asked.seconds ?? 90) * 1000);
 const code = await new Promise((done) => {
   child.on('error', (error) => done(String(error)));
   child.on('close', (code, signal) => done(code ?? signal));
 });
 clearTimeout(patience);
+clearTimeout(look);
 server.close();
 const kept = join(place('frames'), 'said.txt');
 const facts = existsSync(kept) ? readFileSync(kept, 'utf8').split('\n') : [...said.matchAll(/^TRIAL (.*)$/gm)].map((match) => match[1].trim());
 console.log(`ended with ${code}`);
 for (const fact of facts) console.log(fact.slice(0, 700));
+for (const one of held) console.log(`held ${one}`);
 const rest = new Map();
 for (const other of said.split(/\r?\n/).filter((one) => one && !one.startsWith('TRIAL'))) rest.set(other, (rest.get(other) ?? 0) + 1);
 console.log('---');

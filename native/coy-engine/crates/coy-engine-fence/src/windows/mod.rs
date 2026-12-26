@@ -30,7 +30,7 @@ use windows_sys::Win32::System::Threading::{ProcessStrictHandleCheckPolicy, SetE
 
 use crate::{Bait, Grounds, Unfenced};
 #[cfg(feature = "around")]
-pub use around::{How, around};
+pub use around::{How, around, held};
 pub use lure::Lure;
 use names::worked;
 

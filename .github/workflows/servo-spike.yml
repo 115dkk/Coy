@@ -103,19 +103,20 @@ jobs:
         shell: bash
         working-directory: native/coy-engine
         run: cargo build --locked -p coy-engine-fence --features around --example around --target-dir "$RUNNER_TEMP/ct"
-      # Each says for itself what it found. A fence that stops Gecko is a finding too, so the next one runs in any case.
-      - name: Without a fence
-        if: always()
+      # Each says for itself what it found. A fence that stops Gecko is a finding too, so the next one is tried in any case.
+      - name: One after the other
         shell: bash
-        run: node native/coy-gecko/trial/run.mjs --gecko "$RUNNER_TEMP/gecko/core" --out "$RUNNER_TEMP/evidence/none" --what "$WHAT" --urls "$URLS"
-      - name: At the low level alone
-        if: always()
-        shell: bash
-        run: node native/coy-gecko/trial/run.mjs --gecko "$RUNNER_TEMP/gecko/core" --out "$RUNNER_TEMP/evidence/low" --what "$WHAT" --urls "$URLS" --around "$RUNNER_TEMP/ct/debug/examples/around.exe" --how low
-      - name: Behind the engine's fence
-        if: always()
-        shell: bash
-        run: node native/coy-gecko/trial/run.mjs --gecko "$RUNNER_TEMP/gecko/core" --out "$RUNNER_TEMP/evidence/fence" --what "$WHAT" --urls "$URLS" --around "$RUNNER_TEMP/ct/debug/examples/around.exe" --how fence
+        run: |
+          around="$RUNNER_TEMP/ct/debug/examples/around.exe"
+          for how in none low fence unmarked named; do
+            echo "::group::$how"
+            behind=(--around "$around" --how "$how"); [ "$how" != none ] || behind=()
+            what="$WHAT" log=(); case "$how" in fence|unmarked|named) what=measure log=(--log "ipc:4,nsHttp:2,sandbox:5,SandboxBroker:5,ProcessPriorityManager:3") ;; esac
+            node native/coy-gecko/trial/run.mjs --gecko "$RUNNER_TEMP/gecko/core" --out "$RUNNER_TEMP/evidence/$how" --look "$around" \
+              --what "$what" --urls "$URLS" --seconds 70 "${log[@]}" "${behind[@]}" && echo "$how: works" >> "$RUNNER_TEMP/found" || echo "$how: does not work" >> "$RUNNER_TEMP/found"
+            echo "::endgroup::"
+          done
+          cat "$RUNNER_TEMP/found" | tee -a "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
