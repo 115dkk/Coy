@@ -1,3 +1,4 @@
+import { Askers } from 'resource://coy/modules/Askers.sys.mjs';
 import { Frames } from 'resource://coy/modules/Frames.sys.mjs';
 import { Input } from 'resource://coy/modules/Input.sys.mjs';
 import { installQuestions, Questions } from 'resource://coy/modules/Questions.sys.mjs';
@@ -20,11 +21,10 @@ function attachment(channel) {
 
 export class Pages {
   pages = new Map();
-  // Who asked for a window of its own, by its address, until the desktop opens it.
-  askers = [];
 
   constructor(win, send) {
     this.win = win;
+    this.askers = new Askers(win);
     this.send = send;
     installQuestions(lookup);
     register(lookup);
@@ -63,6 +63,7 @@ export class Pages {
       this.pages.set(id, new Page(this, message));
     } else if (message.type === 'close') {
       this.pages.delete(id);
+      this.askers.forget(id);
       page?.close();
       this.send({ type: 'closed', page: id });
     } else {
@@ -82,6 +83,7 @@ export class Pages {
     Services.obs.removeObserver(this, 'http-on-examine-response');
     for (const page of this.pages.values()) page.close();
     this.pages.clear();
+    this.askers.clear();
   }
 }
 
@@ -230,8 +232,8 @@ class Page {
     const { askers } = this.owner;
     url = address(url);
     // Each announced window needs its own principal, even two for the same address.
-    if (this.closed || this.dead || !url || !asker || askers.length >= 32) return;
-    askers.push({ url, asker });
+    if (this.closed || this.dead || !url || !asker) return;
+    if (!askers.add(this.id, url, asker)) return;
     this.send('opens', { url });
   }
 
@@ -248,9 +250,7 @@ class Page {
     }
     // An address that no page asked for comes from the person. It is loaded as Firefox loads one from its address bar. With a principal
     // of nobody it would count as a link from another site, and a site with strict cookies would show the person as signed out.
-    const { askers } = this.owner;
-    const index = askers.findIndex(request => request.url === url);
-    const asker = index < 0 ? null : askers.splice(index, 1)[0].asker;
+    const asker = this.owner.askers.take(url);
     this.browser.loadURI(Services.io.newURI(url), {
       triggeringPrincipal: asker ?? Services.scriptSecurityManager.getSystemPrincipal(),
       loadFlags: replacement ? Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY : 0,

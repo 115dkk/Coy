@@ -25,6 +25,7 @@ const APP: &[(&str, &[u8])] = app![
     "actors/CoyPageParent.sys.mjs",
     "modules/Link.sys.mjs",
     "modules/Pages.sys.mjs",
+    "modules/Askers.sys.mjs",
     "modules/Frames.sys.mjs",
     "modules/Questions.sys.mjs",
     "modules/Pickers.sys.mjs",

@@ -563,8 +563,8 @@ test('Each request for the same address keeps its principal and a later typed ad
   await end();
 });
 
-test('A full list of popup requests refuses the next one and retains the first principal', options, async t => {
-  const { open, click, take, title, send, messages, end } = await start(t);
+test('A full page keeps its first principal but cannot take the share of another page', options, async t => {
+  const { open, click, take, title, send, messages, home, end } = await start(t);
   await open('/popups');
   for (let i = 0; i < 32; i++) {
     click(i * 12 + 6, 1);
@@ -574,9 +574,43 @@ test('A full list of popup requests refuses the next one and retains the first p
   click(390, 2);
   send('leave', { id: (await take('menu')).id });
   assert(!messages.some(m => m.type === 'opens'));
+  const frames = join(home, 'second');
+  writeFileSync(frames, Buffer.alloc(size.width * size.height * 4));
+  send('open', { page: 2, url: site + '/', frames, ...size });
+  send('visible', { page: 2, on: true });
+  await title('loaded');
+  await take('frame', m => m.page === 2);
+  for (const kind of ['move', 'down', 'up']) send('pointer', { page: 2, x: 25, y: 220, button: 0, kind, clicks: 1, modifiers: 0 });
+  assert.equal((await take('opens', m => m.page === 2)).url, site + '/new');
+  send('close', { page: 2 });
+  await take('closed');
+  send('navigate', { url: site + '/new' });
+  await title('from none');
   send('navigate', { url: site + '/new?n=0' });
   await title('from same-origin');
   await end();
+});
+
+test('An unused window request expires after one minute, independently of later requests', async () => {
+  const { Askers } = await import('../app/modules/Askers.sys.mjs');
+  let now = 0;
+  const pending = new Askers({ performance: { now: () => now }, setTimeout, clearTimeout });
+  try {
+    pending.add(1, site, 'first');
+    now = 1;
+    for (let i = 1; i < 32; i++) pending.add(1, site, 'second');
+    now = 59999;
+    assert(!pending.add(1, site, 'too early'));
+    now = 60000;
+    assert(pending.add(1, site, 'last'));
+    assert.equal(pending.take(site), 'second');
+    now++;
+    assert.equal(pending.take(site), 'last');
+    now += 60000;
+    assert.equal(pending.take(site), undefined);
+  } finally {
+    pending.clear();
+  }
 });
 
 test('Only the top document can announce a navigation', async t => {
