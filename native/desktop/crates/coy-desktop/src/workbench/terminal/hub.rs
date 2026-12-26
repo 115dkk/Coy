@@ -1,6 +1,6 @@
 //! What all terminals share: a connection to the core that is theirs alone, and what the core says about them.
 //!
-//! **Why a connection of their own.** On the window's connection every message is handed to the shell, which draws itself anew for it, and to
+//! **Why a connection of their own.** On the program's connection every message is handed to each shell, which draws itself anew for it, and to
 //! whoever follows a folder. A program that prints would redraw the whole window hundreds of times a second, and a flood of output would
 //! push out the messages that others wait for: the client keeps the last 1024. Here it does neither, a gap in a terminal's output cannot
 //! close the connection that the conversation stands on, and Ctrl+C does not wait behind a picture that a prompt sends.
@@ -19,7 +19,7 @@ use tokio::sync::{OnceCell, broadcast::error::RecvError};
 use super::super::fs::{Answer, Trouble};
 use crate::connection::{Core, client_info};
 
-/// The connection of the terminals. It is made when the first of them needs it, and ends with the one of the window.
+/// The connection of the terminals. It is made when the first of them needs it, and ends with the one of the program.
 #[derive(Clone)]
 pub struct Hub(Arc<Inner>);
 

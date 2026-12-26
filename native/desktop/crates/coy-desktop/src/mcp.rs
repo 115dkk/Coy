@@ -29,7 +29,7 @@ use crate::provider_model::{Tone, failure_reason_summary};
 use crate::providers::SignInView;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 
 /// How long the page waits before it reads the servers again: while something is on its way, and otherwise.
 const SOON: Duration = Duration::from_secs(1);
@@ -1053,20 +1053,15 @@ impl McpPanel {
                     }),
             )
             .child(widgets::pill(t(cx, state), tone, app));
-        let mut about: Vec<SharedString> = Vec::new();
-        about.extend(server.plugin.as_ref().map(|plugin| SharedString::from(format!("{} {plugin}", t(cx, "Plugin")))));
-        about.extend(server.kind.map(|kind| t(cx, kind.label())));
-        about.extend(Some(&server.place).filter(|place| !place.is_empty()).map(SharedString::from));
+        let mut about = Vec::new();
+        about.extend(server.plugin.as_ref().map(|plugin| fact(format!("{} {plugin}", t(cx, "Plugin")))));
+        about.extend(server.kind.map(|kind| fact(t(cx, kind.label()))));
+        about.extend(Some(&server.place).filter(|place| !place.is_empty()).map(|place| fact(SharedString::from(place)).gives_way()));
         if server.state == State::Connected {
-            about.push(t_with(cx, "{{count}} tools", &[("count", Arg::Int(server.tools))]));
+            about.push(fact(t_with(cx, "{{count}} tools", &[("count", Arg::Int(server.tools))])));
         }
-        let copy = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap(px(4.))
-            .child(title)
-            .child(widgets::muted(about.join(" · "), app).truncate())
-            .children(self.trouble(server, app, cx));
+        let copy =
+            v_flex().flex_1().min_w_0().gap(px(4.)).child(title).child(widgets::quiet(widgets::facts(about), app)).children(self.trouble(server, app, cx));
         let sign_in = (server.state == State::SignIn && server.account.is_some()).then(|| {
             let server = server.clone();
             self.button(id("mcp-sign-in"), t(cx, "Sign in"), Look::Primary, idle, app)

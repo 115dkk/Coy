@@ -35,17 +35,19 @@ import dev.dkk115.coy.store.Reply
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
+import dev.dkk115.coy.ui.parts.Fact
+import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.calmAbout
+import dev.dkk115.coy.ui.parts.facts
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
-import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.amount
 import dev.dkk115.coy.words.counted
 import dev.dkk115.coy.words.questionWords
@@ -120,7 +122,7 @@ fun FileQuestionCard(question: FileQuestion, session: String?, computer: String?
             BesideLine(Type.entry) { Glyph(if (question.comes) Icons.Download else Icons.Upload, tint = colors.warning) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                 Text(words.title, style = Type.entry.breaking)
-                Text(words.what, style = Type.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Facts(listOf(Fact(words.what, givesWay = true), Fact(words.size)), style = Type.body, lines = 3)
                 val from = listOfNotNull(words.why, words.note)
                 if (from.isNotEmpty()) Text(from.joinToString("\n"), color = colors.muted, style = Type.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
@@ -159,18 +161,17 @@ fun TrafficRow(traffic: Traffic, computer: String?, there: Boolean, onClick: () 
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 9.dp), Arrangement.spacedBy(8.dp)) {
             BesideLine(Type.body) { Glyph(if (traffic.files.all { it.comes }) Icons.Download else Icons.Upload, size = 18.dp, tint = colors.muted) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                val under = listOfNotNull(state, computer).joinToString(CoreText.AND)
                 // Numbers are short and leave room for the name beside them. Words do not.
                 if (largeText || traffic.stage != Stage.Moving || computer != null) {
                     Column {
                         Text(name, style = Type.body, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.MiddleEllipsis)
-                        Text(under, color = colors.muted, style = Type.meta)
+                        Facts(facts(state, computer), color = colors.muted, style = Type.meta)
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         // The end of a file's name says what it is.
                         Text(name, Modifier.weight(1f, fill = false), style = Type.body, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                        Text(under, color = colors.muted, style = Type.meta, maxLines = 1)
+                        Text(state, color = colors.muted, style = Type.meta, maxLines = 1)
                     }
                 }
                 val moves = traffic.stage == Stage.Moving

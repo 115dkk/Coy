@@ -281,3 +281,55 @@ async fn set_web_search_route_validates_acp_providers_through_agent_readiness() 
     assert!(err.contains("signed out"), "{err}");
     assert!(unready_host.catalog_checked.lock().unwrap().is_empty());
 }
+
+/// Coy: who goes on when a safeguard has stopped an answer. A model that nobody can ask is refused when it is picked, and the choice that held stays.
+#[tokio::test]
+async fn a_model_that_goes_on_is_picked_only_when_somebody_can_ask_it() {
+    let host = host();
+    let plan = |agent: Value, input: Value| {
+        let (agent, host) = (doc(agent), &host);
+        async move { super::when_stopped::plan(&agent, &input, host).await }
+    };
+    let pick = |provider: &str| json!({ "by": "model", "route": { "provider": provider, "model": "m" } });
+    assert_eq!(plan(json!({}), pick("openai-api")).await.unwrap(), pick("openai"));
+    assert!(plan(json!({}), pick("nowhere")).await.unwrap_err().contains("unknown provider"));
+    let gone = "custom-12345678-1234-1234-1234-123456789abc";
+    assert!(plan(json!({}), pick(gone)).await.unwrap_err().contains("unknown provider"));
+    let own = json!({ "providers": { gone: { "type": "custom", "name": "Mine" } } });
+    assert_eq!(plan(own, pick(gone)).await.unwrap(), pick(gone));
+    assert!(plan(json!({}), pick("acp-antigravity")).await.unwrap_err().contains("in the middle of a turn"));
+    // Nobody goes on, and the model that was picked before is kept for the page. It may be gone by now, and is not asked for.
+    let held = json!({ "whenStopped": pick(gone) });
+    assert_eq!(plan(held.clone(), json!({ "by": "nobody" })).await.unwrap(), json!({ "by": "nobody", "route": { "provider": gone, "model": "m" } }));
+    assert!(plan(held, json!({ "by": "model" })).await.is_err(), "picked again, it has to be there");
+}
+
+#[tokio::test]
+async fn the_choice_for_a_stopped_answer_is_read_and_saved_in_the_agent_config() {
+    use mixdog_core_api::call::CallContext;
+    use mixdog_core_api::ids::Method;
+    use mixdog_core_api::ids::OpId;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mixdog-config.json");
+    std::fs::write(&file, json!({ "agent": { "whenStopped": { "by": "claude" }, "default": "main" } }).to_string()).unwrap();
+    let tokens = mixdog_rt::testing::tokens();
+    let lanes = ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+    let config = Config::open(file.clone(), Arc::new(MockStatePublisher::default()), lanes).await.unwrap().0;
+    let paths = WorkflowPaths { root: dir.path().to_owned(), data: dir.path().to_owned() };
+    let service = WorkflowConfig::new(config, paths, Arc::new(host()), scopes(dir.path(), "config").await, &tokens);
+    let call = |method: &'static str, params: Value| {
+        let service = service.clone();
+        async move {
+            let op = params["opId"].as_str().map(OpId::from);
+            let req = mixdog_core_api::CoreRequest { method: Method(method), params, op, ctx: CallContext::internal("test") };
+            service.call(&req).await.map(|reply| if let mixdog_core_api::Reply::Value(value) = reply { value } else { panic!("a value") })
+        }
+    };
+    assert_eq!(call("config/getWhenStopped", json!({})).await.unwrap(), json!({ "by": "provider", "unread": true }));
+    let saved = call("config/setWhenStopped", json!({ "opId": "0190f3c2-7a31-7c00-8000-000000000001", "input": { "by": "nobody" } })).await.unwrap();
+    assert_eq!(saved, json!({ "by": "nobody", "unread": false }));
+    let on_disk: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!((&on_disk["agent"]["whenStopped"], &on_disk["agent"]["default"]), (&json!({ "by": "nobody" }), &json!("main")));
+    let refused = call("config/setWhenStopped", json!({ "opId": "0190f3c2-7a31-7c00-8000-000000000002", "input": { "by": "model" } })).await;
+    assert!(format!("{refused:?}").contains("pick the model that goes on"), "{refused:?}");
+}

@@ -72,8 +72,8 @@ pub fn has_bar(file: &SentFile, standing: Standing) -> bool {
     standing == Standing::Moving || (matches!(standing, Standing::Paused | Standing::Waits(_)) || file.may(FileAct::Resume)) && file.held() > 0
 }
 
-/// The line under a file's name: how large it is or how much of it is there, and how it stands. Empty while nothing is known.
-pub fn line(strings: &Strings, file: &SentFile, standing: Standing) -> String {
+/// The facts under a file's name: how large it is or how much of it is there, and how it stands. None while nothing is known.
+pub fn line(strings: &Strings, file: &SentFile, standing: Standing) -> Vec<String> {
     let whole = file.size().map(size);
     let amount = match &whole {
         Some(whole) if has_bar(file, standing) => {
@@ -82,7 +82,7 @@ pub fn line(strings: &Strings, file: &SentFile, standing: Standing) -> String {
         _ => whole,
     };
     let words = stands(standing, file.held() > 0).map(|words| strings.t(words).into_owned());
-    [amount, words].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")
+    [amount, words].into_iter().flatten().collect()
 }
 
 /// What the person can do where phones cannot connect, below the files.
@@ -190,7 +190,7 @@ mod tests {
         let transfers = transfers.map(|transfer| serde_json::from_value(transfer).unwrap()).collect();
         let reach = json!({ "enabled": true, "port": 1, "listener": { "state": "listening", "addresses": [] }, "phones": [] });
         let card = row.unwrap().sent().unwrap().clone().told(transfers, serde_json::from_value(reach).unwrap());
-        card.files.iter().map(|file| line(&Strings::new(locale), file, card.standing(file, 1_000_000))).collect()
+        card.files.iter().map(|file| line(&Strings::new(locale), file, card.standing(file, 1_000_000)).join(" | ")).collect()
     }
 
     #[test]
@@ -201,13 +201,13 @@ mod tests {
             lines(Locale::En, &all),
             [
                 "340 MB of 1.2 GB",
-                "340 MB of 1.2 GB \u{b7} Paused",
-                "1.2 GB \u{b7} Saved on the phone",
-                "1.2 GB \u{b7} Will be sent when the phone connects",
-                "340 MB of 1.2 GB \u{b7} Will go on when the phone connects",
+                "340 MB of 1.2 GB | Paused",
+                "1.2 GB | Saved on the phone",
+                "1.2 GB | Will be sent when the phone connects",
+                "340 MB of 1.2 GB | Will go on when the phone connects",
                 "0 B of 1.2 GB",
             ]
         );
-        assert_eq!(lines(Locale::Ko, &all)[..3], ["1.2 GB 중 340 MB", "1.2 GB 중 340 MB \u{b7} 일시 중지됨", "1.2 GB \u{b7} 휴대폰에 저장됨"]);
+        assert_eq!(lines(Locale::Ko, &all)[..3], ["1.2 GB 중 340 MB", "1.2 GB 중 340 MB | 일시 중지됨", "1.2 GB | 휴대폰에 저장됨"]);
     }
 }

@@ -21,19 +21,18 @@ class CoreText(private val resources: Resources) {
 
     private fun Word.of(count: Int) = if (counts) resources.counted(id, count) else resources.text(id, count)
 
-    /** What a call did, or does. */
-    fun header(tool: Content.Tool): String {
+    /** What a call did, or does, and to what where the words for the work do not say that. */
+    fun header(tool: Content.Tool): List<String> {
         val name = plain(tool.name)
         val label = tool.label
         // The core knows only that it was a tool.
         val unknown = listOf("Calling ", "Called ", "Failed while calling ").any(label::startsWith) && isNoun(label.substringAfterLast(' '), "tool")
-        if (unknown) return OF_TOOL[name]?.let { word(it) } ?: "${word(R.string.core_call_tool)}$DOT${tool.name.removePrefix("functions.")}"
-        if (english) return label
+        if (unknown) return OF_TOOL[name]?.let { listOf(word(it)) } ?: listOf(word(R.string.core_call_tool), tool.name.removePrefix("functions."))
+        if (english) return listOf(label)
         title(name, label)?.let { return it }
         val parts = label.split(", ").map { part(name, it) }
-        val separator = if (language == "ja" || language.startsWith("zh")) "、" else ", "
         // A list of names is no list of counted parts.
-        return if (parts.all { it == null }) label else label.split(", ").zip(parts) { said, known -> known ?: said }.joinToString(separator)
+        return listOf(if (parts.all { it == null }) label else resources.listed(label.split(", ").zip(parts) { said, known -> known ?: said }))
     }
 
     /** One counted part of a header: `Edited 2 files`. */
@@ -62,7 +61,7 @@ class CoreText(private val resources: Resources) {
     private fun times(label: String, count: Int) = if (count > 1) word(R.string.core_times, label, count) else label
 
     /** A header that is no count of work. */
-    private fun title(tool: String, label: String): String? {
+    private fun title(tool: String, label: String): List<String>? {
         val whole =
             when {
                 tool == "handoff_user" -> R.string.core_hand_off
@@ -73,7 +72,7 @@ class CoreText(private val resources: Resources) {
                 label == "Described" -> R.string.core_tool_description
                 else -> null
             }
-        if (whole != null) return word(whole)
+        if (whole != null) return listOf(word(whole))
         if (tool == "agent" || tool == "bridge") {
             val what =
                 when (label.substringBefore(' ')) {
@@ -85,75 +84,99 @@ class CoreText(private val resources: Resources) {
                     "Response", "Responses" -> R.string.core_agent_response
                     else -> return null
                 }
-            return word(what)
+            return listOf(word(what))
         }
         listOf("Loading ", "Loaded ", "Failed while loading ").firstOrNull(label::startsWith)?.let { verb ->
             val names = label.removePrefix(verb)
-            return if (names.substringBefore(' ').all(Char::isDigit)) word(R.string.core_tool_loading) else word(R.string.core_loaded, names)
+            return listOf(if (names.substringBefore(' ').all(Char::isDigit)) word(R.string.core_tool_loading) else word(R.string.core_loaded, names))
         }
-        if (label.startsWith("Described ")) return "${word(R.string.core_tool_description)}$DOT${label.removePrefix("Described ")}"
+        if (label.startsWith("Described ")) return listOf(word(R.string.core_tool_description), label.removePrefix("Described "))
         if (label.any(Char::isDigit)) return null
         val begun = listOf("Started ", "Queued ").any(label::startsWith) || listOf(" progress", " status").any(label::endsWith)
         val ended = listOf(" output", " results", " response").any(label::endsWith)
         return when {
-            begun -> word(R.string.core_background_task)
-            ended -> word(R.string.core_background_output)
+            begun -> listOf(word(R.string.core_background_task))
+            ended -> listOf(word(R.string.core_background_output))
             else -> null
         }
     }
 
+    /** What a call was about, in the core's own words and in full: the facts of its summary. A command is one, with every dot in it. */
+    fun about(tool: Content.Tool): List<String> = when {
+        tool.summary.isBlank() -> emptyList()
+
+        isShell(plain(tool.name)) -> listOf(tool.summary)
+
+        // The line over the field tells the steps. What is left to say is what the agent has noted of one.
+        plain(tool.name) == "todo" -> factsOf(tool.summary).filter { !it.startsWith("op=") && it !in STEP_ACTS }.map { it.removePrefix("note=") }
+
+        else -> factsOf(tool.summary)
+    }
+
     /** What a call was about, without the words that name an argument. */
-    fun summary(tool: Content.Tool): String {
+    fun summary(tool: Content.Tool): List<String> {
         val name = plain(tool.name)
         val text = tool.summary
-        if (english || text.isEmpty() || isShell(name)) return text
-        val parts = text.split(DOT)
-        val counted = if (parts.size == 1) measure(text) else null
+        val parts = about(tool)
+        if (english || parts.isEmpty() || isShell(name)) return parts
+        val counted = if (parts.size == 1) measure(text)?.let(::listOf) else null
         return when (name) {
             "read" -> {
-                if (parts.size == 2) window(parts[0], parts[1]) ?: text else counted ?: text
+                if (parts.size == 2) window(parts[0], parts[1]) ?: parts else counted ?: parts
             }
 
             "grep", "glob", "find" -> {
-                counted ?: parts.filter { it != "path: ." }.joinToString(DOT) { part ->
+                counted ?: parts.filter { it != "path: ." }.map { part ->
                     listOf("pattern: ", "path: ", "glob ").firstOrNull(part::startsWith)?.let(part::removePrefix) ?: part
                 }
             }
 
             "list", "ls" -> {
-                counted ?: parts[0]
+                counted ?: parts.take(1)
             }
 
             else -> {
-                if (text == "patch") "" else counted ?: text
+                if (text == "patch") emptyList() else counted ?: parts
             }
         }
     }
 
     /** `a.rs`, `lines 10-29` as `a.rs:10-29`; null when the second is no part of a file. */
-    private fun window(file: String, lines: String): String? = when {
-        lines.startsWith("pages ") -> "$file$DOT${word(R.string.core_page, lines.removePrefix("pages "))}"
-        lines.startsWith("lines ") -> "$file:${lines.removePrefix("lines ")}"
-        lines.startsWith("from line ") -> "$file:${lines.removePrefix("from line ")}+"
-        lines.endsWith(" lines") -> "$file:1-${lines.removeSuffix(" lines")}"
+    private fun window(file: String, lines: String): List<String>? = when {
+        lines.startsWith("pages ") -> listOf(file, word(R.string.core_page, lines.removePrefix("pages ")))
+        lines.startsWith("lines ") -> listOf("$file:${lines.removePrefix("lines ")}")
+        lines.startsWith("from line ") -> listOf("$file:${lines.removePrefix("from line ")}+")
+        lines.endsWith(" lines") -> listOf("$file:1-${lines.removeSuffix(" lines")}")
         else -> null
     }
 
-    /** What came of a call. A command and another program's tool may print what the core would say: that stays as it is. */
-    fun outcome(tool: Content.Tool): String? {
-        val text = tool.outcome ?: return null
-        if (english) return text
+    /** What came of a call, by its facts. A command and another program's tool may print what the core would say: that stays as it is. */
+    fun outcome(tool: Content.Tool): List<String> {
+        val text = tool.outcome ?: return emptyList()
         val name = plain(tool.name)
         val printed = isShell(name) || tool.name.startsWith("mcp__")
         val parts = text.split(DOT)
         val stopped = parts[0] in STATES
-        val shown =
-            parts.withIndex().filter { !it.value.startsWith("task_id: ") }.map { (place, part) ->
-                STATES[part]?.let { return@map word(it) }
-                val known = if (printed && part != "(No Output)") exit(part) ?: time(part) else done(name, part) ?: measure(part)
-                known ?: (if (place > 0 && stopped) sentence(part) ?: sentence(part.substringAfter(": ")) else null) ?: part
+
+        fun worded(place: Int, part: String): String? {
+            STATES[part]?.let { return word(it) }
+            val known = if (printed && part != "(No Output)") exit(part) ?: time(part) else done(name, part) ?: measure(part)
+            return known ?: if (place > 0 && stopped) sentence(part) ?: sentence(part.substringAfter(": ")) else null
+        }
+        val shown = ArrayList<String>()
+        var printing = false
+        parts.withIndex().filter { !it.value.startsWith("task_id: ") }.forEach { (place, part) ->
+            val words = worded(place, part)
+            // Two parts that a program printed are one line of its own, as it wrote it.
+            if (printing && words == null) {
+                shown[shown.lastIndex] += DOT + part
+            } else {
+                // In English the core's words are those of the app.
+                shown += words.takeIf { !english } ?: part
             }
-        return shown.joinToString(DOT)
+            printing = printed && words == null
+        }
+        return shown
     }
 
     /** `Updated 2 Files`: the header says what was done to them. */
@@ -220,13 +243,19 @@ class CoreText(private val resources: Resources) {
 
     /** Why a turn failed, and what the person can do about it. */
     fun failure(failure: Failure): Pair<String, String?> {
-        if (english) return failure.summary to failure.recovery
-        return (sentence(failure.summary) ?: failure.summary) to failure.recovery?.let { sentence(it) ?: it }
+        // When several models failed the core says why of each, with its provider before it: `Cursor Opus: no quota; …`. The two are one name.
+        fun said(text: String) = (if (english) null else sentence(text)) ?: text.replace(DOT, " ")
+        return said(failure.summary) to failure.recovery?.let(::said)
     }
 
+    /** A line of the core's as a sentence: `Provider overloaded: retry 2/5`. What is behind its first dot may be a name that has one, too. */
+    private fun inSentence(line: String) = line.replaceFirst(DOT, ": ")
+
     fun notice(notice: Content.Notice): String {
-        val code = notice.code ?: return notice.text
+        val code = notice.code ?: return inSentence(notice.text)
         val names = notice.names.toMutableMap()
+        // The core sets a provider before a model that two of them have. In a sentence they are one name.
+        for (name in listOf("from", "to")) names[name]?.let { names[name] = it.replaceFirst(DOT, " ") }
         names.putIfAbsent("limit", notice.names["count"] ?: if (code == "stop-hook-limit-reached") "1" else "4")
         names.putIfAbsent("count", "1")
         names.putIfAbsent("event", "Stop")
@@ -239,17 +268,14 @@ class CoreText(private val resources: Resources) {
                 phrase.code == code &&
                     phrase.given.all { (name, value) -> (notice.names[name] ?: "1".takeIf { name == "count" }) == value } &&
                     phrase.names.all { !names[it].isNullOrEmpty() }
-            } ?: return notice.text
+            } ?: return inSentence(notice.text)
         val given: List<Any> = phrase.names.map { name -> names.getValue(name).let { if (name == "count") it.toIntOrNull() ?: 0 else it } }
         return word(phrase.text, *given.toTypedArray())
     }
 
-    /** What the agent does now, and for how long it has. */
-    fun doing(doing: Doing, waitsFor: WaitsFor?, now: Long): String {
-        val what = work(doing, waitsFor)
-        val time = resources.elapsed(doing.workedMs(now))
-        return if (time.isEmpty()) what else "$what$DOT$time"
-    }
+    /** What the agent does now, and for how long it has once that is a second. */
+    fun doing(doing: Doing, waitsFor: WaitsFor?, now: Long): List<String> =
+        listOf(work(doing, waitsFor), resources.elapsed(doing.workedMs(now))).filter { it.isNotEmpty() }
 
     fun work(doing: Doing?, waitsFor: WaitsFor?): String = word(
         when (waitsFor) {
@@ -281,11 +307,21 @@ class CoreText(private val resources: Resources) {
     )
 
     companion object {
-        /** Between the parts of a summary and of an outcome, as the core writes it. */
-        const val DOT = " \u00b7 "
+        /** Between two facts in a line that the core has written. It is there to be read: what a person sees is not joined with it. */
+        private const val DOT = " \u00b7 "
 
-        /** Between two things that this app puts on one line. When the line breaks there the point stays behind. */
-        const val AND = "\u00a0\u00b7 "
+        /** The facts of a line that the core has written. What stands in quotes, as the pattern of a search does, is one of them. */
+        internal fun factsOf(line: String): List<String> {
+            val facts = ArrayList<String>()
+            for (part in line.split(DOT)) {
+                // A quote that never ends keeps the rest together as it was written.
+                if (facts.isNotEmpty() && facts.last().count { it == '"' } % 2 == 1) facts[facts.lastIndex] += DOT + part else facts += part
+            }
+            return facts
+        }
+
+        /** What an agent does to its list of steps, by the core's words. */
+        private val STEP_ACTS = setOf("set", "init", "advance", "done", "start", "drop", "append", "rm", "view")
 
         /** The sentences that the core has put a value into. */
         private val TEMPLATES: List<Pair<Regex, Int>> =

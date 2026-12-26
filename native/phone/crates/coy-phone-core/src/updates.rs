@@ -4,8 +4,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use coy_presentation::mirror::{Batch, Mirror, RowOp, coalesce, edits};
-use coy_presentation::{Activity, ChangeReceiver, Queued, Route, Row};
+use coy_presentation::{Activity, ChangeReceiver, Queued, Route, Row, Steps, Stillness};
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::connection::Inner;
 use crate::{Context, LinkState, Plan, Request, Session};
@@ -67,6 +68,16 @@ pub struct ConversationState {
     /// None when the session cannot have ultracode.
     pub ultracode: Option<bool>,
     pub runs: Vec<Run>,
+    /// `None` where the agent has set itself no steps.
+    pub steps: Option<StepsNow>,
+}
+
+/// The steps that the agent of a conversation has set itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepsNow {
+    pub steps: Steps,
+    /// Some are left and nobody has been at them for a while: it is to be said that the work has stopped.
+    pub is_still: bool,
 }
 
 /// One line above the message field, for as long as the run goes on.
@@ -107,6 +118,7 @@ struct Told {
     opening: u64,
     mirror: Mirror,
     state: Option<ConversationState>,
+    still: Stillness,
 }
 
 /// The one reader of what changes. A slow one loses nothing: what happened meanwhile comes as fewer, larger updates.
@@ -149,6 +161,7 @@ impl Updates {
             if matches!(self.link_told, Some(LinkState::Closed(_))) {
                 return None;
             }
+            let due = self.stands_still_at();
             let batch = tokio::select! {
                 Some(first) = self.changes.recv() => {
                     let mut queued = vec![first];
@@ -159,9 +172,17 @@ impl Updates {
                 }
                 _ = self.link.changed() => Batch::default(),
                 () = self.inner.touched.notified() => Batch { lanes: true, approvals: true, ..Batch::default() },
+                // Nothing comes from the core when nobody is at the steps.
+                () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => Batch { lanes: true, ..Batch::default() },
             };
             self.look(&batch);
         }
+    }
+
+    /// When the first conversation is to be said to have stopped, as long as nothing changes.
+    fn stands_still_at(&self) -> Option<Instant> {
+        let now = Instant::now().into_std();
+        self.conversations.values().filter_map(|told| told.still.due(now)).min().map(Instant::from_std)
     }
 
     fn look(&mut self, batch: &Batch) {
@@ -229,7 +250,14 @@ impl Updates {
                 }
                 None => Vec::new(),
             };
-            let state = (fresh || batch.lanes || batch.runs || batch.everything).then(|| self.inner.state_of(&session)).flatten();
+            let mut state = (fresh || batch.lanes || batch.runs || batch.everything).then(|| self.inner.state_of(&session)).flatten();
+            if let Some(state) = &mut state {
+                let now = Instant::now().into_std();
+                told.still.follow(state.steps.as_ref().map(|now| now.steps.pace), now);
+                if let Some(steps) = &mut state.steps {
+                    steps.is_still = told.still.is_still(now);
+                }
+            }
             let state = state.filter(|state| told.state.as_ref() != Some(state));
             if state.is_some() {
                 told.state.clone_from(&state);

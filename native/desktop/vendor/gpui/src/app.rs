@@ -1727,6 +1727,11 @@ impl App {
         self.platform.window_stack()
     }
 
+    /// Coy: the window that is being updated or drawn right now. What belongs to a window and is asked for without one finds it by this.
+    pub fn window_in_hand(&self) -> Option<WindowId> {
+        self.window_update_stack.last().map(|entry| entry.window_id)
+    }
+
     /// Returns a handle to the window that is currently focused at the platform level, if one exists.
     pub fn active_window(&self) -> Option<AnyWindowHandle> {
         self.platform.active_window()

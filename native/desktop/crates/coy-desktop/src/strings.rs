@@ -118,6 +118,36 @@ fn moment_in<Zone: chrono::TimeZone>(strings: &Strings, at_ms: i64, now_ms: i64,
     Some(if day(at_ms) == day(now_ms) { time } else { full })
 }
 
+/// Between two facts in a line that the core has written. It is there to be read: what a person sees is not joined with it.
+pub const WIRE: &str = " \u{b7} ";
+
+/// The facts of a line that the core has written. What stands in quotes, as the pattern of a search does, is one of them.
+pub fn facts_of(line: &str) -> Vec<&str> {
+    let (mut facts, mut from) = (Vec::new(), 0);
+    for (at, _) in line.match_indices(WIRE) {
+        // A quote that never ends keeps the rest together as it was written.
+        if line[from..at].matches('"').count().is_multiple_of(2) {
+            facts.push(&line[from..at]);
+            from = at + WIRE.len();
+        }
+    }
+    facts.push(&line[from..]);
+    facts
+}
+
+/// Facts or names where there is one string for them and nothing else: a tooltip, a sentence, the name of a file.
+pub fn listed<T: AsRef<str>>(strings: &Strings, facts: impl IntoIterator<Item = T>) -> String {
+    let between = if matches!(strings.locale(), Locale::Ja | Locale::ZhCn | Locale::ZhTw) { "、" } else { ", " };
+    let mut line = String::new();
+    for fact in facts {
+        if !line.is_empty() {
+            line.push_str(between);
+        }
+        line.push_str(fact.as_ref());
+    }
+    line
+}
+
 /// A size as the systems write it, by thousands: `34 KB`, `5.2 MB`, `340 MB`.
 pub fn size(bytes: u64) -> String {
     let (mut amount, mut unit) = (bytes as f64, 0);
@@ -151,6 +181,15 @@ pub(crate) mod tests {
     fn a_size_has_as_many_digits_as_say_something() {
         let sizes = [0, 999, 1_000, 33_600, 999_499, 999_500, 5_250_000, 9_960_000, 340_200_000, 1_240_000_000, 5_000_000_000_000_000];
         assert_eq!(sizes.map(size), ["0 B", "999 B", "1 KB", "34 KB", "999 KB", "1.0 MB", "5.2 MB", "10 MB", "340 MB", "1.2 GB", "5000 TB"]);
+    }
+
+    #[test]
+    fn a_line_of_the_core_is_taken_apart_between_its_facts() {
+        assert_eq!(facts_of("a.rs \u{b7} lines 10-29 \u{b7} x"), ["a.rs", "lines 10-29", "x"]);
+        assert_eq!(facts_of("pattern: \"a \u{b7} b\" \u{b7} path: src"), ["pattern: \"a \u{b7} b\"", "path: src"], "what is looked for may have the dot");
+        assert_eq!(facts_of("a \"b \u{b7} c"), ["a \"b \u{b7} c"], "nobody knows where the quote ends");
+        assert_eq!(facts_of(""), [""]);
+        assert_eq!([Locale::Ko, Locale::Ja].map(|locale| listed(&Strings::new(locale), ["a", "b"])), ["a, b", "a、b"]);
     }
 
     #[test]

@@ -3,8 +3,9 @@
 //! What a plugin brings may run programs, which the page says where one is added.
 //!
 //! Here are the installed plugins, one of them opened, and the form to add one. The marketplaces that plugins come from
-//! (docs/adr/0025) have files of their own.
+//! (docs/adr/0025) have files of their own, and so has the question to Coy which agents should have which plugin (docs/adr/0035).
 
+pub mod allot;
 pub mod catalogue;
 pub mod claude;
 mod long_list;
@@ -13,6 +14,7 @@ pub mod words;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use coy_i18n::Arg;
 use gpui_kit::component::button::ButtonVariant;
@@ -25,6 +27,7 @@ use mixdog_protocol::SectionName;
 use serde_json::{Value, json};
 
 use crate::account::error_text;
+use crate::allotment::{ASKING, Allotment, By, Fold, HEAD, Line, Members, NOBODY_FITS, Who, change_button, failed_words, reason, short_words, sign};
 use crate::confirm::{Question, ask};
 use crate::extensions::{self, Answer, Extensions, Phase, Words, at_hand, button, fact, folder_name, head, is_escape, line, opener, section, text, title};
 use crate::fonts::CodeText;
@@ -36,6 +39,7 @@ use crate::strings::{I18n, local_time, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
+use self::allot::Allotting;
 use self::catalogue::Catalogue;
 use self::claude::{Bring, Found};
 use self::marketplaces::added;
@@ -92,6 +96,8 @@ pub struct Plugin {
     searched: Vec<String>,
     /// The projects that it is only for.
     projects: Vec<String>,
+    /// The agents that have it.
+    pub allotment: Allotment,
 }
 
 impl Plugin {
@@ -136,6 +142,7 @@ impl Plugin {
             mcp_problems: row["mcpErrors"].as_array().into_iter().flatten().map(problem).collect(),
             searched: texts("searchedSkillRoots"),
             projects: extensions::projects(row),
+            allotment: Allotment::read(row),
             id,
         })
     }
@@ -148,6 +155,20 @@ impl Plugin {
 
     pub fn connecting(&self) -> bool {
         self.servers.iter().any(|server| server.state == State::Connecting)
+    }
+
+    /// Whether it has anything that one agent can have and another not. Its hooks run for everybody.
+    fn is_shared_out(&self) -> bool {
+        !self.gone && (self.skill_files + self.commands > 0 || !self.servers.is_empty())
+    }
+
+    /// The same for one that is on: while it is off, nobody has it.
+    pub fn is_offered(&self) -> bool {
+        self.enabled && self.is_shared_out()
+    }
+
+    pub fn brings_agents(&self) -> bool {
+        self.agents > 0
     }
 
     /// Why it, or something in it, did not load. `skills` of its files are in the list.
@@ -225,6 +246,8 @@ enum View {
     Marketplace(Box<Catalogue>),
     /// What Claude Code has on this computer.
     Claude,
+    /// Which agents Coy would give the plugins to.
+    Allotting,
 }
 
 pub struct PluginsPanel {
@@ -252,6 +275,10 @@ pub struct PluginsPanel {
     looked: bool,
     found: Found,
     bring: Option<Bring>,
+    /// The question about all plugins, which goes on while the person is elsewhere.
+    allotting: Option<Allotting>,
+    /// The agents of the plugin that is open can be chosen.
+    choosing: bool,
     /// What was done, until something else is.
     done: Option<SharedString>,
     _subscription: Subscription,
@@ -278,6 +305,8 @@ impl PluginsPanel {
             looked: false,
             found: Found::default(),
             bring: None,
+            allotting: None,
+            choosing: false,
             done: None,
         }
     }
@@ -312,6 +341,9 @@ impl PluginsPanel {
 
     /// The view changes to `view`, and takes the keys.
     fn turn(&mut self, view: View, cx: &mut Context<Self>) {
+        if matches!(self.view, View::Allotting) {
+            self.leave_allotting();
+        }
         match (&self.view, &view) {
             (View::List, View::List) => {}
             (_, View::List) => self.place.close(),
@@ -323,7 +355,7 @@ impl PluginsPanel {
     }
 
     fn arrived(&mut self, cx: &mut Context<Self>) {
-        (self.done, self.refocus, self.search_first) = (None, true, false);
+        (self.done, self.refocus, self.search_first, self.choosing) = (None, true, false, false);
         self.lists.update(cx, |lists, cx| lists.clear_error(cx));
         cx.notify();
     }
@@ -627,11 +659,16 @@ impl PluginsPanel {
             return v_flex().w_full().gap(px(16.)).children(running).child(self.first(claude, app, cx)).into_any_element();
         }
         let about = t(cx, "A plugin is a folder that brings skills, MCP servers and hooks together.");
-        let mut rows: Vec<_> = plugins.iter().enumerate().map(|(at, plugin)| self.row(plugin, at + 1 == plugins.len(), app, cx)).collect();
+        let members = self.members(cx);
+        let mut rows: Vec<_> = plugins.iter().enumerate().map(|(at, plugin)| self.row(plugin, members.as_ref(), at + 1 == plugins.len(), app, cx)).collect();
         if rows.is_empty() {
             rows.push(div().py(px(20.)).child(widgets::muted(t(cx, "No plugins."), app)).into_any_element());
         }
-        let top = h_flex().w_full().gap(px(24.)).child(widgets::muted(about, app).flex_1().min_w_0()).child(self.add_button(app, cx));
+        let allot = plugins.iter().any(Plugin::is_offered).then(|| self.allot_button(app, cx));
+        let buttons = h_flex().flex_none().gap(px(8.)).children(allot).child(self.add_button(app, cx));
+        // In a narrow window the buttons go below the words.
+        let about = widgets::muted(about, app).flex_1().min_w(px(200.));
+        let top = h_flex().w_full().flex_wrap().gap_x(px(24.)).gap_y(px(8.)).child(about).child(buttons);
         let updates = self.updates(&plugins, app, cx);
         let installed = v_flex().w_full().gap(px(16.)).child(top).children(running).children(claude).children(updates).child(widgets::card(rows, app));
         v_flex().w_full().gap(px(32.)).child(installed).children(self.marketplaces(app, cx)).into_any_element()
@@ -706,8 +743,8 @@ impl PluginsPanel {
             .on_change(cx.listener(move |this, on: &bool, _, cx| this.switch(&id, *on, cx)))
     }
 
-    /// Where the plugin is from and what it brings, in one line.
-    fn brings(&self, plugin: &Plugin, skills: usize, cx: &App) -> String {
+    /// Where the plugin is from and what it brings.
+    fn brings(&self, plugin: &Plugin, skills: usize, cx: &App) -> Vec<SharedString> {
         let mut brings: Vec<SharedString> = plugin.marketplace.iter().map(|id| t_with(cx, "From {{name}}", &[("name", Arg::Str(id))])).collect();
         let skills = if plugin.enabled { skills as i64 } else { plugin.skill_files };
         for (count, key) in [(skills, "{{count}} skills"), (plugin.commands, "{{count}} commands"), (plugin.agents, "{{count}} agents")] {
@@ -722,15 +759,173 @@ impl PluginsPanel {
         if plugin.hooks {
             brings.push(t(cx, "Hooks"));
         }
-        brings.join(" · ")
+        brings
     }
 
-    fn row(&self, plugin: &Plugin, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+    fn members(&self, cx: &App) -> Option<Members> {
+        let section = self.lists.read(cx).core()?.section(SectionName::Agents, None);
+        Members::read(section.as_ref(), &cx.global::<I18n>().0)
+    }
+
+    /// Whether Coy is choosing the agents of `plugin`, by itself or because the person has asked for it.
+    fn is_asked(&self, plugin: &Plugin, cx: &App) -> bool {
+        let lists = self.lists.read(cx);
+        lists.changing(&ask_key(&plugin.id)) || plugin.allotment.asking && !lists.is_wished(&plugin.id)
+    }
+
+    /// Why Coy did not choose the agents of `plugin`, until it is tried again or the person chooses.
+    fn not_allotted(&self, plugin: &Plugin, cx: &App) -> Option<SharedString> {
+        let lists = self.lists.read(cx);
+        if lists.is_wished(&plugin.id) || self.is_asked(plugin, cx) {
+            return None;
+        }
+        let told = plugin.allotment.failed.as_ref().map(|why| failed_words(&plugin.allotment.who, reason(why), cx));
+        self.failed.get(&ask_key(&plugin.id)).cloned().or(told)
+    }
+
+    /// Who has `plugin`, for its row in the list: behind the sign of an agent, or behind the mark of work while Coy chooses.
+    fn who_mark(&self, plugin: &Plugin, members: &Members, app: &AppTheme, cx: &App) -> Div {
+        let asked = self.is_asked(plugin, cx);
+        let words = if asked { t(cx, ASKING) } else { short_words(plugin, self.lists.read(cx).who(plugin), members, cx) };
+        h_flex().min_w_0().gap(px(6.)).child(sign(asked, app)).child(widgets::muted(words, app).min_w_0().truncate())
+    }
+
+    /// Who has `plugin`, and folded out the ticks to change that.
+    fn who_row(&self, plugin: &Plugin, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let members = self.members(cx).filter(|_| plugin.is_shared_out())?;
+        let strings = cx.global::<I18n>().0;
+        let lists = self.lists.read(cx);
+        let (who, wished) = (lists.who(plugin).clone(), lists.is_wished(&plugin.id));
+        let by = if wished { Some(By::Person) } else { plugin.allotment.by };
+        // What the person hands to Coy is Coy's to decide until it has.
+        let handed = lists.changing(&ask_key(&plugin.id));
+        let (asked, failed) = (self.is_asked(plugin, cx), self.not_allotted(plugin, cx));
+        let open = self.choosing && !handed;
+        let words = if open { members.in_short(&who, plugin.brings_agents(), &strings) } else { members.in_words(&who, plugin.brings_agents(), &strings) };
+        // Why it was not allotted says as well that everybody has it.
+        let words = (open || failed.is_none() || who != Who::Everybody)
+            .then(|| widgets::muted(words, app).text_color(app.text_soft).when(open, |words| words.truncate()));
+        let asks = asked.then(|| h_flex().gap(px(6.)).child(sign(true, app)).child(widgets::muted(t(cx, ASKING), app)));
+        let told = failed.clone().map(|failed| widgets::muted(failed, app).text_color(app.warning));
+        // Above the ticks it is always one line: another one that comes or goes would move them from under the pointer.
+        let now = [words, asks, told].into_iter().flatten().take(if open { 1 } else { 3 }).map(IntoElement::into_any_element).collect();
+        let mut buttons = Vec::new();
+        if plugin.enabled && !asked && (by != Some(By::Coy) || failed.is_some()) {
+            let id = plugin.id.clone();
+            let hand = button("let-coy-allot", t(cx, if failed.is_some() { "Try again" } else { "Allot automatically" }), Look::Plain, true, app);
+            buttons.push(hand.on_click(cx.listener(move |this, _, _, cx| this.let_coy_choose(&id, cx))).into_any_element());
+        }
+        let change = change_button("change-agents", open, !handed, app, cx).when(!handed, |button| {
+            button.on_click(cx.listener(move |this, _, _, cx| {
+                this.choosing = !open;
+                cx.notify();
+            }))
+        });
+        buttons.push(change.into_any_element());
+        let lines = open.then(|| self.who_lines(plugin, &who, &members, app, cx));
+        let mut notes = Vec::new();
+        // The person talks with the head, and what they type loads whoever has the plugin.
+        if !who.has(HEAD) && plugin.skill_files + plugin.commands > 0 {
+            notes.push(t(cx, "You can load its skills yourself with / in the message field."));
+        }
+        if plugin.brings_agents() {
+            notes.push(t(cx, "The agents that come with the plugin always have it."));
+        }
+        let fold = Fold { title: t(cx, "Agents that have it"), beside: by.map(|by| t(cx, by.words())), now, buttons, lines, notes };
+        Some(fold.draw(last, app, cx))
+    }
+
+    /// Everybody, then one by one. The first tick takes all of them, and takes them all away again.
+    fn who_lines(&self, plugin: &Plugin, who: &Who, members: &Members, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let some = *who != Who::Everybody && members.of(&plugin.id).any(|member| who.has(&member.id));
+        let all = Line {
+            id: "has-all".into(),
+            name: t(cx, "All agents"),
+            beside: None,
+            about: t(cx, "Also agents that you add later"),
+            sign: None,
+            on: *who == Who::Everybody,
+            partly: some,
+            enabled: true,
+            within: false,
+        };
+        let id = plugin.id.clone();
+        let all = all.draw(app, cx.listener(move |this, on: &bool, _, cx| this.give(&id, if *on { Who::Everybody } else { Who::These(Vec::new()) }, cx)));
+        let ids: Rc<Vec<String>> = Rc::new(members.ids(&plugin.id).into_iter().map(str::to_owned).collect());
+        let lines = members.of(&plugin.id).map(|member| {
+            let line = Line {
+                id: format!("has-{}", member.id).into(),
+                name: SharedString::from(&member.name),
+                beside: (!member.on).then(|| t(cx, "Off")),
+                about: SharedString::from(&member.about),
+                sign: None,
+                on: who.has(&member.id),
+                partly: false,
+                enabled: true,
+                within: true,
+            };
+            let (plugin, agent, ids) = (plugin.id.clone(), member.id.clone(), ids.clone());
+            let change = cx.listener(move |this, on: &bool, _, cx| {
+                let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+                let who = this.plugin(&plugin, cx).map(|it| this.lists.read(cx).who(&it).with(&agent, *on, &ids));
+                if let Some(who) = who {
+                    this.give(&plugin, who, cx);
+                }
+            });
+            line.draw(app, change).into_any_element()
+        });
+        [all.into_any_element()].into_iter().chain(lines).collect()
+    }
+
+    /// The person leaves the choice for the plugin `id` to Coy, also where they had chosen themselves.
+    fn let_coy_choose(&mut self, id: &str, cx: &mut Context<Self>) {
+        let key = ask_key(id);
+        self.failed.remove(&key);
+        (self.done, self.choosing) = (None, false);
+        let params = json!({ "plugins": [id], "apply": true, "anew": true });
+        let asked = self.lists.update(cx, |lists, cx| lists.change(&key, None, "plugins/allotAgents", params, cx));
+        let id = id.to_owned();
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await;
+            let _ = this.update(cx, |panel, cx| {
+                let why = match answer {
+                    // The answer of the model named nobody that there is.
+                    Some(Ok(answer)) if answer["plugins"].as_array().into_iter().flatten().any(|row| row["undecided"] == true) => Some(NOBODY_FITS),
+                    Some(Ok(_)) => return cx.notify(),
+                    Some(Err(error)) => reason(&error_text(&error)),
+                    None => return,
+                };
+                let Some(plugin) = panel.plugin(&id, cx) else { return };
+                panel.failed.insert(key, failed_words(&plugin.allotment.who, why, cx));
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn give(&mut self, id: &str, who: Who, cx: &mut Context<Self>) {
+        self.done = None;
+        self.failed.remove(&ask_key(id));
+        self.lists.update(cx, |lists, cx| {
+            lists.clear_error(cx);
+            lists.give(id, who, cx);
+        });
+    }
+
+    fn row(&self, plugin: &Plugin, members: Option<&Members>, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let on = self.lists.read(cx).on(&plugin.id, plugin.enabled) && !plugin.gone;
         let skills = self.skills(plugin, cx).0.len();
         let name = title(&plugin.title, app).min_w_0().truncate().when(!on, |name| name.text_color(app.text_muted));
         let version = Some(&plugin.version).filter(|version| !version.is_empty()).map(|version| widgets::muted(version, app).flex_none());
-        let lines = [plugin.description.clone(), self.brings(plugin, skills, cx)];
+        let about = (!plugin.description.is_empty()).then(|| widgets::muted(&plugin.description, app).min_w_0().truncate());
+        let (brings, members) = (self.brings(plugin, skills, cx), members.filter(|_| on && plugin.is_offered()));
+        let not_allotted = members.and_then(|_| self.not_allotted(plugin, cx)).map(|failed| widgets::muted(failed, app).text_color(app.warning));
+        // Why it was not allotted says as well that everybody has it.
+        let named = members.filter(|_| not_allotted.is_none() || plugin.allotment.who != Who::Everybody);
+        let who = named.map(|members| self.who_mark(plugin, members, app, cx).flex_none().max_w(relative(0.7)));
+        let brings = (!brings.is_empty()).then(|| widgets::quiet(widgets::facts(brings.into_iter().map(widgets::fact)), app));
+        let facts = (brings.is_some() || who.is_some()).then(|| h_flex().w_full().min_w_0().gap(px(16.)).children(brings).children(who));
         let trouble = plugin.servers.iter().filter(|server| matches!(server.state, State::Failed | State::SignIn)).map(|server| {
             let (words, tone) = server.state.words();
             let ink = if tone == Tone::Danger { app.danger } else { app.warning };
@@ -743,7 +938,9 @@ impl PluginsPanel {
         let id = plugin.id.clone();
         let opens = opener(SharedString::from(format!("plugin-{id}")), app)
             .child(h_flex().w_full().min_w_0().gap(px(8.)).child(name).children(version).children(news))
-            .children(lines.into_iter().filter(|line| !line.is_empty()).map(|line| widgets::muted(line, app).truncate()))
+            .children(about)
+            .children(facts)
+            .children(not_allotted)
             .children(plugin.problems(skills, cx).into_iter().map(|problem| widgets::muted(problem, app).text_color(app.warning)))
             .children(trouble)
             .children(failed)
@@ -792,7 +989,8 @@ impl PluginsPanel {
         }
         // One from a Git address has a switch of its own. The others go with their marketplace.
         let alone = !plugin.local && plugin.marketplace.is_none();
-        let facts = self.facts(plugin, app, cx).when(alone, |facts| facts.border_b_1().border_color(app.border_muted));
+        let who = self.who_row(plugin, !alone, app, cx);
+        let facts = self.facts(plugin, app, cx).when(alone || who.is_some(), |facts| facts.border_b_1().border_color(app.border_muted));
         let by_itself = alone.then(|| {
             let key = format!("updates of plugin {}", plugin.id);
             let lists = self.lists.read(cx);
@@ -804,7 +1002,7 @@ impl PluginsPanel {
                 .on_change(cx.listener(move |this, on: &bool, _, cx| this.auto_update(&key, json!({ "plugin": id, "enabled": on }), *on, cx)));
             widgets::setting(label, Some(t(cx, "Once a day, while no task runs.")), switch, true, app)
         });
-        page = page.child(widgets::card([facts.into_any_element()].into_iter().chain(by_itself).collect(), app));
+        page = page.child(widgets::card([facts.into_any_element()].into_iter().chain(who).chain(by_itself).collect(), app));
         let named = |skills: Vec<Skill>| skills.into_iter().map(|skill| (SharedString::from(&skill.name), skill.about(cx))).collect::<Vec<_>>();
         for (heading, brought) in [("Skills", named(skills)), ("Commands", named(commands)), ("Agents", self.agents(plugin, cx))] {
             if brought.is_empty() {
@@ -934,6 +1132,11 @@ fn update_key(id: &str) -> String {
     format!("update {id}")
 }
 
+/// The key under which Coy is asked for the agents of a plugin, because the person wants it to choose them.
+pub fn ask_key(id: &str) -> String {
+    format!("ask for {id}")
+}
+
 /// The words on the button that updates a plugin.
 fn updating(phase: Phase, idle: &'static str) -> &'static str {
     match phase {
@@ -952,6 +1155,8 @@ impl Render for PluginsPanel {
         let gone = match &self.view {
             View::Opened(id) => lists.plugins.is_some() && self.plugin(id, cx).is_none(),
             View::Marketplace(open) => lists.marketplaces.is_some() && self.market(&open.id, cx).is_none(),
+            // The core that was asked is not there any more.
+            View::Allotting => self.allotting(cx).is_none(),
             _ => false,
         };
         if gone {
@@ -991,6 +1196,7 @@ impl Render for PluginsPanel {
         let shown = match &self.view {
             View::Adding(form) => self.form(form, &app, cx),
             View::Claude => self.claude(&app, cx),
+            View::Allotting => self.allot_view(&app, cx),
             View::Opened(id) => match self.plugin(id, cx) {
                 Some(plugin) => self.opened(&plugin, &app, cx),
                 None => self.list(&app, cx),
@@ -1084,6 +1290,22 @@ mod tests {
     }
 
     #[test]
+    fn only_a_plugin_with_skills_or_servers_is_given_to_some_agents() {
+        let with = |more: Value| {
+            let mut row = json!({ "id": "x", "title": "X", "enabled": true, "hooks": true, "skillCount": 0, "mcpServers": [] });
+            row.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            Plugin::read(&row).unwrap()
+        };
+        assert!(!with(json!({})).is_offered(), "its hooks run for everybody");
+        assert!(!with(json!({ "agentCount": 2 })).is_offered(), "its agents are there for whoever has work for them");
+        assert!(with(json!({ "skillCount": 1 })).is_offered() && with(json!({ "commandCount": 1 })).is_offered());
+        assert!(with(json!({ "mcpServers": [{ "name": "a", "status": "connected" }] })).is_offered());
+        let off = with(json!({ "skillCount": 1, "enabled": false }));
+        assert!(off.is_shared_out() && !off.is_offered(), "it can be given already, and nobody has it yet");
+        assert!(!Plugin { gone: true, ..off }.is_shared_out());
+    }
+
+    #[test]
     fn a_folder_is_told_from_an_address() {
         for path in ["/no/such/folder", "~/plugins", "./here", r"C:\plugins\x", r"\\server\x"] {
             assert!(is_path(path), "{path}");
@@ -1111,7 +1333,8 @@ mod tests {
         let examples = EXAMPLES.into_iter().map(|(_, meaning)| meaning);
         let phases = [Phase::Waiting, Phase::Running].map(|phase| updating(phase, "Update"));
         let facts = ["Description", "Version", "Author", "License", "Updated", "Source", "Applies to"];
-        let others = [WARNING, "Loading plugins…", "Not connected", "Reload", "Update", "Updating…", "Close", "Cancel", "Installing…", "Install"];
+        let others =
+            [WARNING, "Loading plugins…", "Not connected", "Reload", "Update", "Updating…", "Close", "Cancel", "Installing…", "Install", "Allot automatically"];
         for text in examples.chain(phases).chain(facts).chain(others) {
             assert_ne!(ko.t(text), text);
         }

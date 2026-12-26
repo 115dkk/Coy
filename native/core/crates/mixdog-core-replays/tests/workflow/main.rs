@@ -7,3 +7,4 @@ mod instructions;
 mod testing;
 
 mod lead_and_target_rules;
+mod plugin_agents;

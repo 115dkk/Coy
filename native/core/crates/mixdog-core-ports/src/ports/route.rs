@@ -14,6 +14,8 @@ use std::time::UNIX_EPOCH;
 
 use async_trait::async_trait;
 use mixdog_agent::compact::fresh::SUMMARY_PREFIX;
+use mixdog_agent::lent_turn::header::KEY as LENT_TURN;
+use mixdog_agent::lent_turn::header::own;
 use mixdog_core_api::ids::ThreadId;
 use mixdog_store::schema::record::Header;
 use mixdog_tools::orch::util::PortError;
@@ -272,8 +274,9 @@ impl SessionRoutes {
 
     /// The selected model a tuning action addresses. A quota hop writes the seated route on
     /// the session rather than the picker cell; a held pick still takes precedence over it.
+    /// Coy: where a turn is lent (ADR 0037) that is the session's own model, not the one that finishes the turn.
     pub async fn tuning_pick(&self, thread: &ThreadId) -> Result<Option<Route>, PortError> {
-        let header = self.threads.header(thread).await?;
+        let header = own(&self.threads.header(thread).await?).into_owned();
         let selected = header.get("pendingRoute").and_then(Value::as_object).unwrap_or(&header);
         Ok(header_names_session(selected).then(|| {
             let mut pick = held_route_pick(selected);
@@ -423,7 +426,12 @@ impl SessionRoutes {
             }
             set.insert("pendingRoute".into(), Value::Object(pick));
         }
-        if !same_model(&header, &route) {
+        // Coy: the running turn is another model's, and what the person sets for the session's own holds from the next one on.
+        let lent = header.contains_key(LENT_TURN);
+        if lent && set.is_empty() && same_model(&own(&header), &route) {
+            set.insert("pendingRoute".into(), Value::Object(held_route_pick(&route)));
+        }
+        if lent || !same_model(&header, &route) {
             return if set.is_empty() { Ok(()) } else { self.threads.patch_header(thread, set, Vec::new()).await };
         }
         set.insert("fast".into(), Value::Bool(route.get("fast") == Some(&Value::Bool(true))));
@@ -494,7 +502,7 @@ impl SessionRoutes {
         if options.addressed() && token.is_some_and(|t| t != self.session.generation(thread)) {
             return Ok(Followed::default());
         }
-        let header = self.threads.header(thread).await?;
+        let header = own(&self.threads.header(thread).await?).into_owned();
         // A reservation has no session to follow: the route it holds is the one the session is created on ([`Self::seat`]).
         if !self.record_has_session(thread, &header).await? {
             self.pending_lock().remove(thread.as_str());
@@ -934,6 +942,33 @@ mod tests {
             assert_eq!(facade_effort(header["pendingRoute"].as_object().unwrap()), Some(&json!("high")));
             assert_eq!(header["model"], running_model);
             assert_eq!(header["effort"], if running_model == "next" { "high" } else { "low" });
+        }
+    }
+
+    /// Coy: another model finishes the turn for one that a safeguard stopped (ADR 0037). What the person sets meanwhile, by itself or with a pick
+    /// of the same model, is for the session's own model and holds from the next turn on. The model that has the turn becomes nobody's choice.
+    #[tokio::test]
+    async fn what_is_tuned_in_a_lent_turn_is_the_sessions_own_model_from_the_next_turn_on() {
+        let home = obj(json!({ "provider": "anthropic", "model": "claude-x", "effort": "low" }));
+        let set = obj(json!({ "provider": "local", "model": "fixture", "effort": "medium" }));
+        let mut hop = mixdog_store::schema::record::HeaderChange { set, ..Default::default() };
+        mixdog_agent::lent_turn::header::lend(&home, &mut hop, "turn", 1);
+        let mut lent = home.clone();
+        lent.extend(hop.set);
+        let live = json!({ "provider": "anthropic", "model": "claude-x", "effort": "high", "effectiveEffort": "high" });
+        for picked in [false, true] {
+            let (routes, calls) = routes(Value::Object(lent.clone()), established(), live.clone());
+            assert_eq!(routes.tuning_pick(&thread()).await.unwrap().unwrap()["model"], "claude-x");
+            if picked {
+                routes.follow(&thread(), &FollowOptions { switch_established: true, ..FollowOptions::default() }).await.unwrap();
+            } else {
+                routes.tune(&thread()).await.unwrap();
+            }
+            let header = routes.threads.header(&thread()).await.unwrap();
+            assert_eq!((&header["model"], &header["effort"], header.contains_key(LENT_TURN)), (&json!("fixture"), &json!("medium"), true));
+            let held = header["pendingRoute"].as_object().unwrap();
+            assert_eq!((&held["model"], facade_effort(held)), (&json!("claude-x"), Some(&json!("high"))));
+            assert!(!calls.all().iter().any(|call| call.starts_with("update")), "{:?}", calls.all());
         }
     }
 

@@ -876,7 +876,10 @@ impl SessionState {
 
     fn apply_meta(&mut self, meta: &MetaRecord, folded: Option<Arc<Header>>) {
         let Slot::Inline(change) = &meta.change else { return };
-        let hop = change.set.contains_key("routeFallbackIndex") && change.set.contains_key("routeFallbackFailures");
+        let lent = mixdog_agent::lent_turn::header::KEY;
+        let hop = change.set.contains_key("routeFallbackIndex") && change.set.contains_key("routeFallbackFailures")
+            || change.set.contains_key(lent)
+            || change.unset.iter().any(|key| key == lent);
         let pick_held =
             hop && self.header.contains_key("pendingRoute") && !change.set.contains_key("pendingRoute") && !change.unset.iter().any(|u| u == "pendingRoute");
         if !pick_held
@@ -1198,10 +1201,13 @@ impl SessionState {
     /// The route section as clients hold it: the session's route (`baseRouteState`) under what producers published.
     pub fn route(&self) -> ThreadRoute {
         let header_text = |key: &str| self.header.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+        // Coy: a lent turn runs on another model as well, and the session goes on with its own after it (ADR 0037).
+        let own = mixdog_agent::lent_turn::header::own(&self.header);
+        let own_text = |key: &str| own.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
         // A pick held for the next turn (`pendingRoute`) is the runtime's route already (Node's `getRoute()`): the state shows its
         // provider, model and effort while the session still runs on its own (`sessionProvider` / `sessionModel`).
         let held_text = |key: &str| self.held_pick().and_then(|pick| pick.get(key)).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-        let selected = self.held_pick().unwrap_or(&self.header);
+        let selected = self.held_pick().unwrap_or(&own);
         // `runtime.fast`, `runtime.modelParameters || {}` and the selected window: the selected route's, as its provider and model are.
         let model_parameters = selected.get("modelParameters").and_then(|parameters| serde_json::from_value(parameters.clone()).ok()).unwrap_or_default();
         let selected_window = selected.get("selectedContextWindow").and_then(Value::as_f64).filter(|n| n.is_finite() && *n > 0.0).map(|n| n as i64);
@@ -1213,8 +1219,8 @@ impl SessionState {
             model_parameters: Some(model_parameters),
             selected_context_window: selected_window,
             effort: mixdog_core_ports::ports::route::facade_effort(selected).and_then(Value::as_str).map(str::to_owned),
-            provider: held_text("provider").or_else(|| header_text("provider")),
-            model: held_text("model").or_else(|| header_text("model")),
+            provider: held_text("provider").or_else(|| own_text("provider")),
+            model: held_text("model").or_else(|| own_text("model")),
             account_pin: selected.get("account").and_then(Value::as_str).filter(|account| !account.is_empty()).map(str::to_owned),
             effort_options: Some(Vec::new()),
             cwd: header_text("cwd"),

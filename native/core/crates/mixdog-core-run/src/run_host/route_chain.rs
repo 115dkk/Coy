@@ -153,6 +153,8 @@ pub fn route_fallback_hopped(session: &Value) -> bool {
 /// (`pendingRoute`) replaces the session's own, and, set as any route is set, leaves no hop behind it.
 pub fn next_turn_header(session: &Value) -> Value {
     const ROUTE: [&str; 5] = ["provider", "model", "account", "routeFallbacks", "routeFallbackSource"];
+    // Coy: a turn that another model finishes for a stopped one says nothing of the next one.
+    let session = &*mixdog_agent::lent_turn::header::own_value(session);
     let Some(pick) = session.get("pendingRoute").and_then(Value::as_object) else { return session.clone() };
     let mut next = session.as_object().cloned().unwrap_or_default();
     for key in ROUTE.into_iter().chain(["routeFallbackIndex", "routeFallbackPrimary", "routeFallbackFailures", "pendingRoute"]) {
@@ -366,6 +368,7 @@ pub async fn live_route_fallbacks(session: &Value, config: &Obj, bots: &dyn BotR
 /// that is chosen for it, and as `fallbacks` the rest of the session's order. While that order holds nothing else they are Main's, as
 /// they are for any agent without a model. `None` for a session on no model.
 pub async fn next_turn_route(session: &Value, config: &Obj, bots: &dyn BotRoutes) -> Result<Option<Value>, RouteReadUnavailable> {
+    let session = &*mixdog_agent::lent_turn::header::own_value(session);
     let mut route = match session.get("pendingRoute").filter(|pick| pick.is_object()) {
         Some(pick) => {
             let mut leaf = route_leaf(Some(pick));

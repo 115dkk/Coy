@@ -35,7 +35,7 @@ use crate::rows::{self, Shape, ToolState, TurnFoot};
 use crate::strings::{self, I18n, elapsed, now_ms, t, t_with};
 use crate::theme::AppTheme;
 use crate::tool_words;
-use crate::widgets::{Look, action};
+use crate::widgets::{self, Look, action, fact};
 use crate::workbench::{self, DiffOf, DocumentKey, FilePath, Open, Spot, links, page};
 use crate::working_mark::WorkingMark;
 
@@ -587,17 +587,24 @@ impl RowView {
             card.running_elapsed(now_ms()).map(|text| tool_words::outcome(&strings, name, &text))
         } else if verdict.is_some() || card.forbidden.is_some() {
             // The band under the header says the rest; the text of the denial is the agent's.
-            Some(strings.t("Blocked").into_owned())
+            Some(vec![strings.t("Blocked").into_owned()])
         } else {
             rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(|text| tool_words::outcome(&strings, name, text))
         };
         let has_body = rows::tool_has_body(card);
         let open = self.open && has_body;
+        let tool_words::Header { work, of } = tool_words::header(&strings, name, &card.label_text);
+        let summary = tool_words::summary(&strings, name, &card.summary_text);
+        let whole = self.marks.shows(Part::Summary);
+        // A file, a pattern: what the card is about. Where it was looked for stands back.
+        let about = self.marks.facts(Part::Summary, summary, app).into_iter().enumerate();
+        let about = about.map(|(at, fact)| if at > 0 && !tool_words::does_several(name) { fact.ink(app.text_muted) } else { fact });
+        let about = if whole { widgets::facts_in_lines(about) } else { widgets::facts(about) };
         let header = h_flex()
             .id("tool-header")
             .w_full()
             .min_h(px(34.))
-            .when(self.marks.shows(Part::Summary), |line| line.py(px(6.)))
+            .when(whole, |line| line.py(px(6.)))
             .gap(px(6.))
             .pl(px(10.))
             .pr(px(6.))
@@ -605,7 +612,8 @@ impl RowView {
             .text_size(app.font_code)
             .line_height(app.line_ui)
             .child(tool_icon(name, card).size(px(14.)).text_color(app.icon_muted).flex_none())
-            .child(div().flex_none().text_color(app.text_muted).child(tool_words::header(&strings, name, &card.label_text)))
+            .child(div().flex_none().text_color(app.text_muted).child(work))
+            .children(of.map(|of| div().flex_none().max_w(relative(0.4)).truncate().font_weight(fonts::LABEL).text_color(app.text).child(of)))
             .child(
                 div()
                     .min_w_0()
@@ -613,11 +621,7 @@ impl RowView {
                     .text_color(app.text_soft)
                     .map(|line| if card.summary_is_prose || tool_words::does_several(name) { line } else { line.code_font(cx) })
                     // What was found in it may stand where the line is cut off.
-                    .child(opens(
-                        card.file.as_ref(),
-                        self.marks.text(Part::Summary, tool_words::summary(&strings, name, &card.summary_text), app),
-                        self.marks.shows(Part::Summary),
-                    )),
+                    .child(opens(card.file.as_ref(), about)),
             )
             .children(outcome.map(|outcome| outcome_line(outcome, state, app)))
             .children(state_mark(state, app).map(|mark| div().flex_none().child(mark)))
@@ -662,12 +666,8 @@ impl RowView {
         let strings = cx.global::<I18n>().0;
         let words = rows::turn_end_text(&strings, *status, *elapsed_ms, self.foot.worked);
         let ended = meta.at.and_then(|at| strings::local_time(&strings, at)).map(|ended| {
-            let dot = words.is_some().then(|| div().px(px(4.)).child("\u{b7}"));
-            h_flex()
-                .text_size(app.font_micro)
-                .text_color(app.text_time)
-                .children(dot)
-                .child(div().id("ended").child(ended.time).tooltip(move |window, cx| Tooltip::new(ended.full.clone()).build(window, cx)))
+            let time = div().id("ended").text_size(app.font_micro).text_color(app.text_time).child(ended.time);
+            time.tooltip(move |window, cx| Tooltip::new(ended.full.clone()).build(window, cx))
         });
         let copy = self.foot.replied.then(|| {
             let (transcript, end) = (self.transcript.clone(), self.row.clone());
@@ -681,7 +681,7 @@ impl RowView {
             .text_size(app.font_meta)
             .text_color(app.text_muted)
             .when(rows::turn_end_stopped(*status), |line| line.child(Icon::new(IconName::Close).size(px(14.)).text_color(app.text_muted)))
-            .child(h_flex().children(words).children(ended))
+            .child(h_flex().gap(widgets::BETWEEN).children(words).children(ended))
             .children(copy);
         let foot = match self.changes_card(app, cx) {
             Some(card) => v_flex().w_full().gap(px(8.)).child(card).child(foot),
@@ -781,7 +781,7 @@ impl RowView {
             .gap(px(6.))
             .text_size(app.font_meta)
             .text_color(app.text_muted)
-            .child(div().min_w_0().truncate().child(rows::line_text(&self.row)))
+            .child(widgets::facts(rows::line_facts(&self.row).into_iter().map(fact)))
             .into_any_element()
     }
 }
@@ -806,9 +806,7 @@ fn tool_icon(tool: &str, card: &ToolCard) -> Icon {
 }
 
 /// What a call was about, and with a click the file that it names, at the line that was read. The rest of the header opens the card.
-/// It is one line, unless the `whole` of it is to be seen.
-fn opens(file: Option<&ToolFile>, words: AnyElement, whole: bool) -> AnyElement {
-    let words = div().when(!whole, |words| words.truncate()).child(words);
+fn opens(file: Option<&ToolFile>, words: Div) -> AnyElement {
     let Some(file) = file.cloned() else { return words.into_any_element() };
     let words = words.id("open-file").max_w_full().cursor_pointer().hover(|style| style.underline()).on_click(move |event, window, cx| {
         cx.stop_propagation();
@@ -820,11 +818,14 @@ fn opens(file: Option<&ToolFile>, words: AnyElement, whole: bool) -> AnyElement 
     h_flex().w_full().child(words).into_any_element()
 }
 
-/// What a card says at the end of its header. A failure's first line is the part that gives way (up to 60% of the row), so the
-/// command stays readable.
-fn outcome_line(outcome: String, state: ToolState, app: &AppTheme) -> Div {
-    let line = div().max_w(relative(0.6)).truncate().text_size(app.font_meta).child(outcome);
-    if state == ToolState::Failed { line.min_w_0().text_color(app.danger) } else { line.flex_none().text_color(app.text_muted) }
+/// What a card says at the end of its header. A failure's reason is the part that gives way (up to 60% of the row), so the command stays
+/// readable.
+fn outcome_line(outcome: Vec<String>, state: ToolState, app: &AppTheme) -> Div {
+    let has_failed = state == ToolState::Failed;
+    let why = outcome.len() > 1;
+    let outcome = outcome.into_iter().enumerate().map(|(at, words)| if at == 0 && has_failed && why { fact(words).counts(app.danger) } else { fact(words) });
+    let line = widgets::facts_at_end(outcome).max_w(relative(0.6)).text_size(app.font_meta);
+    if has_failed { line.text_color(app.danger) } else { line.flex_none().text_color(app.text_muted) }
 }
 
 /// The mark of how a card's work stands; none for work that nobody can tell of any more.

@@ -15,14 +15,14 @@ import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
 
-/** Something that is wrong, what the person can do, and the button for it. */
+/** Something that is wrong, what the person can do, and the button for it. [last]: when it was last right. */
 @Composable
-fun Notice(what: String, how: String?, modifier: Modifier = Modifier, button: String? = null, onClick: () -> Unit = {}) {
+fun Notice(what: String, how: String?, modifier: Modifier = Modifier, button: String? = null, onClick: () -> Unit = {}, last: String? = null) {
     Card(modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BesideLine(Type.entry) { Glyph(Icons.Alert, tint = Coy.colors.warning) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                Text(what, style = Type.entry.breaking)
+                Facts(facts(what, last), style = Type.entry.breaking)
                 if (how != null) Text(how, color = Coy.colors.muted, style = Type.body.breaking)
             }
         }

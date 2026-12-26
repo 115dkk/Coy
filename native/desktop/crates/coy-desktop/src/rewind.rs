@@ -275,10 +275,12 @@ fn code(error: &ClientError) -> Option<String> {
     named.into_iter().find_map(Value::as_str).map(str::to_owned)
 }
 
-/// What the person is told: one line, and below it what it is about.
+/// What the person is told: one line, why it is so, and below it what it is about.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Told {
     pub line: String,
+    /// A few words that stand beside the line.
+    pub why: Option<String>,
     pub about: Vec<About>,
 }
 
@@ -290,21 +292,24 @@ pub struct About {
 }
 
 impl Told {
+    fn because(strings: &Strings, what: &str, why: Option<&str>) -> Told {
+        Told { line: strings.t(what).into_owned(), why: why.map(|why| strings.t(why).into_owned()), about: Vec::new() }
+    }
+
     /// It in one line, for where there is no room for more.
     pub fn short(&self) -> String {
-        let about = self.about.iter().map(|it| match &it.tag {
-            Some(tag) => format!("{} ({tag})", it.name),
-            None => it.name.clone(),
+        let about = self.about.iter().map(|it| match (&it.tag, &self.why) {
+            (Some(tag), None) => format!("{} ({tag})", it.name),
+            (Some(tag), Some(_)) => format!("{}: {tag}", it.name),
+            (None, _) => it.name.clone(),
         });
         let about = about.collect::<Vec<_>>().join(", ");
-        if about.is_empty() { self.line.clone() } else { format!("{}: {about}", self.line) }
-    }
-}
-
-fn because(strings: &Strings, what: &str, why: Option<&str>) -> String {
-    match why {
-        Some(why) => format!("{} \u{b7} {}", strings.t(what), strings.t(why)),
-        None => strings.t(what).into_owned(),
+        match &self.why {
+            Some(why) if about.is_empty() => format!("{}: {why}", self.line),
+            Some(why) => format!("{}: {why} ({about})", self.line),
+            None if about.is_empty() => self.line.clone(),
+            None => format!("{}: {about}", self.line),
+        }
     }
 }
 
@@ -338,7 +343,7 @@ fn cause(error: &ClientError) -> Option<&'static str> {
 fn refused(strings: &Strings, what: &str, error: &ClientError) -> Told {
     let why = cause(error);
     let own = why.is_none().then(|| About { name: crate::account::error_text(error), tag: None });
-    Told { line: because(strings, what, why), about: own.into_iter().collect() }
+    Told { about: own.into_iter().collect(), ..Told::because(strings, what, why) }
 }
 
 /// Why the conversation did not go back.
@@ -347,7 +352,7 @@ pub fn undo_refused(strings: &Strings, error: &ClientError) -> Told {
     match code(error).as_deref() {
         // The message is no longer there, or it is none that a person can go back to.
         Some("itemNotFound" | "notTurnStart" | "notUserPrompt" | "noLiveOccurrence" | "syntheticGitRequest" | "roomRow" | "wake" | "synthetic") => {
-            Told { line: strings.t("Can’t undo to this message").into_owned(), about: Vec::new() }
+            Told::because(strings, "Can’t undo to this message", None)
         }
         _ => refused(strings, if there { "Couldn’t undo" } else { "Can’t undo to this message" }, error),
     }
@@ -360,14 +365,14 @@ pub fn cancel_refused(strings: &Strings, error: &ClientError) -> Told {
         Some("undoPending") => "It can’t be cancelled now.",
         _ => return refused(strings, "Couldn’t cancel the undo", error),
     };
-    Told { line: strings.t(line).into_owned(), about: Vec::new() }
+    Told::because(strings, line, None)
 }
 
 pub fn branch_refused(strings: &Strings, why: &NoBranch) -> Told {
     match why {
         NoBranch::Compacted => {
             let line = "The conversation was compacted after this message, so a new task can’t go on from it.";
-            Told { line: strings.t(line).into_owned(), about: Vec::new() }
+            Told::because(strings, line, None)
         }
         NoBranch::Call(error) => refused(strings, "Couldn’t continue in a new task", error),
     }
@@ -444,7 +449,7 @@ pub fn question(strings: &Strings, outlook: &Outlook, changed: bool) -> Result<A
     let conversation = choice(UndoMode::ConversationOnly);
     if !conversation.is_some_and(|choice| choice.available) {
         let why = conversation.and_then(|choice| choice.reasons.iter().find_map(|reason| closed(*reason)));
-        return Err(Told { line: because(strings, "Couldn’t undo", why), about: Vec::new() });
+        return Err(Told::because(strings, "Couldn’t undo", why));
     }
     let tag = |words: &str| Some(strings.t(words).into_owned());
     asked.files = preview
@@ -530,7 +535,7 @@ pub fn kept(strings: &Strings, undo: &PendingUndoState) -> Option<Left> {
     match &undo.receipt {
         Some(answer) => left(strings, answer),
         None if goes_on(undo) => None,
-        None => Some(Left::Stuck(Told { line: strings.t("Couldn’t finish the undo").into_owned(), about: Vec::new() })),
+        None => Some(Left::Stuck(Told::because(strings, "Couldn’t finish the undo", None))),
     }
 }
 
@@ -539,32 +544,31 @@ pub fn left(strings: &Strings, answer: &ThreadUndoResponse) -> Option<Left> {
     match &answer.outcome {
         UndoOutcome::ScopeChanged => None,
         UndoOutcome::Committed => {
-            let mut told = Told { line: String::new(), about: files_left(strings, &answer.unreverted_paths, &answer.unreverted_refusals) };
+            let mut about = files_left(strings, &answer.unreverted_paths, &answer.unreverted_refusals);
             if !answer.not_covered_scopes.is_empty() {
-                told.about.push(About { name: strings.t(SHARED_FOLDER).into_owned(), tag: None });
+                about.push(About { name: strings.t(SHARED_FOLDER).into_owned(), tag: None });
             }
             let why = match () {
                 _ if answer.files_state_unknown => Some("file state could not be verified"),
                 _ if !answer.unreverted_paths.is_empty() => Some("some files were left as they are"),
-                _ if told.about.is_empty() => return None,
+                _ if about.is_empty() => return None,
                 _ => None,
             };
-            told.line = because(strings, "Conversation undone", why);
-            Some(Left::Over(told))
+            Some(Left::Over(Told { about, ..Told::because(strings, "Conversation undone", why) }))
         }
         UndoOutcome::Abandoned { reason, paths, refusals, .. } => {
             let about = files_left(strings, paths, refusals);
-            let line = match reason {
+            let told = match reason {
                 UndoAbandonReason::UserAbandoned if about.is_empty() => return None,
-                UndoAbandonReason::UserAbandoned => because(strings, "Undo cancelled", Some("some files were left as they are")),
-                reason => because(strings, "Couldn’t undo", Some(abandoned(*reason))),
+                UndoAbandonReason::UserAbandoned => Told::because(strings, "Undo cancelled", Some("some files were left as they are")),
+                reason => Told::because(strings, "Couldn’t undo", Some(abandoned(*reason))),
             };
-            Some(Left::Over(Told { line, about }))
+            Some(Left::Over(Told { about, ..told }))
         }
         UndoOutcome::NeedsAttention { reason, paths, refusals, jobs, .. } => {
             let mut about = files_left(strings, paths, refusals);
             about.extend(jobs.iter().map(|job| About { name: if job.label.is_empty() { job.id.clone() } else { job.label.clone() }, tag: None }));
-            Some(Left::Stuck(Told { line: because(strings, "Couldn’t finish the undo", attention(*reason)), about }))
+            Some(Left::Stuck(Told { about, ..Told::because(strings, "Couldn’t finish the undo", attention(*reason)) }))
         }
     }
 }
@@ -611,12 +615,11 @@ fn attention(reason: UndoAttentionReason) -> Option<&'static str> {
 /// What to say once a turn's files were to be taken back, or brought `again`; `None` when all of them were, which the card shows.
 pub fn turn_told(strings: &Strings, again: bool, answer: &Result<TurnFiles, NoChange>) -> Option<Told> {
     let couldnt = if again { "Couldn’t reapply" } else { "Couldn’t undo" };
-    let plain = |line: String| Some(Told { line, about: Vec::new() });
     let files = match answer {
         Ok(files) => files,
-        Err(NoChange::Unfinished) => return plain(because(strings, couldnt, Some("Record still being written"))),
-        Err(NoChange::Gone) => return plain(strings.t("This turn’s change record is no longer kept.").into_owned()),
-        Err(NoChange::Fixed) => return plain(because(strings, couldnt, Some("this change can’t be reverted"))),
+        Err(NoChange::Unfinished) => return Some(Told::because(strings, couldnt, Some("Record still being written"))),
+        Err(NoChange::Gone) => return Some(Told::because(strings, "This turn’s change record is no longer kept.", None)),
+        Err(NoChange::Fixed) => return Some(Told::because(strings, couldnt, Some("this change can’t be reverted"))),
         Err(NoChange::Call(error)) => {
             let mut told = refused(strings, couldnt, error);
             // Nothing was done then, and the file is why.
@@ -640,17 +643,17 @@ pub fn turn_told(strings: &Strings, again: bool, answer: &Result<TurnFiles, NoCh
     let line = match (some, again, count) {
         (true, false, 0) => strings.t("Partly undone").into_owned(),
         (true, true, 0) => strings.t("Partly reapplied").into_owned(),
-        (true, false, _) => counted("Partly undone · {{count}} files left alone"),
-        (true, true, _) => counted("Partly reapplied · {{count}} files left alone"),
+        (true, false, _) => counted("Partly undone, and {{count}} files were left as they are"),
+        (true, true, _) => counted("Partly reapplied, and {{count}} files were left as they are"),
         (false, false, 0) => strings.t("Nothing undone").into_owned(),
         (false, true, 0) => strings.t("Nothing reapplied").into_owned(),
-        (false, false, _) => counted("Nothing undone · {{count}} files left alone"),
-        (false, true, _) => counted("Nothing reapplied · {{count}} files left alone"),
+        (false, false, _) => counted("Nothing was undone, and {{count}} files were left as they are"),
+        (false, true, _) => counted("Nothing was reapplied, and {{count}} files were left as they are"),
     };
     if result.not_covered_scopes.iter().any(|scope| scope == "shared_folder_command_changes") {
         about.push(About { name: strings.t(SHARED_FOLDER).into_owned(), tag: None });
     }
-    Some(Told { line, about })
+    Some(Told { line, why: None, about })
 }
 
 fn left_alone(status: &str, again: bool) -> Option<&'static str> {
@@ -687,6 +690,10 @@ mod tests {
 
     fn en() -> Strings {
         Strings::new(Locale::En)
+    }
+
+    fn said(line: &str, why: Option<&str>) -> Told {
+        Told { line: line.into(), why: why.map(str::to_owned), about: Vec::new() }
     }
 
     fn rpc(data: Value) -> ClientError {
@@ -775,17 +782,17 @@ mod tests {
     fn a_conversation_that_cannot_go_back_says_why() {
         let Outlook::Undo(mut closed) = preview(json!([]), false) else { unreachable!() };
         closed.choices[0] = serde_json::from_value(json!({ "mode": "conversationOnly", "available": false, "reasons": ["pendingUndo"] })).unwrap();
-        assert_eq!(question(&en(), &Outlook::Undo(closed), false).unwrap_err().line, "Couldn’t undo · Another undo is running");
+        assert_eq!(question(&en(), &Outlook::Undo(closed), false).unwrap_err().short(), "Couldn’t undo: Another undo is running");
 
         let ineligible = |reason: &str| {
             let detail = json!({ "type": "undoIneligible", "reason": reason });
             undo_refused(&en(), &rpc(json!({ "reason": "domainError", "domain": "session", "code": "x", "message": "raw", "detail": detail })))
         };
-        assert_eq!(ineligible("midTurnSteer").line, "Can’t undo to this message · it was sent during a turn");
-        assert_eq!(ineligible("notTurnStart"), Told { line: "Can’t undo to this message".into(), about: vec![] });
+        assert_eq!(ineligible("midTurnSteer"), said("Can’t undo to this message", Some("it was sent during a turn")));
+        assert_eq!(ineligible("notTurnStart"), said("Can’t undo to this message", None));
         let running = rpc(json!({ "reason": "preconditionFailed", "expected": "idle", "actual": "running" }));
-        assert_eq!(undo_refused(&en(), &running).line, "Couldn’t undo · the turn is still running");
-        assert_eq!(undo_refused(&en(), &ClientError::ConnectionLost).line, "Couldn’t undo · connection lost");
+        assert_eq!(undo_refused(&en(), &running), said("Couldn’t undo", Some("the turn is still running")));
+        assert_eq!(undo_refused(&en(), &ClientError::ConnectionLost), said("Couldn’t undo", Some("connection lost")));
         let unknown = undo_refused(&en(), &rpc(json!({ "reason": "domainError", "domain": "session", "message": "The disk is full." })));
         assert_eq!(unknown.short(), "Couldn’t undo: The disk is full.");
     }
@@ -801,16 +808,17 @@ mod tests {
         let refusals = json!([{ "reason": "changedByUser", "paths": ["two.txt"], "detail": "file on disk was modified after this turn" }]);
         let some = answer(json!({ "outcome": { "kind": "committed" }, "unrevertedPaths": ["two.txt", "three.txt"], "unrevertedRefusals": refusals }));
         let Some(Left::Over(told)) = left(&en(), &some) else { panic!("{some:?}") };
-        assert_eq!(told.line, "Conversation undone · some files were left as they are");
+        assert_eq!((told.line.as_str(), told.why.as_deref()), ("Conversation undone", Some("some files were left as they are")));
+        assert_eq!(told.short(), "Conversation undone: some files were left as they are (two.txt: Changed by hand, three.txt)");
         assert_eq!(lines(&told.about), [("two.txt", Some("Changed by hand")), ("three.txt", None)]);
 
         assert_eq!(left(&en(), &answer(json!({ "outcome": { "kind": "abandoned", "reason": "userAbandoned" } }))), None, "the person asked for that");
         let none = left(&en(), &answer(json!({ "outcome": { "kind": "abandoned", "reason": "noRevertableFiles" } })));
-        assert_eq!(none, Some(Left::Over(Told { line: "Couldn’t undo · no file can be reverted".into(), about: vec![] })));
+        assert_eq!(none, Some(Left::Over(said("Couldn’t undo", Some("no file can be reverted")))));
         let jobs = json!([{ "id": "j1", "label": "cargo watch" }]);
         let stuck = answer(json!({ "outcome": { "kind": "needsAttention", "reason": "backgroundWorkNotStopped", "jobs": jobs, "detail": "job j1" } }));
         let Some(Left::Stuck(told)) = left(&en(), &stuck) else { panic!("{stuck:?}") };
-        assert_eq!(told.short(), "Couldn’t finish the undo · background work didn’t stop: cargo watch");
+        assert_eq!(told.short(), "Couldn’t finish the undo: background work didn’t stop (cargo watch)");
 
         let state = |phase: &str| -> PendingUndoState {
             serde_json::from_value(json!({ "opId": "o", "position": "p", "mode": "conversationOnly", "phase": phase })).unwrap()
@@ -834,13 +842,16 @@ mod tests {
             { "path": "c.bin", "status": "not_captured", "excludedReason": "over_size_limit" },
         ]);
         let told = turn_told(&en(), false, &done("partial", some.clone())).unwrap();
-        assert_eq!(told.line, "Partly undone · 2 files left alone");
+        assert_eq!(told.line, "Partly undone, and 2 files were left as they are");
         assert_eq!(lines(&told.about), [("b.rs", Some("changed after this turn")), ("c.bin", Some("over the 2 MiB file limit"))]);
         let again = turn_told(&en(), true, &done("unchanged", json!([some[1]]))).unwrap();
-        assert_eq!((again.line.as_str(), lines(&again.about)), ("Nothing reapplied · 1 file left alone", vec![("b.rs", Some("changed after the undo"))]));
+        assert_eq!(
+            (again.line.as_str(), lines(&again.about)),
+            ("Nothing was reapplied, and 1 file was left as it is", vec![("b.rs", Some("changed after the undo"))])
+        );
 
         let refused = turn_told(&en(), false, &Err(NoChange::Call(turn_refusal("changedAfterTurn", Some("one.txt"))))).unwrap();
-        assert_eq!(refused.short(), "Couldn’t undo · a file changed after this turn: one.txt", "and not what git printed");
+        assert_eq!(refused.short(), "Couldn’t undo: a file changed after this turn (one.txt)", "and not what git printed");
         assert_eq!(turn_told(&en(), true, &Err(NoChange::Gone)).unwrap().line, "This turn’s change record is no longer kept.");
     }
 

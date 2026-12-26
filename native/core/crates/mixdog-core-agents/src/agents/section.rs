@@ -23,6 +23,7 @@ use super::AgentDefinitions;
 use super::AgentEffects;
 use super::OwnedRoutines;
 use super::catalog_json::listing;
+use super::is_contact;
 
 /// [`AgentEffects`] that also wakes the `agents` section after a definition changed.
 pub struct AnnouncingEffects {
@@ -55,6 +56,13 @@ impl AgentEffects for AnnouncingEffects {
 /// `AgentLifecycle::listed` here once the home sessions it needs exist, which is after the
 /// section's task started; a build before that tells nobody (the bind wakes the task for one more).
 pub type ListedHook = Arc<dyn Fn(Value) + Send + Sync>;
+
+/// The agents of `catalog` that a conversation can give work to and that no plugin brings: on, no fixed service and no bot.
+pub fn delegatable_ids(catalog: &Value) -> Vec<String> {
+    let on = |row: &&Value| row["locked"] != true && row["disabled"] != true;
+    let rows = catalog.as_array().into_iter().flatten().filter(on);
+    rows.filter_map(|row| Some((row["id"].as_str()?, row["kind"].as_str()))).filter(|(id, kind)| !is_contact(id, *kind)).map(|(id, _)| id.to_owned()).collect()
+}
 
 /// One build of the catalog: its list is pushed when it differs from the last one pushed (the list, not the catalog:
 /// a section value holding every agent's instructions outgrows what a section carries, and the clients then show no
@@ -110,6 +118,20 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn work_can_be_given_to_the_agents_that_are_on_and_no_bot_or_fixed_service() {
+        let catalog = json!([
+            { "id": "explore", "locked": true, "disabled": false },
+            { "id": "worker", "kind": null, "disabled": false },
+            { "id": "reviewer", "kind": null, "disabled": true },
+            { "id": "mine", "kind": "agent", "disabled": false },
+            { "id": "ann", "kind": "bot", "disabled": false },
+            { "id": "demo:review", "kind": "agent", "locked": true, "disabled": false },
+        ]);
+        assert_eq!(delegatable_ids(&catalog), ["worker", "mine"]);
+        assert!(delegatable_ids(&Value::Null).is_empty());
+    }
 
     // Node ran the agent-home retire and the greeting reconcile on every `listAgents`, changed
     // result or not; the section pushes only a change.

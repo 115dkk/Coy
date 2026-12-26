@@ -33,6 +33,7 @@ use super::route_surface::PrepareTools;
 use super::route_surface::PreparedTools;
 use super::route_surface::is_agent_owner;
 use super::rules::RulesPolicy;
+use super::session_plugins::withheld;
 use super::session_tools::Resolve;
 use super::session_tools::SessionMcp;
 use super::session_tools::SkillsListed;
@@ -116,7 +117,7 @@ impl ResumeTools {
         let scope = header_scope(header);
         let tools = resolve(
             &self.pool,
-            self.mcp.tools(scope, &cwd),
+            self.mcp.tools(scope, &cwd, &withheld(header)),
             &Resolve {
                 tool_spec: Some(&tool_spec),
                 model,

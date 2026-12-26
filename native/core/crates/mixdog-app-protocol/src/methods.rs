@@ -1793,6 +1793,15 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
+    /// Who goes on when a safeguard of a provider has stopped an answer (ADR 0037).
+    ConfigGetWhenStopped => "config/getWhenStopped" {
+        params: ConfigGetWhenStoppedParams,
+        result: v2::stopped::WhenStoppedSettings,
+        scope: thread_or_shared_read(thread_id, "config"),
+        class: C1,
+        mutation: none,
+        origins: [Local],
+    },
     /// Today's session read action `getCompactionSettings`.
     ConfigGetCompactionSettings => "config/getCompactionSettings" {
         params: ConfigGetCompactionSettingsParams,
@@ -1995,6 +2004,16 @@ crate::client_request_definitions! {
     ConfigSetPromptCacheSettings => "config/setPromptCacheSettings" {
         params: ConfigSetPromptCacheSettingsParams,
         result: v2::cache::PromptCacheSettings,
+        scope: thread_or_global(thread_id, "config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local],
+    },
+    /// Changes who goes on when a safeguard has stopped an answer; answers the choice as it is then. The picked model is asked for at its
+    /// provider, so a model that nobody can ask is refused here.
+    ConfigSetWhenStopped => "config/setWhenStopped" {
+        params: ConfigSetWhenStoppedParams,
+        result: v2::stopped::WhenStoppedSettings,
         scope: thread_or_global(thread_id, "config"),
         class: C2,
         mutation: op(Config),
@@ -2246,6 +2265,15 @@ crate::client_request_definitions! {
     /// Today's session configure action `setExtensionScope`.
     ConfigSetExtensionScope => "config/setExtensionScope" {
         params: ConfigSetExtensionScopeParams,
+        result: JsonValue,
+        scope: thread_or_global(thread_id, "config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Say which agents have a plugin.
+    ConfigSetExtensionAgents => "config/setExtensionAgents" {
+        params: ConfigSetExtensionAgentsParams,
         result: JsonValue,
         scope: thread_or_global(thread_id, "config"),
         class: C2,
@@ -3434,6 +3462,15 @@ crate::client_request_definitions! {
     /// Switch automatic updates on or off for one marketplace or standalone plugin.
     PluginsSetAutoUpdate => "plugins/setAutoUpdate" {
         params: PluginsSetAutoUpdateParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Ask a model which agents need which plugins, and show it or take it over.
+    PluginsAllotAgents => "plugins/allotAgents" {
+        params: PluginsAllotAgentsParams,
         result: JsonValue,
         scope: thread_or_none(thread_id),
         class: C2,

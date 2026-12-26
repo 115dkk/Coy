@@ -15,6 +15,7 @@ use super::DiffDocument;
 use super::source::{Change, Reading, What};
 use crate::strings::t;
 use crate::theme::AppTheme;
+use crate::widgets::{self, fact};
 
 /// One is not drawn larger than this.
 const WIDEST: f32 = 480.;
@@ -212,7 +213,8 @@ impl DiffDocument {
             None if shown.is_some_and(|shown| shown.slow) => (t(cx, "Loading…").into_any_element(), None),
             None => (div().size(px(32.)).into_any_element(), None),
         };
-        let line = h_flex().gap(px(8.)).children(caption.map(|caption| div().text_color(app.text).child(caption))).children(about);
+        let caption = caption.map(|caption| fact(caption).ink(app.text));
+        let line = widgets::facts(caption.into_iter().chain(about.into_iter().flatten().map(fact)));
         let plate = div().max_w(px(room)).p(px(PLATE - 1.)).rounded(app.radius_lg).border_1().border_color(app.border_muted).bg(app.bg_layer_1);
         v_flex().flex_none().items_start().gap(px(6.)).child(line).child(plate.child(inside))
     }

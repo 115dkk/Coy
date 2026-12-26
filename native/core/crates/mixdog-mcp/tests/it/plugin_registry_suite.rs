@@ -131,6 +131,7 @@ impl ExtensionHost for Host {
 struct Registry {
     base: PathBuf,
     log: Log,
+    config: Arc<Config>,
     service: PluginsService,
 }
 
@@ -145,8 +146,8 @@ fn registry_with(git: Arc<dyn GitRunner>) -> (tempfile::TempDir, Registry) {
     let config = Arc::new(Config { agent: Mutex::new(Map::new()), log: Arc::clone(&log) });
     let host = Arc::new(Host { log: Arc::clone(&log), cwd: base.join("work") });
     let admin = Arc::new(PluginAdmin::new(base.join("data"), git, Arc::new(|| {})));
-    let service = PluginsService::new(admin, Arc::new(DeclarationCache::new()), config, host, mixdog_rt::testing::tokens().maintenance_io);
-    (scratch, Registry { base, log, service })
+    let service = PluginsService::new(admin, Arc::new(DeclarationCache::new()), config.clone(), host, mixdog_rt::testing::tokens().maintenance_io);
+    (scratch, Registry { base, log, config, service })
 }
 
 impl Registry {
@@ -247,3 +248,6 @@ async fn a_removed_plugin_leaves_the_registry_and_what_cannot_be_done_is_refused
 
 #[path = "marketplace_suite.rs"]
 mod marketplace_suite;
+
+#[path = "allotment_suite.rs"]
+mod allotment_suite;

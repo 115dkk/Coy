@@ -27,6 +27,7 @@ import dev.dkk115.coy.core.ContextSize
 import dev.dkk115.coy.core.ContextUse
 import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.add
+import dev.dkk115.coy.core.FakeCore.Companion.far
 import dev.dkk115.coy.core.FakeCore.Companion.person
 import dev.dkk115.coy.core.FakeCore.Companion.reply
 import dev.dkk115.coy.core.FakeCore.Companion.request
@@ -34,6 +35,8 @@ import dev.dkk115.coy.core.FakeCore.Companion.row
 import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
 import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.FakeCore.Companion.state
+import dev.dkk115.coy.core.FakeCore.Companion.stepItem
+import dev.dkk115.coy.core.FakeCore.Companion.steps
 import dev.dkk115.coy.core.PhoneFailure
 import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Plan
@@ -43,6 +46,7 @@ import dev.dkk115.coy.core.Question
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
 import dev.dkk115.coy.core.SessionEdit
+import dev.dkk115.coy.core.StepState
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.store.Drafts
@@ -231,6 +235,25 @@ class AppTest {
         assertEquals("it is shown once", 1, rule.onAllNodesWithText("Go on 계속").fetchSemanticsNodes().size)
     }
 
+    @Test
+    fun `how far a task is stands in the list and over the field`() {
+        tell { sessions(add(0, session("a", "Release", working = true, far = far(3, 8)), session("b", "Fonts", working = true))) }
+        assertTrue("heard as words", shows("Steps done: 3 of 8"))
+        assertEquals("one that says nothing has nothing", 1, rule.onAllNodesWithText("Steps done", substring = true).fetchSemanticsNodes().size)
+        rule.onNodeWithText("Release").performClick()
+        settle()
+        val all = listOf(stepItem("Read", StepState.DONE), stepItem("Move", StepState.DROPPED), stepItem("Write", StepState.IN_HAND), stepItem("Publish"))
+        tell { rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state(working = true, steps = steps("One" to all.take(3), "Two" to all.drop(3)))) }
+        until("the line") { shows("Steps done: 1 of 3, Write") }
+        rule.onNodeWithText("Steps done: 1 of 3, Write").performClick()
+        settle()
+        for (words in listOf("One", "Two", "Publish", "Move", "Dropped step", "Steps done: 1")) {
+            rule.onNodeWithText(words, useUnmergedTree = true).assertExists()
+        }
+        tell { rows("a", state = state()) }
+        until("the end of the list") { !shows("Publish") && !shows("Steps done: 1") }
+    }
+
     private val plan =
         Plan(
             listOf(PlanLimit(5 * 3_600_000, "", emptyList(), 62u, false, null), PlanLimit(168 * 3_600_000, "", listOf("Fable"), 7u, true, null)),
@@ -266,7 +289,7 @@ class AppTest {
     fun `a limit that is nearly used up is seen at the ring, and the sheet says what is left`() {
         uses(use(), plan)
         assertEquals("nobody has looked", 0, asked("plan a") + asked("sizes a"))
-        rule.onNodeWithContentDescription("Context 62% used. Nearly used up: 7d\u00a0\u00b7 Fable (7% left)").performClick()
+        rule.onNodeWithContentDescription("Context 62% used. Nearly used up: 7d Fable (7% left)").performClick()
         settle()
         assertEquals(listOf(1, 1), listOf("plan a", "sizes a").map(::asked))
         for (words in listOf("310k / 500k", "62% left", "\$12.50 left")) rule.onNodeWithText(words, useUnmergedTree = true).assertIsDisplayed()

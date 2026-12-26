@@ -34,6 +34,8 @@ use serde_json::{Map, Value, json};
 use super::agent_dispatch::PrepareSpec;
 use super::agent_world::{RouteWindows, resolve_runtime_spec};
 use super::dispatch_sessions::{AdmittedHeader, AgentRoutes, admit_stamped_header_with_windows, apply_fallback_to_preset, rebind_fallback_context};
+use super::session_plugins::withheld;
+use super::session_tools::{SessionMcp, header_scope};
 use super::unattended::UnattendedRunRegistry;
 
 /// `runOfSession(creator)` (`human-gate/delegation.mjs:96`): the schedule or webhook run a
@@ -75,6 +77,8 @@ pub struct DirectorySpawnWorld {
     pub windows: Arc<dyn RouteWindows>,
     pub statusline: Arc<dyn RouteStatusline>,
     pub runs: Arc<dyn SessionRuns>,
+    /// The connected servers' tools: a plugin's own agent has those of its plugin, also when its creator goes without it.
+    pub mcp: Arc<dyn SessionMcp>,
 }
 
 fn text(value: Option<&Value>) -> String {
@@ -351,9 +355,30 @@ fn plugin_model<'a>(provider: &str, parent: &'a str, model: Option<&str>, models
     }
 }
 
-fn plugin_tools(parent: &Header, role: &mixdog_mcp::claude_components::PluginAgent, policy: &mixdog_tools::policy::SessionSurface) -> Vec<String> {
+/// The definitions of the tools of `plugin`'s servers when `parent` goes without the plugin.
+fn withheld_docs(parent: &Header, plugin: &str, mcp: &dyn SessionMcp) -> Vec<Value> {
+    if !withheld(parent).iter().any(|held| held == plugin) {
+        return Vec::new();
+    }
+    let (scope, cwd) = (header_scope(parent), super::resume_tools::header_cwd(parent));
+    let others: Vec<String> = mcp.tools(scope, &cwd, &[plugin.to_owned()]).iter().map(|tool| tool.spec().name.clone()).collect();
+    mcp.tools(scope, &cwd, &[]).iter().filter(|tool| !others.contains(&tool.spec().name)).map(super::surface_host::tool_doc).collect()
+}
+
+/// The tools of a plugin's agent: those of its parent and, besides, `own` (its plugin's, which the parent may go without), as far
+/// as the parent's policy and the agent's own lists let them through.
+fn plugin_tools(
+    parent: &Header,
+    role: &mixdog_mcp::claude_components::PluginAgent,
+    policy: &mixdog_tools::policy::SessionSurface,
+    own: &[Value],
+) -> Vec<String> {
     let mut names = Vec::new();
-    for doc in ["tools", "deferredToolCatalog", "deferredLateToolCatalog"].iter().filter_map(|k| parent.get(*k)?.as_array()).flatten() {
+    let mut policy = policy.clone();
+    if let Some(connected) = &mut policy.mcp_names {
+        connected.extend(own.iter().filter_map(|doc| doc["name"].as_str()).map(str::to_owned));
+    }
+    for doc in ["tools", "deferredToolCatalog", "deferredLateToolCatalog"].iter().filter_map(|k| parent.get(*k)?.as_array()).flatten().chain(own) {
         let Some(name) = doc["name"].as_str() else { continue };
         let listed = |list: &[String]| list.iter().any(|t| name.eq_ignore_ascii_case(t));
         if name.starts_with("mcp__") && policy.mcp_names.as_deref().is_some_and(|mcp| !listed(mcp)) {
@@ -544,7 +569,7 @@ impl SpawnWorld for DirectorySpawnWorld {
                 .handle(&ThreadId::from(parent.as_str()))
                 .map(|handle| handle.surface().borrow().clone())
                 .unwrap_or_else(|| Arc::new(mixdog_tools::policy::SessionSurface::from_header(creator, vec![])));
-            header.insert("schemaAllowedTools".into(), json!(plugin_tools(creator, &role, &policy)));
+            header.insert("schemaAllowedTools".into(), json!(plugin_tools(creator, &role, &policy, &withheld_docs(creator, &role.plugin, &*self.mcp))));
             header.insert("pluginRole".into(), json!(format!("# Agent Role Catalog\n\n## {agent}\n\n{}", role.body)));
         }
         let now = json!(self.directory.deps().clock.now_ms());
@@ -629,13 +654,73 @@ mod tests {
             deny: vec![],
         };
         let policy = mixdog_tools::policy::SessionSurface::from_header(parent.as_object().unwrap(), vec![]);
-        let tools = |role: &mixdog_mcp::claude_components::PluginAgent| plugin_tools(parent.as_object().unwrap(), role, &policy);
+        let tools = |role: &mixdog_mcp::claude_components::PluginAgent| plugin_tools(parent.as_object().unwrap(), role, &policy, &[]);
         assert_eq!(tools(&role), ["read", "grep"]);
         role.allow = Some(vec!["read".into(), "write".into(), "grep".into()]);
         role.deny.push("read".into());
         assert_eq!(tools(&role), ["grep"]);
         role.allow = Some(vec![]);
         assert!(tools(&role).is_empty());
+    }
+
+    /// A plugin's own agent has the tools of its plugin's servers although its creator goes without the plugin (docs/adr/0035),
+    /// as far as the creator's policy and its own lists let them through; no tool of another withheld plugin comes along.
+    #[test]
+    fn a_plugins_agent_has_its_plugins_servers_when_its_creator_goes_without_them() {
+        use mixdog_core_api::domain::tool::{Tool, ToolAnnotations, ToolContext, ToolOutcome, ToolOutput, ToolSpec};
+        struct Named(ToolSpec);
+        #[async_trait]
+        impl Tool for Named {
+            fn spec(&self) -> &ToolSpec {
+                &self.0
+            }
+            async fn call(&self, _: &ToolContext, _: Value) -> ToolOutcome {
+                Ok(ToolOutput::default())
+            }
+        }
+        fn named(name: String) -> Arc<dyn Tool> {
+            Arc::new(Named(ToolSpec {
+                name,
+                title: None,
+                aliases: Vec::new(),
+                description: String::new(),
+                trigger: None,
+                public: true,
+                input_schema: json!({ "type": "object" }),
+                annotations: ToolAnnotations::default(),
+                parallel_safe: true,
+                exclusive_with: Vec::new(),
+            }))
+        }
+        struct Servers;
+        impl SessionMcp for Servers {
+            fn tools(&self, scope: Option<&str>, _: &std::path::Path, withheld: &[String]) -> Vec<Arc<dyn Tool>> {
+                assert_eq!(scope, Some("scope-1"), "the servers of the creator's scope");
+                let given = ["own", "pdf", "office"].into_iter().filter(|id| !withheld.iter().any(|held| held == id));
+                given.flat_map(|id| [format!("mcp__{id}__read"), format!("mcp__{id}__write")]).map(named).collect()
+            }
+        }
+        let parent = |opened: &[&str]| {
+            json!({ "mcpScopeId": "scope-1", "tools": [{ "name": "read" }], "deferredToolCatalog": [{ "name": "mcp__own__read" }],
+                "deferredMcpToolNames": ["mcp__own__read"], "disallowedTools": ["mcp__pdf__write"], "withheldPlugins": ["pdf", "office"], "openedPlugins": opened })
+        };
+        let mut role = mixdog_mcp::claude_components::PluginAgent {
+            plugin: "pdf".into(),
+            id: "pdf:reader".into(),
+            description: String::new(),
+            body: String::new(),
+            model: None,
+            allow: None,
+            deny: vec![],
+        };
+        let tools = |parent: &Value, role: &mixdog_mcp::claude_components::PluginAgent| {
+            let parent = parent.as_object().unwrap();
+            plugin_tools(parent, role, &mixdog_tools::policy::SessionSurface::from_header(parent, vec![]), &withheld_docs(parent, &role.plugin, &Servers))
+        };
+        assert_eq!(tools(&parent(&[]), &role), ["read", "mcp__own__read", "mcp__pdf__read"]);
+        role.allow = Some(vec!["mcp__pdf__read".into(), "mcp__office__read".into()]);
+        assert_eq!(tools(&parent(&[]), &role), ["mcp__pdf__read"]);
+        assert!(withheld_docs(parent(&["pdf"]).as_object().unwrap(), "pdf", &Servers).is_empty(), "its creator has them itself");
     }
 
     /// `internal-agents.mjs:164`: a read-locked internal agent keeps `read`; a user agent takes the

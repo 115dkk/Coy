@@ -2,10 +2,8 @@
 //! goes on turn after turn until it is reached, it gives up, or its time is used up (`mixdog-core-goal`). The form to set or change one stands in
 //! the same place.
 
-use std::time::Duration;
-
 use coy_i18n::{Arg, Strings};
-use coy_presentation::{GoalState, SessionGoal};
+use coy_presentation::{GoalState, Pace, STANDS_STILL, SessionGoal};
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
@@ -15,9 +13,9 @@ use gpui_kit::*;
 use crate::fonts;
 use crate::strings::{I18n, elapsed, now_ms, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 use crate::workbench::side::{reachable, small_button};
-use crate::working_mark::WorkingMark;
+use crate::working_mark::{self, WorkingMark};
 
 /// How long it may take, in minutes; 0 for as long as it needs. The last is the longest that the core takes but for that, 7 days.
 const LIMITS: [u32; 6] = [30, 60, 3 * 60, 8 * 60, 24 * 60, 0];
@@ -25,10 +23,6 @@ const LIMITS: [u32; 6] = [30, 60, 3 * 60, 8 * 60, 24 * 60, 0];
 const FIRST_LIMIT: u32 = 60;
 /// The longest that the core takes.
 const LONGEST: usize = 4000;
-/// Between the facts of the line, clearly wider than between words.
-const BETWEEN: f32 = 14.;
-/// Between two turns of a goal nothing works for a moment. Only after this the line says that it stands still.
-const STANDS_STILL: Duration = Duration::from_millis(2500);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GoalAct {
@@ -57,6 +51,8 @@ struct Form {
 pub struct GoalStrip {
     goal: Option<SessionGoal>,
     form: Option<Form>,
+    /// Whether anybody is at the steps whose line stands below the goal's.
+    steps: Option<Pace>,
     /// The agent does nothing now, and nothing that it waits for goes on.
     rests: bool,
     stands_still: Option<Task<()>>,
@@ -102,8 +98,8 @@ fn limit_words(strings: &Strings, minutes: u32) -> String {
 
 impl GoalStrip {
     /// `rests`: neither a turn nor anything that it waits for goes on in the session.
-    pub fn set(&mut self, goal: Option<SessionGoal>, rests: bool, enabled: bool, cx: &mut Context<Self>) {
-        if self.goal == goal && self.rests == rests && self.enabled == enabled {
+    pub fn set(&mut self, goal: Option<SessionGoal>, steps: Option<Pace>, rests: bool, enabled: bool, cx: &mut Context<Self>) {
+        if self.goal == goal && self.steps == steps && self.rests == rests && self.enabled == enabled {
             return;
         }
         if self.rests != rests {
@@ -118,7 +114,7 @@ impl GoalStrip {
                 });
             }));
         }
-        (self.goal, self.rests, self.enabled) = (goal, rests, enabled);
+        (self.goal, self.steps, self.rests, self.enabled) = (goal, steps, rests, enabled);
         cx.notify();
     }
 
@@ -227,8 +223,10 @@ impl GoalStrip {
         let is_still = self.is_still && self.rests && goal.state == GoalState::Active;
         let works = goal.state == GoalState::Active && !is_still;
         let small = |icon: IconName, ink: Hsla| Icon::new(icon).size(px(13.)).flex_none().text_color(ink).into_any_element();
+        // While somebody is at the steps, their ring moves below it, and one mark that moves is enough.
+        let below = self.steps == Some(Pace::GoesOn);
         let mark = match &goal.state {
-            GoalState::Active if works && !self.rests => WorkingMark::new(app.status_running).with_size(Size::XSmall).into_any_element(),
+            GoalState::Active if works && !self.rests && !below => WorkingMark::new(app.status_running).with_size(Size::XSmall).into_any_element(),
             GoalState::Active | GoalState::Paused => Icon::new(Lucide::Goal).size(px(14.)).flex_none().text_color(app.icon_muted).into_any_element(),
             GoalState::Asks => small(IconName::TriangleAlert, app.status_needs_you),
             GoalState::Blocked(_) | GoalState::OutOfUsage | GoalState::OutOfTime => small(IconName::TriangleAlert, app.warning),
@@ -261,12 +259,16 @@ impl GoalStrip {
         let words = div().id("goal-words").min_w_0().flex_1().truncate().text_color(app.text_soft).child(goal.words.replace('\n', " "));
         let words = words.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(full.clone()).max_w(px(420.)).build(window, cx));
         let head = h_flex().w_full().min_h(px(30.)).gap(px(8.)).pl(px(8.)).text_size(app.font_meta).text_color(app.text_muted);
+        // Over the line of the steps, the marks and the words of both stand one below the other.
+        let mark = if self.steps.is_some() { h_flex().size(px(14.)).flex_none().justify_center().child(mark).into_any_element() } else { mark };
         let head = head.child(mark).child(div().flex_none().child(t(cx, "Goal"))).child(words);
-        // The mark's steps draw the time anew.
+        // The mark's steps draw the time anew, also when it is not this mark that moves.
+        if below {
+            working_mark::turned(cx);
+        }
         let Standing { state, turns, time } = standing(&strings, goal, is_still, now_ms());
-        let mut facts = h_flex().flex_none().gap(px(BETWEEN)).child(div().font_weight(fonts::LABEL).text_color(app.text_soft).child(state));
-        facts.style().text.font_features = Some(fonts::figures());
-        let head = head.child(facts.children(turns).children(time)).child(h_flex().flex_none().children(buttons));
+        let facts = widgets::facts_at_end([fact(state).counts(app.text_soft)].into_iter().chain([turns, time].into_iter().flatten().map(fact)));
+        let head = head.child(facts).child(h_flex().flex_none().children(buttons));
         let why = why.map(|why| {
             let line = div().id("why").w_full().pl(px(29.)).pr(px(8.)).pb(px(6.)).max_h(px(96.)).overflow_y_scroll();
             line.text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_soft).child(why)

@@ -87,6 +87,8 @@ import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
 import dev.dkk115.coy.ui.parts.Deciding
 import dev.dkk115.coy.ui.parts.Edge
+import dev.dkk115.coy.ui.parts.Fact
+import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Hairline
 import dev.dkk115.coy.ui.parts.Icons
@@ -99,7 +101,9 @@ import dev.dkk115.coy.ui.parts.TouchSize
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.calmTaps
+import dev.dkk115.coy.ui.parts.facts
 import dev.dkk115.coy.ui.parts.icon
+import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.name
 import dev.dkk115.coy.ui.parts.rememberNow
 import dev.dkk115.coy.ui.theme.Coy
@@ -203,6 +207,7 @@ fun ConversationScreen(
     val colors = Coy.colors
     var step by remember { mutableStateOf<Row?>(null) }
     var uses by remember { mutableStateOf(false) }
+    var plans by remember { mutableStateOf(false) }
     val about = talk.conversation?.about
     val send = {
         following.follows = true
@@ -214,7 +219,7 @@ fun ConversationScreen(
             .background(colors.sheet)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
-        val place = listOfNotNull(talk.computer?.name?.takeIf { talk.several }, talk.folder?.let(::folderName)).joinToString(CoreText.AND)
+        val place = facts(talk.computer?.name?.takeIf { talk.several }, talk.folder?.let(::folderName)).map { it.copy(givesWay = true) }
         TopBar(
             talk.title,
             text(R.string.back),
@@ -223,8 +228,8 @@ fun ConversationScreen(
                 val computer = talk.computer
                 if (computer != null && !computer.there) {
                     LinkLine(computer, lines = 2)
-                } else if (place.isNotEmpty()) {
-                    Text(place, color = colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Facts(place, color = colors.muted, style = Type.meta, lines = 1)
                 }
             },
             end = {
@@ -261,7 +266,7 @@ fun ConversationScreen(
             ToEnd(following, Modifier.align(Alignment.BottomCenter))
         }
         if (field != null && (talk.conversation?.state != Reading.Gone || talk.cells.isEmpty())) {
-            Foot(talk, field, actions, send)
+            Foot(talk, field, actions, send, onProgress = { plans = true })
         } else if (field != null) {
             Text(
                 text(R.string.conversation_gone),
@@ -278,6 +283,10 @@ fun ConversationScreen(
         StepSheet(now, onClose = { step = null })
     }
     if (uses) UsageSheet(about?.use, about?.plan, talk.usage, actions.usage) { uses = false }
+    val progress = about?.progress
+    if (plans && progress != null) ProgressSheet(progress, talk.computer?.there == true) { plans = false }
+    // With the next request the list may go, and one that comes later is not to open by itself.
+    LaunchedEffect(progress == null) { if (progress == null) plans = false }
 }
 
 private fun List<Cell>.firstRow(id: String): Row? = firstNotNullOfOrNull { cell ->
@@ -399,7 +408,7 @@ private val FOOT = ReadingColumn - 24.dp
 
 /** What stands below the conversation and never scrolls away: a request, what waits, and the field. */
 @Composable
-private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend: () -> Unit) {
+private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend: () -> Unit, onProgress: () -> Unit) {
     val colors = Coy.colors
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(
@@ -413,18 +422,22 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val ask = talk.asks.firstOrNull()
-        if (ask == null && talk.working) WorkLine(talk)
+        // A request takes the room that a large text leaves, and comes first.
+        val progress = talk.conversation?.about?.progress?.takeIf { ask == null || !largeText }
+        // While the person types there is room for one line, and the ring says that it works.
+        if (ask == null && talk.working && !(typing && progress != null)) WorkLine(talk)
         val waiting = talk.conversation?.about?.waiting.orEmpty()
         if (waiting.isNotEmpty()) Later(waiting)
         if (ask != null) {
             if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
         }
         talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
+        if (progress != null) ProgressLine(progress, talk.computer?.there == true, typing, onProgress, Modifier.widthIn(max = FOOT))
         Composer(
             field,
             text(R.string.message_hint),
             onSend,
-            Modifier.padding(top = 6.dp).widthIn(max = FOOT),
+            Modifier.padding(top = if (progress == null) 6.dp else 0.dp).widthIn(max = FOOT),
             onStop = actions.stop.takeIf { talk.working && talk.computer?.there == true },
             files = FieldFiles(talk.pieces, talk.metered, talk.computer?.there == true, actions.pickFiles, actions.dropPiece, actions.files),
         )
@@ -440,14 +453,14 @@ private fun WorkLine(talk: Talk) {
     if (talk.computer?.there != true) return
     val doing = talk.conversation?.about?.doing
     val now = rememberNow()
-    val words = doing?.let { core.doing(it, null, now) } ?: text(R.string.working)
+    val words = doing?.let { core.doing(it, null, now) } ?: listOf(text(R.string.working))
     Row(
         Modifier.widthIn(max = FOOT).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 2.dp),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
         WorkingMark(size = 14.dp)
-        Text(words, color = Coy.colors.muted, style = Type.meta)
+        Facts(words.map { Fact(it) }, color = Coy.colors.muted, style = Type.meta)
     }
 }
 
@@ -494,7 +507,7 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
             ) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Glyph(asks.icon, size = 18.dp, tint = colors.warning)
-                    Text(asks.name(), Modifier.weight(1f), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Facts(asks.facts(), Modifier.weight(1f), style = Type.label, lines = 1)
                     if (talk.asks.size > 1) Text("1/${talk.asks.size}", color = colors.muted, style = Type.meta)
                     Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
                 }
@@ -552,7 +565,7 @@ private fun AskStrip(ask: Ask, onOpen: () -> Unit) {
             Alignment.CenterVertically,
         ) {
             Glyph(ask.request.asks.icon, size = 18.dp, tint = colors.warning)
-            Text(ask.request.asks.name(), Modifier.weight(1f), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Facts(ask.request.asks.facts(), Modifier.weight(1f), style = Type.label, lines = 1)
             Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
         }
     }

@@ -20,12 +20,12 @@ use crate::theme::AppTheme;
 pub const MINUTE: i64 = 60_000;
 
 /// How long the limit runs, and the models it is for when it is not for all of the provider's.
-pub fn name(limit: &Limit, strings: &Strings) -> String {
+pub fn name(limit: &Limit, strings: &Strings) -> Vec<String> {
     let span = match limit.span() {
         Span::Time(ms) => elapsed(strings, ms),
         Span::Named(name) => name.to_owned(),
     };
-    [span.as_str()].into_iter().filter(|span| !span.is_empty()).chain(limit.named()).collect::<Vec<_>>().join(" · ")
+    [span].into_iter().filter(|span| !span.is_empty()).chain(limit.named().map(str::to_owned)).collect()
 }
 
 /// When it starts anew.
@@ -213,10 +213,10 @@ mod tests {
     #[test]
     fn a_limit_is_named_by_its_time_and_its_models() {
         let ko = Strings::new(Locale::Ko);
-        assert_eq!([name(&limit("5h", "", None), &ko), name(&limit("weekly", "Opus", None), &ko)], ["5시간", "7일 · Opus"]);
-        let named = |label: &str| name(&limit(label, "", None), &ko);
+        assert_eq!([name(&limit("5h", "", None), &ko), name(&limit("weekly", "Opus", None), &ko)], [vec!["5시간"], vec!["7일", "Opus"]]);
+        let named = |label: &str| name(&limit(label, "", None), &ko).join(" | ");
         assert_eq!(["7D", "24H", "MONTH", "FLSH"].map(named), ["7일", "1일", "MONTH", "FLSH"]);
-        assert_eq!(["7D Fable", "7D Claude code", "GEMINI PRO"].map(named), ["7일 · Fable", "7일 · Claude code", "GEMINI PRO"]);
+        assert_eq!(["7D Fable", "7D Claude code", "GEMINI PRO"].map(named), ["7일 | Fable", "7일 | Claude code", "GEMINI PRO"]);
     }
 
     #[test]

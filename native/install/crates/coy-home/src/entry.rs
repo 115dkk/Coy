@@ -19,7 +19,7 @@ pub fn shows(entry: &str, root: &Path, version: &semver::Version) -> io::Result<
     write(entry, "DisplayVersion", &version)
 }
 
-fn write(entry: &str, name: &str, text: &str) -> io::Result<()> {
+pub(crate) fn write(entry: &str, name: &str, text: &str) -> io::Result<()> {
     let (entry, name, text) = (wide(entry), wide(name), wide(text));
     let bytes = size_of_val(&text[..]) as u32;
     // SAFETY: the names and the text end with a zero, and `bytes` is the size of the text with it.
@@ -29,7 +29,7 @@ fn write(entry: &str, name: &str, text: &str) -> io::Result<()> {
     }
 }
 
-fn read(entry: &str, name: &str) -> Option<String> {
+pub(crate) fn read(entry: &str, name: &str) -> Option<String> {
     let (entry, name) = (wide(entry), wide(name));
     // As long as any path can be.
     let mut text = vec![0_u16; 32 * 1024];
@@ -44,7 +44,7 @@ fn read(entry: &str, name: &str) -> Option<String> {
     String::from_utf16(&text).ok()
 }
 
-fn wide(text: &str) -> Vec<u16> {
+pub(crate) fn wide(text: &str) -> Vec<u16> {
     Path::new(text).as_os_str().encode_wide().chain([0]).collect()
 }
 

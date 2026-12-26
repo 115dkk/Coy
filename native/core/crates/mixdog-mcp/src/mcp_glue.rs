@@ -82,6 +82,8 @@ use crate::server::McpServer;
 use crate::server::Ready;
 use crate::server::ServerState;
 use crate::skill_catalog::SkillCatalog;
+use crate::skills::SkillRoot;
+use crate::skills::SkillSource;
 use crate::skills_service::SkillsService;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -374,26 +376,9 @@ impl McpGlue {
     /// registered plugin, and the package's own bundle (`defaults/`, a plugin root outside the
     /// registry), in that precedence. An unreadable registry contributes no plugin root, as in Node.
     pub fn skill_roots(admin: Arc<PluginAdmin>, builtin_plugin_root: PathBuf) -> crate::skill_catalog::SkillRoots {
-        use crate::skills::SkillRoot;
-        use crate::skills::SkillSource;
         Arc::new(move |lane| {
             let mut roots = vec![SkillRoot { dir: admin.data_dir().join("skills"), source: SkillSource::Global, plugin: None }];
-            for (id, root) in McpGlue::enabled_plugin_roots(&admin, lane) {
-                if !McpGlue::path_present(lane, &root) {
-                    continue;
-                }
-                if let Some(id) = &id
-                    && crate::claude_components::Plugin::at(lane, &root, id).is_some()
-                {
-                    roots.push(SkillRoot { dir: root, source: SkillSource::Plugin, plugin: Some(id.clone()) });
-                    continue;
-                }
-                roots.extend(McpGlue::existing_skills_roots(lane, &root).into_iter().map(|dir| SkillRoot {
-                    dir,
-                    source: SkillSource::Plugin,
-                    plugin: id.clone(),
-                }));
-            }
+            roots.extend(McpGlue::plugin_skill_roots(&admin, lane));
             roots.extend(McpGlue::existing_skills_roots(lane, &builtin_plugin_root).into_iter().map(|dir| SkillRoot {
                 dir,
                 source: SkillSource::Builtin,
@@ -401,6 +386,24 @@ impl McpGlue {
             }));
             roots
         })
+    }
+
+    /// The skill roots of the enabled plugins.
+    pub(crate) fn plugin_skill_roots(admin: &PluginAdmin, lane: &mixdog_rt::InLane<MaintenanceIo>) -> Vec<SkillRoot> {
+        let mut roots = Vec::new();
+        for (id, root) in McpGlue::enabled_plugin_roots(admin, lane) {
+            if !McpGlue::path_present(lane, &root) {
+                continue;
+            }
+            if let Some(id) = &id
+                && crate::claude_components::Plugin::at(lane, &root, id).is_some()
+            {
+                roots.push(SkillRoot { dir: root, source: SkillSource::Plugin, plugin: Some(id.clone()) });
+                continue;
+            }
+            roots.extend(McpGlue::existing_skills_roots(lane, &root).into_iter().map(|dir| SkillRoot { dir, source: SkillSource::Plugin, plugin: id.clone() }));
+        }
+        roots
     }
 
     fn path_present(lane: &mixdog_rt::InLane<MaintenanceIo>, path: &std::path::Path) -> bool {

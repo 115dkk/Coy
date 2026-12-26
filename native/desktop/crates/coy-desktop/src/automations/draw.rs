@@ -16,14 +16,9 @@ use crate::fonts::{self, CodeText};
 use crate::project;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 use crate::workbench::side::{BAND, band_button, reachable, small_button};
 use crate::working_mark::WorkingMark;
-
-/// Phrases that say several things of one time, kept apart by space alone.
-pub(super) fn apart(words: Vec<String>) -> Div {
-    h_flex().flex_wrap().gap_x(px(12.)).children(words.into_iter().map(|words| div().flex_none().child(words)))
-}
 
 impl AutomationsView {
     /// What it stands under, and what somebody can do about that.
@@ -76,7 +71,7 @@ impl AutomationsView {
         let title = div().min_w_0().truncate().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::LABEL).child(row.name.clone());
         let title = title.text_color(if row.on { app.text } else { app.text_muted });
         let when = match (row.when.words(&strings, now, row.zone), &row.when) {
-            (Some(words), _) => apart(words),
+            (Some(words), _) => widgets::facts_in_lines(words.into_iter().map(fact)),
             (None, When::Line(line)) => div().code_font(cx).child(line.clone()),
             (None, _) => div(),
         };
@@ -84,7 +79,8 @@ impl AutomationsView {
             let name = div().min_w_0().truncate().child(project::name(folder));
             h_flex().min_w_0().gap(px(4.)).child(icon(IconName::Folder, app.icon_muted)).child(name)
         });
-        let about = h_flex().w_full().flex_wrap().gap_x(px(12.)).gap_y(px(2.)).text_size(app.font_ui).line_height(app.line_ui).text_color(app.text_soft);
+        let about =
+            h_flex().w_full().flex_wrap().gap_x(widgets::BETWEEN).gap_y(px(2.)).text_size(app.font_ui).line_height(app.line_ui).text_color(app.text_soft);
         let about = about.child(h_flex().flex_none().gap(px(4.)).child(Icon::new(Lucide::CalendarClock).size(px(13.)).text_color(app.icon_muted)).child(when));
         let next = row.next().filter(|_| !matches!(row.when, When::Once(_))).map(|next| {
             let next = day_and_time(&strings, next, now, row.zone);

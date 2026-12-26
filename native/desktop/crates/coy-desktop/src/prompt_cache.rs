@@ -115,7 +115,7 @@ impl Core {
 }
 
 /// Whether the core does not know the call.
-fn is_missing(error: &ClientError) -> bool {
+pub fn is_missing(error: &ClientError) -> bool {
     matches!(error, ClientError::Rpc(body) if body.code == METHOD_NOT_FOUND)
 }
 

@@ -1,5 +1,6 @@
 //! The plugin methods of the runtime API (Node `session-runtime/resource-plugins-api.mjs`) and
-//! `config/setExtensionScope` (`resource-api.mjs`), served as one [`DomainService`].
+//! `config/setExtensionScope` (`resource-api.mjs`), served as one [`DomainService`]; and which agents have a plugin
+//! (`config/setExtensionAgents`, `plugins/allotAgents`: [`crate::allot_service`]).
 //!
 //! A plugin's MCP servers derive from the registry (`plugin_servers`), so each registry edit first
 //! adopts any copies an earlier enable action left in the config, then reconciles this process's
@@ -27,6 +28,8 @@ use serde_json::Value;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
+use crate::allot_service::AllotService;
+use crate::allot_service::Allotter;
 use crate::declaration_cache::DeclarationCache;
 use crate::plugin_admin::PluginAdmin;
 use crate::plugin_admin::clean;
@@ -59,6 +62,8 @@ const METHODS: &[&str] = &[
     "plugins/removePlugin",
     "plugins/reloadPlugins",
     "config/setExtensionScope",
+    "config/setExtensionAgents",
+    "plugins/allotAgents",
 ];
 
 /// The agent config the extension services read and write (`getConfig()` and
@@ -124,9 +129,11 @@ pub struct PluginsService {
     config: Arc<dyn ExtensionConfig>,
     host: Arc<dyn ExtensionHost>,
     maintenance: MaintenanceIo,
+    /// Which agents have a plugin (docs/adr/0035).
+    allotments: Arc<AllotService>,
 }
 
-fn domain_error(domain: &str, message: String) -> CoreError {
+pub(crate) fn domain_error(domain: &str, message: String) -> CoreError {
     CoreError::DomainError { domain: domain.into(), code: None, message: Some(message.into()), detail: None }
 }
 
@@ -219,7 +226,25 @@ impl PluginsService {
         host: Arc<dyn ExtensionHost>,
         maintenance: MaintenanceIo,
     ) -> Self {
-        Self { admin, declarations, config, host, maintenance }
+        let allotments = AllotService::new(admin.clone(), declarations.clone(), config.clone(), host.clone(), maintenance);
+        Self { admin, declarations, config, host, maintenance, allotments }
+    }
+
+    /// Binds the model that is asked who needs a plugin, and the agents (docs/adr/0035).
+    pub fn bind_allotter(&self, allotter: Arc<dyn Allotter>) {
+        self.allotments.bind(allotter);
+    }
+
+    /// The agents that can be started now, after every change of the list ([`AllotService::agents_listed`]).
+    pub fn agents_listed(&self, ids: impl IntoIterator<Item = String>) {
+        self.allotments.agents_listed(ids);
+    }
+
+    /// Asks beside the caller about the plugins that are registered now and were not `before`, and those that changed.
+    async fn allot_new(&self, before: &[String]) -> Result<(), CoreError> {
+        let now = self.allotments.registered().await?;
+        self.allotments.follow(now.into_iter().filter(|id| !before.contains(id)).collect());
+        Ok(())
     }
 
     async fn on_lane<T: Send + 'static>(&self, work: impl FnOnce(&InLane<MaintenanceIo>) -> T + Send + 'static) -> Result<T, CoreError> {
@@ -240,6 +265,7 @@ impl PluginsService {
         let (admin, declarations) = (Arc::clone(&self.admin), Arc::clone(&self.declarations));
         self.on_lane(move |lane| admin.status(lane).map(|status| plugins_status(lane, &declarations, &status, &summary)))
             .await?
+            .map(|status| self.allotments.decorated(status))
             .map_err(|e| domain_error("plugins", e.0))
     }
 
@@ -283,10 +309,12 @@ impl PluginsService {
     }
 
     async fn add_plugin(&self, params: &Value, thread: Option<&str>) -> Result<Value, CoreError> {
+        let before = self.allotments.registered().await?;
         let (admin, source) = (Arc::clone(&self.admin), field(params, "source").clone());
         let mut result = self.on_lane(move |lane| admin.add_source(lane, &source, false)).await?.map_err(|e| domain_error("plugins", e.0))?;
         if !result["plugin"].is_null() {
             self.activate(thread, &result["plugin"]).await?;
+            self.allot_new(&before).await?;
         }
         result["status"] = self.status(thread).await?;
         Ok(result)
@@ -317,6 +345,7 @@ impl PluginsService {
         let changed = self.on_lane(move |lane| admin.automatic_updates(lane, now, idle.as_ref())).await.map_err(|e| e.to_string())?.map_err(|e| e.0)?;
         if changed {
             self.after_install(None).await.map_err(|e| e.to_string())?;
+            self.allotments.follow(Vec::new());
         }
         Ok(())
     }
@@ -324,9 +353,12 @@ impl PluginsService {
     async fn marketplace(&self, method: &'static str, params: &Value, thread: Option<&str>) -> Result<Value, CoreError> {
         let admin = self.admin.clone();
         let args = params.clone();
+        let installs = method == "plugins/installMarketplacePlugin";
+        let before = if installs { self.allotments.registered().await? } else { Vec::new() };
         let mut result = self.on_lane(move |lane| admin.marketplace_call(lane, method, &args)).await?.map_err(|e| domain_error("plugins", e.0))?;
-        if method == "plugins/installMarketplacePlugin" {
+        if installs {
             self.activate(thread, &result["plugin"]).await?;
+            self.allot_new(&before).await?;
         }
         if method == "plugins/removeMarketplace" && params["removePlugins"] == true {
             let admin = self.admin.clone();
@@ -348,6 +380,7 @@ impl PluginsService {
         let updated = self.on_lane(move |lane| admin.update_plugin(lane, &json!(key))).await?.map_err(|e| domain_error("plugins", e.0))?;
         self.adopt_plugin_server_copies(thread, |config| config).await?;
         self.host.reconcile_plugins_and_announce().await;
+        self.allotments.follow(Vec::new());
         Ok(json!({"plugin": updated, "status": self.status(thread).await?}))
     }
 
@@ -358,6 +391,8 @@ impl PluginsService {
         let admin = Arc::clone(&self.admin);
         let updated = self.on_lane(move |lane| admin.set_plugin_enabled(lane, &json!(key), &enabled)).await?.map_err(|e| domain_error("plugins", e.0))?;
         self.host.reconcile_plugins_and_announce().await;
+        // It may have been updated while it was off.
+        self.allotments.follow(Vec::new());
         Ok(json!({"plugin": updated, "status": self.status(thread).await?}))
     }
 
@@ -379,14 +414,21 @@ impl PluginsService {
         Ok(json!({"plugin": removed, "status": self.status(thread).await?}))
     }
 
+    /// The plugin rows of [`status`](Self::status) for a request that names plugins.
+    async fn plugin_rows(&self, thread: Option<&str>) -> Result<Vec<Value>, CoreError> {
+        Ok(self.status(thread).await?.get("plugins").and_then(Value::as_array).cloned().unwrap_or_default())
+    }
+
+    async fn plugins_here(&self, thread: Option<&str>) -> Result<Value, CoreError> {
+        let status = self.status(thread).await?;
+        let cwd = self.host.current_cwd(thread).await.map_err(|e| domain_error("config", e))?;
+        Ok(decorate_plugins(&status, &self.scopes(), &cwd))
+    }
+
     async fn set_extension_scope(&self, params: &Value, thread: Option<&str>) -> Result<Value, CoreError> {
         let before = self.config.agent();
         let kind = field(params, "kind");
-        let rows = if clean(kind) == "plugins" {
-            self.status(thread).await?.get("plugins").and_then(Value::as_array).cloned().unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let rows = if clean(kind) == "plugins" { self.plugin_rows(thread).await? } else { Vec::new() };
         let change = plan_extension_scope(&Value::Object(before.clone()), kind, field(params, "name"), field(params, "projects"), &rows)
             .map_err(|e| domain_error("config", e.to_string()))?;
         self.save(&before, change.config).await?;
@@ -412,11 +454,12 @@ impl DomainService for PluginsService {
         let params = &req.params;
         let thread = params.get("threadId").and_then(Value::as_str);
         let value = match req.method.as_str() {
-            "plugins/pluginsStatus" => {
-                let status = self.status(thread).await?;
-                let cwd = self.host.current_cwd(thread).await.map_err(|e| domain_error("config", e))?;
-                decorate_plugins(&status, &self.scopes(), &cwd)
+            "plugins/pluginsStatus" => self.plugins_here(thread).await?,
+            "config/setExtensionAgents" => {
+                self.allotments.set(params, &self.plugin_rows(thread).await?).await?;
+                self.plugins_here(thread).await?
             }
+            "plugins/allotAgents" => self.allotments.allot(params, &self.plugin_rows(thread).await?).await?,
             "plugins/reloadPlugins" => {
                 self.host.reconcile_plugins_and_announce().await;
                 self.status(thread).await?

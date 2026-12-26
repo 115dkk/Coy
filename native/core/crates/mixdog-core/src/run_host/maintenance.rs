@@ -66,6 +66,14 @@ pub(super) fn configured_routes(config: &Map<String, Value>, include_default: bo
     Ok(Vec::new())
 }
 
+/// [`configured_routes`] with Main's behind Maintainer's, whether Maintainer is switched on or not.
+pub(super) fn routes_even_if_off(config: &Map<String, Value>) -> Result<Vec<MaintainerRoute>, &'static str> {
+    let mut on: Map<String, Value> =
+        ["agents", "default", "presets", "providers"].iter().filter_map(|key| Some(((*key).to_owned(), config.get(*key)?.clone()))).collect();
+    on.insert("enabledAgents".to_owned(), json!([MAINTAINER_ROLE]));
+    configured_routes(&on, true)
+}
+
 pub(super) fn agent_can_fallback(error: &AgentAskError) -> bool {
     let (AgentAskError::Failed(error) | AgentAskError::OutputLimit(error)) = error else { return true };
     match classify_notice_reason(error) {
@@ -76,8 +84,12 @@ pub(super) fn agent_can_fallback(error: &AgentAskError) -> bool {
 }
 
 pub(super) enum MaintenanceCall<'a> {
-    Title { session_id: &'a str },
+    Title {
+        session_id: &'a str,
+    },
     Heartbeat,
+    /// Which agents need a plugin (docs/adr/0035): booked to no session.
+    Allotment,
 }
 
 /// Why a maintenance call made nothing; `unusable` when every route answered, each with an unusable title (asking again
@@ -106,6 +118,7 @@ impl MaintenanceCall<'_> {
         let (thread, turn, label, source_type) = match self {
             Self::Title { session_id } => (*session_id, "title", "Session title", "session-title"),
             Self::Heartbeat => ("heartbeat", "heartbeat", "Heartbeat", ""),
+            Self::Allotment => ("plugin-allotment", "allot", "Plugin allotment", "plugin-allotment"),
         };
         let mut last_error = String::new();
         let (mut unusable, mut other) = (false, false);
@@ -121,7 +134,7 @@ impl MaintenanceCall<'_> {
                     let started_at = deps.clock.now_ms();
                     let answer = match agent.ask_routed(&route.model, Some(effort), system, user).await {
                         Ok(answer) => answer,
-                        Err(AgentAskError::OutputLimit(_)) if matches!(self, Self::Title { .. }) => {
+                        Err(AgentAskError::OutputLimit(_)) if !matches!(self, Self::Heartbeat) => {
                             (last_error, unusable) = (cut_off(label), true);
                             continue;
                         }
@@ -168,6 +181,7 @@ impl MaintenanceCall<'_> {
                     (title_options(&route.provider, &route.model, wire.as_deref(), session_id), PromptCache::Route)
                 }
                 Self::Heartbeat => (RequestOptions::default(), PromptCache::Off),
+                Self::Allotment => (RequestOptions { source_type: Some(source_type.to_owned()), ..RequestOptions::default() }, PromptCache::Off),
             };
             options.account_pin.clone_from(&route.account);
             if let Some(Value::Object(mut parameters)) = route.model_parameters.clone() {
@@ -198,10 +212,10 @@ impl MaintenanceCall<'_> {
         Err(MaintenanceFailure { message: last_error, unusable: unusable && !other })
     }
 
-    /// Why a title answer is no title, so the next route is asked: the output cap or a broken stream stopped it (a
+    /// Why a title answer is no title, or an allotment none that can be read, so the next route is asked: the output cap or a broken stream stopped it (a
     /// fragment, often ending in half a character the provider decoded as U+FFFD), or it holds U+FFFD anyway.
     fn unusable(&self, text: &str, cut: bool, stop: Option<&StopReason>, label: &str) -> Option<String> {
-        if !matches!(self, Self::Title { .. }) {
+        if matches!(self, Self::Heartbeat) {
             return None;
         }
         if cut || is_output_limit(stop) {

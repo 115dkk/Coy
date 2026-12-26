@@ -21,7 +21,7 @@ use crate::project;
 use crate::shell;
 use crate::strings::{I18n, size, t};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 use crate::workbench::side::{reachable, small_button};
 
 /// The core's settings that are shown: the title and what it does.
@@ -146,8 +146,9 @@ impl TaskFolders {
         let title = title.text_color(if session.is_some() { app.text } else { app.text_muted });
         let archived = (row.retained && row.owner_archived == Some(true)).then(|| widgets::muted(t(cx, "Archived"), app));
         let room = row.size_bytes.map(|bytes| if row.size_complete { size(bytes) } else { format!("{} +", size(bytes)) });
-        let about = [Some(project::name(&row.project_path)), row.branch.clone(), room].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
-        let state = widgets::muted(holds.short(&cx.global::<I18n>().0), app);
+        let branch = row.branch.clone().map(|branch| fact(branch).gives_way());
+        let about = widgets::facts([fact(project::name(&row.project_path))].into_iter().chain(branch).chain(room.map(fact)));
+        let state = widgets::quiet(widgets::facts_in_lines(holds.short(&cx.global::<I18n>().0).into_iter().map(fact)), app);
         let state = state.when(!holds.is_done_with(), |state| state.text_color(app.text_soft));
         // What was done there is not lost with its session: another task can go on with it.
         let go_on = match (session, &row.branch) {
@@ -183,7 +184,7 @@ impl TaskFolders {
             .py(px(12.))
             .gap(px(16.))
             .when(!last, |row| row.border_b_1().border_color(app.border_muted))
-            .child(words.child(widgets::muted(about, app)).child(state))
+            .child(words.child(widgets::quiet(about, app)).child(state))
             .child(h_flex().flex_none().gap(px(6.)).children(open).children(go_on).child(delete))
             .into_any_element()
     }

@@ -10,7 +10,6 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::calls::{Agent, Draft, May, files_of, kept_file};
-use super::draw::apart;
 use super::row::Row;
 use super::when::{ALL_DAYS, EVERY, WEEKDAYS, Week, When, day_and_time, moment, read_date, read_time, short_day, zone_of};
 use super::zone::ScheduleZone;
@@ -23,7 +22,7 @@ use crate::model_picker::{PickerEvent, RoutePick};
 use crate::project::Place;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look, Weight};
+use crate::widgets::{self, Look, Weight, fact};
 
 /// The ways to say when.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -472,7 +471,7 @@ impl AutomationsView {
     fn said(&self, when: &When, zone: ScheduleZone, app: &AppTheme, cx: &App) -> AnyElement {
         let (strings, now) = (cx.global::<I18n>().0, Utc::now());
         let next: Vec<DateTime<Utc>> = when.next(3, now, zone);
-        let words = when.words(&strings, now, zone).map(apart);
+        let words = when.words(&strings, now, zone).map(|words| widgets::facts_in_lines(words.into_iter().map(fact)));
         if next.is_empty() {
             return widgets::muted(t(cx, "There is no such day, so it would never run."), app).text_color(app.danger).into_any_element();
         }
@@ -557,7 +556,7 @@ impl AutomationsView {
 }
 
 /// What has to be so for an automation to run.
-pub(super) const NEEDS: &str = "It runs only while Coy is open and the computer is awake. The window can be minimized.";
+pub(super) const NEEDS: &str = "It runs only while Coy is open or waits in the tray, and the computer is awake.";
 
 pub(super) fn icon(name: IconName, ink: Hsla) -> Icon {
     Icon::new(name).size(px(13.)).flex_none().text_color(ink)

@@ -126,6 +126,10 @@ A program that runs another command, like `sudo`, `xargs` or `bash -c`. The allo
 What an agent did between two things that somebody said: its calls, with the thoughts between them. From three calls on the desktop shows it as one line that opens (`coy_presentation::steps`).
 _Avoid_: group, aggregate (the terminal's cards of several calls), run
 
+**Steps**:
+The list of at most twelve that an agent keeps of the request in hand (the core's `todo`), "단계" in Korean. People see from it how far the work is (ADR 0036, `coy_presentation::step_list`). A dropped step counts neither as done nor as left.
+_Avoid_: to-dos, tasks ("작업" is a conversation), plan
+
 ### Automations and goals
 
 **Automation**:
@@ -161,6 +165,12 @@ _Avoid_: default agent
 **Directive**:
 A text of the person's for the head while ultracode is on, for every model or for chosen ones.
 _Avoid_: rule (a rule list belongs to auto mode), prompt layer (a layer is always there)
+
+### Plugins
+
+**Allotment**:
+Which agents have a plugin, with its skills and its servers: the head, sub-agents, or everybody where nothing is said (ADR 0035). Coy or the person decides it. It says what an agent is offered and gives no rights.
+_Avoid_: scope (that is about projects), permission, assignment
 
 ### Remote
 
@@ -219,7 +229,19 @@ The one file that a person downloads (`coy-setup`). It installs Coy into the hom
 _Avoid_: installer (Windows Installer and the updates of the desktop are something else)
 
 **Arrive**:
-What a version does when its desktop has reached its core. A start that ends without it has failed.
+What a version does when its desktop has reached its core. A start that ends without it has failed, unless it handed over.
+
+**Gate**:
+What makes one start of Coy the desktop of its core and has every later one hand over to it and end (`coy-standby`, ADR 0033). It lies in the folder where the core says how it is reached, not in the Home, so an unpacked Coy has one as well.
+_Avoid_: single instance, mutex
+
+**Standby**:
+What Coy is in while it runs without a window and is seen by its icon in the tray (ADR 0033). Its core works, and notifications, the phone and the automations go on.
+_Avoid_: background mode, minimized
+
+**Quit**:
+To end all of Coy: the desktop, its core and the engines. To close the last window is one thing or the other, as the person has said.
+_Avoid_: close (that is a window's)
 
 **Proof**:
 The file beside a release's archives (`coy-<version>.sigstore.json`) that shows that the release workflow on `main` made them. An installed Coy takes nothing without it.

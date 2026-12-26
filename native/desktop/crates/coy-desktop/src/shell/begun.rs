@@ -99,6 +99,7 @@ impl Shell {
         let Some(mut begun) = tab.begun.take() else { return };
         let composer = tab.composer.clone();
         (tab.thread_id, tab.transcript, tab.first, tab.opened, tab.works_for) = (None, None, None, false, None);
+        tab.on_its_way = None;
         // It stays where it is, wherever the next new tasks work.
         if let Some(place) = tab.place.place.clone() {
             tab.place = Chosen::by_hand(place);

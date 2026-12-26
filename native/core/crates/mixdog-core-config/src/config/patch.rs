@@ -219,8 +219,8 @@ pub fn lead_route(agent: &Doc) -> Option<Value> {
 }
 
 const DEFAULT_ORCHESTRATION_MODE: &str = "balanced";
-pub(super) const DEFAULT_DISABLED_ROSTER: [&str; 9] =
-    ["worker", "heavy-worker", "reviewer", "advisor", "security", "front-worker", "writer", "maintainer", "explore"];
+pub(super) const DEFAULT_DISABLED_ROSTER: [&str; 10] =
+    ["worker", "heavy-worker", "reviewer", "advisor", "security", "security-tester", "front-worker", "writer", "maintainer", "explore"];
 const PROVIDER_EPHEMERAL_KEYS: [&str; 4] = ["apiKey", "enabled", "baseURL", "credentialProbeUnavailable"];
 
 /// The stored form of an effective agent config: the ported part of `buildAgentSaveBuilder`
@@ -261,6 +261,7 @@ pub fn stored_form(config: &Doc) -> Doc {
         "orchestrationMode",
         "skills",
         "extensionScopes",
+        mixdog_mcp::agent_plugins::CONFIG_KEY,
         "autoClear",
         "compaction",
         "shell",
@@ -323,8 +324,10 @@ pub fn stored_form(config: &Doc) -> Doc {
     if config.get("promptCacheWarming") == Some(&Value::Bool(true)) {
         next.insert("promptCacheWarming".into(), Value::Bool(true));
     }
-    if let Some(cache) = config.get("promptCache").filter(|v| v.is_object()) {
-        next.insert("promptCache".into(), cache.clone());
+    for key in ["promptCache", mixdog_ai::service::when_stopped::KEY] {
+        if let Some(section) = config.get(key).filter(|v| v.is_object()) {
+            next.insert(key.into(), section.clone());
+        }
     }
     if let Some(order) = config.get("botOrder").filter(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
         next.insert("botOrder".into(), order.clone());

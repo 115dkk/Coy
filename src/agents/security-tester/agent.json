@@ -1,0 +1,6 @@
+{
+  "id": "security-tester",
+  "name": "Security Tester",
+  "description": "Settles by running the project's own code whether a security weakness is real: tests, fuzzing, sanitizers, dependency audits. Use when reading cannot decide whether a path is reachable, or before a release of code that guards a trust boundary; for a read-only audit use Security. Spawn with isolation worktree. The brief states how the program works, the scope, what an attacker is assumed to hold, what is outside the model, and what must be protected.",
+  "entry": "AGENT.md"
+}

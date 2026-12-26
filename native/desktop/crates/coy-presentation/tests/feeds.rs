@@ -3,8 +3,8 @@
 use std::{sync::Arc, time::Duration};
 
 use coy_presentation::{
-    Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, GoalState, HandedBack, Job, JobState, NullReducer, PresentationModel, Queued, Remedy,
-    Route, Row, RunPart, RunState, SentCard, Tone, ToolCard,
+    Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, GoalState, HandedBack, Job, JobState, NullReducer, Pace, PresentationModel, Queued,
+    Remedy, Route, Row, RunPart, RunState, SentCard, StepCount, Tone, ToolCard,
 };
 use mixdog_app_protocol::v2::thread::PendingUndoPhase;
 use mixdog_app_server_client::{
@@ -725,6 +725,43 @@ async fn an_open_session_tells_its_goal_until_it_is_put_away() {
     peer.send("t", 3, "thread/goal/cleared", json!({"threadId":"t"}));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.goal("t"), None);
+}
+
+#[tokio::test]
+async fn an_open_session_says_how_far_it_is_with_its_steps_and_what_changes_nothing_draws_nothing() {
+    let steps = |first: &str, second: &str| json!({"phases":[{"name":"Tasks","tasks":[{"content":"a","status":first},{"content":"b","status":second}]}]});
+    let worker = |stage: &str, done: u64| json!({"agentWorkers":[{"tag":"i18n","agent":"worker","status":"running","worker_stage":stage,"todo":{"completed":done,"total":3,"current":"c"}}]});
+    let mut peer = Peer::open().await;
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"items":[],"state":{"todo":steps("in_progress", "pending")}}));
+    assert!(peer.change().await.lanes_changed);
+    let told = |peer: &Peer| peer.model.steps("t").map(|steps| (steps.list.count(), steps.agents.len(), steps.pace));
+    let count = |done| StepCount { done, of: 2 };
+    assert_eq!(told(&peer), Some((count(0), 0, Pace::Stopped)), "no turn runs");
+    peer.send("t", 2, "thread/status/changed", json!({"threadId":"t","status":{"type":"active","activeFlags":[]}}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(told(&peer), Some((count(0), 0, Pace::GoesOn)));
+    peer.send("t", 3, "thread/todo/updated", json!({"threadId":"t","value":steps("completed", "in_progress")}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(told(&peer), Some((count(1), 0, Pace::GoesOn)));
+    peer.send("t", 4, "thread/agents/updated", json!({"threadId":"t","value":worker("requesting", 0)}));
+    assert!(peer.change().await.lanes_changed);
+    // The same list again, and an agent that does something else at the same step.
+    peer.send("t", 5, "thread/todo/updated", json!({"threadId":"t","value":steps("completed", "in_progress")}));
+    peer.send("t", 6, "thread/agents/updated", json!({"threadId":"t","value":worker("streaming", 0)}));
+    peer.send("t", 7, "thread/status/changed", json!({"threadId":"t","status":{"type":"idle"}}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(told(&peer), Some((count(1), 1, Pace::GoesOn)), "the turn has ended, and its agent works on");
+    assert!(peer.changes.try_recv().is_none());
+    peer.send("t", 8, "thread/agents/updated", json!({"threadId":"t","value":{"agentWorkers":[]}}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(told(&peer), Some((count(1), 0, Pace::Stopped)));
+    peer.send("t", 9, "thread/todo/updated", json!({"threadId":"t","value":steps("completed", "completed")}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(told(&peer), Some((count(2), 0, Pace::Finished)));
+    // As the core tells it with the next prompt.
+    peer.send("t", 10, "thread/todo/updated", json!({"threadId":"t","value":null}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(told(&peer), None);
 }
 
 #[tokio::test]

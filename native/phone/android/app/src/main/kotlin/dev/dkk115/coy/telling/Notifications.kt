@@ -17,6 +17,7 @@ import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.HowFar
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Stage
@@ -37,6 +38,7 @@ import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.amount
 import dev.dkk115.coy.words.bytes
 import dev.dkk115.coy.words.counted
+import dev.dkk115.coy.words.listed
 import dev.dkk115.coy.words.lostLine
 import dev.dkk115.coy.words.lostTitle
 import dev.dkk115.coy.words.questionWords
@@ -93,7 +95,7 @@ class Notifications(
     private fun Note.drawn(quietly: Boolean): Notification {
         val bare = bare(this)
         if (veiled()) return bare.setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(quietly).build()
-        val from = listOfNotNull(session.takeIf { this is Note.Asks && it.isNotEmpty() }, computer).joinToString(CoreText.AND)
+        val from = resources.listed(listOfNotNull(session.takeIf { this is Note.Asks && it.isNotEmpty() }, computer))
         // The words are taken away when the phone is locked ([veiled]), but not by an app that was ended by then. So with a lock on the app a
         // locked phone does not show them in any case.
         val seen = if (locked()) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PRIVATE
@@ -217,14 +219,38 @@ class Notifications(
         return Notification.Action.Builder(null as Icon?, resources.text(name), sent).setAuthenticationRequired(allows).build()
     }
 
-    /** That the connections are held, and what for. */
+    /**
+     * That the connections are held, and what for. Of a task that works alone it says how far that is. What the task is called and which step is
+     * in hand are words of the person's work: they stand neither on a locked phone nor where the app has a lock.
+     */
     fun staying(stay: Stay?): Notification {
+        val bare = wordless(stay)
+        val task = stay?.task
+        if (task == null || veiled() || locked()) return bare.build()
+        val words = task.far.inHand
+        val far = if (words == null) task.far.said() else "${task.far.done}/${task.far.of}"
+        return wordless(stay)
+            .setContentTitle(task.title.ifEmpty { resources.text(R.string.new_task) })
+            .setContentText(resources.listed(listOfNotNull(far, words)))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(bare.build())
+            .build()
+    }
+
+    private fun HowFar.said() = resources.text(R.string.todo_done_of, done, of)
+
+    /** The same without a word of what is worked on. */
+    private fun wordless(stay: Stay?): Notification.Builder {
+        val far = stay?.task?.far
         val going =
             stay?.let {
-                listOfNotNull(
-                    resources.counted(R.plurals.staying_waits, it.waiting).takeIf { _ -> it.waiting > 0 },
-                    resources.counted(R.plurals.staying_working, it.working).takeIf { _ -> it.working > 0 },
-                ).joinToString(CoreText.AND)
+                val facts =
+                    listOfNotNull(
+                        resources.counted(R.plurals.staying_waits, it.waiting).takeIf { _ -> it.waiting > 0 },
+                        resources.counted(R.plurals.staying_working, it.working).takeIf { _ -> it.working > 0 },
+                        far?.said(),
+                    )
+                resources.listed(facts)
             }
         val there = stay?.computers.orEmpty().filter { it.second }
         val title =
@@ -235,14 +261,16 @@ class Notifications(
                 else -> resources.counted(R.plurals.staying_several, there.size)
             }
         val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return builder(Kind.Staying)
-            .setContentTitle(title)
-            .setContentText(going?.ifEmpty { null })
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
-            .build()
+        val notice =
+            builder(Kind.Staying)
+                .setContentTitle(title)
+                .setContentText(going?.ifEmpty { null })
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
+        if (far != null) notice.setProgress(far.of, far.done, false)
+        return notice
     }
 
     /** What the service shows ([staying], [files]), another way. */
@@ -307,7 +335,7 @@ class Notifications(
     private fun Notification.Builder.asks(note: FileNote.Asks) {
         val question = note.question
         val words = resources.questionWords(question, note.from)
-        says(words.title, listOfNotNull(words.what, words.why).joinToString("\n"))
+        says(words.title, listOfNotNull(resources.listed(listOf(words.what, words.size)), words.why).joinToString("\n"))
         // Past the app's lock nobody decides anything.
         if (locked()) return
 // Large text leaves room for two of them. Who wants neither opens it.
@@ -328,7 +356,7 @@ class Notifications(
             says(resources.counted(R.plurals.files_came, note.files.size), note.files.asReversed().take(LINES).named())
             return
         }
-        says(withoutDisguise(one.name), listOfNotNull(resources.text(R.string.note_file_came), one.size?.let(resources::bytes)).joinToString(CoreText.AND))
+        says(withoutDisguise(one.name), resources.listed(listOfNotNull(resources.text(R.string.note_file_came), one.size?.let(resources::bytes))))
         val view = one.place?.let { viewing(it, one.name) } ?: return
         // An app is installed by the phone, and only when the person says so there.
         val open =
@@ -383,7 +411,7 @@ class Notifications(
         val speed = going.mapNotNull { steady[it.ref] }.takeIf { it.isNotEmpty() && it.size == going.count { file -> file.stage == Stage.Moving } }?.sum()
         val state = if (moves) resources.amount(traffic.held, traffic.size) else resources.stageWords(traffic.stage, going.all { it.comes }, there)
         whole.setContentTitle(if (veiled()) title else name)
-        whole.setContentText(listOfNotNull(title.takeIf { !veiled() }, state, speed?.let { resources.speed(it) }).joinToString(CoreText.AND))
+        whole.setContentText(resources.listed(listOfNotNull(title.takeIf { !veiled() }, state, speed?.let { resources.speed(it) })))
         val size = traffic.size
         whole.setProgress(PARTS, if (size == null || size == 0L) 0 else (traffic.held * PARTS / size).toInt(), size == null || !moves)
         if (!locked()) whole.addAction(button(R.string.files_pause, "passing", going.take(AT_MOST), FilesReceiver.PAUSE))

@@ -54,8 +54,8 @@ import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
 import kotlin.math.roundToInt
 
-/** A computer in the settings: its name, and how it stands in words. */
-data class ComputerLine(val id: String, val name: String, val state: String)
+/** A computer in the settings: its name, and how it stands in words. [last]: when it was last there, of one that is not. */
+data class ComputerLine(val id: String, val name: String, val state: String, val last: String? = null)
 
 data class SettingsActions(
     val back: () -> Unit = {},
@@ -89,7 +89,7 @@ fun SettingsScreen(
     SettingsPage(text(R.string.settings), actions.back, modifier) {
         Group(text(R.string.computers_name)) {
             val add = @Composable { Line(text(R.string.add_computer), icon = Icons.Plus, tint = colors.accent, leads = false, onClick = actions.connect) }
-            val each = computers.map { one -> @Composable { Line(one.name, under = one.state) { actions.computer(one.id) } } }
+            val each = computers.map { one -> @Composable { Line(one.name, under = one.state, more = one.last) { actions.computer(one.id) } } }
             Lines(*each.toTypedArray(), add)
         }
         Group(text(R.string.notifications)) {

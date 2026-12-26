@@ -691,7 +691,7 @@ fn told(replaced: &Replaced, cx: &App) -> Told {
     let said = |left: &Left| if let Left::Trouble(trouble) = left { trouble.detail() } else { None };
     let tag = |left: &Left| [Some(why(left)), said(left)].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let about = replaced.left.iter().map(|(path, left)| About { name: path.clone(), tag: Some(tag(left)) });
-    Told { line: line.to_string(), about: about.collect() }
+    Told { line: line.to_string(), why: None, about: about.collect() }
 }
 
 impl Focusable for SearchView {

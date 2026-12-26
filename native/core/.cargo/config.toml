@@ -6,3 +6,8 @@ incompatible-rust-versions = "allow"
 # rustup's own linker links the core's 230 MB binaries several times faster than MSVC link.exe.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld"
+
+# Whatever cargo starts here keeps its copies of the settings in the build folder. Tests open thousands of data folders of their own, and without
+# this each one left a copy in the home of whoever ran them.
+[env]
+COY_USER_DATA_BACKUP_ROOT = { value = "target/user-data-backups", relative = true }

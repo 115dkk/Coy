@@ -43,6 +43,9 @@ class WordsTest {
     private fun tool(name: String, label: String = "", summary: String = "", outcome: String? = null) =
         Content.Tool(name, label, summary, false, ToolState.Done, outcome, null, null)
 
+    /** The facts of a line, as they stand apart on the screen. */
+    private fun List<String>.apart() = joinToString(" | ")
+
     @Test
     fun `the particle fits the name before it`() {
         val cases =
@@ -73,29 +76,77 @@ class WordsTest {
                 tool("apply_patch", "Edited 2 files, Ran 1 command") to "파일 2개 편집, 커맨드 1회 실행",
                 tool("bash", "Failed while running 1 command") to "커맨드 1회 실행",
                 tool("mcp__playwright__browser_click", "Used 2 Playwright tools") to "MCP Playwright 2회",
-                tool("frobnicate", "Called 1 tool") to "도구 호출 \u00b7 frobnicate",
+                tool("frobnicate", "Called 1 tool") to "도구 호출 | frobnicate",
                 tool("goal", "Called 1 tool") to "목표",
                 tool("bash", "A label nobody knows") to "A label nobody knows",
             )
-        for ((tool, meant) in cases) assertEquals(meant, ko.header(tool))
-        assertEquals("Read 3 files", CoreText(words("en-rUS")).header(tool("read", "Read 3 files")))
+        for ((tool, meant) in cases) assertEquals(meant, ko.header(tool).apart())
+        assertEquals("Read 3 files", CoreText(words("en-rUS")).header(tool("read", "Read 3 files")).apart())
         assertEquals(
             "the parts are joined as the language joins them",
             true,
-            "、" in CoreText(words("ja-rJP")).header(tool("read", "Read 3 files, Ran 1 command")),
+            "、" in CoreText(words("ja-rJP")).header(tool("read", "Read 3 files, Ran 1 command")).apart(),
         )
     }
 
     @Test
     fun `outcomes and summaries lose the core's English and keep what a program said`() {
         val ko = CoreText(words("ko-rKR"))
-        assertEquals("종료 0 \u00b7 1분 05초", ko.outcome(tool("shell", outcome = "Exit 0 \u00b7 1m 5s")))
-        assertEquals("실패 \u00b7 Done \u00b7 no", ko.outcome(tool("shell", outcome = "Failed \u00b7 Done \u00b7 no")))
-        assertEquals("a.rs \u00b7 +3줄 \u00b7 -1줄", ko.outcome(tool("apply_patch", outcome = "Updated a.rs \u00b7 +3 lines \u00b7 -1 line")))
-        assertEquals("Done", ko.outcome(tool("shell", outcome = "Done")))
-        assertEquals("a.rs:10-29", ko.summary(tool("read", summary = "a.rs \u00b7 lines 10-29")))
-        assertEquals("needle \u00b7 src", ko.summary(tool("grep", summary = "pattern: needle \u00b7 path: src")))
-        assertEquals("ls -la \u00b7 lines 3", ko.summary(tool("bash", summary = "ls -la \u00b7 lines 3")))
+        assertEquals("종료 0 | 1분 05초", ko.outcome(tool("shell", outcome = "Exit 0 \u00b7 1m 5s")).apart())
+        assertEquals("a program's own line", "실패 | Done \u00b7 no", ko.outcome(tool("shell", outcome = "Failed \u00b7 Done \u00b7 no")).apart())
+        assertEquals("a.rs | +3줄 | -1줄", ko.outcome(tool("apply_patch", outcome = "Updated a.rs \u00b7 +3 lines \u00b7 -1 line")).apart())
+        assertEquals("Done", ko.outcome(tool("shell", outcome = "Done")).apart())
+        assertEquals("a.rs:10-29", ko.summary(tool("read", summary = "a.rs \u00b7 lines 10-29")).apart())
+        assertEquals("needle | src", ko.summary(tool("grep", summary = "pattern: needle \u00b7 path: src")).apart())
+        assertEquals("ls -la \u00b7 lines 3", ko.summary(tool("bash", summary = "ls -la \u00b7 lines 3")).apart())
+    }
+
+    @Test
+    fun `the core's dots go in English too, and those of a name stay`() {
+        val en = CoreText(words("en-rUS"))
+        assertEquals("Call tool | deploy_site", en.header(tool("functions.deploy_site", "Called 1 tool")).apart())
+        assertEquals("a.rs | lines 10-29", en.summary(tool("read", summary = "a.rs \u00b7 lines 10-29")).apart())
+        assertEquals("echo a \u00b7 b", en.summary(tool("shell", summary = "echo a \u00b7 b")).apart())
+        assertEquals("Exit 0 | 1m 5s", en.outcome(tool("shell", outcome = "Exit 0 \u00b7 1m 5s")).apart())
+        assertEquals("Failed | Done \u00b7 no", en.outcome(tool("shell", outcome = "Failed \u00b7 Done \u00b7 no")).apart())
+        assertEquals("Running | 3s", en.outcome(tool("shell", outcome = "Running \u00b7 task_id: task-1 \u00b7 3s")).apart())
+        // A test has one phone at a time.
+        val ko = CoreText(words("ko-rKR"))
+        assertEquals("a.pdf | 1-3페이지", ko.summary(tool("read", summary = "a.pdf \u00b7 pages 1-3")).apart())
+        // A pattern has whatever is looked for in it.
+        val looked = tool("grep", summary = "pattern: \"a \u00b7 b\" \u00b7 path: src")
+        assertEquals("\"a \u00b7 b\" | src", ko.summary(looked).apart())
+        assertEquals("in full, in the core's own words", "pattern: \"a \u00b7 b\" | path: src", ko.about(looked).apart())
+        assertEquals(emptyList<String>(), ko.outcome(tool("shell")) + ko.summary(tool("shell")))
+    }
+
+    @Test
+    fun `an agent's work on its steps leaves the note alone`() {
+        val en = CoreText(words("en-rUS"))
+        assertEquals(emptyList<String>(), en.about(tool("todo", summary = "op=done")))
+        assertEquals(emptyList<String>(), en.summary(tool("todo", summary = "op=start \u00b7 advance")))
+        assertEquals("46 commits", en.summary(tool("todo", summary = "done \u00b7 note=46 commits")).apart())
+        assertEquals("of no other tool", "op=done", en.summary(tool("deploy", summary = "op=done")).apart())
+    }
+
+    @Test
+    fun `a sentence of the core's has no dot either`() {
+        val en = CoreText(words("en-rUS"))
+        fun said(text: String) = en.notice(Content.Notice(Tone.Info, text, null, emptyMap()))
+        assertEquals("Provider overloaded: retry 2/5 in 15s", said("Provider overloaded \u00b7 retry 2/5 in 15s"))
+        assertEquals("a person named it so", "Schedule: Morning check \u00b7 2", said("Schedule \u00b7 Morning check \u00b7 2"))
+        val each = "Anthropic OAuth \u00b7 Opus: quota A; Cursor OAuth \u00b7 Opus: quota B"
+        assertEquals("Anthropic OAuth Opus: quota A; Cursor OAuth Opus: quota B" to null, en.failure(Failure(each, null, null)))
+        val names = mapOf("from" to "Cursor \u00b7 Opus", "to" to "Antigravity \u00b7 Opus 5", "reason" to "auth")
+        val switched = en.notice(Content.Notice(Tone.Warning, "x", "route-switched", names))
+        assertTrue(switched, "Cursor Opus" in switched && "Antigravity Opus 5" in switched)
+    }
+
+    @Test
+    fun `where there is one text for several facts, the language says how they are listed`() {
+        val facts = listOf("a", "b", "c")
+        for (phone in listOf("en-rUS", "ko-rKR", "de-rDE")) assertEquals(phone, "a, b, c", words(phone).listed(facts))
+        for (phone in listOf("ja-rJP", "zh-rCN", "zh-rTW")) assertEquals(phone, "a\u3001b\u3001c", words(phone).listed(facts))
     }
 
     @Test
@@ -172,7 +223,7 @@ class WordsTest {
         val hour = 3_600_000L
         val week = PlanLimit(168 * hour, "", listOf("Fable"), 7, nearlyUsedUp = true, resetsAt = now + 76 * hour)
         val month = PlanLimit(null, "MONTH", emptyList(), 100, resetsAt = now)
-        assertEquals(listOf("7일\u00a0\u00b7 Fable", "MONTH"), listOf(week, month).map(ko::limitName))
+        assertEquals(listOf("7일 | Fable", "MONTH"), listOf(week, month).map { ko.limitName(it).apart() })
         val said = listOf(ko.leftWords(week), ko.resetWords(week, now), ko.resetWords(month, now))
         assertEquals(listOf("7% 남음", "3일 4시간 뒤 초기화", "초기화 예정"), said)
         val amounts = listOf(PlanAmount.Kind.Credits to "\$12.50", PlanAmount.Kind.Credits to null, PlanAmount.Kind.Balance to "\$8.42")
@@ -184,7 +235,7 @@ class WordsTest {
         )
         val plan = Plan(listOf(week), emptyList(), at = now - 47 * 60_000L)
         assertEquals(listOf("47분 전 업데이트됨", null), listOf(ko.ageWords(plan, now), ko.ageWords(plan.copy(at = now - 60_000L), now)))
-        assertEquals("거의 다 쓴 한도: 7일\u00a0\u00b7 Fable (7% 남음)", ko.warningWords(plan, now))
+        assertEquals("거의 다 쓴 한도: 7일 Fable (7% 남음)", ko.warningWords(plan, now))
         assertNull(ko.warningWords(null, now))
     }
 
@@ -217,11 +268,11 @@ class WordsTest {
     fun `what the agent does, and that it waits for the person`() {
         val en = CoreText(words("en-rUS"))
         val doing = Doing(Work.Working, since = 1_000)
-        assertEquals("Working \u00b7 1m 05s", en.doing(doing, null, 66_000))
+        assertEquals("Working | 1m 05s", en.doing(doing, null, 66_000).apart())
         assertEquals(
             "the time it waits is none that it worked",
-            "Waiting for approval \u00b7 9s",
-            en.doing(doing.copy(waitingSince = 10_000), WaitsFor.Approval, 66_000),
+            "Waiting for approval | 9s",
+            en.doing(doing.copy(waitingSince = 10_000), WaitsFor.Approval, 66_000).apart(),
         )
     }
 

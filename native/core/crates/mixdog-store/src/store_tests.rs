@@ -6011,3 +6011,31 @@ async fn boot_purge_and_purge_deleted_survive_marker_publication_failure_without
     assert_eq!(list_pending_checkpoints(&env.data).await, ["fail_auto", "ok_auto"]);
     reopened.close();
 }
+
+/// Coy: 0.3.0 wrote rows that say nothing of a session's steps (ADR 0036). The index opens with them as they are, no log is read for it, and a
+/// session's next write tells its steps.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_row_without_the_steps_stays_as_it_is_until_its_sessions_next_write() {
+    let env = Env::new();
+    let todo = json!({"phases":[{"name":"Tasks","tasks":[{"content":"Read","status":"in_progress"},{"content":"Write","status":"pending"}]}]});
+    let w = env.create("s1", None).await;
+    env.mark("s1").await;
+    let (w, _) = env.commit(w, vec![rec(json!({"k":"meta","change":{"inline":{"set":{"todo": todo},"unset":[]}}}))]).await;
+    env.retire(w).await.unwrap();
+    env.store.close();
+    let conn = rusqlite::Connection::open(env.data.join(INDEX_FILE)).unwrap();
+    let row = || -> serde_json::Value {
+        serde_json::from_str(&conn.query_row("SELECT summary FROM sessions WHERE id = 's1'", [], |r| r.get::<_, String>(0)).unwrap()).unwrap()
+    };
+    assert_eq!(row()["todo"], json!({"completed": 0, "total": 2, "current": "Read"}));
+    conn.execute("UPDATE sessions SET summary = json_remove(summary, '$.todo')", []).unwrap();
+    let old = row();
+
+    let store = open_index(&env.data).unwrap();
+    assert_eq!((store.rebuilding(), store.repairs().owed), (false, 0));
+    store.reconciled().await.unwrap();
+    assert_eq!(row(), old);
+    assert!(store.lead_row("s1").await.unwrap().is_none_or(|listed| !listed.row.contains_key("todo")));
+    store.upsert(listed_head("s1", json!({"todo": todo})), DirtyMark::Keep).await.unwrap();
+    assert_eq!(row()["todo"]["total"], 2);
+}

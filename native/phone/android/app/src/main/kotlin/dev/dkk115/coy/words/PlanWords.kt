@@ -8,9 +8,8 @@ import dev.dkk115.coy.model.PlanLimit
 
 // What is left at a provider, in the words of the desktop's `limits.rs` and `plan_line.rs`.
 
-/** How long a limit runs, and the models that it is for: `7d · Fable`. */
-fun Resources.limitName(limit: PlanLimit): String =
-    (listOf(limit.span?.let(::elapsed) ?: limit.label).filter { it.isNotEmpty() } + limit.models).joinToString(CoreText.AND)
+/** How long a limit runs, and the models that it is for: `7d`, `Fable`. */
+fun Resources.limitName(limit: PlanLimit): List<String> = listOf(limit.span?.let(::elapsed) ?: limit.label).filter { it.isNotEmpty() } + limit.models
 
 fun Resources.leftWords(limit: PlanLimit): String = text(R.string.plan_left, "${limit.left}%")
 
@@ -43,7 +42,7 @@ fun Resources.ageWords(plan: Plan, now: Long): String? {
 
 /** The limits that are nearly used up, for whoever cannot see the mark; null when none is. */
 fun Resources.warningWords(plan: Plan?, now: Long): String? {
-    val near = plan?.nearlyUsedUp(now).orEmpty().map { "${limitName(it)} (${leftWords(it)})" }
+    val near = plan?.nearlyUsedUp(now).orEmpty().map { "${limitName(it).joinToString(" ")} (${leftWords(it)})" }
     return if (near.isEmpty()) null else text(R.string.plan_warning, near.joinToString(", "))
 }
 

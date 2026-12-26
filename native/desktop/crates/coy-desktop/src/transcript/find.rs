@@ -15,6 +15,8 @@ use crate::find_bar::{BarEvent, Count, FindBar};
 use crate::found::{self, Needle};
 use crate::session_search::{Message, show_passage};
 use crate::shell::Shell;
+use crate::strings::facts_of;
+use crate::widgets::Fact;
 use crate::workbench::page;
 
 /// How strong the wash of a found place is, and that of the one that is shown. The text keeps its ink on it, the grey of a comment in code too,
@@ -31,6 +33,9 @@ const SHOWN_AT: f32 = 0.3;
 const PAUSE: Duration = Duration::from_millis(250);
 /// How long the words stay marked in a message that a search in the sessions led to.
 const LIT: Duration = Duration::from_secs(6);
+
+/// The facts of a line are looked through as one text, with this between them.
+const BESIDE: &str = " ";
 
 /// What of a row can be found in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,16 +66,22 @@ fn parts(row: &Row, strings: &Strings, drawn: Option<&RenderedText>) -> Vec<(Par
             files.map(|(at, file)| (Part::File(at), file.name.clone())).collect()
         }
         Row::ToolCall { card, .. } if card.job.as_ref().is_some_and(|job| job.agent.is_some()) => {
-            [(Part::Summary, card.summary_text.clone())].into_iter().chain(markdown().filter(|_| rows::tool_has_body(card))).collect()
+            [(Part::Summary, facts_of(&card.summary_text).join(BESIDE))].into_iter().chain(markdown().filter(|_| rows::tool_has_body(card))).collect()
         }
         Row::ToolCall { name, card, .. } => {
-            let summary = (Part::Summary, tool_words::summary(strings, name, &card.summary_text));
+            let summary = (Part::Summary, tool_words::summary(strings, name, &card.summary_text).join(BESIDE));
             let body = rows::tool_has_body(card).then(|| (Part::Body, card.displayed_result_body_text.clone()));
             [summary].into_iter().chain(body).collect()
         }
         Row::Notice { notice, .. } if !notices::names_models(notice) => vec![(Part::Words, notices::text(strings, notice))],
         _ => Vec::new(),
     }
+}
+
+/// What of a place lies in the piece of a text that begins at `from`, counted in that piece. One that goes on in the next piece lies in both.
+fn within(range: &Range<usize>, from: usize, long: usize) -> Range<usize> {
+    let at = |place: usize| place.clamp(from, from + long) - from;
+    at(range.start)..at(range.end)
 }
 
 /// Whether a part is only seen once the row is open.
@@ -469,9 +480,30 @@ impl Marks {
 
     /// The same, with the addresses in it that a click leads to.
     pub(super) fn text_with(&self, part: Part, text: String, links: &[(Range<usize>, String)], app: &AppTheme) -> AnyElement {
+        self.text_from(part, 0, text, links, app)
+    }
+
+    /// The facts of a line, each with the marks that lie in it.
+    pub(super) fn facts(&self, part: Part, facts: Vec<String>, app: &AppTheme) -> Vec<Fact> {
+        let mut from = 0;
+        let fact = |fact: String| {
+            let (letters, begins) = (fact.chars().count(), from);
+            from += fact.len() + BESIDE.len();
+            Fact::drawn(letters, self.text_from(part, begins, fact, &[], app))
+        };
+        facts.into_iter().map(fact).collect()
+    }
+
+    /// The piece of a part that begins at `from` in it.
+    fn text_from(&self, part: Part, from: usize, text: String, links: &[(Range<usize>, String)], app: &AppTheme) -> AnyElement {
         let valid = |range: &Range<usize>| range.start < range.end && text.is_char_boundary(range.start) && text.is_char_boundary(range.end);
-        let places = self.places.iter().enumerate().filter(|(_, (of, range))| *of == part && valid(range));
-        let washes: Vec<_> = places.map(|(at, (_, range))| (range.clone(), self.current == Some(at))).collect();
+        let places = self
+            .places
+            .iter()
+            .enumerate()
+            .filter(|(_, (of, _))| *of == part)
+            .map(|(at, (_, range))| (within(range, from, text.len()), self.current == Some(at)));
+        let washes: Vec<_> = places.filter(|(range, _)| valid(range)).collect();
         if washes.is_empty() && links.is_empty() {
             return text.into_any_element();
         }
@@ -610,6 +642,19 @@ mod tests {
         assert!(is_folded(row, Part::Body) && !is_folded(row, Part::Summary));
         let (reply, thought) = (Row::AgentMessage { meta: meta("a"), text: "x".into() }, Row::Reasoning { meta: meta("r"), summary: vec![], content: vec![] });
         assert!(!is_folded(&reply, Part::Markdown) && is_folded(&thought, Part::Markdown));
+    }
+
+    #[test]
+    fn a_place_is_marked_in_the_facts_that_it_lies_in() {
+        let grep = |summary: &str| {
+            let card = ToolCard { summary_text: summary.into(), ..ToolCard::default() };
+            Arc::new(Row::ToolCall { meta: meta("g"), name: "grep".into(), card: Box::new(card), verdict: None })
+        };
+        let row = grep("pattern: \"parse\" \u{b7} path: src");
+        let places = |words: &str| look(vec![(row.clone(), None)], &[], &Needle::new(words).unwrap(), &Strings::new(Locale::Ko))[0].places.clone();
+        // `"parse"` and `src`, one after the other.
+        assert_eq!((places("src"), within(&(8..11), 8, 3), within(&(8..11), 0, 7)), (vec![(Part::Summary, 8..11)], 0..3, 7..7));
+        assert_eq!((places("\" s"), within(&(6..9), 0, 7), within(&(6..9), 8, 3)), (vec![(Part::Summary, 6..9)], 6..7, 0..1), "it begins in the one");
     }
 
     #[test]

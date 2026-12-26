@@ -17,7 +17,7 @@ use mixdog_protocol::config::{NotificationDevicePreferences, NotificationEvents,
 use serde_json::{Value, json};
 
 use crate::connection::Core;
-use crate::strings::t;
+use crate::strings::{WIRE, t};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
@@ -36,7 +36,13 @@ impl Shown {
     /// From the params of `host/notification/show`.
     pub fn read(params: &Value) -> Option<Self> {
         let text = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
-        let shown = Shown { thread: text("threadId"), title: text("title"), body: text("body") };
+        let mut shown = Shown { thread: text("threadId"), title: text("title"), body: text("body") };
+        // Of a session that waits the core says both in the title: which one, and for what. That is a sentence, and a name may have the dot, too.
+        if shown.body.is_empty()
+            && let Some((name, waits)) = shown.title.rsplit_once(WIRE).filter(|(_, waits)| waits.ends_with(['.', '。']))
+        {
+            (shown.title, shown.body) = (name.to_owned(), waits.to_owned());
+        }
         (!shown.title.is_empty() || !shown.body.is_empty()).then_some(shown)
     }
 }
@@ -409,6 +415,10 @@ mod tests {
     fn a_notification_says_something() {
         let shown = Shown::read(&json!({ "threadId": "sess_a", "title": "Fix the build", "body": "Done.", "sound": "soft-rise", "volume": 100.0 }));
         assert_eq!(shown, Some(Shown { thread: "sess_a".into(), title: "Fix the build".into(), body: "Done.".into() }));
+        let waits = Shown::read(&json!({ "threadId": "sess_a", "title": "a \u{b7} b \u{b7} Waiting for your approval.", "body": "" })).unwrap();
+        assert_eq!((waits.title.as_str(), waits.body.as_str()), ("a \u{b7} b", "Waiting for your approval."));
+        let named = Shown::read(&json!({ "threadId": "sess_a", "title": "a \u{b7} b", "body": "" })).unwrap();
+        assert_eq!((named.title.as_str(), named.body.as_str()), ("a \u{b7} b", ""));
         assert_eq!(Shown::read(&json!({ "threadId": "sess_a" })), None);
         assert_eq!(Shown::read(&json!({ "threadId": "", "title": "Coy", "body": "" })).map(|shown| shown.thread), Some(String::new()));
     }

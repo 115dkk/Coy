@@ -12,6 +12,10 @@ use crate::rewind::Told;
 use crate::strings::{I18n, t};
 use crate::theme::AppTheme;
 
+mod facts;
+
+pub use facts::{BETWEEN, Fact, fact, facts, facts_at_end, facts_in_lines};
+
 /// How an action button reads (`.settings-action`, `.primary`, `.danger`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Look {
@@ -83,19 +87,19 @@ pub fn status_pill(status: &Status, app: &AppTheme, cx: &App) -> Div {
     pill(t(cx, &status.label), status.tone, app)
 }
 
+/// The heading of a settings group.
+pub fn heading(title: impl Into<SharedString>, app: &AppTheme) -> Div {
+    div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(title.into())
+}
+
 /// A settings group (`.settings-group`): its heading and the card its rows sit on.
 pub fn group(title: impl Into<SharedString>, header_action: Option<AnyElement>, rows: Vec<AnyElement>, app: &AppTheme) -> Div {
-    v_flex()
-        .w_full()
-        .gap(px(16.))
-        .child(
-            h_flex()
-                .w_full()
-                .justify_between()
-                .child(div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(title.into()))
-                .children(header_action),
-        )
-        .child(card(rows, app))
+    group_under(h_flex().w_full().justify_between().child(heading(title, app)).children(header_action), rows, app)
+}
+
+/// A settings group whose heading is more than its title.
+pub fn group_under(heading: Div, rows: Vec<AnyElement>, app: &AppTheme) -> Div {
+    v_flex().w_full().gap(px(16.)).child(heading).child(card(rows, app))
 }
 
 /// The plate rows sit on (`.settings-group-body`).
@@ -106,6 +110,19 @@ pub fn card(rows: Vec<AnyElement>, app: &AppTheme) -> Div {
 /// A row (`.settings-resource`): the title with its pills and meta line on the left, the actions on the right; a
 /// hairline under every row but the last.
 pub fn row(title: impl Into<SharedString>, pills: Vec<AnyElement>, meta: Option<SharedString>, actions: Vec<AnyElement>, last: bool, app: &AppTheme) -> Div {
+    row_with(title, pills, meta.map(fact), actions, last, app)
+}
+
+/// A [`row`] whose meta line has several facts.
+pub fn row_with(
+    title: impl Into<SharedString>,
+    pills: Vec<AnyElement>,
+    meta: impl IntoIterator<Item = Fact>,
+    actions: Vec<AnyElement>,
+    last: bool,
+    app: &AppTheme,
+) -> Div {
+    let meta: Vec<Fact> = meta.into_iter().collect();
     h_flex()
         .w_full()
         .min_h(px(56.))
@@ -131,9 +148,7 @@ pub fn row(title: impl Into<SharedString>, pills: Vec<AnyElement>, meta: Option<
                         )
                         .children(pills),
                 )
-                .when_some(meta, |copy, meta| {
-                    copy.child(div().mt(px(6.)).min_w_0().truncate().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(meta))
-                }),
+                .when(!meta.is_empty(), |copy| copy.child(quiet(facts(meta), app).mt(px(6.)))),
         )
         .child(h_flex().flex_none().gap(px(8.)).justify_end().children(actions))
 }
@@ -242,7 +257,12 @@ pub fn fold(id: impl Into<ElementId>, title: SharedString, open: bool, app: &App
 
 /// A muted line of help or a placeholder for an empty list (`ListEmpty`).
 pub fn muted(text: impl Into<SharedString>, app: &AppTheme) -> Div {
-    div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(text.into())
+    quiet(div(), app).child(text.into())
+}
+
+/// A line of several facts in the look of a [`muted`] one.
+pub fn quiet(line: Div, app: &AppTheme) -> Div {
+    line.text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted)
 }
 
 /// An error line (`.settings-error`, `ErrorNotice`): the summary, then the raw detail in muted type.
@@ -278,6 +298,7 @@ pub fn told(told: &Told, app: &AppTheme) -> Div {
     });
     // In a narrow window it goes on in a second line: it does not go under the buttons.
     let line = div().min_w_0().text_color(app.text).child(told.line.clone());
+    let why = told.why.clone().map(|why| div().pb(px(if told.about.is_empty() { 4. } else { 2. })).text_color(app.text_muted).child(why));
     h_flex()
         .w_full()
         .items_start()
@@ -285,7 +306,7 @@ pub fn told(told: &Told, app: &AppTheme) -> Div {
         .text_size(app.font_meta)
         .line_height(app.line_meta)
         .child(div().h(px(24.)).flex().items_center().flex_none().child(Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning)))
-        .child(v_flex().flex_1().min_w_0().child(div().min_h(px(24.)).flex().items_center().child(line)).children(
+        .child(v_flex().flex_1().min_w_0().child(div().min_h(px(24.)).flex().items_center().child(line)).children(why).children(
             (!told.about.is_empty()).then(|| v_flex().id("about").w_full().max_h(px(120.)).overflow_y_scroll().gap(px(2.)).pb(px(4.)).children(about)),
         ))
 }

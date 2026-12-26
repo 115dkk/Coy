@@ -637,6 +637,8 @@ pub struct Run {
     pub(crate) provider_state_changed: bool,
     /// Fallbacks skipped when the chain surfaced a failure.
     pub(crate) skipped_fallbacks: Vec<mixdog_protocol::SkippedFallback>,
+    /// Coy: another model finishes the turn, because a safeguard stopped the session's own.
+    pub(crate) lent: Option<crate::lent_turn::Lent>,
     /// How many times calls have left the session's transcript: the ids of the calls that enter it say so
     /// ([`crate::repair::ToolCallIds::in_session`]). The session's count, the transcript's and the run's own, whichever
     /// is highest.
@@ -803,6 +805,7 @@ impl Run {
             background: None,
             served_model: None,
             skipped_fallbacks: Vec::new(),
+            lent: None,
         }
     }
 
@@ -952,7 +955,9 @@ impl Run {
         self.provider.begin_loop();
         let seeded = self.config.effort.as_ref().and_then(|wiring| wiring.route.seed.as_ref()).map(|seed| seed.effort.clone());
         self.emit(RunEvent::TurnEffort(seeded));
-        match self.drive_boxed().await {
+        let driven = self.drive_boxed().await;
+        self.end_loan();
+        match driven {
             Ok(()) => Ok(self.finish()),
             Err(error) => Err(RunFailure {
                 error,
@@ -981,9 +986,10 @@ impl Run {
         loop {
             self.begin_iteration().await?;
             self.until_saved().await?;
-            let response = match self.send_provider_request_boxed().await? {
-                crate::send::SendResult::RetryRound => continue,
-                crate::send::SendResult::Proceed(response) => *response,
+            let response = match self.send_provider_request_boxed().await {
+                Ok(crate::send::SendResult::RetryRound) => continue,
+                Ok(crate::send::SendResult::Proceed(response)) => *response,
+                Err(error) => return self.lent_turn_failed(error).await,
             };
             self.settle_send(&response)?;
             self.consider_summary_prep();

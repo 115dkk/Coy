@@ -5,8 +5,11 @@
 //! connection is independent of every other.
 
 pub mod admission;
+pub mod agent_plugins;
 mod ajv_formats;
 mod ajv_stack;
+pub mod allot_service;
+pub mod allotting;
 pub mod claude_components;
 pub mod config;
 pub mod connector_accounts;

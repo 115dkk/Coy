@@ -126,8 +126,10 @@ impl Shell {
                 let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
                 lane.is_some_and(|lane| lane.working) || model.as_ref().is_some_and(|model| model.activity(thread).is_some())
             });
-            let strip = tab.composer.read(cx).goal().clone();
-            strip.update(cx, |strip, cx| strip.set(goal, !working, ready && tab.first.is_none(), cx));
+            let steps = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.steps(thread));
+            let (strip, line) = (tab.composer.read(cx).goal().clone(), tab.composer.read(cx).steps().clone());
+            strip.update(cx, |strip, cx| strip.set(goal, steps.as_ref().map(|steps| steps.pace), !working, ready && tab.first.is_none(), cx));
+            line.update(cx, |line, cx| line.set(steps, cx));
         }
     }
 }

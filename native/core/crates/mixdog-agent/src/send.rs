@@ -424,7 +424,8 @@ impl Run {
         if let Some(wiring) = &self.config.effort {
             options.effort_projection = wiring.carried(&self.messages);
         }
-        let messages = if self.unprojected { self.messages.iter().map(AgentMessage::wire).collect() } else { crate::project::project_for_wire(&self.messages) };
+        let sent = self.messages_to_send();
+        let messages = if self.unprojected { sent.iter().map(AgentMessage::wire).collect() } else { crate::project::project_for_wire(&sent) };
         let messages = self.with_image_choices(messages);
         // The tail reminder rides on this request only; the assistant turn it
         // produces keeps its text.
@@ -1452,6 +1453,14 @@ impl Run {
         if (keep_shown && !kept) || settle_provisional_tools {
             self.emit(RunEvent::AttemptDisplaySettled);
         }
+        // Coy: a safeguard that stops by an error (ADR 0037). Nothing of the answer runs, so another model can go on with it.
+        if partial.tool_calls.is_empty()
+            && self.eager.is_empty()
+            && !error.exposure.tool_dispatched
+            && self.hand_on_error(&error, kept.then_some((&partial, provisional_tool_shown))).await?
+        {
+            return Ok(Recovery::RetryRound);
+        }
         // First-party Responses marks a failure after visible reasoning
         // terminal even when the UI could retract it. Keep the usage and
         // original error, without another sample on this or another route.
@@ -1625,7 +1634,7 @@ impl Run {
 
     /// Kept text from the dead attempt commits as its own finished segment; the cards it showed (`cards_shown`, none
     /// dispatched) settle for display unless a started call holds them.
-    async fn commit_kept(&mut self, mut partial: ModelResponse, cards_shown: bool) -> Result<(), AgentError> {
+    pub(crate) async fn commit_kept(&mut self, mut partial: ModelResponse, cards_shown: bool) -> Result<(), AgentError> {
         strip_thinking_only_replay(&mut partial);
         let text = partial.content.clone();
         let cards_shown = cards_shown && self.eager.is_empty();
@@ -1826,9 +1835,11 @@ impl Run {
     }
 
     /// The run takes the route its session was just written to: what a hop and a reconsidered route both do to the run.
-    fn seat_route(&mut self, switch: RouteSwitch) {
-        // The new provider takes no other provider's replay state.
-        self.strip_replay_for_new_route();
+    pub(crate) fn seat_route(&mut self, switch: RouteSwitch) {
+        // The new provider takes no other provider's replay state. A lent turn leaves it with the session's messages ([`Self::messages_to_send`]).
+        if self.lent.is_none() {
+            self.strip_replay_for_new_route();
+        }
         if let Some(system) = switch.request.system {
             let leading = self.messages.iter().take_while(|m| m.message.role == mixdog_core_api::domain::provider::Role::System).count();
             self.messages.splice(..leading, system);

@@ -41,7 +41,7 @@ async fn manual_compaction_on_outside_route_consumes_intent_and_later_settings_e
 
     struct EmptyMcp;
     impl SessionMcp for EmptyMcp {
-        fn tools(&self, _: Option<&str>, _: &std::path::Path) -> Vec<Arc<dyn Tool>> {
+        fn tools(&self, _: Option<&str>, _: &std::path::Path, _: &[String]) -> Vec<Arc<dyn Tool>> {
             Vec::new()
         }
     }
@@ -297,6 +297,7 @@ async fn manual_compaction_on_outside_route_consumes_intent_and_later_settings_e
                 hidden_agent: Arc::new(|_| false),
                 prompt,
                 skills: Arc::new(EmptySkills),
+                plugins: Arc::new(crate::run_host::session_plugins::tests::Everybody),
                 tool_host: Arc::new(EmptyToolHost),
                 clock: Arc::new(OneClock),
                 threads: threads.clone(),

@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,16 +31,7 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun WorkingMark(modifier: Modifier = Modifier, size: Dp = 16.dp, color: Color = Coy.colors.accent) {
-    var step by remember { mutableIntStateOf(0) }
-    if (LocalMotion.current) {
-        LaunchedEffect(Unit) {
-            while (true) {
-                // All marks on a screen go by one clock, so that they turn together.
-                step = ((SystemClock.uptimeMillis() / STEP_MS) % SPOKES).toInt()
-                delay(STEP_MS - SystemClock.uptimeMillis() % STEP_MS)
-            }
-        }
-    }
+    val step by rememberTurn()
     Canvas(modifier.size(size.withText())) {
         val unit = this.size.minDimension / 24f
         repeat(SPOKES) { spoke ->
@@ -59,6 +51,63 @@ fun WorkingMark(modifier: Modifier = Modifier, size: Dp = 16.dp, color: Color = 
 
 private const val SPOKES = 8
 private const val STEP_MS = 115L
+
+/** At which of its [SPOKES] a mark is on its way round. Only what draws it is drawn anew. */
+@Composable
+private fun rememberTurn(): IntState {
+    val step = remember { mutableIntStateOf(0) }
+    if (LocalMotion.current) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                // All marks on a screen go by one clock, so that they turn together.
+                step.intValue = ((SystemClock.uptimeMillis() / STEP_MS) % SPOKES).toInt()
+                delay(STEP_MS - SystemClock.uptimeMillis() % STEP_MS)
+            }
+        }
+    }
+    return step
+}
+
+/**
+ * A ring that fills with the steps that are done, the desktop's (`step_ring.rs`). [part]: from 0 to 1. While somebody is at them ([moves]) a
+ * light goes round what is left, by the clock of [WorkingMark]; it is not there when the person wants no motion.
+ */
+@Composable
+fun StepRing(part: Float, modifier: Modifier = Modifier, size: Dp = 16.dp, color: Color = Coy.colors.accent, moves: Boolean = false) {
+    val turn = if (moves && LocalMotion.current) rememberTurn() else null
+    Canvas(modifier.size(size.withText())) {
+        val wide = this.size.minDimension * 0.15f
+        val at = Offset(wide / 2, wide / 2)
+        val round = Size(this.size.width - wide, this.size.height - wide)
+
+        // From the top, as a clock goes.
+        fun arc(from: Float, to: Float, ink: Color) = drawArc(ink, 360 * from - 90, 360 * (to - from), useCenter = false, at, round, style = Stroke(wide))
+        if (part < 1) arc(part, 1f, color.copy(alpha = color.alpha * GROUND))
+        turn?.let { lightOf(part, it.intValue.toFloat() / SPOKES) }?.forEach { (from, to, bright) ->
+            arc(from, to, color.copy(alpha = color.alpha * bright * BRIGHTEST))
+        }
+        if (part > 0) arc(0f, part, color)
+    }
+}
+
+/** How much of its ink the ring has where nothing is done yet, and how much the light adds at its head: it never looks like what is done. */
+private const val GROUND = 0.2f
+private const val BRIGHTEST = 0.4f
+
+/** The light and its tail, as a part of the ring, in pieces that grow brighter towards its head. */
+private const val LIGHT = 0.25f
+private const val PIECES = 6
+
+/** The pieces of the light that lie on what is left of the ring: from, to, and how bright. [head]: where it is on its way round. */
+internal fun lightOf(part: Float, head: Float): List<Triple<Float, Float, Float>> {
+    val piece = LIGHT / PIECES
+    return (0 until PIECES)
+        .flatMap { at ->
+            val from = head - LIGHT + piece * at
+            // What lies before the top of the ring is at its end.
+            listOf(from, from + 1).map { Triple(it.coerceAtLeast(part), (it + piece).coerceAtMost(1f), (at + 1f) / PIECES) }
+        }.filter { (from, to, _) -> to > from }
+}
 
 /** Where the app has the time from: a picture and a test stand still. */
 val LocalClock = staticCompositionLocalOf<() -> Long> { System::currentTimeMillis }

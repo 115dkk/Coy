@@ -66,6 +66,8 @@ impl SkillResource {
 pub enum SkillLoad {
     Refused(SkillRefusal),
     NotFound,
+    /// The skill is there, but its plugin is not the session's (docs/adr/0035).
+    Withheld(Skill),
     Loaded(SkillResource),
 }
 
@@ -96,6 +98,10 @@ pub fn skill_execution_dir(dir: &Path, source: SkillSource) -> String {
 
 fn key_of(name: &str) -> String {
     js_trim(name).to_lowercase()
+}
+
+fn is_withheld(skill: &Skill, withheld: &[String]) -> bool {
+    skill.plugin.as_ref().is_some_and(|plugin| withheld.contains(plugin))
 }
 
 struct Cached {
@@ -274,11 +280,23 @@ impl SkillCatalog {
     }
 
     /// The skills the model's prompt lists at `cwd`: the [`visible_skills`](Self::visible_skills) not reserved for the user's
-    /// own invocation ([`SkillGate::user_only`]).
-    pub async fn model_skills(&self, cwd: &Path) -> Result<Vec<Arc<Skill>>, CatalogError> {
-        let visible = self.visible_skills(cwd).await?;
+    /// own invocation ([`SkillGate::user_only`]), without those of the plugins `withheld` from the session.
+    pub async fn model_skills(&self, cwd: &Path, withheld: &[String]) -> Result<Vec<Arc<Skill>>, CatalogError> {
+        let visible = self.filter_visible(&self.given_at(cwd, withheld).await?, cwd);
         let gate = self.settings.current().gate;
         Ok(visible.into_iter().filter(|skill| !gate.user_only(skill)).collect())
+    }
+
+    /// [`skills_at`](Self::skills_at) without the skills of the plugins `withheld`: another source's skill of the name takes
+    /// the place of a withheld one.
+    async fn given_at(&self, cwd: &Path, withheld: &[String]) -> Result<Vec<Arc<Skill>>, CatalogError> {
+        if withheld.is_empty() {
+            return self.skills_at(cwd).await;
+        }
+        let every = self.every_skill().await?;
+        let given: Vec<Arc<Skill>> = every.iter().filter(|skill| !is_withheld(skill, withheld)).cloned().collect();
+        let settings = self.settings.current();
+        Ok(settings.gate.in_use_where(&given, |s| settings.scopes.skill_allowed_for_cwd(s, cwd)).into_iter().cloned().collect())
     }
 
     /// Whether `skill` loads only on the user's own invocation under the current settings.
@@ -307,13 +325,28 @@ impl SkillCatalog {
         (!settings.scopes.skill_allowed_for_cwd(skill, cwd)).then(|| SkillRefusal::OutsideScope(name.to_owned()))
     }
 
-    /// What the `Skill` tool delivers for `name` at `cwd`.
+    /// What the `Skill` tool delivers for `name` at `cwd` when the user asks for it, whoever has its plugin.
     pub async fn load(&self, name: &str, cwd: &Path) -> Result<SkillLoad, CatalogError> {
-        let skills = self.skills_at(cwd).await?;
-        if let Some(refusal) = self.refusal(&skills, name, cwd) {
+        self.load_from(&self.skills_at(cwd).await?, name, cwd).await
+    }
+
+    /// What the `Skill` tool delivers to the model of a session that goes without the plugins `withheld`.
+    pub async fn load_for_model(&self, name: &str, cwd: &Path, withheld: &[String]) -> Result<SkillLoad, CatalogError> {
+        let given = self.load_from(&self.given_at(cwd, withheld).await?, name, cwd).await?;
+        if withheld.is_empty() || given != SkillLoad::NotFound {
+            return Ok(given);
+        }
+        Ok(match self.load(name, cwd).await? {
+            SkillLoad::Loaded(resource) if is_withheld(&resource.skill, withheld) => SkillLoad::Withheld(resource.skill),
+            other => other,
+        })
+    }
+
+    async fn load_from(&self, skills: &[Arc<Skill>], name: &str, cwd: &Path) -> Result<SkillLoad, CatalogError> {
+        if let Some(refusal) = self.refusal(skills, name, cwd) {
             return Ok(SkillLoad::Refused(refusal));
         }
-        Ok(match self.resource_from(&skills, name).await? {
+        Ok(match self.resource_from(skills, name).await? {
             Some(resource) => SkillLoad::Loaded(resource),
             None => SkillLoad::NotFound,
         })

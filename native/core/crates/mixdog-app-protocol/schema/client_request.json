@@ -2360,6 +2360,18 @@
       },
       "type": "object"
     },
+    "ConfigGetWhenStoppedParams": {
+      "description": "Params of `config/getWhenStopped`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ConfigGetWorkflowPackParams": {
       "description": "Params of `config/getWorkflowPack`.",
       "properties": {
@@ -2687,6 +2699,40 @@
         "enabled",
         "id",
         "opId"
+      ],
+      "type": "object"
+    },
+    "ConfigSetExtensionAgentsParams": {
+      "additionalProperties": false,
+      "description": "Params of `config/setExtensionAgents`.",
+      "properties": {
+        "agents": {
+          "description": "The ids of the agents that have it (`lead` is the conductor); an empty list is nobody, null or absent everybody.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugin": {
+          "description": "The plugin's id, name or title.",
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "plugin"
       ],
       "type": "object"
     },
@@ -3031,6 +3077,29 @@
       },
       "required": [
         "next",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "ConfigSetWhenStoppedParams": {
+      "additionalProperties": false,
+      "description": "Params of `config/setWhenStopped`: the fields to change, the others stay.",
+      "properties": {
+        "input": {
+          "$ref": "#/definitions/WhenStoppedChange"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
         "opId"
       ],
       "type": "object"
@@ -8751,6 +8820,47 @@
       ],
       "type": "object"
     },
+    "PluginsAllotAgentsParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/allotAgents`.",
+      "properties": {
+        "anew": {
+          "description": "Whether `plugins` that a person decided about are handed back to Coy. Without `plugins` it is refused.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "apply": {
+          "description": "Whether the answer is taken over; what was shown before is taken over as it was shown.",
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugins": {
+          "description": "The plugins asked about, by id, name or title; absent, all of them.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "apply",
+        "opId"
+      ],
+      "type": "object"
+    },
     "PluginsInstallMarketplacePluginParams": {
       "additionalProperties": false,
       "description": "Params of `plugins/installMarketplacePlugin`.",
@@ -13019,6 +13129,55 @@
       ],
       "type": "object"
     },
+    "StoppedBy": {
+      "description": "Who goes on.",
+      "oneOf": [
+        {
+          "description": "Another model that the provider picks, where it has one for that (Anthropic). As without a choice.",
+          "enum": [
+            "provider"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The model of `route`, of any provider, for the rest of that turn.",
+          "enum": [
+            "model"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Nobody: the turn ends and says why.",
+          "enum": [
+            "nobody"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "StoppedRoute": {
+      "additionalProperties": false,
+      "description": "The picked model.",
+      "properties": {
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "provider"
+      ],
+      "type": "object"
+    },
     "SubmitOptions": {
       "additionalProperties": false,
       "description": "Caller options of `turn/start` (today's `DesktopSubmitOptions` without the host-only fields `device`, `hop`, `roomRow`, `origin`; a request carrying any of them is `invalidParams`, P §4.3).",
@@ -16646,6 +16805,33 @@
         "input",
         "opId"
       ],
+      "type": "object"
+    },
+    "WhenStoppedChange": {
+      "additionalProperties": false,
+      "description": "The fields to change; the others stay as they are. A model that is not known, or cannot take over a turn, is refused with the reason.",
+      "properties": {
+        "by": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StoppedBy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StoppedRoute"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
       "type": "object"
     },
     "WindowFocusEntry": {
@@ -21367,6 +21553,29 @@
       "type": "object"
     },
     {
+      "description": "Who goes on when a safeguard of a provider has stopped an answer (ADR 0037).",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "config/getWhenStopped"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConfigGetWhenStoppedParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "Today's session read action `getCompactionSettings`.",
       "properties": {
         "id": {
@@ -21886,6 +22095,29 @@
         },
         "params": {
           "$ref": "#/definitions/ConfigSetPromptCacheSettingsParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Changes who goes on when a safeguard has stopped an answer; answers the choice as it is then. The picked model is asked for at its provider, so a model that nobody can ask is refused here.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "config/setWhenStopped"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConfigSetWhenStoppedParams"
         }
       },
       "required": [
@@ -22530,6 +22762,29 @@
         },
         "params": {
           "$ref": "#/definitions/ConfigSetExtensionScopeParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Say which agents have a plugin.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "config/setExtensionAgents"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConfigSetExtensionAgentsParams"
         }
       },
       "required": [
@@ -25566,6 +25821,29 @@
         },
         "params": {
           "$ref": "#/definitions/PluginsSetAutoUpdateParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Ask a model which agents need which plugins, and show it or take it over.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/allotAgents"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsAllotAgentsParams"
         }
       },
       "required": [

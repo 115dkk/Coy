@@ -705,6 +705,7 @@ impl SessionActor {
             stop: None,
             interrupt_end: None,
             provider: self.acked.header.get("provider").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            told_end: false,
             route_meta: super::super::live_end::route_meta(
                 self.acked.header.get("provider").and_then(Value::as_str).unwrap_or_default(),
                 self.acked.header.get("model").and_then(Value::as_str).unwrap_or_default(),

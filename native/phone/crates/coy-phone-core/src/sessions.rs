@@ -1,7 +1,9 @@
 //! The list of sessions: the newest page by page, kept current from the app feed.
 
+use std::collections::HashMap;
+
 use coy_presentation::listing::{self, SessionIndex};
-use coy_presentation::{Approval, Lane};
+use coy_presentation::{Approval, HowFar, Lane};
 use mixdog_app_server_client::RpcNotification;
 use mixdog_protocol::ThreadSummary;
 
@@ -23,10 +25,13 @@ pub struct Session {
     pub working: bool,
     pub needs_approval: bool,
     pub has_question: bool,
+    /// How far it is with its steps, while it works.
+    pub how_far: Option<HowFar>,
 }
 
 impl Session {
-    pub(crate) fn of(summary: &ThreadSummary, lanes: &[Lane], asked: &[Approval]) -> Self {
+    /// `how_far`: what is known of its steps, whether it works or not.
+    pub(crate) fn of(summary: &ThreadSummary, lanes: &[Lane], asked: &[Approval], how_far: Option<HowFar>) -> Self {
         let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str());
         let marks = listing::marks(summary, lane, asked);
         Self {
@@ -38,6 +43,8 @@ impl Session {
             working: marks.working,
             needs_approval: marks.approval,
             has_question: marks.question,
+            // A list that is left behind rests, and says nothing of what goes on.
+            how_far: how_far.filter(|_| marks.working),
         }
     }
 }
@@ -114,13 +121,16 @@ impl SessionList {
         self.meanwhile.clear();
     }
 
-    pub fn view(&self, lanes: &[Lane], asked: &[Approval]) -> Sessions {
+    /// `open`: how far the sessions are whose own lists are known here, which say more than their summaries.
+    pub fn view(&self, lanes: &[Lane], asked: &[Approval], open: &HashMap<String, HowFar>) -> Sessions {
+        // One that is just being opened has a lane without its list yet.
+        let how_far = |summary: &ThreadSummary| open.get(summary.id.as_str()).cloned().or_else(|| HowFar::of(summary));
         let items = self
             .index
             .listed()
             .into_iter()
             .filter(|summary| !self.hiding.contains(summary.id.as_str()))
-            .map(|summary| Session::of(summary, lanes, asked))
+            .map(|summary| Session::of(summary, lanes, asked, how_far(summary)))
             .collect();
         Sessions { items, more: self.cursor.is_some(), known: self.known }
     }

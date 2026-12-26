@@ -21,26 +21,40 @@ Coy decides by names and roles who gets what, and the person can change it.
    and both have to agree: a plugin is there if it is meant for this folder and for this agent.
 3. **Hooks are not part of it.** They are rules, and a rule that holds for some agents only is a hole. They run for every agent for as long as
    the plugin is on.
-4. **What the person types always works.** `/name` in the message field loads the skill in the conversation, whoever has the plugin.
-5. **The conductor knows who can do what.** In its list of agents each one is followed by the names of its plugins. When it calls a skill that
-   is not its own, the answer names the agents that have it, and is no error of the kind that is tried again.
-6. **Without agents the conductor has everything:** when delegation is switched off, or in a workflow that has no agents.
+4. **What the person types always works.** `/name` in the message field loads the skill in the conversation, whoever has the plugin. It brings
+   the tools of the plugin's servers along, for the rest of the conversation: a skill without its tools would not work. The list of skills
+   stays as it was.
+5. **The conductor knows who can do what.** In its list of agents each one is followed by the names of its plugins, as far as the conductor does
+   not have them itself. When it calls a skill that is not its own, the answer names the agents that have it, and is no error of the kind that
+   is tried again.
+6. **Without agents the conductor has everything:** when delegation is switched off (Solo), in a workflow that has no agents, and wherever it has
+   no `agent` tool. A conversation that is switched to Solo while it runs gets the rest as well: whoever cannot hand a task on needs what it
+   takes to do it. Switched back, it goes without them again. A bot conducts its own conversation: it has what the conductor has, and what is
+   given to it by its own name.
 7. **Coy allots by one short question to a model,** from the names and descriptions of the skills and the roles of the agents: when a plugin is
    installed, when an update changes which skills it has, and when an agent is added, for the plugins that Coy itself has allotted. What a
-   person has decided is never changed by it. If the question fails, everybody has the plugin, and the page says so.
+   person has decided is never changed by it. If the question fails, everybody has the plugin, and the page says so. Installing a
+   plugin and adding an agent are a person's doing, and so is the button: they are answered by Maintainer's model or Main's, also in a new
+   installation, where Maintainer is off. What an automatic update brings is background work, which costs nothing while Maintainer is off: the
+   plugin stays with those who had it. A person can hand a plugin back to Coy.
 8. **An allotment gives no rights.** An agent that may only read stays so, and what a plugin's server does is asked about as before. The texts
    of a plugin are data in that question: the answer may name nothing but agents that exist, and nothing in a plugin can allot, switch on or
-   permit anything.
-9. **It holds from the next conversation on,** and for the next agent that is started. The start of a conversation that runs is in the prompt
-   cache (docs/adr/0026), and a changed list would have all of it read again.
+   permit anything. An answer that names no agent that exists decides nothing.
+9. **It holds from the next conversation on,** and for the next agent that is started. A conversation keeps on its header the plugins that it
+   began without, and everything that lists or loads goes by that. The first draft gave the prompt cache (docs/adr/0026) as the reason: a
+   changed list would have all of it read again. The code has a way around that, which the project scopes take: a changed scope is told to a
+   conversation that runs in a note at its end, and its tools come and go there without a word of its start being changed. The reason that
+   remains is the conversation. A conductor that has worked with a skill since the morning does not lose it because a plugin was allotted at
+   noon, and what is told in a note is paid for in every conversation that is open.
 10. **Plugins that are there already stay with everybody** until the person presses "Allot to agents" on the page Plugins. An update changes
     nobody's set-up by itself.
 
 ## What a person sees
 
-- Settings, Plugins: a row "Agents" on the page of each plugin, with those that have it, and a menu in which each can be switched. A note says
-  whether Coy or the person has decided it.
-- Settings, Agents: a row "Plugins" on the page of each agent: the same table from the other side.
+- Settings, Plugins: a row "Agents that have it" on the page of each plugin, which folds out into a tick for all agents and one for each. A note
+  says whether it was allotted automatically or chosen by the person. The list of plugins names them too.
+- Settings, Agents: a row "Plugins" on the page of each agent, and one for the head above the list: the same table from the other side. To take
+  a plugin that everybody has from one agent makes a list of the others. When the last one that is missing gets it back, it is everybody again.
 - The page Plugins has one button that allots all of them, and shows what would change before it is taken over.
 
 ## Considered
@@ -53,6 +67,21 @@ Coy decides by names and roles who gets what, and the person can change it.
 
 ## Consequences
 
-- The start of every agent that has fewer plugins is smaller, by the list and by the descriptions of the servers' tools.
+- An agent that a plugin brings gets its tools by what its conductor has (docs/plugins.md). With the plugin no longer the conductor's, it
+  would have been left without the plugin's own servers; those are added for it.
+- The start of everyone who has fewer plugins is smaller by the list of skills. The tools of the servers hardly count there: their definitions
+  are loaded on need, and until then a server is one line in a note.
 - A conductor that does something small itself no longer has the skill for it. That is the price, and `/name` and the page are the ways out.
-- Measured afterwards on the owner's plugins: tokens at the start of the conductor and of each agent, before and after.
+- A plugin that is installed while a conversation runs is there for that conversation, as before: it began before anything was said about it.
+- Measured with a real core and a scripted model, the owner's nine plugins (49 skills, 61 with Coy's own) and one plugin with a server, allotted
+  by hand as a model might do it (tokens by estimate, four characters each):
+
+  | First request     | Skills | List of skills | System prompt | Tool definitions | Whole request |
+  | ----------------- | ------ | -------------- | ------------- | ---------------- | ------------- |
+  | Conductor, before | 61     | 1,821          | 6,783         | 17, 5,786        | 50.9 kB       |
+  | Conductor, after  | 25     | 770            | 5,806         | 17, 5,786        | 47.0 kB       |
+  | Agent, before     | 61     | 1,821          | 5,716         | 15, 4,730        | 42.5 kB       |
+  | Agent, after      | 15     | 483            | 4,378         | 15, 4,730        | 37.1 kB       |
+
+  That is about 1,000 tokens less for the conductor and 1,300 for the agent. The larger part, the skills that no longer load in the conductor, was
+  not measured: it depends on what a model hands on.

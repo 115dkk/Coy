@@ -1,7 +1,6 @@
 package dev.dkk115.coy.ui
 
 import android.app.Notification
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Looper
 import android.view.View
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
@@ -23,16 +23,23 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -42,6 +49,7 @@ import dev.dkk115.coy.core.Folder
 import dev.dkk115.coy.core.LinkProblem
 import dev.dkk115.coy.core.Pairing
 import dev.dkk115.coy.core.PairingEnd
+import dev.dkk115.coy.core.StepsPace
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Cell
@@ -50,9 +58,11 @@ import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.telling.FileNote
 import dev.dkk115.coy.telling.Notifications
+import dev.dkk115.coy.telling.Stay
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
 import dev.dkk115.coy.ui.conversation.Plus
+import dev.dkk115.coy.ui.conversation.ProgressDetail
 import dev.dkk115.coy.ui.conversation.StepSheet
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
@@ -242,11 +252,42 @@ class Pictures(private val name: String, private val held: Held) {
             Open(shown, wide) { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide })) }
         }
 
+        /** The same while the person types. The keyboard is a plate of the usual height: the phone tells the app no more of it either. */
+        private fun typing(typed: String = "", state: Shown.() -> Talk): Screen = { shown, wide ->
+            val high = 262.dp
+            val (view, density) = LocalView.current to LocalDensity.current
+            LaunchedEffect(Unit) {
+                // With its first frames the window tells that there is no keyboard.
+                repeat(3) { withFrameNanos {} }
+                val keys = Insets.of(0, 0, 0, with(density) { high.roundToPx() })
+                val told = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), keys).setVisible(WindowInsetsCompat.Type.ime(), true).build()
+                ViewCompat.dispatchApplyWindowInsets(view.rootView, told)
+            }
+            Box {
+                talk(typed, state)(shown, wide)
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(high).background(Color(if (Coy.colors.dark) 0xFF303134 else 0xFFD5D8DD)))
+            }
+        }
+
+        /** The sheet of the steps, over the conversation. */
+        private fun steps(unfolded: Boolean = false, state: Shown.() -> Talk): Screen = { shown, wide ->
+            val talk = remember { shown.state() }
+            Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
+            Sheet { ProgressDetail(talk.conversation!!.about!!.progress!!, talk.computer!!.there, unfolded = unfolded) }
+        }
+
         /** The sheet of what the conversation uses, over it. [tight]: the size that the person is being warned of. */
         private fun usage(sized: Boolean = false, tight: Long? = null, asked: UsageAsked = UsageAsked(), state: Shown.() -> Talk): Screen = { shown, wide ->
             val talk = remember { shown.state() }
             Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
             Sheet { UsageDetail(talk.conversation?.about?.use, talk.conversation?.about?.plan, asked, UsageActions(), sized = sized, tight = tight) }
+        }
+
+        /** The sheet of one of the steps, by its place, over the conversation. */
+        private fun step(cell: Int, row: Int, state: Shown.() -> Talk): Screen = { shown, wide ->
+            val talk = remember { shown.state() }
+            Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
+            StepSheet((talk.cells[cell] as Cell.Steps).rows[row]) {}
         }
 
         private fun request(open: Boolean = true, state: Shown.() -> Ask): Screen = { shown, wide ->
@@ -326,6 +367,7 @@ class Pictures(private val name: String, private val held: Held) {
             linkedMapOf(
                 "home-busy" to home { busy() },
                 "home-calm" to home { calm() },
+                "home-steps" to home { progress() },
                 "home-several" to home { several() },
                 "home-away" to home { away() },
                 "home-no-network" to home { away(1, LinkProblem.NoNetwork) },
@@ -343,10 +385,24 @@ class Pictures(private val name: String, private val held: Held) {
                 "home-damaged" to noted(BookTrouble.Damaged) { calm() },
                 "talk-done" to talk { talkDone() },
                 "talk-working" to talk { talkWorking() },
+                "steps" to talk { talkSteps() },
+                "steps-typing" to typing("OK") { talkSteps() },
+                "steps-long" to talk { talkStepsLong() },
+                "steps-asked" to talk { talkSteps(asks = true) },
+                "steps-asked-typing" to typing { talkSteps(asks = true) },
+                "steps-stopped" to talk { talkSteps(StepsPace.STOPPED) },
+                "steps-away" to talk { talkStepsAway() },
+                "steps-finished" to talk { talkStepsDone() },
+                "steps-sheet" to steps { talkSteps() },
+                "steps-sheet-unfolded" to steps(unfolded = true) { talkSteps() },
+                "steps-sheet-long" to steps { talkStepsLong() },
+                "steps-sheet-finished" to steps { talkStepsDone() },
+                "steps-sheet-stopped" to steps { talkSteps(StepsPace.STOPPED) },
                 "talk-asked" to talk { talkAsked() },
                 "talk-question" to talk { talkAsking() },
                 "talk-away" to talk { talkAway() },
                 "talk-failed" to talk { talkFailed() },
+                "talk-calls" to talk { talkCalls() },
                 "talk-code" to talk("고맙습니다! Danke.") { talkCode() },
                 "talk-opening" to talk { talkOpening() },
                 "request-command" to request { requestCommand() },
@@ -360,11 +416,8 @@ class Pictures(private val name: String, private val held: Held) {
                 "request-over" to request(open = false) { requestCommand() },
                 "task-new" to task({ "" }, null) { several() },
                 "task-typed" to task({ task }, "/home/mina/work/shop-api") { busy() },
-                "step" to { shown, wide ->
-                    val talk = remember { shown.talkDone() }
-                    Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
-                    StepSheet((talk.cells[1] as Cell.Steps).rows[1]) {}
-                },
+                "step" to step(cell = 1, row = 1) { talkDone() },
+                "step-search" to step(cell = 1, row = 0) { talkCalls() },
                 "home-file-asked" to filesAtHome({ calm() }) { filesAsked() },
                 "home-file-stopped" to filesAtHome({ busy() }) { filesStopped() },
                 "home-file-offered" to filesAtHome({ calm() }) { filesOffered() },
@@ -429,6 +482,14 @@ class Pictures(private val name: String, private val held: Held) {
                             all.drawn(FileNote.Asks(filesAsked().questions[0], fonts, null)),
                             all.drawn(FileNote.Came("pc", filesBusy().files.getValue("pc").all.filter { it.ref.id == "d1" }, null)),
                         )
+                    },
+                "note-facts" to notes { all -> listOf(all.staying(Stay(listOf(name to true), working = 3, waiting = 2))) },
+                "note-steps" to
+                    notes { all ->
+                        val works = progress().computers[0].sessions.first { it.far?.inHand != null }
+                        val stay = Stay(listOf(name to true), working = 1, waiting = 0, task = Stay.Task(works.title, works.far!!))
+                        val less = stay.copy(task = Stay.Task(works.title, works.far.copy(inHand = null)))
+                        listOf(all.staying(stay), all.staying(less), all.staying(stay).publicVersion)
                     },
                 "note-files-more" to
                     notes { all ->

@@ -4,7 +4,7 @@ use crate::install::{Found, beside};
 use crate::plan::Holds;
 use crate::system::Program;
 use crate::{Failure, Setup, Step, step};
-use coy_home::patiently;
+use coy_home::{STARTER, patiently};
 use coy_release::{Error, Home, Work};
 use serde_json::Value;
 use std::fs;
@@ -154,6 +154,7 @@ impl Setup {
             self.system.remove_shortcut(&shortcut).map_err(deleting(&shortcut.path))?;
             step("a shortcut is gone");
         }
+        self.starts_no_more(&self.places.starter())?;
         if let Some(work) = work {
             // The starter first, so that nobody starts what is half gone.
             for file in self.places.files().iter().filter(|file| file.holds != Holds::Setup) {
@@ -181,6 +182,11 @@ impl Setup {
         Ok(left)
     }
 
+    /// This Coy does not start any more when the person signs in.
+    fn starts_no_more(&self, starter: &Path) -> Result<(), Failure> {
+        self.places.sign_in.iter().try_for_each(|sign_in| sign_in.switch_off(starter).map_err(deleting(starter)))
+    }
+
     /// What the person has done with Coy goes only `with_data`.
     fn forget_the_data(&self, with_data: bool) -> Result<Left, Failure> {
         let data = self.places.data.as_ref().filter(|data| data.is_dir());
@@ -198,6 +204,7 @@ impl Setup {
             work.take_away().map_err(not_taken_away)?;
             let _ = patiently(SCANNED, || fs::remove_dir(part));
         }
+        self.starts_no_more(&home.join(STARTER))?;
         // A Coy that this person has for themselves alone goes on with these.
         if !self.has_its_own() {
             self.places.leftovers.iter().try_for_each(|path| remove(path).map_err(deleting(path)))?;

@@ -79,6 +79,12 @@ use super::rules::HarnessPreviewSession;
 use super::rules::HarnessPreviewTools;
 use super::rules::is_valid_preview_role;
 use super::rules::rule_omissions;
+use super::session_plugins::OPENED;
+use super::session_plugins::PluginHolders;
+use super::session_plugins::WITHHELD;
+use super::session_plugins::stamp;
+use super::session_plugins::unlisted;
+use super::session_plugins::withheld;
 use super::session_tools::BRIDGE;
 use super::session_tools::Resolve;
 use super::session_tools::SessionMcp;
@@ -312,8 +318,11 @@ pub struct SurfaceSources {
     pub hidden_agent: Arc<HiddenAgentLookup>,
     /// The prompt of an empty thread composed again.
     pub prompt: Arc<dyn PromptRebuild>,
-    /// Whether skills are listed for a folder: a new thread carries `Skill` only then.
+    /// Whether skills are listed for a folder: a new thread carries `Skill` only then. Whoever has the plugins: the user can
+    /// load every skill (docs/adr/0035).
     pub skills: Arc<dyn SkillsListed>,
+    /// The plugins that a conversation beginning now goes without.
+    pub plugins: Arc<dyn PluginHolders>,
     pub tool_host: Arc<dyn ToolSurfaceHost>,
     pub clock: Arc<dyn Clock>,
     pub threads: Arc<dyn ThreadState>,
@@ -727,10 +736,11 @@ impl LeadSurfaceHost {
         // The serving runtime's own scope (`getMcpScopeId()`, `tool-surface.mjs:100,109,142`): started
         // without waiting for its first connect so slow servers never stall pre-session preview.
         let runtime_scope = s.scopes.start_runtime(&s.cwd).map_err(|error| format!("mcp scope of the runtime: {error}"))?;
+        let held = s.plugins.withheld_now(&Header::from_iter([("orchestrationMode".to_owned(), json!((s.orchestration_mode)()))])).await?;
         // `previewSessionTools(toolSpecForMode(mode), [], ..)`: no skills, not an agent's session.
         let resolved = resolve(
             &s.pool,
-            s.mcp.tools(Some(&runtime_scope), &s.cwd),
+            s.mcp.tools(Some(&runtime_scope), &s.cwd, &held),
             &Resolve { tool_spec: Some(&spec), model: &model, skills_listed: false, agent_owned: false, schema_allowed: None, disallowed: &[] },
         );
         let snap = s.feature_denied.snapshot(None).await?;
@@ -811,7 +821,11 @@ impl LeadSurfaceHost {
         let snap = s.feature_denied.snapshot(Some(header)).await?;
         let denied = self.live_denied_for(header, &target.summary, &snap).await?;
         let allowed = self.honored_allowlist(header);
+        // Nothing was sent yet: the conversation begins with the plugins that the settings give it now.
+        let (held, target) = self.allotted(header, target, &denied).await?;
         let map = session.as_object_mut().expect("session object");
+        stamp(map, &held);
+        let restamped = [WITHHELD, OPENED].iter().any(|key| map.get(*key) != header.get(*key));
         for key in POLICY_OVERLAY_KEYS {
             map.shift_remove(key);
         }
@@ -847,6 +861,7 @@ impl LeadSurfaceHost {
                 git_context,
                 project: preview.and_then(|preview| preview.project).map(str::to_owned),
                 preview: preview.is_some(),
+                unlisted: held.clone(),
             };
             if let Some(sections) = s.prompt.sections(&request).await? {
                 pending_request = Some(request);
@@ -862,8 +877,11 @@ impl LeadSurfaceHost {
         };
         // `reconcileSession`: a surface already brought to these gates and these prompt settings stays.
         let key = Applied { gates, settings };
-        if self.applied_to(thread).as_ref() == Some(&key) && !recheck && !truthy(header.get("harnessFoldPending")) {
+        if self.applied_to(thread).as_ref() == Some(&key) && !recheck && !restamped && !truthy(header.get("harnessFoldPending")) {
             return Ok((connectors_only, None));
+        }
+        if restamped {
+            self.follow_plugins(header, &mut session, &mut standalone, &held);
         }
         // Check against the unmodified header before `deny_tools` overwrote `disallowedTools` so
         // re-enabled eager built-ins (excluded from `internal_tools`) are restored before `apply`.
@@ -915,6 +933,40 @@ impl LeadSurfaceHost {
         Ok((header_diff(header, map), Some(key)))
     }
 
+    /// The plugins that a conversation beginning now with `header` goes without, its workflow being `target`'s and its denied tools
+    /// `denied`; and that target, its list of agents saying who has them. A conductor without agents goes without nothing.
+    async fn allotted(&self, header: &Header, target: WorkflowTarget, denied: &[String]) -> Result<(Vec<String>, WorkflowTarget), String> {
+        let s = &self.sources;
+        let conducts = !mixdog_store::agent_mode::is_agent_owner(header);
+        if conducts && target.agent_catalog_context.is_empty() {
+            return Ok((Vec::new(), target));
+        }
+        let mut begun = header.clone();
+        begun.insert("workflow".to_owned(), workflow_meta(&target.summary));
+        begun.insert("orchestrationMode".to_owned(), json!(target.orchestration_mode));
+        begun.insert("disallowedTools".to_owned(), json!(denied));
+        let held = s.plugins.withheld_now(&begun).await?;
+        stamp(&mut begun, &held);
+        let target = if conducts && !held.is_empty() { s.workflow.target(&begun, "", None).await.map_err(String::from)? } else { target };
+        Ok((held, target))
+    }
+
+    /// The MCP tools of an empty thread `header` whose plugins are others now: those of the servers it goes without (`held`) leave
+    /// `session`, and those it has now join the definitions its surface is built from.
+    fn follow_plugins(&self, header: &Header, session: &mut Value, standalone: &mut Vec<Value>, held: &[String]) {
+        let (scope, cwd) = (header_scope(header), self.cwd_of(header));
+        let given: Vec<Value> = self.sources.mcp.tools(scope, &cwd, held).iter().map(tool_doc).collect();
+        let kept: HashSet<String> = given.iter().map(tool_name).collect();
+        let gone: HashSet<String> =
+            self.sources.mcp.tools(scope, &cwd, &[]).iter().map(|tool| tool.spec().name.clone()).filter(|name| !kept.contains(name)).collect();
+        for key in ["tools", "deferredToolCatalog", "deferredLateToolCatalog"] {
+            if let Some(docs) = session.get_mut(key).and_then(Value::as_array_mut) {
+                docs.retain(|doc| !gone.contains(&tool_name(doc)));
+            }
+        }
+        standalone.extend(finalize_docs(given, self.honored_allowlist(header).as_deref(), &strings(session.get("disallowedTools")), None));
+    }
+
     /// `toolDefinitionsFor(names)`: the definitions the thread's kind may hold, built-ins included,
     /// for tools a settings gate opened: the workflow's standalone tools, then the tools its spec
     /// resolves to; the first of a name, finalized for the owner (a worker loses the Lead-only tools).
@@ -925,7 +977,7 @@ impl LeadSurfaceHost {
         let spec = tool_spec_for_mode(thread_mode(header));
         let previewed = resolve(
             &s.pool,
-            s.mcp.tools(header_scope(header), &cwd),
+            s.mcp.tools(header_scope(header), &cwd, &withheld(header)),
             &Resolve { tool_spec: Some(&spec), model: &model, skills_listed: false, agent_owned: false, schema_allowed: None, disallowed: &[] },
         );
         let mut seen = HashSet::new();
@@ -1011,6 +1063,7 @@ impl LeadSurfaceHost {
             git_context,
             project: None,
             preview: false,
+            unlisted: unlisted(header),
         };
         Ok((request, denied))
     }
@@ -1400,7 +1453,7 @@ impl LeadSurfaceHost {
             // Read before the live tools so a connect that settles in between never looks settled on an earlier read.
             let connecting = header_scope(&header).is_some_and(|scope| !s.scopes.first_connect_settled(scope));
             let cwd = self.cwd_of(&header);
-            let live: Vec<Value> = s.mcp.tools(header_scope(&header), &cwd).iter().map(tool_doc).collect();
+            let live: Vec<Value> = s.mcp.tools(header_scope(&header), &cwd, &withheld(&header)).iter().map(tool_doc).collect();
             if connecting {
                 let connected: HashSet<String> = live.iter().map(tool_name).collect();
                 if super::mcp_fold::connected_before(&header).iter().any(|held| !connected.contains(held)) {
@@ -1462,6 +1515,7 @@ impl LeadSurfaceHost {
             let cwd = self.cwd_of(&header);
             // Read before the live tools: a connect that settles in between leaves a list read while it was connecting.
             let connecting = scope.is_some_and(|scope| !s.scopes.first_connect_settled(scope));
+            let held = withheld(&header);
             let tool_gen = s.mcp.tool_generation(scope, &cwd);
             let mut live_arcs: Option<Vec<Arc<dyn Tool>>> = None;
             if !initial {
@@ -1473,7 +1527,7 @@ impl LeadSurfaceHost {
                         return Ok(header);
                     }
                 } else {
-                    let arcs = s.mcp.tools(scope, &cwd);
+                    let arcs = s.mcp.tools(scope, &cwd, &held);
                     let unchanged = self.mcp_state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(thread.as_str()).is_some_and(|cached| {
                         cached.connecting == connecting
                             && cached.tool_generation.is_none()
@@ -1486,7 +1540,7 @@ impl LeadSurfaceHost {
                     live_arcs = Some(arcs);
                 }
             }
-            let live_arcs = live_arcs.unwrap_or_else(|| s.mcp.tools(scope, &cwd));
+            let live_arcs = live_arcs.unwrap_or_else(|| s.mcp.tools(scope, &cwd, &held));
             // A scope on its first connect has not said what is connected: a tool the session held whose server is still
             // starting is not one that left, so the stored surface stands and the reconcile waits for the boundary after
             // the connect settled. A session that holds nothing of a starting server follows the servers as they arrive.
@@ -1735,14 +1789,16 @@ impl NewThreadTools for LeadSurfaceHost {
         push_unique(&mut independent, strings(header.get("callerDisallowedTools")));
         push_unique(&mut independent, SessionClass::Agent.policy().denied_tools.iter().map(|name| (*name).to_owned()));
         let harness_disabled = owned_harness_tools(&snap.harness, &independent);
+        let held = s.plugins.withheld_now(header).await?;
         let resolved = resolve(
             &s.pool,
-            s.mcp.tools(header_scope(header), &cwd),
+            s.mcp.tools(header_scope(header), &cwd, &held),
             &Resolve { tool_spec: Some(&spec), model: &model, skills_listed, agent_owned: true, schema_allowed: allowed.as_deref(), disallowed: &denied },
         );
         let docs: Vec<Value> = resolved.iter().map(|tool| session_doc(&s.pool, tool)).collect();
         let mut seeded = header.clone();
         let role = seeded.shift_remove("pluginRole").unwrap_or_else(|| json!(""));
+        stamp(&mut seeded, &held);
         seeded.insert("toolSpec".to_owned(), spec);
         seeded.insert("tools".to_owned(), Value::Array(finalize_docs(docs, allowed.as_deref(), &denied, Some(&self.agent_defs))));
         seeded.insert("disallowedTools".to_owned(), json!(denied));
@@ -1847,14 +1903,17 @@ impl LeadSurfaceHost {
         extend_with_harness_disabled(&mut denied, &snap.harness);
         push_unique(&mut independent, strings(header.get("callerDisallowedTools")));
         let harness_disabled = owned_harness_tools(&snap.harness, &independent);
+        let (held, target) = self.allotted(&identified, target, &denied).await?;
+        stamp(&mut identified, &held);
+        let live = s.mcp.tools(scope, &cwd, &held);
         let routing = resolve(
             &s.pool,
-            s.mcp.tools(scope, &cwd),
+            live.clone(),
             &Resolve { tool_spec: header.get("toolSpec"), model: &model, skills_listed, agent_owned: false, schema_allowed: None, disallowed: &[] },
         );
         let resolved = resolve(
             &s.pool,
-            s.mcp.tools(scope, &cwd),
+            live.clone(),
             &Resolve {
                 tool_spec: header.get("toolSpec"),
                 model: &model,
@@ -1891,7 +1950,7 @@ impl LeadSurfaceHost {
             };
             model_internal_tools(&standalone, &s.agent_tools, &inputs).iter().map(tool_doc).collect()
         };
-        extra.extend(s.mcp.tools(scope, &cwd).iter().map(tool_doc));
+        extra.extend(live.iter().map(tool_doc));
         // `composeSessionSystem`: a Lead's identity is the default one (no caller prompt, no skips), of the agent it runs as
         // (`sessionOptions`: `agent: homeAgent || 'lead'`; a home or room member header names its home agent).
         let agent = Some(clean(header.get("agent"))).filter(|agent| !agent.is_empty()).unwrap_or_else(|| MIXY_AGENT_ID.to_owned());
@@ -1907,6 +1966,7 @@ impl LeadSurfaceHost {
             git_context: git_feature_on(&snap.feature_only),
             project: preview.and_then(|preview| preview.project).map(str::to_owned),
             preview: preview.is_some(),
+            unlisted: held,
         };
         let composed = s.prompt.rebuild(request).await?;
         session["messages"] = Value::Array(composed.blocks.node_messages());

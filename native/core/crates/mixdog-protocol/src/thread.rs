@@ -213,6 +213,9 @@ pub struct ThreadSummary {
     /// Today's `DesktopSessionWorkspace`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<JsonValue>,
+    /// Coy: how far the session is with its steps. Absent without a list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub todo: Option<crate::TodoProgress>,
 }
 
 /// Today's `DesktopModelSelection`.

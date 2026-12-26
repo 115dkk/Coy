@@ -43,7 +43,7 @@ use crate::connection::Core;
 use crate::fonts;
 use crate::strings::{self, I18n, LocalTime, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::widgets::{self, Look, fact};
 use crate::working_mark::WorkingMark;
 use branches::{BranchEvent, BranchList};
 use git::{Act, Git, Refusal, Which};
@@ -1375,8 +1375,9 @@ impl ChangesView {
         let Some((commit, log)) = self.log.as_ref().and_then(|log| Some((log.commits().get(at)?, log))) else { return Empty.into_any_element() };
         let of_branch = log.is_of_branch(commit);
         let time = when(&commit.authored_at, cx);
-        let about = [Some(commit.author.clone()), time.as_ref().map(|time| time.time.clone())].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        let whole = SharedString::from(format!("{}\n{} · {}", commit.subject, commit.short_hash, time.map(|time| time.full).unwrap_or_default()));
+        let about = widgets::facts([fact(commit.author.clone()).gives_way()].into_iter().chain(time.as_ref().map(|time| fact(time.time.clone()))));
+        let whole = [Some(commit.subject.clone()), Some(commit.short_hash.clone()), time.map(|time| time.full)];
+        let whole = SharedString::from(whole.into_iter().flatten().collect::<Vec<_>>().join("\n"));
         let local = (of_branch && !commit.pushed && self.status().is_some_and(|status| status.upstream)).then(|| {
             let label = t(cx, "This commit has not been pushed");
             let mark = div().id("local").flex_none().child(Icon::new(IconName::ArrowUp).size(px(12.)).text_color(app.icon_muted));
@@ -1394,7 +1395,7 @@ impl ChangesView {
                     .when(commit.is_head, |subject| subject.font_weight(fonts::TITLE))
                     .child(commit.subject.clone()),
             )
-            .child(div().truncate().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(about))
+            .child(widgets::quiet(about, app))
             .when(self.pressed != Some(row), |line| line.tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)));
         line.h(px(COMMIT))
             .pl(px(24.))

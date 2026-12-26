@@ -32,6 +32,7 @@ pub const SETUP_ACTIONS: &[&str] = &[
     "get_mcp_server",
     "set_disabled_skills",
     "set_extension_scope",
+    "set_plugin_agents",
     "add_plugin",
     "update_plugin",
     "set_plugin_enabled",
@@ -57,6 +58,8 @@ pub trait SetupRuntime: Send + Sync {
     /// Whether the skill `key` names runs only when the user invokes it; `None` follows its file again.
     async fn set_skill_user_only(&self, key: &str, user_only: Option<bool>) -> Result<Value, String>;
     async fn set_extension_scope(&self, kind: &str, name: &str, projects: &[String]) -> Result<Value, String>;
+    /// `config/setExtensionAgents`: the plugins status after it. `agents` null is everybody.
+    async fn set_plugin_agents(&self, name: &str, agents: &Value) -> Result<Value, String>;
     async fn add_plugin(&self, source: &str) -> Result<Value, String>;
     async fn update_plugin(&self, name: &str) -> Result<Value, String>;
     async fn set_plugin_enabled(&self, name: &str, enabled: bool) -> Result<Value, String>;
@@ -317,6 +320,17 @@ pub async fn run(action: &str, args: &Value, rt: &dyn SetupRuntime) -> Result<Va
                 return Ok(json!({"mcp": mcp_rows(&status)}));
             }
             Ok(if truthy(&status) { status } else { json!({}) })
+        }
+        "set_plugin_agents" => {
+            let name = require_text(field(args, "name"), "name")?;
+            // Everybody has to be said: a call that forgot the list would undo a person's choice.
+            let agents = args.get("agents").filter(|agents| agents.is_array() || agents.is_null());
+            let agents = agents.ok_or_else(|| "agents (array of agent ids, or null for everybody) is required".to_owned())?;
+            let status = rt.set_plugin_agents(&name, agents).await?;
+            let is_it = |row: &&Value| ["id", "name", "title"].iter().any(|key| clean(field(row, key)) == name);
+            let row = field(&status, "plugins").as_array().and_then(|rows| rows.iter().find(is_it)).cloned().unwrap_or_default();
+            let shown: Map<String, Value> = ["id", "title", "agents", "agentsBy"].into_iter().map(|key| (key.to_owned(), field(&row, key).clone())).collect();
+            Ok(json!({"plugin": shown}))
         }
         "add_plugin" => {
             let source = require_text(field(args, "source"), "source")?;

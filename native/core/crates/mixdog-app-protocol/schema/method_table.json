@@ -4315,6 +4315,26 @@
     },
     {
       "class": "C1",
+      "method": "config/getWhenStopped",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConfigGetWhenStoppedParams",
+      "result": "v2::stopped::WhenStoppedSettings",
+      "scope": {
+        "field": "threadId",
+        "key": "config",
+        "kind": "threadOrSharedRead"
+      }
+    },
+    {
+      "class": "C1",
       "method": "config/getCompactionSettings",
       "mutation": {
         "kind": "none"
@@ -4820,6 +4840,29 @@
       ],
       "params": "ConfigSetPromptCacheSettingsParams",
       "result": "v2::cache::PromptCacheSettings",
+      "scope": {
+        "field": "threadId",
+        "key": "config",
+        "kind": "threadOrGlobal"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "config/setWhenStopped",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConfigSetWhenStoppedParams",
+      "result": "v2::stopped::WhenStoppedSettings",
       "scope": {
         "field": "threadId",
         "key": "config",
@@ -5519,6 +5562,31 @@
         "relay"
       ],
       "params": "ConfigSetExtensionScopeParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "key": "config",
+        "kind": "threadOrGlobal"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "config/setExtensionAgents",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "ConfigSetExtensionAgentsParams",
       "result": "JsonValue",
       "scope": {
         "field": "threadId",
@@ -8514,6 +8582,30 @@
         "relay"
       ],
       "params": "PluginsSetAutoUpdateParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/allotAgents",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsAllotAgentsParams",
       "result": "JsonValue",
       "scope": {
         "field": "threadId",

@@ -23,9 +23,9 @@ use crate::fonts::{self, CodeText};
 use crate::provider_model::{
     self, AccountPool, ApiProvider, CredentialNote, CustomDraft, OAuthProvider, Protocol, ProviderPage, TestOutcome, Tone, flow_failure,
 };
-use crate::strings::{t, t_with};
+use crate::strings::{I18n, facts_of, listed, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look, action, error_notice, field, muted, notice_text, pill, status_pill, success_notice};
+use crate::widgets::{self, Look, action, error_notice, fact, field, muted, notice_text, pill, status_pill, success_notice};
 use crate::working_mark::WorkingMark;
 
 /// Where the panel is shown: the Settings page, or the wizard's compact provider step.
@@ -321,7 +321,7 @@ impl ProvidersPanel {
                     pill(label, p.tone, app).into_any_element()
                 })
                 .collect();
-            let meta = Some(account.meta()).filter(|meta| !meta.is_empty()).map(SharedString::from);
+            let meta = account.meta().into_iter().map(|meta| fact(meta.to_owned()));
             let mut actions = Vec::new();
             if !account.authenticated || account.reauth_required {
                 let (id, name, account_id) = (provider.id.clone(), provider.name.clone(), account.id.clone());
@@ -337,7 +337,7 @@ impl ProvidersPanel {
             }
             let busy = self.busy(&format!("forget:{}", provider.id));
             actions.push(self.forget_button(&provider.id, &provider.name, Some((account.id.clone(), account.label.clone())), busy, app, cx).into_any_element());
-            rows.push(widgets::row(account.label.clone(), pills, meta, actions, index + 1 == total, app).into_any_element());
+            rows.push(widgets::row_with(account.label.clone(), pills, meta, actions, index + 1 == total, app).into_any_element());
         }
         widgets::card(rows, app)
     }
@@ -377,13 +377,13 @@ impl ProvidersPanel {
     fn api_row(&mut self, provider: &ApiProvider, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let id = provider.id.clone();
         let form_open = !provider.authenticated && self.key_form.as_ref().is_some_and(|form| form.provider == id);
-        let meta = provider.note.as_ref().map(|note| match note {
-            CredentialNote::PrivateFile => t(cx, "Stored in a private file"),
-            CredentialNote::Environment { name } => {
-                let from = t(cx, "From an environment variable");
-                SharedString::from(name.as_ref().map_or_else(|| from.to_string(), |name| format!("{from} · {name}")))
+        let meta = match &provider.note {
+            None => Vec::new(),
+            Some(CredentialNote::PrivateFile) => vec![fact(t(cx, "Stored in a private file"))],
+            Some(CredentialNote::Environment { name }) => {
+                [t(cx, "From an environment variable")].into_iter().chain(name.clone().map(SharedString::from)).map(fact).collect()
             }
-        });
+        };
         let saving = self.busy(&format!("key:{id}"));
         let mut actions: Vec<AnyElement> = Vec::new();
         if !provider.authenticated && !form_open && !provider.vertex {
@@ -426,7 +426,7 @@ impl ProvidersPanel {
             let busy = self.busy(&format!("forget:{id}"));
             actions.push(self.forget_button(&id, &provider.name, None, busy, app, cx).into_any_element());
         }
-        widgets::row(provider.name.clone(), vec![status_pill(&provider.status, app, cx).into_any_element()], meta, actions, last, app)
+        widgets::row_with(provider.name.clone(), vec![status_pill(&provider.status, app, cx).into_any_element()], meta, actions, last, app)
     }
 
     fn custom_group(&mut self, page: &ProviderPage, app: &AppTheme, cx: &mut Context<Self>) -> Div {
@@ -454,8 +454,13 @@ impl ProvidersPanel {
                 .enumerate()
                 .map(|(index, provider)| {
                     let models = t_with(cx, "Models: {{total}}", &[("total", coy_i18n::Arg::Int(provider.models as i64))]);
-                    let description = format!("{} · {} · {models}", provider_model::protocol_label(&provider.protocol), provider.base_url);
-                    let meta = provider.config_error.clone().map(SharedString::from).unwrap_or_else(|| SharedString::from(description));
+                    let meta = match &provider.config_error {
+                        Some(error) => vec![fact(error.clone()).gives_way()],
+                        None => {
+                            let protocol = fact(provider_model::protocol_label(&provider.protocol));
+                            vec![protocol, fact(provider.base_url.clone()).gives_way(), fact(models)]
+                        }
+                    };
                     let (id, name) = (provider.id.clone(), provider.name.clone());
                     let busy = self.busy(&format!("remove:{id}"));
                     let delete = action(SharedString::from(format!("delete-{id}")), t(cx, "Delete"), Look::Danger, !busy, app)
@@ -463,10 +468,10 @@ impl ProvidersPanel {
                             button.on_click(cx.listener(move |this, _, window, cx| this.confirm_remove_custom(id.clone(), name.clone(), window, cx)))
                         })
                         .into_any_element();
-                    widgets::row(
+                    widgets::row_with(
                         provider.name.clone(),
                         vec![status_pill(&provider.status, app, cx).into_any_element()],
-                        Some(meta),
+                        meta,
                         vec![delete],
                         index + 1 == count,
                         app,
@@ -525,16 +530,17 @@ impl ProvidersPanel {
         let placeholder = if provider.authenticated { t(cx, "Replace API key") } else { t(cx, "API key") };
         let input = self.wizard_keys.entry(id.clone()).or_insert_with(|| cx.new(|cx| InputState::new(window, cx).masked(true))).clone();
         input.update(cx, |state, cx| state.set_placeholder(placeholder, window, cx));
-        let state_line = if provider.authenticated {
-            t(cx, "Connected")
-        } else {
-            provider.detail.clone().map(SharedString::from).unwrap_or_else(|| t(cx, "API key required"))
+        let state_line = match &provider.detail {
+            _ if provider.authenticated => vec![fact(t(cx, "Connected"))],
+            // Such as the project and the place of a Google Cloud account.
+            Some(detail) => facts_of(detail).into_iter().map(|detail| fact(detail.to_owned())).collect(),
+            None => vec![fact(t(cx, "API key required"))],
         };
-        let state = div()
-            .text_size(app.font_meta)
-            .line_height(app.line_meta)
-            .text_color(if provider.authenticated { app.success } else { app.text_muted })
-            .child(state_line);
+        let state = widgets::facts_in_lines(state_line).text_size(app.font_meta).line_height(app.line_meta).text_color(if provider.authenticated {
+            app.success
+        } else {
+            app.text_muted
+        });
         let saving = self.busy(&format!("key:{id}"));
         let mut actions: Vec<AnyElement> = Vec::new();
         if let Some(page) = provider.key_page.clone().filter(|_| !provider.authenticated) {
@@ -1112,7 +1118,7 @@ impl Render for CustomProviderView {
                             })),
                     )
             }))
-            .when(!self.discovered.is_empty(), |list| list.child(muted(self.discovered.join(" · "), &app)));
+            .when(!self.discovered.is_empty(), |list| list.child(muted(listed(&cx.global::<I18n>().0, &self.discovered), &app)));
         let keyless = self.keyless;
         let mut body = v_flex()
             .w_full()

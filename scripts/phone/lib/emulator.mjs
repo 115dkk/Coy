@@ -220,12 +220,24 @@ export class Emulator {
     }
   }
 
-  /** Types into the field that is on the screen. */
-  async type(text) {
-    const field = (await this.look()).find(({ takesText }) => takesText);
-    if (!field) throw new Error('there is no field to type into');
-    const { done } = await this.ask({ do: 'type', node: field.node, text });
-    if (!done) throw new Error('the field did not take the text');
+  /**
+   * Types into the field that is on the screen. When the screen changes between the look and the typing, the way to the field leads to something
+   * else or to nothing, so it is looked for again.
+   */
+  async type(text, { seconds = 10 } = {}) {
+    let failure;
+    for (const end = Date.now() + seconds * 1000; ; await delay(250)) {
+      try {
+        const field = (await this.look()).find(({ takesText }) => takesText);
+        if (!field) throw new Error('there is no field to type into');
+        const { done } = await this.ask({ do: 'type', node: field.node, text });
+        if (done) return;
+        throw new Error('the field did not take the text');
+      } catch (error) {
+        failure = error;
+      }
+      if (this.lost || Date.now() >= end) throw failure;
+    }
   }
 
   /** The emulator takes the picture itself: Android 17's own screencap crashes in it without a graphics card. */

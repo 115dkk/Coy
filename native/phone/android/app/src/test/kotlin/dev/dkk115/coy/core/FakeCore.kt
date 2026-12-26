@@ -140,8 +140,45 @@ class FakeCore {
         /** A call that never ends. */
         suspend fun forever(): Nothing = CompletableDeferred<Nothing>().await()
 
-        fun session(id: String, title: String = id, folder: String? = null, at: Long = 0, working: Boolean = false, asks: Boolean = false) =
-            SessionItem(id, title, "", folder, at, working, asks, false)
+        fun session(
+            id: String,
+            title: String = id,
+            folder: String? = null,
+            at: Long = 0,
+            working: Boolean = false,
+            asks: Boolean = false,
+            far: HowFar? = null,
+        ) = SessionItem(id, title, "", folder, at, working, asks, false, far)
+
+        fun far(done: Int, of: Int, inHand: String? = null) = HowFar(done.toUInt(), of.toUInt(), inHand)
+
+        /**
+         * Steps as the library tells them. Each phase is a name, or null for the steps of none, and its steps; the one that is done or dropped is
+         * told apart. The words stand for the id, so no two are the same.
+         */
+        fun steps(vararg phases: Pair<String?, List<StepItem>>, pace: StepsPace = StepsPace.GOES_ON, agents: List<AgentSteps> = emptyList()): Steps {
+            val all = phases.flatMap { it.second }
+            val left =
+                phases
+                    .map { (name, steps) ->
+                        val heading =
+                            when {
+                                phases.size < 2 -> StepHeading.None
+                                name == null -> StepHeading.Others
+                                else -> StepHeading.Phase(name)
+                            }
+                        StepGroup(
+                            heading,
+                            steps.filter { it.state == StepState.OPEN || it.state == StepState.IN_HAND }.sortedBy { it.state != StepState.IN_HAND },
+                        )
+                    }.filter { it.steps.isNotEmpty() }
+                    .sortedBy { group -> group.steps[0].state != StepState.IN_HAND }
+            val done = all.filter { it.state == StepState.DONE }
+            val dropped = all.filter { it.state == StepState.DROPPED }
+            return Steps(far(done.size, all.size - dropped.size, left.firstOrNull()?.steps?.first()?.words), pace, left, dropped, done, agents)
+        }
+
+        fun stepItem(words: String, state: StepState = StepState.OPEN, note: String? = null) = StepItem("0 $words", words, note, state)
 
         fun add(at: Int, vararg items: SessionItem) = SessionEdit.Splice(at.toUInt(), 0u, items.toList())
 
@@ -181,8 +218,8 @@ class FakeCore {
             told: Boolean = true,
         ) = FileItem(id, if (comes) FileWay.TO_PHONE else FileWay.TO_COMPUTER, name, size, agent, note, session, state, why, told, held, place, at, changedAt)
 
-        fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList(), use: ContextUse? = null, plan: Plan? = null) =
-            ConversationState("A title", working, null, waiting, null, null, null, use, plan, null, emptyList())
+        fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList(), use: ContextUse? = null, plan: Plan? = null, steps: Steps? = null) =
+            ConversationState("A title", working, null, waiting, null, null, null, use, plan, null, emptyList(), steps)
     }
 }
 

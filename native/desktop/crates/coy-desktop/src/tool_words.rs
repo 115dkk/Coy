@@ -8,12 +8,9 @@ use std::borrow::Cow;
 use coy_i18n::{Arg, Locale, Strings};
 use coy_presentation::steps::Kind;
 
-use crate::strings::elapsed;
+use crate::strings::{WIRE, elapsed, facts_of, listed};
 
 mod actions;
-
-/// Between the parts of a summary and of an outcome.
-const DOT: &str = " \u{b7} ";
 
 /// A kind of work that the catalogs have a phrase with a count for: the model's verbs and noun, the phrase, and the phrase for
 /// one of it. Korean counts one as well, unless `one` is the same thing said shorter.
@@ -196,8 +193,21 @@ fn part<'a>(strings: &Strings, tool: &str, text: &'a str) -> Cow<'a, str> {
     known().map_or(Cow::Borrowed(text), Cow::Owned)
 }
 
+/// The header of a card: the work, and whose or of what it is when the words for the work do not say that.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Header {
+    pub work: String,
+    pub of: Option<String>,
+}
+
+impl From<String> for Header {
+    fn from(work: String) -> Header {
+        Header { work, of: None }
+    }
+}
+
 /// A header that is no count of work.
-fn title(strings: &Strings, tool: &str, label: &str) -> Option<String> {
+fn title(strings: &Strings, tool: &str, label: &str) -> Option<Header> {
     let whole = match label {
         "List tasks" => "List tasks",
         "Read task" => "Check task",
@@ -209,7 +219,7 @@ fn title(strings: &Strings, tool: &str, label: &str) -> Option<String> {
     // The model counts it as a question.
     let whole = if tool == "handoff_user" { "Hand off to user" } else { whole };
     if !whole.is_empty() {
-        return Some(strings.t(whole).into_owned());
+        return Some(strings.t(whole).into_owned().into());
     }
     if matches!(tool, "agent" | "bridge") {
         // `Status Worker (settings-page)`
@@ -226,45 +236,45 @@ fn title(strings: &Strings, tool: &str, label: &str) -> Option<String> {
         let who = if who.starts_with(|c: char| c.is_ascii_digit()) { "" } else { who };
         // An agent that is not known is called by its tag alone: `Status (settings-page)`.
         let who = who.strip_prefix('(').and_then(|tag| tag.strip_suffix(')')).unwrap_or(who);
-        return Some([strings.t(what).as_ref(), who].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(DOT));
+        return Some(Header { work: strings.t(what).into_owned(), of: Some(who.to_owned()).filter(|who| !who.is_empty()) });
     }
     // The tools or skills a call loads are named, not counted.
     if let Some(names) = ["Loading ", "Loaded ", "Failed while loading "].iter().find_map(|verb| label.strip_prefix(verb)) {
         let counted = names.split_once(' ').is_some_and(|(count, _)| count.bytes().all(|b| b.is_ascii_digit()));
-        return Some(if counted { strings.t("Tool loading").into_owned() } else { strings.t_with("Loaded {{name}}", &[("name", Arg::Str(names))]) });
+        let loaded = if counted { strings.t("Tool loading").into_owned() } else { strings.t_with("Loaded {{name}}", &[("name", Arg::Str(names))]) };
+        return Some(loaded.into());
     }
     if let Some(names) = label.strip_prefix("Described ") {
-        return Some(format!("{}{DOT}{names}", strings.t("Tool description")));
+        return Some(Header { work: strings.t("Tool description").into_owned(), of: Some(names.to_owned()) });
     }
     // Work in the background: `Started Shell`, `Shell output`, `Web Search results`. The card shows which it is.
     let begun = ["Started ", "Queued "].iter().any(|verb| label.starts_with(verb)) || [" progress", " status"].iter().any(|end| label.ends_with(end));
     let ended = [" output", " results", " response"].iter().any(|end| label.ends_with(end));
     let counts = label.contains(|c: char| c.is_ascii_digit());
-    (!counts && (begun || ended)).then(|| strings.t(if begun { "Background task" } else { "Background task output" }).into_owned())
+    (!counts && (begun || ended)).then(|| strings.t(if begun { "Background task" } else { "Background task output" }).into_owned().into())
 }
 
 /// The header of `tool`'s card.
-pub fn header(strings: &Strings, tool: &str, label: &str) -> String {
+pub fn header(strings: &Strings, tool: &str, label: &str) -> Header {
     let name = plain(tool);
     // The model knows only that it was a tool.
     let unknown = ["Calling ", "Called ", "Failed while calling "].iter().any(|verb| label.starts_with(verb))
         && label.split(' ').next_back().is_some_and(|noun| is_noun(noun, "tool"));
     if unknown {
         return match OF_TOOL.iter().find(|(known, _)| *known == name) {
-            Some((_, words)) => strings.t(words).into_owned(),
-            None => format!("{}{DOT}{}", strings.t("Call tool"), tool.strip_prefix("functions.").unwrap_or(tool)),
+            Some((_, words)) => strings.t(words).into_owned().into(),
+            None => Header { work: strings.t("Call tool").into_owned(), of: Some(tool.strip_prefix("functions.").unwrap_or(tool).to_owned()) },
         };
     }
     if strings.locale() == Locale::En {
-        return label.to_owned();
+        return label.to_owned().into();
     }
     if let Some(title) = title(strings, &name, label) {
         return title;
     }
-    let separator = if matches!(strings.locale(), Locale::Ja | Locale::ZhCn | Locale::ZhTw) { "、" } else { ", " };
     let parts: Vec<_> = label.split(", ").map(|text| part(strings, &name, text)).collect();
     // A list of names is not a list of counted parts.
-    if parts.iter().all(|part| matches!(part, Cow::Borrowed(_))) { label.to_owned() } else { parts.join(separator) }
+    if parts.iter().all(|part| matches!(part, Cow::Borrowed(_))) { label.to_owned().into() } else { listed(strings, parts).into() }
 }
 
 /// All the work of one kind in a stretch, in the words of its cards: `파일 4개 읽기`.
@@ -298,9 +308,9 @@ fn action(strings: &Strings, tool: &str, word: &str) -> Option<String> {
 }
 
 /// `a.rs`, `lines 10-29` as `a.rs:10-29`; `None` when the second is no part of a file.
-fn window(strings: &Strings, file: &str, lines: &str) -> Option<String> {
+fn window(strings: &Strings, file: &str, lines: &str) -> Option<Vec<String>> {
     if let Some(pages) = lines.strip_prefix("pages ") {
-        return Some(format!("{file}{DOT}{}", strings.t_with("Page {{page}}", &[("page", Arg::Str(pages))])));
+        return Some(vec![file.to_owned(), strings.t_with("Page {{page}}", &[("page", Arg::Str(pages))])]);
     }
     let lines = match (lines.strip_prefix("lines "), lines.strip_prefix("from line "), lines.strip_suffix(" lines")) {
         (Some(range), ..) => range.to_owned(),
@@ -308,7 +318,7 @@ fn window(strings: &Strings, file: &str, lines: &str) -> Option<String> {
         (.., Some(count)) => format!("1-{count}"),
         _ => return None,
     };
-    Some(format!("{file}:{lines}"))
+    Some(vec![format!("{file}:{lines}")])
 }
 
 /// Whether the summary of `tool` begins with what it did, in words, and not with a file or a command.
@@ -319,29 +329,41 @@ pub fn does_several(tool: &str) -> bool {
     )
 }
 
-/// What the call was about: the model's summary of its arguments, without the words that name an argument.
-pub fn summary(strings: &Strings, tool: &str, text: &str) -> String {
+/// What the call was about: the facts of the model's summary of its arguments, without the words that name an argument.
+pub fn summary(strings: &Strings, tool: &str, text: &str) -> Vec<String> {
     let tool = plain(tool);
-    if strings.locale() == Locale::En || text.is_empty() || is_shell(&tool) {
-        return text.to_owned();
+    if text.is_empty() || is_shell(&tool) {
+        return Some(text.to_owned()).filter(|text| !text.is_empty()).into_iter().collect();
     }
-    let parts: Vec<&str> = text.split(DOT).collect();
-    let counted = || (parts.len() == 1).then(|| measure(strings, text)).flatten();
+    let parts = facts_of(text);
     let own = |part: &str| part.to_owned();
+    // The strip over the message field tells the steps. What is left to say is what the agent has noted of one.
+    if tool == "todo" {
+        return parts
+            .into_iter()
+            .filter(|part| !part.starts_with("op=") && action(strings, &tool, part).is_none())
+            .map(|part| own(part.strip_prefix("note=").unwrap_or(part)))
+            .collect();
+    }
+    if strings.locale() == Locale::En {
+        return parts.into_iter().map(own).collect();
+    }
+    let counted = || (parts.len() == 1).then(|| measure(strings, text)).flatten().map(|count| vec![count]);
+    let whole = || counted().unwrap_or_else(|| parts.iter().copied().map(own).collect());
     let words: Vec<String> = match tool.as_str() {
         "read" => match parts[..] {
-            [file, lines] => window(strings, file, lines).map_or_else(|| parts.iter().copied().map(own).collect(), |shown| vec![shown]),
-            _ => vec![counted().unwrap_or_else(|| text.to_owned())],
+            [file, lines] => window(strings, file, lines).unwrap_or_else(whole),
+            _ => whole(),
         },
         "grep" | "glob" | "find" => match counted() {
-            Some(count) => vec![count],
+            Some(count) => count,
             None => {
                 let shown = parts.iter().filter(|part| **part != "path: .");
                 shown.map(|part| ["pattern: ", "path: ", "glob "].iter().find_map(|name| part.strip_prefix(name)).unwrap_or(part)).map(own).collect()
             }
         },
         // How many entries it may name is no news.
-        "list" | "ls" => vec![counted().unwrap_or_else(|| parts[0].to_owned())],
+        "list" | "ls" => counted().unwrap_or_else(|| vec![parts[0].to_owned()]),
         "recall" | "search_memories" => {
             let shown = parts.iter().filter(|part| part.strip_prefix("top ").is_none_or(|count| count.parse::<u32>().is_err()));
             shown.map(|part| measure(strings, part).unwrap_or_else(|| own(part))).collect()
@@ -380,9 +402,10 @@ pub fn summary(strings: &Strings, tool: &str, text: &str) -> String {
             words.collect()
         }
         _ if does_several(&tool) => deeds(strings, &tool, &parts),
-        _ => vec![if text == "patch" { String::new() } else { counted().unwrap_or_else(|| text.to_owned()) }],
+        _ if text == "patch" => Vec::new(),
+        _ => whole(),
     };
-    words.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(DOT)
+    words.into_iter().filter(|part| !part.is_empty()).collect()
 }
 
 /// The summary of a tool that does several things: which it did, then to what.
@@ -401,7 +424,7 @@ fn deeds(strings: &Strings, tool: &str, parts: &[&str]) -> Vec<String> {
             0 if tool == "media" && matches!(part, "generate" | "list" | "status" | "cancel") => String::new(),
             // `cookies clear`: a thing, and what was done to it.
             0 => action(strings, tool, part)
-                .unwrap_or_else(|| part.split(' ').map(|word| action(strings, tool, word).unwrap_or_else(|| word.to_owned())).collect::<Vec<_>>().join(DOT)),
+                .unwrap_or_else(|| part.split(' ').map(|word| action(strings, tool, word).unwrap_or_else(|| word.to_owned())).collect::<Vec<_>>().join(" ")),
             1 if tool == "computer" => action(strings, tool, part).unwrap_or_else(|| part.to_owned()),
             1 if tool == "media" => kind(part).unwrap_or_else(|| part.to_owned()),
             _ => part.to_owned(),
@@ -562,21 +585,18 @@ fn cause(strings: &Strings, text: &str) -> Option<String> {
     known(text).or_else(|| known(text.rsplit_once(": ")?.1))
 }
 
-/// A card's outcome: the state or the measure that the model begins it with. What a tool said stays as it is.
-pub fn outcome(strings: &Strings, tool: &str, text: &str) -> String {
-    if strings.locale() == Locale::En {
-        return text.to_owned();
-    }
+/// A card's outcome by its facts: the state or the measure that the model begins it with. What a tool said stays as it is.
+pub fn outcome(strings: &Strings, tool: &str, text: &str) -> Vec<String> {
     // A command and another program's tool may print what the model would say: only what stands around their output is the model's.
     let printed = is_shell(&plain(tool)) || tool.starts_with("mcp__");
     let name = plain(tool);
-    let parts: Vec<&str> = text.split(DOT).collect();
+    let parts: Vec<&str> = text.split(WIRE).collect();
     let stopped = STATES.iter().any(|(word, _)| *word == parts[0]);
-    let shown = parts.iter().enumerate().filter(|(_, part)| !part.starts_with("task_id: ")).map(|(at, part)| {
-        if let Some((_, key)) = STATES.iter().find(|(word, _)| word == part) {
-            return strings.t(key).into_owned();
+    let worded = |at: usize, part: &str| {
+        if let Some((_, key)) = STATES.iter().find(|(word, _)| *word == part) {
+            return Some(strings.t(key).into_owned());
         }
-        let known = if printed && *part != "(No Output)" {
+        let known = if printed && part != "(No Output)" {
             exit(strings, part).or_else(|| time(strings, part))
         } else {
             done(strings, &name, part).or_else(|| measure(strings, part))
@@ -588,9 +608,21 @@ pub fn outcome(strings: &Strings, tool: &str, text: &str) -> String {
                 .map(|all| all.join(", "))
         };
         let caused = || (at > 0 && stopped).then(|| cause(strings, part)).flatten();
-        known.or_else(listed).or_else(caused).unwrap_or_else(|| (*part).to_owned())
-    });
-    shown.collect::<Vec<_>>().join(DOT)
+        known.or_else(listed).or_else(caused)
+    };
+    let mut shown: Vec<String> = Vec::new();
+    let mut printing = false;
+    for (at, part) in parts.into_iter().enumerate().filter(|(_, part)| !part.starts_with("task_id: ")) {
+        let words = worded(at, part);
+        match shown.last_mut() {
+            // Two parts that a program printed are one line of its own, as it wrote it.
+            Some(line) if printing && words.is_none() => line.extend([WIRE, part]),
+            // In English the model's words are already those of the interface.
+            _ => shown.push(words.clone().filter(|_| strings.locale() != Locale::En).unwrap_or_else(|| part.to_owned())),
+        }
+        printing = printed && words.is_none();
+    }
+    shown
 }
 
 #[allow(clippy::disallowed_methods, reason = "a test may wait")]
@@ -624,10 +656,20 @@ mod tests {
         *card
     }
 
+    /// The facts of a line, as they stand apart on the screen.
+    fn apart(facts: Vec<String>) -> String {
+        facts.join(" | ")
+    }
+
+    fn header(strings: &Strings, tool: &str, label: &str) -> String {
+        let Header { work, of } = super::header(strings, tool, label);
+        apart([Some(work), of].into_iter().flatten().collect())
+    }
+
     /// What a card shows in one line.
     fn words(strings: &Strings, tool: &str, card: &ToolCard) -> [String; 3] {
         let said = Some(card.header_failure_text.as_str()).filter(|text| !text.is_empty()).unwrap_or(&card.detail_line);
-        [header(strings, tool, &card.label_text), summary(strings, tool, &card.summary_text), outcome(strings, tool, said)]
+        [header(strings, tool, &card.label_text), apart(summary(strings, tool, &card.summary_text)), apart(outcome(strings, tool, said))]
     }
 
     /// The words that are neither Korean nor a name.
@@ -718,7 +760,7 @@ mod tests {
             let card = card("send_to_phone", &json!({ "paths": ["out/app.apk"] }), run);
             let [header, summary, outcome] = words(&ko, "send_to_phone", &card);
             assert_eq!((header.as_str(), summary.as_str()), ("휴대폰으로 보내기", "app.apk"));
-            assert_eq!(outcome, format!("실패 \u{b7} {}", ko.t(key)));
+            assert_eq!(outcome, format!("실패 | {}", ko.t(key)));
         }
         assert_eq!(crate::strings::tests::untranslated(NO_PHONE.map(|(_, key)| key)), [""; 0]);
     }
@@ -741,7 +783,7 @@ mod tests {
         for key in tool_result_ui_keys() {
             let said = key.replace("{{count}}", "3").replace("{{code}}", "2").replace("{{name}}", "가").replace("{{status}}", "completed");
             let tool = if said.starts_with("Loaded") { "skill" } else { "skill_execute" };
-            let shown = outcome(&ko, tool, &said);
+            let shown = apart(outcome(&ko, tool, &said));
             assert_eq!(english(&shown), [""; 0], "{said}: {shown}");
         }
     }
@@ -757,8 +799,8 @@ mod tests {
         assert_eq!(header(&ko, "mcp__a__b", "Used 3 MCP tools"), "MCP 도구 사용 3회");
         assert_eq!(header(&ko, "mcp__playwright__click", "Used 1 Playwright tool"), "MCP Playwright");
         assert_eq!(header(&ko, "agent", "Called 1 agent"), "에이전트 호출");
-        assert_eq!(header(&ko, "agent", "Status Worker (t1)"), "에이전트 상태 \u{b7} Worker (t1)");
-        assert_eq!(header(&ko, "agent", "Status (t1)"), "에이전트 상태 \u{b7} t1");
+        assert_eq!(header(&ko, "agent", "Status Worker (t1)"), "에이전트 상태 | Worker (t1)");
+        assert_eq!(header(&ko, "agent", "Status (t1)"), "에이전트 상태 | t1");
         assert_eq!(header(&ko, "Skill", "Loaded pdf, docx"), "pdf, docx 불러옴");
         assert_eq!(header(&ko, "shell", "Started Shell"), "백그라운드 작업");
         assert_eq!(header(&ko, "handoff_user", "Asked 1 user"), "사용자에게 넘기기");
@@ -770,8 +812,8 @@ mod tests {
     #[test]
     fn a_tool_that_nobody_knows_is_called_by_its_name() {
         let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
-        assert_eq!(header(&en, "deploy_site", "Called 1 tool"), "Call tool \u{b7} deploy_site");
-        assert_eq!(header(&ko, "functions.deploy_site", "Calling 2 tools"), "도구 호출 \u{b7} deploy_site");
+        assert_eq!(header(&en, "deploy_site", "Called 1 tool"), "Call tool | deploy_site");
+        assert_eq!(header(&ko, "functions.deploy_site", "Calling 2 tools"), "도구 호출 | deploy_site");
         assert_eq!(header(&en, "todo", "Called 3 tools"), "Plan updates");
     }
 
@@ -788,42 +830,55 @@ mod tests {
     #[test]
     fn a_summary_says_what_was_done_to_what() {
         let ko = Strings::new(Locale::Ko);
-        let said = |tool: &str, text: &str| summary(&ko, tool, text);
+        let said = |tool: &str, text: &str| apart(summary(&ko, tool, text));
+        assert_eq!(
+            said("todo", "op=advance \u{b7} note=시험 14개가 모두 통과합니다."),
+            said("read", "시험 14개가 모두 통과합니다."),
+            "the steps have their strip"
+        );
+        assert!(summary(&Strings::new(Locale::En), "todo", "op=set").is_empty() && summary(&ko, "todo", "set").is_empty());
         assert_eq!(said("read", "a.rs \u{b7} lines 10-29"), "a.rs:10-29");
-        assert_eq!(said("read", "a.pdf \u{b7} pages 1-3"), "a.pdf \u{b7} 1-3페이지");
-        assert_eq!(said("grep", "pattern: \"fn main\" \u{b7} path: src \u{b7} glob *.rs"), "\"fn main\" \u{b7} src \u{b7} *.rs");
-        assert_eq!(said("browser", "navigate \u{b7} https://coy.dev (tab 2)"), "이동 \u{b7} https://coy.dev (탭 2)");
-        assert_eq!(said("browser_devtools", "cookies clear"), "쿠키 \u{b7} 지우기");
-        assert_eq!(said("computer", "window \u{b7} minimize"), "창 \u{b7} 최소화");
-        assert_eq!((said("terminal", "run \u{b7} tab 2"), said("terminal", "read \u{b7} tab 2")), ("실행 \u{b7} 탭 2".into(), "탭 2".into()));
+        assert_eq!(said("read", "a.pdf \u{b7} pages 1-3"), "a.pdf | 1-3페이지");
+        assert_eq!(said("grep", "pattern: \"fn main\" \u{b7} path: src \u{b7} glob *.rs"), "\"fn main\" | src | *.rs");
+        assert_eq!(said("browser", "navigate \u{b7} https://coy.dev (tab 2)"), "이동 | https://coy.dev (탭 2)");
+        assert_eq!(said("browser_devtools", "cookies clear"), "쿠키 지우기");
+        assert_eq!(said("computer", "window \u{b7} minimize"), "창 | 최소화");
+        assert_eq!((said("terminal", "run \u{b7} tab 2"), said("terminal", "read \u{b7} tab 2")), ("실행 | 탭 2".into(), "탭 2".into()));
         assert_eq!((said("media", "status \u{b7} job-1"), said("media", "generate \u{b7} image")), ("job-1".into(), "이미지".into()));
-        assert_eq!(said("setup", "set_agent_route \u{b7} worker"), "에이전트 라우트 설정 \u{b7} worker");
+        assert_eq!(said("setup", "set_agent_route \u{b7} worker"), "에이전트 라우트 설정 | worker");
         assert_eq!(said("memory", "add \u{b7} the person likes tea"), "the person likes tea");
         assert_eq!(said("shell", "list \u{b7} path: a"), "list \u{b7} path: a", "a command is a command");
-        assert_eq!(summary(&Strings::new(Locale::En), "read", "a.rs \u{b7} lines 10-29"), "a.rs \u{b7} lines 10-29");
+        // A pattern has whatever is looked for in it, and another program's tool sums up its call as those of Coy do.
+        assert_eq!(said("grep", "pattern: \"가 \u{b7} 나\" \u{b7} path: src"), "\"가 \u{b7} 나\" | src");
+        assert_eq!(said("mcp__srv__do", "do \u{b7} \"tea\""), "do | \"tea\"");
+        assert_eq!(summary(&Strings::new(Locale::En), "read", "a.rs \u{b7} lines 10-29"), ["a.rs", "lines 10-29"]);
+        assert_eq!(summary(&Strings::new(Locale::En), "shell", "echo a \u{b7} b"), ["echo a \u{b7} b"]);
     }
 
     #[test]
     fn an_outcome_keeps_what_the_tool_said() {
         let ko = Strings::new(Locale::Ko);
-        let said = |tool: &str, text: &str| outcome(&ko, tool, text);
+        let said = |tool: &str, text: &str| apart(outcome(&ko, tool, text));
         assert_eq!(said("shell", "Interrupted"), "중단됨");
         assert_eq!(
             ["2 lines", "1 match", "3 matches", "1 entry", "12 matches in 3 files", "Exit 3"].map(|text| said("grep", text)),
             ["2줄", "1건 일치", "3건 일치", "항목 1개", "파일 3개에서 12건 일치", "종료 3"]
         );
-        assert_eq!(said("shell", "Exit 0 \u{b7} 1m 5s"), "종료 0 \u{b7} 1분 05초");
+        assert_eq!(said("shell", "Exit 0 \u{b7} 1m 5s"), "종료 0 | 1분 05초");
         assert_eq!(said("read", "7 lines, 1 image"), "7줄, 1장");
-        assert_eq!(said("apply_patch", "Updated a.rs \u{b7} +3 lines \u{b7} -1 line"), "a.rs \u{b7} +3줄 \u{b7} -1줄");
+        assert_eq!(said("apply_patch", "Updated a.rs \u{b7} +3 lines \u{b7} -1 line"), "a.rs | +3줄 | -1줄");
         assert_eq!(said("edit", "Moved a.rs → b.rs"), "a.rs → b.rs 이동");
-        assert_eq!(said("shell", "Failed \u{b7} Done \u{b7} no"), "실패 \u{b7} Done \u{b7} no");
-        assert_eq!(said("shell", "Running \u{b7} task_id: task-1 \u{b7} 3s"), "실행 중 \u{b7} 3초");
-        assert_eq!(said("web_search", "Timeout \u{b7} No first response 30s"), "시간 초과 \u{b7} 첫 응답 없음 (30초)");
-        assert_eq!(said("web_fetch", "Failed \u{b7} Fetch failed: Could not reach the provider."), "실패 \u{b7} 프로바이더에 연결할 수 없습니다");
+        assert_eq!(said("shell", "Failed \u{b7} Done \u{b7} no"), "실패 | Done \u{b7} no", "a program's own line");
+        assert_eq!(said("shell", "Running \u{b7} task_id: task-1 \u{b7} 3s"), "실행 중 | 3초");
+        assert_eq!(said("web_search", "Timeout \u{b7} No first response 30s"), "시간 초과 | 첫 응답 없음 (30초)");
+        assert_eq!(said("web_fetch", "Failed \u{b7} Fetch failed: Could not reach the provider."), "실패 | 프로바이더에 연결할 수 없습니다");
         for text in ["Done", "Exit now", "12 monkeys", "3 files", "Updated the settings"] {
             assert_eq!(said("shell", text), text, "a program's own words");
             assert_eq!(said("mcp__a__b", text), text);
         }
         assert_eq!(said("memory", "Updated the settings"), "Updated the settings");
+        let en = |tool: &str, text: &str| apart(outcome(&Strings::new(Locale::En), tool, text));
+        assert_eq!(en("shell", "Exit 0 \u{b7} 1m 5s"), "Exit 0 | 1m 5s", "in English as the model words it");
+        assert_eq!(en("shell", "Failed \u{b7} Done \u{b7} no"), "Failed | Done \u{b7} no");
     }
 }

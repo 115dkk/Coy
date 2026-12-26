@@ -255,6 +255,7 @@ fn known_agent_key(name: &str) -> bool {
             | "workflow"
             | "orchestrationMode"
             | "extensionScopes"
+            | "extensionAgents"
             | "autoClear"
             | "compaction"
             | "update"

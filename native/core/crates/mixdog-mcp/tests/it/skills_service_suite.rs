@@ -378,6 +378,7 @@ impl Sources {
             SkillLoad::Loaded(resource) => resource.body.trim().to_owned(),
             SkillLoad::Refused(refusal) => refusal.to_string(),
             SkillLoad::NotFound => "not found".to_owned(),
+            SkillLoad::Withheld(_) => unreachable!("the user's own look goes by no agent"),
         }
     }
 
@@ -646,7 +647,7 @@ async fn a_user_only_skill_leaves_the_models_list_and_its_saved_switch_overrides
     let s = sources(&[("lint", "Checks the style")], &[], &[], None, &[]);
     s.write("data/skills", "deploy", "Ships the release", "disable-model-invocation: true\n");
     let model = || async {
-        let listed = s.catalog.model_skills(&s.cwd).await.unwrap();
+        let listed = s.catalog.model_skills(&s.cwd, &[]).await.unwrap();
         (listed.iter().map(|skill| skill.key()).collect::<Vec<_>>(), mixdog_mcp::skills::build_manifest(&listed.iter().map(Arc::as_ref).collect::<Vec<_>>()))
     };
     let service = &s.service;
@@ -683,7 +684,7 @@ async fn a_user_only_skill_leaves_the_models_list_and_its_saved_switch_overrides
 #[tokio::test(flavor = "multi_thread")]
 async fn the_user_only_switch_follows_a_renamed_skill_and_leaves_with_a_removed_one() {
     let s = sources(&[("lint", "Checks the style")], &[], &[], None, &[]);
-    let model = || async { s.catalog.model_skills(&s.cwd).await.unwrap().iter().map(|skill| skill.key()).collect::<Vec<_>>() };
+    let model = || async { s.catalog.model_skills(&s.cwd, &[]).await.unwrap().iter().map(|skill| skill.key()).collect::<Vec<_>>() };
     call(&s.service, "skills/saveSkill", json!({"input": {"originalName": "lint", "userOnly": true}})).await.unwrap();
     let renamed = json!({"originalName": "lint", "name": "style", "description": "Checks the style.", "instructions": "Step."});
     call(&s.service, "skills/saveSkill", json!({"input": renamed})).await.unwrap();
@@ -734,7 +735,7 @@ async fn a_command_uses_the_skill_status_lookup_and_switch() {
     }
     let visible = s.catalog.names(&s.cwd).await.unwrap();
     assert!(!visible.contains("demo:private"));
-    assert_eq!(s.catalog.model_skills(&s.cwd).await.unwrap().len(), 2);
+    assert_eq!(s.catalog.model_skills(&s.cwd, &[]).await.unwrap().len(), 2);
     for invocation in ["$demo:db:go", "/demo:db:go", "Skill: \"demo:db:go\"\n\n"] {
         let text = Prompt::Text(format!("{invocation} 'two words'"));
         assert_eq!(selection_of(&text).resolve(&visible), [name]);

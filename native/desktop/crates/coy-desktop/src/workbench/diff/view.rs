@@ -24,7 +24,7 @@ use super::{AskAboutThis, DiffDocument, LINES, NOT_TEXT, NextChange, PreviousCha
 use crate::fonts;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets;
+use crate::widgets::{self, fact};
 
 /// Two columns need this much room.
 pub(in crate::workbench) const TWO: f32 = 760.;
@@ -314,10 +314,10 @@ impl DiffDocument {
     fn about(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
         let about = self.read.about.as_ref()?;
         let line = [about.author.clone(), when(&about.authored_at, cx).map(|when| when.full).unwrap_or_default(), about.short_hash.clone()];
-        let line = line.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
+        let line: Vec<_> = line.into_iter().filter(|part| !part.is_empty()).map(fact).collect();
         let head = v_flex().px(px(18.)).pt(px(6.)).gap(px(2.));
         let subject = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(about.subject.clone());
-        let line = (!line.is_empty()).then(|| div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(line));
+        let line = (!line.is_empty()).then(|| widgets::quiet(widgets::facts_in_lines(line), app));
         Some(head.child(subject).children(line))
     }
 

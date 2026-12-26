@@ -10,12 +10,16 @@ use mixdog_core_base::support::on_lane_wait;
 use mixdog_core_config::config::mixy_display_name;
 use mixdog_core_run::run_host::route_chain::resolve_session_mode;
 use mixdog_core_session::session::thread_switches::SurfaceFailure;
+use mixdog_mcp::skills::PLUGIN_LISTING_BYTES;
+use mixdog_mcp::skills::TRIGGER_LISTING_MAX;
+use mixdog_mcp::skills::compact_manifest_text;
 use mixdog_rt::InteractiveIo;
 use mixdog_store::agent_mode::session_mode_of;
 use mixdog_store::schema::record::Header;
 use serde_json::Value;
 
 use super::instructions::OrchestrationTexts;
+use crate::run_host::session_plugins::Elsewhere;
 
 /// An agent-mode Lead's fixed delegation block, in place of the orchestration mode.
 pub const AGENT_MODE_DELEGATION: &str = "# Delegation
@@ -53,16 +57,13 @@ impl Listed {
 }
 
 /// `agentCatalog(dir, ids)`: name and description only; the AGENT.md body is the worker's own
-/// system prompt and rides in the worker session.
-fn agent_catalog<'a>(agents: impl Iterator<Item = &'a Listed>) -> String {
+/// system prompt and rides in the worker session. Then the plugins it has that its conductor has not (`elsewhere`).
+fn agent_catalog<'a>(agents: impl Iterator<Item = &'a Listed>, elsewhere: &Elsewhere) -> String {
     agents
         .filter_map(|listed| listed.definition.as_ref())
         .map(|agent| {
-            if agent.description.is_empty() {
-                format!("- {} ({})", agent.name, agent.id)
-            } else {
-                format!("- {} ({}): {}", agent.name, agent.id, agent.description)
-            }
+            let text = elsewhere.told_after(&agent.description, &agent.id, None);
+            if text.is_empty() { format!("- {} ({})", agent.name, agent.id) } else { format!("- {} ({}): {text}", agent.name, agent.id) }
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -98,13 +99,18 @@ impl LeadPrompt {
         Ok(listed)
     }
 
-    async fn plugin_catalog(&self, cwd: &std::path::Path, scopes: &mixdog_mcp::scopes::ExtensionScopes) -> Result<String, SurfaceFailure> {
+    async fn plugin_catalog(
+        &self,
+        cwd: &std::path::Path,
+        scopes: &mixdog_mcp::scopes::ExtensionScopes,
+        elsewhere: &Elsewhere,
+    ) -> Result<String, SurfaceFailure> {
         let roles = self.agents.plugin_agents().await.map_err(|e| SurfaceFailure(e.to_string()))?;
         Ok(plugin_lines(
             roles
                 .iter()
                 .filter(|r| scopes.allowed_for_cwd(mixdog_mcp::scopes::ScopeKind::Plugins, &r.plugin, cwd))
-                .map(|r| (r.id.as_str(), r.description.as_str())),
+                .map(|r| (r.id.as_str(), elsewhere.told_after(&compact_manifest_text(&r.description, TRIGGER_LISTING_MAX), &r.id, Some(&r.plugin)))),
         ))
     }
 
@@ -118,7 +124,7 @@ impl LeadPrompt {
 
     /// `leadPromptParts` for `mode` (`configuredOrchestrationMode` of the config).
     pub async fn lead_prompt_parts(&self, mode: &str, agent_mode: bool, agent_id: &str) -> Result<LeadParts, SurfaceFailure> {
-        self.scoped_parts(mode, agent_mode, agent_id, std::path::Path::new(""), &Default::default()).await
+        self.scoped_parts(mode, agent_mode, agent_id, std::path::Path::new(""), &Default::default(), &Elsewhere::default()).await
     }
 
     async fn scoped_parts(
@@ -128,11 +134,15 @@ impl LeadPrompt {
         agent_id: &str,
         cwd: &std::path::Path,
         scopes: &mixdog_mcp::scopes::ExtensionScopes,
+        elsewhere: &Elsewhere,
     ) -> Result<LeadParts, SurfaceFailure> {
         let listed = self.listed().await?;
-        let plugins = self.plugin_catalog(cwd, scopes).await?;
-        let sub_agents =
-            [agent_catalog(listed.iter().filter(|agent| !agent.contact())), plugins].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+        let plugins = self.plugin_catalog(cwd, scopes, elsewhere).await?;
+        let sub_agents = [agent_catalog(listed.iter().filter(|agent| !agent.contact()), elsewhere), plugins]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
         if !agent_mode {
             return Ok(LeadParts {
                 // Solo without agents has nothing to delegate to on request either.
@@ -150,7 +160,7 @@ impl LeadPrompt {
         if agent_id != MIXY_AGENT_ID {
             lines.push(format!("- {} ({MIXY_AGENT_ID}): the user's representative bot", self.mixy_name().await?));
         }
-        let others = agent_catalog(listed.iter().filter(|agent| agent.contact() && agent.id != agent_id));
+        let others = agent_catalog(listed.iter().filter(|agent| agent.contact() && agent.id != agent_id), &Elsewhere::default());
         if !others.is_empty() {
             lines.push(others);
         }
@@ -165,28 +175,28 @@ impl LeadPrompt {
 
     /// `leadPartsFor(session, leadPromptParts)`: the parts for the session's mode and the agent it acts as.
     pub async fn lead_parts_for(&self, mode: &str, session: &Header) -> Result<LeadParts, SurfaceFailure> {
-        self.scoped_lead_parts(mode, session, &Default::default()).await
+        self.scoped_lead_parts(mode, session, &Default::default(), &Elsewhere::default()).await
     }
     pub(super) async fn scoped_lead_parts(
         &self,
         mode: &str,
         session: &Header,
         scopes: &mixdog_mcp::scopes::ExtensionScopes,
+        elsewhere: &Elsewhere,
     ) -> Result<LeadParts, SurfaceFailure> {
         let agent_mode = session_mode_of(session) == "agent";
         let (_, agent_id) = resolve_session_mode(&Value::Object(session.clone()));
         let cwd = std::path::Path::new(session.get("cwd").and_then(Value::as_str).unwrap_or_default());
-        self.scoped_parts(mode, agent_mode, &agent_id, cwd, scopes).await
+        self.scoped_parts(mode, agent_mode, &agent_id, cwd, scopes, elsewhere).await
     }
 }
 
-fn plugin_lines<'a>(roles: impl Iterator<Item = (&'a str, &'a str)>) -> String {
-    use mixdog_mcp::skills::{PLUGIN_LISTING_BYTES, TRIGGER_LISTING_MAX, compact_manifest_text};
+fn plugin_lines<'a>(roles: impl Iterator<Item = (&'a str, String)>) -> String {
     let mut lines = Vec::new();
     let mut budget = PLUGIN_LISTING_BYTES;
-    for (id, description) in roles {
+    for (id, text) in roles {
         let name = id.rsplit(':').next().unwrap_or_default();
-        let line = format!("- {name} ({id}): {}", compact_manifest_text(description, TRIGGER_LISTING_MAX));
+        let line = format!("- {name} ({id}): {text}");
         let Some(left) = budget.checked_sub(line.len() + 1) else { continue };
         budget = left;
         lines.push(line);
@@ -197,7 +207,8 @@ fn plugin_lines<'a>(roles: impl Iterator<Item = (&'a str, &'a str)>) -> String {
 #[test]
 fn plugin_agent_lines_bound_both_descriptions_and_the_whole_list() {
     let text = "first\nsecond ".repeat(100);
-    let lines = plugin_lines(std::iter::repeat_n(("demo:review", text.as_str()), 1000));
+    let told = Elsewhere::default().told_after(&compact_manifest_text(&text, TRIGGER_LISTING_MAX), "demo:review", Some("demo"));
+    let lines = plugin_lines(std::iter::repeat_n(("demo:review", told), 1000));
     assert!(lines.starts_with("- review (demo:review): first second"));
     assert!(lines.len() <= mixdog_mcp::skills::PLUGIN_LISTING_BYTES);
     assert!(lines.lines().all(|line| line.len() < 130 && line.ends_with("...")));

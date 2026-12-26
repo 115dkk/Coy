@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use crate::fonts;
 use crate::import_gate::{self, Gate, ImportMode, ImportOutcome, ImportReport};
 use crate::prefs::Prefs;
-use crate::strings::{t, t_with};
+use crate::strings::{I18n, listed, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{Look, action, error_notice, muted, success_notice};
 use crate::working_mark::WorkingMark;
@@ -286,7 +286,7 @@ fn report_lines(report: &ImportReport, app: &AppTheme, cx: &App) -> Vec<AnyEleme
     let mut lines = vec![success_notice(t_with(cx, "{{total}} imported", &[("total", coy_i18n::Arg::Int(total as i64))]), app).into_any_element()];
     let copied: Vec<String> = report.copied.iter().map(|(category, count)| format!("{category} {count}")).collect();
     if !copied.is_empty() {
-        lines.push(muted(SharedString::from(copied.join(" · ")), app).into_any_element());
+        lines.push(muted(listed(&cx.global::<I18n>().0, &copied), app).into_any_element());
     }
     let (memory, reason) = memory_line(&report.memory);
     lines.push(muted(reason.map_or_else(|| t(cx, memory), |reason| t_with(cx, memory, &[("reason", coy_i18n::Arg::Str(&reason))])), app).into_any_element());

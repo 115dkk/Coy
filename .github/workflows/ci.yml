@@ -974,12 +974,13 @@ jobs:
         run: |
           printf 'CARGO_HOME=D:\\.cargo\nRUSTUP_HOME=D:\\.rustup\n' >> "$GITHUB_ENV"
           printf 'D:\\.cargo\\bin\n' >> "$GITHUB_PATH"
-      # What GPUI links on Linux (measured: xcb, xkbcommon, xkbcommon-x11, freetype); Wayland and Vulkan load at run time.
+      # What GPUI links on Linux (measured: xcb, xkbcommon, xkbcommon-x11, freetype); Wayland and Vulkan load at run time. The test of the
+      # icon in the tray starts a message bus of its own (dbus).
       - name: Install the libraries GPUI links (Linux)
         if: runner.os == 'Linux'
         run: |
           for attempt in 1 2 3; do
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev && break
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev dbus && break
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep $((attempt * 10))
           done

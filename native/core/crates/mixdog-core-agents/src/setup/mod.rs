@@ -150,9 +150,10 @@ const AGENT_DEFINITION: [&str; 4] = ["create_definition", "save_definition", "de
 /// The harness instruction texts every conversation is prompted with: changed only from Mixy or the human's own session.
 const HARNESS_TEXT_WRITE: &str = "save_harness_text";
 /// Coy: what decides about the agents' own calls, changed from the same places, each with what a refusal calls it and its section.
-const OWN_RULES: [(&str, &str, &str); 2] = [
+const OWN_RULES: [(&str, &str, &str); 3] = [
     ("set_auto_mode", "auto mode", mixdog_core_config::config::auto_mode::SECTION),
     ("set_command_rules", "the command permissions", mixdog_core_config::config::command_rules::SECTION),
+    ("set_when_stopped", "who goes on when a safeguard stops an answer", mixdog_ai::service::when_stopped::KEY),
 ];
 /// `OWN_AGENT_ACTIONS`: actions on one agent's own settings.
 const OWN_AGENT: [&str; 4] = ["set_agent_route", "set_agent_permission", "set_agent_connector", "set_agent_connector_tool"];
@@ -281,11 +282,13 @@ fn applies_to(action: &str) -> &'static str {
         }
         "connect_connector" => "connectors once authorized; running conversations see tool changes from their next turn",
         "set_extension_scope" => "sessions in those Projects from their next turn",
+        "set_plugin_agents" => "new conversations, and agents started from now on; a conversation that runs keeps its skills and tools",
         "add_plugin" | "update_plugin" | "set_plugin_enabled" | "remove_plugin" | "enable_plugin_mcp" => {
             "extensions now; running conversations see tool changes from their next turn"
         }
         "create_definition" | "save_definition" | "delete_definition" => "that definition now; running conversations see changes from their next turn",
         "set_auto_mode" | "set_command_rules" => "the next tool call of every conversation, this one included",
+        "set_when_stopped" => "the next answer that a safeguard stops, in every conversation and for every agent, and every request from now on",
         "save_harness_text" => "every conversation the text is part of, this one included, from its next turn",
         "set_desktop_settings" => "the Desktop app now",
         "set_appearance" => "the Desktop UI now",

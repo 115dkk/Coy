@@ -27,6 +27,7 @@ impl SetupActions for Accepts {
             "connect_connector",
             "read_harness_text",
             "save_harness_text",
+            "set_when_stopped",
         ]
     }
     async fn run(&self, call: &SetupCall<'_>) -> Result<Value, PortError> {
@@ -844,4 +845,24 @@ async fn an_agent_writes_auto_modes_rules_and_the_command_lists_for_the_person_i
             assert!(settings_call(&service, call).await.is_err(), "{who}");
         }
     }
+}
+
+/// Coy: who goes on when a safeguard has stopped an answer (ADR 0037) decides where a conversation is sent, so it goes by the same rule.
+#[tokio::test]
+async fn who_goes_on_for_a_stopped_answer_is_changed_only_for_the_person_who_asks_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = Arc::new(World::default());
+    let service = gate(dir.path(), &world).await;
+    let call = json!({ "action": "set_when_stopped", "whenStopped": { "by": "nobody" } });
+    for who in ["acting", "agent", "unattended", "room", "headless", "heartbeat"] {
+        as_caller(&world, who);
+        assert!(settings_call(&service, &call).await.is_err(), "{who}");
+    }
+    for who in ["human", "mixy_acting"] {
+        as_caller(&world, who);
+        assert_eq!(settings_call(&service, &call).await.unwrap()["ran"], "set_when_stopped", "{who}");
+    }
+    as_caller(&world, "agent");
+    let refused = settings_call(&service, &call).await.unwrap_err();
+    assert!(refused.contains("can change who goes on when a safeguard stops an answer"), "{refused}");
 }

@@ -276,6 +276,8 @@ impl ConfigSeams for ConfigRunSeams {
     }
 
     fn route_config(&self, header: &Header) -> ThreadRoute {
+        // Coy: what the person picks from is the session's own model, also while another one finishes a turn for it (ADR 0037).
+        let header = &*mixdog_agent::lent_turn::header::own(header);
         // `runtime.provider` / `runtime.model`: the session's route, else (no session yet: no model on the header) the configured Main
         // route `resolveRoute` falls to (`DEFAULT_PROVIDER` 'anthropic-oauth' and `DEFAULT_MODEL` '' when none is configured).
         let own = |key: &str| header.get(key).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned);

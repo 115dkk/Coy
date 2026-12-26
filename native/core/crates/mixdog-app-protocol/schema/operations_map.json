@@ -5104,6 +5104,14 @@
     },
     {
       "list": "actions",
+      "name": "allotAgents",
+      "target": {
+        "kind": "method",
+        "target": "plugins/allotAgents"
+      }
+    },
+    {
+      "list": "actions",
       "name": "reloadPlugins",
       "target": {
         "kind": "method",
@@ -5620,6 +5628,14 @@
       "target": {
         "kind": "method",
         "target": "config/setExtensionScope"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "setExtensionAgents",
+      "target": {
+        "kind": "method",
+        "target": "config/setExtensionAgents"
       }
     },
     {

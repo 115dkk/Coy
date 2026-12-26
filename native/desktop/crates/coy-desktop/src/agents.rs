@@ -2,7 +2,7 @@
 //! are on, the model each works with and what it is told. The core lists them in its `agents` section. A switch or a model counts
 //! at once; a text is saved by hand. An agent without a model of its own works with that of the conversation that starts it. Beside its
 //! own it may have a fallback, to which the core goes when that one is not available; the list does not say so, because it is no part of
-//! how the agent works on a usual day.
+//! how the agent works on a usual day. Above them stands the head, for its plugins alone: its model is chosen where one writes.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -23,23 +23,27 @@ use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::account::error_text;
+use crate::allotment::{ASKING, Fold, HEAD, HEAD_ABOUT, HEAD_NAME, Line, Members, Who, change_button, first_of, short_words, sign};
 use crate::composer::RouteLabel;
 use crate::confirm::{Question, ask};
 use crate::connection::Core;
+use crate::extensions::Extensions;
 use crate::fonts;
 use crate::model_picker::{ModelChoice, ModelPicker, Models, Names, PickerEvent, RoutePick, effort_key, matches_route};
+use crate::plugins::{Plugin, ask_key};
 use crate::provider_model::Tone;
 use crate::settings::Place;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
-use crate::widgets::{self, Look};
+use crate::when_stopped::{self, StoppedGroup};
+use crate::widgets::{self, Look, fact};
 
 /// Searches the project for the conversation. The core runs it only with a model of its own, and its text is a rule file.
 const EXPLORE: &str = "explore";
 /// Works in the background. The text that the core keeps for it reaches nothing that Coy shows, so the page offers none.
 const MAINTAINER: &str = "maintainer";
 /// So begin the ids of the providers that are agents themselves and bring their own tools.
-const AGENT_PROVIDER: &str = "acp-";
+pub const AGENT_PROVIDER: &str = "acp-";
 /// The most characters a name may have; Mixdog's limit.
 const LONGEST_NAME: usize = 64;
 /// The ids that the core keeps for itself: its head's, and those of its own jobs (`src/defaults/agents.json`). It writes a new agent
@@ -48,20 +52,30 @@ const KEPT: [&str; 4] = ["lead", "explore-agent", "cycle1-agent", "title-agent"]
 const TAKEN: &str = "That name is already in use. Choose another name.";
 /// Reads `None`.
 const NO_FALLBACK: &str = "Fallback model: None";
+/// What the sub-agents are, below their heading.
+const ABOUT: &str = "A sub-agent is a helper that takes on part of a task, works on it separately and reports back. Coy uses only those that are on.";
 /// What an agent works with that has no model of its own.
 const CONVERSATION: &str = "The model of the conversation";
+/// To take a plugin from one agent that everybody has makes a list of the others, which a new agent is not on.
+const ALL_BUT_ONE: &str = "If you turn off a plugin that all agents have, the others there are now keep it. Agents that you add later do not get it.";
 /// The core lists an agent that was just made within moments, or never.
 const LISTED_WITHIN: Duration = Duration::from_secs(3);
+
+/// The agent that runs what it suspects. What it does is what the safeguards of some models stop.
+const SECURITY_TESTER: &str = "security-tester";
+const STOPPED_LESS: &str =
+    "Safeguards of some models stop security work. Accounts that their provider has verified for it are blocked less often, and so are local models.";
 
 /// An agent that comes with Coy: its id, its name and what it is for. The core's own description is written for the model.
 type Shipped = (&'static str, &'static str, &'static str);
 
-const SHIPPED: [Shipped; 9] = [
+const SHIPPED: [Shipped; 10] = [
     ("worker", "Worker", "Makes changes: features, fixes and tests."),
     ("heavy-worker", "Heavy Worker", "Takes on changes and bugs that need a lot of thought."),
     ("reviewer", "Reviewer", "Reads code and changes, and reports what is wrong. It does not edit files."),
     ("advisor", "Advisor", "Gives advice on hard decisions and on bugs nobody can explain. It does not edit files."),
     ("security", "Security", "Looks for security problems. It does not edit files."),
+    (SECURITY_TESTER, "Security Tester", "Runs the project in a copy of its own to find out whether a security problem is real."),
     ("front-worker", "Front Worker", "Builds what people see: screens, styles and graphics."),
     ("writer", "Writer", "Translates, edits and polishes text."),
     (EXPLORE, "Explore", "Searches the project and says where things are."),
@@ -70,12 +84,12 @@ const SHIPPED: [Shipped; 9] = [
 
 /// An agent of the core's list.
 #[derive(Clone, Debug, PartialEq)]
-struct Agent {
-    id: String,
-    name: String,
+pub struct Agent {
+    pub id: String,
+    pub name: String,
     /// What it is for, as the core has it.
     about: String,
-    on: bool,
+    pub on: bool,
     /// The model of its own.
     route: Option<RouteLabel>,
     /// What the core goes to when that one is not available, in this order and as the core has it. The page changes the first.
@@ -84,8 +98,8 @@ struct Agent {
     follows: bool,
     /// The person changed one that comes with Coy.
     changed: bool,
-    /// A plugin brings it, and it goes with the plugin: it has no switch and no text of its own to change here.
-    of_plugin: bool,
+    /// The plugin that brings it, and with which it goes: it has no switch and no text of its own to change here.
+    pub plugin: Option<String>,
 }
 
 impl Agent {
@@ -103,13 +117,14 @@ impl Agent {
         let on = row["disabled"] != true && (id != EXPLORE || route.is_some());
         let about = row["description"].as_str().unwrap_or_default().trim().to_owned();
         let follows = row["routeFollows"] == "conversation";
-        Some(Agent { name, about, on, route, fallbacks, follows, changed: row["userOverride"] == true, of_plugin: row["plugin"].is_string(), id })
+        let plugin = row["plugin"].as_str().map(str::to_owned);
+        Some(Agent { name, about, on, route, fallbacks, follows, changed: row["userOverride"] == true, plugin, id })
     }
 
     /// The person's own come first: one that was just made shall be seen. Those of plugins come last.
-    fn list(section: &Value) -> Option<Vec<Agent>> {
+    pub fn list(section: &Value) -> Option<Vec<Agent>> {
         let mut agents: Vec<Agent> = section.as_array()?.iter().filter_map(Agent::read).collect();
-        agents.sort_by_key(|agent| (agent.of_plugin, agent.shipped().is_some()));
+        agents.sort_by_key(|agent| (agent.plugin.is_some(), agent.shipped().is_some()));
         Some(agents)
     }
 
@@ -118,7 +133,7 @@ impl Agent {
     }
 
     /// Coy calls it by itself; a conversation does not hand it work.
-    fn built_in(&self) -> bool {
+    pub fn built_in(&self) -> bool {
         [EXPLORE, MAINTAINER].contains(&self.id.as_str())
     }
 
@@ -128,29 +143,33 @@ impl Agent {
     }
 
     /// What it is for. One that comes with Coy and has another name now does something else.
-    fn about(&self, strings: &Strings) -> String {
+    pub fn about(&self, strings: &Strings) -> String {
         match self.shipped().filter(|(_, name, _)| *name == self.name) {
             Some((_, _, about)) => strings.t(about).into_owned(),
             None => self.about.clone(),
         }
     }
 
-    /// The model it works with, as far as the core says.
-    fn works_with(&self, strings: &Strings, models: &Models, names: &Names) -> String {
+    /// The model of its own, and what stands before and behind it: its provider and how much it thinks.
+    fn model(&self, strings: &Strings, models: &Models, names: &Names) -> Option<(Option<String>, String, Option<String>)> {
         let name = |route: &RouteLabel| {
             let known = models.known.iter().find(|model| model.id == route.model && Some(&model.provider) == route.provider.as_ref());
             known.map_or_else(|| route.model.clone(), |model| model.name.clone())
         };
-        match &self.route {
-            Some(route) => {
-                let provider = route.provider.as_ref().and_then(|id| names.get(id).cloned()).or_else(|| route.provider_name());
-                let effort = route.effort.as_deref().map(|effort| effort_key(effort).map_or_else(|| effort.to_owned(), |key| strings.t(key).into_owned()));
-                provider.into_iter().chain([name(route)]).chain(effort).collect::<Vec<_>>().join(" \u{b7} ")
-            }
-            None if self.wants_model() => strings.t("Pick a model to turn this agent on.").into_owned(),
-            None if self.follows => strings.t("No model set, so it works with the model of the conversation.").into_owned(),
-            None => strings.t("No model set.").into_owned(),
+        let route = self.route.as_ref()?;
+        let provider = route.provider.as_ref().and_then(|id| names.get(id).cloned()).or_else(|| route.provider_name());
+        let effort = route.effort.as_deref().map(|effort| effort_key(effort).map_or_else(|| effort.to_owned(), |key| strings.t(key).into_owned()));
+        Some((provider, name(route), effort))
+    }
+
+    /// What it works with while it has none, as far as the core says.
+    fn without_one(&self, strings: &Strings) -> String {
+        match () {
+            () if self.wants_model() => strings.t("Pick a model to turn this agent on."),
+            () if self.follows => strings.t("No model set, so it works with the model of the conversation."),
+            () => strings.t("No model set."),
         }
+        .into_owned()
     }
 
     /// How it stands with `pick` as its model. A model is what Explore waited for, so it goes on with it. A model that was a fallback until
@@ -382,6 +401,10 @@ pub struct AgentsPanel {
     lists: usize,
     /// The agents whose switch or model is on its way to the core, as they will stand.
     changing: BTreeMap<String, Agent>,
+    /// The plugins, each with those who have it.
+    extensions: Entity<Extensions>,
+    /// The agent whose plugins are open to be chosen.
+    choosing: Option<String>,
     models: Models,
     names: Names,
     /// The model of the agent that is open.
@@ -404,14 +427,16 @@ pub struct AgentsPanel {
     /// What went wrong, and the core's words for it.
     error: Option<(SharedString, Option<SharedString>)>,
     following: Option<Task<()>>,
-    _subscriptions: [Subscription; 2],
+    /// Who goes on when a safeguard stops an answer, of the head and of every agent.
+    stopped: Entity<StoppedGroup>,
+    _subscriptions: [Subscription; 4],
 }
 
 /// What the page asks of the window: the models, and the way to the providers.
 impl EventEmitter<PickerEvent> for AgentsPanel {}
 
 impl AgentsPanel {
-    pub fn new(core: Option<Core>, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(core: Option<Core>, extensions: Entity<Extensions>, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let picker = cx.new(|cx| ModelPicker::for_settings(window, cx));
         let fallback = cx.new(|cx| ModelPicker::for_settings(window, cx).while_unset(NO_FALLBACK));
         let mut follow = |picker: &Entity<ModelPicker>, picked: fn(&mut Self, &RoutePick, &mut Context<Self>)| {
@@ -423,13 +448,23 @@ impl AgentsPanel {
                 PickerEvent::Default(_) => {}
             })
         };
-        let subscriptions = [follow(&picker, Self::pick), follow(&fallback, |this, pick, cx| this.set_fallback(Some(pick), cx))];
+        let pickers = [follow(&picker, Self::pick), follow(&fallback, |this, pick, cx| this.set_fallback(Some(pick), cx))];
+        let [picked, fell_back] = pickers;
+        let stopped = cx.new(|cx| StoppedGroup::new(None, window, cx));
+        let asked = cx.subscribe(&stopped, |_, _, event: &PickerEvent, cx| match event {
+            PickerEvent::Opened => cx.emit(PickerEvent::Opened),
+            PickerEvent::Providers => cx.emit(PickerEvent::Providers),
+            _ => {}
+        });
+        let subscriptions = [picked, fell_back, cx.observe(&extensions, |_, _, cx| cx.notify()), asked];
         let mut panel = AgentsPanel {
             core: None,
             link: 0,
             agents: None,
             lists: 0,
             changing: BTreeMap::new(),
+            extensions,
+            choosing: None,
             models: Models::default(),
             names: Names::default(),
             picker,
@@ -444,6 +479,7 @@ impl AgentsPanel {
             refocus: true,
             error: None,
             following: None,
+            stopped,
             _subscriptions: subscriptions,
         };
         panel.set_core(core, window, cx);
@@ -458,6 +494,7 @@ impl AgentsPanel {
             (editor.saving, editor.made) = (false, None);
         }
         self.following = core.as_ref().map(|core| Self::follow(core, window, cx));
+        self.stopped.update(cx, |group, cx| group.set_core(core.clone(), cx));
         self.core = core;
         self.list_changed(window, cx);
     }
@@ -468,13 +505,23 @@ impl AgentsPanel {
         let mut changes = core.client.store().subscribe();
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let listed = match changes.recv().await {
-                    Ok(StoreChange::Section { section, .. }) => section == SectionName::Agents,
-                    Ok(_) => false,
-                    Err(RecvError::Lagged(_)) => true,
+                let (listed, chosen) = match changes.recv().await {
+                    Ok(StoreChange::Section { section: SectionName::Config, key }) => (false, key.as_deref() == Some(when_stopped::SECTION)),
+                    Ok(StoreChange::Section { section, .. }) => (section == SectionName::Agents, false),
+                    Ok(_) => (false, false),
+                    Err(RecvError::Lagged(_)) => (true, true),
                     Err(RecvError::Closed) => break,
                 };
-                if listed && this.update_in(cx, |panel, window, cx| panel.list_changed(window, cx)).is_err() {
+                let told = this.update_in(cx, |panel, window, cx| {
+                    if listed {
+                        panel.list_changed(window, cx);
+                    }
+                    // Another window, or an agent that sets Coy up, may have chosen who goes on.
+                    if chosen {
+                        panel.stopped.update(cx, |group, cx| group.read(cx));
+                    }
+                });
+                if told.is_err() {
                     break;
                 }
             }
@@ -496,6 +543,7 @@ impl AgentsPanel {
     }
 
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
+        self.stopped.update(cx, |group, cx| group.set_models(models.clone(), names.clone(), cx));
         (self.models, self.names) = (models, names);
         self.show_choices(cx);
         cx.notify();
@@ -639,6 +687,7 @@ impl AgentsPanel {
             cx.emit(PickerEvent::Opened);
         }
         self.error = None;
+        self.close_choice(cx);
         self.turn.next();
         self.place.open();
         // A list that is still open was another agent's: a picker closes it when it takes no pick.
@@ -653,6 +702,8 @@ impl AgentsPanel {
     /// The page is shown again. The texts are files, which another program may have changed.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         (self.shown, self.refocus) = (true, true);
+        self.extensions.update(cx, |lists, cx| lists.clear_error(cx));
+        self.stopped.update(cx, |group, cx| group.shown(cx));
         cx.notify();
     }
 
@@ -784,6 +835,7 @@ impl AgentsPanel {
     fn close(&mut self, cx: &mut Context<Self>) {
         self.leave();
         self.error = None;
+        self.close_choice(cx);
         self.read_explore(cx);
         cx.notify();
     }
@@ -850,20 +902,31 @@ impl AgentsPanel {
         let add = self
             .button("new-agent", t(cx, "New agent"), Look::Primary, connected, app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))));
-        let mut groups = Vec::new();
+        let stopped = (!self.stopped.read(cx).is_empty()).then(|| self.stopped.clone().into_any_element());
+        let mut groups: Vec<AnyElement> = self.head_group(app, cx).into_iter().chain(stopped).collect();
         type Belongs = fn(&Agent) -> bool;
-        let own: Belongs = |agent| !agent.built_in() && !agent.of_plugin;
+        let own: Belongs = |agent| !agent.built_in() && agent.plugin.is_none();
         let parts: [(&str, Option<AnyElement>, Belongs); 3] =
-            [("Sub-agents", Some(add.into_any_element()), own), ("Built-in agents", None, Agent::built_in), ("Plugins", None, |agent| agent.of_plugin)];
+            [("Sub-agents", Some(add.into_any_element()), own), ("Built-in agents", None, Agent::built_in), ("Plugins", None, |agent| agent.plugin.is_some())];
         for (title, action, belongs) in parts {
             let agents: Vec<&Agent> = agents.iter().map(|agent| self.changing.get(&agent.id).unwrap_or(agent)).filter(|it| belongs(it)).collect();
             if agents.is_empty() && title == "Plugins" {
                 continue;
             }
             let rows = agents.iter().enumerate().map(|(at, agent)| self.row(agent, at + 1 == agents.len(), app, cx)).collect();
-            groups.push(widgets::group(t(cx, title), action, rows, app).into_any_element());
+            let group = match title {
+                "Sub-agents" => told_group(t(cx, title), t(cx, ABOUT), action, rows, app),
+                _ => widgets::group(t(cx, title), action, rows, app),
+            };
+            groups.push(group.into_any_element());
         }
         groups
+    }
+
+    /// The head. It is no agent of the list, and has nothing to be set here but its plugins.
+    fn head_group(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let plugins = self.plugins(HEAD, app, cx)?;
+        Some(told_group(t(cx, HEAD_NAME), t(cx, HEAD_ABOUT), None, vec![plugins], app).into_any_element())
     }
 
     fn row(&self, agent: &Agent, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -892,13 +955,19 @@ impl AgentsPanel {
                 // The person's own can be of any length.
                 if agent.shipped().is_none() { about.line_clamp(3).text_ellipsis() } else { about }
             }))
-            .children((!agent.of_plugin).then(|| widgets::muted(agent.works_with(&strings, &self.models, &self.names), app)));
+            .children(agent.plugin.is_none().then(|| match agent.model(&strings, &self.models, &self.names) {
+                Some((provider, model, effort)) => {
+                    let model = provider.map(fact).into_iter().chain([fact(model).ink(app.text)]).chain(effort.map(fact));
+                    widgets::quiet(widgets::facts_in_lines(model), app)
+                }
+                None => widgets::muted(agent.without_one(&strings), app),
+            }));
         let id = agent.id.clone();
-        let edit = (!agent.of_plugin).then(|| {
+        let edit = agent.plugin.is_none().then(|| {
             self.button(SharedString::from(format!("edit-agent-{id}")), t(cx, "Edit"), Look::Plain, true, app)
                 .on_click(cx.listener(move |this, _, window, cx| this.open(Some(id.clone()), window, cx)))
         });
-        let switch = (!agent.of_plugin).then(|| self.on_switch(agent, cx));
+        let switch = agent.plugin.is_none().then(|| self.on_switch(agent, cx));
         h_flex()
             .w_full()
             .items_start()
@@ -963,21 +1032,99 @@ impl AgentsPanel {
                 "The Maintainer runs background jobs such as memory sorting, session titles, and conversation summaries, and those jobs do not run while it \
                 is off. Turn it on and pick a model.",
             ),
-            _ => agent.works_with(&strings, &self.models, &self.names).into(),
+            _ => agent.without_one(&strings).into(),
         });
         let help = help.map(|help| widgets::muted(help, app));
+        let stopped_less = (agent.id == SECURITY_TESTER).then(|| widgets::muted(t(cx, STOPPED_LESS), app));
         let ready = self.idle(&agent.id) && !editor.saving;
         // For the others that is a line of the list. Explore would stop without its model, and the switch does that.
         let none = (agent.route.is_some() && agent.id == MAINTAINER).then(|| {
             self.button("agent-no-model", t(cx, "Set no model"), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.set_no_model(cx))))
         });
-        let model = choice(t(cx, "Model"), help, h_flex().gap(px(6.)).children(none).child(self.picker.clone()), false, app);
-        widgets::card(vec![on, model, self.fallback_choice(agent, ready, app, cx)], app)
+        let model = choice(t(cx, "Model"), help.into_iter().chain(stopped_less), h_flex().gap(px(6.)).children(none).child(self.picker.clone()), false, app);
+        let plugins = (!agent.built_in()).then(|| self.plugins(&agent.id, app, cx)).flatten();
+        let fallback = self.fallback_choice(agent, ready, plugins.is_none(), app, cx);
+        widgets::card([on, model, fallback].into_iter().chain(plugins).collect(), app)
+    }
+
+    /// Which plugins `id` has, an agent or the head, and folded out the ticks to change that. `None` where there is none to give.
+    fn plugins(&self, id: &str, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let strings = cx.global::<I18n>().0;
+        let lists = self.extensions.read(cx);
+        let plugins: Vec<&Plugin> = lists.plugins.iter().flatten().filter(|plugin| plugin.is_offered()).collect();
+        let members = Members::read(self.core.as_ref()?.section(SectionName::Agents, None).as_ref(), &strings)?;
+        if plugins.is_empty() {
+            return None;
+        }
+        let has: Vec<&str> = plugins.iter().filter(|plugin| lists.who(plugin).has(id)).map(|plugin| plugin.title.as_str()).collect();
+        let open = self.choosing.as_deref() == Some(id);
+        let now = match has.len() {
+            0 => t(cx, "None"),
+            all if all == plugins.len() => t(cx, "All plugins"),
+            // Above the ticks it is one line, so that they stay where they are.
+            _ if open => first_of(&has, &strings).unwrap_or_default().into(),
+            _ => has.join(", ").into(),
+        };
+        let everybodys = plugins.iter().any(|plugin| *lists.who(plugin) == Who::Everybody);
+        let lines = open.then(|| {
+            let lines = plugins.iter().map(|plugin| {
+                let (who, busy) = (lists.who(plugin), lists.changing(&ask_key(&plugin.id)));
+                let asking = plugin.allotment.asking && !lists.is_wished(&plugin.id) || busy;
+                let line = Line {
+                    id: format!("has-{}", plugin.id).into(),
+                    name: SharedString::from(&plugin.title),
+                    beside: None,
+                    about: if asking { t(cx, ASKING) } else { short_words(plugin, who, &members, cx) },
+                    sign: Some(sign(asking, app)),
+                    on: who.has(id),
+                    partly: false,
+                    enabled: !busy,
+                    within: false,
+                };
+                let (plugin, agent) = (plugin.id.clone(), id.to_owned());
+                line.draw(app, cx.listener(move |this, on: &bool, _, cx| this.give(&plugin, &agent, *on, cx))).into_any_element()
+            });
+            lines.collect()
+        });
+        let agent = id.to_owned();
+        let change = change_button("change-plugins", open, true, app, cx).on_click(cx.listener(move |this, _, _, cx| {
+            this.choosing = (!open).then(|| agent.clone());
+            cx.notify();
+        }));
+        let fold = Fold {
+            title: t(cx, "Plugins"),
+            beside: None,
+            now: vec![widgets::muted(now, app).when(open, |now| now.truncate()).into_any_element()],
+            buttons: vec![change.into_any_element()],
+            lines,
+            notes: everybodys.then(|| t(cx, ALL_BUT_ONE)).into_iter().collect(),
+        };
+        Some(fold.draw(true, app, cx))
+    }
+
+    /// Gives `plugin` to `agent`, or takes it away: the others keep it.
+    fn give(&mut self, plugin: &str, agent: &str, on: bool, cx: &mut Context<Self>) {
+        let strings = cx.global::<I18n>().0;
+        let section = self.core.as_ref().and_then(|core| core.section(SectionName::Agents, None));
+        let Some(members) = Members::read(section.as_ref(), &strings) else { return };
+        self.extensions.update(cx, |lists, cx| {
+            let who = lists.plugins.iter().flatten().find(|it| it.id == plugin).map(|it| lists.who(it).with(agent, on, &members.ids(plugin)));
+            if let Some(who) = who {
+                lists.clear_error(cx);
+                lists.give(plugin, who, cx);
+            }
+        });
+    }
+
+    /// Another agent, or the list, comes on the screen.
+    fn close_choice(&mut self, cx: &mut Context<Self>) {
+        self.choosing = None;
+        self.extensions.update(cx, |lists, cx| lists.clear_error(cx));
     }
 
     /// The core keeps a fallback only behind a model of the agent's own, so without one there is nothing to pick yet.
-    fn fallback_choice(&self, agent: &Agent, ready: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+    fn fallback_choice(&self, agent: &Agent, ready: bool, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let help = t(cx, "Used in place of the model when that one is not available.");
         // Only other ways of changing the settings make more than one.
         let more = agent.fallbacks.len().saturating_sub(1);
@@ -992,7 +1139,7 @@ impl AgentsPanel {
             });
             h_flex().gap(px(6.)).children(none).child(self.fallback.clone())
         };
-        choice(t(cx, "Fallback model"), help, control, true, app)
+        choice(t(cx, "Fallback model"), help, control, last, app)
     }
 
     /// What it is told: for one that comes with Coy its text alone, for the person's own its name and its use too.
@@ -1065,6 +1212,14 @@ impl AgentsPanel {
     }
 }
 
+/// A [`widgets::group`] with a line under its heading that says what stands in it.
+pub fn told_group(name: SharedString, about: SharedString, action: Option<AnyElement>, rows: Vec<AnyElement>, app: &AppTheme) -> Div {
+    let name = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(name);
+    let words = v_flex().flex_1().min_w_0().gap(px(4.)).child(name).child(widgets::muted(about, app));
+    let head = h_flex().w_full().items_start().gap(px(24.)).child(words).children(action.map(|action| div().flex_none().child(action)));
+    v_flex().w_full().gap(px(12.)).child(head).child(widgets::card(rows, app))
+}
+
 /// A setting whose control goes under its title where the window is narrow. If it is too wide even there, what stands first in it goes below the
 /// rest, so that a button leaves the model's name readable.
 fn choice(title: SharedString, help: impl IntoIterator<Item = Div>, control: Div, last: bool, app: &AppTheme) -> AnyElement {
@@ -1102,6 +1257,7 @@ impl Render for AgentsPanel {
             self.read_text(window, cx);
             self.read_explore(cx);
         }
+        self.extensions.update(cx, |lists, cx| lists.follow(cx));
         self.place.drawn();
         if std::mem::take(&mut self.refocus) {
             let focus = self.focus.clone();
@@ -1114,11 +1270,10 @@ impl Render for AgentsPanel {
                 this.back(window, cx);
             }
         }));
-        let error = self.error.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
+        let error = self.error.clone().or_else(|| self.extensions.read(cx).error.clone());
+        let error = error.map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
         let Some(editor) = &self.editor else {
-            let about =
-                t(cx, "A sub-agent is a helper that takes on part of a task, works on it separately and reports back. Coy uses only those that are on.");
-            return page.gap(px(24.)).child(widgets::muted(about, &app)).children(error).children(self.list(&app, cx));
+            return page.gap(px(24.)).children(error).children(self.list(&app, cx));
         };
         let agent = self.opened().cloned();
         let name = match (&agent, &editor.held) {
@@ -1139,7 +1294,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Agent, CONVERSATION, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, NO_FALLBACK, SHIPPED, TAKEN, Told, Turn, fallbacks_of, is_kept, is_listed, route_of,
+        Agent, CONVERSATION, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, NO_FALLBACK, SHIPPED, STOPPED_LESS, TAKEN, Told, Turn, fallbacks_of, is_kept, is_listed,
+        route_of,
     };
     use crate::model_picker::{ModelChoice, Models, Names, RoutePick};
     use crate::settings::Category;
@@ -1175,7 +1331,7 @@ mod tests {
         let of_plugin = row("demo:check", json!({ "plugin": "demo-1a", "locked": true, "editable": false, "disabled": false }));
         let agents = Agent::list(&json!([of_plugin, row("worker", json!({})), row("docs", json!({}))])).unwrap();
         assert_eq!(
-            agents.iter().map(|agent| (agent.id.as_str(), agent.of_plugin)).collect::<Vec<_>>(),
+            agents.iter().map(|agent| (agent.id.as_str(), agent.plugin.is_some())).collect::<Vec<_>>(),
             [("docs", false), ("worker", false), ("demo:check", true)]
         );
     }
@@ -1183,9 +1339,12 @@ mod tests {
     #[test]
     fn a_row_says_which_model_works() {
         let (ko, (models, names)) = (Strings::new(Locale::Ko), known());
-        let says = |agent: &Agent| agent.works_with(&ko, &models, &names);
+        let says = |agent: &Agent| match agent.model(&ko, &models, &names) {
+            Some((provider, model, effort)) => [provider, Some(model), effort].into_iter().flatten().collect::<Vec<_>>().join(" | "),
+            None => agent.without_one(&ko),
+        };
         let own = json!({ "routeConfigured": true, "route": { "provider": "p", "model": "own", "effort": "high" } });
-        assert_eq!(says(&agent("worker", own.clone())), format!("Local \u{b7} Own One \u{b7} {}", ko.t("Effort: High")));
+        assert_eq!(says(&agent("worker", own.clone())), format!("Local | Own One | {}", ko.t("Effort: High")));
         let follows = agent("worker", json!({ "routeFollows": "conversation" }));
         assert_eq!(says(&follows), ko.t("No model set, so it works with the model of the conversation."), "and not the core's main one, which is in the row");
         assert_eq!(says(&agent("worker", json!({}))), ko.t("No model set."), "the core does not say what it works with");
@@ -1374,6 +1533,7 @@ mod tests {
         let about = SHIPPED.iter().map(|(_, _, about)| *about);
         for text in about.chain([
             TAKEN,
+            STOPPED_LESS,
             Category::Agents.label(),
             "Sub-agents",
             "Built-in agents",
@@ -1385,6 +1545,10 @@ mod tests {
             "Saving…",
             NO_FALLBACK,
             CONVERSATION,
+            super::ABOUT,
+            super::HEAD_NAME,
+            super::HEAD_ABOUT,
+            super::ALL_BUT_ONE,
         ]) {
             assert_ne!(ko.t(text), text);
         }

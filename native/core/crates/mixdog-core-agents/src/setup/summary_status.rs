@@ -89,6 +89,9 @@ impl StatusReader for ModelStatus {
         if let Value::Object(positions) = self.route.positions(thread, true).await? {
             out.extend(positions);
         }
+        if let Some(config) = &self.config {
+            out.insert("whenStopped".into(), mixdog_ai::service::when_stopped::WhenStopped::view(&config.agent()));
+        }
         Ok(Value::Object(out))
     }
 }

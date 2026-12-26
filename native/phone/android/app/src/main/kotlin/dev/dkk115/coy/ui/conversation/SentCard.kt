@@ -39,14 +39,15 @@ import dev.dkk115.coy.ui.files.hasLanded
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
+import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Hairline
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.breaking
+import dev.dkk115.coy.ui.parts.facts
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
-import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.amount
 import dev.dkk115.coy.words.bytes
 import dev.dkk115.coy.words.keptWords
@@ -132,7 +133,7 @@ internal fun SentCard(sent: Content.Sent, shown: SentShown, there: Boolean, acti
             Arrangement.spacedBy(12.dp),
         ) {
             BesideLine(Type.label) { Glyph(Icons.Phone, size = 17.dp, tint = colors.muted) }
-            Text(listOf(text(R.string.send_to_phone), if (sent.here) text(R.string.this_phone) else phone).joinToString(CoreText.AND), style = Type.label)
+            Facts(facts(text(R.string.send_to_phone), if (sent.here) text(R.string.this_phone) else phone), style = Type.label)
         }
         Hairline()
         val few = if (whole || stands.size <= FEW) stands else stands.take(FEW)
@@ -151,8 +152,8 @@ internal fun SentCard(sent: Content.Sent, shown: SentShown, there: Boolean, acti
 
                 Standing.Unsaid, Standing.Forgotten -> {
                     FileEntry(file.name, Icons.File, colors.muted, onClick = null) {
-                        val said = listOfNotNull(file.size?.let(resources::bytes), text(R.string.sent_forgotten).takeIf { standing == Standing.Forgotten })
-                        if (said.isNotEmpty()) Text(said.joinToString(CoreText.AND), color = colors.muted, style = Type.meta.breaking)
+                        val said = facts(file.size?.let(resources::bytes), text(R.string.sent_forgotten).takeIf { standing == Standing.Forgotten })
+                        Facts(said, color = colors.muted, style = Type.meta.breaking)
                     }
                 }
             }
@@ -199,7 +200,7 @@ private fun OwnFile(standing: Standing.Here, there: Boolean, perSecond: Long?, a
             FileEntry(file.name, Icons.Download, if (turn == Turn.Ask) colors.warning else colors.muted, onClick = null) {
                 val amount = if (file.held > 0) resources.amount(file.held, file.size) else file.size?.let(resources::bytes)
                 val state = resources.stageWords(file.stage, comes = true, there).takeIf { turn != Turn.Ask }
-                Text(listOfNotNull(amount, state).joinToString(CoreText.AND), color = colors.muted, style = Type.meta.breaking)
+                Facts(facts(amount, state), color = colors.muted, style = Type.meta.breaking)
             }
         }
     }
@@ -214,8 +215,8 @@ private fun Asking(question: FileQuestion, actions: FilesActions) {
     Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp), Arrangement.spacedBy(3.dp), Alignment.Start) {
         Text(words.title, Modifier.padding(horizontal = 6.dp), style = Type.entry.breaking)
         // The name stands above, and how much there is of several does not.
-        val what = if (question.files.size > 1) words.what else words.note
-        if (what != null) Text(what, Modifier.padding(horizontal = 6.dp), color = Coy.colors.muted, style = Type.body.breaking)
+        val what = if (question.files.size > 1) facts(words.what, words.size) else facts(words.note)
+        Facts(what, Modifier.padding(horizontal = 6.dp), color = Coy.colors.muted, style = Type.body.breaking)
         FileReplies(question, { actions.answer(question, it) }, Modifier.padding(top = 9.dp))
     }
 }

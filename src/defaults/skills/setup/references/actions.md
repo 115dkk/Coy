@@ -66,6 +66,7 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `reconnect_mcp` — Reconnect an MCP server
 - `set_disabled_skills` — Replace the disabled skill list, or make skills user-invoked only (`userOnly`)
 - `set_extension_scope` — Limit a skill, MCP server, or plugin to Projects
+- `set_plugin_agents` — Which agents have a plugin
 - `add_plugin` — Register a plugin
 - `update_plugin` — Refresh a plugin checkout
 - `set_plugin_enabled` — Enable or disable a plugin
@@ -101,10 +102,11 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `continue_in_model` — Switch a session whose last turn stopped on a usage limit onto another model (`sessionId`, `route`)
 - `schedule_quota_resume`, `cancel_quota_resume` — Resend a usage-limit-stopped turn of a session at its reset time, or drop that pending resume
 - `set_cache_warming_enabled` — Prompt-cache warming on/off (`status compaction` `promptCacheWarming`)
-- `set_prompt_cache` — Keep the prompt cache of a resting conversation, from which share of its lifetime on, and what happens once it is gone (`status compaction` `promptCache`)
+- `set_prompt_cache` — The prompt cache of a resting conversation (`status compaction` `promptCache`)
 - `read_rules` — Read auto mode and command permissions
 - `set_auto_mode` — Auto mode: on or off, its judges and rules
 - `set_command_rules` — Shell commands that always or never run
+- `set_when_stopped` — Who goes on after a safeguard's stop (`status model`)
 - `read_agent_settings` — Read an agent's action permissions, connector switches and always-allowed tools
 - `read_project_connectors` — Read a Project's connector switches
 - `set_agent_permission` — An agent's action permission (block/ask per action kind)
@@ -159,7 +161,6 @@ workflow` before changing the corresponding domain.
 - A created agent is a bot (`definition.kind: "bot"`) or a workflow agent
   (`"agent"`); omitted, the representative bot's chat creates a bot and any other chat a
   workflow agent. The kind is fixed after creation.
-- Changing orchestration does not rewrite workflow instructions or agents.
 - `set_route` sets the Lead default for new sessions. A New Task pick keeps
   that default, or seeds it if none exists.
   `route.fallbacks` (ordered models, each on a different provider from the
@@ -243,7 +244,6 @@ key's source.
 
 ## Profile, session, and Memory
 
-- Output style changes do not rewrite the current answer already in progress.
 - Profile `language` and `experienceLevel` take ids listed by `status profile`;
   unknown ids are rejected, and an empty `experienceLevel` clears it.
 - Auto-clear supports global/provider idle durations, `minContextPercent`,
@@ -264,19 +264,21 @@ key's source.
   disable it.
 - `set_prompt_cache` takes `promptCache` with any of `keep`, `share` (2 to 20
   percent), `before` (`refresh` | `summary`) and `whenGone` (`headEdits` |
-  `summarise` | `leave`, the default). It decides for Lead sessions and chats, where idle
-  clearing no longer does; bots, headless runs and heartbeats keep the idle
-  rule. `summary` and `summarise` need Auto-compact: the answer's
-  `beforeApplies` and `whenGoneApplies` say whether a choice does anything.
+  `summarise` | `leave`, the default). It decides for Lead sessions and chats;
+  bots, headless runs and heartbeats keep idle clearing. `summary` and
+  `summarise` need Auto-compact: `beforeApplies` and `whenGoneApplies` in the
+  answer say whether a choice counts.
 - `set_auto_mode` takes `autoMode`: `enabled`, `stages` (2 = a quick judge
   first), `judge`, `firstJudge`, `onJudgeFailure` and `rules`, a sentence each:
   `environment` (what the judge should know), `allow`, `softDeny` (blocked
   unless the user asked for it), `hardDeny` (always blocked).
+- `set_when_stopped` takes `whenStopped`: `by` (`provider`, the default |
+  `model` | `nobody`) and `route` (`provider`, `model`, `effort`).
 - `set_command_rules` takes `commandRules`: `allow` (the words a command begins
   with) and `deny` (`{command, message}`: program, subcommands and options in
   any order, and what the agent is told). One command each, no `&&` or `|`.
-- For both, `read_rules` first: a list replaces the whole list. The answer
-  counts each list now and `before`: compare. They hold from the next tool call.
+- For both, `read_rules` first: a list replaces the whole list. Compare
+  the counts in the answer with `before`.
 - Compaction supports `enabled` and a `compaction` object with either
   `mainBufferTokens` or `mainBufferPercent` (changing representation replaces
   the previous budget), `onModelChange` (compact before switching models) and
@@ -361,7 +363,6 @@ markers are read with `status desktop`.
 
 ## Hooks and media
 
-- Hook rules are before-tool policy, separate from MCP and plugins.
 - `status hooks` lists before-tool rules with their `index`, plus configured
   lifecycle events, config sources and errors. Argument edits are reported
   only as `hasArgumentEdit`; their contents are never returned. Indexes shift
@@ -397,10 +398,13 @@ markers are read with `status desktop`.
   file. A status row's `userOnly` is the effective value.
 - User skills are machine-global. Enabled plugin skills and built-in skills are
   also discoverable; project-local `.coy/skills` directories are ignored.
-- MCP servers and plugins are machine-global integrations whose visibility may
-  be scoped to selected Projects: `set_extension_scope` limits a global item to
-  selected Project roots.
-- Plugin scope is inherited by the skills and MCP integrations it contributes.
+- `set_extension_scope` limits a machine-global item to selected Project roots.
+- `set_plugin_agents` gives a plugin to `agents` (ids; `lead` = Lead): `null`
+  is everybody, `[]` nobody. `status plugins` shows them, and `agentsBy`: `coy`
+  or `person`. Conversations that run keep what they have. A skill the user
+  types as `/name` loads whoever has it.
+- What holds for a plugin (on or off, Projects, agents) holds for its skills
+  and MCP servers.
 - MCP mutation results include reconnection state. For a failure, inspect the
   reported transport error before changing command, arguments, directory,
   environment, URL, headers, or enabled state, and before making another
@@ -421,7 +425,6 @@ markers are read with `status desktop`.
   replayed.
 - Environment/header maps are partial patches. Omitted keys are preserved;
   `null` explicitly removes one key, including a stored credential.
-- Plugin enablement moves its contributed skills and MCP integrations together.
 - A registered plugin's MCP servers (its `.mcp.json` and manifest
   `mcpServers`) appear automatically with `source: "plugin"` and `plugin` /
   `pluginServer` in `status mcp`; nothing is copied into the MCP list. A plugin

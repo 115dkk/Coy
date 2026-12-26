@@ -37,7 +37,7 @@ sealed interface Cell {
 
     data class Notice(override val key: String, val notice: Content.Notice) : Cell
 
-    data class Line(override val key: String, val text: String) : Cell
+    data class Line(override val key: String, val facts: List<String>) : Cell
 }
 
 private fun Row.runs(): Boolean = when (val it = content) {
@@ -128,7 +128,7 @@ class Cells {
                 }
 
                 is Content.Line -> {
-                    cells += Cell.Line(row.id, content.text)
+                    cells += Cell.Line(row.id, content.facts)
                 }
 
                 is Content.Tool, is Content.Thought -> {}

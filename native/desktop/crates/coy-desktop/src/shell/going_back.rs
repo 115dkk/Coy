@@ -71,7 +71,7 @@ impl Shell {
         let free = self.core.clone().filter(|_| !self.going_back.doing.contains_key(thread));
         if free.is_none() {
             let why = self.locked(thread, cx).unwrap_or_else(|| t(cx, "Not connected"));
-            self.say(&Told { line: format!("{} \u{b7} {why}", t(cx, what)), about: Vec::new() }, cx);
+            self.say(&Told { line: t(cx, what).into(), why: Some(why.into()), about: Vec::new() }, cx);
         }
         free
     }
@@ -327,7 +327,7 @@ impl Shell {
                 };
                 let buttons = h_flex().child(button("undo-go-on", "Retry", true)).child(button("undo-give-up", "Cancel undo", false));
                 let told = match self.going_back.refused.get(thread) {
-                    Some(refused) => Told { line: refused.short(), about: told.about },
+                    Some(refused) => Told { line: refused.short(), why: None, about: told.about },
                     None => told,
                 };
                 band(&told, buttons)
@@ -415,7 +415,7 @@ impl Shell {
                 match answer {
                     Ok(answer) if answer.undone => {
                         if let Some(line) = partly_back(&Self::strings(cx), answer.restored, total) {
-                            shell.say(&Told { line, about: Vec::new() }, cx);
+                            shell.say(&Told { line, ..Told::default() }, cx);
                         }
                     }
                     Ok(_) => {
@@ -425,8 +425,8 @@ impl Shell {
                     }
                     Err(error) => {
                         log::warn!("thread/contextEdit/undo: {error}");
-                        let line = format!("{} \u{b7} {}", t(cx, FAILED), crate::account::error_text(&error));
-                        shell.say(&Told { line, about: Vec::new() }, cx);
+                        let why = Some(crate::account::error_text(&error));
+                        shell.say(&Told { line: t(cx, FAILED).into(), why, about: Vec::new() }, cx);
                     }
                 }
             });

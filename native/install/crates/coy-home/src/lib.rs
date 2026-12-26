@@ -21,6 +21,7 @@ mod entry;
 #[cfg(windows)]
 mod place;
 mod running;
+mod sign_in;
 mod state;
 
 use std::fs::File;
@@ -32,6 +33,7 @@ use std::time::{Duration, SystemTime};
 pub use disk::{lock, patiently, rename, sync_folder, write_whole};
 pub use running::{program as program_of, runs_in};
 pub use semver::Version;
+pub use sign_in::{SignIn, WAITS};
 pub use state::{Arrival, Held, Start, State};
 
 /// The desktop in the folder of a version. A starter that is years old looks for this name in versions that are new, so it stays.
@@ -50,8 +52,8 @@ pub const ENTRY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Co
 /// How long somebody waits who wants to change the state while somebody else does. That takes a few milliseconds.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// In the home, or in this person's part of a shared one. Every window of the desktop holds it for reading, so whoever can have it alone knows
-/// that none is open ([`Home::window_lock`]).
+/// In the home, or in this person's part of a shared one. Every desktop holds it for reading as long as it runs, so whoever can have it alone
+/// knows that there is none ([`Home::window_lock`]). It has its name from when each window was a program and ended with it.
 pub const WINDOW: &str = "window.lock";
 
 const STATE: &str = "state.json";
@@ -176,8 +178,7 @@ impl Home {
         Some(command)
     }
 
-    /// The file that every window of the desktop holds for reading as long as it is open, among those of the same person. It is made if it is
-    /// not there.
+    /// The file that every desktop holds for reading as long as it runs, among those of the same person. It is made if it is not there.
     pub fn window_lock(&self) -> io::Result<File> {
         let own = self.own();
         std::fs::create_dir_all(own)?;
@@ -240,9 +241,9 @@ impl Home {
         Ok(Held::new(lock, state, own.join(STATE)))
     }
 
-    /// The desktop of this version has reached its core: the version works. Every process of the desktop says so that gets to where it is of
-    /// use, also one that only hands over to a window of the same version that is there already. The starter goes back to the version before
-    /// when two starts in a row ended without it. If this cannot be written down, it has to be tried again.
+    /// The desktop of this version has reached its core: the version works. The starter goes back to the version before when two starts in a row
+    /// ended without it, except for those that say nothing ([`left_to_another`](Self::left_to_another)). If this cannot be written down, it has
+    /// to be tried again.
     ///
     /// From the first time on the version has a day to show that it stays that way. The version before is kept until then.
     pub fn arrived(&self, version: &Version) -> io::Result<()> {
@@ -265,8 +266,9 @@ impl Home {
         Ok(())
     }
 
-    /// This process of the desktop ends because a window of another version is there, as after an update while Coy is open. Its own version did
-    /// not fail, but did not show that it works either: with [`arrived`](Self::arrived) its day would begin before it ever ran.
+    /// This process of the desktop ends because another one runs already, whose version may be another as well, as after an update while Coy is
+    /// open. Its own version did not fail, but did not show that it works either: with [`arrived`](Self::arrived) its day would begin before it
+    /// ever ran.
     pub fn left_to_another(&self) -> io::Result<()> {
         let mut held = self.hold(PATIENCE)?;
         held.state.not_started(std::process::id());
@@ -288,6 +290,22 @@ impl Home {
 }
 
 /// A folder that a variable names, if it says where that is.
+/// A path as `Exec` of a desktop entry has it: in quotation marks, with a backslash before what means something there. All of that is a string
+/// once more, in which a backslash is written twice. And a percent sign, which begins a place for a file, is doubled.
+pub fn exec(path: &str) -> String {
+    let mut quoted = String::from("\"");
+    for letter in path.chars() {
+        match letter {
+            '\\' => quoted.push_str(r"\\\\"),
+            '"' | '`' | '$' => quoted.extend(['\\', '\\', letter]),
+            '%' => quoted.push_str("%%"),
+            _ => quoted.push(letter),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
 fn set(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute())
 }

@@ -78,6 +78,8 @@ impl SessionActor {
         slot.shown.send_replace(true);
         // The turn's terminal save writes the books still waiting, before its end.
         self.save_usage();
+        // The books were of the model that ran; from here on the session is on its own again.
+        self.give_back_lent_turn();
         // `onTurnSettled`: the run host's final result as it is, for a finished turn only.
         let turn_outcome = TurnOutcome {
             turn_id: turn.as_str().to_owned(),
@@ -300,6 +302,7 @@ impl SessionActor {
                 // `completeTurn`: a refusal is told to the user before the turn's end row.
                 if let RunOutcome::Completed(result) = &outcome
                     && result.termination == Some(mixdog_agent::response::Termination::Refusal)
+                    && !slot.told_end
                 {
                     let notice = mixdog_agent::env::NoticePayload::new("safety-refusal");
                     self.run_shown(

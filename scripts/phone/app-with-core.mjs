@@ -28,7 +28,10 @@ import { startCore } from '../rust-core/lib/core-session.mjs';
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'native', 'phone', 'android');
 
-/** A model that runs a command when it is asked to build and sends the phone two files, one of them not there, when it is asked to send. */
+/**
+ * A model that sets itself steps and runs a command when it is asked to build, and leaves two of the steps undone. When it is asked to send, it
+ * sends the phone two files, one of them not there.
+ */
 async function model(request, response) {
   let body = '';
   for await (const part of request) body += part;
@@ -51,7 +54,12 @@ async function model(request, response) {
     say({}, 'tool_calls');
   };
   const begins = tools?.length && messages.at(-1).role !== 'tool';
-  if (begins && asked.includes('Build')) use('shell', { command: 'echo made' });
+  // How many calls the turn has made so far, one with each answer.
+  const made = [...messages].reverse().findIndex(({ role }) => role === 'user') / 2;
+  if (begins && asked.includes('Build'))
+    use('todo', { op: 'set', items: ['명령 실행하기', '결과 알리기', '정리하기'] });
+  else if (tools?.length && made === 1 && asked.includes('Build')) use('shell', { command: 'echo made' });
+  else if (tools?.length && made === 2 && asked.includes('Build')) use('todo', { op: 'advance' });
   else if (begins && asked.includes('Send'))
     use('send_to_phone', { paths: ['report.pdf', 'gone.txt'].map((name) => join(meeting, name)) });
   else {
@@ -138,7 +146,7 @@ if (!values.core || !values.library)
 const root = mkdtempSync(join(tmpdir(), 'coy-app-'));
 const played = createServer(model).listen(0, '127.0.0.1');
 await once(played, 'listening');
-// Every call has to be asked about.
+// Every call has to be asked about but those that only say how far the work is.
 const decision = {
   hookEventName: 'PreToolUse',
   permissionDecision: 'ask',
@@ -150,7 +158,7 @@ const ask = {
   shell: 'bash',
   timeout: 60,
 };
-const hooks = { hooks: { PreToolUse: [{ matcher: '*', hooks: [ask] }] } };
+const hooks = { hooks: { PreToolUse: [{ matcher: '^(?!todo$)', hooks: [ask] }] } };
 const meeting = join(root, 'meeting');
 const core = await startCore({
   staged: values.pair ? bundle(resolve(values.core), root, meeting) : resolve(values.core),

@@ -76,6 +76,12 @@ pub fn init(cx: &mut App) {
     cx.set_global(SharedClock(clock));
 }
 
+/// The part of a turn that every mark stands at now. Whoever draws by it is drawn again with the next step.
+pub fn turned(cx: &mut App) -> f32 {
+    let clock = cx.global::<SharedClock>().0.clone();
+    clock.update(cx, Clock::draw)
+}
+
 #[derive(IntoElement)]
 pub struct WorkingMark {
     color: Hsla,
@@ -97,8 +103,7 @@ impl Sizable for WorkingMark {
 
 impl RenderOnce for WorkingMark {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let clock = cx.global::<SharedClock>().0.clone();
-        let turned = clock.update(cx, Clock::draw);
+        let turned = turned(cx);
         Icon::new(IconName::Loader).with_size(self.size).text_color(self.color).transform(Transformation::rotate(percentage(turned)))
     }
 }

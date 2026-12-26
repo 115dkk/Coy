@@ -3332,6 +3332,18 @@
       },
       "type": "object"
     },
+    "ConfigGetWhenStoppedParams": {
+      "description": "Params of `config/getWhenStopped`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ConfigGetWorkflowPackParams": {
       "description": "Params of `config/getWorkflowPack`.",
       "properties": {
@@ -3668,6 +3680,40 @@
         "enabled",
         "id",
         "opId"
+      ],
+      "type": "object"
+    },
+    "ConfigSetExtensionAgentsParams": {
+      "additionalProperties": false,
+      "description": "Params of `config/setExtensionAgents`.",
+      "properties": {
+        "agents": {
+          "description": "The ids of the agents that have it (`lead` is the conductor); an empty list is nobody, null or absent everybody.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugin": {
+          "description": "The plugin's id, name or title.",
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "plugin"
       ],
       "type": "object"
     },
@@ -4012,6 +4058,29 @@
       },
       "required": [
         "next",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "ConfigSetWhenStoppedParams": {
+      "additionalProperties": false,
+      "description": "Params of `config/setWhenStopped`: the fields to change, the others stay.",
+      "properties": {
+        "input": {
+          "$ref": "#/definitions/WhenStoppedChange"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
         "opId"
       ],
       "type": "object"
@@ -13021,6 +13090,47 @@
       ],
       "type": "object"
     },
+    "PluginsAllotAgentsParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/allotAgents`.",
+      "properties": {
+        "anew": {
+          "description": "Whether `plugins` that a person decided about are handed back to Coy. Without `plugins` it is refused.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "apply": {
+          "description": "Whether the answer is taken over; what was shown before is taken over as it was shown.",
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugins": {
+          "description": "The plugins asked about, by id, name or title; absent, all of them.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "apply",
+        "opId"
+      ],
+      "type": "object"
+    },
     "PluginsInstallMarketplacePluginParams": {
       "additionalProperties": false,
       "description": "Params of `plugins/installMarketplacePlugin`.",
@@ -21293,6 +21403,55 @@
       },
       "type": "object"
     },
+    "StoppedBy": {
+      "description": "Who goes on.",
+      "oneOf": [
+        {
+          "description": "Another model that the provider picks, where it has one for that (Anthropic). As without a choice.",
+          "enum": [
+            "provider"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The model of `route`, of any provider, for the rest of that turn.",
+          "enum": [
+            "model"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Nobody: the turn ends and says why.",
+          "enum": [
+            "nobody"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "StoppedRoute": {
+      "additionalProperties": false,
+      "description": "The picked model.",
+      "properties": {
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "provider"
+      ],
+      "type": "object"
+    },
     "StorageState": {
       "oneOf": [
         {
@@ -24949,6 +25108,17 @@
         "title": {
           "type": "string"
         },
+        "todo": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TodoProgress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Coy: how far the session is with its steps. Absent without a list."
+        },
         "ultracodeRunId": {
           "description": "The ultracode run of the parent's whose agent this one is (`ultracode/read`).",
           "type": [
@@ -25393,6 +25563,33 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "TodoProgress": {
+      "description": "Counted over the steps of a session's list. A step that was dropped is neither done nor to be done, so `total` is without it.",
+      "properties": {
+        "completed": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "current": {
+          "description": "The step in hand, on one line and cut where it is long.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "completed",
+        "total"
+      ],
       "type": "object"
     },
     "ToolAggregate": {
@@ -29048,6 +29245,61 @@
       ],
       "type": "object"
     },
+    "WhenStoppedChange": {
+      "additionalProperties": false,
+      "description": "The fields to change; the others stay as they are. A model that is not known, or cannot take over a turn, is refused with the reason.",
+      "properties": {
+        "by": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StoppedBy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StoppedRoute"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "WhenStoppedSettings": {
+      "description": "The answer of `config/getWhenStopped` and `config/setWhenStopped`.",
+      "properties": {
+        "by": {
+          "$ref": "#/definitions/StoppedBy"
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StoppedRoute"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The model picked last. It counts only with `by: model`."
+        },
+        "unread": {
+          "description": "What the settings file holds does not read, so it is as if nothing were chosen.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "by",
+        "unread"
+      ],
+      "type": "object"
+    },
     "WindowFocusEntry": {
       "description": "One window of `windowFocus`.",
       "properties": {
@@ -29956,6 +30208,14 @@
       },
       "result": true
     },
+    "config/getWhenStopped": {
+      "params": {
+        "$ref": "#/definitions/ConfigGetWhenStoppedParams"
+      },
+      "result": {
+        "$ref": "#/definitions/WhenStoppedSettings"
+      }
+    },
     "config/getWorkflowPack": {
       "params": {
         "$ref": "#/definitions/ConfigGetWorkflowPackParams"
@@ -30056,6 +30316,12 @@
       },
       "result": true
     },
+    "config/setExtensionAgents": {
+      "params": {
+        "$ref": "#/definitions/ConfigSetExtensionAgentsParams"
+      },
+      "result": true
+    },
     "config/setExtensionScope": {
       "params": {
         "$ref": "#/definitions/ConfigSetExtensionScopeParams"
@@ -30141,6 +30407,14 @@
         "$ref": "#/definitions/ConfigSetWebSearchRouteParams"
       },
       "result": true
+    },
+    "config/setWhenStopped": {
+      "params": {
+        "$ref": "#/definitions/ConfigSetWhenStoppedParams"
+      },
+      "result": {
+        "$ref": "#/definitions/WhenStoppedSettings"
+      }
     },
     "config/setWorktreeSettings": {
       "params": {
@@ -31780,6 +32054,12 @@
     "plugins/addPlugin": {
       "params": {
         "$ref": "#/definitions/PluginsAddPluginParams"
+      },
+      "result": true
+    },
+    "plugins/allotAgents": {
+      "params": {
+        "$ref": "#/definitions/PluginsAllotAgentsParams"
       },
       "result": true
     },

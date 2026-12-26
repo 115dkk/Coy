@@ -41,6 +41,9 @@ use super::denials::extend_with_harness_disabled;
 use super::denials::feature_disallowed_tools;
 use super::denials::live_denied_tools;
 use super::instructions::OrchestrationTexts;
+use crate::run_host::session_plugins::AllottedPlugins;
+use crate::run_host::session_plugins::Elsewhere;
+use crate::run_host::session_plugins::WITHHELD;
 use crate::run_host::surface_host::thread_mode;
 use crate::run_host::tool_pool::model_surface::SurfaceInputs;
 use crate::run_host::tool_pool::model_surface::model_internal_tools;
@@ -66,6 +69,8 @@ pub struct SurfaceParts {
     pub config: Config,
     /// The one agent catalog of the daemon.
     pub agents: Arc<AgentDefinitions>,
+    /// Who has which plugin, for a conductor's list of agents.
+    pub plugins: Arc<AllottedPlugins>,
     /// Desktop bridges and git on PATH.
     pub probes: Arc<dyn FeatureProbes>,
     pub env: FeatureEnv,
@@ -85,6 +90,7 @@ pub struct RunWorkflowSurface {
     lead: LeadPrompt,
     texts: OrchestrationTexts,
     agents: Arc<AgentDefinitions>,
+    plugins: Arc<AllottedPlugins>,
     config: Config,
     probes: Arc<dyn FeatureProbes>,
     env: FeatureEnv,
@@ -111,6 +117,7 @@ impl RunWorkflowSurface {
             lead: LeadPrompt::new(parts.agents.clone(), texts.clone(), lane, data_dir),
             texts,
             agents: parts.agents,
+            plugins: parts.plugins,
             config: parts.config,
             probes: parts.probes,
             env: parts.env,
@@ -266,7 +273,15 @@ impl WorkflowSurface for RunWorkflowSurface {
         let doc = self.config_for(workflow_id, mode);
         let orchestration_mode = configured_orchestration_mode(&doc);
         let scopes = mixdog_mcp::scopes::ExtensionScopes::from_config(doc.get("extensionScopes").unwrap_or(&Value::Null));
-        let parts = self.lead.scoped_lead_parts(&orchestration_mode, session, &scopes).await?;
+        let elsewhere = if session.contains_key(WITHHELD) {
+            let mut switched = session.clone();
+            switched.insert("orchestrationMode".into(), json!(orchestration_mode));
+            let cwd = std::path::Path::new(session.get("cwd").and_then(Value::as_str).unwrap_or_default());
+            self.plugins.elsewhere_of(&switched, &scopes, cwd).await.map_err(SurfaceFailure)?
+        } else {
+            Elsewhere::default()
+        };
+        let parts = self.lead.scoped_lead_parts(&orchestration_mode, session, &scopes, &elsewhere).await?;
         let has_agents = !parts.agent_catalog_context.is_empty() || !parts.contact_catalog_context.is_empty();
         let active = self.packs.active(&active_workflow_id(&doc), has_agents).await?;
         Ok(WorkflowTarget {

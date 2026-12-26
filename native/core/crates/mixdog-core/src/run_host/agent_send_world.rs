@@ -93,7 +93,8 @@ pub trait SessionRows: Send + Sync {
 #[async_trait]
 impl SessionRows for AgentRegistry {
     async fn row(&self, id: &str) -> Option<Row> {
-        self.session_row(id).await
+        // Coy: an agent whose turn another model finishes is asked about, and given its next work, as what it is.
+        self.session_row(id).await.map(|row| mixdog_agent::lent_turn::header::own(&row).into_owned())
     }
 
     fn assert_admission(&self, id: &str, epoch: Option<u64>) -> Result<u64, String> {

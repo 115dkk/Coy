@@ -224,7 +224,7 @@ impl NoToolState {
 }
 
 impl Run {
-    async fn commit_intermediate(&mut self, response: &ModelResponse) -> Result<bool, AgentError> {
+    pub(crate) async fn commit_intermediate(&mut self, response: &ModelResponse) -> Result<bool, AgentError> {
         match intermediate_message(response) {
             Some(mut message) => {
                 message.turn_reminder = self.last_reminder.clone();
@@ -459,6 +459,11 @@ impl Run {
 
     /// One context-changing retry after a safety-classifier stop.
     async fn resolve_refusal(&mut self, response: ModelResponse, has_content: bool) -> Result<Outcome, AgentError> {
+        match self.hand_on_answer(&response).await? {
+            Some(crate::lent_turn::Ended::Answer) => return Ok(Outcome::Continue),
+            Some(crate::lent_turn::Ended::Turn) => return Ok(Outcome::Break(Box::new(self.no_tool.finalize(response)))),
+            None => {}
+        }
         if self.no_tool.refusal_retry_used {
             return Ok(Outcome::Break(Box::new(self.no_tool.finalize(response))));
         }
