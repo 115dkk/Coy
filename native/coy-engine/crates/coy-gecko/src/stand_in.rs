@@ -13,6 +13,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(UdpSocket::bind("127.0.0.1:0").is_err());
     assert!(fs::read(install.join("../outside")).is_err());
     assert!(process::Command::new("/bin/true").status().is_err());
+    #[cfg(target_os = "linux")]
+    {
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: the call fills in one rlimit.
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) }, 0);
+        assert_eq!(limit.rlim_cur, limit.rlim_max);
+    }
     fs::write(profile.join("pid"), process::id().to_string())?;
     let mut stream = TcpStream::connect(env::var("COY_GECKO_AT")?)?;
     writeln!(stream, "COY {}", env::var("COY_GECKO_KEY")?)?;

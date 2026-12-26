@@ -142,7 +142,23 @@ fn start(test: &str) -> (Program, std::net::TcpListener, std::net::TcpListener) 
     let (listener, line) = support::listen_for(&data, Shows::Web);
     let mut start: Value = serde_json::from_str(&line).unwrap();
     start["gecko"] = json!(install);
-    let child = Command::new(env!("CARGO_BIN_EXE_coy-gecko")).arg("--serve").stdin(Stdio::piped()).spawn().unwrap();
+    use std::os::unix::process::CommandExt;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_coy-gecko"));
+    // SAFETY: only async-signal-safe system calls in the child before exec. The test runner's limit stays as it was.
+    unsafe {
+        command.pre_exec(|| {
+            let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            limit.rlim_cur = limit.rlim_max.min(64);
+            if libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let child = command.arg("--serve").stdin(Stdio::piped()).spawn().unwrap();
     let mut program = Program(child, data);
     writeln!(program.0.stdin.take().unwrap(), "{start}").unwrap();
     (program, listener, other)

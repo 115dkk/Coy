@@ -55,6 +55,7 @@ fn decode(line: &[u8], issued: u64) -> io::Result<Option<Message>> {
     if line.len() > LIMIT {
         return Err(invalid.into());
     }
+    std::str::from_utf8(line).map_err(|_| invalid)?;
     let value: Value = match serde_json::from_slice(line) {
         Ok(value) => value,
         Err(_) => {
@@ -144,6 +145,17 @@ impl Shared {
             }
             (self.wake)();
         }
+    }
+
+    fn accept(&self, mut next: impl FnMut() -> io::Result<TcpStream>) -> Option<TcpStream> {
+        while !self.closed.load(Ordering::Acquire) {
+            if let Ok(client) = next() {
+                return Some(client);
+            }
+            // The system may have no descriptors to spare until a request ends.
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        None
     }
 
     fn handle(self: &Arc<Self>, client: TcpStream, key: &str, proxy: &Proxy, send: &SyncSender<Message>) -> io::Result<()> {
@@ -252,15 +264,7 @@ impl Link {
         let link = Self { at, key: key.clone(), proxy: Arc::new(proxy), heard, outgoing, shared: shared.clone() };
         let proxy = link.proxy.clone();
         std::thread::Builder::new().spawn(move || {
-            for client in listener.incoming() {
-                let Ok(client) = client else {
-                    if shared.closed.load(Ordering::Acquire) {
-                        break;
-                    }
-                    // The system may have no descriptors to spare until a request ends.
-                    std::thread::sleep(Duration::from_millis(100));
-                    continue;
-                };
+            while let Some(client) = shared.accept(|| listener.accept().map(|(client, _)| client)) {
                 let Ok(mut slots) = shared.slots.lock() else { break };
                 if shared.closed.load(Ordering::Acquire) {
                     break;
@@ -340,6 +344,34 @@ pub fn random() -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortage_of_descriptors_does_not_end_the_listener() {
+        let link = Link::new(Proxy::default(), Arc::new(|| {})).unwrap();
+        let mut attempts = 0;
+        let stream = link.shared.accept(|| {
+            attempts += 1;
+            match attempts {
+                1 => Err(io::ErrorKind::ResourceBusy.into()),
+                2 => TcpStream::connect_timeout(&link.at, WAIT),
+                _ => panic!("listener did not recover"),
+            }
+        });
+        assert!(stream.is_some() && !link.closed());
+    }
+
+    #[test]
+    fn the_writer_cannot_hold_up_the_main_thread_or_queue_without_limit() {
+        // Before the scripts connect there is no reader of the queue at all.
+        let link = Link::new(Proxy::default(), Arc::new(|| {})).unwrap();
+        let message = serde_json::json!({"type":"paste","text":"x".repeat(LIMIT - 100)});
+        for _ in 0..QUEUED / LIMIT {
+            link.say(message.clone()).unwrap();
+        }
+        assert!(link.say(message).is_err());
+        assert!(link.closed());
+        assert_eq!(WAIT, Duration::from_secs(10));
+    }
 
     #[test]
     fn nonsense_is_not_an_event() {
