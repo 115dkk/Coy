@@ -19,11 +19,35 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
+/** What the person is writing: a message to a conversation, or a new task, which has none yet. */
+sealed interface Slot {
+    data class Talk(val ref: SessionRef) : Slot
+
+    data object Task : Slot
+}
+
 /**
- * A file that a message speaks of, by the id of its transfer. [name]: what it is called where it [landed], and what it was sent as before; empty
- * until the app that has the file has said it.
+ * Something that goes with a message besides its words. There are two kinds. A picture has a copy [inside] the app's own folder and goes within
+ * the message, so that the model sees it. Any other file is a transfer by the [id], and lands in the folder that the agent works in; the
+ * message names it there. [name]: what it is called where it [landed], and what it was sent as before; empty until the app that has the file
+ * has said it.
  */
-data class Piece(val id: String, val name: String, val landed: Boolean = false)
+data class Piece(val id: String, val name: String, val landed: Boolean = false, val inside: Inside? = null)
+
+/** The copy of a picture. [path]: where it lies once it is [State.Ready]; until then nothing can be shown of it. */
+data class Inside(val path: String, val mime: String, val state: State = State.Preparing) {
+    enum class State {
+        /** It is copied, and made smaller or turned into another format where it has to be. */
+        Preparing,
+        Ready,
+
+        /** The app that has it did not give it, or it is no picture. */
+        Unreadable,
+
+        /** It stays too large for a message, or the message has as much as it can carry. */
+        TooLarge,
+    }
+}
 
 /** The pieces after another look at the files. What has landed is known for good: the computer forgets old transfers some day. */
 fun List<Piece>.seen(files: Parcels?): List<Piece> = if (files == null || all { it.landed }) {

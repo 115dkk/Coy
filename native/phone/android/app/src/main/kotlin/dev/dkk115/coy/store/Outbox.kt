@@ -104,8 +104,8 @@ class Outbox(
     /** Sends a message, now or when there is a connection and all of its [files] are there. */
     fun send(ref: SessionRef, text: String, files: List<Piece> = emptyList()): String = put(ref.computer, ref.session, null, text, files)
 
-    /** Starts a task, now or when there is a connection. */
-    fun start(computer: String, folder: String?, text: String): String = put(computer, null, folder, text)
+    /** Starts a task, now or when there is a connection and all that goes with it is ready. */
+    fun start(computer: String, folder: String?, text: String, files: List<Piece> = emptyList()): String = put(computer, null, folder, text, files)
 
     private fun put(computer: String, session: String?, folder: String?, text: String, files: List<Piece> = emptyList()): String {
         val one = Outgoing(newName(), computer, session, folder, session == null, text, now(), Outgoing.State.Waiting, name = newName(), files)
