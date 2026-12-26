@@ -544,6 +544,7 @@ impl Running {
         let hub = ConnectionHub::new(limits.clone())?;
         let origins = hub.clone();
         let mut config = ServerConfig { native_push: core.native_push_offered(), ..server_config(limits, core.defaults_separation()) };
+        config.capabilities.browser_gecko = core.page_engine().supervisor.gecko_capability();
         config.capabilities.browser_engine = core.page_engine().supervisor.capability();
         let server = AppServer::new(core.clone(), outgoing.clone(), Arc::new(move |id| origins.origin_of(id)), config)?;
         // One sink for every connection line, served or not.

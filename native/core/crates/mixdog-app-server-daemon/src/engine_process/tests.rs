@@ -44,6 +44,7 @@ struct World {
     webs: Mutex<Option<Manner>>,
     name_servers: Mutex<Option<NameServers>>,
     installed: AtomicBool,
+    downloaded: AtomicBool,
     serves: AtomicBool,
     programs: Mutex<Vec<Arc<Program>>>,
     /// The connections of the programs that claimed, by their names.
@@ -106,6 +107,14 @@ impl Launcher for World {
         self.installed.load(Ordering::SeqCst).then(|| PathBuf::from("/engine/coy-engine"))
     }
 
+    async fn find_gecko(&self) -> Option<PathBuf> {
+        Some(PathBuf::from("/engine/coy-gecko"))
+    }
+
+    async fn gecko_folder(&self) -> Result<PathBuf, NoPage> {
+        self.downloaded.load(Ordering::SeqCst).then(|| PathBuf::from("/data/engine/gecko-program/pin")).ok_or(NoPage::GeckoNotInstalled)
+    }
+
     async fn name_servers(&self) -> Option<NameServers> {
         *locked(&self.name_servers)
     }
@@ -125,8 +134,7 @@ impl Launcher for World {
     }
 
     async fn throw_away(&self, profile: &Path) -> Result<(), String> {
-        let web = profile.ends_with("web/profile");
-        let of_it = |program: &&Arc<Program>| (program.line.shows == BrowserSurfaceEngine::Web) == web;
+        let of_it = |program: &&Arc<Program>| Path::new(&program.line.profile) == profile;
         let alive = locked(&self.programs).iter().filter(of_it).filter(|program| program.ended.borrow().is_none()).count();
         if self.clings.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
             return Err("it is in use".to_owned());
@@ -191,6 +199,7 @@ impl Rig {
             webs: Mutex::default(),
             name_servers: Mutex::default(),
             installed: AtomicBool::new(true),
+            downloaded: AtomicBool::new(true),
             serves: AtomicBool::new(true),
             programs: Mutex::default(),
             claims: watch::Sender::new(Vec::new()),
@@ -764,6 +773,7 @@ async fn failures_are_told_by_code_and_without_the_token() {
         CoreError::DomainError { domain, code, message, .. } => format!("{domain} {} {}", code.unwrap(), message.unwrap()),
         other => panic!("{other:?}"),
     };
+    assert_eq!(told(NoPage::GeckoNotInstalled), "browserEngine geckoNotInstalled");
     assert_eq!(told(NoPage::NotInstalled), "browserEngine notInstalled");
     assert_eq!(told(NoPage::NotServing), "browserEngine notServing");
     assert_eq!(told(NoPage::FailedToStart("no display".into())), "browserEngine failedToStart no display");
@@ -1035,7 +1045,7 @@ async fn an_engine_that_does_not_know_the_names_and_stays_is_killed_before_the_n
 #[tokio::test(start_paused = true)]
 async fn what_pages_have_stored_is_thrown_away_once_the_programs_are_gone() {
     let rig = Rig::new(Manner::Claims);
-    let folders = [PathBuf::from("/data/engine/profile"), PathBuf::from("/data/engine/web/profile")];
+    let folders = ["gecko/profile", "profile", "web/profile"].map(|name| PathBuf::from("/data/engine").join(name));
     let thrown = || {
         let mut thrown = std::mem::take(&mut *locked(&rig.world.thrown));
         thrown.sort();
@@ -1091,4 +1101,79 @@ async fn a_file_that_is_still_held_is_tried_again_and_a_page_comes_afterwards_al
     rig.world.clings.store(1000, Ordering::SeqCst);
     assert_eq!(rig.engine.clear().await, Err(NoPage::Failed("it is in use".into())));
     rig.attach().await.unwrap();
+}
+
+fn gecko_page() -> BrowserSurfaceAttachParams {
+    BrowserSurfaceAttachParams { engine: BrowserSurfaceEngine::Gecko, ..of_the_web() }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_gecko_page_uses_the_web_rule_but_its_own_host_token_and_profile() {
+    let rig = Rig::new(Manner::Claims);
+    rig.world.downloaded.store(false, Ordering::SeqCst);
+    rig.engine.look().await;
+    assert_eq!(rig.engine.gecko_capability(), CapabilityState::Available);
+    for _ in 0..4 {
+        assert_eq!(rig.engine.attach(&gecko_page(), DESKTOP).await, Err(NoPage::GeckoNotInstalled));
+    }
+    assert_eq!(rig.starts(), 0);
+    rig.world.downloaded.store(true, Ordering::SeqCst);
+    rig.gives("servo", of_the_web(), DESKTOP).await;
+    let web = rig.program();
+    rig.gives("gecko", gecko_page(), ANOTHER).await;
+    let gecko = rig.program();
+    assert_ne!(gecko.line.host_id, web.line.host_id);
+    assert_ne!(gecko.line.token, web.line.token);
+    assert_eq!(gecko.line.shows, BrowserSurfaceEngine::Web);
+    assert_eq!(Path::new(&gecko.line.profile), Path::new("/data/engine/gecko/profile"));
+    assert_eq!(gecko.line.gecko.as_deref(), Some(Path::new("/data/engine/gecko-program/pin")));
+    assert!(json!(&web.line).get("gecko").is_none());
+    assert_eq!(locked(&rig.world.asked)[1].1["engine"], "web");
+    rig.closes("gecko", ANOTHER).await;
+    pass(21 * SECOND).await;
+    assert_eq!(rig.let_in(), [web.line.host_id.clone()]);
+    rig.gives("again", gecko_page(), ANOTHER).await;
+    rig.engine.connection_closed(ANOTHER);
+    pass(21 * SECOND).await;
+    assert_eq!(rig.let_in(), [web.line.host_id.clone()]);
+    rig.gives("third", gecko_page(), DESKTOP).await;
+    rig.engine.clear().await.unwrap();
+    assert!(rig.let_in().is_empty());
+    assert!(locked(&rig.world.thrown).iter().any(|(folder, alive)| folder.ends_with("gecko/profile") && *alive == 0));
+    rig.gives("last", gecko_page(), DESKTOP).await;
+    rig.engine.stop().await;
+    assert!(rig.let_in().is_empty());
+    assert_eq!(rig.engine.attach(&gecko_page(), DESKTOP).await, Err(NoPage::NotServing));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pause_after_failed_gecko_starts_does_not_stop_servo() {
+    let rig = Rig::new(Manner::EndsAtOnce);
+    for _ in 0..4 {
+        assert!(matches!(rig.engine.attach(&gecko_page(), DESKTOP).await, Err(NoPage::FailedToStart(_))));
+    }
+    assert_eq!(rig.starts(), 3);
+    rig.behaves(Manner::Claims);
+    rig.gives("servo", of_the_web(), DESKTOP).await;
+    assert!(matches!(rig.engine.attach(&gecko_page(), DESKTOP).await, Err(NoPage::FailedToStart(_))));
+    pass(31 * SECOND).await;
+    rig.gives("gecko", gecko_page(), DESKTOP).await;
+    assert_eq!(rig.starts(), 5);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_the_local_desktop_can_manage_gecko() {
+    let rig = Rig::new(Manner::Claims);
+    let ctx = |origin| CallContext::connection(DESKTOP, origin, CancellationToken::new());
+    for method in [gecko::READ, gecko::INSTALL, gecko::CANCEL, gecko::REMOVE] {
+        let window = Some(WindowScope { id: "w1".into(), role: WindowRole::Main });
+        for ctx in [ctx(Origin::Ssh), ctx(Origin::Relay), ctx(Origin::Local).with_window(window)] {
+            let req = CoreRequest { method: Method(method), params: json!({}), op: None, ctx };
+            assert!(matches!(rig.engine.call(req).await, Err(CoreError::PermissionDenied { .. })));
+        }
+    }
+}
+
+pub(super) fn rig_for_download() -> Arc<EngineSupervisor> {
+    Rig::new(Manner::Claims).engine
 }

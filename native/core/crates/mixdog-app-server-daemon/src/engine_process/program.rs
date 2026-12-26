@@ -51,11 +51,18 @@ pub struct EngineProgram {
     proxy: Arc<NetworkProxy>,
     io: InteractiveIo,
     writes: MaintenanceIo,
+    installer: Arc<super::gecko::Installer>,
 }
 
 impl EngineProgram {
-    pub fn new(paths: Arc<NativeToolPaths>, proxy: Arc<NetworkProxy>, io: InteractiveIo, writes: MaintenanceIo) -> Self {
-        Self { paths, proxy, io, writes }
+    pub(super) fn new(
+        paths: Arc<NativeToolPaths>,
+        proxy: Arc<NetworkProxy>,
+        io: InteractiveIo,
+        writes: MaintenanceIo,
+        installer: Arc<super::gecko::Installer>,
+    ) -> Self {
+        Self { paths, proxy, io, writes, installer }
     }
 }
 
@@ -63,6 +70,17 @@ impl EngineProgram {
 impl Launcher for EngineProgram {
     async fn find(&self) -> Option<PathBuf> {
         self.paths.resolve(NativeTool::Engine).await
+    }
+
+    async fn find_gecko(&self) -> Option<PathBuf> {
+        if !self.installer.supported() {
+            return None;
+        }
+        self.paths.resolve(NativeTool::Gecko).await
+    }
+
+    async fn gecko_folder(&self) -> Result<PathBuf, super::NoPage> {
+        self.installer.folder().await
     }
 
     async fn name_servers(&self) -> Option<NameServers> {
@@ -476,6 +494,7 @@ mod tests {
             profile: text("/data/engine/profile"),
             version: text("1.0.0"),
             shows: BrowserSurfaceEngine::Web,
+            gecko: None,
         }
     }
 
