@@ -125,6 +125,11 @@ fn last_there(phone: &ReachPhoneState, now: u64, strings: &Strings) -> String {
     strings.t_with("Last connected {{time}} ago", &[("time", Arg::Str(&elapsed(strings, ago / unit * unit)))])
 }
 
+/// Five digits between the two buttons of the field, in a large text too: 22690 without its end is another port.
+fn port_width(app: &AppTheme) -> Pixels {
+    px(48.) + app.font_ui * (80. / 14.)
+}
+
 /// The model, unless the name says it already.
 fn model_beside(phone: &ReachPhoneState) -> Option<&str> {
     let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
@@ -408,7 +413,7 @@ impl PhonePanel {
                 let field = NumberInput::new(&self.other).small().h(px(28.)).disabled(!connected).accessibility_label(label);
                 let use_it = button("Use this port", Look::Plain, ready, cx);
                 let after = (!self.page.phones().is_empty()).then(|| self.after_port(app, cx));
-                let row = h_flex().flex_wrap().gap(px(8.)).child(h_flex().w(px(128.)).child(field)).child(use_it);
+                let row = h_flex().flex_wrap().gap(px(8.)).child(h_flex().w(port_width(app)).child(field)).child(use_it);
                 v_flex().gap(px(6.)).child(row).children(after)
             }
             Remedy::SaveSettings | Remedy::StoreAgain => h_flex().child(button("Save again", Look::Plain, connected, cx)),
@@ -644,7 +649,7 @@ impl PhonePanel {
                 .border_b_1()
                 .border_color(app.border_muted)
                 .child(v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(label(t(cx, "Port"))).child(help))
-                .child(h_flex().flex_none().w(px(128.)).child(field))
+                .child(h_flex().flex_none().w(port_width(app)).child(field))
                 .into_any_element()
         });
         let addresses = &held.listener.addresses;
