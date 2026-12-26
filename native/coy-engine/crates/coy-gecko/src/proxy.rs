@@ -160,7 +160,12 @@ impl Proxy {
             return client.get_mut().write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
         };
         let address = authority(&url);
-        let (mut remote, via) = match connect(&url, self.guest) {
+        let shows = self.guest.map_or(coy_page_link::Shows::Web, Part::shows);
+        // The guest that everything is open to stays on its page all the same, as a tab does. Otherwise it would go by whether the host's stop
+        // is quicker than the page. What a page fetches has another destination, and so has a frame.
+        let page = parsed.headers.iter().any(|header| header.name.eq_ignore_ascii_case("sec-fetch-dest") && header.value == b"document");
+        let stays = self.guest == Some(Part::Open) && page && !shows.takes(&url);
+        let (mut remote, via) = match if stays { Err(Why::Home) } else { connect(&url, self.guest) } {
             Ok(connected) => connected,
             Err(why) => {
                 if let Ok(mut past) = self.refused.lock() {
@@ -171,7 +176,6 @@ impl Proxy {
                 let reason = serde_json::to_string(&why)?;
                 let word = reason.trim_matches('"');
                 // A redirect can finish before the host's stop reaches Gecko. Keep the previous document when the address belongs elsewhere.
-                let shows = self.guest.map_or(coy_page_link::Shows::Web, Part::shows);
                 let elsewhere = if shows.takes(&url) { "" } else { "Coy-Elsewhere: 1\r\n" };
                 // Gecko does not expose the headers of a failed CONNECT to response observers.
                 let status = if method == "CONNECT" && !shows.takes(&url) { "421 Misdirected Request" } else { "403 Forbidden" };
@@ -465,6 +469,32 @@ mod tests {
             client.read_to_string(&mut response).unwrap();
             assert!(response.starts_with(&format!("HTTP/1.1 {status} ")), "{response}");
             assert!(response.contains("Coy-Elsewhere: 1\r\n"));
+        }
+    }
+
+    #[test]
+    fn the_guest_that_all_is_open_to_fetches_from_the_house_and_stays_on_its_page() {
+        let house = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        house.set_nonblocking(true).unwrap();
+        for (destination, comes) in [("image", true), ("iframe", true), ("document", false)] {
+            let (socket, mut client) = pair();
+            let head = format!("GET http://{}/ HTTP/1.1\r\nSec-Fetch-Dest: {destination}\r\n\r\n", house.local_addr().unwrap());
+            std::thread::scope(|scope| {
+                scope.spawn(|| Proxy::new(Some(Part::Open)).serve(BufReader::new(socket), head.into_bytes()));
+                let mut answer = String::new();
+                if comes {
+                    let until = Instant::now() + Duration::from_secs(5);
+                    while house.accept().is_err() {
+                        assert!(Instant::now() < until, "{destination}: nobody came");
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    client.shutdown(Shutdown::Both).unwrap();
+                } else {
+                    client.read_to_string(&mut answer).unwrap();
+                    assert!(answer.starts_with("HTTP/1.1 403 ") && answer.contains("Coy-Elsewhere: 1\r\n"), "{answer}");
+                    assert!(house.accept().is_err(), "somebody came");
+                }
+            });
         }
     }
 
