@@ -3,6 +3,8 @@
 #[cfg(windows)]
 mod labels;
 mod unpack;
+#[cfg(any(windows, test))]
+mod walk;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -76,7 +78,8 @@ pub(super) struct Installer {
     writes: MaintenanceIo,
     bulk: CpuBulk,
     stop: CancellationToken,
-    protection: Result<(), String>,
+    #[cfg(windows)]
+    protection: tokio::sync::OnceCell<()>,
     // Serialize changes of mind, not the transfer itself. A reader never waits for the network or for an engine to end.
     change: tokio::sync::Semaphore,
     progress: Mutex<Progress>,
@@ -102,22 +105,14 @@ impl Installer {
             received: None,
             error: None,
         };
-        let protection = {
+        // A core owns this data folder exclusively. No engine has been started yet.
+        {
             let root = root.clone();
             let version = version.clone();
-            #[cfg(windows)]
-            let data = data.to_owned();
-            on_lane_wait(writes, stop, move |lane| {
-                #[cfg(windows)]
-                labels::protect(lane, &data)?;
-                // A core owns this data folder exclusively. No engine has been started yet.
-                collect(lane, &root, &version);
-                Ok::<_, io::Error>(())
-            })
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|r| r.map_err(|e| format!("Could not protect Coy's data folder: {e}")))
-        };
+            if let Err(error) = on_lane_wait(writes, stop, move |lane| collect(lane, &root, &version)).await {
+                tracing::warn!(%error, "could not clean up previous Gecko versions");
+            }
+        }
         let this = Arc::new(Self {
             root,
             pin,
@@ -128,13 +123,11 @@ impl Installer {
             writes,
             bulk,
             stop: stop.child_token(),
-            protection,
+            #[cfg(windows)]
+            protection: tokio::sync::OnceCell::new(),
             change: tokio::sync::Semaphore::new(1),
             progress: Mutex::new(Progress { status, transfer: None }),
         });
-        if let Err(error) = &this.protection {
-            tracing::warn!(%error, "Gecko cannot be started");
-        }
         if this.ready().await {
             locked(&this.progress).status.state = GeckoState::Ready;
         }
@@ -162,14 +155,28 @@ impl Installer {
             .unwrap_or(false)
     }
 
+    #[cfg(windows)]
+    async fn protect(&self) -> Result<(), String> {
+        self.protection
+            .get_or_try_init(|| async {
+                let data = self.root.ancestors().nth(2).ok_or("Missing data folder.")?.to_owned();
+                on_lane_wait(self.writes, &self.stop, move |lane| labels::protect(lane, &data))
+                    .await
+                    .map_err(text)?
+                    .map_err(|e| format!("Could not protect Coy's data folder: {e}"))
+            })
+            .await
+            .copied()
+    }
+
     pub(super) async fn folder(&self) -> Result<PathBuf, NoPage> {
-        self.protection.clone().map_err(NoPage::FailedToStart)?;
         if !self.ready().await {
             return Err(NoPage::GeckoNotInstalled);
         }
         let folder = std::path::absolute(self.target()).map_err(|e| NoPage::FailedToStart(e.to_string()))?;
         #[cfg(windows)]
         {
+            self.protect().await.map_err(NoPage::FailedToStart)?;
             let program = folder.clone();
             let engine = self.root.parent().ok_or(NoPage::GeckoNotInstalled)?.to_owned();
             on_lane_wait(self.writes, &self.stop, move |lane| labels::prepare(lane, &engine, &program))
@@ -262,7 +269,8 @@ impl Installer {
     }
 
     async fn install(&self, cancel: &CancellationToken) -> Result<(), String> {
-        self.protection.clone()?;
+        #[cfg(windows)]
+        self.protect().await?;
         let pin = self.pin.as_ref().ok_or("No Gecko for this system.")?;
         let scratch = self.root.join(format!(".install-{}", uuid::Uuid::now_v7()));
         let dir = scratch.clone();
