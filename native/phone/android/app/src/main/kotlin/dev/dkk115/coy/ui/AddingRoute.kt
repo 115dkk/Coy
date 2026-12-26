@@ -21,15 +21,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import dev.dkk115.coy.CoyApp
+import dev.dkk115.coy.store.MOST_PICTURES
 import dev.dkk115.coy.store.Slot
 import dev.dkk115.coy.ui.conversation.Adding
 import dev.dkk115.coy.ui.parts.rememberLeave
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-
-/** As many as a message carries. */
-private const val PICTURES = 8
 
 /** What puts pictures and files to the message of [slot]: the phone's picker, its camera, its files, and what is handed over at the field. */
 @Composable
@@ -65,7 +63,7 @@ internal fun rememberAdding(app: CoyApp, slot: Slot, metered: Boolean): Adding {
         }
     }
     val pictures =
-        rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PICTURES)) { picked ->
+        rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PICTURES)) { picked ->
             adding.away = false
             if (picked.isNotEmpty()) app.attaching.pictures(slot, picked)
         }
@@ -88,7 +86,11 @@ internal fun rememberAdding(app: CoyApp, slot: Slot, metered: Boolean): Adding {
             wantsCamera = way == Adding.Way.Camera
             when (way) {
                 Adding.Way.Pictures -> {
-                    away { pictures.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly, PICTURES, isOrderedSelection = true)) }
+                    away {
+                        pictures.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly, MOST_PICTURES, isOrderedSelection = true),
+                        )
+                    }
                 }
 
                 Adding.Way.Camera -> {
