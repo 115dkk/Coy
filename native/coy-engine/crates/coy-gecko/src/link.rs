@@ -187,6 +187,7 @@ impl Shared {
         std::thread::Builder::new().name("gecko-write".into()).spawn(move || {
             for line in outgoing {
                 shared.waiting.fetch_sub(line.len(), Ordering::Relaxed);
+                trace(">", &line);
                 if write_line(&mut writer, &line).is_err() {
                     shared.close();
                     break;
@@ -200,10 +201,19 @@ impl Shared {
             if !line.ends_with(b"\n") {
                 return Ok(());
             }
+            trace("<", &line);
             let Some(message) = decode(&line, self.issued.load(Ordering::Acquire))? else { continue };
             send.send(message).map_err(|_| io::ErrorKind::BrokenPipe)?;
             (self.wake)();
         }
+    }
+}
+
+/// See the feature in Cargo.toml.
+fn trace(way: &str, line: &[u8]) {
+    if cfg!(feature = "trace") {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        eprintln!("TRACE {} {}.{:03} {way} {}", std::process::id(), now.as_secs(), now.subsec_millis(), String::from_utf8_lossy(line).trim_end());
     }
 }
 

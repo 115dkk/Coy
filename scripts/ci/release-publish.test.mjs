@@ -735,6 +735,9 @@ test('no release has the feature for the trial of the web in its engine', () => 
 // Behind the engine's fence no program can be started (ADR 0029). The feature that lets one through is for trying the rules by hand.
 test('no release has an engine whose fence lets a program through', () => {
   const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
+  // Nor has a program of a release one that writes down what pages say.
+  assert.match(read('native/coy-engine/crates/coy-gecko/Cargo.toml'), /^trace = \[\]$/m);
+  assert.doesNotMatch(read('native/coy-engine/crates/coy-gecko/Cargo.toml'), /^default = /m);
   assert.match(read('native/coy-engine/crates/coy-engine-fence/Cargo.toml'), /^around = \[\]/m);
   assert.doesNotMatch(read('native/coy-engine/crates/coy-engine-fence/Cargo.toml'), /^default = /m);
   for (const crate of ['coy-engine-host', 'coy-engine'])

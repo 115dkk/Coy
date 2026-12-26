@@ -189,6 +189,9 @@ impl Child {
                 command.env(key, value);
             }
         }
+        if cfg!(feature = "trace") {
+            command.envs(std::env::vars_os().filter(|(name, _)| name == "MOZ_LOG"));
+        }
         headless(&mut command);
         command.env("HOME", profile).env("XDG_CACHE_HOME", profile.join("own-cache")).env("COY_GECKO_AT", link.at.to_string()).env("COY_GECKO_KEY", &link.key);
         for key in ["TMPDIR", "TEMP", "TMP"] {
@@ -219,7 +222,8 @@ impl Child {
 }
 
 fn log_lines(mut stream: BufReader<io::PipeReader>) {
-    let mut left = 200;
+    let all = cfg!(feature = "trace");
+    let mut left = if all { usize::MAX } else { 200 };
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -227,7 +231,7 @@ fn log_lines(mut stream: BufReader<io::PipeReader>) {
             break;
         }
         let text = String::from_utf8_lossy(&line);
-        if left > 0 && ["Sandbox", "crash", "exited"].iter().any(|word| text.contains(word)) {
+        if left > 0 && (all || ["Sandbox", "crash", "exited"].iter().any(|word| text.contains(word))) {
             let clean: String = text.chars().filter(|c| !c.is_control()).collect();
             eprintln!("INFO gecko: {clean}");
             left -= 1;

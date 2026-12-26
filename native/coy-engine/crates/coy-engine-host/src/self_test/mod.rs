@@ -310,7 +310,10 @@ pub fn run_with_ratio(dir: &Path, ratio: fn(u32) -> f64) -> Probe<bool> {
     let data = Data::create();
     let mut session = server.as_ref().ok().zip(data.as_ref().ok()).map(|(server, data)| Session::new(server, data, end));
     let mut results = json!({"steps":[]});
-    for (name, needed, seconds) in STEPS {
+    // Whoever looks for one fault names the steps by commas. The run fails all the same, for not all of them were gone through.
+    let only = std::env::var("COY_SELF_TEST_STEPS").unwrap_or_default();
+    let is_wanted = |name: &str| only.is_empty() || only.split(',').any(|one| one.trim() == name);
+    for (name, needed, seconds) in STEPS.into_iter().filter(|(name, ..)| is_wanted(name)) {
         let start = Instant::now();
         let deadline = end.min(start + Duration::from_secs(seconds));
         let (ok, mut detail) = match session.as_mut() {

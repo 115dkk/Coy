@@ -11,6 +11,11 @@ default-run = "coy-gecko"
 [lints]
 workspace = true
 
+[features]
+# For whoever looks for a fault: every line between the program and its scripts on standard error, and what Gecko logs (`MOZ_LOG`). It has in it
+# what pages say and what is typed, so nothing that is given out is built with it.
+trace = []
+
 [dependencies]
 coy-engine-fence = { path = "../coy-engine-fence" }
 coy-engine-host = { path = "../coy-engine-host" }
