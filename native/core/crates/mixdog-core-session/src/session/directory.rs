@@ -1483,7 +1483,9 @@ impl ThreadDirectory for SessionDirectory {
             "thread/start" => {
                 let params: ThreadStartParams = serde_json::from_value(req.params.clone())
                     .map_err(|_| CoreError::InvalidParams { path: "params".into(), expected: "ThreadStartParams".into() })?;
-                if super::new_task::starts_new_task(&req.params) {
+                // An empty task from a phone needs the same durable receipt: the first message follows the files.
+                let opening = params.kind == ThreadStartKind::Task && req.ctx.origin == mixdog_protocol::Origin::Relay;
+                if opening || super::new_task::starts_new_task(&req.params) {
                     return self.start_new_task(req, params).await;
                 }
                 if params.kind == ThreadStartKind::Control && req.ctx.origin == mixdog_protocol::Origin::Relay {
