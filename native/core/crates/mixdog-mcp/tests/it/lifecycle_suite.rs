@@ -147,7 +147,7 @@ async fn session_start_sends_source_and_model_and_returns_the_added_context() {
 }
 
 /// `UserPromptSubmit`: `{ prompt }` as submitted (text or parts); a handler's context is handed
-/// back, and a block with its reason; the handlers after a block do not run.
+/// back, and a block with its reason; what the handlers after a block say does not count.
 #[tokio::test(flavor = "multi_thread")]
 async fn user_prompt_submit_sends_the_prompt_and_returns_context_or_a_block() {
     let dir = tempfile::tempdir().unwrap();
@@ -166,13 +166,13 @@ async fn user_prompt_submit_sends_the_prompt_and_returns_context_or_a_block() {
     hub.close_all().await;
 
     let dir = tempfile::tempdir().unwrap();
-    let blocks = [json!(json!({"decision": "block", "reason": "not now"}).to_string()), json!("never asked")];
+    let blocks = [json!(json!({"decision": "block", "reason": "not now"}).to_string()), json!("said in vain")];
     let (bus, hub) = wired(dir.path(), "UserPromptSubmit", None, &blocks).await;
     let answer = bus.user_prompt_submit("s1", &json!("do it"), &cwd, &common()).await;
     assert!(answer.blocked);
     assert_eq!(answer.reason.as_deref(), Some("not now"));
     assert!(answer.additional_context.is_empty());
-    assert_eq!(received(&hub).await.as_array().unwrap().len(), 1, "a block ends the event");
+    assert_eq!(received(&hub).await[0]["prompt"], "do it");
     hub.close_all().await;
 }
 

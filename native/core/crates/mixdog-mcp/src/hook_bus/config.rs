@@ -201,6 +201,11 @@ fn path_exists(path: &Path) -> bool {
 }
 
 #[allow(clippy::disallowed_methods, reason = "runs on the dedicated hooks I/O pool")]
+pub(crate) fn is_dir(path: &Path) -> bool {
+    path.is_dir()
+}
+
+#[allow(clippy::disallowed_methods, reason = "runs on the dedicated hooks I/O pool")]
 pub(crate) fn link_below_fast(base: &Path, path: &Path) -> Option<PathBuf> {
     let mut at = base.to_path_buf();
     for part in path.strip_prefix(base).ok()?.components() {
