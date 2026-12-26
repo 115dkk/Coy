@@ -20,6 +20,7 @@ use crate::account::{self, SignIn, SignInPhase, SignInTarget};
 use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts::{self, CodeText};
+use crate::network;
 use crate::provider_model::{
     self, AccountPool, ApiProvider, CredentialNote, CustomDraft, OAuthProvider, Protocol, ProviderPage, TestOutcome, Tone, flow_failure,
 };
@@ -634,7 +635,14 @@ impl SignInView {
     pub fn open(core: Core, provider: String, name: String, target: SignInTarget, window: &mut Window, cx: &mut App) -> Entity<SignInView> {
         let view = cx.new(|cx| SignInView::new(core, provider, name, target, window, cx));
         let (title, shown) = (t(cx, "Sign in"), view.clone());
-        window.open_dialog(cx, move |dialog, _, _| dialog.title(title.clone()).w(px(460.)).child(shown.clone()));
+        window.open_dialog(cx, move |dialog, _, _| {
+            let entered = shown.clone();
+            // The dialog would close by Enter, and the sign-in would be cancelled with it. In the field it hands the code in.
+            dialog.title(title.clone()).w(px(460.)).child(shown.clone()).on_ok(move |_, window, cx| {
+                entered.update(cx, |view, cx| if view.paste.focus_handle(cx).is_focused(window) { view.submit_paste(window, cx) } else { cx.propagate() });
+                false
+            })
+        });
         view
     }
 
@@ -711,6 +719,20 @@ impl SignInView {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Why the sign-in failed. Where nothing could be reached, the way to the proxy stands below it.
+    fn failed(&self, summary: SharedString, said: Option<&str>, app: &AppTheme, cx: &App) -> Div {
+        if !said.is_some_and(network::unreached) {
+            // The core's own words, which no catalog has, stay as they came.
+            return error_notice(summary, said.map(|said| t(cx, said)), app);
+        }
+        let why = format!("{} {}", t(cx, network::NO_SIGN_IN), t(cx, network::NO_WAY_OUT));
+        let provider = (self.sign_in.target != SignInTarget::McpServer).then(|| self.sign_in.provider.clone());
+        let core = self.core.clone();
+        let way = action("sign-in-proxy", t(cx, "Proxy settings"), Look::Plain, true, app)
+            .on_click(move |_, window, cx| network::open(core.clone(), provider.clone(), window, cx));
+        v_flex().w_full().gap(px(8.)).child(error_notice(summary, Some(why.into()), app)).child(h_flex().child(way))
     }
 
     fn copy_link(&mut self, url: String, cx: &mut Context<Self>) {
@@ -804,6 +826,9 @@ impl Render for SignInView {
                             ),
                         )
                         .when_some(self.sign_in.paste_error.clone(), |paste, error| {
+                            if network::unreached(&error) {
+                                return paste.child(self.failed(t(cx, "Sign-in didn't finish."), Some(&error), &app, cx));
+                            }
                             paste.child(div().text_size(app.font_meta).text_color(app.danger).child(error))
                         }),
                 );
@@ -824,11 +849,11 @@ impl Render for SignInView {
                 Some(recovery) => SharedString::from(format!("{} {}", t(cx, failure.summary), t(cx, recovery))),
                 None => t(cx, failure.summary),
             };
-            body = body.child(error_notice(summary, failure.detail.map(|detail| t(cx, &provider_model::failure_reason_summary(&detail))), &app));
+            let detail = failure.detail.as_deref().map(provider_model::failure_reason_summary);
+            body = body.child(self.failed(summary, detail.as_deref(), &app, cx));
         }
         if let SignInPhase::Failed(message) = &self.sign_in.phase {
-            // The core's own words, which no catalog has, stay as they came.
-            body = body.child(error_notice(t(cx, "Sign-in didn't finish."), Some(t(cx, message)), &app));
+            body = body.child(self.failed(t(cx, "Sign-in didn't finish."), Some(message), &app, cx));
         }
         if self.sign_in.status_failed {
             let key = if self.sign_in.provider == "cursor-oauth" { "Cursor OAuth status could not be checked." } else { "OAuth status could not be checked." };

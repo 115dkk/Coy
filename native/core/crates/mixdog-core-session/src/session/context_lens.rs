@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
@@ -6,6 +7,7 @@ use std::sync::PoisonError;
 
 use mixdog_store::projection::FrameKind;
 use mixdog_store::projection::Projection;
+use mixdog_store::schema::checkpoint::FramePos;
 
 use super::store::LogShape;
 
@@ -19,6 +21,12 @@ struct Thread {
     writing: bool,
     /// Forgotten while its writer was inside a batch: the entry goes when that batch ends.
     forgotten: bool,
+    /// Another number after each batch that did more than add rows at the end of the context.
+    edits: u64,
+    /// The rows that were added since the entry was made.
+    added: u64,
+    /// Where the newest of them lie in the thread's log, once somebody reads them from there ([`ContextLens::follow`]).
+    followed: Option<VecDeque<RowAt>>,
     kept: Option<(Arc<LogShape>, usize)>,
 }
 
@@ -37,6 +45,18 @@ impl Thread {
         self.batches += 1;
         self.writing = false;
     }
+}
+
+/// Where a row's frame lies in the thread's log, and its length.
+pub(super) type RowAt = (FramePos, u64);
+
+/// The rows remembered for a reader that follows a thread. One that comes back later reads the whole context.
+const MAX_FOLLOWED: usize = 4096;
+
+/// Numbers that no thread has twice, so that an entry made anew never answers as the one before it did.
+fn next() -> u64 {
+    static CLOCK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    CLOCK.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// By thread, while the thread is loaded or read; [`forget`](ContextLens::forget) removes an entry once nothing writes it.
@@ -80,6 +100,14 @@ impl Batch {
             if let Some((_, len)) = &mut state.kept {
                 *len = growth.restart.unwrap_or(*len) + growth.added;
             }
+            if growth.edits {
+                state.edits = next();
+            }
+            state.added += growth.rows.len() as u64;
+            if let Some(followed) = &mut state.followed {
+                followed.extend(growth.rows);
+                followed.drain(..followed.len().saturating_sub(MAX_FOLLOWED));
+            }
             if state.forgotten {
                 threads.remove(&self.thread);
             }
@@ -98,6 +126,7 @@ impl Drop for Batch {
         if let Some(state) = threads.get_mut(&self.thread) {
             state.ended();
             state.kept = None;
+            state.edits = next();
             if state.forgotten {
                 threads.remove(&self.thread);
             }
@@ -111,17 +140,25 @@ pub(super) struct Growth {
     restart: Option<usize>,
     /// The model messages after that.
     added: usize,
+    /// A row that was there already is another one now, or is gone.
+    edits: bool,
+    /// Where the model messages of the batch lie.
+    rows: Vec<RowAt>,
 }
 
 impl Growth {
     /// As the index writer applies `batch`: a model message is one row, an amend replaces a row's version, a compaction's
     /// replacement is the context from there on.
     pub(super) fn of(batch: &Projection) -> Self {
-        let mut growth = Self { restart: None, added: 0 };
+        let mut growth = Self { restart: None, added: 0, edits: false, rows: Vec::new() };
         for frame in &batch.frames {
             match &frame.kind {
-                FrameKind::Item { msg: Some(_), .. } => growth.added += 1,
-                FrameKind::Compacted { rows, .. } => growth = Self { restart: Some(rows.len()), added: 0 },
+                FrameKind::Item { msg: Some(_), .. } => {
+                    growth.added += 1;
+                    growth.rows.push((frame.pos, frame.frame_len));
+                }
+                FrameKind::Compacted { rows, .. } => growth = Self { restart: Some(rows.len()), added: 0, edits: true, rows: Vec::new() },
+                FrameKind::Amend { msg: Some(_), .. } | FrameKind::Rewind { .. } => growth.edits = true,
                 _ => {}
             }
         }
@@ -136,9 +173,33 @@ impl ContextLens {
 
     /// `thread`'s entry, made anew when it has none.
     fn entry<'a>(&self, threads: &'a mut HashMap<String, Thread>, thread: &str) -> &'a mut Thread {
-        threads
-            .entry(thread.to_owned())
-            .or_insert_with(|| Thread { entry: self.entries.fetch_add(1, std::sync::atomic::Ordering::Relaxed), ..Thread::default() })
+        threads.entry(thread.to_owned()).or_insert_with(|| Thread {
+            entry: self.entries.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            edits: next(),
+            ..Thread::default()
+        })
+    }
+
+    /// The thread's edits and added rows as they are now: while the first number stays, its writer has only added rows at the
+    /// end of the context. A log written anew is not told here, it moves the thread's [`LogShape`]. From now on it is remembered
+    /// where the rows lie that are added ([`since`](Self::since)). `None` while the thread's writer is inside a batch: what that
+    /// one does may be in the log already, and nobody has told the index or these numbers.
+    pub(super) fn follow(&self, thread: &str) -> Option<(u64, u64)> {
+        let mut threads = self.threads();
+        let state = self.entry(&mut threads, thread);
+        state.followed.get_or_insert_default();
+        (!state.writing).then_some((state.edits, state.added))
+    }
+
+    /// Where the rows lie that were added since [`follow`](Self::follow) answered `edits` and `added`, and how many there are
+    /// by now. `None`: more has changed than that, or they are not remembered.
+    pub(super) fn since(&self, thread: &str, edits: u64, added: u64) -> Option<(Vec<RowAt>, u64)> {
+        let threads = self.threads();
+        let state = threads.get(thread).filter(|state| state.edits == edits)?;
+        let followed = state.followed.as_ref()?;
+        let new = usize::try_from(state.added.checked_sub(added)?).ok()?;
+        let from = followed.len().checked_sub(new)?;
+        Some((followed.range(from..).copied().collect(), state.added))
     }
 
     /// The length of `thread`'s context as it is kept now.
@@ -202,7 +263,7 @@ mod tests {
     fn a_count_is_kept_only_when_no_batch_of_the_thread_ran_beside_it() {
         let lens = Arc::new(ContextLens::default());
         let shape = LogShape::of_no_log();
-        let adds = |added| Growth { restart: None, added };
+        let adds = |added| Growth { restart: None, added, edits: false, rows: Vec::new() };
 
         let counting = lens.counting("t");
         lens.batch("t").stored(adds(1), || {});
@@ -233,7 +294,7 @@ mod tests {
     fn a_forgotten_thread_holds_no_entry() {
         let lens = Arc::new(ContextLens::default());
         let shape = LogShape::of_no_log();
-        let adds = |added| Growth { restart: None, added };
+        let adds = |added| Growth { restart: None, added, edits: false, rows: Vec::new() };
 
         let counting = lens.counting("t");
         lens.keep("t", counting, &shape, 1);

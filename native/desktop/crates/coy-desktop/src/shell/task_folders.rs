@@ -33,6 +33,15 @@ pub fn open_session(thread: String, window: &mut Window, cx: &mut App) {
     });
 }
 
+/// The same for a session that no list may have: that of a sub-agent, or one that was deleted since.
+pub fn open_worked_session(thread: String, window: &mut Window, cx: &mut App) {
+    later(window, cx, move |shell, window, cx| {
+        shell.show_page(Page::Sessions, cx);
+        shell.show_agents_session(thread, window, cx);
+        shell.focus_message(window, cx);
+    });
+}
+
 /// Begins a task that goes on with a branch, in the folder that has it.
 pub fn go_on_with(project: String, branch: String, window: &mut Window, cx: &mut App) {
     later(window, cx, move |shell, window, cx| {

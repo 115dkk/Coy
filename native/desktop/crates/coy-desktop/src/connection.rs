@@ -703,6 +703,16 @@ impl Core {
         client.call_raw("usage/getUsageDashboard", json!({ "options": options }), CallOptions::default()).await
     }
 
+    /// `usage/getUsageStats`: what the requests of a period have used, by model.
+    pub async fn usage_stats(client: Arc<Client>, options: Value) -> Result<Value, ClientError> {
+        client.call_raw("usage/getUsageStats", json!({ "options": options }), CallOptions::default()).await
+    }
+
+    /// `usage/getUsageRequests`: some of the requests themselves, the newest first.
+    pub async fn usage_requests(client: Arc<Client>, options: Value) -> Result<Value, ClientError> {
+        client.call_raw("usage/getUsageRequests", json!({ "options": options }), CallOptions::default()).await
+    }
+
     /// `account/updateProviderAccounts`: whether requests go on with the account's credits once a limit is reached.
     pub async fn use_credits(client: Arc<Client>, provider: String, on: bool) -> Result<(), ClientError> {
         let params = json!({ "providerId": provider, "change": { "useCredits": on } });

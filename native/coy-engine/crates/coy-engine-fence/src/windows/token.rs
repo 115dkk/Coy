@@ -81,6 +81,13 @@ pub fn is_fenced() -> bool {
     is_restricted && level(&token).is_ok_and(|level| level <= 0x1000)
 }
 
+/// Its level, and whether it is restricted.
+#[cfg(feature = "around")]
+pub fn seen(token: &OwnedHandle) -> io::Result<(u32, bool)> {
+    // SAFETY: the token is open.
+    Ok((level(token)?, unsafe { IsTokenRestricted(token.as_raw_handle()) } != 0))
+}
+
 /// 0x1000 is low, 0x2000 what a person's programs have.
 fn level(token: &OwnedHandle) -> io::Result<u32> {
     let told = told(token, TokenIntegrityLevel)?;
@@ -157,12 +164,30 @@ impl Person {
         Ok(unsafe { OwnedHandle::from_raw_handle(token) })
     }
 
+    /// All that the person may by their own name, but at the low level, without special rights and without the administrators' and other groups.
+    #[cfg(feature = "around")]
+    pub fn at_the_low_level(&self) -> io::Result<OwnedHandle> {
+        let open = [EVERYBODY, USERS, INTERACTIVE, &self.session].into_iter().map(Sid::parse).collect::<io::Result<Vec<_>>>()?;
+        // SAFETY: all of them are names.
+        let is_open = |sid: PSID| open.iter().any(|open| unsafe { EqualSid(sid, open.as_ptr()) } != 0);
+        let denied: Vec<PSID> = self.groups().iter().map(|group| group.Sid).filter(|&sid| !is_open(sid)).collect();
+        let token = self.less(DISABLE_MAX_PRIVILEGE, &denied, &[])?;
+        set_level(&token, LOW)?;
+        Ok(token)
+    }
+
     /// The tokens for a process of which `own` are the rights to all that it makes, `kind` which engine it is, and `name` the name that was made up
     /// for it.
     pub fn tokens(&self, kind: Kind, name: &str, own: &Rights) -> io::Result<Tokens> {
+        self.tokens_for(kind, name, own, false)
+    }
+
+    /// [`Self::tokens`]. `named`: the person's own name counts as well, for a trial (`around.rs`).
+    pub(super) fn tokens_for(&self, kind: Kind, name: &str, own: &Rights, named: bool) -> io::Result<Tokens> {
         let groups = self.groups();
         let everything: Vec<PSID> = groups.iter().map(|group| group.Sid).chain([self.user()]).collect();
-        let open = [EVERYBODY, USERS, INTERACTIVE, &self.session].into_iter().map(Sid::parse).collect::<io::Result<Vec<_>>>()?;
+        let person = named.then_some(self.name.as_str());
+        let open = [EVERYBODY, USERS, INTERACTIVE, &self.session].into_iter().chain(person).map(Sid::parse).collect::<io::Result<Vec<_>>>()?;
         // SAFETY: all of them are names.
         let is_open = |sid: PSID| open.iter().any(|open| unsafe { EqualSid(sid, open.as_ptr()) } != 0);
         let denied: Vec<PSID> = everything.iter().copied().filter(|&sid| !is_open(sid)).collect();

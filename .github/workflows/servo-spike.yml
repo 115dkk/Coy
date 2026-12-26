@@ -14,6 +14,10 @@ on:
         description: "With the web: what to do there, as coy-engine's trial.rs has it. The pictures come with the evidence"
         type: string
         default: ""
+      gecko:
+        description: "Nothing of the above: try on Windows whether Mozilla's Gecko, unchanged, does as a second engine (native/coy-gecko/trial)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +28,7 @@ concurrency:
 
 jobs:
   engine:
+    if: ${{ !inputs.gecko }}
     name: engine (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -67,5 +72,55 @@ jobs:
           path: |
             ${{ runner.temp }}/evidence
             !${{ runner.temp }}/evidence/trial/profile
+          if-no-files-found: ignore
+          retention-days: 30
+
+  gecko:
+    if: inputs.gecko
+    name: gecko (windows)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      SETUP: https://ftp.mozilla.org/pub/firefox/releases/153.9.0esr/win64/en-US/Firefox%20Setup%20153.9.0esr.exe
+      SETUP_SHA256: 7d63bd167a5bd61fb3a2b3ce2e49f56c6f56a1a28472bb4284d63bfbefa002c0
+      WHAT: measure,sites
+      URLS: https://www.naver.com/ https://github.com/login https://www.dcinside.com/
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - name: Gecko as Mozilla ships it
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP" && curl -sSfL --retry 3 -o setup.exe "$SETUP" && echo "$SETUP_SHA256 *setup.exe" | sha256sum -c -
+          7z x -y -ogecko setup.exe core > /dev/null && ls gecko/core/firefox.exe
+          # Every user of the computer may read and run it, as a program that is installed for all.
+          icacls "$(cygpath -w gecko/core)" //grant "*S-1-5-32-545:(OI)(CI)RX" //T //Q
+      - name: What puts the fence around it
+        shell: bash
+        working-directory: native/coy-engine
+        run: cargo build --locked -p coy-engine-fence --features around --example around --target-dir "$RUNNER_TEMP/ct"
+      # Each says for itself what it found. A fence that stops Gecko is a finding too, so the next one is tried in any case.
+      - name: One after the other
+        shell: bash
+        run: |
+          around="$RUNNER_TEMP/ct/debug/examples/around.exe"
+          for how in none low fence unmarked named; do
+            echo "::group::$how"
+            behind=(--around "$around" --how "$how"); [ "$how" != none ] || behind=()
+            what="$WHAT" log=(); case "$how" in fence|unmarked|named) what=measure log=(--log "ipc:4,nsHttp:2,sandbox:5,SandboxBroker:5,ProcessPriorityManager:3") ;; esac
+            node native/coy-gecko/trial/run.mjs --gecko "$RUNNER_TEMP/gecko/core" --out "$RUNNER_TEMP/evidence/$how" --look "$around" \
+              --what "$what" --urls "$URLS" --seconds 70 "${log[@]}" "${behind[@]}" && echo "$how: works" >> "$RUNNER_TEMP/found" || echo "$how: does not work" >> "$RUNNER_TEMP/found"
+            echo "::endgroup::"
+          done
+          cat "$RUNNER_TEMP/found" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gecko-windows
+          path: ${{ runner.temp }}/evidence
           if-no-files-found: ignore
           retention-days: 30

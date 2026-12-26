@@ -37,6 +37,8 @@ use mixdog_tools::exec::signal_name;
 use serde_json::Value;
 use url::Url;
 
+use super::failure;
+use super::failure::NotStarted;
 use super::output::HandlerRun;
 use super::output::MAX_BUFFER_BYTES;
 use super::output::handler_timeout;
@@ -442,6 +444,12 @@ impl CommandRunner {
             return HandlerRun::spawn_failed("command handler has no command");
         };
         let cwd = if ctx.project_exists { ctx.project_dir.to_path_buf() } else { std::env::current_dir().unwrap_or_default() };
+        if handler.raw.get("args").is_some_and(Value::is_array) && program.contains(['/', '\\']) {
+            let file = cwd.join(&program);
+            if super::hooks_io::run(move || failure::for_another_system(&file)).await == Ok(true) {
+                return HandlerRun { not_started: Some(NotStarted::OtherSystem), ..HandlerRun::spawn_failed(format!("{program} is for another system")) };
+            }
+        }
         let Some(cwd) = AbsPath::new(&cwd) else { return HandlerRun::spawn_failed("the hook working directory is not absolute") };
         let mut set = vec![
             ("COY_PROJECT_DIR".to_owned(), project.clone()),
@@ -479,7 +487,7 @@ impl CommandRunner {
         // otherwise overrun the replay ring.
         let mut events = match self.processes.spawn_subscribed(request).await {
             Ok((_, events)) => events,
-            Err(error) => return HandlerRun::spawn_failed(format!("could not start {program}: {error:?}")),
+            Err(error) => return not_started(&program, &error),
         };
         let mut guard = KillOnDrop { processes: Arc::clone(&self.processes), handle: handle.clone(), armed: true };
         // The whole payload goes in, whatever its size, and then the input is closed.
@@ -495,6 +503,7 @@ impl CommandRunner {
         let mut write = std::pin::pin!(write);
         let mut written = false;
         let (mut stdout, mut stderr): (Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new());
+        let mut cut = false;
         let exit = loop {
             let event = tokio::select! {
                 result = &mut write, if !written => {
@@ -510,10 +519,9 @@ impl CommandRunner {
             match event {
                 Some(ProcessEvent::Output { stream, bytes, .. }) => {
                     let target = if stream == OutputStream::Stderr { &mut stderr } else { &mut stdout };
-                    if target.len() < MAX_BUFFER_BYTES {
-                        let room = MAX_BUFFER_BYTES - target.len();
-                        target.extend_from_slice(&bytes[..bytes.len().min(room)]);
-                    }
+                    let room = MAX_BUFFER_BYTES - target.len();
+                    target.extend_from_slice(&bytes[..bytes.len().min(room)]);
+                    cut |= stream != OutputStream::Stderr && bytes.len() > room;
                 }
                 Some(ProcessEvent::Exited { exit, .. }) => break Some(exit),
                 None => break None,
@@ -537,7 +545,7 @@ impl CommandRunner {
             };
         }
         match exit.status {
-            ExitStatus::Code(code) => HandlerRun { exit_code: code, stdout, stderr: stderr_text, ..HandlerRun::default() },
+            ExitStatus::Code(code) => HandlerRun { exit_code: code, stdout, stderr: stderr_text, cut, ..HandlerRun::default() },
             // `hook command terminated by ${terminationSignal}` (`command-handler.mjs`): the signal's name.
             ExitStatus::Signal(signal) => HandlerRun {
                 exit_code: -1,
@@ -557,7 +565,7 @@ impl CommandRunner {
     async fn run_detached(&self, request: SpawnRequest, program: &str, input: Vec<u8>, report: Option<DetachedReport>) -> HandlerRun {
         let handle = request.handle.clone();
         if let Err(error) = self.processes.spawn(request).await {
-            return HandlerRun::spawn_failed(format!("could not start {program}: {error:?}"));
+            return not_started(program, &error);
         }
         let processes = Arc::clone(&self.processes);
         drop(mixdog_rt::spawn("hook-stdin", mixdog_rt::TaskClass::Work, async move {
@@ -576,6 +584,18 @@ impl CommandRunner {
         }));
         HandlerRun { exit_code: 0, is_async: true, ..HandlerRun::default() }
     }
+}
+
+fn not_started(program: &str, error: &ProcessError) -> HandlerRun {
+    // The numbers are those of the systems: ENOEXEC and macOS's EBADARCH, Windows' ERROR_BAD_EXE_FORMAT and ERROR_EXE_MACHINE_TYPE_MISMATCH.
+    let other_system = |code: i32| if cfg!(windows) { matches!(code, 193 | 216) } else { matches!(code, 8 | 86) };
+    let why = match error {
+        ProcessError::ProgramNotFound { .. } => Some(NotStarted::NotFound),
+        ProcessError::PermissionDenied { .. } => Some(NotStarted::NotExecutable),
+        ProcessError::Io { os_code: Some(code) } if other_system(*code) => Some(NotStarted::OtherSystem),
+        _ => None,
+    };
+    HandlerRun { not_started: why, ..HandlerRun::spawn_failed(format!("could not start {program}: {error:?}")) }
 }
 
 /// A hook that exits, or closes its input, before the payload drained (Node's tolerated `EPIPE`/`EOF`): not a failure, the

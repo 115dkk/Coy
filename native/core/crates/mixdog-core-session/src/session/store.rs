@@ -56,10 +56,12 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+use super::seams::AddedRows;
 use super::seams::AppendPosition;
 use super::seams::BarrierError;
 use super::seams::CommitRecord;
 use super::seams::ContextRead;
+use super::seams::ContextStands;
 use super::seams::ContextStep;
 use super::seams::EncodedRecord;
 use super::seams::HeadRead;
@@ -520,7 +522,8 @@ fn writer_lost() -> BarrierError {
 
 /// A test build's hold at a named point of a log's barrier, run on the barrier's own lane thread: of its sensitive rewrite,
 /// `planned` once the plan has read the log and `held` while the rewrite holds the reads; `appended` once the batch is in
-/// the log and before its projection is sent. Compiled only into a build that asks for `crash-gates`.
+/// the log and before its projection is sent. `exported`: what a session's transcript is to have more is made and not written yet, on
+/// the lane of that write; `written`: it is. Compiled only into a build that asks for `crash-gates`.
 #[cfg(feature = "crash-gates")]
 pub mod rewrite_holds {
     type Hold = std::sync::Arc<dyn Fn() + Send + Sync>;
@@ -531,7 +534,7 @@ pub mod rewrite_holds {
         HOLDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((point, std::sync::Arc::new(hold)));
     }
 
-    pub(super) fn at(point: &str) {
+    pub(in crate::session) fn at(point: &str) {
         let holds: Vec<Hold> =
             HOLDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().filter(|(p, _)| *p == point).map(|(_, h)| h.clone()).collect();
         for hold in holds {
@@ -541,8 +544,8 @@ pub mod rewrite_holds {
 }
 
 #[cfg(not(feature = "crash-gates"))]
-mod rewrite_holds {
-    pub(super) fn at(_point: &str) {}
+pub(super) mod rewrite_holds {
+    pub(in crate::session) fn at(_point: &str) {}
 }
 
 /// What the row reads of a thread take from its opened log, and the logs it was folded from at their versions.
@@ -4490,6 +4493,41 @@ impl ThreadStore for StoreThreads {
             self.context_lens.keep(id.as_str(), counting, &shape, len);
         }
         Ok(len)
+    }
+
+    fn context_stands(&self, lane: &InLane<InteractiveIo>, id: &ThreadId) -> Result<Option<ContextStands>, CoreError> {
+        let _gate = self.read_gate(id)?;
+        // Before the shape, and both before the rows: a change that comes in between is seen by the next answer.
+        let Some((edits, added)) = self.context_lens.follow(id.as_str()) else { return Ok(None) };
+        let shape = self.shape(lane, id)?;
+        Ok((shape.stands() && !shape.shapes.is_empty()).then(|| ContextStands { shapes: shape.shapes.clone(), edits, added }))
+    }
+
+    fn context_added(&self, lane: &InLane<InteractiveIo>, id: &ThreadId, seen: &ContextStands) -> Result<Option<AddedRows>, CoreError> {
+        // Held to the end: a rewrite of the log would move the frames.
+        let Some(_gate) = self.try_read_gate(id)? else { return Ok(None) };
+        let Some((rows, added)) = self.context_lens.since(id.as_str(), seen.edits, seen.added) else { return Ok(None) };
+        let shape = self.shape(lane, id)?;
+        if !shape.stands() || shape.shapes != seen.shapes {
+            return Ok(None);
+        }
+        let dir = self.dir(id.as_str());
+        let mut out = Vec::with_capacity(rows.len());
+        for (pos, len) in rows {
+            let Record::Item(row) = log::read_frame(lane, &dir, pos, len).map_err(|e| Self::read_error(id, e))? else {
+                return Err(internal("context-added", &format_args!("the frame at {pos:?} is no item")));
+            };
+            let mut body = match row.body {
+                Slot::Inline(body) => body,
+                Slot::Blob(blob) => {
+                    let bytes = self.blobs.read(lane, &blob.descriptor().digest).map_err(|e| internal("context-added", &e))?;
+                    serde_json::from_slice(&bytes).map_err(|e| internal("context-added", &e))?
+                }
+            };
+            mixdog_protocol::message_class::without_display_facts(&mut body);
+            out.push((ItemId::from(row.iid.as_str()), body));
+        }
+        Ok(Some((out, ContextStands { added, ..seen.clone() })))
     }
 
     fn context_from_io(&self, lane: &InLane<InteractiveIo>, id: &ThreadId, skip: usize) -> Result<ContextRead, CoreError> {

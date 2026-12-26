@@ -316,7 +316,6 @@
     <string name="core_page">%1$s페이지</string>
     <string name="core_patch_check">패치 확인</string>
     <string name="core_pending">대기 중</string>
-    <string name="core_plan_updates">계획 업데이트</string>
     <string name="core_plan_view">계획 보기</string>
     <string name="core_project_check">프로젝트 상태 확인</string>
     <string name="core_project_listing">프로젝트 목록 조회</string>
@@ -380,6 +379,7 @@
     <string name="core_stage_changes">Git 변경 스테이징</string>
     <string name="core_stage_count_changes">Git 변경 %1$d건 스테이징</string>
     <string name="core_stale">응답 정지</string>
+    <string name="core_step_updates">단계 업데이트</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">중단 훅 계속 진행 한도(%1$s회)에 도달하여 턴을 종료합니다.</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">표준 등급으로 전환하거나 잠시 후 다시 시도해 주세요.</string>
     <string name="core_terminal_commands">터미널 커맨드</string>

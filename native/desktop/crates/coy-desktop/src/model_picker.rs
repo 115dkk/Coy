@@ -105,9 +105,15 @@ pub enum PickerEvent {
     Providers,
 }
 
+/// A model was picked in a list that was opened for a stopped turn ([`ModelPicker::open_to_go_on`]). The turn goes on in it at once.
+pub struct GoesOnIn(pub RoutePick);
+
 const LINE: f32 = 30.0;
 /// The lines a list shows at once.
 const SHOWN: usize = 11;
+
+/// Whether a model cannot go on in place of the one that was stopped.
+pub type LeftOut = Rc<dyn Fn(&ModelChoice) -> bool>;
 
 /// The list that the arrow keys move in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +124,10 @@ enum Column {
 
 pub struct ModelPicker {
     models: Models,
+    /// Those of them that the lists have.
+    listed: Rc<Vec<ModelChoice>>,
+    /// While the list is open for a stopped turn: what it leaves out.
+    to_go_on: Option<LeftOut>,
     names: Names,
     route: Option<RouteLabel>,
     /// The route new tasks start on.
@@ -152,6 +162,8 @@ pub struct ModelPicker {
 
 impl EventEmitter<PickerEvent> for ModelPicker {}
 
+impl EventEmitter<GoesOnIn> for ModelPicker {}
+
 impl ModelPicker {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = t(cx, "Search models…");
@@ -163,6 +175,8 @@ impl ModelPicker {
         });
         ModelPicker {
             models: Models::default(),
+            listed: Rc::default(),
+            to_go_on: None,
             names: Names::default(),
             route: None,
             default: None,
@@ -234,7 +248,9 @@ impl ModelPicker {
     pub fn set_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.enabled != enabled {
             self.enabled = enabled;
-            self.models_open &= enabled;
+            if !enabled {
+                self.models_closed(cx);
+            }
             self.efforts_open &= enabled;
             self.daybreak_open &= enabled;
             cx.notify();
@@ -252,7 +268,7 @@ impl ModelPicker {
         if self.models != models || self.names != names {
             let marked = self.marked.and_then(|at| self.model_at(at)).cloned();
             (self.models, self.names) = (models, names);
-            self.cards = cards(&self.models.known, &self.names);
+            self.list_models();
             if !self.cards.iter().any(|card| self.provider.as_ref() == Some(&card.id)) {
                 self.start_on_provider();
             }
@@ -266,9 +282,18 @@ impl ModelPicker {
         }
     }
 
+    /// Has the lists hold the models that can be picked now.
+    fn list_models(&mut self) {
+        self.listed = match &self.to_go_on {
+            Some(left_out) => Rc::new(self.models.known.iter().filter(|model| !left_out(model)).cloned().collect()),
+            None => self.models.known.clone(),
+        };
+        self.cards = cards(&self.listed, &self.names);
+    }
+
     fn model_at(&self, line: usize) -> Option<&ModelChoice> {
         match self.lines.get(line)? {
-            Line::Model(at) => self.models.known.get(*at),
+            Line::Model(at) => self.listed.get(*at),
             Line::Provider(_) => None,
         }
     }
@@ -283,6 +308,8 @@ impl ModelPicker {
     fn start_on_provider(&mut self) {
         let in_use = self.route.as_ref().and_then(|route| route.provider.as_ref());
         let card = self.cards.iter().find(|card| self.cards.len() == 1 || in_use == Some(&card.id));
+        // The one in use may be the one that is left out.
+        let card = card.or_else(|| self.cards.first().filter(|_| self.to_go_on.is_some()));
         self.provider = card.map(|card| card.id.clone());
         self.column = if self.provider.is_some() { Column::Models } else { Column::Providers };
     }
@@ -317,7 +344,7 @@ impl ModelPicker {
     /// Lists the models of the provider, on the one in use; or what the filter leaves, on its first line.
     fn refilter(&mut self, cx: &mut Context<Self>) {
         let filter = self.filter.read(cx).value().to_string();
-        self.lines = lines(&self.models.known, &self.names, self.provider.as_deref(), &filter);
+        self.lines = lines(&self.listed, &self.names, self.provider.as_deref(), &filter);
         let in_use = self.route.as_ref().filter(|_| filter.trim().is_empty());
         let in_use = in_use.and_then(|route| (0..self.lines.len()).find(|at| self.model_at(*at).is_some_and(|model| matches_route(model, route))));
         self.marked = in_use.or_else(|| step(&self.lines, None, true));
@@ -334,9 +361,30 @@ impl ModelPicker {
         self.models.known.iter().find(|model| matches_route(model, route))
     }
 
+    /// Opens the list for a stopped turn, without the models that `left_out` says cannot go on with it.
+    pub fn open_to_go_on(&mut self, left_out: LeftOut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.enabled {
+            self.to_go_on = Some(left_out);
+            self.list_models();
+            self.open_models(true, window, cx);
+        }
+    }
+
+    /// The list is closed, or is about to be. The next one is for the composer again.
+    fn models_closed(&mut self, cx: &mut Context<Self>) {
+        self.models_open = false;
+        if self.to_go_on.take().is_some() {
+            self.list_models();
+            self.start_on_provider();
+            self.refilter(cx);
+        }
+    }
+
     pub fn open_models(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.models_open = open && self.enabled;
-        if self.models_open {
+        if !self.models_open {
+            self.models_closed(cx);
+        } else {
             self.filter.update(cx, |filter, cx| filter.set_value("", window, cx));
             self.start_on_provider();
             self.on_none = self.none.is_some() && self.route.is_none();
@@ -406,8 +454,11 @@ impl ModelPicker {
         let Some(model) = self.model_at(line) else { return };
         let same = self.route.as_ref().is_some_and(|route| matches_route(model, route));
         let pick = RoutePick::of(model, self.route.as_ref().and_then(|route| route.effort.as_deref()));
-        self.models_open = false;
-        if !same {
+        let goes_on = self.to_go_on.is_some();
+        self.models_closed(cx);
+        if goes_on {
+            cx.emit(GoesOnIn(pick));
+        } else if !same {
             cx.emit(PickerEvent::Picked(pick));
         }
         cx.notify();
@@ -599,7 +650,11 @@ impl ModelPicker {
     }
 
     fn model_list(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
-        let known = !self.models.known.is_empty();
+        let known = !self.listed.is_empty();
+        let title = self.to_go_on.as_ref().map(|_| {
+            let title = div().px(px(8.)).pt(px(2.)).text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text);
+            title.child(t(cx, "Continue in another model"))
+        });
         let (typed, several) = (self.typed(cx), self.cards.len() > 1);
         let list = (!self.lines.is_empty()).then(|| {
             let theme = app.clone();
@@ -622,6 +677,7 @@ impl ModelPicker {
             .capture_action(cx.listener(|this, _: &MoveUp, _, cx| this.step(false, cx)))
             .capture_action(cx.listener(|this, _: &MoveLeft, _, cx| this.turn(Column::Providers, cx)))
             .capture_action(cx.listener(|this, _: &MoveRight, _, cx| this.turn(Column::Models, cx)))
+            .children(title)
             .child(Input::new(&self.filter).small().prefix(Icon::new(IconName::Search).size(px(14.)).text_color(app.icon_muted)))
             .children(none)
             .child(if known { body.into_any_element() } else { self.none_known(app, cx) })
@@ -631,7 +687,9 @@ impl ModelPicker {
 
     /// Whether new tasks start on the route in use, and the way to have them do so.
     fn default_box(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
-        let pick = RoutePick { parameters: self.parameters(), ..RoutePick::in_use(self.route.as_ref().filter(|_| self.in_composer)?)? };
+        // A list for a stopped turn is about that turn alone.
+        let route = self.route.as_ref().filter(|_| self.in_composer && self.to_go_on.is_none())?;
+        let pick = RoutePick { parameters: self.parameters(), ..RoutePick::in_use(route)? };
         // Parameters that the default does not name are those last chosen for its model, which are the ones in use.
         let default = self.default.clone().map(|route| RouteLabel { parameters: route.parameters.or_else(|| self.parameters()), ..route });
         let is_default = default == Some(pick.label());

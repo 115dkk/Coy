@@ -1,4 +1,4 @@
-//! Settings, Usage: how much of each subscription's limits is used and when they start anew (SidebarUsage.tsx,
+//! Settings, Usage, the first tab: how much of each subscription's limits is used and when they start anew (SidebarUsage.tsx,
 //! usage-window-text.ts), as the providers report it to the core (`limits.rs`). A provider that sells credits has the switch that lets
 //! requests go on with them; until it is on, the core sends none past a spent limit.
 
@@ -58,6 +58,15 @@ impl UsagePanel {
         self.quotas.update(cx, |quotas, cx| quotas.ask(Ask::Known, cx));
     }
 
+    /// The button that asks the providers anew, for the end of the line with the tabs.
+    pub fn refresh(&mut self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let quotas = self.quotas.read(cx);
+        let (asking, ready) = (quotas.is_asking(), quotas.is_connected() && !quotas.is_asking());
+        widgets::action("refresh-usage", t(cx, if asking { "Refreshing…" } else { "Refresh usage" }), Look::Plain, ready, app)
+            .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.quotas.update(cx, |quotas, cx| quotas.ask(Ask::Anew(None), cx)))))
+            .into_any_element()
+    }
+
     fn limit(limit: &Limit, now: i64, last: bool, app: &AppTheme, cx: &App) -> AnyElement {
         let strings = &cx.global::<I18n>().0;
         let used = limit.used.map(|used| used.clamp(0.0, 100.0));
@@ -109,10 +118,8 @@ impl Render for UsagePanel {
         let app = AppTheme::global(cx).clone();
         let quotas = self.quotas.read(cx);
         let (known, asking) = (quotas.known().map(<[Limits]>::to_vec), quotas.is_asking());
-        let (ready, error, not_saved) = (quotas.is_connected() && !asking, quotas.error(), quotas.not_saved());
-        let refresh = widgets::action("refresh-usage", t(cx, if asking { "Refreshing…" } else { "Refresh usage" }), Look::Plain, ready, &app)
-            .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.quotas.update(cx, |quotas, cx| quotas.ask(Ask::Anew(None), cx)))));
-        let page = v_flex().w_full().gap(px(24.)).child(h_flex().w_full().justify_end().child(refresh));
+        let (error, not_saved) = (quotas.error(), quotas.not_saved());
+        let page = v_flex().w_full().gap(px(24.));
         let page = page.children(error.map(|detail| widgets::error_notice(t(cx, "Couldn't load usage."), Some(detail), &app)));
         let page = page.children(not_saved.map(|detail| widgets::error_notice(t(cx, "The setting could not be saved."), Some(detail), &app)));
         match &known {

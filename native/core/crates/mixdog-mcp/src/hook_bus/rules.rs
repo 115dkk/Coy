@@ -69,20 +69,24 @@ pub fn if_condition_passes(condition: Option<&Value>, event: &str, tool_name: &s
     glob_regex(glob).is_none_or(|re| matched_args(tool_name, tool_input).iter().any(|arg| re.is_match(arg)))
 }
 
-/// The key two handlers share when they would run the same thing.
+/// The key two handlers share when they would run the same thing. How long it may take, what its failure does and when it is
+/// asked are not in it: such duplicates are one hook ([`super::HookBus::select`]).
 pub fn dedupe_key(handler: &HookHandler) -> String {
     let raw = &handler.raw;
     let text = |key: &str| raw.get(key).map(value_to_string).unwrap_or_default();
-    let if_key = raw.get("if").filter(|v| !v.is_null()).map(|v| format!("|if:{}", json_stringify(v))).unwrap_or_default();
+    // The words of a plugin are about its own folder and its own servers.
+    let root = handler.plugin_root.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     match raw.get("type").and_then(Value::as_str).unwrap_or_default() {
         "command" => {
-            let root = handler.plugin_root.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
             let args = raw.get("args").filter(|v| !v.is_null()).map_or_else(|| "null".to_owned(), json_stringify);
-            format!("command:{root}:{}:{args}{if_key}", text("command"))
+            format!("command:{root}:{}:{args}:{}", text("command"), shell_count_for(handler))
         }
-        "http" => format!("http:{}{if_key}", text("url")),
-        "mcp_tool" => format!("mcp_tool:{}:{}{if_key}", text("server"), text("tool")),
-        "prompt" => format!("prompt:{}{if_key}", text("prompt")),
+        "http" => format!("http:{}", text("url")),
+        "mcp_tool" => {
+            let input = raw.get("input").filter(|v| !v.is_null()).map(|v| format!("|input:{}", json_stringify(v))).unwrap_or_default();
+            format!("mcp_tool:{root}:{}:{}{input}", text("server"), text("tool"))
+        }
+        "prompt" => format!("prompt:{}", text("prompt")),
         other => format!("{}:{}", if other.is_empty() { "unknown" } else { other }, json_stringify(raw)),
     }
 }

@@ -44,10 +44,11 @@ async fn a_control_threads_export_and_read_carry_no_kind_and_a_reopen_restores_i
         .expect("readable")
         .expect("the export exists");
     let text = String::from_utf8(bytes).expect("UTF-8");
-    let session: Value = serde_json::from_str(text.lines().next().expect("the session line")).expect("JSON");
-    assert_eq!(session["header"]["id"], id.as_str(), "the export is the thread's");
+    assert!(text.contains("hello"), "the prompt is in the export: {text}");
     for line in text.lines() {
-        no_kind(&serde_json::from_str(line).expect("JSON"), "the export");
+        let record: Value = serde_json::from_str(line).expect("JSON");
+        assert_eq!(record["sessionId"], id.as_str(), "the export is the thread's");
+        no_kind(&record, "the export");
     }
 
     let read = CoreRequest { method: Method("thread/read"), params: json!({ "threadId": id }), op: None, ctx: CallContext::internal("test") };

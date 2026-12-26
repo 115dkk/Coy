@@ -194,7 +194,7 @@ pub fn moment(value: &Value) -> Option<i64> {
 
 /// Whether the model's id has `name` as a part of its own, as the core reads it (`accounts::policy::names_model`): `claude-fable-5` is a
 /// Fable, and `fabled-1` is none.
-fn is_named(model: &str, name: &str) -> bool {
+pub(crate) fn is_named(model: &str, name: &str) -> bool {
     let between = |c: char| matches!(c, '-' | '_' | '/' | '.' | '@');
     let (model, name) = (model.to_lowercase(), name.trim().to_lowercase());
     !name.is_empty()
@@ -326,6 +326,15 @@ impl Limits {
             return binding;
         }
         binding.into_iter().filter(|limit| of_its_own(limit)).collect()
+    }
+
+    /// Whether a request to `model` would be refused now: one of its limits is used up and has not started anew, and no credits go on past it.
+    pub fn is_spent(&self, model: &str, now: i64) -> bool {
+        let pays = |credits: &Credits| {
+            credits.on && credits.left.is_none_or(|left| !matches!(left, Holds::Count(0)) && !matches!(left, Holds::Money(left) if left <= 0.0))
+        };
+        let is_full = |limit: &&Limit| limit.used.is_some_and(|used| used >= 100.0) && limit.resets_at.is_some_and(|at| at > now);
+        !self.credits.as_ref().is_some_and(pays) && self.binding(model).iter().any(is_full)
     }
 
     /// What is left for somebody who works with `model`.
@@ -506,6 +515,21 @@ mod tests {
         assert_eq!(left.limits.iter().map(|(_, left)| *left).collect::<Vec<_>>(), [62, 11, 0], "a limit whose use is not known says nothing");
         assert_eq!(left.nearly_used_up().map(|(limit, left)| (limit.label.as_str(), left)).collect::<Vec<_>>(), [("7D Fable", 0)]);
         assert!(limits.left("claude-opus-5").nearly_used_up().next().is_none(), "another family's limit is not this model's");
+    }
+
+    #[test]
+    fn a_model_whose_limit_is_used_up_is_spent_until_it_starts_anew() {
+        let with = |more: Value| {
+            let mut fields = json!({ "id": "anthropic-oauth", "windows": [{ "label": "5H", "usedPct": 40, "resetAt": 2e12 }, { "label": "7D Fable", "usedPct": 100, "resetAt": 2e12 }] });
+            fields.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            row(fields).unwrap()
+        };
+        let (limits, before, after) = (with(json!({})), 1_900_000_000_000, 2_000_000_000_000);
+        assert_eq!([limits.is_spent("claude-fable-5-2", before), limits.is_spent("claude-opus-5-6", before)], [true, false]);
+        assert!(!limits.is_spent("claude-fable-5-2", after));
+        let credits =
+            |balance: Value, on: bool| with(json!({ "credits": { "unit": "usd", "balance": balance }, "useCredits": on })).is_spent("claude-fable-5-2", before);
+        assert_eq!([credits(json!(3), true), credits(json!(null), true), credits(json!(0), true), credits(json!(3), false)], [false, false, true, true]);
     }
 
     #[test]

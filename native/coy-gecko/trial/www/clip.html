@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>nothing</title>
+<video id="clip" src="clip.mp4" width="640" muted autoplay></video>
+<script>
+  const kinds = { h264: 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"', vp9: 'video/webm; codecs="vp9, opus"', av1: 'video/mp4; codecs="av01.0.05M.08"' };
+  const can = Object.entries(kinds).map(([name, type]) => `${name}:${clip.canPlayType(type) || "no"}`);
+  const tell = () => {
+    const facts = [`played ${clip.currentTime.toFixed(1)} s`, `ended:${clip.ended}`, `error:${clip.error?.message ?? "none"}`, `webdriver:${navigator.webdriver}`, `passkeys:${typeof PublicKeyCredential}`];
+    document.title = [...facts, ...can, navigator.userAgent].join(" ");
+  };
+  setInterval(tell, 200);
+</script>

@@ -1186,7 +1186,15 @@ mod tests {
                 // tones).
                 let desktop = matches!(
                     name,
-                    "search/updated" | "search/completed" | "review/diff/get" | "reach/read" | "reach/updated" | "thread/goal/updated" | "thread/goal/cleared"
+                    "search/updated"
+                        | "search/completed"
+                        | "review/diff/get"
+                        | "reach/read"
+                        | "reach/updated"
+                        | "thread/goal/updated"
+                        | "thread/goal/cleared"
+                        // The phone does not say yet that a conversation goes on by itself after a limit.
+                        | "thread/quotaResume/updated"
                 );
                 if words.contains(name) && !desktop && !matches!(name, "error" | "warning") {
                     assert!(listed.contains(&name) || OPTIONAL_METHODS.contains(&name), "{name} is missing from {group}");

@@ -343,7 +343,6 @@
     <string name="core_page">Page %1$s</string>
     <string name="core_patch_check">Patch check</string>
     <string name="core_pending">Pending</string>
-    <string name="core_plan_updates">Plan updates</string>
     <string name="core_plan_view">Plan view</string>
     <string name="core_project_check">Project check</string>
     <string name="core_project_listing">Project listing</string>
@@ -408,6 +407,7 @@
     <string name="core_stage_changes">Stage changes</string>
     <string name="core_stage_count_changes">Stage %1$d changes</string>
     <string name="core_stale">Stale</string>
+    <string name="core_step_updates">Step updates</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Stop hook continuation limit (%1$s) reached; ending turn.</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Switch to the standard tier, or try again later.</string>
     <string name="core_terminal_commands">Terminal commands</string>

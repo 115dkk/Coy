@@ -35,6 +35,7 @@ use crate::steps_strip::StepsStrip;
 use crate::strings::{self, I18n, elapsed, t};
 use crate::task_folder::{Own, chip::FolderChip, choice::FolderChoice};
 use crate::theme::AppTheme;
+use crate::wait_strip::WaitStrip;
 use crate::widgets::{self, Look, fact};
 use crate::working_mark::WorkingMark;
 
@@ -192,6 +193,7 @@ pub struct Composer {
     queued: Vec<Queued>,
     goal: Entity<GoalStrip>,
     steps: Entity<StepsStrip>,
+    wait: Entity<WaitStrip>,
     runs: Entity<RunStrip>,
     /// How full the session's context is.
     context: Option<ContextUse>,
@@ -292,6 +294,7 @@ impl Composer {
             queued: Vec::new(),
             goal: cx.new(|_| GoalStrip::default()),
             steps: cx.new(|_| StepsStrip::default()),
+            wait: cx.new(|_| WaitStrip::default()),
             runs: cx.new(|_| RunStrip::default()),
             context: None,
             context_open: false,
@@ -811,6 +814,11 @@ impl Composer {
         &self.steps
     }
 
+    /// The line that says when the core goes on by itself.
+    pub fn wait(&self) -> &Entity<WaitStrip> {
+        &self.wait
+    }
+
     /// The runs of ultracode over the field.
     pub fn runs(&self) -> &Entity<RunStrip> {
         &self.runs
@@ -1242,6 +1250,7 @@ impl Render for Composer {
             .children(self.blocked.is_none().then(|| self.runs.clone()))
             .child(self.goal.clone())
             .children(self.blocked.is_none().then(|| self.steps.clone()))
+            .children(self.blocked.is_none().then(|| self.wait.clone()))
             .children(queue)
             .child(card)
             .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
