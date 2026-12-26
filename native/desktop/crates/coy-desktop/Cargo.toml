@@ -70,6 +70,8 @@ similar = { version = "2", features = ["unicode"] }
 # The system's preferred interface languages (the version GPUI already locks).
 sys-locale = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+# The core's own search for a shell, which the app builds from its source (command_shell.rs), needs it.
+tokio-util = { version = "0.7", default-features = false }
 url = "2"
 
 # The pairing screen keeps the standard output for the core alone.

@@ -1413,6 +1413,7 @@ dependencies = [
  "sys-locale",
  "tempfile",
  "tokio",
+ "tokio-util",
  "unicode-linebreak",
  "unicode-normalization",
  "url",
