@@ -57,6 +57,8 @@ pub struct HandlerRun {
     pub spawn_error: Option<String>,
     /// A detached run: nothing was captured.
     pub is_async: bool,
+    /// An MCP tool that answered, and said that it failed.
+    pub tool_error: bool,
 }
 
 impl HandlerRun {

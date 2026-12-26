@@ -4,6 +4,7 @@ mod cross_spawn_suite;
 mod discovery_suite;
 mod golden_suite;
 mod google_reserved_address_suite;
+mod hook_program_suite;
 mod hookscope_suite;
 mod http_suite;
 mod lifecycle_suite;

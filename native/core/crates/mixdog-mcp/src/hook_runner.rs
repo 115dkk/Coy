@@ -2,6 +2,8 @@
 //! session uses, under the handler's timeout, and cancels the call when the hook gives up so it
 //! never keeps holding an admission slot.
 
+use std::sync::LazyLock;
+
 use mixdog_core_api::domain::tool::ToolPart;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -14,6 +16,7 @@ use crate::hub::McpHub;
 use crate::hub::normalize_scope;
 use crate::naming::PROVIDER_TOOL_NAME_MAX;
 use crate::naming::qualified_tool_name;
+use crate::plugin_servers::plugin_mcp_server_base_name;
 use crate::server::CallError;
 
 /// The tool name the handler targets: `tool` as written, or the provider-safe name of
@@ -21,7 +24,40 @@ use crate::server::CallError;
 fn target_name(handler: &Value) -> String {
     let text = |key: &str| handler.get(key).and_then(Value::as_str).map(mixdog_js::js_trim).unwrap_or_default().to_owned();
     let (server, tool) = (text("server"), text("tool"));
+    // Claude Code names the server of a plugin `plugin:<plugin>:<server>`.
+    let server = match server.strip_prefix("plugin:").and_then(|scoped| scoped.split_once(':')) {
+        Some((plugin, key)) => plugin_mcp_server_base_name(plugin, key),
+        None => server,
+    };
     if !server.is_empty() && !tool.is_empty() && !tool.starts_with("mcp__") { qualified_tool_name(&server, &tool, PROVIDER_TOOL_NAME_MAX) } else { tool }
+}
+
+fn as_text(value: &Value) -> String {
+    value.as_str().map_or_else(|| mixdog_js::json_stringify(value), str::to_owned)
+}
+
+/// The tool's arguments: the handler's `input` with each `${path}` in its texts taken from the payload, as Claude Code has it.
+/// Without `input` the tool is given the payload itself, which is Coy's own way.
+fn arguments(handler: &Value, payload: Value) -> Value {
+    fn filled(value: &Value, payload: &Value) -> Value {
+        match value {
+            Value::String(text) => {
+                static PLACE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\$\{([A-Za-z0-9_.-]+)\}").expect("static pattern"));
+                let of_payload = |found: &regex::Captures<'_>| {
+                    let at = found[1].split('.').try_fold(payload, |at, key| at.get(key).or_else(|| at.get(key.parse::<usize>().ok()?)));
+                    at.filter(|value| !value.is_null()).map(as_text).unwrap_or_default()
+                };
+                Value::String(PLACE.replace_all(text, of_payload).into_owned())
+            }
+            Value::Array(items) => items.iter().map(|item| filled(item, payload)).collect(),
+            Value::Object(fields) => fields.iter().map(|(key, value)| (key.clone(), filled(value, payload))).collect(),
+            other => other.clone(),
+        }
+    }
+    match handler.get("input").filter(|input| input.is_object()) {
+        Some(input) => filled(input, &payload),
+        None => payload,
+    }
 }
 
 /// Runs one `mcp_tool` handler with the hook `payload` as the tool's arguments. `scope` is the MCP
@@ -40,6 +76,7 @@ pub async fn run_mcp_tool_handler(
     if name.is_empty() {
         return HandlerRun::failed("mcp_tool handler missing tool name".to_owned(), false);
     }
+    let payload = arguments(&handler.raw, payload);
     let timeout = handler_timeout(&handler.raw, event);
     let scope = normalize_scope(scope);
     let Some((server, entry)) = hub.resolve_in(&scope, &name) else {
@@ -72,7 +109,7 @@ pub async fn run_mcp_tool_handler(
         }
         // A tool that reports `isError` answers its `Error:` text as the handler's stdout (Node's
         // `executeMcpTool` returns it, never throws), so the output parser reads it like any text.
-        Ok(Err(CallError::Reported(reported))) => HandlerRun { exit_code: 0, stdout: limit_text(reported.text), ..HandlerRun::default() },
+        Ok(Err(CallError::Reported(reported))) => HandlerRun { stdout: limit_text(reported.text), tool_error: true, ..HandlerRun::default() },
         Ok(Err(error)) => {
             let message = error.to_string();
             let timed_out = message.to_ascii_lowercase().contains("timed out");

@@ -81,7 +81,10 @@ pub fn dedupe_key(handler: &HookHandler) -> String {
             format!("command:{root}:{}:{args}{if_key}", text("command"))
         }
         "http" => format!("http:{}{if_key}", text("url")),
-        "mcp_tool" => format!("mcp_tool:{}:{}{if_key}", text("server"), text("tool")),
+        "mcp_tool" => {
+            let input = raw.get("input").filter(|v| !v.is_null()).map(|v| format!("|input:{}", json_stringify(v))).unwrap_or_default();
+            format!("mcp_tool:{}:{}{input}{if_key}", text("server"), text("tool"))
+        }
         "prompt" => format!("prompt:{}{if_key}", text("prompt")),
         other => format!("{}:{}", if other.is_empty() { "unknown" } else { other }, json_stringify(raw)),
     }

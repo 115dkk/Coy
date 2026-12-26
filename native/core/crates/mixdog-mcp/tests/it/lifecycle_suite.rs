@@ -80,7 +80,7 @@ impl TranscriptExport for Exported {
 
 /// A bus over one hooks file whose `event` has one `mcp_tool` handler per entry of `outputs`
 /// (what each answers), and the hub that runs them.
-async fn wired(dir: &Path, event: &str, matcher: Option<&str>, outputs: &[Value]) -> (Arc<HookBus>, Arc<McpHub>) {
+pub(super) async fn wired(dir: &Path, event: &str, matcher: Option<&str>, outputs: &[Value]) -> (Arc<HookBus>, Arc<McpHub>) {
     let tokens = mixdog_rt::testing::tokens();
     let io = McpIo { spawn: tokens.spawn_io, durability: tokens.durability_io, cpu: tokens.cpu_bulk };
     let handlers: Vec<Value> = (0..outputs.len()).map(|n| json!({"type": "mcp_tool", "server": "mock", "tool": format!("fixture_{n}")})).collect();
@@ -98,7 +98,7 @@ async fn wired(dir: &Path, event: &str, matcher: Option<&str>, outputs: &[Value]
 }
 
 /// The payloads the handlers received, in order.
-async fn received(hub: &McpHub) -> Value {
+pub(super) async fn received(hub: &McpHub) -> Value {
     let seen = hub.server("mock").unwrap().call_tool_unlisted("t", "fixture_args", json!({}), &tokio_util::sync::CancellationToken::new(), None).await.unwrap();
     match &seen.parts[0] {
         mixdog_core_api::domain::tool::ToolPart::Text(t) => serde_json::from_str::<Value>(t).unwrap(),
