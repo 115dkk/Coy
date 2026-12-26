@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from 'resource://gre/modules/Timer.sys.mjs';
 import { ctypes } from 'resource://gre/modules/ctypes.sys.mjs';
 
 const { voidptr_t: ptr, size_t: size, int, uint32_t: dword } = ctypes;
@@ -137,7 +138,7 @@ export class Frames {
     this.number = 0;
     this.waiting = false;
     this.white = false;
-    this.afterPaint = event => this.painted(event.boundingClientRect);
+    this.afterPaint = () => this.painted();
     page.win.addEventListener('MozAfterPaint', this.afterPaint);
   }
 
@@ -153,8 +154,7 @@ export class Frames {
       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || width * height > capacity) {
         throw new Error('Invalid frame dimensions');
       }
-      this.context = null;
-      this.previous = null;
+      this.reset();
       this.whole();
     } catch (error) {
       this.fail(error);
@@ -166,15 +166,14 @@ export class Frames {
     if (on) {
       this.whole();
     } else {
-      // The next frame is whole. Do not retain two full-size buffers per hidden tab.
-      this.context = null;
-      this.previous = null;
+      this.reset();
     }
   }
 
   blank(on) {
     if (on === this.white) return;
     this.white = on;
+    this.reset();
     if (!on && !this.picture) this.resize(this);
     else this.whole();
   }
@@ -187,34 +186,40 @@ export class Frames {
 
   whole() {
     this.force = true;
-    this.dirty = { x: 0, y: 0, w: this.width, h: this.height };
+    this.pending = true;
     this.schedule();
   }
 
-  // Chrome viewport CSS coordinates. The browser fills its window.
-  painted({ left, top, right, bottom }) {
-    if (this.closed || !this.showing || this.white || !this.picture || !(right > left && bottom > top)) return;
-    if (![left, top, right, bottom].every(Number.isFinite)) return;
-    const scale = this.page.win.devicePixelRatio;
-    let x = Math.max(0, Math.floor(left * scale));
-    let y = Math.max(0, Math.floor(top * scale));
-    let endX = Math.min(this.width, Math.ceil(right * scale));
-    let endY = Math.min(this.height, Math.ceil(bottom * scale));
-    if (!(endX > x && endY > y)) return;
-    // One snapshot and one rectangle per message, including damage accumulated while the reader owns the picture.
-    const old = this.dirty;
-    if (old) {
-      x = Math.min(x, old.x);
-      y = Math.min(y, old.y);
-      endX = Math.max(endX, old.x + old.w);
-      endY = Math.max(endY, old.y + old.h);
-    }
-    this.dirty = { x, y, w: endX - x, h: endY - y };
+  painted() {
+    if (!this.showing || this.white || !this.picture) return;
+    this.pending = true;
     this.schedule();
+  }
+
+  // A window timer can be throttled with the document. This one watches the widget,
+  // including video, async scrolling and remote child frames with no DOM paint event.
+  watch(delay) {
+    clearTimeout(this.timer);
+    const utils = this.page.win.windowUtils;
+    this.index ??= utils.startFrameTimeRecording();
+    this.timer = setTimeout(() => {
+      try {
+        const composites = utils.stopFrameTimeRecording(this.index).length;
+        this.index = utils.startFrameTimeRecording();
+        const moving = ChromeUtils.now() < this.movingUntil;
+        if (moving || composites || this.needsFullCheck) {
+          if (!moving && !composites) this.fullNext = true;
+          this.painted();
+        }
+        this.watch(moving || composites ? 4 : Math.min(96, delay * 2));
+      } catch (error) {
+        this.fail(error);
+      }
+    }, delay);
   }
 
   schedule() {
-    if (this.closed || !this.picture || !this.showing || !this.dirty || this.waiting || this.scheduled) return;
+    if (this.closed || !this.picture || !this.showing || !this.pending || this.waiting || this.scheduled) return;
     this.scheduled = true;
     Services.tm.dispatchToMainThread(() => {
       this.scheduled = false;
@@ -229,8 +234,8 @@ export class Frames {
 
   publish() {
     const { width, height } = this;
-    let dirty = this.dirty;
-    this.dirty = null;
+    this.pending = false;
+    let dirty = { x: 0, y: 0, w: width, h: height };
     if (this.white) {
       this.picture.white(width, height);
     } else {
@@ -245,18 +250,43 @@ export class Frames {
       const scale = win.devicePixelRatio;
       pen.setTransform(scale, 0, 0, scale, 0, 0);
       const flags = pen.DRAWWINDOW_DRAW_VIEW | pen.DRAWWINDOW_USE_WIDGET_LAYERS | pen.DRAWWINDOW_DRAW_CARET;
+      const now = ChromeUtils.now();
+      // Follow recent damage between full reads. Always check the rest of the view
+      // after a burst, even when no other frame comes, and periodically during motion.
+      const partial = !this.force && this.hint && !this.fullNext && (!this.needsFullCheck || now < this.fullBy);
+      if (partial) dirty = this.hint;
+      else this.fullBy = now + 300;
+      this.needsFullCheck = !!partial;
+      this.fullNext = false;
       const { x, y, w, h } = dirty;
       // drawWindow places the requested region at the canvas origin and skips extents smaller than one CSS pixel.
       pen.drawWindow(win, x / scale, y / scale, Math.max(1, w / scale), Math.max(1, h / scale), 'white', flags);
+      // drawWindow synchronously composites the widget itself. Counting those
+      // composites as page activity would make reading a still page an endless loop.
+      const utils = win.windowUtils;
+      if (this.index != null) utils.stopFrameTimeRecording(this.index);
+      this.index = utils.startFrameTimeRecording();
       const data = pen.getImageData(0, 0, w, h).data;
       const words = new Uint32Array(data.buffer, data.byteOffset, w * h);
       if (this.force) {
         this.previous = words.slice();
       } else {
         dirty = changes(this.previous, words, width, dirty);
-        if (!dirty) return;
+        if (!dirty) {
+          if (this.needsFullCheck && now >= this.movingUntil) this.fullNext = true;
+          return;
+        }
+        // Leave room for an object to move; a change elsewhere will be found by
+        // the next whole read. Never let a page accumulate a list of dirty regions.
+        const left = Math.max(0, dirty.x - 32), top = Math.max(0, dirty.y - 32);
+        const right = Math.min(width, dirty.x + dirty.w + 32), bottom = Math.min(height, dirty.y + dirty.h + 32);
+        this.hint = { x: left, y: top, w: right - left, h: bottom - top };
       }
       this.picture.write(words.subarray(0, dirty.w * dirty.h), width, dirty);
+      // Keep sampling briefly after a change: another refresh can fall inside the
+      // synchronous readback and be indistinguishable from its own composites.
+      this.movingUntil = ChromeUtils.now() + 24;
+      this.watch(2);
     }
     this.force = false;
     this.waiting = true;
@@ -275,9 +305,21 @@ export class Frames {
     this.release();
   }
 
-  release() {
+  reset() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    // A window that is gone has nothing to stop, and the file still has to be let go.
+    try { if (this.index != null) this.page.win.windowUtils.stopFrameTimeRecording(this.index); } catch {}
+    this.index = null;
+    this.hint = null;
+    this.fullNext = this.needsFullCheck = false;
+    this.movingUntil = 0;
     this.context = null;
     this.previous = null;
+  }
+
+  release() {
+    this.reset();
     this.picture?.close();
     this.picture = null;
   }

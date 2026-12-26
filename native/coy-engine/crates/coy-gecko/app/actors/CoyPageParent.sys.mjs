@@ -49,7 +49,7 @@ export class CoyPageParent extends JSWindowActorParent {
     const bc = this.browsingContext;
     const page = lookup(bc.top.embedderElement);
     if (!page || page.dead || !this.manager.isCurrentGlobal) return null;
-    if (name === 'damage' && bc === bc.top) page.frames.painted(data);
+    if (name === 'damage' && bc === bc.top) page.frames.painted();
     if (name === 'extent' && bc === bc.top) {
       // The next zoom may already have reached the parent.
       const { fullZoom, ...extent } = data;

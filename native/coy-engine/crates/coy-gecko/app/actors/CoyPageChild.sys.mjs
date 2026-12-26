@@ -119,12 +119,7 @@ export class CoyPageChild extends JSWindowActorChild {
         if (this.top) this.icon();
         return;
       case 'MozAfterPaint': {
-        const { left, top, right, bottom } = event.boundingClientRect;
-        if (this.top && right > left && bottom > top) {
-          // Gecko rounds fullZoom to a whole number of app units per device pixel.
-          const zoom = win.devicePixelRatio;
-          this.sendAsyncMessage('damage', { left: left * zoom, top: top * zoom, right: right * zoom, bottom: bottom * zoom });
-        }
+        if (this.top && event.boundingClientRect.width > 0) this.sendAsyncMessage('damage');
         return this.extent();
       }
       case 'scroll': case 'resize': return this.extent();
