@@ -46,6 +46,11 @@ async function start(t) {
   const proxy = http((request, response) => {
     hosts.push(request.headers.host);
     const url = new URL(request.url);
+    if (url.pathname === '/files') {
+      return response.end(`<title>files</title><style>input{width:300px;height:45px;display:block}</style>
+        <input type=file multiple onchange="document.title='many'+this.files.length">
+        <input type=file webkitdirectory onchange="document.title='dir'+this.files.length">`);
+    }
     if (url.pathname === '/links') {
       return response.end(`<title>links</title><input value="one two three" style="font:20px monospace;width:350px;height:40px">
         <button onclick="location.href='mailto:test@example.invalid'">mail</button>`);
@@ -511,5 +516,31 @@ test('Two windows have separate frames, navigation and questions', options, asyn
   send('close', { page: 2 });
   send('leave', { id });
   await title('left');
+  await end();
+});
+
+test('A folder needs confirmation, and a cancelled picker changes nothing', options, async t => {
+  const { open, send, click, take, home, title, end } = await start(t);
+  await open('/files');
+  const folder = join(home, 'picked');
+  mkdirSync(folder);
+  const paths = ['a.txt', 'b.txt'].map(name => join(folder, name));
+  for (const path of paths) writeFileSync(path, 'chosen');
+  click(23);
+  send('leave', { id: (await take('files')).id });
+  await wait(100);
+  click(23);
+  const many = await take('files');
+  assert(many.multiple && !many.folder);
+  send('picked', { id: many.id, paths });
+  await title('many2');
+  click(76);
+  const directory = await take('files');
+  assert(directory.folder && !directory.multiple);
+  send('picked', { id: directory.id, paths: [folder] });
+  const confirm = await take('dialog');
+  assert.equal(confirm.kind, 'confirm');
+  send('answer', { id: confirm.id, accept: true, text: null });
+  await title('dir2');
   await end();
 });
