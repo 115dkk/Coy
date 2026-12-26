@@ -20,6 +20,8 @@ function attachment(channel) {
 
 export class Pages {
   pages = new Map();
+  // Who asked for a window of its own, by its address, until the desktop opens it.
+  askers = new Map();
 
   constructor(win, send) {
     this.win = win;
@@ -189,6 +191,16 @@ class Page {
     this.frames.resize(size);
   }
 
+  /** The page wants a window of its own. Which site asked decides what the new one is sent, such as strict cookies. */
+  opens(url, asker) {
+    const { askers } = this.owner;
+    if (!address(url)) return;
+    askers.delete(address(url));
+    askers.set(address(url), asker);
+    if (askers.size > 32) askers.delete(askers.keys().next().value);
+    this.send('opens', { url });
+  }
+
   navigate(url, replacement = false) {
     if (!replacement) this.replacing = false;
     if (!allowed(url)) return this.send('leads', { url });
@@ -200,8 +212,12 @@ class Page {
       this.attach(next);
       this.frames.blank(false);
     }
+    // An address that no page asked for comes from the person. It is loaded as Firefox loads one from its address bar. With a principal
+    // of nobody it would count as a link from another site, and a site with strict cookies would show the person as signed out.
+    const asker = this.owner.askers.get(url);
+    this.owner.askers.delete(url);
     this.browser.loadURI(Services.io.newURI(url), {
-      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
+      triggeringPrincipal: asker ?? Services.scriptSecurityManager.getSystemPrincipal(),
       loadFlags: replacement ? Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY : 0,
     });
   }
@@ -305,11 +321,11 @@ class Windows {
   QueryInterface = ChromeUtils.generateQI(['nsIBrowserDOMWindow']);
   get tabCount() { return 1; }
   canClose() { return true; }
-  createContentWindow(uri) { return this.openURI(uri); }
-  createContentWindowInFrame(uri) { return this.openURI(uri); }
-  openURIInFrame(uri) { return this.openURI(uri); }
-  openURI(uri) {
-    if (uri) this.page.send('opens', { url: uri.spec });
+  createContentWindow(...asked) { return this.openURI(...asked); }
+  createContentWindowInFrame(uri, params, where, flags) { return this.openURI(uri, null, where, flags, params?.triggeringPrincipal); }
+  openURIInFrame(uri, params, where, flags) { return this.openURI(uri, null, where, flags, params?.triggeringPrincipal); }
+  openURI(uri, info, where, flags, asker) {
+    if (uri) this.page.opens(uri.spec, asker ?? this.page.browser.contentPrincipal);
     return null;
   }
 }

@@ -75,6 +75,7 @@ async function start(t) {
     }
     if (url.pathname === '/missing') return response.writeHead(403, { 'Coy-Why': 'name' }).end();
     if (url.pathname === '/next') return response.end('<title>next</title>');
+    if (url.pathname === '/new') return response.end(`<title>from ${request.headers['sec-fetch-site']}</title>`);
     if (url.pathname === '/languages') {
       response.setHeader('Content-Type', 'text/html');
       return response.end(`<script>document.title=JSON.stringify([navigator.languages,navigator.userAgent,'${request.headers['accept-language']}'])</script>`);
@@ -409,6 +410,18 @@ test('A right click, a middle click, a new window and an external scheme', optio
   assert.equal((await take('opens')).url, site + '/new');
   click(380);
   await take('leads', m => m.url.startsWith('mailto:'));
+  await end();
+});
+
+test('An address counts as asked for by the page that wanted it, once, and otherwise as typed by the person', options, async t => {
+  const { open, click, take, title, send, end } = await start(t);
+  await open();
+  click(220);
+  const { url } = await take('opens');
+  for (const from of ['same-origin', 'none']) {
+    send('navigate', { url });
+    await title(`from ${from}`);
+  }
   await end();
 });
 

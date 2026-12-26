@@ -50,7 +50,8 @@ export class CoyPageParent extends JSWindowActorParent {
     if (name === 'damage' && bc === bc.top) page.frames.painted(data);
     if (name === 'extent' && bc === bc.top) page.send(name, data);
     if (name === 'icon' && bc === bc.top) page.update({ icon: data });
-    if (name === 'cursor' || name === 'opens' || name === 'leads') page.send(name, data);
+    if (name === 'cursor' || name === 'leads') page.send(name, data);
+    if (name === 'opens') page.opens(data.url, this.manager.documentPrincipal);
     if (name === 'dismiss') this.dismiss();
     if (name === 'choice' || name === 'menu') {
       this.dismiss();
