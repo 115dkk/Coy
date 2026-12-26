@@ -16,7 +16,7 @@ use landlock::{
     RulesetCreatedAttr, RulesetStatus, Scope, make_bitflags,
 };
 
-use crate::{Bait, Grounds, Unfenced};
+use crate::{Bait, Grounds, Kind, Unfenced};
 pub use lure::Lure;
 
 /// What this was written for and tried with. A kernel with an older one does without what is new in this one, and a newer one changes nothing.
@@ -40,13 +40,13 @@ pub fn temp() -> PathBuf {
 }
 
 pub fn enter(own: &Grounds, _: &Bait, _: &[u8]) -> Result<String, Unfenced> {
-    fence(own, None)
+    fence(own, None, None)
 }
 
 /// The fence around `program`, which this process becomes next: nothing else can be started, and that one again and again.
 #[cfg(feature = "around")]
 pub fn enter_around(own: &Grounds, program: &Path) -> Result<String, Unfenced> {
-    fence(own, Some(program))
+    fence(own, Some(program), None)
 }
 
 /// Looks whether there can be a fence, before anything is given up: a system that lacks one half of it does not get the other.
@@ -60,15 +60,16 @@ pub fn prepare() -> Result<(), Unfenced> {
     close_all_but_the_streams()
 }
 
-fn fence(own: &Grounds, around: Option<&Path>) -> Result<String, Unfenced> {
+fn fence(own: &Grounds, around: Option<&Path>, port: Option<u16>) -> Result<String, Unfenced> {
     let version = landlock_version()?;
-    let rules = rules(own, around).map_err(|error| Unfenced(format!("the rules of Landlock cannot be made: {error}")))?;
+    let scoped_kill = port.is_some() && own.kind == Kind::Gecko && version >= 6;
+    let rules = rules(own, around, port, scoped_kill).map_err(|error| Unfenced(format!("the rules of Landlock cannot be made: {error}")))?;
     give_up_capabilities()?;
     let status = rules.restrict_self().map_err(|error| Unfenced(format!("Landlock does not take the rules: {error}")))?;
     if status.ruleset == RulesetStatus::NotEnforced || !status.no_new_privs {
         return Err(Unfenced("Landlock has taken the rules and does not hold to them".into()));
     }
-    filter::enter(around.is_some())?;
+    filter::enter(around.is_some(), port.is_some(), scoped_kill)?;
     Ok(format!("Landlock {version} and a filter for system calls"))
 }
 
@@ -91,20 +92,31 @@ fn landlock_version() -> Result<i64, Unfenced> {
     }))
 }
 
-fn rules(own: &Grounds, around: Option<&Path>) -> Result<RulesetCreated, Box<dyn std::error::Error>> {
-    let mut rules = Ruleset::default()
+fn rules(own: &Grounds, around: Option<&Path>, port: Option<u16>, scoped_kill: bool) -> Result<RulesetCreated, Box<dyn std::error::Error>> {
+    let rules = Ruleset::default()
         // The first version is asked for in earnest, and what came later where it is there.
         .set_compatibility(CompatLevel::HardRequirement)
         .handle_access(AccessFs::from_all(ABI::V1))?
         .set_compatibility(CompatLevel::BestEffort)
         .handle_access(AccessFs::from_all(NEWEST))?
         .handle_access(AccessNet::BindTcp)?
-        .scope(Scope::from_all(NEWEST))?
+        .scope(Scope::from_all(NEWEST))?;
+    // Only give up the filter's check on kill if the kernel takes this rule in its place.
+    let rules = if scoped_kill {
+        rules.set_compatibility(CompatLevel::HardRequirement).scope(Scope::Signal)?.set_compatibility(CompatLevel::BestEffort)
+    } else {
+        rules
+    };
+    let rules = if port.is_some() { rules.handle_access(AccessNet::ConnectTcp)? } else { rules };
+    let mut rules = rules
         .create()?
         // The process tries what it may not at every start. That is nothing for the system's journal.
-        .log_same_exec(false)?
+        .log_same_exec(false)?;
+    rules = match port {
+        Some(port) => rules.add_rule(NetPort::new(port, AccessNet::ConnectTcp))?,
         // It listens where the system finds room, for the desktops. A port that it chose could be the one that a page of the person's is on.
-        .add_rule(NetPort::new(0, AccessNet::BindTcp))?;
+        None => rules.add_rule(NetPort::new(0, AccessNet::BindTcp))?,
+    };
     let mut allow = |path: PathBuf, rights: Files, needed: bool| -> Result<(), Box<dyn std::error::Error>> {
         // Most systems lack some of what others have.
         let open = match PathFd::new(&path) {
@@ -123,6 +135,10 @@ fn rules(own: &Grounds, around: Option<&Path>) -> Result<RulesetCreated, Box<dyn
     };
     for path in grounds::to_read() {
         allow(path, READ, false)?;
+    }
+    if port.is_some() {
+        // Each new process has a different /proc/self. The C library finds its stack there.
+        allow("/proc".into(), READ, true)?;
     }
     allow("/dev/null".into(), READ | AccessFs::WriteFile, false)?;
     for (folders, rights) in [(&own.read, READ), (&own.share, SHARE), (&own.write, WRITE)] {
@@ -154,4 +170,30 @@ fn give_up_capabilities() -> Result<(), Unfenced> {
     // SAFETY: the header and the data have the sizes that the third version has, and the call only reads both.
     let given_up = unsafe { libc::syscall(libc::SYS_capset, HEADER.as_ptr(), NONE.as_ptr()) };
     if given_up == 0 { Ok(()) } else { Err(failed("the rights of root cannot be given up")) }
+}
+
+/// Called in the single-threaded second start. `programs` is the verified installation, never a folder the child can write in.
+pub fn enter_child(own: &Grounds, programs: &Path, port: u16) -> Result<String, Unfenced> {
+    use std::net::{TcpListener, TcpStream};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::process::Command;
+
+    prepare()?;
+    let proof = |error: io::Error| Unfenced(format!("cannot try the child's fence: {error}"));
+    let bait = Bait::laid(own).map_err(proof)?;
+    let other = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).map_err(proof)?;
+    use std::os::linux::net::SocketAddrExt;
+    let name = std::os::unix::net::SocketAddr::from_abstract_name(format!("coy-child-{}", std::process::id())).map_err(proof)?;
+    let named = UnixListener::bind_addr(&name).map_err(proof)?;
+    let version = landlock_version()?;
+    let how = fence(own, Some(programs), Some(port))?;
+    if fs::File::open(bait.file()).is_ok()
+        || Command::new("/bin/true").status().is_ok()
+        || (version >= 4 && TcpStream::connect(other.local_addr().map_err(proof)?).is_ok())
+        || UnixStream::connect_addr(&named.local_addr().map_err(proof)?).is_ok()
+    {
+        return Err(Unfenced("the child's fence did not hold".into()));
+    }
+    let reach = if version >= 4 { "TCP to the proxy port only" } else { "this kernel cannot limit TCP connections" };
+    Ok(format!("{how}, {reach}"))
 }

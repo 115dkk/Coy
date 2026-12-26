@@ -103,6 +103,10 @@ mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+lzma-rust2 = { workspace = true }
+tar = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Wdk_System_Threading",

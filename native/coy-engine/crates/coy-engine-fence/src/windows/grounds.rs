@@ -5,7 +5,7 @@
 //! their own: they are denied, by the mark that their tokens have and this one's has not. Another person who is signed in at the same time has
 //! another session. After the next sign-in the name is a new one, and the folders are given it at the next start.
 //!
-//! The other engine of Coy's has the session's name too. It is denied by the name of its kind (`names.rs`), in each folder and in all that is in it.
+//! The other engines have the session's name too. Each is denied by the name of its kind (`names.rs`), in each folder and in all that is in it.
 use std::fs;
 use std::io;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
@@ -18,7 +18,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 use super::entries::{self, HANDED_DOWN, TO_ALL_WITHIN, with_session};
-use super::names::{List, Rights, denies_the_other};
+use super::names::{List, Rights, denies_the_others};
 use super::token::Person;
 use crate::Grounds;
 
@@ -30,7 +30,7 @@ const WRITE: u32 = FILE_GENERIC_READ | FILE_GENERIC_WRITE;
 /// that leads to the person's own files, and this runs with all that the person may.
 pub fn open(own: &Grounds, person: &Person) -> io::Result<()> {
     // No one but the person, the system and the administrators, for a start.
-    let other = denies_the_other(own.kind, "OICI;FA");
+    let other = denies_the_others(own.kind, "OICI;FA");
     let ours = format!("(D;OICI;FA;;;RC){other}(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{})", person.name);
     let session = &person.session;
     let reads = format!("D:P{ours}(A;OICI;{READ:#x};;;{session})");

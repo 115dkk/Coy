@@ -23,21 +23,21 @@ use std::path::PathBuf;
 
 pub use bait::{Bait, Try};
 
-/// Which of the two engines a process is (docs/adr/0030). They run side by side for the same person, and what a page does to the one that shows the
-/// web must not reach the other.
+/// Which engine a process belongs to (docs/adr/0030 and 0040). They run side by side for the same person, but a page in one must not reach another.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
     /// The one for pages of this computer.
     #[default]
     Here,
     Web,
+    Gecko,
 }
 
 /// The folders that this engine may reach beside what every engine needs. Each has to exist.
 #[derive(Clone, Debug, Default)]
 pub struct Grounds {
-    /// On Windows both engines belong to the person's session at the computer, and that opens the folders of either. So each kind has a name of its own
-    /// there, which all that is the other's denies. On Linux a process has the folders that it names here and no others.
+    /// On Windows the engines share the person's session, so the folders of each deny the others by name.
+    /// On Linux a process has the folders that it names here and no others.
     pub kind: Kind,
     /// It reads what is in them.
     pub read: Vec<PathBuf>,
@@ -47,7 +47,7 @@ pub struct Grounds {
     /// It makes files there that another program has in its memory too. It may do what it likes but make one shorter: whoever has the file in its
     /// memory is ended by the system when it reads a part that is gone.
     pub share: Vec<PathBuf>,
-    /// The folders of the other engine. The fence does nothing to them, and they need not exist. The process tries to get into those that do.
+    /// The folders of the other engines. The fence does nothing to them, and they need not exist. The process tries to get into those that do.
     pub others: Vec<PathBuf>,
 }
 
@@ -117,3 +117,9 @@ pub fn enter_around(grounds: &Grounds, program: &std::path::Path) -> Result<(), 
 /// `program` behind the fence, or behind a part of it, until it ends: gives the code that it ends with. It may start others.
 #[cfg(all(windows, feature = "around"))]
 pub use system::{How, around, held};
+
+#[cfg(windows)]
+pub use system::child::{Child, start_child};
+/// Gecko starts processes of its own. The one on Linux enters just before it becomes the program.
+#[cfg(target_os = "linux")]
+pub use system::enter_child;

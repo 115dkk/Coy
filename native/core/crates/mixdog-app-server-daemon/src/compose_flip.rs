@@ -6588,8 +6588,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let page_engine = crate::engine_process::ComposedEngine::new(
         &b.outgoing,
         &native_paths,
-        &network_proxy,
-        (b.tokens.interactive_io, b.tokens.maintenance_io),
+        &net,
+        (b.tokens.interactive_io, b.tokens.maintenance_io, b.tokens.cpu_bulk),
         &b.data_dir,
         &close_requested,
     )

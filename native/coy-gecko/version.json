@@ -1,0 +1,25 @@
+{
+  "version": "153.9.0esr",
+  "platforms": {
+    "linux-x86_64": {
+      "file": "linux-x86_64/en-US/firefox-153.9.0esr.tar.xz",
+      "bytes": 85495448,
+      "sha256": "59d3245692ab4522bac50a8fe06d55e5783f95fe0bae9416bc93b113d3d8bc99"
+    },
+    "linux-aarch64": {
+      "file": "linux-aarch64/en-US/firefox-153.9.0esr.tar.xz",
+      "bytes": 73704784,
+      "sha256": "87a3d06b0737258f1722ec0453897a5a375ecd69f76aa0cee119e49b400dfdc4"
+    },
+    "windows-x86_64": {
+      "file": "win64/en-US/Firefox%20Setup%20153.9.0esr.exe",
+      "bytes": 90174512,
+      "sha256": "7d63bd167a5bd61fb3a2b3ce2e49f56c6f56a1a28472bb4284d63bfbefa002c0"
+    },
+    "windows-aarch64": {
+      "file": "win64-aarch64/en-US/Firefox%20Setup%20153.9.0esr.exe",
+      "bytes": 83938072,
+      "sha256": "3709d9c6d82c2af9b343cf0cd4acedaeecbc4c923f122a48836ad01aa830c2a0"
+    }
+  }
+}

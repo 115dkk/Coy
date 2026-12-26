@@ -216,6 +216,7 @@ crate::notification_definitions! {
     /// Section `roomView`: a group room log's view while the room runs (`decorateRoomSnapshot`).
     ThreadRoomViewUpdated => "thread/roomView/updated" (ThreadSectionParams<Option<ThreadRoomView>>) @thread,
     // ---- connection-scoped
+    BrowserGeckoUpdated => "browser/gecko/updated" (crate::v2::browser_surface::GeckoStatus) @connection,
     ReachUpdated => "reach/updated" (crate::v2::reach::ReachState) @connection,
     ReachPairingUpdated => "reach/pairing/updated" (crate::v2::reach::PairingUpdate) @connection,
     /// A file on its way changed its state, or came further. To the clients of this computer and to the phone concerned.

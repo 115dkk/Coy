@@ -242,7 +242,7 @@ impl Program {
 }
 
 /// `around`: the one program that this process becomes may be started, and start itself.
-fn program(process: u32, around: bool) -> Program {
+fn program(process: u32, around: bool, child: bool, scoped_kill: bool) -> Program {
     let mut all = Program(Vec::new());
     all.load(PROCESSOR);
     // The calls of 32-bit programs have other numbers, and a 64-bit one can make them too.
@@ -255,12 +255,31 @@ fn program(process: u32, around: bool) -> Program {
     let started = [libc::SYS_execve];
     all.refuse_all(&OTHERS.iter().copied().filter(|call| !(around && started.contains(call))).collect::<Vec<_>>(), libc::EPERM);
     all.refuse_all(FILES, libc::EPERM);
-    all.refuse_all(SYSTEM, libc::EPERM);
+    if child {
+        // Gecko installs its own second filter in each process. Process groups stay closed even to those it starts.
+        let allowed = [
+            libc::SYS_seccomp,
+            #[cfg(target_arch = "x86_64")]
+            libc::SYS_fork,
+            #[cfg(target_arch = "x86_64")]
+            libc::SYS_vfork,
+        ];
+        all.refuse_all(&SYSTEM.iter().copied().filter(|call| !allowed.contains(call)).collect::<Vec<_>>(), libc::EPERM);
+        all.refuse_all(&[libc::SYS_bind, libc::SYS_listen], libc::EPERM);
+    } else {
+        all.refuse_all(SYSTEM, libc::EPERM);
+    }
 
     // The internet, by the two protocols that it is made of. Nothing else, and that is the point: a socket with a name leads to the session's
     // bus, which starts programs for whoever asks, to the display and to every service of the person's.
     all.judge(libc::SYS_socket, |one| {
         one.one_of(0, u32::MAX, &[libc::AF_INET as u32, libc::AF_INET6 as u32], libc::EAFNOSUPPORT);
+        if child {
+            one.one_of(1, 0xf, &[libc::SOCK_STREAM as u32], libc::EPERM);
+            one.one_of(2, u32::MAX, &[0, libc::IPPROTO_TCP as u32], libc::EPERM);
+            one.answer(ALLOW);
+            return;
+        }
         // The bits above are flags.
         one.one_of(1, 0xf, &[libc::SOCK_STREAM as u32, libc::SOCK_DGRAM as u32], libc::EPERM);
         one.one_of(2, u32::MAX, &[0, libc::IPPROTO_TCP as u32, libc::IPPROTO_UDP as u32], libc::EPERM);
@@ -282,6 +301,10 @@ fn program(process: u32, around: bool) -> Program {
     }
     // To itself, as when it panics.
     for call in [libc::SYS_kill, libc::SYS_tgkill, libc::SYS_rt_sigqueueinfo, libc::SYS_rt_tgsigqueueinfo] {
+        // Gecko ends a hung page with kill. Landlock keeps it within this start alone.
+        if call == libc::SYS_kill && scoped_kill {
+            continue;
+        }
         all.judge(call, |one| {
             one.one_of(0, u32::MAX, &[process], libc::EPERM);
             one.answer(ALLOW);
@@ -343,8 +366,8 @@ pub fn is_there() -> Result<(), Unfenced> {
 }
 
 /// For every thread there is and those to come.
-pub fn enter(around: bool) -> Result<(), Unfenced> {
-    let mut steps = program(std::process::id(), around).0;
+pub fn enter(around: bool, child: bool, scoped_kill: bool) -> Result<(), Unfenced> {
+    let mut steps = program(std::process::id(), around, child, scoped_kill).0;
     let filter = libc::sock_fprog { len: steps.len().try_into().expect("the filter is shorter than the system's longest"), filter: steps.as_mut_ptr() };
     // SAFETY: the filter points to its steps, which live until the call has copied them. That the process takes no new rights from a program it
     // starts, which the call asks for, was set before with Landlock.

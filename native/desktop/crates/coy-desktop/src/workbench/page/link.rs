@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use coy_frame_channel::{Frame, FrameReader, InputEvent};
 use coy_page_link::{Incoming, PageClient, SendError, ToEngine};
 use gpui_kit::{Hsla, RenderImage, Rgba, SharedString};
-use mixdog_app_protocol::v1::{CapabilityState, ENGINE_NOT_INSTALLED};
+use mixdog_app_protocol::v1::{CapabilityState, ENGINE_NOT_INSTALLED, GECKO_NOT_INSTALLED};
 pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachParams as Wanted;
 pub use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachResult as Way;
 use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceCloseParams;
@@ -51,6 +51,8 @@ pub enum NoPage {
     NotConnected,
     /// This Coy came without an engine.
     NotInstalled,
+    /// The Gecko engine is to show it, and is not on this computer.
+    WithoutGecko,
     /// The engine runs and said nothing for a while. The core has given it up, and starts another for the next who asks.
     NoAnswer,
     /// In the words of the core or of the engine, which are English and for the log and a tooltip.
@@ -166,6 +168,7 @@ fn refused(error: &ClientError) -> NoPage {
     let words = match (error, error.error_data()) {
         (ClientError::ConnectionLost | ClientError::ClientClosed | ClientError::Connector(_), _) => return NoPage::NotConnected,
         (_, Some(ErrorData::CapabilityUnavailable { detail, .. })) if detail == ENGINE_NOT_INSTALLED => return NoPage::NotInstalled,
+        (_, Some(ErrorData::CapabilityUnavailable { detail, .. })) if detail == GECKO_NOT_INSTALLED => return NoPage::WithoutGecko,
         (_, Some(ErrorData::CapabilityUnavailable { detail, .. })) => Some(detail),
         (_, Some(ErrorData::DomainError { code: Some(code), .. })) if code == "timedOut" => return NoPage::NoAnswer,
         // The engine's last words, or else the name of the trouble.
@@ -432,15 +435,21 @@ mod tests {
     /// Without this the engine ends twenty seconds after the connection was lost, and the tab says that the page has crashed.
     #[tokio::test]
     async fn a_page_is_asked_for_again_on_each_new_connection() {
+        for (engine, name) in [(Engine::Web, "web"), (Engine::Gecko, "gecko")] {
+            is_asked_for_again(engine, name).await;
+        }
+    }
+
+    async fn is_asked_for_again(engine: Engine, name: &str) {
         let net = Arc::new(MockNetwork::default());
         let (client, conn, _) = connected_over(net.clone()).await;
         let (address, at) = watch::channel("http://localhost:3000/".to_owned());
         let (tell, mut news) = unbounded_channel();
-        let wanted = Wanted { url: address.borrow().clone(), engine: Engine::Web, page_id: None };
+        let wanted = Wanted { url: address.borrow().clone(), engine, page_id: None };
         tokio::spawn(keep(client, wanted, at, tell));
         let way = |page: &str| json!({ "pageId": page, "address": "127.0.0.1:4000", "token": "t" });
         let asked = |page: Option<&str>, url: &str| {
-            let mut params = json!({ "url": url, "engine": "web" });
+            let mut params = json!({ "url": url, "engine": name });
             if let Some(page) = page {
                 params["pageId"] = json!(page);
             }
@@ -518,6 +527,7 @@ mod tests {
         assert_eq!(refused(&ClientError::ConnectionLost), NoPage::NotConnected);
         let unavailable = |detail: &str| json!({ "reason": "capabilityUnavailable", "capability": "browserEngine", "detail": detail });
         assert_eq!((rpc(unavailable("notInstalled")), rpc(unavailable("notServing"))), (NoPage::NotInstalled, failed("notServing")));
+        assert_eq!(rpc(unavailable("geckoNotInstalled")), NoPage::WithoutGecko);
         let trouble = |code: &str, message: &str| json!({ "reason": "domainError", "domain": "browserEngine", "code": code, "message": message });
         assert_eq!((rpc(trouble("failedToStart", "no display")), rpc(trouble("ended", " "))), (failed("no display"), failed("ended")));
         assert_eq!(rpc(trouble("timedOut", "The browser engine did not answer in time.")), NoPage::NoAnswer);

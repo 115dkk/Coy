@@ -916,6 +916,7 @@ impl Shared {
                 let mut capabilities = config.capabilities.clone();
                 capabilities.remote = mixdog_app_protocol::remote_flags::remote_capabilities((config.native_push)());
                 if origin != Origin::Local || window.is_some() {
+                    capabilities.browser_gecko = v1::CapabilityState::Unavailable { detail: v1::ENGINE_NOT_LOCAL.to_owned() };
                     capabilities.browser_engine = v1::CapabilityState::Unavailable { detail: v1::ENGINE_NOT_LOCAL.to_owned() };
                 }
                 capabilities

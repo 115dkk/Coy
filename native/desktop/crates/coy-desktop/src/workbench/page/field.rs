@@ -37,21 +37,24 @@ impl PageDocument {
         let input = input.when(over.is_some(), |input| input.text_color(transparent_black()));
         // Before what is being typed it would be said of that.
         let insecure = self.url.as_ref().is_some_and(|url| !types && is_open_to_all(url)).then(|| {
+            // In a narrow bar the words give way, and their sign does not.
             h_flex()
                 .id("not-secure")
-                .flex_none()
+                .flex_shrink(1000.)
+                .min_w(px(22.))
+                .overflow_hidden()
                 .gap(px(4.))
                 .pl(px(8.))
                 .text_size(app.font_meta)
                 .text_color(app.warning)
-                .child(Icon::new(IconName::TriangleAlert).size(px(14.)))
-                .child(t(cx, "Not secure"))
+                .child(Icon::new(IconName::TriangleAlert).size(px(14.)).flex_none())
+                .child(div().min_w_0().truncate().child(t(cx, "Not secure")))
                 .tooltip(says(t(cx, "The connection to this page is not encrypted.")))
         });
         h_flex()
             .id("address")
             .flex_1()
-            .min_w(px(80.))
+            .min_w(px(48.))
             .h(px(28.))
             .mx(px(4.))
             .rounded(app.radius_md)
@@ -75,7 +78,7 @@ impl PageDocument {
                 }
             }))
             .children(insecure)
-            .child(div().relative().flex_1().min_w_0().h_full().child(input).children(over))
+            .child(div().relative().flex_1().flex_basis(px(120.)).min_w_0().h_full().child(input).children(over))
     }
 }
 

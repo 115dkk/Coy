@@ -296,6 +296,7 @@ fn server_config(browser_engine: CapabilityState) -> ServerConfig {
             voice: available(),
             remote: Default::default(),
             window_scope: 1,
+            browser_gecko: browser_engine.clone(),
             browser_engine,
         },
         native_push: Arc::new(|| false),

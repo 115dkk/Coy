@@ -18,6 +18,7 @@ use crate::last_window::LastWindow;
 use crate::standby::WhenClosed;
 use crate::updates::state::UpdatePrefs;
 use crate::workbench::BenchPrefs;
+use crate::workbench::page::engines::SiteEngines;
 
 /// Mixdog's home folder under the user's home, the import's default source.
 pub const MIXDOG_HOME_FOLDER: &str = ".mixdog"; // brand-keep: Mixdog's home, read only by the import
@@ -194,6 +195,9 @@ pub struct DesktopPrefs {
     /// Whether a website that is typed into the page tab opens in the person's browser. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub web_in_browser: bool,
+    /// The sites for which the person has chosen the engine in the page tab. Written only when there are some.
+    #[serde(skip_serializing_if = "SiteEngines::is_plain")]
+    pub site_engines: SiteEngines,
     /// Whether the page Plugins no longer says what Claude Code has on this computer. Written only when it does not.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_claude_plugins: bool,

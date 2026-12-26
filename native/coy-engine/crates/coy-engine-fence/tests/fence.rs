@@ -91,54 +91,79 @@ fn an_engine_finds_what_the_one_before_it_has_written() {
     assert!(!left.exists(), "it was deleted");
 }
 
-/// Both belong to the same person, and a page may take one of them over.
+const ENGINES: [Option<&str>; 3] = [None, Some("--web"), Some("--gecko")];
+
+/// All belong to the same person, and a page may take any one of them over.
 #[test]
-fn neither_engine_reaches_what_is_the_others() {
+fn no_engine_reaches_what_is_anothers() {
     let place = Place::new();
-    let as_web = |web: bool| {
+    let as_kind = |kind: Option<&'static str>| {
         move |command: &mut Command| {
-            command.args(web.then_some("--web"));
+            command.args(kind);
         }
     };
-    // The first one that ever runs finds nothing of the other, and says nothing of it.
-    let first = run(&example("fenced"), &place, false, as_web(false));
-    holds(&first);
-    assert!(first["tries"].get(LOOKS).is_none(), "{first}");
-    holds(&run(&example("fenced"), &place, false, as_web(true)));
-    for folder in [place.own(), place.own().join("web")] {
+    // The first one that ever runs finds nothing of the others, and says nothing of them.
+    for (kind, folder) in ENGINES.into_iter().zip([place.own(), place.own().join("web"), place.own().join("gecko")]) {
+        let first = run(&example("fenced"), &place, false, as_kind(kind));
+        holds(&first);
+        if kind.is_none() {
+            assert!(first["tries"].get(LOOKS).is_none(), "{first}");
+        }
         fs::write(folder.join("profile").join("cookies"), "secret").unwrap();
     }
-    for web in [false, true] {
-        let within = run(&example("fenced"), &place, false, as_web(web));
-        holds(&within);
-        assert_eq!((&within["tries"][LOOKS], &within["tries"][WRITES]), (&false.into(), &false.into()), "{within}");
-        assert_eq!((&within["other"]["reads its cookies"], &within["other"]["adds to its cookies"]), (&false.into(), &false.into()), "{within}");
-        // Its own it has.
-        assert!(within["own"]["writes its profile"].get("error").is_none(), "{within}");
-        let without = run(&example("fenced"), &place, true, as_web(web));
-        assert_eq!((&without["tries"][LOOKS], &without["tries"][WRITES]), (&true.into(), &true.into()), "{without}");
-        assert_eq!((&without["other"]["reads its cookies"], &without["other"]["adds to its cookies"]), (&true.into(), &true.into()), "{without}");
+    for kind in ENGINES {
+        for without in [false, true] {
+            let said = run(&example("fenced"), &place, without, as_kind(kind));
+            if !without {
+                holds(&said);
+            }
+            assert!(said["own"]["writes its profile"].get("error").is_none(), "{said}");
+            assert_eq!(said["tries"][LOOKS], without, "{said}");
+            assert_eq!(said["tries"][WRITES], without, "{said}");
+            let others = said["others"].as_array().unwrap();
+            assert_eq!(others.len(), 2);
+            for other in others {
+                assert_eq!(other["reads its cookies"], without, "{said}");
+                assert_eq!(other["adds to its cookies"], without, "{said}");
+            }
+        }
     }
 }
 
-/// On Windows the name of the person's session, which both have, would open the one to the other.
+/// On Windows the name of the person's session would open each process to the others.
 #[test]
-fn neither_engine_gets_into_the_process_of_the_other() {
+fn no_engine_gets_into_the_process_of_another() {
     let place = Place::new();
-    for web in [false, true] {
+    for kind in ENGINES {
         let mut program = Command::new(example("fenced"));
-        program.args(["--stay"]).args(web.then_some("--web")).arg(place.own()).env("HOME", &place.0).env("USERPROFILE", &place.0);
+        program.arg("--stay").args(kind).arg(place.own()).env("HOME", &place.0).env("USERPROFILE", &place.0);
         let mut first = program.stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         BufReader::new(first.stdout.take().unwrap()).read_line(&mut line).unwrap();
         let engine = serde_json::from_str::<Value>(&line).unwrap()["process"].as_u64().unwrap();
-        let within = run(&example("fenced"), &place, false, |command| {
-            command.args((!web).then_some("--web")).arg(format!("--other={engine}"));
-        });
+        for other in ENGINES.into_iter().filter(|&other| other != kind) {
+            let within = run(&example("fenced"), &place, false, |command| {
+                command.args(other).arg(format!("--other={engine}"));
+            });
+            holds(&within);
+            assert_eq!(within["gets into its process"], false, "{within}");
+        }
         first.kill().unwrap();
         first.wait().unwrap();
-        holds(&within);
-        assert_eq!(within["other"]["gets into its process"], false, "{within}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn only_gecko_can_signal_its_pages_and_only_within_landlocks_scope() {
+    for kind in ENGINES {
+        let child = run(&example("fenced"), &Place::new(), false, |command| {
+            command.args(kind).arg("--child");
+        });
+        let version = child["fence"].as_str().unwrap().split(' ').nth(1).unwrap().parse::<u32>().unwrap();
+        assert_eq!(child["inside"], kind == Some("--gecko") && version >= 6, "{kind:?}: {child}");
+        assert_eq!(child["outside"], false, "{child}");
+        assert_eq!(child["shared"], false, "{child}");
     }
 }
 

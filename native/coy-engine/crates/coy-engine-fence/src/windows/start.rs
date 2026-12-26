@@ -30,7 +30,7 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::System::WindowsProgramming::PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
 
-use super::names::{Rights, denies_the_other, wide, worked};
+use super::names::{Rights, denies_the_others, wide, worked};
 use super::token::{Person, Tokens, new_name};
 use crate::Kind;
 
@@ -88,12 +88,12 @@ impl Second {
     }
 }
 
-/// Starts this program again with the same arguments, as the engine that `kind` says. `tell` puts into the variables of this process, which the second one gets, how that one says
-/// that it has arrived. `read` is what it finds at its standard input; if there is none, it gets this one's.
+/// Starts this program again with the same arguments, as the engine that `kind` says. `tell` puts into the variables of this process, which the second
+/// one gets, how that one says that it has arrived. `read` is what it finds at its standard input; if there is none, it gets this one's.
 pub fn again(person: &Person, kind: Kind, read: &[u8], tell: impl FnOnce(HANDLE)) -> io::Result<Second> {
     let name = new_name()?;
-    // To the process, and to all that it makes. The other engine has the session's name as well, and could take this one's memory by it.
-    let other = denies_the_other(kind, ";GA");
+    // To the process, and to all that it makes. The other engines have the session's name as well, and could take this one's memory by it.
+    let other = denies_the_others(kind, ";GA");
     let own = Rights::parse(&format!("D:(D;;GA;;;RC){other}(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})(A;;GA;;;{name})", person.name, person.session))?;
     let tokens = person.tokens(kind, &name, &own)?;
     let place = Place::new(person, kind)?;
@@ -298,8 +298,8 @@ impl Place {
         const WANTED: [u32; 2] = [0x8000_0000 | 0x8, 0x2 | 0x8];
         const EVERYTHING: u32 = 0x1000_0000;
         let open = format!("(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})S:(ML;;NW;;;LW)", person.name, person.session);
-        // The station is one for both engines, as is said below, and whichever comes first makes it. The desktop is this one's alone.
-        let (of_station, of_desktop) = (Rights::parse(&format!("D:{open}"))?, Rights::parse(&format!("D:{}{open}", denies_the_other(kind, ";GA")))?);
+        // The station is one for all engines, as is said below, and whichever comes first makes it. The desktop is this one's alone.
+        let (of_station, of_desktop) = (Rights::parse(&format!("D:{open}"))?, Rights::parse(&format!("D:{}{open}", denies_the_others(kind, ";GA")))?);
         let (attributes, of_desktop) = (of_station.attributes(), of_desktop.attributes());
         let mut place = Self { station: null_mut(), desktop: null_mut(), name: OsString::new() };
         for wanted in WANTED {
