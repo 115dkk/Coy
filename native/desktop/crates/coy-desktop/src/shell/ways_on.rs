@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use coy_presentation::{Around, Spent, Stop, StoppedBy, WayOn};
+use coy_presentation::{Around, Refused, Spent, Stop, StoppedBy, WayOn};
 use mixdog_app_server_client::CallOptions;
 use serde_json::{Value, json};
 
@@ -14,7 +14,6 @@ use crate::strings::now_ms;
 use crate::transcript::WaysOn;
 use crate::wait_strip::{CancelWait, WaitStrip};
 
-/// The core did as it was told and nothing goes on for it: the turn is not the last one any more, or something else is on its way.
 const NOTHING_WENT: &str = "Unable to resume this turn. Check its status or send a new message.";
 const CANNOT_BE_PLANNED: &str = "This turn cannot be resumed automatically. Send a new message to continue.";
 const MODEL_REFUSED: &str = "The conversation cannot continue in this model. Choose another one.";
@@ -39,13 +38,11 @@ impl Asked {
 }
 
 /// Why the core did not do it, as a key of the catalogs.
-fn refusal(way: WayOn, said: &str) -> &'static str {
-    match way {
-        // It has no code for any of these.
-        _ if said == CANNOT_BE_PLANNED => CANNOT_BE_PLANNED,
-        _ if said.starts_with("latest turn did not fail") => NOTHING_WENT,
-        WayOn::OtherModel => MODEL_REFUSED,
-        WayOn::WhenReset(_) | WayOn::Now | WayOn::Again => NOTHING_WENT,
+fn words(refused: Refused) -> &'static str {
+    match refused {
+        Refused::NothingWent => NOTHING_WENT,
+        Refused::CannotBePlanned => CANNOT_BE_PLANNED,
+        Refused::Model => MODEL_REFUSED,
     }
 }
 
@@ -221,10 +218,10 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| {
                 let why = match &result {
                     Some(Ok(true)) => None,
-                    Some(Ok(false)) => Some(NOTHING_WENT),
+                    Some(Ok(false)) => Some(Refused::NothingWent),
                     Some(Err(error)) => {
                         log::warn!("a stopped turn does not go on: {error}");
-                        Some(refusal(way, &crate::account::reason(error).unwrap_or_default()))
+                        Some(Refused::read(way, &crate::account::reason(error).unwrap_or_default()))
                     }
                     // The link has gone, which the window says.
                     None => None,
@@ -238,7 +235,7 @@ impl Shell {
                     shell.asked.pressed.remove(&thread);
                 }
                 if let Some(why) = why {
-                    shell.asked.refused.insert(thread, (turn, t(cx, why)));
+                    shell.asked.refused.insert(thread, (turn, t(cx, words(why))));
                 }
                 shell.sync_composers(cx);
                 cx.notify();
@@ -250,19 +247,13 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use coy_presentation::WayOn;
+    use coy_presentation::Refused;
 
-    use super::{CANNOT_BE_PLANNED, MODEL_REFUSED, NOTHING_WENT, refusal};
+    use super::words;
     use crate::strings::tests::untranslated;
 
     #[test]
     fn what_the_core_refuses_is_told_in_the_persons_language() {
-        // As `thread_route_service.rs` and `route_service.rs` say it.
-        let no_limit = "latest turn did not fail on exhausted provider quota";
-        assert_eq!([refusal(WayOn::OtherModel, no_limit), refusal(WayOn::WhenReset(1), &format!("{no_limit} with a known reset time"))], [NOTHING_WENT; 2]);
-        assert_eq!(refusal(WayOn::WhenReset(1), "This turn cannot be resumed automatically. Send a new message to continue."), CANNOT_BE_PLANNED);
-        assert_eq!(refusal(WayOn::OtherModel, "fast mode is not available for p/m"), MODEL_REFUSED);
-        assert_eq!(refusal(WayOn::Again, ""), NOTHING_WENT);
-        assert_eq!(untranslated([CANNOT_BE_PLANNED, MODEL_REFUSED, NOTHING_WENT]), [] as [String; 0]);
+        assert_eq!(untranslated([Refused::NothingWent, Refused::CannotBePlanned, Refused::Model].map(words)), [] as [String; 0]);
     }
 }

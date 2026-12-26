@@ -373,7 +373,8 @@ pub fn failure(strings: &Strings, failure: &Failure) -> String {
 
 /// Why a turn stopped that can go on, and what else the provider said of it. What to do stands below it on buttons, so it is not said.
 pub fn stopped(strings: &Strings, failure: &Failure, stop: &Stop, called: Option<&Called>, now: i64) -> (String, Option<String>) {
-    let details = Some(failure.details.trim()).filter(|details| !details.is_empty()).map(str::to_owned);
+    let said = failure.over_ways();
+    let details = Some(said.details.trim()).filter(|details| !details.is_empty()).map(str::to_owned);
     match &stop.by {
         // The other stops of an account, as one without credits, are no limit that starts anew.
         StoppedBy::Limit(spent) if failure.remedy == Some(Remedy::Usage) => {
@@ -385,46 +386,9 @@ pub fn stopped(strings: &Strings, failure: &Failure, stop: &Stop, called: Option
             let resets = resets.map(|time| strings.t_with("Resets at {{time}}.", &[("time", Arg::Str(&time))]));
             ([reached].into_iter().chain(resets).collect::<Vec<_>>().join(" "), details)
         }
-        StoppedBy::Limit(_) => (self::failure(strings, failure), details),
-        StoppedBy::PassingError => {
-            // `(UND_ERR_SOCKET)`, which says nothing to a person.
-            let bare = failure.summary.trim_end_matches('.');
-            // Of the refusals only one for too many requests passes.
-            let bare = if bare == "The provider rejected this request" { LIMITING } else { bare };
-            let known = [bare, bare.split_once(" (").map_or(bare, |(sentence, _)| sentence)].into_iter().find(|sentence| PASSING.contains(sentence));
-            // How long the provider wants one to wait is the one that says more than the button.
-            let advice = [
-                "Try again in a moment.",
-                "Try again in a moment, or switch to another model.",
-                "Check the connection, then try again.",
-                "Review the details, then try again.",
-            ];
-            let advice = advice.contains(&failure.recovery.as_str());
-            let failed = |summary: &str| {
-                let recovery = if advice { String::new() } else { failure.recovery.clone() };
-                self::failure(strings, &Failure { summary: format!("{summary}."), recovery, ..failure.clone() })
-            };
-            match known {
-                Some(sentence) => (failed(sentence), details),
-                None if failure.recovery.is_empty() => (failed(UNAVAILABLE), details.or_else(|| Some(failure.summary.clone()))),
-                None => (self::failure(strings, failure), details),
-            }
-        }
+        StoppedBy::Limit(_) | StoppedBy::PassingError => (self::failure(strings, &said), details),
     }
 }
-
-const UNAVAILABLE: &str = "Provider is temporarily unavailable";
-const LIMITING: &str = "The provider is temporarily limiting requests";
-
-/// What the core says of an error that may pass, without the code that it may have behind it. For any other, as a bare 500, [`UNAVAILABLE`] is said.
-const PASSING: [&str; 6] = [
-    UNAVAILABLE,
-    "Connection to the provider was lost",
-    "Could not reach the provider",
-    "The provider did not respond in time",
-    "The provider is busy right now",
-    LIMITING,
-];
 
 /// The session went on with another model by itself, which the transcript marks as it marks a switch by the person.
 pub fn is_route_change(notice: &Notice) -> bool {
@@ -469,9 +433,9 @@ impl Called {
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};
-    use coy_presentation::{Failure, Notice};
+    use coy_presentation::{Failure, Notice, PASSING};
 
-    use super::{Called, PASSING, PHRASES, failure, failure_reason, route_reason, stopped, text};
+    use super::{Called, PHRASES, failure, failure_reason, route_reason, stopped, text};
     use crate::model_picker::{ModelChoice, Names};
 
     fn notice(code: &str, params: &[(&str, &str)]) -> Notice {
