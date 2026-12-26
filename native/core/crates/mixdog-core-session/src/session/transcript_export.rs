@@ -45,7 +45,9 @@ pub fn export_path(data_dir: &Path, id: &str) -> PathBuf {
 pub type LiveHeaders = Arc<dyn Fn(&str) -> Option<Arc<Header>> + Send + Sync>;
 
 /// The exports of the sessions the thread store holds.
-pub struct TranscriptFiles {
+pub struct TranscriptFiles(Arc<Exports>);
+
+struct Exports {
     data_dir: PathBuf,
     store: Arc<dyn ThreadStore>,
     lanes: SessionLanes,
@@ -71,15 +73,17 @@ type Rows = Vec<(ItemId, Value)>;
 
 impl TranscriptFiles {
     pub fn new(data_dir: &Path, store: Arc<dyn ThreadStore>, lanes: SessionLanes, writes: MaintenanceIo) -> Self {
-        Self { data_dir: data_dir.to_owned(), store, lanes, writes, headers: None, files: Mutex::default() }
+        Self(Arc::new(Exports { data_dir: data_dir.to_owned(), store, lanes, writes, headers: None, files: Mutex::default() }))
     }
 
     /// Takes the folder of a loaded session from memory: its record is the whole log to read.
     pub fn with_headers(mut self, headers: LiveHeaders) -> Self {
-        self.headers = Some(headers);
+        Arc::get_mut(&mut self.0).expect("nobody has asked for a file yet").headers = Some(headers);
         self
     }
+}
 
+impl Exports {
     fn files(&self) -> std::sync::MutexGuard<'_, HashMap<String, SessionFile>> {
         self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -133,6 +137,7 @@ impl TranscriptFiles {
             for (iid, row) in &rows {
                 records.write(&mut text, &cwd, iid.as_str(), row);
             }
+            super::store::rewrite_holds::at("exported");
             write_atomic(lane, &path, text.as_bytes(), false)?;
             Ok(Standing { stands: None, len: text.len() as u64, records })
         })
@@ -196,11 +201,17 @@ impl TranscriptExport for TranscriptFiles {
         if !is_session_id(session_id) {
             return Value::Null;
         }
-        let exported = self.refresh(session_id).await.unwrap_or_else(|error| {
+        // A task of its own, which ends also when the caller leaves: a write that has begun is not called back, and the session's
+        // lock is held until it is done.
+        let (exports, id) = (self.0.clone(), session_id.to_owned());
+        let refreshed = mixdog_rt::spawn("hook-transcript", mixdog_rt::TaskClass::Work, async move { exports.refresh(&id).await }).await;
+        let ended = refreshed.unwrap_or_else(|error| Err(CoreError::Internal { incident_id: format!("hook-transcript: {error}").into() }));
+        let exported = ended.unwrap_or_else(|error| {
             tracing::warn!(?error, session_id, "hook transcript export failed");
             false
         });
-        let shown = if exported { export_path(&self.data_dir, session_id) } else { self.data_dir.join("sessions").join(format!("{session_id}.json")) };
+        let data_dir = &self.0.data_dir;
+        let shown = if exported { export_path(data_dir, session_id) } else { data_dir.join("sessions").join(format!("{session_id}.json")) };
         json!(shown.to_string_lossy())
     }
 }

@@ -1026,3 +1026,36 @@ async fn a_transcript_made_beside_a_rewind_is_not_added_to() {
     files.transcript_path(THREAD).await;
     assert_eq!(exported(data.path(), THREAD), ["one", "four"]);
 }
+
+/// Whoever asked for a transcript may go away while it is written. The next one waits for that writing, which would otherwise come
+/// after its own and put the older conversation in its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_transcript_whose_reader_left_is_written_before_the_next_one() {
+    use mixdog_mcp::hook_bus::TranscriptExport;
+
+    const THREAD: &str = "exported-for-nobody-thread";
+    let (_executors, tokens) = mixdog_rt::exec::boot(mixdog_rt::exec::RtConfig::for_cores(4)).expect("production lanes");
+    let data = tempfile::tempdir().expect("data dir");
+    let marks = Arc::new(SensitiveStore::default());
+    let threads = store_over(data.path(), index_over(data.path(), tokens).await, tokens, &marks).await;
+    let log = create(&threads, tokens, THREAD, vec![row("a", "one")]).await;
+    let lanes = super::SessionLanes { cpu: tokens.cpu_interactive, io: tokens.interactive_io, durability: tokens.durability_io };
+    let files = Arc::new(super::transcript_export::TranscriptFiles::new(data.path(), threads.clone(), lanes, tokens.maintenance_io));
+    let ask = || {
+        let files = files.clone();
+        tokio::spawn(async move { files.transcript_path(THREAD).await })
+    };
+
+    let (reached, release) = stopped_once("exported");
+    let gone = ask();
+    reached.await.expect("the first transcript is about to be written");
+    gone.abort();
+    assert!(gone.await.is_err_and(|error| error.is_cancelled()));
+    append(&log, tokens, vec![row("b", "two")]).await;
+    let mut next = ask();
+    let early = tokio::time::timeout(std::time::Duration::from_secs(1), &mut next).await;
+    assert!(early.is_err(), "the next one wrote {:?} beside the first one, which writes after it", exported(data.path(), THREAD));
+    release.send(()).expect("the first one is held");
+    next.await.expect("asked");
+    assert_eq!(exported(data.path(), THREAD), ["one", "two"]);
+}

@@ -521,7 +521,8 @@ fn writer_lost() -> BarrierError {
 
 /// A test build's hold at a named point of a log's barrier, run on the barrier's own lane thread: of its sensitive rewrite,
 /// `planned` once the plan has read the log and `held` while the rewrite holds the reads; `appended` once the batch is in
-/// the log and before its projection is sent. Compiled only into a build that asks for `crash-gates`.
+/// the log and before its projection is sent. `exported`: a session's transcript is made and not written yet, on the lane of
+/// that write. Compiled only into a build that asks for `crash-gates`.
 #[cfg(feature = "crash-gates")]
 pub mod rewrite_holds {
     type Hold = std::sync::Arc<dyn Fn() + Send + Sync>;
@@ -532,7 +533,7 @@ pub mod rewrite_holds {
         HOLDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((point, std::sync::Arc::new(hold)));
     }
 
-    pub(super) fn at(point: &str) {
+    pub(in crate::session) fn at(point: &str) {
         let holds: Vec<Hold> =
             HOLDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().filter(|(p, _)| *p == point).map(|(_, h)| h.clone()).collect();
         for hold in holds {
@@ -542,8 +543,8 @@ pub mod rewrite_holds {
 }
 
 #[cfg(not(feature = "crash-gates"))]
-mod rewrite_holds {
-    pub(super) fn at(_point: &str) {}
+pub(super) mod rewrite_holds {
+    pub(in crate::session) fn at(_point: &str) {}
 }
 
 /// What the row reads of a thread take from its opened log, and the logs it was folded from at their versions.
