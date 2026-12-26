@@ -28,6 +28,7 @@ use crate::attachments::{self, Thumbnails};
 use crate::composer;
 use crate::copy_button::{self, CopyButton};
 use crate::fonts::{self, CodeText};
+use crate::network;
 use crate::notices;
 use crate::prompt_rail::{self, PromptRail, RailEvent};
 use crate::rewind::{self, Point, Told};
@@ -265,6 +266,8 @@ pub enum TranscriptEvent {
     OpenSession(String),
     /// How much of the account's limits is used is asked for, where a turn failed because one is spent.
     ShowUsage,
+    /// Nothing could be reached, and a proxy may be missing.
+    ShowProxy,
     /// Daybreak is asked for, where a request was taken for an attack.
     Daybreak,
     /// A message is to be changed: the conversation goes back to before it.
@@ -689,18 +692,17 @@ impl RowView {
         };
         let Some(failure) = failure else { return foot.into_any_element() };
         let details = Some(failure.details.trim()).filter(|details| !details.is_empty());
-        let remedy = match (failure.remedy, self.daybreak) {
-            (Some(Remedy::Usage), _) => Some((t(cx, "Open usage"), Remedy::Usage)),
-            (Some(Remedy::Daybreak), Some(program)) => Some((t_with(cx, "Turn on {{name}}", &[("name", Arg::Str(program))]), Remedy::Daybreak)),
+        let remedy: Option<(SharedString, fn() -> TranscriptEvent)> = match (failure.remedy, self.daybreak) {
+            (Some(Remedy::Usage), _) => Some((t(cx, "Open usage"), || TranscriptEvent::ShowUsage)),
+            (Some(Remedy::Daybreak), Some(program)) => Some((t_with(cx, "Turn on {{name}}", &[("name", Arg::Str(program))]), || TranscriptEvent::Daybreak)),
+            (None, _) if network::unreached(&failure.summary) || network::unreached(&failure.details) => {
+                Some((t(cx, "Proxy settings"), || TranscriptEvent::ShowProxy))
+            }
             _ => None,
         };
-        let remedy = remedy.map(|(words, remedy)| {
+        let remedy = remedy.map(|(words, event)| {
             action("remedy", words, Look::Plain, true, app).on_click(cx.listener(move |this, _, _, cx| {
-                let event = match remedy {
-                    Remedy::Usage => TranscriptEvent::ShowUsage,
-                    Remedy::Daybreak => TranscriptEvent::Daybreak,
-                };
-                let _ = this.transcript.update(cx, |_, cx| cx.emit(event));
+                let _ = this.transcript.update(cx, |_, cx| cx.emit(event()));
             }))
         });
         v_flex()

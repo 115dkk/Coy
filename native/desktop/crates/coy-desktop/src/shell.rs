@@ -33,6 +33,7 @@ use crate::fonts::{self, CodeText};
 use crate::import_view::ImportView;
 use crate::last_window::{LastWindow, Stood};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
+use crate::network;
 use crate::notices;
 use crate::notifications;
 use crate::outbox::Outbox;
@@ -967,6 +968,12 @@ impl Shell {
                 this.open_attachment(thread, id.clone(), cx);
             }
             TranscriptEvent::ShowUsage => this.show_settings(Category::Usage, cx),
+            // Over the conversation, whose message can then be sent again.
+            TranscriptEvent::ShowProxy => {
+                if let Some(core) = this.core.clone() {
+                    network::open(core, None, window, cx);
+                }
+            }
             TranscriptEvent::GoBack(point) => this.go_back(transcript.read(cx).thread_id().to_owned(), point.clone(), false, window, cx),
             TranscriptEvent::BranchOff(point) => this.branch_off(transcript.read(cx).thread_id().to_owned(), point.clone(), window, cx),
             TranscriptEvent::ChangeTurn { end, checkpoint, again } => {
