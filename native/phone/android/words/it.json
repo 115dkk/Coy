@@ -232,7 +232,7 @@
   "phone_settings": "Apri le impostazioni del telefono",
   "photo": "Foto {{number}}",
   "photo_too_large": "Le foto troppo grandi e quelle oltre l’ottava vengono escluse",
-  "photo_unreadable": "Le foto che non si possono leggere vengono escluse",
+  "photo_unreadable": "Le foto illeggibili vengono escluse",
   "photos": "Foto",
   "pick_several": "Puoi scegliere più risposte",
   "questions": {

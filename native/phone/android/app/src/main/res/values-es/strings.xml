@@ -763,7 +763,7 @@
     <string name="phone_key_why">Desbloquea el teléfono e inténtalo de nuevo.</string>
     <string name="phone_settings">Abrir ajustes del teléfono</string>
     <string name="photo">Foto %1$s</string>
-    <string name="photo_too_large">Se omiten las fotos demasiado grandes y las que pasan de ocho</string>
+    <string name="photo_too_large">Se omiten las fotos demasiado grandes y las que siguen a la octava</string>
     <string name="photo_unreadable">Se omiten las fotos que no se pueden leer</string>
     <string name="photos">Fotos</string>
     <string name="pick_several">Puedes elegir varias opciones</string>
@@ -822,7 +822,7 @@
     <string name="send_again">Enviar de nuevo</string>
     <string name="send_answers">Enviar respuestas</string>
     <string name="send_refused">No se envió</string>
-    <string name="send_refused_file">No se envió por «%1$s»</string>
+    <string name="send_refused_file">No se envió por el archivo «%1$s»</string>
     <string name="send_secret">Puede contener contraseñas, claves u otras credenciales. ¿Enviarlo a tu teléfono?</string>
     <string name="send_to_phone">Enviar al teléfono</string>
     <string name="send_unsure">No se sabe si llegó el mensaje</string>
@@ -849,7 +849,7 @@
     <string name="start">Iniciar</string>
     <string name="start_again">Volver a iniciar</string>
     <string name="start_refused">La tarea no se inició</string>
-    <string name="start_refused_file">La tarea no se inició por «%1$s»</string>
+    <string name="start_refused_file">La tarea no se inició por el archivo «%1$s»</string>
     <string name="start_unsure">No se sabe si se inició la tarea</string>
     <string name="starting">Iniciando</string>
     <string name="starts_later">Se iniciará cuando haya conexión</string>
@@ -898,7 +898,7 @@
     <string name="turn_complete">Completar</string>
     <string name="turn_worked">Trabajó durante %1$s</string>
     <string name="unlock">Desbloquear</string>
-    <string name="unreachable_why">Comprueba que el equipo esté encendido. Para conectarte desde otra red, abre Configuración › Teléfono en Coy en el equipo y activa «Conectar desde otras redes».</string>
+    <string name="unreachable_why">Comprueba que el equipo esté encendido. Para conectarte desde otra red, abre Coy en el equipo, ve a Configuración › Teléfono y activa «Conectar desde otras redes».</string>
     <string name="use_of_computer">Uso de la pantalla, el ratón y el teclado</string>
     <string name="version">Versión</string>
     <string name="version_there">Versión de Coy</string>

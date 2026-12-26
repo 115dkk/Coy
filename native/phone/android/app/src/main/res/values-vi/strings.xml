@@ -32,7 +32,7 @@
     <string name="book_damaged">Không thể đọc danh sách máy tính</string>
     <string name="book_damaged_why">Tệp đã bị hỏng nên ứng dụng đã tạo danh sách mới. Hãy kết nối lại các máy tính của bạn.</string>
     <string name="book_newer_why">Danh sách máy tính được lưu bằng phiên bản ứng dụng mới hơn nên phiên bản này không đọc được.</string>
-    <string name="camera">Máy ảnh</string>
+    <string name="camera">Camera</string>
     <string name="camera_settings">Trong phần cài đặt của điện thoại, hãy cho phép Coy dùng camera</string>
     <string name="cancel">Hủy</string>
     <string name="change_cut">Thay đổi quá dài nên chỉ hiển thị một phần. Xem phần còn lại trên máy tính.</string>
@@ -697,8 +697,8 @@
     <string name="phone_key_why">Mở khóa điện thoại rồi thử lại.</string>
     <string name="phone_settings">Mở cài đặt điện thoại</string>
     <string name="photo">Ảnh %1$s</string>
-    <string name="photo_too_large">Ảnh quá lớn và ảnh từ tấm thứ chín trở đi sẽ được bỏ ra</string>
-    <string name="photo_unreadable">Ảnh không đọc được sẽ được bỏ ra</string>
+    <string name="photo_too_large">Ảnh quá lớn và các ảnh sau ảnh thứ 8 sẽ bị bỏ qua</string>
+    <string name="photo_unreadable">Ảnh không đọc được sẽ bị bỏ qua</string>
     <string name="photos">Ảnh</string>
     <string name="pick_several">Bạn có thể chọn nhiều mục</string>
     <string name="plan_balance">Số dư</string>

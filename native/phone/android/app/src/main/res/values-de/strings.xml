@@ -696,8 +696,8 @@
     <string name="pair_camera">Kamerazugriff erlauben</string>
     <string name="pair_camera_failed">Kamera nicht verfügbar</string>
     <string name="pair_camera_failed_why">Schließen Sie andere Apps, die die Kamera verwenden, und versuchen Sie es erneut.</string>
-    <string name="pair_camera_settings">Erlauben Sie Coy in den Einstellungen des Smartphones den Kamerazugriff. Die Kamera wird zum Scannen des Codes auf dem Computerbildschirm verwendet.</string>
-    <string name="pair_camera_why">Die Kamera wird zum Scannen des Codes auf dem Computerbildschirm verwendet.</string>
+    <string name="pair_camera_settings">Erlauben Sie Coy in den Einstellungen des Smartphones den Kamerazugriff. Damit scannt Coy den Code auf dem Computerbildschirm.</string>
+    <string name="pair_camera_why">Damit scannt Coy den Code auf dem Computerbildschirm.</string>
     <string name="pair_cancelled">Verbindungsaufbau am Computer abgebrochen</string>
     <string name="pair_compare">Vergleichen Sie die Zahl mit der auf dem Computer</string>
     <string name="pair_compare_how">Stimmen alle sechs Ziffern überein, klicken Sie am Computer auf „Gleich“. Weicht auch nur eine Ziffer ab, klicken Sie auf „Verschieden“.</string>
@@ -730,8 +730,8 @@
     <string name="phone_key_why">Entsperren Sie das Smartphone und versuchen Sie es erneut.</string>
     <string name="phone_settings">Smartphone-Einstellungen öffnen</string>
     <string name="photo">Foto %1$s</string>
-    <string name="photo_too_large">Zu große Fotos und solche nach dem achten werden weggelassen</string>
-    <string name="photo_unreadable">Nicht lesbare Fotos werden weggelassen</string>
+    <string name="photo_too_large">Zu große Fotos und alle ab dem neunten werden übersprungen</string>
+    <string name="photo_unreadable">Nicht lesbare Fotos werden übersprungen</string>
     <string name="photos">Fotos</string>
     <string name="pick_several">Mehrfachauswahl möglich</string>
     <string name="plan_balance">Guthaben</string>

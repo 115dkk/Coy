@@ -763,7 +763,7 @@
     <string name="phone_key_why">Déverrouillez le téléphone et réessayez.</string>
     <string name="phone_settings">Ouvrir les paramètres du téléphone</string>
     <string name="photo">Photo %1$s</string>
-    <string name="photo_too_large">Les photos trop volumineuses et celles au-delà de huit ne sont pas envoyées</string>
+    <string name="photo_too_large">Les photos trop lourdes et celles qui suivent la 8e ne sont pas envoyées</string>
     <string name="photo_unreadable">Les photos illisibles ne sont pas envoyées</string>
     <string name="photos">Photos</string>
     <string name="pick_several">Vous pouvez choisir plusieurs réponses</string>
@@ -822,7 +822,7 @@
     <string name="send_again">Renvoyer</string>
     <string name="send_answers">Envoyer les réponses</string>
     <string name="send_refused">Non envoyé</string>
-    <string name="send_refused_file">Non envoyé à cause de « %1$s »</string>
+    <string name="send_refused_file">Non envoyé à cause de « %1$s »</string>
     <string name="send_secret">Cela peut contenir des mots de passe, des clés ou d’autres identifiants. L’envoyer à votre téléphone ?</string>
     <string name="send_to_phone">Envoyer au téléphone</string>
     <string name="send_unsure">Impossible de savoir si le message est arrivé</string>
@@ -849,7 +849,7 @@
     <string name="start">Démarrer</string>
     <string name="start_again">Relancer</string>
     <string name="start_refused">La tâche n’a pas démarré</string>
-    <string name="start_refused_file">La tâche n’a pas démarré à cause de « %1$s »</string>
+    <string name="start_refused_file">La tâche n’a pas démarré à cause de « %1$s »</string>
     <string name="start_unsure">Impossible de savoir si la tâche a démarré</string>
     <string name="starting">Démarrage</string>
     <string name="starts_later">Démarrage dès la reconnexion</string>
@@ -898,7 +898,7 @@
     <string name="turn_complete">Terminer</string>
     <string name="turn_worked">A travaillé pendant %1$s</string>
     <string name="unlock">Déverrouiller</string>
-    <string name="unreachable_why">Vérifiez que l’ordinateur est allumé. Pour vous connecter depuis un autre réseau, ouvrez Réglages › Téléphone dans Coy sur l’ordinateur et activez « Connexion depuis d’autres réseaux ».</string>
+    <string name="unreachable_why">Vérifiez que l’ordinateur est allumé. Pour vous connecter depuis un autre réseau, ouvrez Réglages › Téléphone dans Coy sur l’ordinateur et activez « Connexion depuis d’autres réseaux ».</string>
     <string name="use_of_computer">Utilisation de l’écran, de la souris et du clavier</string>
     <string name="version">Version</string>
     <string name="version_there">Version de Coy</string>

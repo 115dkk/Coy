@@ -796,7 +796,7 @@
     <string name="phone_key_why">Разблокируйте телефон и повторите попытку.</string>
     <string name="phone_settings">Открыть настройки телефона</string>
     <string name="photo">Фото %1$s</string>
-    <string name="photo_too_large">Слишком большие фото и фото сверх восьми не отправляются</string>
+    <string name="photo_too_large">Слишком большие фото и фото после восьмого не отправляются</string>
     <string name="photo_unreadable">Фото, которые не удалось прочитать, не отправляются</string>
     <string name="photos">Фото</string>
     <string name="pick_several">Можно выбрать несколько вариантов</string>

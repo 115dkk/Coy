@@ -59,8 +59,8 @@
     <string name="connect_again">再接続</string>
     <string name="connect_computer">コンピューターを接続</string>
     <string name="connected">接続済み</string>
-    <string name="connected_outside">別のネットワークから接続中</string>
-    <string name="connected_vpn">VPNで接続中</string>
+    <string name="connected_outside">別のネットワークから接続済み</string>
+    <string name="connected_vpn">VPN 経由で接続済み</string>
     <string name="connecting">接続中…</string>
     <string name="connection_failed">%1$s に接続できません</string>
     <string name="connection_failed_why">コンピューターで Coy が起動していることを確認してから、もう一度接続してください。</string>
@@ -663,8 +663,8 @@
     <string name="pair_camera">カメラの使用を許可してください</string>
     <string name="pair_camera_failed">カメラを使用できません</string>
     <string name="pair_camera_failed_why">カメラを使用している他のアプリを閉じて、もう一度お試しください。</string>
-    <string name="pair_camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください。カメラはコンピューターの画面に表示されたコードの読み取りに使用します。</string>
-    <string name="pair_camera_why">カメラはコンピューターの画面に表示されたコードの読み取りに使用します。</string>
+    <string name="pair_camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください。カメラでコンピューターの画面に表示されたコードを読み取ります。</string>
+    <string name="pair_camera_why">カメラでコンピューターの画面に表示されたコードを読み取ります。</string>
     <string name="pair_cancelled">コンピューターで接続がキャンセルされました</string>
     <string name="pair_compare">コンピューターと同じ数字か確認してください</string>
     <string name="pair_compare_how">6桁すべてが一致したら、コンピューターで「同じです」を押してください。1桁でも違う場合は「違います」を押してください。</string>
@@ -818,7 +818,7 @@
     <string name="turn_complete">完了</string>
     <string name="turn_worked">%1$s 作業しました</string>
     <string name="unlock">ロックを解除</string>
-    <string name="unreachable_why">コンピューターの電源が入っているか確認してください。別のネットワークから接続するには、コンピューターのCoyで「設定」›「スマートフォン」を開き、「ほかのネットワークからも接続」をオンにしてください。</string>
+    <string name="unreachable_why">コンピューターの電源が入っているか確認してください。別のネットワークから接続するには、コンピューターの Coy で「設定」›「スマートフォン」を開き、「ほかのネットワークからも接続」をオンにしてください。</string>
     <string name="use_of_computer">画面、マウス、キーボードの使用</string>
     <string name="version">バージョン</string>
     <string name="version_there">Coy のバージョン</string>
