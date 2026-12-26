@@ -141,7 +141,7 @@ class Page {
         this.attach(this.win.document.getElementById('page'));
         this.frames = new Frames(this);
         this.resize(open);
-        this.navigate(open.url);
+        if (!this.dead) this.navigate(open.url);
         for (const message of this.pending) {
           try {
             this.handle(message);
@@ -247,6 +247,7 @@ class Page {
       this.dead = false;
       this.attach(next);
       this.frames.blank(false);
+      if (this.dead) return;
     }
     // An address that no page asked for comes from the person. It is loaded as Firefox loads one from its address bar. With a principal
     // of nobody it would count as a link from another site, and a site with strict cookies would show the person as signed out.
@@ -306,7 +307,7 @@ class Page {
     this.update({ url: uri.spec, loading: false, icon: null, missing: { at: new URL(uri.spec).origin, why: reason } });
     this.replacing = true;
     this.win.setTimeout(() => {
-      if (!this.closed && this.replacing && this.facts.missing) this.navigate('about:blank', true);
+      if (!this.closed && !this.dead && this.replacing && this.facts.missing) this.navigate('about:blank', true);
     }, 0);
   }
 

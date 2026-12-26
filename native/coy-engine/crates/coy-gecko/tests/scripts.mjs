@@ -31,7 +31,7 @@ const html = `<!doctype html><meta charset="utf-8"><title>loaded</title><link re
 <a href="mailto:test@example.invalid">mail</a>
 <button onclick="document.title='armed';onbeforeunload=()=>true">arm</button>`;
 
-async function start(t) {
+async function start(t, { setup } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'coy-scripts-'));
   const profile = join(home, 'profile');
   const frames = join(home, 'frames');
@@ -194,6 +194,7 @@ async function start(t) {
   app = mkdtempSync(join(parent, 'test-'));
   cpSync(new URL('../app/', import.meta.url), app, { recursive: true });
   mkdirSync(profile);
+  setup?.({ app, profile });
   writeFileSync(frames, Buffer.alloc(16 * 1024 * 1024));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -666,6 +667,41 @@ test('Icons use image requests, stay within budget and arrive once as small PNGs
     assert.equal(Buffer.from(next.icon.split(',')[1], 'base64').readUInt32BE(16), 1);
   }
   assert(!messages.some(m => m.type === 'failed'));
+  await end();
+});
+
+test('Reload opens a missing frame file again and navigation recovers from a failed picture', options, async t => {
+  const { send, take, frames, title, end } = await start(t, { setup({ app }) {
+    const page = join(app, 'content', 'page.xhtml');
+    writeFileSync(page, readFileSync(page, 'utf8').replace('</window>', '<script src="chrome://coy/content/draw.js"/></window>'));
+    writeFileSync(join(app, 'content', 'draw.js'), `
+      const draw = CanvasRenderingContext2D.prototype.drawWindow;
+      CanvasRenderingContext2D.prototype.drawWindow = function(...args) {
+        if (this.canvas.width === 600) throw new Error('Cannot draw this picture');
+        return draw.apply(this, args);
+      };`);
+  } });
+  rmSync(frames);
+  send('open', { url: site + '/still', frames, ...size });
+  send('visible', { on: true });
+  assert.match((await take('failed')).why, /open the frame file/);
+  writeFileSync(frames, Buffer.alloc(size.width * size.height * 4));
+  send('reload');
+  await title('still');
+  const first = await take('frame');
+  send('resize', { ...size, width: 600 });
+  send('seen', { number: first.number });
+  assert.match((await take('failed')).why, /Cannot draw this picture/);
+  rmSync(frames);
+  send('resize', size);
+  send('navigate', { url: site + '/next' });
+  assert.match((await take('failed')).why, /open the frame file/);
+  writeFileSync(frames, Buffer.alloc(size.width * size.height * 4));
+  send('navigate', { url: site + '/next' });
+  await title('next');
+  const next = await take('frame');
+  assert(next.number > first.number);
+  assert.equal(next.w * next.h, size.width * size.height);
   await end();
 });
 
