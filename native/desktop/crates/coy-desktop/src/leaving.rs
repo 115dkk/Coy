@@ -1,6 +1,6 @@
 //! How the program ends (docs/adr/0033, decision 9): all windows close together, once the documents of each can go, and nothing is lost of how
-//! they stood. So Coy starts again for another version, as soon as nothing is in the way of that in any window. And so it quits: then nothing of
-//! it is left, neither the core nor what works for it. When a task runs, the person says whether to stop it or to wait for it. That is asked in the
+//! they stood. So Coy starts again for another version, and so it quits: then nothing of it is left, neither the core nor what works for it. Both
+//! come at once when the person presses the button. Only when a task runs do they say whether to stop it or to wait for it. That is asked in the
 //! window in front, or in a small one where Coy waits in the tray.
 
 use std::sync::Arc;
@@ -42,6 +42,11 @@ const NEEDS: [(&str, &str); 2] = [
     ("automation", "Automations run only while Coy is open or waits in the tray."),
 ];
 
+/// What the person is told of the tasks that run, and of the commands in the background, before Coy quits and before it starts again.
+const QUITS: [&str; 2] = ["Tasks running: {{count}}. They stop if you quit now.", "Background commands running: {{count}}. They stop if you quit now."];
+const RESTARTS: [&str; 2] =
+    ["Tasks running: {{count}}. They stop if you restart now.", "Background commands running: {{count}}. They stop if you restart now."];
+
 #[derive(Default)]
 struct Leaving {
     /// Looks whether the restart can come, for as long as the person wants it.
@@ -64,13 +69,16 @@ pub fn begin(cx: &mut App) {
     let (updates, program) = (Updates::of(cx), Program::of(cx));
     let hears = vec![
         cx.subscribe(&updates, |_, event: &UpdatesEvent, cx| match event {
-            UpdatesEvent::Restart => restart(None, cx),
-            UpdatesEvent::RestartLater => restart(writes(cx), cx),
+            UpdatesEvent::Restart => restart(cx),
+            UpdatesEvent::RestartLater => match in_the_way(cx).or_else(|| writes(cx)) {
+                Some(in_the_way) => restart_when_done(in_the_way, cx),
+                None => start_again(cx),
+            },
             UpdatesEvent::Stay => stay(cx),
             UpdatesEvent::FellBack(_) => {}
         }),
-        cx.observe(&updates, |_, cx| note_what_is_in_the_way(cx)),
-        cx.observe(&program, |_, cx| note_what_is_in_the_way(cx)),
+        cx.observe(&updates, |_, cx| renew_unseen(cx)),
+        cx.observe(&program, |_, cx| renew_unseen(cx)),
         cx.on_app_quit(|cx| {
             windows::keep_all(cx);
             std::future::ready(())
@@ -84,7 +92,8 @@ fn writes(cx: &App) -> Option<WaitsFor> {
     windows::all(cx).iter().any(|(_, shell)| shell.read(cx).is_written_in()).then_some(WaitsFor::Keys)
 }
 
-/// What has to end before Coy starts again. A restart never cuts off a turn, in whichever window or client it runs, and asks no question away.
+/// What has to end before Coy starts again by itself, or when the person wants to wait: that cuts off no turn, in whichever window or client it
+/// runs, and asks no question away.
 fn in_the_way(cx: &mut App) -> Option<WaitsFor> {
     let program = Program::of(cx).read(cx);
     let Some(core) = program.core().filter(|_| program.state().status == LinkStatus::Ready) else {
@@ -103,31 +112,17 @@ fn in_the_way(cx: &mut App) -> Option<WaitsFor> {
     }
     // The core goes on for as long as one of them runs, and with it this version.
     let commands = core.section(SectionName::HostShellJobs, None);
-    if commands.is_some_and(|section| section["jobs"].as_array().is_some_and(|jobs| !jobs.is_empty())) {
-        return Some(WaitsFor::Commands);
-    }
-    start::others_are_open().then_some(WaitsFor::Windows)
-}
-
-/// Tells the mark and About what a restart would wait for, if one can be asked for: into a version that is ready, or back to the one before.
-pub fn note_what_is_in_the_way(cx: &mut App) {
-    let updates = Updates::of(cx);
-    let seen = updates.read(cx).seen();
-    if matches!(seen.mark(), Some(Mark::Ready(_))) || seen.previous.is_some() {
-        let in_the_way = in_the_way(cx);
-        say(in_the_way, cx);
-    }
-    renew_unseen(cx);
+    commands.is_some_and(|section| section["jobs"].as_array().is_some_and(|jobs| !jobs.is_empty())).then_some(WaitsFor::Commands)
 }
 
 /// Whether nobody would notice if Coy became the next version now: that is ready, and Coy waits without a window and without work.
 fn can_renew(cx: &mut App) -> bool {
     let is_ready = matches!(Updates::of(cx).read(cx).seen().mark(), Some(Mark::Ready(version)) if start::can_be_tried(&version));
-    is_ready && standby::is_unseen(cx) && !is_under_way(cx) && in_the_way(cx).is_none()
+    is_ready && standby::is_unseen(cx) && !is_under_way(cx) && in_the_way(cx).is_none() && !start::others_are_open()
 }
 
 /// A Coy that is never closed would otherwise never change. The version that does not start is noted, so it is not ready any more after that.
-fn renew_unseen(cx: &mut App) {
+pub fn renew_unseen(cx: &mut App) {
     if cx.default_global::<Leaving>().renews.is_some() || !can_renew(cx) {
         return;
     }
@@ -169,13 +164,37 @@ fn wait(waits: bool, cx: &mut App) {
     });
 }
 
-/// Starts Coy again, at once or as soon as nothing is in the way. `also` is something else that is.
-fn restart(also: Option<WaitsFor>, cx: &mut App) {
-    let in_the_way = in_the_way(cx).or(also);
-    if in_the_way.is_none() {
-        return start_again(cx);
+/// The person has pressed "Restart", so Coy starts again now, however many windows it has. They are asked only when that would stop something.
+fn restart(cx: &mut App) {
+    let front = windows::front(cx);
+    let (Some(about), Some((window, _))) = (what_stops(&RESTARTS, cx), front) else { return start_again(cx) };
+    if is_under_way(cx) || std::mem::replace(&mut cx.default_global::<Leaving>().asks, true) {
+        return;
     }
-    say(in_the_way, cx);
+    let ways = [("Restart when the work is done", ButtonVariant::Primary), ("Stop and restart", ButtonVariant::Danger)];
+    let ways = ways.map(|(label, look)| (t(cx, label), look)).into();
+    let choice = Choice { title: t(cx, "Restart Coy"), about, more: None, ways };
+    let asked = window.update(cx, |_, window, cx| {
+        confirm::ask_for(choice, window, cx, |way, _, cx| {
+            cx.default_global::<Leaving>().asks = false;
+            match way {
+                Some(0) => restart_when_done(in_the_way(cx).unwrap_or(WaitsFor::Tasks), cx),
+                Some(_) => ask_all(cx, |cx| {
+                    start::start_again();
+                    go(cx);
+                }),
+                None => {}
+            }
+        });
+    });
+    if asked.is_err() {
+        cx.default_global::<Leaving>().asks = false;
+    }
+}
+
+/// Starts Coy again as soon as nothing is in the way any more. Until then the mark and About say what is.
+fn restart_when_done(in_the_way: WaitsFor, cx: &mut App) {
+    say(Some(in_the_way), cx);
     wait(true, cx);
     let waiting = cx.spawn(async move |cx| {
         let mut calm = 0;
@@ -320,14 +339,24 @@ impl Core {
     }
 }
 
-fn ask(needs: Vec<usize>, cx: &mut App) {
+/// The tasks that run or wait for the person.
+fn tasks(cx: &App) -> usize {
     let (working, waiting) = standby::at_work(cx);
-    let tasks = working + waiting.len();
-    let count = |cx: &App, words: &str, count: usize| t_with(cx, words, &[("count", Arg::Int(count as i64))]);
-    let commands = if tasks == 0 { commands(cx) } else { 0 };
-    let mut about: Vec<SharedString> = Vec::new();
-    about.extend((tasks > 0).then(|| count(cx, "Tasks running: {{count}}. They stop if you quit now.", tasks)));
-    about.extend((commands > 0).then(|| count(cx, "Background commands running: {{count}}. They stop if you quit now.", commands)));
+    working + waiting.len()
+}
+
+/// What would stop now, in the words for tasks and in those for commands in the background, which are named when no task runs.
+fn what_stops(words: &[&str; 2], cx: &App) -> Option<SharedString> {
+    let (words, count) = match tasks(cx) {
+        0 => (words[1], commands(cx)),
+        tasks => (words[0], tasks),
+    };
+    (count > 0).then(|| t_with(cx, words, &[("count", Arg::Int(count as i64))]))
+}
+
+fn ask(needs: Vec<usize>, cx: &mut App) {
+    let tasks = tasks(cx);
+    let mut about: Vec<SharedString> = what_stops(&QUITS, cx).into_iter().collect();
     about.extend(needs.iter().map(|at| t(cx, NEEDS[*at].1)));
     if about.is_empty() {
         return go(cx);
@@ -454,7 +483,8 @@ pub fn at_once(cx: &mut App) {
 mod tests {
     #[test]
     fn what_it_says_is_in_the_catalogs() {
-        let words = super::NEEDS.map(|(_, words)| words).into_iter().chain([super::WHEN_DONE]);
+        let of_restart = ["Restart when the work is done", "Stop and restart"];
+        let words = super::NEEDS.map(|(_, words)| words).into_iter().chain([super::WHEN_DONE]).chain(super::QUITS).chain(super::RESTARTS).chain(of_restart);
         assert_eq!(crate::strings::tests::untranslated(words), Vec::<String>::new());
     }
 }

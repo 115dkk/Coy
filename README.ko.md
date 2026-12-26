@@ -96,7 +96,7 @@ cargo run -p coy-desktop
 
 Coy는 Mixdog와 같은 Apache License 2.0입니다([LICENSE](LICENSE)). Mixdog의 고지는 [NOTICE.md](NOTICE.md)와 [LICENSES/](LICENSES/)에 그대로 남겨 두었습니다. Zed의 코드를 처음 들여오는 커밋에서 GPL-3.0-or-later로 바꿀 예정입니다([ADR 0005](docs/adr/0005-gpl-switch-when-zed-code-lands.md)).
 
-Mixdog는 tribgames의 프로젝트 이름입니다. Coy는 별개의 프로젝트이며, tribgames와 제휴하지 않았고 tribgames의 보증도 받지 않았습니다.
+Mixdog는 tribgames의 프로젝트 이름입니다. Coy는 별개의 프로젝트입니다.
 
 ## 원작
 

@@ -226,24 +226,14 @@ pub fn about(mark: &Mark, seen: &Seen) -> &'static str {
     }
 }
 
-/// What the next start would wait for, for somebody who has asked for one.
+/// What the restart waits for that somebody has asked for.
 pub fn waiting(waits: WaitsFor) -> &'static str {
     match waits {
         WaitsFor::Core => "Coy restarts when its core can be reached again.",
         WaitsFor::Tasks => "Coy restarts when the running tasks are done.",
         WaitsFor::Answer => "An agent waits for your answer. Coy restarts when that task is done.",
         WaitsFor::Commands => "Coy restarts when the commands in the background have ended.",
-        WaitsFor::Windows => "Coy restarts when its other windows are closed.",
         WaitsFor::Keys => "Coy restarts when you have finished typing.",
-    }
-}
-
-/// The button that has Coy started again, as long as something is in the way or not.
-pub fn restart(in_the_way: Option<WaitsFor>) -> &'static str {
-    match in_the_way {
-        None | Some(WaitsFor::Keys) => "Restart",
-        Some(WaitsFor::Windows) => "Restart when the other windows are closed",
-        Some(WaitsFor::Core | WaitsFor::Tasks | WaitsFor::Answer | WaitsFor::Commands) => "Restart when the work is done",
     }
 }
 
@@ -455,11 +445,11 @@ mod tests {
         let (older, running, newer) = (v("0.1.0-pre.22").unwrap(), v("0.1.0-pre.23").unwrap(), v("0.1.0-pre.24").unwrap());
         let of_newer = [Mark::Ready, Mark::Waiting, Mark::WithoutRights, Mark::Again, Mark::Offered, Mark::ByHand, Mark::Unproven];
         let marks: Vec<_> = of_newer.map(|mark| mark(newer.clone())).into_iter().chain([Mark::Ready(older)]).collect();
-        let ways = [WaitsFor::Core, WaitsFor::Tasks, WaitsFor::Answer, WaitsFor::Commands, WaitsFor::Windows, WaitsFor::Keys];
+        let ways = [WaitsFor::Core, WaitsFor::Tasks, WaitsFor::Answer, WaitsFor::Commands, WaitsFor::Keys];
         let of = |kind: Kind| Seen::new(kind, running.clone(), Choice::ByItself);
         let kinds = [Kind::Installed, Kind::Shared, Kind::Unpacked];
         let marked = marks.iter().flat_map(|mark| kinds.map(|kind| about(mark, &of(kind))).into_iter().chain([title(mark, &running)]));
-        let waits = ways.into_iter().flat_map(|way| [waiting(way), restart(Some(way))]);
+        let waits = ways.into_iter().map(waiting);
         let choices = [Choice::ByItself, Choice::Tell, Choice::Never].into_iter();
         let choices = choices.flat_map(|of| kinds.into_iter().flat_map(move |kind| <[_; 2]>::from(choice(of, kind))));
         let places = kinds.into_iter().flat_map(|kind| [before(kind), after_going_back(kind)].into_iter().chain(for_whom(kind)));

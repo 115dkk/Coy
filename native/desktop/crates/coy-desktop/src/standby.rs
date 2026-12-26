@@ -184,7 +184,7 @@ pub fn last_window_closed(cx: &mut App) {
         });
         cx.global_mut::<Standby>().rests = Some(rests);
         // The next version may have been ready for a while.
-        leaving::note_what_is_in_the_way(cx);
+        leaving::renew_unseen(cx);
     } else {
         leaving::go(cx);
     }

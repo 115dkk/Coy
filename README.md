@@ -98,7 +98,7 @@ Contributions are paused while Coy is rebuilt from the ground up; see [CONTRIBUT
 
 Coy is licensed under the Apache License 2.0 ([LICENSE](LICENSE)), as Mixdog is. Mixdog's notices are kept in [NOTICE.md](NOTICE.md) and [LICENSES/](LICENSES/). Coy plans to move to GPL-3.0-or-later in the commit that first brings in code from Zed ([ADR 0005](docs/adr/0005-gpl-switch-when-zed-code-lands.md)).
 
-Mixdog is the name of tribgames' project. Coy is a separate project and is not affiliated with or endorsed by tribgames.
+Mixdog is the name of tribgames' project. Coy is a separate project.
 
 ## Origin
 
