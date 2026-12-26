@@ -24,7 +24,7 @@ use super::super::folder::Folder;
 use super::super::{BenchPrefs, ForPrompt, page, to_prompt, watch};
 use super::gh::{Act, GitHub, Looked, Refusal};
 use super::known::{Requests, Turn, requests};
-use super::model::{Check, Failure, File, Said, Stand, State, Way, end_of_log, pieces, stand, to_fix};
+use super::model::{Check, Failure, File, Piece, Said, Stand, State, Way, beginning, end_of_log, one_line, pieces, stand, to_fix};
 use super::source::page_of;
 use crate::confirm::{self, Choice, Question};
 use crate::connection::Core;
@@ -97,6 +97,8 @@ pub(super) enum Row {
     NoChecks,
     /// A piece of the description.
     Text(usize),
+    /// The rest of a piece that is too long is to be read on GitHub.
+    Rest(usize),
     NoText,
     File(usize),
     /// The rest of the files comes, or cannot be had.
@@ -114,8 +116,8 @@ pub(super) enum Part {
     Said,
 }
 
-/// The lines for what is known.
-pub(super) fn rows(looked: &Looked, files: usize, passed_open: bool) -> Vec<Row> {
+/// The lines for what is known. `text` says of each piece of the description whether it is cut.
+pub(super) fn rows(looked: &Looked, text: &[bool], files: usize, passed_open: bool) -> Vec<Row> {
     let (detail, checks) = (&looked.detail, &looked.checks);
     let mut rows = vec![Row::Heading(Part::Checks)];
     rows.extend(checks.iter().filter(|check| check.went.has_failed()).map(|check| Row::Failed(check.id)));
@@ -129,9 +131,8 @@ pub(super) fn rows(looked: &Looked, files: usize, passed_open: bool) -> Vec<Row>
         _ => Some(Row::Elsewhere),
     });
     rows.push(Row::Heading(Part::Text));
-    let text = pieces(&detail.body).len();
-    rows.extend((0..text).map(Row::Text));
-    rows.extend((text == 0).then_some(Row::NoText));
+    rows.extend(text.iter().enumerate().flat_map(|(at, is_cut)| [Some(Row::Text(at)), is_cut.then_some(Row::Rest(at))]).flatten());
+    rows.extend(text.is_empty().then_some(Row::NoText));
     rows.push(Row::Heading(Part::Files));
     rows.extend((0..files).map(Row::File));
     rows.extend(((files as u64) < detail.changed_files).then_some(Row::MoreFiles));
@@ -198,7 +199,7 @@ pub(super) struct PullDocument {
     reading_steps: Vec<Task<()>>,
     pub passed_open: bool,
     /// The pieces of the description, each with its text once it was drawn.
-    pub text: Vec<(String, Option<Entity<TextViewState>>)>,
+    pub text: Vec<(Piece, Option<Entity<TextViewState>>)>,
     pub said: HashMap<usize, (String, Entity<TextViewState>)>,
     pub rows: Vec<Row>,
     pub list: ListState,
@@ -336,19 +337,22 @@ impl PullDocument {
 
     /// Texts that say the same as before stay what they are, with what is selected in them.
     fn take_text(&mut self, looked: &Looked) {
-        let mut before = std::mem::take(&mut self.text).into_iter();
-        let same = |piece: String| match before.next() {
-            Some((text, view)) if text == piece => (text, view),
-            _ => (piece, None),
-        };
-        self.text = pieces(&looked.detail.body).into_iter().map(same).collect();
+        if self.looked.as_ref().is_none_or(|before| before.detail.body != looked.detail.body) {
+            let mut before = std::mem::take(&mut self.text).into_iter();
+            let same = |piece: Piece| match before.next() {
+                Some((text, view)) if text == piece => (text, view),
+                _ => (piece, None),
+            };
+            self.text = pieces(&looked.detail.body).into_iter().map(same).collect();
+        }
         self.said.retain(|at, (text, _)| looked.detail.timeline.get(*at).is_some_and(|said| said.body == *text));
     }
 
     /// Makes the lines anew. Those that are still there keep their height, and the one at the top keeps its place.
     pub fn lay_out(&mut self, cx: &mut Context<Self>) {
         let Some(looked) = &self.looked else { return };
-        let after = rows(looked, self.files.len(), self.passed_open);
+        let cut: Vec<bool> = self.text.iter().map(|(piece, _)| piece.is_cut).collect();
+        let after = rows(looked, &cut, self.files.len(), self.passed_open);
         let write = self.comment.focus_handle(cx);
         let keys = |row: &Row| (*row == Row::Write).then(|| write.clone());
         let top = self.list.logical_scroll_top();
@@ -468,7 +472,8 @@ impl PullDocument {
         let Some(looked) = self.looked.as_ref().filter(|_| self.doing.is_none()) else { return };
         let question = Question {
             title: t_with(cx, "Close pull request #{{number}} without merging", &[("number", Arg::Str(&self.number.to_string()))]),
-            about: format!("{}\n{}", looked.detail.entry.title, t(cx, "Its commits stay on the branch, and it can be opened again on GitHub.")).into(),
+            about: format!("{}\n{}", one_line(&looked.detail.entry.title), t(cx, "Its commits stay on the branch, and it can be opened again on GitHub."))
+                .into(),
             confirm: t(cx, "Close without merging"),
             look: ButtonVariant::Danger,
         };
@@ -648,17 +653,18 @@ impl PullDocument {
         !said.body.is_empty()
     }
 
-    /// The text of a comment, made when it is first drawn.
-    pub fn said_text(&mut self, at: usize, cx: &mut Context<Self>) -> Option<Entity<TextViewState>> {
+    /// The text of a comment, made when it is first drawn, and whether there is more of it on GitHub.
+    pub fn said_text(&mut self, at: usize, cx: &mut Context<Self>) -> Option<(Entity<TextViewState>, bool)> {
         let said = self.looked.as_ref()?.detail.timeline.get(at).filter(|said| self.text_of(said))?;
-        let body = said.body.clone();
-        Some(self.said.entry(at).or_insert_with(|| (body.clone(), cx.new(|cx| TextViewState::markdown(&body, cx)))).1.clone())
+        let (body, piece) = (said.body.clone(), beginning(&said.body));
+        let text = self.said.entry(at).or_insert_with(|| (body, cx.new(|cx| TextViewState::markdown(&piece.text, cx)))).1.clone();
+        Some((text, piece.is_cut))
     }
 
     /// The same for a piece of the description.
     pub fn text_piece(&mut self, at: usize, cx: &mut Context<Self>) -> Option<Entity<TextViewState>> {
         let (text, view) = self.text.get_mut(at)?;
-        Some(view.get_or_insert_with(|| cx.new(|cx| TextViewState::markdown(text, cx))).clone())
+        Some(view.get_or_insert_with(|| cx.new(|cx| TextViewState::markdown(&text.text, cx))).clone())
     }
 }
 
@@ -715,7 +721,7 @@ impl Focusable for PullDocument {
 impl Document for PullDocument {
     fn title(&self, _: &App) -> SharedString {
         match &self.looked {
-            Some(looked) => format!("#{} {}", self.number, looked.detail.entry.title).into(),
+            Some(looked) => format!("#{} {}", self.number, one_line(&looked.detail.entry.title)).into(),
             None => format!("#{}", self.number).into(),
         }
     }
@@ -783,17 +789,17 @@ mod tests {
     use super::super::model::{Detail, Entry, Repo, Tally, Went};
     use super::*;
 
-    fn looked(checks: &[(u64, Went)], total: u64, body: &str, files: u64, said: usize) -> Looked {
+    fn looked(checks: &[(u64, Went)], total: u64, files: u64, said: usize) -> Looked {
         let check = |(id, went): &(u64, Went)| Check { id: *id, name: id.to_string(), went: *went, url: String::new(), job: None, title: None, took: None };
         let entry = Entry { number: 7, checks: Tally { total, ..Tally::default() }, ..Entry::default() };
-        let detail = Detail { entry, body: body.into(), changed_files: files, timeline: vec![Said::default(); said], ..Detail::default() };
+        let detail = Detail { entry, changed_files: files, timeline: vec![Said::default(); said], ..Detail::default() };
         Looked { sha: "a".into(), detail, checks: checks.iter().map(check).collect(), repo: Repo::default() }
     }
 
     #[test]
     fn what_failed_stands_open_and_what_passed_in_one_line() {
         let checks = [(1, Went::Failed), (2, Went::Running), (3, Went::Passed), (4, Went::Skipped)];
-        let looked = looked(&checks, 6, "Text", 3, 1);
+        let looked = looked(&checks, 6, 3, 1);
         let head = [Row::Heading(Part::Checks), Row::Failed(1), Row::Going(2), Row::Passed];
         let rest = [
             Row::Elsewhere,
@@ -807,18 +813,20 @@ mod tests {
             Row::Said(0),
             Row::Write,
         ];
-        assert_eq!(rows(&looked, 2, false), [&head[..], &rest].concat(), "two checks and a file are still to be told of");
-        assert_eq!(rows(&looked, 2, true), [&head[..], &[Row::Fine(3), Row::Fine(4)], &rest].concat());
+        assert_eq!(rows(&looked, &[false], 2, false), [&head[..], &rest].concat(), "two checks and a file are still to be told of");
+        assert_eq!(rows(&looked, &[false], 2, true), [&head[..], &[Row::Fine(3), Row::Fine(4)], &rest].concat());
         let empty =
             [Row::Heading(Part::Checks), Row::NoChecks, Row::Heading(Part::Text), Row::NoText, Row::Heading(Part::Files), Row::Heading(Part::Said), Row::Write];
-        assert_eq!(rows(&self::looked(&[], 0, " \n", 0, 0), 0, true), empty);
+        assert_eq!(rows(&self::looked(&[], 0, 0, 0), &[], 0, true), empty);
+        let cut = rows(&self::looked(&[], 0, 0, 0), &[false, true, false], 0, true);
+        assert_eq!(cut[3..7], [Row::Text(0), Row::Text(1), Row::Rest(1), Row::Text(2)], "what is left out is said where it is missing");
     }
 
     /// What the list keeps of its heights and its place hangs on that only what is another one is put anew.
     #[test]
     fn new_facts_touch_only_the_lines_that_they_change() {
-        let before = rows(&looked(&[(1, Went::Running), (2, Went::Passed)], 2, "Text", 300, 1), 300, true);
-        let after = rows(&looked(&[(1, Went::Failed), (2, Went::Passed)], 2, "Text", 300, 2), 300, true);
+        let before = rows(&looked(&[(1, Went::Running), (2, Went::Passed)], 2, 300, 1), &[false], 300, true);
+        let after = rows(&looked(&[(1, Went::Failed), (2, Went::Passed)], 2, 300, 2), &[false], 300, true);
         let changed = changes(&before, &after);
         let mut made = before.clone();
         for (old, new) in &changed {

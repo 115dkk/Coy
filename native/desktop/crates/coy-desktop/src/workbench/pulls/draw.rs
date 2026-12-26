@@ -20,7 +20,7 @@ use super::super::page;
 use super::super::side::{self, BAND, Side, band_button, reachable, says};
 use super::document::{Doing, FILE, Part, PullDocument, Row, elsewhere, more};
 use super::gh::Looked;
-use super::model::{Check, Stand, State, Tally, Way, Went, Why, stand};
+use super::model::{Check, Stand, State, Tally, Way, Went, Why, one_line, stand};
 use super::view::health_mark;
 use super::{follow, when};
 use crate::confirm::More;
@@ -95,7 +95,7 @@ impl PullDocument {
     /// From which branch into which.
     fn branches(&self, app: &AppTheme, cx: &App) -> Option<Div> {
         let entry = &self.looked.as_ref()?.detail.entry;
-        let name = |name: &str| div().min_w_0().truncate().text_color(app.text_soft).child(name.to_owned());
+        let name = |name: &str| div().min_w_0().truncate().text_color(app.text_soft).child(one_line(name));
         let icon = |icon: Icon| icon.size(px(13.)).flex_none().text_color(app.icon_muted);
         let here = self.is_here().then(|| {
             let words = t(cx, "Checked out here");
@@ -160,7 +160,7 @@ impl PullDocument {
 
     fn head(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let title = self.looked.as_ref().map(|looked| {
-            let title = SharedString::from(looked.detail.entry.title.clone());
+            let title = SharedString::from(one_line(&looked.detail.entry.title));
             let whole = title.clone();
             let words = div().id("pull-title").w_full().text_size(app.font_panel_title).line_height(app.line_body).font_weight(fonts::TITLE);
             words.text_color(app.text).line_clamp(3).child(title).tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
@@ -193,6 +193,7 @@ impl PullDocument {
             Row::Elsewhere => self.elsewhere(app, cx),
             Row::NoChecks => widgets::muted(t(cx, "This pull request has no reported checks yet."), app).into_any_element(),
             Row::Text(piece) => self.text_piece(piece, cx).map_or(Empty.into_any_element(), |text| foreign(&text, app, cx)),
+            Row::Rest(piece) => self.rest(("rest-of-text", piece), app, cx),
             Row::NoText => widgets::muted(t(cx, "No description provided."), app).into_any_element(),
             Row::File(file) => self.file_line(file, app, window, cx),
             Row::MoreFiles => self.more_files(app, cx),
@@ -379,7 +380,14 @@ impl PullDocument {
         let line = h_flex().w_full().flex_wrap().gap_x(widgets::BETWEEN).text_size(app.font_meta).line_height(app.line_ui);
         let line = line.child(author).children(verdict).children(time);
         let frame = v_flex().w_full().py(px(10.)).gap(px(4.)).border_t_1().border_color(app.border_muted).child(line);
-        frame.children(text.map(|text| foreign(&text, app, cx))).into_any_element()
+        let rest = text.as_ref().filter(|(_, is_cut)| *is_cut).map(|_| self.rest(("rest-of-comment", at), app, cx));
+        frame.children(text.map(|(text, _)| foreign(&text, app, cx))).children(rest).into_any_element()
+    }
+
+    /// In the place of what is too long to be laid out.
+    fn rest(&self, id: impl Into<ElementId>, app: &AppTheme, cx: &App) -> AnyElement {
+        let page = self.url().unwrap_or_default().to_owned();
+        h_flex().w_full().min_h(LINE).child(widgets::link(id, t(cx, "The rest of this text is on GitHub"), page, app)).into_any_element()
     }
 
     fn write(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -426,8 +434,8 @@ pub(super) fn about_merge(looked: &Looked, way: Way) -> More {
     Rc::new(move |cx| {
         let app = AppTheme::global(cx).clone();
         let icon = |icon: Icon| icon.size(px(14.)).flex_none().text_color(app.icon_muted);
-        let name = |name: &str| div().min_w_0().truncate().text_color(app.text).child(name.to_owned());
-        let title = div().w_full().line_clamp(3).font_weight(fonts::LABEL).text_color(app.text).child(entry.title.clone());
+        let name = |name: &str| div().min_w_0().truncate().text_color(app.text).child(one_line(name));
+        let title = div().w_full().line_clamp(3).font_weight(fonts::LABEL).text_color(app.text).child(one_line(&entry.title));
         let from = h_flex().min_w_0().max_w_full().gap(px(6.)).child(icon(Lucide::GitBranch.into())).child(name(&entry.head));
         let into = h_flex().min_w_0().max_w_full().gap(px(6.)).child(icon(IconName::ArrowRight.into())).child(name(&entry.base));
         let branches = h_flex().w_full().flex_wrap().gap_x(px(8.)).gap_y(px(2.)).child(from).child(into);

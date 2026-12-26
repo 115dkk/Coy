@@ -315,7 +315,7 @@ impl Document for NewPull {
     }
 
     fn tooltip(&self, _: &App) -> Option<SharedString> {
-        Some(self.branch.clone())
+        Some(one_line(&self.branch).into())
     }
 
     fn unsaved(&self, cx: &App) -> bool {
@@ -380,7 +380,7 @@ impl Render for NewPull {
         let label = |words: &str| div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(t(cx, words));
         let icon = |icon: Icon| icon.size(px(14.)).flex_none().text_color(app.icon_muted);
         let from = h_flex().min_w_0().max_w_full().gap(px(6.)).text_size(app.font_ui).child(icon(Lucide::GitBranch.into()));
-        let from = from.child(div().min_w_0().truncate().text_color(app.text_soft).child(self.branch.clone())).child(icon(IconName::ArrowRight.into()));
+        let from = from.child(div().min_w_0().truncate().text_color(app.text_soft).child(one_line(&self.branch))).child(icon(IconName::ArrowRight.into()));
         let into =
             Select::new(&self.choice).id("pull-base").accessibility_label(t(cx, "Pull request base branch")).search_placeholder(t(cx, "Filter branches"));
         let into = h_flex().w_full().flex_wrap().gap(px(8.)).child(from).child(div().w(px(220.)).max_w_full().child(into));

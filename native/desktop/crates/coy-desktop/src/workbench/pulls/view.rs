@@ -22,7 +22,7 @@ use super::super::fs::GitStatus;
 use super::super::side::{AnySideView, LINE, SideView, band, band_button, menu_by_key, says};
 use super::super::watch::{self, Known};
 use super::known::{Branch, Requests, requests};
-use super::model::{Entry, Group, Health, State, grouped, is_cut};
+use super::model::{Entry, Group, Health, State, grouped, is_cut, one_line};
 use super::setup::{Ready, Setup};
 use super::{form, when};
 use crate::connection::Core;
@@ -245,16 +245,17 @@ impl PullsView {
         let time = when(&entry.updated_at, cx);
         // One that is open says so by being here.
         let stands = quiet.then(|| fact(t(cx, state.label())).counts(app.text_muted));
-        let facts = [fact(format!("#{number}")), fact(entry.head.clone()).gives_way()].into_iter().chain(time.as_ref().map(|(time, _)| fact(time.clone())));
+        let facts = [fact(format!("#{number}")), fact(one_line(&entry.head)).gives_way()].into_iter().chain(time.as_ref().map(|(time, _)| fact(time.clone())));
         let about = widgets::facts(stands.into_iter().chain(facts));
-        let spoken = [entry.title.clone(), format!("#{number}"), t(cx, health.label()).to_string()];
+        let title = one_line(&entry.title);
+        let spoken = [title.clone(), format!("#{number}"), t(cx, health.label()).to_string()];
         let spoken = strings::listed(&cx.global::<I18n>().0, spoken);
-        let whole = SharedString::from([entry.title.as_str(), entry.head.as_str(), &entry.author].join("\n"));
+        let whole = SharedString::from([title.clone(), one_line(&entry.head), entry.author.clone()].join("\n"));
         let words = v_flex()
             .id("words")
             .flex_1()
             .min_w_0()
-            .child(div().truncate().line_height(app.line_ui).text_color(if quiet { app.text_muted } else { app.row_title }).child(entry.title.clone()))
+            .child(div().truncate().line_height(app.line_ui).text_color(if quiet { app.text_muted } else { app.row_title }).child(title))
             .child(widgets::quiet(about, app))
             .when(self.pressed != Some(number), |words| words.tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)));
         h_flex()
@@ -323,7 +324,7 @@ impl PullsView {
             .text_size(app.font_meta)
             .text_color(app.text_muted)
             .child(Icon::new(Lucide::GitBranch).size(px(13.)).flex_none())
-            .child(div().min_w_0().truncate().child(branch.clone()));
+            .child(div().min_w_0().truncate().child(one_line(&branch)));
         let button = widgets::button("new-pull", t(cx, "Create pull request"), look, true, app).role(Role::Button);
         let button = button.on_click(move |_, window, cx| form::start(&folder, &branch, window, cx));
         Some(v_flex().flex_none().w_full().px(px(6.)).pb(px(10.)).gap(px(6.)).child(name).child(h_flex().child(button)))
