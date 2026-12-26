@@ -13,7 +13,7 @@ use std::time::Duration;
 use coy_i18n::Arg;
 use coy_presentation::mirror::{Mirror, RowOp, ThreadDelta};
 use coy_presentation::steps::Steps;
-use coy_presentation::{FileAct, PresentationModel, Remedy, Row, Tone, ToolCard, ToolFile};
+use coy_presentation::{FileAct, PresentationModel, Remedy, Row, Tone, ToolCard, ToolFile, WayOn};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
@@ -49,10 +49,12 @@ mod message_buttons;
 mod run_card;
 mod sent_card;
 mod steps_line;
+mod ways_on;
 
 pub use find::Goal;
 use find::Part;
 pub use run_card::stop_button;
+pub use ways_on::WaysOn;
 
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
 pub const COLUMN: f32 = 768.0 + 2.0 * (24.0 + 16.0);
@@ -86,6 +88,7 @@ pub struct TranscriptView {
     wanted_run: Option<String>,
     finding: find::Finding,
     folds: steps_line::Folds,
+    ways: Option<WaysOn>,
 }
 
 impl TranscriptView {
@@ -120,6 +123,7 @@ impl TranscriptView {
             wanted_run: None,
             finding,
             folds: steps_line::Folds::default(),
+            ways: None,
         };
         view.fold_rows(&[RowOp::Splice { at: 0, remove: 0, insert: count }], cx);
         view.settle_ends(0..count, cx);
@@ -265,6 +269,8 @@ pub enum TranscriptEvent {
     OpenSession(String),
     /// How much of the account's limits is used is asked for, where a turn failed because one is spent.
     ShowUsage,
+    /// The turn that the conversation ends with is to go on, by the core's name for it.
+    GoOn { turn: String, way: WayOn },
     /// Daybreak is asked for, where a request was taken for an attack.
     Daybreak,
     /// A message is to be changed: the conversation goes back to before it.
@@ -688,7 +694,11 @@ impl RowView {
             None => foot,
         };
         let Some(failure) = failure else { return foot.into_any_element() };
-        let details = Some(failure.details.trim()).filter(|details| !details.is_empty());
+        let (said, details) = match (&failure.stop, cx.try_global::<notices::Called>()) {
+            (Some(stop), called) => notices::stopped(&strings, failure, stop, called, now_ms()),
+            (None, _) => (notices::failure(&strings, failure), Some(failure.details.trim().to_owned()).filter(|details| !details.is_empty())),
+        };
+        let ways = self.ways_on(failure, app, cx);
         let remedy = match (failure.remedy, self.daybreak) {
             (Some(Remedy::Usage), _) => Some((t(cx, "Open usage"), Remedy::Usage)),
             (Some(Remedy::Daybreak), Some(program)) => Some((t_with(cx, "Turn on {{name}}", &[("name", Arg::Str(program))]), Remedy::Daybreak)),
@@ -714,14 +724,13 @@ impl RowView {
                     .text_size(app.font_ui)
                     .line_height(app.line_ui)
                     .child(div().h(app.line_ui).flex().items_center().flex_none().child(Icon::new(IconName::CircleX).size(px(14.)).text_color(app.danger)))
-                    .child(v_flex().min_w_0().flex_1().gap(px(2.)).child(div().text_color(app.text).child(notices::failure(&strings, failure))).children(
-                        details.map(|details| {
-                            let shown = details.chars().take(600).collect::<String>();
-                            div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(shown)
-                        }),
-                    ))
+                    .child(v_flex().min_w_0().flex_1().gap(px(2.)).child(div().text_color(app.text).child(said)).children(details.map(|details| {
+                        let shown = details.chars().take(600).collect::<String>();
+                        div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(shown)
+                    })))
                     .children(remedy),
             )
+            .children(ways)
             .child(foot)
             .into_any_element()
     }

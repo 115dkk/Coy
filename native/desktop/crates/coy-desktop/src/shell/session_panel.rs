@@ -4,9 +4,11 @@
 use super::*;
 use crate::confirm::{Question, ask, ask_name};
 use crate::found::{self, Needle};
+use crate::goes_on;
 use crate::session_search::SessionSearch;
 use crate::step_ring::StepRing;
 use crate::steps_strip;
+use crate::strings::now_ms;
 use crate::task_folder::Own;
 use coy_presentation::HowFar;
 use gpui_kit::assets::IconName as Lucide;
@@ -169,20 +171,26 @@ impl Shell {
         let selected = self.active_thread() == Some(id.as_str());
         let archived = self.sessions.is_archived(&id);
         let title = title_in(summary, lane.map(std::slice::from_ref).unwrap_or_default(), cx);
+        // Nothing works in it while it waits for a limit to start anew, whatever its agents do beside it.
+        let plan = self.core.as_ref().and_then(|core| core.model.plan(&id).filter(|_| core.model.activity(&id).is_none()));
+        let working = marks.working && plan.is_none();
         // The list of an open session is newer than what its summary says of it.
         let steps = || self.core.as_ref().and_then(|core| core.model.steps(&id)).map(|steps| steps.how_far());
-        let far = marks.working.then(|| steps().or_else(|| HowFar::of(summary))).flatten();
+        let far = working.then(|| steps().or_else(|| HowFar::of(summary))).flatten();
         let status = if marks.question {
             Some(Icon::new(Lucide::MessageCircleQuestionMark).size(px(12.)).text_color(app.status_needs_you).into_any_element())
         } else if marks.approval {
             Some(Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element())
+        } else if plan.is_some() {
+            Some(Icon::new(Lucide::Clock).size(px(12.)).text_color(app.icon_muted).into_any_element())
         } else if let Some(far) = far.as_ref().filter(|far| far.count.done < far.count.of) {
             Some(StepRing::new(far.count.part(), app.status_running, px(12.)).moves(true).into_any_element())
-        } else if marks.working {
+        } else if working {
             Some(WorkingMark::new(app.status_running).with_size(gpui_kit::component::Size::XSmall).into_any_element())
         } else {
             None
         };
+        let goes_on = plan.and_then(|plan| goes_on::sentence(&cx.global::<I18n>().0, plan.at, now_ms()));
         let far = far.map(|far| steps_strip::figure(far.count).ml(px(4.)).text_size(app.font_meta).text_color(app.text_soft));
         let automation = self.automation_of(summary, cx).is_some();
         let offers = match archived {
@@ -223,10 +231,10 @@ impl Shell {
             .when(self.pressed.as_ref() != Some(&id), |row| {
                 let title = title.clone();
                 row.tooltip(move |window, cx| {
-                    let (title, place, own) = (title.clone(), place.clone(), own.clone());
+                    let (title, place, own, goes_on) = (title.clone(), place.clone(), own.clone(), goes_on.clone());
                     Tooltip::element(move |_, cx| {
                         let app = AppTheme::global(cx);
-                        let lines = v_flex().text_size(app.font_meta).text_color(app.text_muted).child(place.clone()).children(own.clone());
+                        let lines = v_flex().text_size(app.font_meta).text_color(app.text_muted).child(place.clone()).children(own.clone()).children(goes_on.clone());
                         v_flex().max_w(px(360.)).child(title.clone()).child(lines)
                     })
                     .build(window, cx)
