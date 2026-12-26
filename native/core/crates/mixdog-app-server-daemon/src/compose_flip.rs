@@ -3494,6 +3494,13 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let contacts = Arc::new(mixdog_core_agents::agents::ContactIds::new(mcp.agents.clone()));
     let thread_state = Arc::new(LateThreads(late.clone()));
     let late_requests = Arc::new(crate::late_session::LateRequests::default());
+    let prompts = mixdog_core::run_host::hook_prompts::HookPrompts {
+        headers: Arc::new(compose_parts::DirectoryHeaders(late.clone())),
+        config: config_snapshot.clone(),
+        facts: provider_facts.clone(),
+        catalog: b.catalog.clone(),
+    };
+    hook_bus.bind_prompt(Arc::new(prompts)).map_err(|_| ComposeError::AlreadyBound("hook prompts"))?;
     let policy = crate::compose_core::with_auto_mode(policy, config_snapshot.clone(), provider_facts.clone(), decisions.clone(), late.clone());
     let (dispatch_policy, dispatch_connectors) = (policy.clone(), connectors.clone()); // both move into the turn path parts
     // The project registry is the `projects` rows of the core state, the one the workspace's `project/*` methods write: the code-graph trust and the `session` tool's

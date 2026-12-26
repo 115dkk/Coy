@@ -726,10 +726,17 @@ test('no release has the feature for the trial of the web in its engine', () => 
   for (const crate of ['native/desktop/crates/coy-page-link', 'native/desktop/crates/coy-desktop']) {
     assert.doesNotMatch(read(`${crate}/Cargo.toml`), /the-web|^default = /m, crate);
   }
-  assert.doesNotMatch(read('native/coy-engine/crates/coy-engine/Cargo.toml'), /^default = /m);
-  // The core tells an engine what it shows (ADR 0030). What it is built with has no say in that: the feature brings the program's `--trial`.
-  assert.match(read('native/coy-engine/crates/coy-engine/Cargo.toml'), /^the-web = \[\]$/m);
-  assert.doesNotMatch(read('native/coy-engine/crates/coy-engine-host/Cargo.toml'), /the-web/);
+  // The core tells an engine what it shows (ADR 0030). What it is built with has no say in that: the feature brings `--trial` to the programs,
+  // which they share, and nobody but they themselves can ask for it.
+  for (const crate of ['coy-engine', 'coy-gecko']) {
+    const manifest = read(`native/coy-engine/crates/${crate}/Cargo.toml`);
+    assert.doesNotMatch(manifest, /^default = /m, crate);
+    assert.match(manifest, /^the-web = \["coy-engine-host\/the-web"\]$/m, crate);
+    assert.match(manifest, /^coy-engine-host = \{ path = "\.\.\/coy-engine-host" \}$/m, crate);
+  }
+  const host = read('native/coy-engine/crates/coy-engine-host/Cargo.toml');
+  assert.doesNotMatch(host, /^default = /m);
+  assert.match(host, /^the-web = \[\]$/m);
 });
 
 // Behind the engine's fence no program can be started (ADR 0029). The feature that lets one through is for trying the rules by hand.

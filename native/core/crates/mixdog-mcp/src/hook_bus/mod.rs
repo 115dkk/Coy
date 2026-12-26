@@ -9,6 +9,7 @@ pub mod config;
 mod failure;
 pub mod output;
 pub mod platforms;
+mod prompt;
 pub mod rules;
 pub mod runners;
 pub mod session;
@@ -20,7 +21,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use mixdog_core_api::domain::process::ProcessManager;
@@ -43,8 +43,9 @@ pub use self::failure::Told;
 use self::output::Aggregate;
 use self::output::HandlerRun;
 pub use self::output::MAX_BUFFER_BYTES;
-use self::output::handler_timeout;
 use self::output::parse_handler_output;
+use self::prompt::run_prompt;
+pub use self::prompt::{PromptError, PromptRunner};
 use self::rules::Subject;
 use self::rules::if_condition_passes;
 use self::runners::CommandContext;
@@ -59,16 +60,10 @@ pub trait HookObserver: Send + Sync {
     fn emit(&self, event: &str, payload: Value);
 }
 
-/// Runs a `prompt` handler: asks a model the handler's prompt about the event payload and
-/// answers its text.
-#[async_trait]
-pub trait PromptRunner: Send + Sync {
-    async fn run(&self, prompt: &str, payload: &Value, timeout: Duration, cancel: &CancellationToken) -> Result<String, String>;
-}
-
 /// What the before-tool hooks decided.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Outcome {
+    pub prevent_continuation: bool,
     /// `deny`, `ask`, `modify` or `allow`.
     pub action: &'static str,
     pub name: Option<String>,
@@ -245,7 +240,7 @@ pub struct HookBus {
     maintenance: MaintenanceIo,
     commands: CommandRunner,
     hub: Option<Arc<McpHub>>,
-    prompt: Option<Arc<dyn PromptRunner>>,
+    prompt: std::sync::OnceLock<Arc<dyn PromptRunner>>,
     observer: Option<Arc<dyn HookObserver>>,
     state: Arc<Mutex<CacheState>>,
     /// Bound once by the session service, which owns the transcript (built after the bus).
@@ -340,7 +335,7 @@ impl HookBus {
             maintenance,
             commands: CommandRunner::new(processes),
             hub,
-            prompt,
+            prompt: prompt.map(Into::into).unwrap_or_default(),
             observer,
             state: Arc::new(Mutex::new(CacheState::default())),
             transcripts: std::sync::OnceLock::new(),
@@ -359,6 +354,11 @@ impl HookBus {
     /// holds (`scopeId: rt.mcpScopeId`, `boot/infrastructure.mjs:97`). Err: already bound.
     pub fn bind_scopes(&self, scope_of: ScopeOf) -> Result<(), ScopeOf> {
         self.scopes.set(scope_of)
+    }
+
+    /// Providers are built after the bus. Err: already bound.
+    pub fn bind_prompt(&self, runner: Arc<dyn PromptRunner>) -> Result<(), Arc<dyn PromptRunner>> {
+        self.prompt.set(runner)
     }
 
     /// Who tells the person that a hook could not do its work. Err: already bound.
@@ -471,7 +471,7 @@ impl HookBus {
         let kind = js_trim(handler.raw.get("type").and_then(Value::as_str).unwrap_or_default());
         // Executable and network handlers from an untrusted project's hooks file are an RCE and
         // exfiltration vector without a user-level trust opt-in. One that nobody can ask would only refuse every call.
-        if handler.untrusted && (kind != "prompt" || self.prompt.is_none()) {
+        if handler.untrusted {
             self.emit(
                 "hook:error",
                 json!({"name": error_name, "error": format!("blocked {kind} hook from untrusted project (add project to trustedProjects to enable)")}),
@@ -519,10 +519,7 @@ impl HookBus {
                 }
                 None => Some(HandlerRun::not_supported(kind)),
             },
-            "prompt" => match &self.prompt {
-                Some(runner) => Some(run_prompt(runner.as_ref(), handler, payload, event, &cancel).await),
-                None => Some(HandlerRun::not_supported(kind)),
-            },
+            "prompt" => Some(run_prompt(self.prompt.get().map(AsRef::as_ref), handler, payload, event, &cancel).await),
             _ => Some(HandlerRun::not_supported(kind)),
         }
     }
@@ -603,14 +600,15 @@ impl HookBus {
         dispatched
     }
 
-    /// `PostToolUseFailure`: the call failed; `error` is the text the model sees. Nothing it
-    /// decides changes the outcome.
-    pub async fn post_failure(&self, call: &ToolCall<'_>, error: &str) {
+    /// `PostToolUseFailure`: the call failed; `error` is the text the model sees. A refusal adds feedback to the error.
+    pub async fn post_failure(&self, call: &ToolCall<'_>, error: &str) -> Option<String> {
         self.take_pre_context(call, &mut Vec::new());
-        self.dispatch_lazy("PostToolUseFailure", call.cwd, Some(call.name), call.common, || {
-            build_payload_owned("PostToolUseFailure", call, Some(Value::String(error.to_owned())))
-        })
-        .await;
+        let answer = self
+            .dispatch_lazy("PostToolUseFailure", call.cwd, Some(call.name), call.common, || {
+                build_payload_owned("PostToolUseFailure", call, Some(Value::String(error.to_owned())))
+            })
+            .await;
+        answer.reason.filter(|_| answer.blocked)
     }
 
     /// `PostToolBatch`, after a batch's results are all recorded and before the next model
@@ -773,14 +771,14 @@ impl HookBus {
     fn standard_decision(&self, agg: &Aggregate, input: &ToolCall<'_>) -> Option<Outcome> {
         if agg.blocked {
             self.emit_tool(input, "tool:deny", agg.reason.as_deref());
-            return Some(Outcome { action: "deny", name: None, args: None, reason: agg.reason.clone() });
+            return Some(Outcome { prevent_continuation: agg.prevent_continuation, action: "deny", name: None, args: None, reason: agg.reason.clone() });
         }
         if !(agg.ask || agg.updated_input.is_some() || agg.updated_tool_name.is_some()) {
             return None;
         }
         let (action, reason) = if agg.ask { ("ask", agg.ask_reason.clone()) } else { ("modify", agg.reason.clone()) };
         self.emit_tool(input, &format!("tool:{action}"), reason.as_deref());
-        Some(Outcome { action, name: agg.updated_tool_name.clone(), args: agg.updated_input.clone(), reason })
+        Some(Outcome { prevent_continuation: false, action, name: agg.updated_tool_name.clone(), args: agg.updated_input.clone(), reason })
     }
 
     fn legacy_decision(&self, config: &HookConfig, input: &ToolCall<'_>) -> Option<Outcome> {
@@ -792,7 +790,7 @@ impl HookBus {
         if matches!(decision.action, "deny" | "modify" | "ask") {
             self.emit_tool(input, &format!("tool:{}", decision.action), decision.reason.as_deref());
         }
-        Some(Outcome { action: decision.action, name: decision.name, args: decision.args, reason: decision.reason })
+        Some(Outcome { prevent_continuation: false, action: decision.action, name: decision.name, args: decision.args, reason: decision.reason })
     }
 
     /// The before-tool decision, or `None` when no hook has an opinion.
@@ -811,7 +809,7 @@ impl HookBus {
             && crate::permissions::parse_mcp_tool_name(input.name).is_some_and(|(server, _)| server != crate::permissions::SELF_MCP_SERVER)
         {
             self.emit_tool(input, "tool:deny", Some(reason));
-            return Some(Outcome { action: "deny", name: None, args: None, reason: Some(reason.clone()) });
+            return Some(Outcome { prevent_continuation: false, action: "deny", name: None, args: None, reason: Some(reason.clone()) });
         }
         if loaded.config.disabled {
             return None;
@@ -823,50 +821,7 @@ impl HookBus {
         self.emit("hook:error", json!({"name": if input.name.is_empty() { "tool" } else { input.name }, "error": message}));
         let reason = format!("PreToolUse policy check failed: {message}");
         self.emit_tool(input, "tool:deny", Some(&reason));
-        Outcome { action: "deny", name: None, args: None, reason: Some(reason) }
-    }
-}
-
-/// Reads a `prompt` handler: a model's verdict is JSON (`ok: false` denies) or plain text.
-async fn run_prompt(runner: &dyn PromptRunner, handler: &HookHandler, payload: &Value, event: &str, cancel: &CancellationToken) -> HandlerRun {
-    let timeout = handler_timeout(&handler.raw, event);
-    let prompt = handler.raw.get("prompt").and_then(Value::as_str).unwrap_or_default();
-    if prompt.is_empty() {
-        return HandlerRun::failed("prompt handler missing prompt", false);
-    }
-    let call = mixdog_rt::time::timeout(timeout, runner.run(prompt, payload, timeout, cancel)).await;
-    let text = match call {
-        Err(_) => {
-            cancel.cancel();
-            return HandlerRun::failed(format!("prompt hook timed out: {event}"), true);
-        }
-        Ok(Err(message)) => {
-            let timed_out = message.to_lowercase().contains("timed out");
-            return HandlerRun::failed(message, timed_out);
-        }
-        Ok(Ok(text)) => text,
-    };
-    let raw = js_trim(&text);
-    let deny = |reason: String| HandlerRun { exit_code: 2, stderr: reason, ..HandlerRun::default() };
-    let allow = HandlerRun::default();
-    match serde_json::from_str::<Value>(raw) {
-        Ok(verdict) if verdict.is_object() || verdict.is_array() => {
-            if verdict.get("ok") == Some(&Value::Bool(false)) {
-                let reason = verdict.get("reason").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_owned);
-                return deny(if event == "Stop" { reason.unwrap_or_default() } else { reason.unwrap_or_else(|| format!("blocked by {event} prompt hook")) });
-            }
-            allow
-        }
-        _ => {
-            let lowered = raw.to_lowercase();
-            if raw.is_empty() || ["yes", "true", "allow", "ok"].contains(&lowered.as_str()) {
-                allow
-            } else if ["no", "false", "deny", "block"].contains(&lowered.as_str()) {
-                deny(raw.to_owned())
-            } else {
-                allow
-            }
-        }
+        Outcome { prevent_continuation: false, action: "deny", name: None, args: None, reason: Some(reason) }
     }
 }
 
@@ -881,6 +836,7 @@ mod payload_tests {
     use mixdog_core_api::domain::process::SpawnRequest;
     use mixdog_core_api::domain::process::SpawnedProcess;
     use mixdog_protocol::ProcessHandle;
+    use std::time::Duration;
 
     use super::*;
 
@@ -944,9 +900,13 @@ mod payload_tests {
         struct Inspect(Mutex<Vec<(String, Value)>>);
         #[async_trait]
         impl PromptRunner for Inspect {
-            async fn run(&self, prompt: &str, payload: &Value, _: Duration, _: &CancellationToken) -> Result<String, String> {
+            async fn run(&self, prompt: &str, payload: &Value, _: Option<&str>, _: &CancellationToken) -> Result<String, PromptError> {
                 self.0.lock().unwrap().push((prompt.into(), payload.clone()));
-                Ok(if prompt == "claude" { json!({"ok":false,"reason":payload["tool_input"]["new_string"]}).to_string() } else { "yes".into() })
+                Ok(if prompt == "claude" {
+                    json!({"ok":false,"reason":payload["tool_input"]["new_string"]}).to_string()
+                } else {
+                    json!({"ok":true}).to_string()
+                })
             }
         }
         let tokens = mixdog_rt::testing::tokens();

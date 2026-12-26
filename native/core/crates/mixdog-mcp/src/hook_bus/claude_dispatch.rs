@@ -406,7 +406,7 @@ impl HookBus {
             }
             state.pre_context.insert((input.session_id.into(), input.call_id.into()), agg.claude_context);
         }
-        outcome.or(agg.allow.then_some(Outcome { action: "allow", name: None, args: None, reason: agg.allow_reason }))
+        outcome.or(agg.allow.then_some(Outcome { prevent_continuation: false, action: "allow", name: None, args: None, reason: agg.allow_reason }))
     }
 
     pub(super) fn take_pre_context(&self, call: &ToolCall<'_>, context: &mut Vec<String>) {

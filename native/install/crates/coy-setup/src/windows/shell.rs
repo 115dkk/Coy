@@ -21,8 +21,8 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
-    FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_PublicDesktop, IShellItem, IShellLinkW, IStartMenuPinnedList, KF_FLAG_DEFAULT,
-    SHCreateItemFromParsingName, SHGetKnownFolderPath, ShellLink, StartMenuPin,
+    FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_PublicDesktop, FOLDERID_RoamingAppData, IShellItem,
+    IShellLinkW, IStartMenuPinnedList, KF_FLAG_DEFAULT, SHCreateItemFromParsingName, SHGetKnownFolderPath, ShellLink, StartMenuPin,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, FindWindowExW, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
@@ -46,7 +46,11 @@ impl Places {
             desktop: known_folder(&FOLDERID_Desktop),
             entry: Some(coy_home::ENTRY.into()),
             notifications: Some(format!(r"Software\Classes\AppUserModelId\{IDENTITY}")),
-            leftovers: Vec::new(),
+            // Gecko does not start without these empty folders (coy-gecko's gecko.rs). The second one lies in the person's own part of a shared Coy.
+            leftovers: [(FOLDERID_RoamingAppData, "Coy"), (FOLDERID_LocalAppData, r"Coy\Gecko engine")]
+                .iter()
+                .filter_map(|(id, name)| Some(known_folder(id)?.join(name)))
+                .collect(),
             sign_in: SignIn::usual("Coy", IDENTITY),
             data: crate::plan::is_data(set.unwrap_or_else(|| person.join(".coy")), &person),
             person,

@@ -32,6 +32,7 @@ pub struct PostToolEvent {
 /// the last two).
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct PostToolAnswer {
+    pub prevent_continuation: bool,
     pub updated_output: Option<JsonValue>,
     pub context: Vec<String>,
     pub feedback: Option<String>,
@@ -45,6 +46,7 @@ pub struct StopDecision {
 }
 
 pub struct BatchDecision {
+    pub prevent_continuation: bool,
     pub blocked: bool,
     pub reason: Option<String>,
 }
@@ -54,7 +56,7 @@ pub struct BatchDecision {
 #[async_trait]
 pub trait PostToolDispatch: Send + Sync {
     async fn post_tool(&self, event: &PostToolEvent) -> PostToolAnswer;
-    async fn post_failure(&self, event: &PostToolEvent);
+    async fn post_failure(&self, event: &PostToolEvent) -> Option<String>;
     async fn post_batch(&self, session_id: &str, cwd: &str, tool_count: usize) -> Option<BatchDecision>;
     /// `Stop`, with `stop_hook_active` set on every continuation a block already made in the turn.
     async fn stop(&self, session_id: &str, cwd: &str, stop_hook_active: bool) -> StopDecision;
@@ -77,6 +79,7 @@ pub(crate) fn worker_agent(header: &mixdog_store::schema::record::Header) -> Opt
 }
 
 pub struct SessionToolHooks {
+    hook_stop: std::sync::OnceLock<String>,
     session_id: String,
     cwd: String,
     dispatch: Arc<dyn PostToolDispatch>,
@@ -91,6 +94,7 @@ pub struct SessionToolHooks {
 impl SessionToolHooks {
     pub fn new(session_id: &str, cwd: &Path, dispatch: Arc<dyn PostToolDispatch>, unattended: bool) -> Self {
         Self {
+            hook_stop: Default::default(),
             session_id: session_id.to_owned(),
             cwd: cwd.to_string_lossy().into_owned(),
             dispatch,
@@ -155,8 +159,16 @@ fn updated_text(value: &JsonValue) -> Option<String> {
 
 #[async_trait]
 impl ToolHooks for SessionToolHooks {
+    fn hook_stop(&self) -> Option<&str> {
+        self.hook_stop.get().map(String::as_str)
+    }
     async fn after_tool(&self, call_id: &str, call: &GateCall, result: &str) -> Option<String> {
         let answer = self.dispatch.post_tool(&self.event(call_id, call, result)).await;
+        if answer.prevent_continuation
+            && let Some(reason) = &answer.feedback
+        {
+            let _ = self.hook_stop.set(reason.clone());
+        }
         let replaced = answer.updated_output.as_ref().and_then(updated_text);
         let notes: Vec<String> = answer
             .context
@@ -170,8 +182,8 @@ impl ToolHooks for SessionToolHooks {
         Some(format!("{}\n\n{}", replaced.as_deref().unwrap_or(result), notes.join("\n\n")))
     }
 
-    async fn after_failure(&self, call_id: &str, call: &GateCall, result: &str) {
-        self.dispatch.post_failure(&self.event(call_id, call, result)).await;
+    async fn after_failure(&self, call_id: &str, call: &GateCall, result: &str) -> Option<String> {
+        self.dispatch.post_failure(&self.event(call_id, call, result)).await
     }
 
     /// `Some(reason)` only for a blocking decision; the reason defaults to Node's text.
@@ -180,6 +192,12 @@ impl ToolHooks for SessionToolHooks {
             return None;
         }
         let decision = self.dispatch.post_batch(&self.session_id, &self.cwd, tool_count).await?;
+        if decision.prevent_continuation
+            && let Some(reason) = decision.reason
+        {
+            let _ = self.hook_stop.set(reason);
+            return None;
+        }
         decision.blocked.then(|| decision.reason.filter(|r| !r.is_empty()).unwrap_or_else(|| "PostToolBatch hook blocked continuation".to_owned()))
     }
 
@@ -332,11 +350,12 @@ mod tests {
             stop.1.push((agent_type.to_owned(), stop_hook_active));
             stop.0.clone()
         }
-        async fn post_failure(&self, event: &PostToolEvent) {
+        async fn post_failure(&self, event: &PostToolEvent) -> Option<String> {
             self.seen.lock().unwrap().push(event.clone());
+            None
         }
         async fn post_batch(&self, _: &str, _: &str, _: usize) -> Option<BatchDecision> {
-            self.decision.lock().unwrap().clone().map(|(blocked, reason)| BatchDecision { blocked, reason })
+            self.decision.lock().unwrap().clone().map(|(blocked, reason)| BatchDecision { prevent_continuation: false, blocked, reason })
         }
     }
 

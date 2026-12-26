@@ -452,9 +452,12 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">O prompt de continuação não pôde ser salvo porque a sessão foi encerrada.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">O prompt de continuação foi cancelado antes de poder ser salvo.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">A conversa é longa demais para este modelo.</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s para %1$s: neste evento, o hook não pode consultar um modelo.</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s para %1$s: não foi possível consultar um modelo porque nenhum estava disponível.</string>
     <string name="core_the_event_hook_program_ended_with_the_exit_code">Hook %2$s para %1$s: o programa terminou com o código %3$s.</string>
     <string name="core_the_event_hook_program_failed">Hook %2$s para %1$s: falha na execução.</string>
     <string name="core_the_event_hook_program_gave_an_answer_that_is">Hook %2$s para %1$s: a resposta não está no formato JSON.</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">Hook %2$s para %1$s: a resposta do modelo não indica se a ação deve ser permitida ou bloqueada.</string>
     <string name="core_the_event_hook_program_has_no_field_in_its">Hook %2$s para %1$s: falta o campo “%3$s” nas configurações.</string>
     <string name="core_the_event_hook_program_is_not_a_program_for">Hook %2$s para %1$s: o programa não é compatível com este sistema (%3$s).</string>
     <string name="core_the_event_hook_program_is_of_the_type_type">Hook %2$s para %1$s: o Coy não reconhece o tipo de hook “%3$s”.</string>

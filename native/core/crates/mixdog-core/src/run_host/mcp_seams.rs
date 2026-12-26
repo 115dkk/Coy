@@ -76,19 +76,20 @@ impl PostToolDispatch for BusPostToolDispatch {
     async fn post_tool(&self, event: &PostToolEvent) -> PostToolAnswer {
         let decided = self.inner.tool(&call_of(event)).await;
         PostToolAnswer {
+            prevent_continuation: decided.prevent_continuation,
             updated_output: decided.updated_tool_output,
             context: decided.additional_context,
             feedback: decided.blocked.then_some(decided.reason).flatten(),
         }
     }
 
-    async fn post_failure(&self, event: &PostToolEvent) {
-        self.inner.failure(&call_of(event)).await;
+    async fn post_failure(&self, event: &PostToolEvent) -> Option<String> {
+        self.inner.failure(&call_of(event)).await
     }
 
     async fn post_batch(&self, session_id: &str, cwd: &str, tool_count: usize) -> Option<BatchDecision> {
         let outcome = self.inner.batch(session_id, cwd, tool_count).await?;
-        Some(BatchDecision { blocked: outcome.blocked, reason: outcome.reason })
+        Some(BatchDecision { prevent_continuation: outcome.prevent_continuation, blocked: outcome.blocked, reason: outcome.reason })
     }
 
     async fn stop(&self, session_id: &str, cwd: &str, stop_hook_active: bool) -> StopDecision {

@@ -217,7 +217,11 @@ fn denied(name: &str, code: ToolErrorCode, detail: &str) -> ToolError {
     ToolError::new(code, format!("Error: tool \"{name}\" denied{detail}"))
 }
 
-fn denied_by_hook(name: &str, reason: Option<&str>) -> ToolError {
+fn denied_by_hook(name: &str, decision: &HookDecision) -> ToolError {
+    let reason = decision.reason.as_deref();
+    if decision.action == HookAction::Stop {
+        return ToolError::new(ToolErrorCode::StoppedByHook, reason.unwrap_or("Stopped by PreToolUse hook"));
+    }
     let reason = reason.filter(|reason| !reason.is_empty()).map(|reason| format!(": {reason}")).unwrap_or_default();
     denied(name, ToolErrorCode::DeniedByHook, &format!(" by hook{reason}"))
 }
@@ -400,7 +404,7 @@ impl ToolPolicy {
                 && let Some(decision) = self.run_hook(&rq).await?
             {
                 match decision.action {
-                    HookAction::Deny => return Err(denied_by_hook(name, decision.reason.as_deref())),
+                    HookAction::Deny | HookAction::Stop => return Err(denied_by_hook(name, &decision)),
                     HookAction::Rewrite | HookAction::Ask => args = decision.args.filter(Value::is_object),
                     HookAction::Allow => {}
                 }
@@ -410,8 +414,8 @@ impl ToolPolicy {
 
         let mut allowed = listed(&rq.settings, resolved.as_deref(), &rq.args)?;
         let decision = self.run_hook(&rq).await?.unwrap_or_default();
-        if decision.action == HookAction::Deny {
-            return Err(denied_by_hook(name, decision.reason.as_deref()));
+        if matches!(decision.action, HookAction::Deny | HookAction::Stop) {
+            return Err(denied_by_hook(name, &decision));
         }
         // Judged as the call will run: only a rewriting decision changes name/args.
         let rewriting = matches!(decision.action, HookAction::Ask | HookAction::Rewrite);
@@ -647,7 +651,7 @@ impl ToolPolicy {
         let decision = self.run_hook(&rq).await?.unwrap_or_default();
         match decision.action {
             HookAction::Allow => {}
-            HookAction::Deny => return Err(denied_by_hook(name, decision.reason.as_deref())),
+            HookAction::Deny | HookAction::Stop => return Err(denied_by_hook(name, &decision)),
             HookAction::Rewrite => return Err(denied(name, ToolErrorCode::DeniedByHook, " by hook: it changes this call before it runs")),
             HookAction::Ask if allowed => {}
             HookAction::Ask => {

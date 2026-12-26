@@ -23,6 +23,11 @@ on:
         type: string
         default: ""
 
+      core_run:
+        description: "Nothing of the above: a run of the release, whose packed core opens a page of the web on Windows with the coy-gecko of this branch"
+        type: string
+        default: ""
+
 permissions:
   contents: read
 
@@ -32,7 +37,7 @@ concurrency:
 
 jobs:
   engine:
-    if: ${{ !inputs.gecko }}
+    if: ${{ !inputs.gecko && inputs.core_run == '' }}
     name: engine (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -80,7 +85,7 @@ jobs:
           retention-days: 30
 
   gecko:
-    if: inputs.gecko
+    if: inputs.gecko && inputs.core_run == ''
     name: gecko (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -138,3 +143,44 @@ jobs:
             !${{ runner.temp }}/evidence/trial
           if-no-files-found: ignore
           retention-days: 14
+
+  # A change of coy-gecko under a real core within minutes. The rehearsal of a release builds that core for an hour first.
+  packed-core:
+    if: inputs.core_run != ''
+    name: Gecko by the packed core (windows)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # The parts of the bundle come from another run.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: pre-release-win32-x64
+          path: core-archive
+          run-id: ${{ inputs.core_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: engine-win32-x64
+          path: engine
+          run-id: ${{ inputs.core_run }}
+          github-token: ${{ github.token }}
+      - name: Build coy-gecko
+        run: cd native/coy-engine && cargo build --locked -p coy-gecko --target-dir "$RUNNER_TEMP/ct"
+      - name: Open a page of the web with it
+        run: |
+          mkdir -p dist/core
+          tar -xzf core-archive/coy-core-*-win32-x64.tar.gz -C dist/core
+          cp -r engine dist/core/native-tools/engine
+          cp "$RUNNER_TEMP/ct/debug/coy-gecko.exe" dist/core/native-tools/engine/
+          node scripts/check-bundle-gecko.mjs --bundle dist
