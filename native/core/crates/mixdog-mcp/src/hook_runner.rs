@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use crate::hook_bus::output::HandlerRun;
 use crate::hook_bus::output::handler_timeout;
-use crate::hook_bus::output::limit_text;
+use crate::hook_bus::output::MAX_BUFFER_BYTES;
 use crate::hooks::HookHandler;
 use crate::hub::McpHub;
 use crate::hub::normalize_scope;
@@ -93,7 +93,7 @@ pub async fn run_mcp_tool_handler(
             .await
             .map_err(|error| CallError::Recovery { message: error.to_string(), outcome_unknown: false })?
             .map(|account| mixdog_core_api::domain::tool::ConnectorAccountBinding { name: account.name, id: account.id });
-        server.call_tool_bound_in(Some(&scope), &owner, &entry.tool, payload, &call_cancel, None, account.as_ref()).await
+        server.call_tool_whole_in(&scope, &owner, &entry.tool, payload, &call_cancel, account.as_ref()).await
     };
     let outcome = tokio::select! {
         () = cancel.cancelled() => {
@@ -109,7 +109,7 @@ pub async fn run_mcp_tool_handler(
         }
         // A tool that reports `isError` answers its `Error:` text as the handler's stdout (Node's
         // `executeMcpTool` returns it, never throws), so the output parser reads it like any text.
-        Ok(Err(CallError::Reported(reported))) => HandlerRun { stdout: limit_text(reported.text), tool_error: true, ..HandlerRun::default() },
+        Ok(Err(CallError::Reported(reported))) => HandlerRun { stdout: reported.text, tool_error: true, ..HandlerRun::default() },
         Ok(Err(error)) => {
             let message = error.to_string();
             let timed_out = message.to_ascii_lowercase().contains("timed out");
@@ -117,7 +117,11 @@ pub async fn run_mcp_tool_handler(
         }
         Ok(Ok(output)) => {
             let text: Vec<&str> = output.parts.iter().filter_map(|p| if let ToolPart::Text(t) = p { Some(t.as_str()) } else { None }).collect();
-            HandlerRun { exit_code: 0, stdout: limit_text(text.join("\n")), ..HandlerRun::default() }
+            let mut stdout = text.join("\n");
+            // As much as is kept of a program's output.
+            let cut = stdout.len() > MAX_BUFFER_BYTES;
+            stdout.truncate((0..=MAX_BUFFER_BYTES).rev().find(|at| stdout.is_char_boundary(*at)).unwrap_or(0));
+            HandlerRun { exit_code: 0, stdout, cut, ..HandlerRun::default() }
         }
     }
 }

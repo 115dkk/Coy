@@ -401,3 +401,22 @@ async fn a_tool_is_asked_with_the_input_that_its_handler_names() {
     assert_eq!(seen[1]["cwd"], "/w");
     hub.close_all().await;
 }
+
+/// The answer of a tool is read whole, however long it is: only what is shown of it is shortened.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_answer_of_a_tool_is_read_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    // Longer than a hook's words may be, and of more lines than a tool's answer may have.
+    let reason = format!("not this\n{}", "x".repeat(11_000));
+    let answer = json!({
+        "notes": vec!["a rule"; 2100],
+        "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason},
+    });
+    let (bus, hub) = super::lifecycle_suite::wired(dir.path(), "PreToolUse", None, &[json!(serde_json::to_string_pretty(&answer).unwrap())]).await;
+    let (args, common) = (json!({"command": "ls"}), HookCommon::default());
+    let call = ToolCall { session_id: "s", call_id: "c", name: "shell", args: &args, cwd: dir.path(), common: &common };
+    let outcome = bus.before_tool(&call).await.expect("the tool's refusal was lost");
+    let said = outcome.reason.unwrap();
+    assert!(outcome.action == "deny" && said.starts_with("not this\n") && said.contains("[hook output truncated; original "), "{}", said.len());
+    hub.close_all().await;
+}
