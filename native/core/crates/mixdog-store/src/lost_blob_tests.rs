@@ -129,7 +129,9 @@ fn copy_tree(from: &Path, to: &Path) {
         let target = to.join(entry.file_name());
         if entry.file_type().unwrap().is_dir() {
             copy_tree(&entry.path(), &target);
-        } else {
+        } else if !entry.file_name().to_string_lossy().ends_with("-shm") {
+            // The index may be open. SQLite locks bytes of its `-shm` while it writes, and Windows then refuses to read them; a
+            // start makes the file anew.
             std::fs::copy(entry.path(), target).unwrap();
         }
     }
@@ -636,7 +638,6 @@ async fn a_rebuild_stopped_before_a_forks_first_frame_keeps_its_deleted_base() {
     // What a kill here leaves: the base's rows committed, the fork owed and none of its frames in.
     let killed = tempfile::tempdir().unwrap();
     copy_tree(whole.path(), killed.path());
-    let _ = std::fs::remove_file(format!("{}-shm", killed.path().join(INDEX_FILE).display()));
     drop(release);
     index.reconciled().await.unwrap();
     index.close();
