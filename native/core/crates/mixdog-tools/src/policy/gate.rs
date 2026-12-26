@@ -91,6 +91,8 @@ pub enum HookAction {
     #[default]
     Allow,
     Deny,
+    /// Deny the tool and end the turn.
+    Stop,
     Ask,
     Rewrite,
 }

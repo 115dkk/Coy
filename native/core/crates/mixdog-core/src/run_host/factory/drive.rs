@@ -812,6 +812,9 @@ async fn prepare_drive(
         () = cancel.cancelled() => Default::default(),
     };
     if verdict.blocked {
+        if let Some(reason) = &verdict.reason {
+            let _ = port.notice(reason.clone(), mixdog_agent::env::Tone::Warn).await;
+        }
         // The refusal throws before `askSession` (`turn-run.mjs` `runTurn`): `session.messages` never takes the prompt and
         // keeps a retry's stale copy, so the model context restarts at the rows it held before this turn.
         let mut stored = rejoined(&stored_ids, &prior);

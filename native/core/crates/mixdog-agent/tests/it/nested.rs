@@ -158,8 +158,9 @@ impl ToolHooks for Hooks {
     async fn after_tool(&self, _call_id: &str, _call: &GateCall, _result: &str) -> Option<String> {
         self.text.clone()
     }
-    async fn after_failure(&self, _call_id: &str, call: &GateCall, result: &str) {
+    async fn after_failure(&self, _call_id: &str, call: &GateCall, result: &str) -> Option<String> {
         self.failures.lock().expect("failures").push((call.name.clone(), result.to_owned()));
+        None
     }
 }
 

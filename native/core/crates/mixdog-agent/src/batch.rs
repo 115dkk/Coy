@@ -1232,6 +1232,10 @@ impl Run {
         }
     }
 
+    pub(crate) fn hook_stop(&self) -> Option<&str> {
+        self.env.gate.hook_stop().or_else(|| self.env.hooks.as_ref()?.hook_stop())
+    }
+
     pub(crate) async fn process_tool_batch(&mut self, wire_calls: &[ToolCall], allowed: u64) -> Result<(), AgentError> {
         let batch_started_at = self.env.clock.now_ms();
         let n = wire_calls.len();
@@ -1477,6 +1481,9 @@ impl Run {
             if !reason.is_empty() {
                 self.push(AgentMessage::sourced(Source::Hook, format!("<system-reminder>\n{reason}\n</system-reminder>"))).await?;
             }
+        }
+        if let Some(reason) = self.hook_stop() {
+            self.emit(RunEvent::Stage(crate::env::Stage::Notice { message: reason.to_owned(), tone: crate::env::Tone::Warn }));
         }
         Ok(())
     }

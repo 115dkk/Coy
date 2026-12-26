@@ -16,7 +16,7 @@ type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static s
 
 /// Phrases by code. The first one holds whose conditions are met and whose names are all known, so that the particular ones
 /// stand before the general.
-const PHRASES: [Phrase; 111] = [
+const PHRASES: [Phrase; 115] = [
     (
         "acp-images-not-sent",
         &[("reason", "unsupported"), ("count", "1")],
@@ -57,6 +57,14 @@ const PHRASES: [Phrase; 111] = [
     ("hook-failed", &[("why", "otherSystem")], "The {{event}} hook {{program}} is not a program for this system ({{system}})."),
     ("hook-failed", &[("why", "notExecutable")], "The {{event}} hook {{program}} may not be executed."),
     ("hook-failed", &[("why", "notFound")], "The {{event}} hook {{program}} was not found."),
+    (
+        "hook-failed",
+        &[("why", "notSupported"), ("type", "agent")],
+        "The {{event}} hook {{program}} was not asked, for Coy does not run hooks of the type {{type}} yet.",
+    ),
+    ("hook-failed", &[("why", "noModel")], "The {{event}} hook {{program}} could not ask a model because none was ready."),
+    ("hook-failed", &[("why", "promptEvent")], "The {{event}} hook {{program}} cannot ask a model on this event."),
+    ("hook-failed", &[("why", "unreadable"), ("type", "prompt")], "The {{event}} hook {{program}} got no valid verdict from the model."),
     (
         "hook-failed",
         &[("why", "notSupported"), ("type", "prompt")],
@@ -548,6 +556,10 @@ mod tests {
             ("notExecutable", ("", ""), "may not be executed"),
             ("notFound", ("", ""), "was not found"),
             ("notSupported", ("type", "prompt"), "was not asked, for Coy does not run hooks of the type prompt yet"),
+            ("notSupported", ("type", "agent"), "was not asked, for Coy does not run hooks of the type agent yet"),
+            ("noModel", ("", ""), "could not ask a model because none was ready"),
+            ("promptEvent", ("", ""), "cannot ask a model on this event"),
+            ("unreadable", ("type", "prompt"), "got no valid verdict from the model"),
             ("notSupported", ("type", "comand"), "is of the type comand, which Coy does not know"),
             ("incomplete", ("field", "url"), "has no \"url\" in its settings"),
             ("timedOut", ("seconds", "5"), "took longer than 5 s"),

@@ -34,6 +34,7 @@ pub struct PostCall<'a> {
 /// `blocked`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct BatchOutcome {
+    pub prevent_continuation: bool,
     pub blocked: bool,
     pub reason: Option<String>,
 }
@@ -59,16 +60,16 @@ impl SessionPostTool {
     }
 
     /// `PostToolUseFailure`.
-    pub async fn failure(&self, call: &PostCall<'_>) {
+    pub async fn failure(&self, call: &PostCall<'_>) -> Option<String> {
         let common = (self.common)(call.session_id);
-        self.bus.post_failure(&Self::call(call, &common), call.result).await;
+        self.bus.post_failure(&Self::call(call, &common), call.result).await
     }
 
     /// `PostToolBatch`: `None` for a batch with no calls.
     pub async fn batch(&self, session_id: &str, cwd: &str, tool_count: usize) -> Option<BatchOutcome> {
         let common = (self.common)(session_id);
         let dispatched = self.bus.post_batch_dispatched(&BatchCall { session_id, cwd: Path::new(cwd), common: &common, tool_count }).await?;
-        Some(BatchOutcome { blocked: dispatched.blocked, reason: dispatched.reason })
+        Some(BatchOutcome { prevent_continuation: dispatched.prevent_continuation, blocked: dispatched.blocked, reason: dispatched.reason })
     }
 
     /// `SubagentStop` of a worker turn the model ended: the verdict, for the loop to continue on a block.

@@ -50,6 +50,7 @@ impl BusPreToolHook {
         let decision = if question { self.bus.before_question(&tool_call).await } else { self.bus.before_tool(&tool_call).await };
         let Some(outcome) = decision else { return Ok(None) };
         let action = match outcome.action {
+            "deny" if outcome.prevent_continuation => HookAction::Stop,
             "deny" => HookAction::Deny,
             "ask" => HookAction::Ask,
             "modify" => HookAction::Rewrite,

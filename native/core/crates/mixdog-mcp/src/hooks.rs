@@ -3,7 +3,7 @@
 //! session pipelines; this module only answers "what is configured".
 //!
 //! Project hook files run executable handlers only for projects the user trusts; for any other
-//! project the files still load (context and prompt hooks work) and every handler is marked
+//! project the files still load but every handler is marked
 //! untrusted.
 
 use std::collections::BTreeMap;
@@ -55,7 +55,7 @@ pub const NO_MATCHER_EVENTS: [&str; 10] = [
     "MessageDisplay",
 ];
 
-pub const SUPPORTED_HANDLER_TYPES: [&str; 4] = ["command", "http", "mcp_tool", "prompt"];
+pub const KNOWN_HANDLER_TYPES: [&str; 5] = ["command", "http", "mcp_tool", "prompt", "agent"];
 
 /// The payload field a group's `matcher` is tested against; any other matchable event matches
 /// on the tool name.

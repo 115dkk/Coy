@@ -86,7 +86,7 @@ pub fn dedupe_key(handler: &HookHandler) -> String {
             let input = raw.get("input").filter(|v| !v.is_null()).map(|v| format!("|input:{}", json_stringify(v))).unwrap_or_default();
             format!("mcp_tool:{root}:{}:{}{input}", text("server"), text("tool"))
         }
-        "prompt" => format!("prompt:{}", text("prompt")),
+        "prompt" => format!("prompt:{}", serde_json::json!([text("prompt"), text("model"), raw["continueOnBlock"] == true])),
         other => format!("{}:{}", if other.is_empty() { "unknown" } else { other }, json_stringify(raw)),
     }
 }
