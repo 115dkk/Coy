@@ -17,6 +17,16 @@ There is a standard: the [hooks of Claude Code](https://code.claude.com/docs/en/
 5. **`platforms` says which program is for which system.** This is Coy's proposal, for `command` handlers. The keys are `windows`, `macos` and `linux`, alone or with `-x64` or `-arm64`. Each value replaces `command`, `args` and `shell`. The most exact key wins, then the system's, then the handler itself. `null` means that there is nothing for this system. Codex's `commandWindows` is read as `platforms.windows.command`. A handler with nothing for this system is left out, and that is no failure.
 6. **A hook that stays resident is a tool of an MCP server.** Both standards have the type `mcp_tool`, so Coy adds no protocol of its own.
 
+## As the code taught it
+
+- **Most of the time was a wait, and not the writing.** The index gathers what a turn writes for 100 ms before it takes it, and every read of the conversation waits for the index. An export that only read less would have waited as long. So the new rows are read from the session's own log. Its writer knows where they lie, and a mark of the store says whether the rows before them are still the same. The first hook after a start has no such mark and writes the whole file once, through the index.
+- **The log was folded twice for each hook** as well, for the session's header and its id. The folder now comes from the loaded session, and the id is not in the file any more.
+- **The file keeps its name,** `sessions/<id>.log.jsonl`, though its form is another one. An older Coy that somebody goes back to deletes the file by that name with the conversation, and writes it anew in its own form before its first hook. A person's own script that read the two lines of the old form (the header, and all `messages` in one record) has to be changed.
+- **Claude Code refuses a command hook without `command`,** and with it the plugin. So a plugin for both has to keep `command`, and the handler itself would run where there is nothing. That is why `platforms` takes `null`. Claude Code 2.1.356 takes the key itself, also when it validates strictly. The schema that editors use for `settings.json` does not know it.
+- **A shell must not be given a program of another system.** Where the system cannot start a file, the C library hands it to `sh`. What `sh` says of such a file can end with 2 and look like a verdict. So Coy looks at the first bytes before it starts a program that is named by its path. On a Linux that was told to start the programs of others (Wine), it lets the system decide.
+- **An answer in JSON counts although the program ended with 1,** for hooks that go on when they fail. Claude Code does the same. Otherwise a plugin's guard that prints its refusal and ends with 1 would have stood open from this change on.
+- **What is left is the start of the process.** Coy forks, because each child leads a session of its own that a warden can end, and looks through all processes once when a child ends, for what it may have left behind. Both belong to the starter of all of Coy's processes and are the same for a shell command.
+
 ## Considered
 
 - _A protocol for resident hooks._ It would save the start of a process, about a millisecond for a compiled program, and no other program would know it.

@@ -53,7 +53,7 @@ For an enabled plugin, Coy reads:
 - Skills: `SKILL.md` files under `skills/` and under directories named by the manifest's `skills` path or list.
 - Commands: Markdown files under `commands/`, or the manifest's `commands` paths **instead**. A path can name a file or a directory. A command map can name a file with `source`; inline `content` is not loaded.
 - Agents: Markdown files under `agents/`, or the individual files in the manifest's `agents` **instead**.
-- Hooks: `hooks/hooks.json` and the Claude manifest's `hooks` declarations, either inline or in relative `./…json` files.
+- Hooks: `hooks/hooks.json` and the Claude manifest's `hooks` declarations, either inline or in relative `./…json` files. [Hooks in Coy](hooks.md) is for people who write them.
 - MCP servers: `.mcp.json` and the manifest's `mcpServers` object, file path or list. A new managed install does not start servers during the copy. Use `plugins/reloadPlugins` to connect them in existing sessions, or open a new session.
 
 Coy does not register language servers from `lspServers`, output styles or themes.
@@ -80,6 +80,8 @@ Coy intersects `tools` with the parent's tools and those of the plugin's own ser
 ### Show components in a client
 
 - `plugins/pluginsStatus` adds optional `commandCount` and `agentCount` beside `skillCount`. They count files, not active rows: a shadowed command still counts. An older core can omit them.
+- The same row has `hooksElsewhere` when hooks of the plugin name no program for this system ([`platforms`](hooks.md#one-hook-for-several-systems)): a list of `event`, `matcher` (`null` for none) and `systems`, the ones that have a program. These hooks do not run here, and that is no failure.
+- A hook that cannot do its work is told once in the conversation, as a notice with the code `hook-failed`. Its `params` are `program`, `event`, `why` (`otherSystem`, `notExecutable`, `notFound`, `timedOut`, `ended`, `unreadable` or `failed`), `refused` (`yes` or `no`), and where they apply `plugin`, `system`, `seconds` and `number`. `detail` has the hook's own words.
 - `skills/skillsStatus` includes commands with `source: "plugin"`, the registry ID in `owner.id`, `editable: false`, `argumentHint` and `userInvocable`. Use `name` for invocation and the full `key` for `skills/setSkillEnabled`. `skills/skillContent` accepts either and returns the unexpanded body.
 - The `agents` section and setup's agent list include `id`, `description`, `plugin` (registry ID), `locked: true` and `editable: false`. The prefix of `id` is the plugin's name. `agent/getAgentDefinition` reads the instructions by that ID.
 
@@ -122,6 +124,6 @@ For plugins with `.claude-plugin/plugin.json`, Coy matches and sends Claude tool
 
 `send_to_phone` has no counterpart. A hook sees that call under its own name, and then a `Read` for each file with its whole path. A hook that refuses or asks about reading a file therefore does the same when an agent sends it to a phone. The `Read` is a check only, so no `PostToolUse` follows it. If a hook would rewrite it, the file is not sent.
 
-Command hooks receive JSON on standard input. `args` runs the program directly; without `args`, the command uses a shell. `timeout` is in seconds. `CLAUDE_PLUGIN_ROOT` points to the plugin, and `CLAUDE_PLUGIN_DATA` to its persistent directory under Coy's `plugins/data/`. `statusMessage` goes to the hook event log.
+Command hooks receive JSON on standard input. `args` runs the program directly; without `args`, the command uses a shell. `timeout` is in seconds. `CLAUDE_PLUGIN_ROOT` points to the plugin, and `CLAUDE_PLUGIN_DATA` to its persistent directory under Coy's `plugins/data/`. `statusMessage` goes to the hook event log. A hook that fails lets the call go on unless it says `"onFailure": "block"`, as in Claude Code. The hooks of one event run at the same time.
 
-`transcript_path`, when available, points to Coy's session export. Its first JSON line is the session header. The second contains `t: "compacted"` and a `messages` array. It is **not** Claude Code's sequence of user and assistant records. Stop hooks can use `last_assistant_message` when the export contains the answer. The Korean reply check uses that field first. A script that only reads Claude Code transcript records will not work unchanged.
+`transcript_path`, when available, points to Coy's copy of the conversation, one record a line as in Claude Code's own transcripts, and with its names for the tools. [What it leaves out](hooks.md#the-transcript) stands there. Stop hooks can use `last_assistant_message` and need not read the file.
