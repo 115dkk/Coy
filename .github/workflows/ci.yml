@@ -1131,14 +1131,15 @@ jobs:
         run: |
           node ../../scripts/gecko.mjs unpack "$RUNNER_TEMP/gecko"
           echo "COY_GECKO_DIR=$RUNNER_TEMP/gecko" >> "$GITHUB_ENV"
-      - name: Tests of the scripts in Gecko
-        if: ${{ !cancelled() && steps.gecko.outcome == 'success' }}
-        run: node --test crates/coy-gecko/tests/scripts.mjs
+      # Before the tests of the scripts: without the fence Gecko makes what it could not make behind it, and that would not be noticed.
       - name: Self test of coy-gecko
         if: ${{ !cancelled() && steps.gecko.outcome == 'success' }}
         run: |
           mkdir "$RUNNER_TEMP/gecko-evidence"
           cargo run -p coy-gecko --locked -- --self-test "$RUNNER_TEMP/gecko-evidence"
+      - name: Tests of the scripts in Gecko
+        if: ${{ !cancelled() && steps.gecko.outcome == 'success' }}
+        run: node --test crates/coy-gecko/tests/scripts.mjs
       - if: ${{ !cancelled() && steps.gecko.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

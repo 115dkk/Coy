@@ -102,6 +102,32 @@ fn install(gecko: &Path) -> io::Result<(PathBuf, fs::File)> {
     Ok((folder.join("application.ini"), usage))
 }
 
+/// `Vendor` and `Name` of application.ini.
+#[cfg(any(windows, test))]
+const NAMED: [&str; 2] = ["Coy", "Gecko engine"];
+
+/// On Windows Gecko makes a folder with these names below the person's application data before anything else, and behind the fence it may not. It does
+/// not end then, and does not open our window either: it stands still. An empty folder is enough, because what it keeps goes into the profile. The
+/// setup takes it away with Coy.
+#[cfg(windows)]
+fn application_data() -> io::Result<()> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_RoamingAppData, SHGetKnownFolderPath};
+    let mut found = std::ptr::null_mut();
+    // SAFETY: the id is a constant, no token means this process's own person, and the output is a writable pointer.
+    let answer = unsafe { SHGetKnownFolderPath(&FOLDERID_RoamingAppData, 0, std::ptr::null_mut(), &raw mut found) };
+    let folder = (answer == 0).then(|| {
+        // SAFETY: on success this is a text that ends with a zero.
+        let text = unsafe { std::slice::from_raw_parts(found, (0..).take_while(|&at| *found.add(at) != 0).count()) };
+        PathBuf::from(std::ffi::OsString::from_wide(text))
+    });
+    // SAFETY: the caller gives the memory back whatever the answer is, and null is nothing to give back.
+    unsafe { CoTaskMemFree(found.cast()) };
+    let folder = folder.ok_or_else(|| io::Error::other(format!("the person's application data are nowhere: {answer:#x}")))?;
+    fs::create_dir_all(NAMED.iter().fold(folder, |folder, name| folder.join(name)))
+}
+
 fn frames(profile: &Path) -> io::Result<PathBuf> {
     let parent = profile.parent().ok_or(io::ErrorKind::InvalidInput)?;
     for entry in fs::read_dir(parent)?.flatten() {
@@ -176,6 +202,8 @@ impl Child {
                 return Err(failed(error));
             }
         }
+        #[cfg(windows)]
+        application_data().map_err(failed)?;
         let (app, usage) = install(folder).map_err(failed)?;
         let shared = frames(profile).map_err(failed)?;
         let program = folder.join(if cfg!(windows) { "firefox.exe" } else { "firefox-bin" });
@@ -341,6 +369,15 @@ pub fn exec(parent: &str, program: &Path, arguments: &[std::ffi::OsString]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_made_for_gecko_has_the_names_of_the_application() {
+        let (_, ini) = APP.iter().find(|(name, _)| *name == "application.ini").unwrap();
+        let ini = std::str::from_utf8(ini).unwrap();
+        let said = ["Vendor", "Name"].map(|key| ini.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix('=')).unwrap());
+        assert_eq!(said, NAMED);
+        assert!(!ini.contains("Profile="), "that would be the folder's name in place of these two");
+    }
 
     #[test]
     fn the_headless_screen_fits_the_largest_frame() {
