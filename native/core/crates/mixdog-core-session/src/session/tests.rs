@@ -1377,16 +1377,6 @@ async fn run_live_events() -> LiveEvents {
     LiveEvents { rig, handle, _directory: directory }
 }
 
-async fn on_lane_io<R: Send + 'static>(
-    store: &Arc<dyn super::ThreadStore>,
-    job: impl FnOnce(&dyn super::ThreadStore, &mixdog_rt::InLane<mixdog_rt::InteractiveIo>) -> Result<R, CoreError> + Send + 'static,
-) -> R {
-    use mixdog_rt::LaneToken;
-    let tokens = mixdog_rt::testing::tokens();
-    let store = store.clone();
-    tokens.interactive_io.submit(&CancellationToken::new(), move |lane| job(store.as_ref(), lane)).expect("lane").await.expect("job ran").expect("read")
-}
-
 const MARKED_CODE: &str = "482913";
 
 async fn thread_store_over(data: &std::path::Path) -> Arc<super::StoreThreads> {

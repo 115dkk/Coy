@@ -95,7 +95,7 @@ impl Call {
                 if expected != update {
                     return None;
                 }
-                out["edits"][i]["text"] = update["new_string"].clone();
+                *out.get_mut("edits")?.get_mut(i)?.get_mut("text")? = update["new_string"].clone();
             }
             Inverse::Questions => {
                 let before = original.get("questions")?.as_array()?;
@@ -289,6 +289,12 @@ pub(super) fn project(name: &str, args: &Value, cwd: &Path) -> Vec<Call> {
         _ => identity(name),
     };
     vec![call]
+}
+
+/// The names and inputs under which Claude Code would have made this Coy call, in order; at least one.
+pub fn claude_calls(name: &str, args: &Value, cwd: &Path) -> Vec<(String, Value)> {
+    let calls: Vec<_> = project(name, args, cwd).into_iter().map(|call| (call.name, call.input)).collect();
+    if calls.is_empty() { vec![(name.to_owned(), args.clone())] } else { calls }
 }
 
 fn matches_command(pattern: &str, text: &str) -> bool {

@@ -551,10 +551,9 @@ mod tests {
         card
     }
 
-    /// A fork of the conversation, and the copy a clear keeps, show the card of the work they show launched; the export of
-    /// the conversation carries it.
+    /// A fork of the conversation, and the copy a clear keeps, show the card of the work they show launched.
     #[tokio::test(start_paused = true)]
-    async fn a_fork_the_copy_a_clear_keeps_and_the_export_carry_the_card() {
+    async fn a_fork_and_the_copy_a_clear_keeps_carry_the_card() {
         let rig = Rig::new();
         let directory = directory(&rig);
         let provenance = WorkProvenanceStore::in_memory();
@@ -562,10 +561,6 @@ mod tests {
         let id = "sess_lead_carry";
         let lead = launched_conversation(&directory, &provenance, id).await;
         assert_eq!(live_cards(&lead), [carried(id)]);
-
-        let header = rig.store.stored_header(&ThreadId::from(id)).expect("the lead's header");
-        let export = super::super::transcript_export::render("log", id, &header, &[]);
-        assert!(export.contains("/ws/site/a.html") && export.contains("visualOpens"), "{export}");
 
         let ctx = CallContext::internal("test");
         let reply =

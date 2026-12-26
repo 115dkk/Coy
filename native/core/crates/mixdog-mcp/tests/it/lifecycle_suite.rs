@@ -80,7 +80,7 @@ impl TranscriptExport for Exported {
 
 /// A bus over one hooks file whose `event` has one `mcp_tool` handler per entry of `outputs`
 /// (what each answers), and the hub that runs them.
-async fn wired(dir: &Path, event: &str, matcher: Option<&str>, outputs: &[Value]) -> (Arc<HookBus>, Arc<McpHub>) {
+pub(super) async fn wired(dir: &Path, event: &str, matcher: Option<&str>, outputs: &[Value]) -> (Arc<HookBus>, Arc<McpHub>) {
     let tokens = mixdog_rt::testing::tokens();
     let io = McpIo { spawn: tokens.spawn_io, durability: tokens.durability_io, cpu: tokens.cpu_bulk };
     let handlers: Vec<Value> = (0..outputs.len()).map(|n| json!({"type": "mcp_tool", "server": "mock", "tool": format!("fixture_{n}")})).collect();
@@ -97,8 +97,29 @@ async fn wired(dir: &Path, event: &str, matcher: Option<&str>, outputs: &[Value]
     (bus, hub)
 }
 
+/// The entry of a server whose tool `fixture_0` answers `answer`.
+pub(super) fn answering(answer: &str) -> Value {
+    json!({"command": mock_bin(), "env": {"MOCK_FIXTURES": json!([answer]).to_string()}})
+}
+
+/// A hub of connected servers, by the name of each.
+pub(super) async fn hub_of(dir: &Path, servers: &serde_json::Map<String, Value>) -> Arc<McpHub> {
+    let tokens = mixdog_rt::testing::tokens();
+    let io = McpIo { spawn: tokens.spawn_io, durability: tokens.durability_io, cpu: tokens.cpu_bulk };
+    let hub = McpHub::new(io, dir.join("artifacts"), OutputPolicy::default());
+    let env = std::env::vars().collect();
+    let mut configs: Vec<_> = servers.iter().map(|(name, entry)| McpServerConfig::from_entry(name, entry, &env).unwrap()).collect();
+    configs.retain(|config| config.enabled);
+    let names: Vec<String> = configs.iter().map(|config| config.name.clone()).collect();
+    hub.apply(configs);
+    for name in names {
+        hub.server(&name).unwrap().connect().await.unwrap();
+    }
+    hub
+}
+
 /// The payloads the handlers received, in order.
-async fn received(hub: &McpHub) -> Value {
+pub(super) async fn received(hub: &McpHub) -> Value {
     let seen = hub.server("mock").unwrap().call_tool_unlisted("t", "fixture_args", json!({}), &tokio_util::sync::CancellationToken::new(), None).await.unwrap();
     match &seen.parts[0] {
         mixdog_core_api::domain::tool::ToolPart::Text(t) => serde_json::from_str::<Value>(t).unwrap(),
@@ -147,7 +168,7 @@ async fn session_start_sends_source_and_model_and_returns_the_added_context() {
 }
 
 /// `UserPromptSubmit`: `{ prompt }` as submitted (text or parts); a handler's context is handed
-/// back, and a block with its reason; the handlers after a block do not run.
+/// back, and a block with its reason; what the handlers after a block say does not count.
 #[tokio::test(flavor = "multi_thread")]
 async fn user_prompt_submit_sends_the_prompt_and_returns_context_or_a_block() {
     let dir = tempfile::tempdir().unwrap();
@@ -166,13 +187,13 @@ async fn user_prompt_submit_sends_the_prompt_and_returns_context_or_a_block() {
     hub.close_all().await;
 
     let dir = tempfile::tempdir().unwrap();
-    let blocks = [json!(json!({"decision": "block", "reason": "not now"}).to_string()), json!("never asked")];
+    let blocks = [json!(json!({"decision": "block", "reason": "not now"}).to_string()), json!("said in vain")];
     let (bus, hub) = wired(dir.path(), "UserPromptSubmit", None, &blocks).await;
     let answer = bus.user_prompt_submit("s1", &json!("do it"), &cwd, &common()).await;
     assert!(answer.blocked);
     assert_eq!(answer.reason.as_deref(), Some("not now"));
     assert!(answer.additional_context.is_empty());
-    assert_eq!(received(&hub).await.as_array().unwrap().len(), 1, "a block ends the event");
+    assert_eq!(received(&hub).await[0]["prompt"], "do it");
     hub.close_all().await;
 }
 

@@ -160,7 +160,17 @@ async fn a_hooks_transcript_path_is_the_sessions_export() {
     let data = tempfile::tempdir().expect("data dir");
     let store = real_store(data.path()).await;
     let rig = Rig::new();
-    rig.set_script(echo());
+    // An answer as a run stores it: the echo's own rows have no role.
+    rig.set_script(Arc::new(|run| {
+        Box::pin(async move {
+            run.port.input_durable().await.expect("input durable");
+            let body = json!({ "role": "assistant", "content": "re: hello" });
+            let answer =
+                ItemCommit { iid: ItemId::from(format!("a-{}", run.turn)), role: Some("assistant".into()), model: true, visible: true, body, prompt: None };
+            run.port.commit_item(answer).await.expect("commit");
+            RunOutcome::Completed(Default::default())
+        })
+    }));
     let directory = SessionDirectory::new(rig.deps_on(store.clone()));
     let handle = start_thread(&directory).await;
     let tokens = mixdog_rt::testing::tokens();
@@ -189,23 +199,19 @@ async fn a_hooks_transcript_path_is_the_sessions_export() {
         .expect("readable")
         .expect("the export exists");
     let text = String::from_utf8(bytes).expect("UTF-8");
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 2, "the session record and the compacted record");
-    let session: Value = serde_json::from_str(lines[0]).expect("session line");
-    assert_eq!(session["t"], "session");
-    assert_eq!(session["id"], id.as_str());
-    let tid = ThreadId::from(id.as_str());
-    let log_id = on_lane_io(&store, move |store, lane| store.read_log_id(lane, &tid)).await;
-    assert_eq!(session["logId"], log_id.as_str());
-    assert!(lines[1].starts_with(r#"{"t":"compacted","s":1,"len":2,"messages":["#), "{}", lines[1]);
-    assert!(lines[1].contains("hello") && lines[1].contains("re: hello"), "{}", lines[1]);
+    let records: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).expect("a record a line")).collect();
+    let [asked, answered] = records.as_slice() else { panic!("the prompt and the answer: {text}") };
+    assert_eq!((&asked["type"], &asked["message"]), (&json!("user"), &json!({ "role": "user", "content": "hello" })));
+    assert_eq!((&answered["type"], &answered["message"]["role"]), (&json!("assistant"), &json!("assistant")));
+    assert_eq!(answered["message"]["content"], json!([{ "type": "text", "text": "re: hello" }]));
+    assert_eq!(asked["sessionId"], id.as_str());
+    assert_eq!((&asked["parentUuid"], &answered["parentUuid"]), (&Value::Null, &asked["uuid"]));
 }
 
-/// A hook's export is rewritten only when the session changed since it was last written or its
-/// file is gone or resized: a second ask over the same session leaves the file alone, a new turn,
-/// a deleted file and a shortened one are each written again.
+/// A hook's export costs what is new: a second ask over the same session leaves the file alone, and a new turn is added at
+/// its end. The file is written anew when it is gone or has another length than it was given.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_hooks_transcript_export_is_rewritten_only_after_the_session_changes() {
+async fn a_hooks_transcript_export_is_added_to_and_rewritten_only_when_its_file_changed() {
     use mixdog_mcp::hook_bus::TranscriptExport;
 
     let data = tempfile::tempdir().expect("data dir");
@@ -230,7 +236,7 @@ async fn a_hooks_transcript_export_is_rewritten_only_after_the_session_changes()
     };
 
     turn(&handle, "hello", "op-1").await;
-    // The export renders the stored header and rows, which the turn's end and its acks still change after `run` clears.
+    // The export renders the stored rows, which the turn's end and its acks still change after `run` clears.
     eventually_on!(&[&handle.cell.stepped], || settled_idle(&handle).then_some(())).await;
     assert_eq!(files.transcript_path(&id).await, json!(log.to_string_lossy()));
     let first = read(log.clone()).await;
@@ -251,12 +257,14 @@ async fn a_hooks_transcript_export_is_rewritten_only_after_the_session_changes()
     turn(&handle, "again", "op-2").await;
     eventually_on!(&[&handle.cell.stepped], || (settled_idle(&handle) && rows(&handle).len() == 4).then_some(())).await;
     assert_eq!(files.transcript_path(&id).await, json!(log.to_string_lossy()));
-    let second = read(log.clone()).await;
-    assert!(second.contains("hello") && second.contains("again"), "a changed session is written again: {second}");
+    let added = read(log.clone()).await;
+    let added = added.strip_prefix(&marker).expect("what stood there is not written again");
+    assert!(added.contains("again") && !added.contains("hello"), "the new turn stands at the end: {added}");
 
     write(log.clone(), b"cut".to_vec()).await;
     assert_eq!(files.transcript_path(&id).await, json!(log.to_string_lossy()));
-    assert_eq!(read(log.clone()).await, second, "a file edited to another length is written again");
+    let second = read(log.clone()).await;
+    assert_eq!(second, format!("{first}{added}"), "a file edited to another length is written again, with the same records");
 
     let gone = log.clone();
     mixdog_core_base::support::on_lane(lane, &CancellationToken::new(), move |_| mixdog_core_base::support::remove_file_forced(&gone))

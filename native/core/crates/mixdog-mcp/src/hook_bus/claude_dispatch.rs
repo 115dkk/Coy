@@ -1,7 +1,16 @@
 //! Select in each source's dialect, but fold decisions against the one original call.
+use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::io::Read;
+use std::io::Seek;
+use std::io::SeekFrom;
 
+use futures::StreamExt;
+
+use super::failure::OnFailure;
 use super::*;
+use crate::hooks::HookGroup;
 use crate::hooks::match_field;
 
 fn text(content: &Value) -> String {
@@ -20,25 +29,43 @@ fn text(content: &Value) -> String {
         .join("\n")
 }
 
-/// Coy writes a session header and one `compacted` record containing its model messages,
-/// not Claude Code's one record per message. Stop hooks can use the text directly.
+/// How much of the end of a transcript is read first. An answer is nearly always the last thing in it.
+const TAIL_BYTES: u64 = 64 * 1024;
+
+/// The text of the answer that the transcript ends with, read from its end: a long conversation is not read for it.
+/// `None` when the person's last message has no answer yet.
+#[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "runs on the dedicated hooks I/O pool")]
 fn last_answer(path: &Path) -> Option<String> {
-    let bytes = mixdog_statefile::read_content(path).ok()??;
-    let last = bytes.rsplit(|b| *b == b'\n').find(|line| !line.is_empty())?;
-    let record = mixdog_statefile::parse_json_text(last).ok()?;
-    for message in record["messages"].as_array()?.iter().rev() {
-        match message["role"].as_str() {
-            Some("user") => break,
-            Some("assistant") => {
-                let answer = text(&message["content"]);
-                if !answer.is_empty() {
-                    return Some(answer);
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut take = TAIL_BYTES;
+    loop {
+        let from = len.saturating_sub(take);
+        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(from)).ok()?;
+        file.by_ref().take(len - from).read_to_end(&mut bytes).ok()?;
+        // What stands before the first line break may be the end of a longer line.
+        let whole = if from == 0 { 0 } else { bytes.iter().position(|b| *b == b'\n').map_or(bytes.len(), |at| at + 1) };
+        for line in bytes[whole..].rsplit(|b| *b == b'\n').filter(|line| !line.is_empty()) {
+            let Ok(record) = mixdog_statefile::parse_json_text(line) else { continue };
+            let content = &record["message"]["content"];
+            match record["type"].as_str() {
+                Some("assistant") => {
+                    let answer = text(content);
+                    if !answer.is_empty() {
+                        return Some(answer);
+                    }
                 }
+                // The result of a tool is a record of the user too.
+                Some("user") if content.pointer("/0/type").is_none_or(|kind| kind != "tool_result") => return None,
+                _ => {}
             }
-            _ => {}
         }
+        if from == 0 {
+            return None;
+        }
+        take = take.saturating_mul(8);
     }
-    None
 }
 
 async fn common_fields(data: &Path, event: &str, payload: &mut Value, common: &HookCommon) {
@@ -98,10 +125,38 @@ fn append_reason(target: &mut Option<String>, reason: Option<&str>) {
     }
 }
 
+/// How many hooks of one event run at the same time; the rest start as these end.
+const AT_ONCE: usize = 12;
+
+/// A handler that is going to run, and what it is given.
+struct Selected<'h> {
+    /// The strictest word of the handlers that are the same.
+    on_failure: OnFailure,
+    group: &'h HookGroup,
+    handler: &'h HookHandler,
+    kind: &'h str,
+    /// Which of the calls in Claude Code's terms it is asked about.
+    call: usize,
+    payload: Arc<Value>,
+}
+
+/// Whether the answer of `handler` is waited for.
+fn waited_for(handler: &HookHandler) -> bool {
+    handler.raw["type"] != "command" || handler.raw.get("async") != Some(&Value::Bool(true))
+}
+
 impl HookBus {
     async fn prepare_plugin_data(&self, handler: &HookHandler) -> Result<(), String> {
         let Some(path) = handler.plugin_data.clone() else { return Ok(()) };
         let base = self.data_dir.clone();
+        // The folder is nearly always there: looked at on the hooks' own threads, for the maintenance lane may be busy for long.
+        let there = {
+            let (path, base) = (path.clone(), base.clone());
+            hooks_io::run(move || path.starts_with(&base) && config::link_below_fast(&base, &path).is_none() && config::is_dir(&path)).await
+        };
+        if there == Ok(true) {
+            return Ok(());
+        }
         let job = self
             .maintenance
             .submit(&CancellationToken::new(), move |lane| {
@@ -114,31 +169,29 @@ impl HookBus {
         job.await.map_err(|_| "plugin data setup cancelled".to_owned())?
     }
 
-    pub(super) async fn run_event(&self, event: &str, payload: &Value, loaded: &SharedLoaded, common: &HookCommon, question: bool) -> Aggregate {
-        let mut agg = Aggregate::default();
-        let config = &loaded.config;
-        if config.disabled || !config.standard {
-            return agg;
-        }
-        let Some(groups) = config.events.get(event) else { return agg };
-        let session_id = payload.get("session_id").and_then(Value::as_str).filter(|id| !id.is_empty());
-        let transcripts = session_id.zip(self.transcripts.get());
-        let mut exported = None;
-        let mut seen = HashSet::new();
-        let short_circuit = output::EXIT2_BLOCK_EVENTS.contains(&event) || output::TOP_LEVEL_DECISION_EVENTS.contains(&event);
-        let error_name = payload["tool_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(event);
-        let projected = if groups.iter().any(|g| g.claude) && payload.get("tool_name").is_some() {
-            claude::project(error_name, &payload["tool_input"], Path::new(payload["cwd"].as_str().unwrap_or_default()))
-        } else {
-            Vec::new()
-        };
-        let mut claude_common = None;
-        let mut rewritten = HashSet::new();
+    /// The handlers that are going to run, in the order in which they stand, each with its payload. The transcript is exported
+    /// once the first of them is found, and not at all without one.
+    async fn select<'h>(
+        &self,
+        event: &str,
+        payload: &Value,
+        groups: &'h [HookGroup],
+        projected: &[claude::Call],
+        common: &HookCommon,
+        question: bool,
+    ) -> Vec<Selected<'h>> {
+        let transcripts = payload.get("session_id").and_then(Value::as_str).filter(|id| !id.is_empty()).zip(self.transcripts.get());
+        let mut seen = HashMap::new();
+        let mut selected: Vec<Selected<'h>> = Vec::new();
+        let mut original: Option<Arc<Value>> = None;
+        // The payload as Claude Code would send it, whole for an event without a tool, and for each of the calls.
+        let mut claude_base: Option<Arc<Value>> = None;
+        let mut claude_calls: Vec<Option<Arc<Value>>> = vec![None; projected.len()];
         for group in groups {
             if question && !group.claude {
                 continue;
             }
-            let calls = if group.claude { projected.as_slice() } else { &[] };
+            let calls = if group.claude { projected } else { &[] };
             for i in 0..calls.len().max(1) {
                 let call = calls.get(i);
                 let field = call.map(|c| c.name.as_str()).or_else(|| match_field(event, payload));
@@ -147,10 +200,6 @@ impl HookBus {
                 }
                 let mut adapted = None;
                 for handler in &group.handlers {
-                    if !seen.insert((group.claude, i, rules::dedupe_key(handler))) {
-                        continue;
-                    }
-                    agg.handlers_run += 1;
                     let input = if let Some(call) = call
                         && handler.raw.get("if").is_some()
                     {
@@ -159,91 +208,173 @@ impl HookBus {
                     } else {
                         payload
                     };
+                    // First of all: one that may not run neither stands in for another one nor has a say in what follows.
                     let Some(kind) = self.admitted(handler, event, input, group.claude) else { continue };
-                    if let (None, Some((id, export))) = (&exported, transcripts) {
-                        exported = Some(with_transcript_path(payload, export.transcript_path(id).await));
+                    let on_failure = OnFailure::of(handler, group);
+                    match seen.entry((group.claude, i, rules::dedupe_key(handler))) {
+                        Entry::Vacant(first) => drop(first.insert(selected.len())),
+                        Entry::Occupied(same) => {
+                            let same = &mut selected[*same.get()];
+                            same.on_failure = same.on_failure.max(on_failure);
+                            if waited_for(handler) && !waited_for(same.handler) {
+                                (same.group, same.handler) = (group, handler);
+                            }
+                            continue;
+                        }
                     }
-                    let original = exported.as_ref().unwrap_or(payload);
-                    let mut mapped;
-                    let actual = if group.claude {
-                        if claude_common.is_none() {
-                            let mut base = original.clone();
+                    if original.is_none() {
+                        original = Some(Arc::new(match transcripts {
+                            Some((id, export)) => with_transcript_path(payload, export.transcript_path(id).await),
+                            None => payload.clone(),
+                        }));
+                    }
+                    let original = original.as_ref().expect("made above");
+                    let given = if !group.claude {
+                        original.clone()
+                    } else {
+                        if claude_base.is_none() {
+                            let mut base = Value::clone(original);
                             if let Some(fields) = base.as_object_mut() {
                                 fields.shift_remove("tool_input");
                             }
                             common_fields(&self.data_dir, event, &mut base, common).await;
-                            claude_common = Some(base);
+                            claude_base = Some(Arc::new(base));
                         }
-                        let base = claude_common.as_ref().expect("initialized above");
-                        if let Some(message) = handler.raw["statusMessage"].as_str() {
-                            self.emit("hook:status", json!({"name": error_name, "sessionId":session_id, "message":message}));
+                        let base = claude_base.as_ref().expect("made above");
+                        match (call, claude_calls.get_mut(i)) {
+                            (Some(call), Some(made)) => made
+                                .get_or_insert_with(|| {
+                                    let mut mapped = Value::clone(base);
+                                    mapped["tool_name"] = json!(call.name);
+                                    mapped["tool_input"] = call.input.clone();
+                                    Arc::new(mapped)
+                                })
+                                .clone(),
+                            _ => base.clone(),
                         }
-                        if let Some(call) = call {
-                            mapped = base.clone();
-                            mapped["tool_name"] = json!(call.name);
-                            mapped["tool_input"] = call.input.clone();
-                            &mapped
-                        } else {
-                            base
-                        }
-                    } else {
-                        original
                     };
-                    let run = if group.claude
-                        && kind == "command"
-                        && let Err(e) = self.prepare_plugin_data(handler).await
-                    {
-                        HandlerRun::spawn_failed(e)
+                    selected.push(Selected { on_failure, group, handler, kind, call: i, payload: given });
+                }
+            }
+        }
+        selected
+    }
+
+    async fn run_selected(&self, one: &Selected<'_>, event: &str, error_name: &str, loaded: &SharedLoaded) -> Option<HandlerRun> {
+        if one.group.claude {
+            if let Some(message) = one.handler.raw["statusMessage"].as_str() {
+                self.emit("hook:status", json!({"name": error_name, "sessionId": one.payload["session_id"], "message": message}));
+            }
+            if one.kind == "command"
+                && let Err(e) = self.prepare_plugin_data(one.handler).await
+            {
+                return Some(HandlerRun::spawn_failed(e));
+            }
+        }
+        self.run_one(one.handler, one.kind, event, &one.payload, loaded).await
+    }
+
+    /// Tells the person of `failure`, once for each hook and conversation.
+    fn tell(&self, session: &Value, event: &str, handler: &HookHandler, failure: &Failure, refused: bool) {
+        let (Some(session), Some(teller)) = (session.as_str().filter(|id| !id.is_empty()), self.teller.get().cloned()) else { return };
+        if !self.told.first(session, handler) {
+            return;
+        }
+        let told = Told { session: session.to_owned(), event: event.to_owned(), plugin: handler.plugin_root.clone(), failure: failure.clone(), refused };
+        let (once, session, handler) = (Arc::clone(&self.told), session.to_owned(), handler.clone());
+        drop(mixdog_rt::spawn("hook-failure-notice", mixdog_rt::TaskClass::Work, async move {
+            if !teller.tell(told).await {
+                once.forget(&session, &handler);
+            }
+        }));
+    }
+
+    /// Runs the handlers of `event` at the same time and counts them in the order in which they stand: those before a refusal
+    /// have ended by then, and those after it that still run are ended with it.
+    pub(super) async fn run_event(&self, event: &str, payload: &Value, loaded: &SharedLoaded, common: &HookCommon, question: bool) -> Aggregate {
+        let mut agg = Aggregate::default();
+        let config = &loaded.config;
+        if config.disabled || !config.standard {
+            return agg;
+        }
+        let Some(groups) = config.events.get(event) else { return agg };
+        let short_circuit = output::EXIT2_BLOCK_EVENTS.contains(&event) || output::TOP_LEVEL_DECISION_EVENTS.contains(&event);
+        let error_name = payload["tool_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(event);
+        let projected = if groups.iter().any(|g| g.claude) && payload.get("tool_name").is_some() {
+            claude::project(error_name, &payload["tool_input"], Path::new(payload["cwd"].as_str().unwrap_or_default()))
+        } else {
+            Vec::new()
+        };
+        let selected = self.select(event, payload, groups, &projected, common, question).await;
+        let runs: Vec<_> = selected.iter().map(|one| self.run_selected(one, event, error_name, loaded)).collect();
+        // Dropped with this function: what still runs then is ended.
+        let mut runs = std::pin::pin!(futures::stream::iter(runs).buffered(AT_ONCE));
+        let mut rewritten = HashSet::new();
+        for one in &selected {
+            agg.handlers_run += 1;
+            let Some(Some(mut run)) = runs.next().await else { continue };
+            let (group, call, i) = (one.group, one.group.claude.then(|| projected.get(one.call)).flatten(), one.call);
+            let on_failure = one.on_failure;
+            if on_failure == OnFailure::Continue && failure::answered_in_json(&run) {
+                run.exit_code = 0;
+            }
+            if let Some(failure) = failure::of(&run, one.handler, event, on_failure) {
+                let refused = on_failure.refuses(event, &failure);
+                self.emit("hook:error", json!({"name": error_name, "error": failure.text()}));
+                self.tell(&payload["session_id"], event, one.handler, &failure, refused);
+                if refused {
+                    // Another part of this call may have been refused already, with a better reason.
+                    if !agg.blocked {
+                        agg.fail_closed(event, &failure.text());
+                    }
+                    return agg;
+                }
+                if !failure.answered {
+                    continue;
+                }
+            }
+            let mut parsed = parse_handler_output(&run, event);
+            if group.claude && event == "PreToolUse" {
+                parsed.updated_tool_name = None;
+                if let Some(context) = parsed.additional_context.take().filter(|s| !s.is_empty()) {
+                    agg.claude_context.push(context);
+                }
+                if parsed.allow {
+                    agg.allow = true;
+                    append_reason(&mut agg.allow_reason, parsed.reason.as_deref());
+                }
+                if let Some(update) = parsed.updated_input.take()
+                    && let Some(call) = call
+                {
+                    // The first change stands. One of Coy's own hooks may have given the call any shape.
+                    let changed = agg.updated_input.is_some() && (rewritten.is_empty() || rewritten.contains(&i));
+                    let original = agg.updated_input.as_ref().unwrap_or(&payload["tool_input"]);
+                    let ignored = if changed {
+                        Some("ignored updatedInput: an earlier hook has changed this call")
+                    } else if let Some(new) = call.rewrite(original, update) {
+                        agg.updated_input = Some(new);
+                        rewritten.insert(i);
+                        None
                     } else {
-                        let Some(run) = self.run_one(handler, kind, event, actual, loaded).await else { continue };
-                        run
+                        Some("ignored updatedInput: no lossless mapping to this Coy call")
                     };
-                    let what = ["command", "url", "type"].iter().find_map(|k| handler.raw[*k].as_str().filter(|s| !s.is_empty())).unwrap_or_default();
-                    if let Some(failure) = run_failure(&run, &rules::shell_count_for(handler), what) {
-                        self.emit("hook:error", json!({"name": error_name, "error": failure}));
-                        if event == "PreToolUse" {
-                            agg.fail_closed(&failure);
-                            return agg;
-                        }
-                        continue;
-                    }
-                    let mut parsed = parse_handler_output(&run, event);
-                    if group.claude && event == "PreToolUse" {
-                        parsed.updated_tool_name = None;
-                        if let Some(context) = parsed.additional_context.take().filter(|s| !s.is_empty()) {
-                            agg.claude_context.push(context);
-                        }
-                        if parsed.allow {
-                            agg.allow = true;
-                            append_reason(&mut agg.allow_reason, parsed.reason.as_deref());
-                        }
-                        if let Some(update) = parsed.updated_input.take()
-                            && let Some(call) = call
-                        {
-                            let original = agg.updated_input.as_ref().unwrap_or(&payload["tool_input"]);
-                            if let Some(new) = call.rewrite(original, update) {
-                                if (agg.updated_input.is_none() || !rewritten.is_empty()) && rewritten.insert(i) {
-                                    agg.updated_input = Some(new);
-                                }
-                            } else {
-                                self.emit("hook:error", json!({"name":error_name, "error":"ignored updatedInput: no lossless mapping to this Coy call"}));
-                            }
-                        }
-                        if agg.blocked && parsed.block {
-                            append_reason(&mut agg.reason, parsed.reason.as_deref());
-                        }
-                        if agg.ask {
-                            append_reason(&mut agg.ask_reason, parsed.ask_reason.as_deref());
-                        }
-                    }
-                    if group.claude && parsed.updated_input.is_none() && agg.updated_input.is_some() && !parsed.block && agg.reason.is_none() {
-                        agg.reason = parsed.reason.clone();
-                    }
-                    agg.fold(parsed);
-                    if agg.blocked && short_circuit && (!group.claude || calls.len() <= 1) {
-                        return agg;
+                    if let Some(error) = ignored {
+                        self.emit("hook:error", json!({"name":error_name, "error":error}));
                     }
                 }
+                if agg.blocked && parsed.block {
+                    append_reason(&mut agg.reason, parsed.reason.as_deref());
+                }
+                if agg.ask {
+                    append_reason(&mut agg.ask_reason, parsed.ask_reason.as_deref());
+                }
+            }
+            if group.claude && parsed.updated_input.is_none() && agg.updated_input.is_some() && !parsed.block && agg.reason.is_none() {
+                agg.reason = parsed.reason.clone();
+            }
+            agg.fold(parsed);
+            if agg.blocked && short_circuit && (!group.claude || projected.len() <= 1) {
+                return agg;
             }
         }
         agg
@@ -297,12 +428,20 @@ mod tests {
     async fn stop_reads_only_the_current_turns_assistant_text() {
         let dir = tempfile::tempdir().unwrap();
         let transcript = dir.path().join("s.log.jsonl");
-        let mut messages = vec![json!({"role":"assistant", "content":"previous"}), json!({"role":"user", "content":"question"})];
-        let write = |messages: &[Value]| std::fs::write(&transcript, format!("{{}}\n{}\n", json!({"t":"compacted", "messages":messages}))).unwrap();
-        write(&messages);
+        let record = |kind: &str, content: Value| json!({"type":kind, "message":{"role":kind, "content":content}});
+        let mut records = vec![record("assistant", json!([{"type":"text", "text":"previous"}])), record("user", json!("question"))];
+        let write = |records: &[Value]| {
+            let lines: String = records.iter().map(|record| format!("{record}\n")).collect();
+            std::fs::write(&transcript, lines).unwrap();
+        };
+        write(&records);
         assert_eq!(last_answer(&transcript), None);
-        messages.push(json!({"role":"assistant", "content":[{"type":"thinking", "text":"private"}, {"type":"text", "text":"answer"}]}));
-        write(&messages);
+        records.push(record("assistant", json!([{"type":"text", "text":"answer"}])));
+        // The answer is found before what comes after it, however much that is, and thinking is not taken for it.
+        records.push(record("assistant", json!([{"type":"tool_use", "id":"c", "name":"Read", "input":{}}])));
+        records.push(record("user", json!([{"type":"tool_result", "tool_use_id":"c", "content":"x".repeat(TAIL_BYTES as usize * 9)}])));
+        records.push(record("assistant", json!([{"type":"thinking", "thinking":"private"}])));
+        write(&records);
         let mut payload = json!({"session_id":"s", "transcript_path":transcript, "stop_hook_active":true});
         let common = HookCommon { model: Some("model".into()), ..Default::default() };
         common_fields(dir.path(), "Stop", &mut payload, &common).await;

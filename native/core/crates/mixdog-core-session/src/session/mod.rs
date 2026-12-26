@@ -37,6 +37,7 @@ pub mod cache_gone;
 mod cards;
 #[cfg(test)]
 mod channel_notification_tests;
+mod claude_transcript;
 pub mod close;
 #[cfg(test)]
 mod completion_card_tests;

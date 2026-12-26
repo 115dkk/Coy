@@ -1582,6 +1582,22 @@ impl McpServer {
         self.map_output(&result).await
     }
 
+    /// The text of [`call_tool_bound_in`](Self::call_tool_bound_in)'s answer as the server gave it, for a caller that reads it
+    /// and does not show it: nothing is cut out of it.
+    pub(crate) async fn call_tool_whole_in(
+        self: &Arc<Self>,
+        scope: &str,
+        owner: &str,
+        tool: &str,
+        arguments: Value,
+        cancel: &CancellationToken,
+        account: Option<&mixdog_core_api::domain::tool::ConnectorAccountBinding>,
+    ) -> Result<ToolOutput, CallError> {
+        let delivery = CallDelivery { account: account.cloned(), ..Default::default() };
+        let result = self.call_raw_through(&self.gate_in(scope), owner, tool, arguments, cancel, None, &delivery).await?;
+        self.map_output_within(&result, OutputPolicy { max_bytes: usize::MAX, max_lines: usize::MAX, ..self.policy }).await
+    }
+
     /// `setMcpScopeRoot` (mcp/client.mjs:1603) for this server: the folder its scope works in now. A server that
     /// follows its scope advertises it as its root and, while connected, is told when it changed
     /// (`notifications/roots/list_changed`); the connection and its tools stay as they are. Any other server ignores it.
@@ -1852,12 +1868,16 @@ impl McpServer {
     }
 
     async fn map_output(&self, result: &Value) -> Result<ToolOutput, CallError> {
+        self.map_output_within(result, self.policy).await
+    }
+
+    async fn map_output_within(&self, result: &Value, policy: OutputPolicy) -> Result<ToolOutput, CallError> {
         let scrubbed = is_reported(result).then(|| {
             let mut copy = result.clone();
             self.scrub_reported(&mut copy);
             copy
         });
-        map_call_result(scrubbed.as_ref().unwrap_or(result), self.policy, &self.spiller).await.map_err(|mut reported| {
+        map_call_result(scrubbed.as_ref().unwrap_or(result), policy, &self.spiller).await.map_err(|mut reported| {
             reported.text = self.scrub(&reported.text);
             CallError::Reported(reported)
         })
