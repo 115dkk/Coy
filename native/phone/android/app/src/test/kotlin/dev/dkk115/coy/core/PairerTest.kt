@@ -3,7 +3,9 @@ package dev.dkk115.coy.core
 import dev.dkk115.coy.FakeBook
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -28,11 +30,25 @@ class PairerTest {
     fun `from the code over the digits to the computer`() = runTest {
         val pairer = pairer()
         assertEquals(Pairing.Reaching, after(pairer) { pairer.read(CODE) })
-        assertEquals(Pairing.Comparing("482913"), after(pairer) { book.digits.complete("482913") })
+        assertEquals("nobody may have to type them", Pairing.Reaching, after(pairer) { book.digits.complete("482913") })
+        assertEquals(Pairing.Comparing("482913"), after(pairer) { advanceTimeBy(500) })
         assertEquals("the person at the computer decides, and nobody else", emptyList<Paired>(), new)
         val done = after(pairer) { book.verdict.complete(Unit) }
         assertEquals(Pairing.Done(new.single()), done)
         assertEquals("Office", new.single().name)
+    }
+
+    @Test
+    fun `digits that the computer does not ask for are never seen`() = runTest {
+        val pairer = pairer()
+        val seen = ArrayList<Pairing>()
+        backgroundScope.launch { pairer.state.collect(seen::add) }
+        after(pairer) { pairer.read(CODE) }
+        after(pairer) { book.digits.complete("482913") }
+        after(pairer) { advanceTimeBy(100) }
+        after(pairer) { book.verdict.complete(Unit) }
+        after(pairer) { advanceTimeBy(1_000) }
+        assertEquals(listOf(Pairing.Scanning(), Pairing.Reaching, Pairing.Done(new.single())), seen)
     }
 
     @Test

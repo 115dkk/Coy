@@ -27,7 +27,9 @@ private const val OTHER_SEEN_MS = 2_500L
 /** The page for USB tethering. It has no name in Android's documentation: where it is missing, the page above it is opened. */
 private fun openTethering(context: Context) {
     val pages = listOf("android.settings.TETHER_SETTINGS", Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS)
-    pages.any { runCatching { context.startActivity(Intent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+    for (page in pages) {
+        if (runCatching { context.startActivity(Intent(page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
 }
 
 /** [onLeave]: the person goes back. [onDone]: there is a new computer. */

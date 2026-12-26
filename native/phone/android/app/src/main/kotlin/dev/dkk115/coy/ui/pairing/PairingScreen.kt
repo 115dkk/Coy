@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -271,7 +272,8 @@ private fun ColumnScope.Scanning(other: Boolean, cable: Boolean, onCable: () -> 
             if (cable) {
                 Text(text(R.string.cable_on), color = Coy.colors.success, style = Type.body.breaking)
             } else {
-                Act(text(R.string.by_cable), onCable, look = Look.Bare)
+                // Its words begin where the others do. What can be touched reaches further out.
+                Act(text(R.string.by_cable), onCable, Modifier.offset(x = (-16).dp), Look.Bare)
             }
         }
     }

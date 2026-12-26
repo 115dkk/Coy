@@ -248,8 +248,15 @@ class Pictures(private val name: String, private val held: Held) {
             if (wide) Panes(list) { Beside() } else list()
         }
 
-        private fun pairing(sight: Sight = Sight.On, refused: Boolean = false, notes: Boolean = false, state: Shown.() -> Pairing): Screen = { shown, _ ->
-            PairingScreen(remember { shown.state() }, sight, refused, notes, PairingActions()) { SeenCode(it) }
+        private fun pairing(
+            sight: Sight = Sight.On,
+            refused: Boolean = false,
+            notes: Boolean = false,
+            cable: Boolean = false,
+            byCable: Boolean = false,
+            state: Shown.() -> Pairing,
+        ): Screen = { shown, _ ->
+            PairingScreen(remember { shown.state() }, sight, refused, notes, PairingActions(), cable = cable, byCable = byCable) { SeenCode(it) }
         }
 
         private fun talk(typed: String = "", state: Shown.() -> Talk): Screen = { shown, wide ->
@@ -490,6 +497,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "settings-no-lock" to settings(lockable = false),
                 "computer" to computer { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
                 "computer-outside" to computer { ComputerFacts(name, null, "0.8.0", null, firstConnected, from = From.Outside) },
+                "computer-cable" to computer { ComputerFacts(name, null, "0.9.0", null, firstConnected, from = From.Cable) },
                 "computer-away" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected) },
                 "computer-removed" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected, mustPair = true) },
                 "computer-removing" to computer(asks = true) { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
@@ -503,6 +511,8 @@ class Pictures(private val name: String, private val held: Held) {
                 "welcome-newer" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Newer) },
                 "pair-scanning" to pairing { Pairing.Scanning() },
                 "pair-other" to pairing { Pairing.Scanning(other = true) },
+                "pair-cable" to pairing(byCable = true) { Pairing.Scanning() },
+                "pair-cable-on" to pairing(cable = true) { Pairing.Scanning() },
                 "pair-camera" to pairing(Sight.Asks) { Pairing.Scanning() },
                 "pair-camera-refused" to pairing(Sight.Refused) { Pairing.Scanning() },
                 "pair-camera-broken" to pairing(Sight.Broken) { Pairing.Scanning() },

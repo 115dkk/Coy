@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 
 /** A computer is connected in the app as it is; the camera is the one thing that a test plays. */
 @RunWith(RobolectricTestRunner::class)
@@ -33,6 +34,13 @@ class PairingTest {
     private fun settle() = repeat(3) {
         shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()
+    }
+
+    /** The digits are there, and the computer does not answer without them. */
+    private fun digits() {
+        app.book.digits.complete("482913")
+        shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
+        settle()
     }
 
     private fun tap(text: String) {
@@ -57,8 +65,7 @@ class PairingTest {
         tap("Connect a computer")
         camera("coy-pair:1:Office")
         rule.onNodeWithText("Connecting to the computer").assertIsDisplayed()
-        app.book.digits.complete("482913")
-        settle()
+        digits()
         rule.onNodeWithContentDescription("4, 8, 2, 9, 1, 3").assertIsDisplayed()
         rule.activityRule.scenario.recreate()
         settle()
@@ -79,8 +86,7 @@ class PairingTest {
         settle()
         tap("Connect a computer")
         camera("coy-pair:1:Office")
-        app.book.digits.complete("482913")
-        settle()
+        digits()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         settle()
         assertEquals(listOf("Office"), app.book.cancelled)

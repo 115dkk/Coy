@@ -3,6 +3,9 @@ package dev.dkk115.coy.core
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,7 +21,7 @@ sealed interface Pairing {
 
     data object Reaching : Pairing
 
-    /** Both show [code], and the person says at the computer whether it is the same. */
+    /** The phone shows [code], and the person types it at the computer. */
     data class Comparing(val code: String) : Pairing
 
     data class Done(val computer: Paired) : Pairing
@@ -90,8 +93,17 @@ class Pairer(
 
     private suspend fun connect(one: PairingTry) {
         now.value = Pairing.Reaching
-        now.value = Pairing.Comparing(one.compare())
-        val computer = one.finish()
+        val code = one.compare()
+        val computer =
+            coroutineScope {
+                // At the cable the computer is sure by itself and answers at once: digits that nobody is to type would only flash.
+                val showing =
+                    launch {
+                        delay(AT_ONCE_MS)
+                        now.value = Pairing.Comparing(code)
+                    }
+                one.finish().also { showing.cancelAndJoin() }
+            }
         trying = null
         onPaired(computer)
         now.value = Pairing.Done(computer)
@@ -133,6 +145,8 @@ class Pairer(
         /** What the codes of all versions of Coy begin with, and that of the one that this app reads. */
         const val ANY_VERSION = "coy-pair:"
         const val THIS_VERSION = "coy-pair:1:"
+
+        const val AT_ONCE_MS = 400L
     }
 }
 
