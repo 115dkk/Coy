@@ -1,0 +1,515 @@
+// Run with COY_GECKO_DIR pointing at an unpacked ESR. Nothing here needs a network outside this computer.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as http } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const gecko = process.env.COY_GECKO_DIR;
+const windows = process.platform === 'win32';
+const site = 'http://127.0.0.1:8123';
+const size = { width: 640, height: 480, scale: 1 };
+const html = `<!doctype html><meta charset="utf-8"><title>loaded</title><link rel="icon" href="/badge.png">
+<style>body{margin:0;background:#123456;height:1700px}body>*{display:block;height:40px;width:200px;box-sizing:border-box}</style>
+<input oninput="document.title=this.value"
+  onpaste="if(event.clipboardData.getData('text/plain')==='prevent'){event.preventDefault();document.title='prevented'}">
+<a href="/next" target="_blank">new</a>
+<select onchange="document.title=this.value"><optgroup label="group"><option>one<option>two</optgroup></select>
+<button onclick="document.title=prompt('Question','initial') || 'left'">ask</button>
+<input type=file accept=".txt" onchange="document.title=this.files[0].name">
+<button onclick="window.open('/new')">open</button>
+<button onclick="this.style.background='red'">red</button>
+<select multiple onchange="document.title=Array.from(this.selectedOptions,o=>o.label).join()">
+  <optgroup label="list"><option>A<option>B<option disabled>C</optgroup></select>
+<button onclick="alert('hello');document.title=confirm('sure?')?'yes':'no'">dialogs</button>
+<a href="mailto:test@example.invalid">mail</a>
+<button onclick="document.title='armed';onbeforeunload=()=>true">arm</button>`;
+
+async function start(t) {
+  const home = mkdtempSync(join(tmpdir(), 'coy-scripts-'));
+  const profile = join(home, 'profile');
+  const frames = join(home, 'frames');
+  const parent = join(resolve(gecko), 'coy-gecko-app');
+  let own, app;
+  const key = randomBytes(32).toString('hex');
+  const hosts = [];
+  const messages = [];
+  const sockets = new Set();
+  let child, closed, link, log = '';
+  // The proxy is also the fixture server. No name or address sent here is ever dialled.
+  const proxy = http((request, response) => {
+    hosts.push(request.headers.host);
+    const url = new URL(request.url);
+    if (url.pathname === '/links') {
+      return response.end(`<title>links</title><input value="one two three" style="font:20px monospace;width:350px;height:40px">
+        <button onclick="location.href='mailto:test@example.invalid'">mail</button>`);
+    }
+    if (url.pathname === '/redirect') return response.writeHead(302, { Location: `${site}/next` }).end();
+    if (url.pathname === '/reset') return response.socket.destroy();
+    if (url.pathname === '/auth') return response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="test"' }).end('<title>denied</title>');
+    if (url.pathname === '/download') return response.writeHead(200, { 'Content-Disposition': 'attachment; filename=never.txt' }).end('no');
+    if (url.pathname === '/cross') {
+      return response.end(`<title>cross</title><body style="margin:0">
+        <iframe style="position:absolute;left:100px;top:100px;border:none" src="http://127.0.0.2:8123/"></iframe>`);
+    }
+    if (url.pathname === '/still') {
+      return response.writeHead(200, { 'Cross-Origin-Opener-Policy': 'same-origin', 'Content-Type': 'text/html' }).end(`<!doctype html>
+        <title>still</title><style>body{background:#123456;margin:0;height:1600px}div{position:absolute;left:200px;top:200px;width:32px;height:32px}</style>
+        <div></div><script>onkeydown=()=>document.querySelector('div').style.background='red'</script>`);
+    }
+    if (url.pathname === '/policy') {
+      return response.end(`<title>policy</title><script>
+        document.title=[navigator.geolocation,window.RTCPeerConnection,window.Notification,document.fullscreenEnabled,
+          document.createElement('canvas').getContext('webgl')].map(Boolean).join();</script>`);
+    }
+    if (url.pathname === '/missing') return response.writeHead(403, { 'Coy-Why': 'name' }).end();
+    if (url.pathname === '/next') return response.end('<title>next</title>');
+    if (url.pathname === '/languages') {
+      response.setHeader('Content-Type', 'text/html');
+      return response.end(`<script>document.title=JSON.stringify([navigator.languages,navigator.userAgent,'${request.headers['accept-language']}'])</script>`);
+    }
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+  });
+  proxy.on('connect', (request, socket) => {
+    hosts.push(request.url);
+    if (request.url === '127.0.0.1:8831') {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      socket.once('data', data => {
+        const key = /Sec-WebSocket-Key: (.*)/i.exec(data.toString())[1].trim();
+        const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+        socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+        socket.once('data', () => socket.end());
+      });
+      return;
+    }
+    socket.end('HTTP/1.1 403 Forbidden\r\nCoy-Why: home\r\n\r\n');
+  });
+  const server = createServer(socket => {
+    sockets.add(socket);
+    socket.on('error', () => {});
+    socket.on('close', () => sockets.delete(socket));
+    let start = Buffer.alloc(0);
+    function first(part) {
+      start = Buffer.concat([start, part]);
+      const end = start.indexOf(10);
+      if (end < 0) return;
+      socket.off('data', first);
+      if (start.toString('utf8', 0, end) !== `COY ${key}`) {
+        socket.unshift(start);
+        proxy.emit('connection', socket);
+        return;
+      }
+      assert(!link);
+      link = socket;
+      let rest = '';
+      socket.unshift(start.subarray(end + 1));
+      socket.setEncoding('utf8');
+      socket.on('data', chunk => {
+        const lines = (rest + chunk).split('\n');
+        rest = lines.pop();
+        for (const line of lines) {
+          const message = JSON.parse(line);
+          if (process.env.COY_TEST_LOG) console.log(line);
+          messages.push(message);
+        }
+      });
+    }
+    socket.on('data', first);
+  });
+  t.after(async () => {
+    if (closed) {
+      if (link?.writable) link.end('{"type":"end"}\n');
+      const timer = setTimeout(() => child.kill('SIGKILL'), 4000);
+      await closed;
+      clearTimeout(timer);
+    }
+    for (const socket of sockets) socket.destroy();
+    server.close();
+    rmSync(home, { recursive: true, force: true });
+    if (app) rmSync(app, { recursive: true, force: true });
+    if (own) {
+      try { rmdirSync(parent); } catch (error) {
+        if (error.code !== 'ENOTEMPTY') throw error;
+      }
+    }
+  });
+  own = !!mkdirSync(parent, { recursive: true });
+  app = mkdtempSync(join(parent, 'test-'));
+  cpSync(new URL('../app/', import.meta.url), app, { recursive: true });
+  mkdirSync(profile);
+  writeFileSync(frames, Buffer.alloc(16 * 1024 * 1024));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const env = {
+    ...process.env, COY_GECKO_KEY: key, COY_GECKO_AT: `127.0.0.1:${server.address().port}`, COY_GECKO_LANGUAGES: 'ko,en-US,en',
+    MOZ_HEADLESS: '1', MOZ_CRASHREPORTER_DISABLE: '1', HOME: home, TMPDIR: home, TEMP: home, TMP: home,
+  };
+  child = spawn(join(resolve(gecko), windows ? 'firefox.exe' : 'firefox-bin'),
+    ['-app', join(app, 'application.ini'), '-no-remote', '-profile', profile], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  closed = once(child, 'close');
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => {
+    log = (log + chunk).slice(-4000);
+    if (process.env.COY_TEST_LOG) process.stderr.write(chunk);
+  });
+  const send = (type, fields = {}) => link.write(JSON.stringify({ ...(!['connect', 'end'].includes(type) && { page: 1 }), type, ...fields }) + '\n');
+  const take = async (type, matches = () => true) => {
+    const end = Date.now() + 4500;
+    while (Date.now() < end && child.exitCode === null && !child.signalCode) {
+      const index = messages.findIndex(message => message.type === type && matches(message));
+      if (index >= 0) return messages.splice(index, 1)[0];
+      await wait(10);
+    }
+    assert.fail(`No ${type}. ${JSON.stringify(messages.slice(-6))}\n${log}`);
+  };
+  const click = (y, button = 0, x = 25, clicks = 1) => {
+    for (const kind of ['move', 'down', 'up']) send('pointer', { x, y, button, kind, clicks, modifiers: 0 });
+  };
+  const keypress = (key, modifiers = 0) => {
+    for (const down of [true, false]) send('key', { key, down, modifiers, text: !modifiers && key.length === 1 ? key : '' });
+  };
+  assert.match((await take('ready')).gecko, /^153\./);
+  const seen = ({ number }) => send('seen', { number });
+  const title = text => take('facts', m => m.title === text && !m.loading);
+  const open = async (path = '/') => {
+    send('open', { url: site + path, frames, ...size });
+    const facts = await take('facts', m => !m.loading && m.url === site + path);
+    send('visible', { on: true });
+    send('focus', { on: true });
+    await wait(200); // Let the compositor build its hit test tree before sending input.
+    return facts;
+  };
+  async function end(disconnect = false) {
+    const start = Date.now();
+    if (disconnect) link.destroy();
+    else send('end');
+    const timer = setTimeout(() => child.kill('SIGKILL'), 4000);
+    const [code] = await closed;
+    clearTimeout(timer);
+    assert.equal(code, 0);
+    assert(Date.now() - start < 4000);
+    assert(existsSync(join(profile, 'prefs.js')));
+  }
+  return { send, take, click, keypress, hosts, messages, frames, profile, child, home, open, title, seen, end };
+}
+
+const options = { skip: !gecko && 'Set COY_GECKO_DIR to an unpacked Firefox ESR', timeout: 55000 };
+
+
+test('An empty profile at rest asks nobody, and disconnect writes the profile', options, async t => {
+  const { send, take, seen, frames, messages, hosts, end } = await start(t);
+  send('open', { url: 'about:blank', frames, ...size });
+  send('visible', { on: true });
+  seen(await take('frame'));
+  await wait(800);
+  for (const m of messages.splice(0)) if (m.type === 'frame') seen(m);
+  await wait(2000);
+  assert.deepEqual(hosts, []);
+  assert(!messages.some(m => m.type === 'frame'));
+  await end(true);
+});
+
+test('HTTP and WebSocket probes reach only the proxy, even for loopback', options, async t => {
+  const { send, take, hosts, end } = await start(t);
+  for (const [id, url, ok] of [[1, site, true], [2, `${site}/missing`, false], [3, 'ws://127.0.0.1:8831/', true], [4, 'ws://localhost:8135/', false]]) {
+    send('connect', { id, url });
+    assert.equal((await take('connected', m => m.id === id)).ok, ok, url);
+  }
+  assert.deepEqual(hosts, ['127.0.0.1:8123', '127.0.0.1:8123', '127.0.0.1:8831', 'localhost:8135']);
+  await end();
+});
+
+test('The browser identifies as ESR, speaks the requested languages and withholds devices', options, async t => {
+  const { open, send, title, end } = await start(t);
+  const [languages, ua, header] = JSON.parse((await open('/languages')).title);
+  assert.deepEqual(languages, ['ko', 'en-US', 'en']);
+  assert.match(header, /^ko,en-US;q=0.9,en;q=0.8$/);
+  assert.match(ua, /Gecko\/20100101 Firefox\/153\.0$/);
+  assert.doesNotMatch(ua, /coy/i);
+  send('navigate', { url: site + '/policy' });
+  await title('false,false,false,false,false');
+  await end();
+});
+
+test('BGRA, damage, back pressure, hidden pages, scale and resize', options, async t => {
+  const { send, take, seen, frames, messages, keypress, end } = await start(t);
+  const pixel = (x, y, width = 640) => readFileSync(frames).readUInt32BE(4 * (y * width + x));
+  send('open', { url: site + '/still', frames, ...size });
+  await take('facts', m => m.title === 'still' && !m.loading);
+  await wait(150);
+  assert(!messages.some(m => m.type === 'frame'));
+  send('visible', { on: true });
+  send('focus', { on: true });
+  let frame = await take('frame');
+  assert.equal(frame.w * frame.h, 640 * 480);
+  for (let i = 0; i < 3 && pixel(639, 479) !== 0x563412ff; i++) {
+    seen(frame);
+    frame = await take('frame');
+  }
+  assert.equal(pixel(639, 479), 0x563412ff, 'no outer scroll bar');
+  keypress('a');
+  send('seen', { number: frame.number + 1 });
+  await wait(150);
+  assert.equal(pixel(205, 205), 0x563412ff);
+  assert(!messages.some(m => m.type === 'frame'));
+  seen(frame);
+  frame = await take('frame');
+  assert.deepEqual([frame.x, frame.y, frame.w, frame.h], [200, 200, 32, 32]);
+  assert.equal(pixel(205, 205), 0x0000ffff);
+  send('resize', { width: 1280, height: 800, scale: 2 });
+  await take('extent', m => m.viewWidth === 640 && m.viewHeight === 400);
+  assert.equal(pixel(205, 205), 0x0000ffff);
+  seen(frame);
+  frame = await take('frame');
+  assert.deepEqual([frame.width, frame.height, frame.w, frame.h], [1280, 800, 1280, 800]);
+  assert.equal(pixel(410, 410, 1280), 0x0000ffff);
+  send('visible', { on: false });
+  seen(frame);
+  send('resize', { width: 503, height: 401, scale: 1.5 });
+  await wait(200);
+  assert(!messages.some(m => m.type === 'frame'));
+  send('visible', { on: true });
+  frame = await take('frame');
+  assert.deepEqual([frame.width, frame.height, frame.w, frame.h], [503, 401, 503, 401]);
+  await end();
+});
+
+test('The wheel, scrolling to the same place twice, and zoom use logical pixels', options, async t => {
+  const { open, send, take, end } = await start(t);
+  await open('/still');
+  send('wheel', { x: 300, y: 200, dx: 0, dy: 200, modifiers: 0 });
+  await take('extent', m => m.y > 0);
+  await wait(300);
+  send('zoom', { percent: 125 });
+  await take('extent', m => m.percent === 125 && m.height === 1600 && m.viewWidth === 512 && m.viewHeight === 384);
+  for (let i = 0; i < 2; i++) {
+    send('scrollTo', { x: 0, y: 600 });
+    await take('extent', m => m.y === 600 && m.percent === 125);
+  }
+  await end();
+});
+
+test('Composition, clipboard events, selection, undo and redo', options, async t => {
+  const { open, send, take, click, keypress, title, end } = await start(t);
+  await open();
+  click(20);
+  await take('caret', m => m.height > 0);
+  for (const text of ['ㅎ', '하', '한']) {
+    send('compose', { text, selection: [0, 1] });
+    await title(text);
+  }
+  send('commit', { text: '한' });
+  send('compose', { text: 'ㄱ', selection: null });
+  await title('한ㄱ');
+  click(20, 0, 350);
+  await take('caret', m => !('x' in m));
+  click(20);
+  await take('caret', m => m.height > 0);
+  keypress('a', 1);
+  keypress('c', 1);
+  assert.equal((await take('copied')).text, '한ㄱ');
+  send('paste', { text: 'prevent' });
+  await title('prevented');
+  send('paste', { text: 'one two' });
+  await title('one two');
+  keypress('Backspace', 1);
+  await title('one');
+  keypress('z', 1);
+  await title('one two');
+  keypress('y', 1);
+  await title('one');
+  keypress('a', 1);
+  keypress('x', 1);
+  assert.equal((await take('copied')).text, 'one ');
+  await end();
+});
+
+test('A field inside another site reports the caret relative to the outer window', options, async t => {
+  const { open, take, click, send, end } = await start(t);
+  await open('/cross');
+  click(120, 0, 120);
+  const caret = await take('caret', m => m.x >= 100 && m.y >= 100);
+  send('compose', { text: '한', selection: null });
+  await take('caret', m => m.x > caret.x);
+  send('commit', { text: '' });
+  await take('caret', m => m.x === caret.x);
+  await end();
+});
+
+test('Dialogs resume on answer, leave, beforeunload and close', options, async t => {
+  const { open, send, take, click, title, end } = await start(t);
+  await open();
+  click(140);
+  const prompt = await take('dialog');
+  assert.equal(prompt.kind, 'prompt');
+  assert.equal(prompt.value, 'initial');
+  send('answer', { id: prompt.id, accept: true, text: '한' });
+  await title('한');
+  click(340);
+  send('leave', { id: (await take('dialog', m => m.kind === 'alert')).id });
+  send('leave', { id: (await take('dialog', m => m.kind === 'confirm')).id });
+  await title('no');
+  click(420);
+  await title('armed');
+  send('navigate', { url: site + '/next' });
+  send('leave', { id: (await take('dialog', m => m.kind === 'confirm')).id });
+  await wait(150);
+  click(140);
+  const { id } = await take('dialog');
+  send('close');
+  await take('gone', m => m.id === id);
+  await end();
+});
+
+test('Grouped choices use option indices and file selection reaches the page', options, async t => {
+  const { open, send, click, take, title, home, end } = await start(t);
+  await open();
+  click(100);
+  const list = await take('choice');
+  assert(!list.multiple && list.rows[0].heading && list.rows[1].within && list.rows[1].chosen);
+  send('choose', { id: list.id, options: [1] });
+  await title('two');
+  click(300);
+  const many = await take('choice');
+  assert(many.multiple && many.rows.at(-1).disabled);
+  send('choose', { id: many.id, options: [0, 1] });
+  await title('A,B');
+  click(180);
+  const files = await take('files');
+  assert.deepEqual(files.kinds, ['txt']);
+  const path = join(home, 'picked.txt');
+  writeFileSync(path, 'chosen');
+  send('picked', { id: files.id, paths: [path] });
+  await title('picked.txt');
+  await end();
+});
+
+test('A right click, a middle click, a new window and an external scheme', options, async t => {
+  const { open, click, take, send, end } = await start(t);
+  await open();
+  click(60, 2);
+  const menu = await take('menu');
+  assert.equal(menu.link, site + '/next');
+  send('leave', { id: menu.id });
+  for (const button of [1, 0]) {
+    click(60, button);
+    assert.equal((await take('opens')).url, site + '/next');
+  }
+  click(220);
+  assert.equal((await take('opens')).url, site + '/new');
+  click(380);
+  await take('leads', m => m.url.startsWith('mailto:'));
+  await end();
+});
+
+test('History, redirects, icons, proxy refusals, broken connections and recovery', options, async t => {
+  const { open, take, title, send, messages, end } = await start(t);
+  assert.equal((await open()).icon, site + '/badge.png');
+  send('navigate', { url: site + '/redirect' });
+  for (const path of ['/redirect', '/next']) await take('leads', m => m.url === site + path);
+  assert((await title('next')).back);
+  send('back');
+  await take('facts', m => m.title === 'loaded' && m.forward);
+  send('forward');
+  await title('next');
+  send('reload');
+  await title('next');
+  send('navigate', { url: site + '/auth' });
+  await title('denied');
+  send('navigate', { url: site + '/download' });
+  await wait(200);
+  assert(!messages.some(m => ['dialog', 'files'].includes(m.type)));
+  for (const [path, why] of [['/missing', 'name'], ['/reset', 'broken']]) {
+    send('navigate', { url: site + path });
+    const facts = await take('facts', m => m.missing?.why === why && !m.loading);
+    assert.equal(facts.url, site + path);
+    assert.equal(facts.missing.at, site);
+    await wait(150);
+  }
+  send('navigate', { url: site + '/' });
+  await title('loaded');
+  await end();
+});
+
+// On Linux the content process is a child of Gecko's fork server. Never pick one
+// from another browser, even if two copies of the tests happen to run at once.
+function contents(parent) {
+  const children = new Map();
+  const names = new Map();
+  for (const entry of readdirSync('/proc')) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const status = readFileSync(`/proc/${entry}/status`, 'utf8');
+      const pid = Number(entry);
+      const owner = Number(/^PPid:\s+(\d+)/m.exec(status)[1]);
+      if (!children.has(owner)) children.set(owner, []);
+      children.get(owner).push(pid);
+      names.set(pid, /^Name:\s+(.+)$/m.exec(status)[1]);
+    } catch { /* Already gone. */ }
+  }
+  const below = pid => (children.get(pid) ?? []).flatMap(child => [child, ...below(child)]);
+  return below(parent).filter(pid => names.get(pid).startsWith('Isolated Web Co'));
+}
+
+test('A new navigation replaces a dead page process', { ...options, skip: options.skip || windows && 'Needs procfs' }, async t => {
+  const { open, send, take, title, child, end } = await start(t);
+  await open();
+  const pages = contents(child.pid);
+  assert.equal(pages.length, 1);
+  process.kill(pages[0], 'SIGKILL');
+  await take('failed');
+  send('navigate', { url: site + '/next' });
+  await title('next');
+  await end();
+});
+
+test('Clicks, drag selection, edits and word movement reach the focused field', options, async t => {
+  const { open, send, take, click, keypress, end } = await start(t);
+  await open('/links');
+  click(25, 0, 69, 2);
+  await take('caret');
+  keypress('c', 1);
+  assert.equal((await take('copied')).text.trim(), 'two');
+  click(25, 0, 65, 3);
+  keypress('c', 1);
+  assert.equal((await take('copied')).text, 'one two three');
+  for (const [kind, x] of [['move', 11], ['down', 11], ['move', 47], ['up', 47]]) {
+    send('pointer', { x, y: 25, kind, button: 0, clicks: 1, modifiers: 0 });
+  }
+  keypress('c', 1);
+  assert.equal((await take('copied')).text, 'one');
+  keypress('End');
+  keypress('ArrowLeft', 5);
+  keypress('c', 1);
+  assert.equal((await take('copied')).text.trim(), 'three');
+  click(25, 2, 135);
+  const menu = await take('menu');
+  assert(menu.writes && menu.edits.includes('copy'));
+  send('edit', { id: menu.id, edit: 'copy' });
+  assert.equal((await take('copied')).text.trim(), 'three');
+  click(27, 0, 385);
+  await take('leads', m => m.url.startsWith('mailto:'));
+  await end();
+});
+
+test('Two windows have separate frames, navigation and questions', options, async t => {
+  const { open, send, take, click, home, title, end } = await start(t);
+  await open();
+  click(140);
+  const { id } = await take('dialog');
+  const frames = join(home, 'second');
+  writeFileSync(frames, Buffer.alloc(320 * 240 * 4));
+  send('open', { page: 2, url: site + '/next', frames, width: 320, height: 240, scale: 1 });
+  send('visible', { page: 2, on: true });
+  await take('facts', m => m.page === 2 && m.title === 'next' && !m.loading);
+  await take('frame', m => m.page === 2 && m.w === 320 && m.h === 240);
+  send('close', { page: 2 });
+  send('leave', { id });
+  await title('left');
+  await end();
+});
