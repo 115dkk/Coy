@@ -441,10 +441,10 @@ impl PullDocument {
 /// What is said of a commit that came after the one that the person has seen, over the button and in the question.
 const NEW_COMMIT: &str = "New commits have come since you looked.";
 
-/// What the question before a merge says: which request, which commit, from where into what, and how. `is_new` says that the person has seen
+/// What the question before a merge says: which request of which repository, which commit, from where into what, and how. `is_new` says that the person has seen
 /// another commit.
 pub(super) fn about_merge(looked: &Looked, way: Way, is_new: bool) -> More {
-    let sha = looked.sha.clone();
+    let (sha, repo) = (looked.sha.clone(), looked.repo.name.clone());
     let entry = looked.detail.entry.clone();
     let but = if let Stand::ReadyBut(words) = stand(&looked.detail, looked.repo.may_write) { Some(words) } else { None };
     Rc::new(move |cx| {
@@ -455,6 +455,7 @@ pub(super) fn about_merge(looked: &Looked, way: Way, is_new: bool) -> More {
         let from = h_flex().min_w_0().max_w_full().gap(px(6.)).child(icon(Lucide::GitBranch.into())).child(name(&entry.head));
         let into = h_flex().min_w_0().max_w_full().gap(px(6.)).child(icon(IconName::ArrowRight.into())).child(name(&entry.base));
         let branches = h_flex().w_full().flex_wrap().gap_x(px(8.)).gap_y(px(2.)).child(from).child(into);
+        let repo = h_flex().w_full().gap(px(6.)).child(icon(Lucide::FolderGit2.into())).child(name(&repo));
         let short = SharedString::from(sha.chars().take(7).collect::<String>());
         let commit = div().id("commit-to-merge").role(Role::Label).aria_label(format!("{} {short}", t(cx, "Commit"))).code_font(cx).child(short);
         let commit = h_flex().w_full().gap(px(6.)).child(icon(Lucide::GitCommitHorizontal.into())).child(commit.text_color(app.text));
@@ -462,7 +463,7 @@ pub(super) fn about_merge(looked: &Looked, way: Way, is_new: bool) -> More {
         let how = h_flex().w_full().gap(px(6.)).child(icon(Lucide::GitMerge.into())).child(div().text_color(app.text_soft).child(t(cx, way.label())));
         let but = but.map(|words| h_flex().w_full().gap(px(6.)).child(icon(IconName::Info.into())).child(div().text_color(app.text_soft).child(t(cx, words))));
         let lines = v_flex().w_full().gap(px(8.)).text_size(app.font_ui).line_height(app.line_ui);
-        lines.child(title).child(branches).child(commit).child(how).children(but).children(new).into_any_element()
+        lines.child(title).child(repo).child(branches).child(commit).child(how).children(but).children(new).into_any_element()
     })
 }
 

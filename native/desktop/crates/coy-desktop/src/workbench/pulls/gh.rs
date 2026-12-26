@@ -413,7 +413,9 @@ async fn lists(client: &Client, cwd: &str, branch: Option<String>, before: Optio
     if let Some(before) = before.filter(|before| before.branch == branch && branch.is_some()) {
         // One that is in a list as well is as new as that.
         let now = |entry: &Entry| categories.iter().flat_map(|list| &list.prs).find(|other| other.number == entry.number).cloned();
-        let of_branch = before.of_branch.clone().map(|entry| now(&entry).unwrap_or(entry));
+        // A new one that is open takes the place of one that is over.
+        let has_open = branch.as_ref().is_some_and(|branch| super::model::of_branch(&categories, branch).is_some());
+        let of_branch = before.of_branch.clone().filter(|_| !has_open).map(|entry| now(&entry).unwrap_or(entry));
         return Ok(Lists { categories, repo, of_branch, branch });
     }
     let missing = branch.clone().filter(|branch| *branch != repo.default_branch && super::model::of_branch(&categories, branch).is_none());
@@ -970,6 +972,10 @@ mod tests {
         assert!(of("theirs", None).await.0, "somebody else's branch of that name says nothing of this one");
         let (asked, again) = of("old", Some(lists.clone())).await;
         assert_eq!((asked, again.of_branch), (false, lists.of_branch.clone()), "it is looked for once");
+        // Somebody has opened a new one on GitHub since the last one was merged.
+        let before =
+            Lists { branch: Some("one".into()), of_branch: Some(Entry { head: "one".into(), state: "MERGED".into(), ..Entry::default() }), ..lists.clone() };
+        assert_eq!(of("one", Some(before)).await.1.of_branch, None, "the one in the list is that of the branch");
         assert!(of("other", Some(lists)).await.0, "and again for another branch");
     }
 

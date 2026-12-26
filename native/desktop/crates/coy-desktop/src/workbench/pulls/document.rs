@@ -209,7 +209,8 @@ pub(super) struct PullDocument {
     pub passed_open: bool,
     /// The pieces of the description, each with its text once it was drawn.
     pub text: Vec<(Piece, Option<Entity<TextViewState>>)>,
-    pub said: HashMap<usize, (String, Entity<TextViewState>)>,
+    /// The comments that were drawn: what each says, whether that is cut, and its text.
+    pub said: HashMap<usize, (String, bool, Entity<TextViewState>)>,
     pub rows: Vec<Row>,
     pub list: ListState,
     pub comment: Entity<TextareaState>,
@@ -455,7 +456,7 @@ impl PullDocument {
             };
             self.text = pieces(&looked.detail.body).into_iter().map(same).collect();
         }
-        self.said.retain(|at, (text, _)| looked.detail.timeline.get(*at).is_some_and(|said| said.body == *text));
+        self.said.retain(|at, (text, ..)| looked.detail.timeline.get(*at).is_some_and(|said| said.body == *text));
     }
 
     /// The files are those of a commit against a branch. Those that could not be read are tried again when all of the request is read.
@@ -836,9 +837,11 @@ impl PullDocument {
     /// The text of a comment, made when it is first drawn, and whether there is more of it on GitHub.
     pub fn said_text(&mut self, at: usize, cx: &mut Context<Self>) -> Option<(Entity<TextViewState>, bool)> {
         let said = self.looked.as_ref()?.detail.timeline.get(at).filter(|said| self.text_of(said))?;
-        let (body, piece) = (said.body.clone(), beginning(&said.body));
-        let text = self.said.entry(at).or_insert_with(|| (body, cx.new(|cx| TextViewState::markdown(&piece.text, cx)))).1.clone();
-        Some((text, piece.is_cut))
+        let (_, is_cut, text) = self.said.entry(at).or_insert_with(|| {
+            let piece = beginning(&said.body);
+            (said.body.clone(), piece.is_cut, cx.new(|cx| TextViewState::markdown(&piece.text, cx)))
+        });
+        Some((text.clone(), *is_cut))
     }
 
     /// The same for a piece of the description.

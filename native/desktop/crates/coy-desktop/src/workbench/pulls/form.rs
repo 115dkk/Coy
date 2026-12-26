@@ -264,6 +264,11 @@ impl NewPull {
         (entry.head == self.branch.as_ref()).then_some(entry.number)
     }
 
+    /// The branch of the form is the one that is checked out.
+    fn is_here(&self, cx: &App) -> bool {
+        self.status(cx).is_some_and(|status| Stands::of(status, &self.branch).here)
+    }
+
     /// Why GitHub cannot be asked, where that is set right in the view at the side.
     fn setup<'a>(&self, cx: &'a App) -> Option<&'a Refusal> {
         self.requests.read(cx).refused().filter(|refusal| refusal.is_of_setup())
@@ -275,7 +280,7 @@ impl NewPull {
             connected: self.core.is_some(),
             busy: self.doing.is_some() || self.is_open,
             lost: self.lost.is_some(),
-            here: self.status(cx).is_some_and(|status| Stands::of(status, &self.branch).here),
+            here: self.is_here(cx),
             base: self.base(cx).is_some(),
             title: !self.written(cx).0.trim().is_empty(),
             had: self.had(cx).is_some(),
@@ -311,6 +316,8 @@ impl NewPull {
                         super::super::open(&this.folder, Open::keep(DocumentKey::Pull { number: entry.number }), window, cx);
                         cx.emit(DocumentEvent::Close);
                     }
+                    // As soon as Git has told of the other branch, that is said over the button for as long as it is so.
+                    Err(Refusal::OtherBranch) if !this.is_here(cx) => {}
                     Err(refusal) => this.trouble = Some(refusal.words(cx)),
                 }
                 cx.notify();
@@ -386,6 +393,10 @@ impl Document for NewPull {
         }
         let repository = watch::repository(&self.folder, cx);
         let hears = cx.observe_in(&repository, window, |this, _, window, cx| {
+            if !this.is_here(cx) {
+                let of_branch = Refusal::OtherBranch.words(cx);
+                this.trouble.take_if(|trouble| *trouble == of_branch);
+            }
             this.fill(window, cx);
             cx.notify();
         });
