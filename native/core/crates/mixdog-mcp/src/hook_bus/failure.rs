@@ -238,6 +238,10 @@ pub(super) fn for_another_system(program: &Path) -> bool {
     read.is_ok() && foreign(&head, platforms::OS) && !(platforms::OS == "linux" && starts_programs_of_others())
 }
 
+    // Nothing but a file is opened: a pipe would wait for a writer, and the hook's time limit has not begun.
+    if !std::fs::metadata(program).is_ok_and(|meta| meta.is_file()) {
+        return false;
+    }
 fn foreign(head: &[u8], os: &str) -> bool {
     let (elf, windows) = (head.starts_with(b"\x7fELF"), head.starts_with(b"MZ"));
     let mac = [[0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]].iter().any(|magic| head.starts_with(magic));

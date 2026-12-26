@@ -270,6 +270,22 @@ async fn a_program_that_cannot_run_is_named_with_what_is_wrong() {
     assert_eq!(rig.heard(2).await.iter().map(|told| told.failure.why).collect::<std::collections::BTreeSet<_>>().len(), 2);
 }
 
+/// A pipe that nobody writes to is no program. To look into it would wait for ever, before the hook's time limit begins.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hook_that_names_a_pipe_does_not_wait_for_a_writer() {
+    let rig = Rig::new();
+    let pipe = rig.dir.path().join("guard");
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    std::fs::set_permissions(&pipe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    rig.own("PreToolUse", &[json!({"type": "command", "command": pipe, "args": [], "timeout": 5})]);
+    let refusal = tokio::time::timeout(Duration::from_secs(20), rig.refusal("s")).await;
+    // Opened for both ends the pipe lets a reader go, so that a failed test ends too.
+    drop(std::fs::File::options().read(true).write(true).open(&pipe).unwrap());
+    let reason = refusal.expect("the hook waits for the pipe").unwrap();
+    assert!(reason.ends_with("the hook guard may not be executed"), "{reason}");
+}
+
 /// `bin/guard` with `args` starts `bin/guard.exe` on Windows, also where a `guard` for another system lies beside it: one hooks
 /// file serves both.
 #[cfg(windows)]
@@ -329,6 +345,10 @@ async fn a_hook_that_may_not_run_takes_nobodys_place() {
     assert_eq!(rig.refusal("s").await, None, "the project is not trusted");
     rig.own("PreToolUse", &[guard]);
     assert_eq!(rig.refusal("s").await.as_deref(), Some("my own guard"));
+    // Not even with a hook that Coy cannot ask, which would refuse.
+    std::fs::write(&project, json!({"hooks": {"PreToolUse": [{"hooks": [{"type": "prompt", "prompt": "Is this safe?"}]}]}}).to_string()).unwrap();
+    rig.own("PreToolUse", &[]);
+    assert_eq!(rig.refusal("s").await, None);
     // And its word on a failure does not count for the other one.
     std::fs::write(&project, json!({"hooks": {"PreToolUse": [{"hooks": [missing(json!({"onFailure": "block"}))]}]}}).to_string()).unwrap();
     rig.own("PreToolUse", &[missing(json!({"onFailure": "continue"}))]);
