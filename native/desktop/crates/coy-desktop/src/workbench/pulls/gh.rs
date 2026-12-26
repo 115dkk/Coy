@@ -430,7 +430,8 @@ mod tests {
         Refusal::told(&json!({ "reason": "domainError", "domain": "github", "code": "COMMAND_FAILED", "message": message }))
     }
 
-    /// What `gh` prints, as the core handed it on, on 2026-12-26.
+    /// What `gh` prints, in the shape in which the core hands it on. Its own sentences stand in the program. Those of GitHub's servers (what comes
+    /// with a number of HTTP or after "GraphQL:") are written from memory, and no real answer was seen here.
     #[test]
     fn what_gh_prints_is_known_by_what_is_sure() {
         let change = |said: &str| told(&format!("{said}\n {NOT_TRIED_AGAIN}"));
