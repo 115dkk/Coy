@@ -4,8 +4,8 @@
 //! The page is painted by the engine, a program of its own. The core gives a page and starts the engine for it; after that this document
 //! speaks to the engine directly.
 //!
-//! **There are two engines, and a tab has a page of one of them** (docs/adr/0030): one shows pages of this computer and the other the web. When the
-//! tab goes from the one to the other it lets go of the page that it has, and asks the core for one of the other engine.
+//! **There are three engines, and a tab has a page of one of them** (docs/adr/0030, 0040): one shows pages of this computer, and two the web, the
+//! standard one and Gecko. When the tab goes from one to another it lets go of the page that it has, and asks the core for one of the other engine.
 //!
 //! - `link.rs` asks the core for the page and has the thread that carries frames, input and words.
 //! - `sheet.rs` is the page as an element, `input.rs` what a person does in it, `dialog.rs` what a script of it asks.
@@ -13,8 +13,10 @@
 //! - `choice.rs` is the list of a `<select>`, `files.rs` the files that a page wants, `menu.rs` the menu of the right button.
 //! - `picked.rs` brings files to where the engine can read them.
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one. `field.rs` is the field that has them.
-//! - `leads.rs` says which engine shows an address, and what becomes of one that a page's own engine does not show. `stations.rs` has the way
-//!   back over a change of engines, `known.rs` the sites that do not work here. `missing.rs` has the words for a page that could not be loaded.
+//! - `leads.rs` says whose an address is, and what becomes of one that a page's own engine does not show. `engines.rs` says which of the two that
+//!   show the web has a site. `stations.rs` has the way back over a change of engines, `known.rs` the sites that do not work here.
+//! - `gecko.rs` knows how it stands with the Gecko engine, which is downloaded when somebody first wants it, and `turn.rs` asks for that and has
+//!   the button for the other engine. `missing.rs` has the words for a page that could not be loaded.
 //!
 //! **A page is loaded when its tab is first shown**, and goes on while it is hidden: what was filled in is still there. Nothing is painted or
 //! asked for meanwhile.
@@ -36,10 +38,12 @@ mod missing;
 mod picked;
 mod sheet;
 mod stations;
+pub mod turn;
 mod zoom;
 
 use std::collections::HashMap;
 use std::future::poll_fn;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Once};
@@ -72,6 +76,8 @@ pub use address::{in_code, in_output};
 use bars::{Bars, Shade};
 use choice::List;
 use dialog::Asked;
+use engines::side_of;
+use gecko::Gecko;
 use known::{Lacks, Site};
 pub use leads::open_the_web;
 use leads::{Changes, Hand, Leads, engine_of, web_is_open};
@@ -79,6 +85,7 @@ use link::{Engine, NoPage, Order, Picture, Pipe, Stay, Told, Wanted, Way};
 use menu::Offer;
 use sheet::{Room, Sheet};
 use stations::Stations;
+use turn::in_its_place;
 
 actions!(
     page,
@@ -129,14 +136,23 @@ pub(super) fn set_core(core: Option<&Core>, cx: &mut App) {
     let offered = core.is_some_and(link::is_offered);
     cx.default_global::<Known>().offered = offered;
     if offered {
-        SWEPT.call_once(|| [Shows::Here, Shows::Web].into_iter().filter_map(folders).for_each(|folders| picked::sweep(folders.picked())));
+        let engines = [Engine::Here, Engine::Web, Engine::Gecko];
+        SWEPT.call_once(|| engines.into_iter().filter_map(folders).for_each(|folders| picked::sweep(folders.picked())));
     }
 }
 
 /// The folders that this program and an engine have in common. The engine tells no path, and none that it told would be opened
 /// (docs/adr/0029). The core of this computer has the same variables, so it knows the same data folder.
-fn folders(shows: Shows) -> Option<Folders> {
-    mixdog_launch::crash_capture::paths::data_dir().map(|data| Folders::of(&data, shows))
+fn folders(engine: Engine) -> Option<Folders> {
+    folders_in(&mixdog_launch::crash_capture::paths::data_dir()?, engine)
+}
+
+fn folders_in(data: &Path, engine: Engine) -> Option<Folders> {
+    match engine {
+        // As the core lays them out, beside the profile that it names to the program.
+        Engine::Gecko => Folders::beside(&data.join("engine").join("gecko").join("profile")),
+        Engine::Here | Engine::Web => Some(Folders::of(data, side_of(engine))),
+    }
 }
 
 /// Whether pages can be shown here at all.
@@ -268,8 +284,7 @@ impl End {
 
 /// The connection to the engine.
 struct Linked {
-    /// Which of the two engines it is.
-    shows: Shows,
+    engine: Engine,
     pipe: Pipe,
     /// The largest frame that the engine paints; `None` until it takes input.
     largest: Option<(u32, u32)>,
@@ -285,6 +300,8 @@ pub struct PageDocument {
     state: State,
     /// Where it is, or is to go.
     url: Option<Url>,
+    /// The engine that has the page, or is to have it.
+    engine: Engine,
     /// What the engine said last of the page.
     facts: Facts,
     icon: Option<Arc<Image>>,
@@ -356,7 +373,7 @@ pub struct PageDocument {
     held: u8,
     hovered: bool,
     modifiers: Modifiers,
-    _hears: [Subscription; 5],
+    _hears: [Subscription; 6],
 }
 
 impl PageDocument {
@@ -366,6 +383,7 @@ impl PageDocument {
         let label = t(cx, "Address");
         let field = cx.new(|cx| InputState::new(window, cx).placeholder(label).default_value(text));
         let focus = cx.focus_handle().tab_index(0).tab_stop(true);
+        let gecko = Gecko::shared(cx);
         let _hears = [
             cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { .. } => this.typed(window, cx),
@@ -379,6 +397,7 @@ impl PageDocument {
             cx.on_focus(&focus, window, Self::tell_keys),
             cx.on_blur(&focus, window, Self::tell_keys),
             cx.observe_window_activation(window, Self::tell_keys),
+            cx.observe_in(&gecko, window, |this, _, window, cx| this.gecko_changes(window, cx)),
             cx.on_release({
                 let id = id.clone();
                 move |this: &mut Self, cx| {
@@ -396,6 +415,7 @@ impl PageDocument {
             core,
             state: if url.is_some() { State::Comes { slow: false } } else { State::Blank },
             url,
+            engine: Engine::default(),
             facts: Facts::default(),
             icon: None,
             link: None,
@@ -489,8 +509,16 @@ impl PageDocument {
         }
     }
 
-    /// The person leads the tab there, and not the page.
+    /// The person leads the tab to an address. Another site gets the engine that is its own, and not the one that the tab has been with.
     fn leads_on(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
+        if self.url.as_ref().is_none_or(|now| now.host() != url.host()) {
+            self.engine = Engine::default();
+        }
+        self.leads_to(url, window, cx);
+    }
+
+    /// The person leads the tab there, and not the page.
+    fn leads_to(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
         if web_is_open() {
             // What they did in this page says nothing of the next one.
             self.hand = Hand::default();
@@ -569,8 +597,12 @@ impl PageDocument {
             self.leave_core();
         }
         (self.coming, self.checking, self.asks) = (None, None, false);
-        if let Some(site) = self.unfit(&url) {
+        self.engine = self.engine_for(&url, cx);
+        if let Some(site) = self.unfit(&url, cx) {
             return self.stands(State::Unfit(site), cx);
+        }
+        if self.engine == Engine::Gecko && !Gecko::stands(cx).may_be_ready() {
+            return self.stands(State::NoPage(NoPage::WithoutGecko), cx);
         }
         if !self.is_there() {
             self.comes(cx);
@@ -613,34 +645,55 @@ impl PageDocument {
     }
 
     /// The site of an address that is not loaded, because it does not work here. It stays loaded where the person has said so.
-    fn unfit(&self, url: &Url) -> Option<Site> {
-        known::site(url).filter(|site| web_is_open() && !self.anyway.contains(&site.name))
+    fn unfit(&self, url: &Url, cx: &App) -> Option<Site> {
+        // Gecko plays what lacks only video. What only a licensed program may play it shows to whoever has chosen it for that site.
+        let shows = |site: &Site| self.engine == Engine::Gecko && (site.lacks == Lacks::Video || Prefs::get(cx).site_engines.wants_gecko(url));
+        known::site(url).filter(|site| web_is_open() && !shows(site) && !self.anyway.contains(&site.name))
+    }
+
+    /// The engine that is to show an address in this tab.
+    fn engine_for(&self, url: &Url, cx: &App) -> Engine {
+        let stands = Gecko::stands(cx);
+        let tab = engines::Tab {
+            engine: self.engine,
+            page: self.link.as_ref().map(|link| link.engine),
+            anyway: known::site(url).is_some_and(|site| self.anyway.contains(&site.name)),
+            stays: stands.may_be_ready(),
+            open: web_is_open(),
+        };
+        tab.engine_for(url, &Prefs::get(cx).site_engines, stands.for_a_site())
     }
 
     /// Where the engine says that the page is, if that is an address that it may show. Both ends judge that, so that neither has to be believed.
     fn is_told(&self) -> Option<Url> {
-        let shows = self.link.as_ref()?.shows;
-        Url::parse(&self.facts.url).ok().filter(|url| shows.takes(url))
+        let engine = self.link.as_ref()?.engine;
+        Url::parse(&self.facts.url).ok().filter(|url| side_of(engine).takes(url))
     }
 
     /// The page that the engine has still, while there is none where the person wanted to go from there.
     fn behind(&self) -> Option<Url> {
-        self.is_told().filter(|url| matches!(self.state, State::Silent | State::Unfit(_)) && self.url.as_ref() != Some(url))
+        self.is_told().filter(|url| (self.state == State::Silent || self.is_kept_away()) && self.url.as_ref() != Some(url))
     }
 
-    /// There is somebody to ask: the page goes, or the core is asked for one. If the other engine shows the address, this page is let go of.
+    /// The page is not loaded although somebody would answer, and what stands in its place says why.
+    fn is_kept_away(&self) -> bool {
+        matches!(self.state, State::Unfit(_) | State::NoPage(NoPage::WithoutGecko))
+    }
+
+    /// There is somebody to ask: the page goes, or the core is asked for one. If another engine shows the address, this page is let go of.
     fn enter(&mut self, url: &Url, passing: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let there = self.link.as_ref().map(|link| link.shows).filter(|shows| shows.takes(url));
-        let shows = there.or_else(|| engine_of(url, web_is_open())).unwrap_or_default();
-        self.stations.go(shows, url, passing && !self.facts.back);
-        if there.is_none() {
+        // The page that was there may have told of itself while it was found out whether anybody answers.
+        self.engine = self.engine_for(url, cx);
+        let engine = self.engine;
+        self.stations.go(engine, url, passing);
+        if self.link.as_ref().is_none_or(|link| link.engine != engine) {
             if self.link.is_some() {
                 self.let_go_of_page(window, cx);
                 self.comes(cx);
                 // It may have told of itself while it was found out whether anybody answers.
                 self.is_at(url.clone(), window, cx);
             }
-            return self.ask_core(shows, url.to_string(), window, cx);
+            return self.ask_core(engine, url.to_string(), window, cx);
         }
         let again = self.facts.url == url.as_str();
         self.say(if again { ToEngine::Reload } else { ToEngine::Navigate { url: url.to_string() } });
@@ -653,8 +706,8 @@ impl PageDocument {
     /// The tab goes on without this page, and does not come back to it: neither its engine nor the core has to keep it.
     fn let_go_of_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.say(ToEngine::Close);
-        if let Some(shows) = self.link.as_ref().map(|link| link.shows) {
-            self.hand.goes_over(shows, self.is_told().as_ref());
+        if let Some(engine) = self.link.as_ref().map(|link| link.engine) {
+            self.hand.goes_over(side_of(engine), self.is_told().as_ref());
         }
         self.forget_picture();
         self.forget_page(window, cx);
@@ -664,7 +717,7 @@ impl PageDocument {
 
     /// The page wants to go where its engine does not.
     fn wants_to_go(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(from), now) = (self.link.as_ref().map(|link| link.shows), Instant::now()) else { return };
+        let (Some(from), now) = (self.link.as_ref().map(|link| side_of(link.engine)), Instant::now()) else { return };
         // It says so once more while it is found out whether anybody answers there.
         if self.asks && self.url.as_ref() == Some(&url) {
             return;
@@ -676,7 +729,7 @@ impl PageDocument {
                 } else if !self.changes.one_more(now) {
                     return self.tell(Line::Stopped(url), cx);
                 }
-                self.go(url, self.hand.is_idle(), window, cx);
+                self.go(url, self.hand.is_idle() && !self.facts.back, window, cx);
             }
             Leads::Home => self.tell(Line::Home(url), cx),
             Leads::BrowserIfAsked => self.tell(Line::Outside(url), cx),
@@ -694,14 +747,13 @@ impl PageDocument {
     }
 
     /// Has the core give a page, and keep it as this desktop's from then on.
-    fn ask_core(&mut self, shows: Shows, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_core(&mut self, engine: Engine, url: String, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_core();
         let Some(core) = &self.core else { return self.has_no_page(NoPage::NotConnected, cx) };
-        let engine = if shows == Shows::Web { Engine::Web } else { Engine::Here };
         let (stay, mut told) = Stay::begin(core, Wanted { url, engine, page_id: self.page.clone() });
         let hears = cx.spawn_in(window, async move |this, cx| {
             while let Some(told) = told.recv().await {
-                if this.update_in(cx, |this, window, cx| this.hear_core(told, shows, window, cx)).is_err() {
+                if this.update_in(cx, |this, window, cx| this.hear_core(told, engine, window, cx)).is_err() {
                     return;
                 }
             }
@@ -714,7 +766,7 @@ impl PageDocument {
         (self.stay, self.asks_core) = (None, false);
     }
 
-    fn hear_core(&mut self, told: Told, shows: Shows, window: &mut Window, cx: &mut Context<Self>) {
+    fn hear_core(&mut self, told: Told, engine: Engine, window: &mut Window, cx: &mut Context<Self>) {
         match told {
             // The person is not to wait for nothing in particular. A page that is there does not need the core.
             Told::Waits => self.has_no_page(NoPage::NotConnected, cx),
@@ -724,10 +776,13 @@ impl PageDocument {
                     self.comes(cx);
                 }
             }
-            Told::Given(way) => self.attached(way, shows, window, cx),
+            Told::Given(way) => self.attached(way, engine, window, cx),
             Told::Refused(why) => {
-                if let NoPage::Failed(words) = &why {
-                    log::warn!("there is no page: {words}");
+                match &why {
+                    NoPage::Failed(words) => log::warn!("there is no page: {words}"),
+                    // Somebody has removed it, and nobody here has heard of that.
+                    NoPage::WithoutGecko => Gecko::shared(cx).update(cx, Gecko::read_again),
+                    _ => {}
                 }
                 self.has_no_page(why, cx);
             }
@@ -743,7 +798,7 @@ impl PageDocument {
         }
     }
 
-    fn attached(&mut self, way: Way, shows: Shows, window: &mut Window, cx: &mut Context<Self>) {
+    fn attached(&mut self, way: Way, engine: Engine, window: &mut Window, cx: &mut Context<Self>) {
         self.asks_core = false;
         if self.link.is_some() && self.page.as_ref() == Some(&way.page_id) {
             // The engine has given up what was open, and tells of its questions once more.
@@ -753,7 +808,7 @@ impl PageDocument {
             self.forget_page(window, cx);
             self.comes(cx);
         }
-        let opened = folders(shows).ok_or_else(|| "nobody knows where Coy's folder is".to_owned());
+        let opened = folders(engine).ok_or_else(|| "nobody knows where Coy's folder is".to_owned());
         let opened = opened.and_then(|folders| Pipe::open(&way, folders.frames()).map_err(|error| error.to_string()));
         let (pipe, mut incoming, mut news) = match opened {
             Ok(opened) => opened,
@@ -784,7 +839,7 @@ impl PageDocument {
             }),
         ];
         (self.page, self.told, self.telling) = (Some(way.page_id), None, None);
-        self.link = Some(Linked { shows, pipe, largest: None, percent: 0, _hears: hears });
+        self.link = Some(Linked { engine, pipe, largest: None, percent: 0, _hears: hears });
     }
 
     fn hear_pipe(&mut self, news: link::News, cx: &mut Context<Self>) {
@@ -875,6 +930,12 @@ impl PageDocument {
             stay.is_at(&self.facts.url);
         }
         let told = self.is_told();
+        if let Some(url) = told.as_ref().filter(|url| moved && self.is_for_gecko(url, cx)) {
+            // It has come to a site that Gecko shows. The address before it is where one comes back to, unless that has led on by itself.
+            self.say(ToEngine::Stop);
+            let passing = self.hand.is_idle() && !before.back;
+            return self.go(url.clone(), passing, window, cx);
+        }
         if let Some(url) = &told {
             self.stations.is_at(url, self.facts.back);
         }
@@ -919,12 +980,18 @@ impl PageDocument {
 
     /// The page has gone on by itself, to a site that does not work here or away from what is said in its place.
     fn has_moved(&mut self, url: &Url, cx: &mut Context<Self>) {
-        if let Some(site) = self.unfit(url) {
+        self.engine = self.link.as_ref().map_or(self.engine, |link| link.engine);
+        if let Some(site) = self.unfit(url, cx) {
             self.say(ToEngine::Stop);
             self.stands(State::Unfit(site), cx);
-        } else if matches!(self.state, State::Unfit(_)) || self.state == State::Silent && !at_home(url) {
+        } else if self.is_kept_away() || self.state == State::Silent && !at_home(url) {
             self.stands(State::There, cx);
         }
+    }
+
+    /// Whether a page of the standard engine has gone to a site that opens with Gecko. One of Gecko stays with that wherever it goes.
+    fn is_for_gecko(&self, url: &Url, cx: &App) -> bool {
+        self.link.as_ref().is_some_and(|link| link.engine == Engine::Web) && self.engine_for(url, cx) == Engine::Gecko
     }
 
     /// GPUI keeps what it has made of a picture until it is told that nobody shows it, and a page may have a new icon many times a second.
@@ -975,7 +1042,8 @@ impl PageDocument {
         let cleared = cx.default_global::<Known>().clears.is_some_and(|at| at.elapsed() < CLEARS);
         match end {
             End::WithTheCore => self.load(window, cx),
-            End::Alone if cleared => {
+            // With Gecko go its pages, and none of them has crashed.
+            End::Alone if cleared || self.engine == Engine::Gecko && !Gecko::stands(cx).may_be_ready() => {
                 // The one it had is gone with the engine.
                 self.page = None;
                 self.load(window, cx);
@@ -1083,6 +1151,10 @@ impl PageDocument {
     }
 
     fn travel(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // Where a page is kept away, the one that its engine has still is the one to go back from.
+        if let Some(link) = self.link.as_ref().filter(|_| self.behind().is_some() || if back { self.facts.back } else { self.facts.forward }) {
+            self.engine = link.engine;
+        }
         if let Some(url) = self.behind().filter(|_| back) {
             self.is_at(url, window, cx);
             self.stands(State::There, cx);
@@ -1097,7 +1169,7 @@ impl PageDocument {
             self.leaves(window, cx);
             self.say(if back { ToEngine::Back } else { ToEngine::Forward });
             // The engine may have that page still, and shows it though nobody answers any more. If it has to load it, that is found out then.
-            if matches!(self.state, State::Silent | State::Unfit(_)) {
+            if self.state == State::Silent || self.is_kept_away() {
                 self.stands(State::There, cx);
             }
         } else if let Some(station) = self.stations.travel(back) {
@@ -1105,7 +1177,8 @@ impl PageDocument {
             if self.link.is_some() {
                 self.let_go_of_page(window, cx);
             }
-            self.leads_on(station.url, window, cx);
+            self.engine = station.engine;
+            self.leads_to(station.url, window, cx);
         }
     }
 
@@ -1159,6 +1232,7 @@ impl PageDocument {
             .child(load)
             .child(self.address_field(app, window, cx))
             .children(self.size_buttons(app, cx))
+            .children(self.turn_button(app, cx))
             .child(button("browser", Icon::new(IconName::ExternalLink), "Open in browser", known, |this, _, cx| this.browse(cx), cx))
     }
 
@@ -1283,33 +1357,38 @@ impl PageDocument {
             }));
             button.into_any_element()
         };
-        let (words, why, button) = match &self.state {
+        let (words, why, buttons) = match &self.state {
             State::There | State::Comes { .. } => return None,
-            State::Blank => (t(cx, HINT), None, None),
+            State::Blank => (t(cx, HINT), None, Vec::new()),
             State::Unfit(site) => {
                 let address = [("address", Arg::Str(site.name))];
                 let words = match site.lacks {
                     Lacks::Video => t_with(cx, "Videos from {{address}} do not play here.", &address),
                     Lacks::Protected => t_with(cx, "Protected video and sound from {{address}} do not play here.", &address),
                 };
-                (words, None, Some(self.ways_out(site.name, app, cx)))
+                (words, None, self.ways_out(site, app, cx))
             }
             State::Silent => {
                 let host = self.url.as_ref().and_then(|url| address::host(url.as_str())).unwrap_or_default();
-                (t_with(cx, "Nothing answers at {{address}}", &[("address", Arg::Str(&host))]), None, Some(again("Try again", cx)))
+                (t_with(cx, "Nothing answers at {{address}}", &[("address", Arg::Str(&host))]), None, vec![again("Try again", cx)])
             }
             State::Missing(missing) => return Some(self.instead_of(missing, app, cx)),
-            State::Died(why) => (t(cx, "The page has crashed."), Some(why.clone()), Some(again("Reload", cx))),
-            State::NoPage(NoPage::NotConnected) => (t(cx, "Not connected"), None, None),
-            State::NoPage(NoPage::NotInstalled) => (t(cx, "Coy was installed without the part that shows pages."), None, None),
-            State::NoPage(NoPage::Failed(why)) => (t(cx, "The part of Coy that shows pages did not start."), Some(why.clone()), Some(again("Try again", cx))),
-            State::NoPage(NoPage::NoAnswer) => (t(cx, "The part of Coy that shows pages did not answer."), None, Some(again("Try again", cx))),
+            State::Died(why) => {
+                let ways = self.gecko_way(app, cx).into_iter().chain([again("Reload", cx)]).collect();
+                (t(cx, "The page has crashed."), Some(why.clone()), ways)
+            }
+            State::NoPage(NoPage::WithoutGecko) => return Some(self.without_gecko(app, cx)),
+            State::NoPage(NoPage::NotConnected) => (t(cx, "Not connected"), None, Vec::new()),
+            State::NoPage(NoPage::NotInstalled) => (t(cx, "Coy was installed without the part that shows pages."), None, Vec::new()),
+            State::NoPage(NoPage::Failed(why)) => (t(cx, "The part of Coy that shows pages did not start."), Some(why.clone()), vec![again("Try again", cx)]),
+            State::NoPage(NoPage::NoAnswer) => (t(cx, "The part of Coy that shows pages did not answer."), None, vec![again("Try again", cx)]),
         };
         let words = div().id("words").max_w_full().text_center().child(words);
         let words = words.when_some(why.filter(|why| !why.is_empty()), |words, why| words.tooltip(says(why)));
         let column = v_flex().size_full().items_center().justify_center().gap(px(12.)).p(px(24.)).pb(px(24. + BAR));
         let column = column.text_size(app.font_ui).line_height(app.line_ui).text_color(app.text_muted);
-        Some(column.child(words.max_w(px(420.))).children(button).into_any_element())
+        let buttons = (!buttons.is_empty()).then(|| h_flex().flex_wrap().justify_center().gap(px(8.)).children(buttons));
+        Some(column.child(words.max_w(px(420.))).children(buttons).into_any_element())
     }
 }
 
@@ -1328,42 +1407,24 @@ impl PageDocument {
                 this.load(window, cx);
             }))
         });
-        let words = v_flex()
-            .max_w(px(420.))
-            .gap(px(6.))
-            .text_center()
-            .child(div().text_color(app.text).child(t_with(cx, what, &[("address", Arg::Str(&host))])))
-            .child(div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(t(cx, more)));
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap(px(16.))
-            .p(px(24.))
-            .pb(px(24. + BAR))
-            .text_size(app.font_ui)
-            .line_height(app.line_ui)
-            .child(words)
-            .child(h_flex().flex_wrap().justify_center().gap(px(8.)).children(again).child(browser))
-            .into_any_element()
+        let buttons = again.into_iter().chain([browser]).map(IntoElement::into_any_element).collect();
+        in_its_place(t_with(cx, what, &[("address", Arg::Str(&host))]), Some(t(cx, more)), None, buttons, app)
     }
 
     /// What can be done about a site that does not work here.
-    fn ways_out(&self, site: &'static str, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let browser = widgets::button("browse", t(cx, "Open in browser"), Look::Primary, true, app);
-        let anyway = widgets::button("anyway", t(cx, "Open here anyway"), Look::Plain, true, app);
-        h_flex()
-            .flex_wrap()
-            .justify_center()
-            .gap(px(8.))
-            .child(browser.on_click(cx.listener(|this, _, _, cx| this.browse(cx))))
-            .child(anyway.on_click(cx.listener(move |this, _, window, cx| {
-                this.anyway.push(site);
-                // The button goes with what it was for.
-                this.focus.focus(window, cx);
-                this.load(window, cx);
-            })))
-            .into_any_element()
+    fn ways_out(&self, site: &Site, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        // Neither engine plays what is protected.
+        let gecko = (site.lacks == Lacks::Video).then(|| self.gecko_way(app, cx)).flatten();
+        let look = if gecko.is_some() { Look::Plain } else { Look::Primary };
+        let browser = widgets::button("browse", t(cx, "Open in browser"), look, true, app).on_click(cx.listener(|this, _, _, cx| this.browse(cx)));
+        let name = site.name;
+        let anyway = widgets::button("anyway", t(cx, "Open here anyway"), Look::Plain, true, app).on_click(cx.listener(move |this, _, window, cx| {
+            this.anyway.push(name);
+            // The button goes with what it was for.
+            this.focus.focus(window, cx);
+            this.load(window, cx);
+        }));
+        gecko.into_iter().chain([browser.into_any_element(), anyway.into_any_element()]).collect()
     }
 
     /// Opens the address in the person's own browser.
@@ -1469,7 +1530,7 @@ impl Document for PageDocument {
             // The new connection knows nothing of the page yet.
             (Some(_), Some(link)) => {
                 let told = Some(&self.facts.url).filter(|url| !url.is_empty()).cloned();
-                self.ask_core(link.shows, told.or_else(|| self.url.as_ref().map(Url::to_string)).unwrap_or_default(), window, cx);
+                self.ask_core(link.engine, told.or_else(|| self.url.as_ref().map(Url::to_string)).unwrap_or_default(), window, cx);
             }
             (None, None) => {
                 (self.coming, self.asks) = (None, false);
@@ -1546,6 +1607,16 @@ mod tests {
         let (ready, lost) = (ConnectionStatus::Ready { server_instance_id: "core".into() }, ConnectionStatus::Reconnecting { attempt: 0 });
         assert_eq!((End::of(true, Some(&ready)), End::of(false, Some(&ready))), (End::Renewed, End::Alone));
         assert_eq!((End::of(false, Some(&lost)), End::of(false, None)), (End::WithTheCore, End::NotConnected));
+    }
+
+    #[test]
+    fn each_engine_has_folders_of_its_own() {
+        let data = std::env::temp_dir().join("data");
+        let of = |engine| folders_in(&data, engine).unwrap();
+        // The core's `engine_process.rs`.
+        let engine = data.join("engine");
+        assert_eq!((of(Engine::Here).frames(), of(Engine::Web).frames()), (engine.join("frames"), engine.join("web").join("frames")));
+        assert_eq!((of(Engine::Gecko).frames(), of(Engine::Gecko).picked()), (engine.join("gecko").join("frames"), engine.join("gecko").join("picked")));
     }
 
     #[test]
