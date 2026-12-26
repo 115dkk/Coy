@@ -71,10 +71,9 @@ private val AROUND = 13.dp
  * The field for a message, which grows with it: the one of a conversation, and that for a new task. While the agent works and nothing is
  * typed its button stops the work; with a text there are both, for the message waits for the turn to end.
  *
- * [name] is what a screen reader calls the field, and [goes] what it calls the arrow. [under]: what can be chosen for the message, on one
- * line of any length where it is told so. It stands under the text while the field has the [keys] or something is written, and takes no
- * room before. [covered]: something else is over the
- * screen, for which the keyboard goes; it comes back after that.
+ * [name] is what a screen reader calls the field, and [goes] what it calls the arrow. [covered]: something else is over the screen, for which
+ * the keyboard goes; it comes back after that. [under]: what can be chosen for the message, on one line of any length where it is told so. It
+ * stands under the text while the field has the [keys] or something is written, and takes no room before.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

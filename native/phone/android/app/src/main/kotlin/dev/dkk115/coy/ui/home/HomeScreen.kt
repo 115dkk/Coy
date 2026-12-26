@@ -157,6 +157,7 @@ fun HomeScreen(
 ) {
     val colors = Coy.colors
     val focus = LocalFocusManager.current
+    val keys = task?.keys
     Column(
         modifier.fillMaxSize().background(colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -167,7 +168,7 @@ fun HomeScreen(
         } else {
             Spacer(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)))
         }
-        Box(Modifier.weight(1f).fillMaxWidth().touched { task?.keys?.leave(focus) }, Alignment.TopCenter) {
+        Box(Modifier.weight(1f).fillMaxWidth().touched { keys?.leave(focus) }, Alignment.TopCenter) {
             when {
                 !home.empty || trouble != null || questions.isNotEmpty() || files.isNotEmpty() || home.computers.any { it.isOver() || it.isHindered() } -> {
                     Entries(home, actions, chosen, trouble, networkRefused, questions, files, list)

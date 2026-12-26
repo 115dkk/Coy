@@ -8,11 +8,16 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -35,6 +40,7 @@ import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.ui.conversation.AddDetail
 import dev.dkk115.coy.ui.conversation.Adding
+import dev.dkk115.coy.ui.conversation.Bubble
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
 import dev.dkk115.coy.ui.conversation.Keys
@@ -43,12 +49,16 @@ import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
+import dev.dkk115.coy.ui.parts.LocalShots
+import dev.dkk115.coy.ui.parts.ShotAt
+import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.task.ComputerList
 import dev.dkk115.coy.ui.task.FolderList
 import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.TaskField
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.words.text
+import kotlinx.coroutines.Dispatchers
 import java.io.File
 import androidx.compose.ui.graphics.Color as Ink
 
@@ -156,6 +166,17 @@ internal val COMPOSER: Map<String, Screen> =
                 val one = sent(line, photos(READY, READY, READY, Inside.State.Unreadable) + FILES[0], Outgoing.State.Going)
                 talkDone().copy(outgoing = listOf(one))
             },
+        "talk-photos-came" to { shown, _ ->
+            // The computer has the middle one no more, and the last one is on its way.
+            val computer = remember { Shots(Dispatchers.Unconfined) { at -> at.reference.toIntOrNull()?.let { photo(it).readBytes() } } }
+            CompositionLocalProvider(LocalShots provides computer) {
+                Column(Modifier.fillMaxSize().background(Coy.colors.sheet).padding(20.dp), Arrangement.spacedBy(28.dp)) {
+                    Bubble(shown.line, listOf(FILES[1].name), pictures = listOf("1", "gone", "3", "4").map { ShotAt.There("pc", it) })
+                    Bubble("", emptyList(), pictures = listOf(ShotAt.There("pc", "5")))
+                    Bubble("", emptyList(), pictures = listOf(null))
+                }
+            }
+        },
         "talk-photo-sent" to talk { talkDone().copy(outgoing = listOf(sent("", photos(READY), Outgoing.State.Waiting))) },
     )
 

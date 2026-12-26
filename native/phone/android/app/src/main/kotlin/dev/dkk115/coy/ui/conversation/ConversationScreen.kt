@@ -512,7 +512,9 @@ private fun Later(waiting: List<Waiting>) {
             val (words, files) = remember(one) { namedIn(one.text.trim()) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BesideLine(Type.body) { Glyph(Icons.Clock, size = 16.dp, tint = colors.muted) }
-                Text(words.ifEmpty { files.joinToString(", ") }, Modifier.weight(1f), style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // One without either has pictures alone.
+                val said = words.ifEmpty { files.joinToString(", ") }.ifEmpty { text(R.string.photos) }
+                Text(said, Modifier.weight(1f), style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (waiting.size > 3) Text("+${waiting.size - 3}", color = colors.muted, style = Type.meta)
