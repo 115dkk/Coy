@@ -29,6 +29,10 @@ pub enum DocumentKey {
     Page {
         id: SharedString,
     },
+    /// A pull request of the folder's repository.
+    Pull {
+        number: u64,
+    },
 }
 
 /// What a diff compares.
@@ -54,6 +58,34 @@ pub enum DiffOf {
         thread: SharedString,
         checkpoint: SharedString,
     },
+    /// What a pull request changes in one file, as GitHub has it.
+    Pull {
+        file: PullFile,
+    },
+}
+
+/// A file of a pull request.
+#[derive(Clone, Debug)]
+pub struct PullFile {
+    pub number: u64,
+    /// From the root of the repository on.
+    pub name: SharedString,
+    /// On which page of GitHub's list it was. It is the same file on another one.
+    pub page: usize,
+}
+
+impl PartialEq for PullFile {
+    fn eq(&self, other: &PullFile) -> bool {
+        (self.number, &self.name) == (other.number, &other.name)
+    }
+}
+
+impl Eq for PullFile {}
+
+impl std::hash::Hash for PullFile {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.number, &self.name).hash(state);
+    }
 }
 
 impl DocumentKey {
@@ -375,5 +407,9 @@ mod tests {
         let open: std::collections::HashSet<DocumentKey> = [DocumentKey::file(FilePath::new(&folder, "/w/demo/a.rs"))].into();
         assert!(open.contains(&DocumentKey::file(FilePath::new(&folder, "./a.rs"))));
         assert!(!open.contains(&DocumentKey::Diff { of: DiffOf::File { path: FilePath::new(&folder, "a.rs"), staged: false } }));
+        // A commit put another file before it, so it is on the next page of GitHub's list.
+        let of = |number, page| DocumentKey::Diff { of: DiffOf::Pull { file: PullFile { number, name: "a.rs".into(), page } } };
+        let open: std::collections::HashSet<DocumentKey> = [of(7, 1)].into();
+        assert!(open.contains(&of(7, 2)) && !open.contains(&of(8, 1)));
     }
 }

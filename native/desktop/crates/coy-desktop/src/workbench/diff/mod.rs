@@ -33,7 +33,7 @@ use conflict::Keep;
 use patch::Side;
 use pictures::Pictures;
 use sheet::{Opened, Sheet, side, side_of};
-use source::{Change, Listed, Reading, Source, What};
+use source::{Listed, Source};
 
 mod conflict;
 mod patch;
@@ -44,9 +44,9 @@ mod view;
 mod words;
 
 pub(super) use conflict::conflicts;
-pub(super) use patch::{Section, between, sections};
+pub(super) use patch::{Section, between, named, sections};
 pub(super) use sheet::drawn;
-pub(super) use source::spec;
+pub(super) use source::{Change, Reading, What, spec};
 pub(super) use view::{AsCode, TWO, viewer};
 pub(super) use words::Words;
 
@@ -218,7 +218,7 @@ impl DiffDocument {
 
     /// It has a head for each file.
     fn has_heads(&self) -> bool {
-        !matches!(self.of, DiffOf::File { .. })
+        !matches!(self.of, DiffOf::File { .. } | DiffOf::Pull { .. })
     }
 
     /// What is changed with it is the working tree, or what is staged.
@@ -229,9 +229,9 @@ impl DiffDocument {
         }
     }
 
-    /// Whether the lines between the changes can be had. The core gives nothing of a stash but the patch.
+    /// Whether the lines between the changes can be had. The core gives nothing of a stash but the patch, and so does GitHub of a request.
     fn unfolds(&self) -> bool {
-        !matches!(self.of, DiffOf::Stash { .. })
+        !matches!(self.of, DiffOf::Stash { .. } | DiffOf::Pull { .. })
     }
 
     fn disk(&self) -> Option<Disk> {
@@ -676,6 +676,7 @@ impl Document for DiffDocument {
             },
             DiffOf::Stash { stash } => stash.words().to_owned().into(),
             DiffOf::Turn { .. } => t(cx, "Turn changes"),
+            DiffOf::Pull { file } => file.name.rsplit('/').next().unwrap_or_default().to_owned().into(),
         }
     }
 
@@ -687,6 +688,7 @@ impl Document for DiffDocument {
         match &self.of {
             DiffOf::File { path, .. } => Some(path.on_disk(&self.folder).into()),
             DiffOf::Commit { .. } => self.read.about.as_ref().map(|about| format!("{} {}", about.short_hash, about.subject).into()),
+            DiffOf::Pull { file } => Some(format!("#{} {}", file.number, file.name).into()),
             _ => None,
         }
     }
@@ -709,8 +711,8 @@ impl Document for DiffDocument {
             return;
         }
         let repository = watch::repository(&self.folder, cx);
-        // They stay as they are.
-        let follows = !matches!(self.of, DiffOf::Commit { .. } | DiffOf::Stash { .. });
+        // They stay as they are, and what is on GitHub changes no file here.
+        let follows = !matches!(self.of, DiffOf::Commit { .. } | DiffOf::Stash { .. } | DiffOf::Pull { .. });
         let files = follows.then(|| watch::files(&self.folder, cx));
         let mut hears = vec![cx.observe(&repository, move |this, _, cx| {
             if follows || matches!(this.told, Told::Reading) {
@@ -732,7 +734,8 @@ impl Document for DiffDocument {
             })
         }));
         self.held = Some(Held { repository, _files: files, _hears: hears });
-        if follows || !matches!(self.told, Told::Known) {
+        // Somebody may have pushed meanwhile.
+        if follows || matches!(self.of, DiffOf::Pull { .. }) || !matches!(self.told, Told::Known) {
             self.read(cx);
         }
     }

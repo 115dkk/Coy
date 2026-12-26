@@ -34,8 +34,9 @@ impl Shell {
             (Side::Files, "rail-files", Icon::new(IconName::Folder), with_keys(t(cx, "Files"), "Show files")),
             (Side::Search, "rail-search", Icon::new(IconName::Search), with_keys(t(cx, "Search"), "Search files")),
             (Side::Changes, "rail-changes", Icon::new(Lucide::GitFork), with_keys(t(cx, "Changes"), "Show changes")),
+            (Side::Pulls, "rail-pulls", Icon::new(Lucide::GitPullRequest), with_keys(t(cx, "Pull requests"), "Show pull requests")),
         ];
-        let sides = sides.map(|(side, id, icon, label)| {
+        let sides = sides.into_iter().filter(|(side, ..)| bench.has(*side, cx)).map(|(side, id, icon, label)| {
             let count = bench.count(side, cx).map(|count| {
                 let words = if count > 99 { "99+".to_owned() } else { count.to_string() };
                 let plate = div().absolute().top(px(6.)).right(px(5.)).h(px(15.)).min_w(px(15.)).px(px(4.)).rounded_full().bg(app.accent_bg);
@@ -51,7 +52,7 @@ impl Shell {
         let automations = cell("rail-automations", page, Icon::new(Lucide::CalendarClock).size(px(20.)), t(cx, "Automations")).children(trouble);
         let automations = automations.on_click(cx.listener(|this, _, window, cx| this.show_automations(None, window, cx)));
         // Both are of the person's tasks, and what comes below them is of a folder.
-        let mut sides = Vec::from(sides.map(IntoElement::into_any_element));
+        let mut sides: Vec<AnyElement> = sides.map(IntoElement::into_any_element).collect();
         sides.insert(1, automations.into_any_element());
         v_flex()
             .w(px(48.))

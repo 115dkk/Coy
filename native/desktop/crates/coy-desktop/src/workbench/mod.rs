@@ -525,6 +525,11 @@ impl Workbench {
         self.focus_side(window, cx);
     }
 
+    /// Whether the rail has a view. The pull requests are those of a repository; while they are shown their icon stays, to take them away.
+    pub fn has(&self, side: Side, cx: &App) -> bool {
+        side != Side::Pulls || self.side() == Some(side) || self.repository.as_ref().is_some_and(|repository| repository.read(cx).status().is_some())
+    }
+
     /// The number on the icon of a view.
     pub fn count(&self, side: Side, cx: &App) -> Option<usize> {
         let status = self.repository.as_ref().filter(|_| side == Side::Changes)?.read(cx).status()?;
@@ -839,6 +844,7 @@ impl Workbench {
         let title = match side {
             Side::Files => t(cx, "Files"),
             Side::Search => t(cx, "Search"),
+            Side::Pulls => t(cx, "Pull requests"),
             _ => t(cx, "Changes"),
         };
         let pick = crate::widgets::button("pick-folder", t(cx, "Choose a folder…"), crate::widgets::Look::Plain, true, app);

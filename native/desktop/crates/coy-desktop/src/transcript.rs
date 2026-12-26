@@ -862,10 +862,15 @@ fn said(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
 
 /// The Markdown of a reply, or of another text that is read, its code in the code font. A code block has a line above the code for its language and its copy button.
 pub fn markdown_text(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
+    markdown_in(TextViewStyle::default(), markdown, cx)
+}
+
+/// The same in another style, for a text that stands among other things.
+pub fn markdown_in(style: TextViewStyle, markdown: &Entity<TextViewState>, cx: &App) -> TextView {
     let mut code = StyleRefinement::default();
     fonts::code_style(&mut code, cx);
     let block = code.clone().pt(copy_button::SIDE + px(8.));
-    TextView::new(markdown).selectable(true).inline_code_style(code).style(TextViewStyle::default().code_block(block)).code_block_actions(|block, _, cx| {
+    TextView::new(markdown).selectable(true).inline_code_style(code).style(style.code_block(block)).code_block_actions(|block, _, cx| {
         let app = AppTheme::global(cx);
         let language = block.lang().filter(|language| !language.is_empty());
         let code = block.code();

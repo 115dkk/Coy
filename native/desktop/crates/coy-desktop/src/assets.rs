@@ -12,6 +12,7 @@ gpui_kit::assets::icon_assets!(pub ExtraIcons, [
     ShieldCheck, SlidersHorizontal, Smartphone, Sunrise, Clock, CaseSensitive, RefreshCw, Regex, Replace, ReplaceAll,
     WholeWord, Columns2, GitBranch, MessageSquareQuote, UnfoldVertical, CircleArrowUp, ClockArrowUp, ShieldAlert,
     Pause, Play, ListChecks, CalendarClock, Goal, FileX, Wrench,
+    CircleAlert, CircleDashed, CircleSlash, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestCreate, GitPullRequestDraft,
 ]);
 
 /// The Kit's assets with [`ExtraIcons`] in front.

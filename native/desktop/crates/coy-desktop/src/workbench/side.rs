@@ -20,6 +20,8 @@ pub enum Side {
     Files,
     Search,
     Changes,
+    /// The pull requests, where the folder is a repository.
+    Pulls,
 }
 
 /// A view of the side panel, for one folder.
