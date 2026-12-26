@@ -31,13 +31,24 @@ async function client(doc, signal) {
   });
   await once(socket, 'open', { signal });
   let id = 0;
+  // One listener for all: two messages can come at once, and one that waits for the next alone would miss the second.
+  const waiting = new Map();
+  socket.addEventListener('message', ({ data }) => {
+    const reply = JSON.parse(data);
+    if (!reply.method) waiting.get(reply.id)?.(reply);
+  });
   const call = async (method, params = {}) => {
     const asked = ++id;
+    const { promise, resolve: done, reject } = Promise.withResolvers();
+    const late = () => reject(new Error(`${method}: no answer`));
+    waiting.set(asked, done);
+    signal.addEventListener('abort', late, { once: true });
     socket.send(JSON.stringify({ id: asked, method, params }));
-    for (;;) {
-      const [event] = await once(socket, 'message', { signal });
-      const reply = JSON.parse(event.data);
-      if (reply.id === asked && !reply.method) return reply;
+    try {
+      return await promise;
+    } finally {
+      waiting.delete(asked);
+      signal.removeEventListener('abort', late);
     }
   };
   const clientInfo = { name: 'bundle', version: doc.core.version, kind: 'desktop' };

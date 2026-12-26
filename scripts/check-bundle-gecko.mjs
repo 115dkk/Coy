@@ -59,9 +59,12 @@ try {
     const came = took();
 
     began = Date.now();
-    const said = await core.hear(await ask('browser/surface/attach', want), (heard) =>
-      heard.some(({ type, title, loading }) => type === 'facts' && title === 'Example Domain' && !loading)
-    );
+    // A page that cannot be loaded is told as well, with the reason.
+    const ends = ({ type, title, loading, missing }) => type === 'facts' && !loading && Boolean(title || missing);
+    const said = await core.hear(await ask('browser/surface/attach', want), (heard) => heard.some(ends));
+    const { title, missing } = said.find(ends);
+    assert(!missing, `the page did not load: ${JSON.stringify(missing)}`);
+    assert.equal(title, 'Example Domain');
     const shown = took();
     const fence = await core.fence();
     assert.match(fence, /^the engine is behind its fence: /);
