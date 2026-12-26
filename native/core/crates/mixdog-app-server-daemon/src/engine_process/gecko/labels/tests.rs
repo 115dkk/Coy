@@ -113,7 +113,8 @@ fn a_sharing_violation_is_retried_but_not_ignored() {
 fn a_junction_never_changes_what_it_points_to() {
     let place = tempfile::tempdir().unwrap();
     let data = place.path().join("data");
-    let program = data.join("engine/gecko-program/version");
+    // Name by name: mklink takes what follows a slash for a switch.
+    let program = data.join("engine").join("gecko-program").join("version");
     let elsewhere = place.path().join("elsewhere");
     let link = program.join("link");
     fixture::create_dir_all(&program);
