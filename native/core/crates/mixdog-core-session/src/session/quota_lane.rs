@@ -44,7 +44,18 @@ pub struct SessionQuota {
     pub auto_resume: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
+/// The provider can give a fraction of a millisecond. The list uses whole epoch milliseconds.
+pub(super) fn reset_ms(reset: &serde_json::Number) -> Option<i64> {
+    reset.as_i64().or_else(|| reset.as_f64().map(|ms| ms as i64))
+}
+
 impl SessionQuota {
+    pub(super) fn waiting_entry(&self, id: &ThreadId, cell: Option<&super::control::ControlCell>) -> Option<mixdog_core_base::quota_resume::Entry> {
+        let entry = self.goals.entry(id.as_str())?;
+        let answered = cell.is_some_and(|cell| cell.quota_answered.load(std::sync::atomic::Ordering::SeqCst) == entry.generation);
+        (!answered).then_some(entry)
+    }
+
     /// The daemon's queue view: the switch is read from `config` at each use, so a settings
     /// change applies to the next quota stop.
     pub fn over_config(goals: GoalQuotaResume, config: Config) -> Self {

@@ -2380,10 +2380,6 @@ pub(crate) struct SessionActor {
     retry_claim: String,
     /// `flags.quotaResumePending`: a quota resume revives the Goal and holds the next turn back.
     quota_pending: Option<Arc<super::quota_lane::ResumeToken>>,
-    /// The generation of the queued resume this session last answered (fired, superseded or
-    /// found unreplayable). Node cancels that entry synchronously; here the cancel lands on the
-    /// quota lane after, so until then the entry is read as gone.
-    quota_answered: Option<u64>,
     /// `state.commandBusy` / `flags.autoClearRunning`: compactions running.
     compactions: u32,
     /// The number the last compaction started took ([`JobDone::CompactionEnded`]).
@@ -2752,7 +2748,6 @@ impl SessionActor {
             quota: super::quota_lane::QuotaLane::new(&deps.quota),
             retry_claim: String::new(),
             quota_pending: None,
-            quota_answered: None,
             compactions: 0,
             compaction_seq: 0,
             idle_clear_compaction: None,
@@ -4013,18 +4008,23 @@ impl SessionActor {
     }
 
     /// The thread's list row. Making it reads the whole header and writes a catalog row: it is made again only for another
-    /// header (a weak handle to the last one keeps its address from being given to another) or another archive stamp.
+    /// header, archive stamp or quota reset time.
     fn list_row(&mut self) -> Arc<mixdog_protocol::ThreadSummary> {
         let header = &self.acked.header;
         let archived_at = self.deps.archive.resolve(self.id.as_str(), header.get("archivedAt")).archived_at;
+        let quota_resume_at =
+            self.acked.sections.quota_resume.as_ref().filter(|plan| plan.state == "waiting").and_then(|plan| super::quota_lane::reset_ms(&plan.reset_at));
         if let Some((of, at, row)) = &self.shown_row
             && std::ptr::eq(of.as_ptr(), Arc::as_ptr(header))
             && *at == archived_at
+            && row.quota_resume_at == quota_resume_at
         {
             return row.clone();
         }
         let resolved = super::archive_trees::resolved_header(&self.deps.archive, self.id.as_str(), header);
-        let row = Arc::new(self.deps.transcript.summary(&self.id, &resolved));
+        let mut row = self.deps.transcript.summary(&self.id, &resolved);
+        row.quota_resume_at = quota_resume_at;
+        let row = Arc::new(row);
         self.shown_row = Some((Arc::downgrade(header), archived_at, row.clone()));
         row
     }

@@ -15,6 +15,7 @@ use mixdog_store::sqlite::RowEdge;
 use mixdog_store::sqlite::SqliteStore;
 use mixdog_store::sqlite::StoredRow;
 use mixdog_store::summary::CatalogHead;
+use serde_json::Value;
 use serde_json::json;
 
 use super::LiveRows;
@@ -22,6 +23,7 @@ use super::ThreadDeletions;
 use super::ThreadEdgePublisher;
 use crate::session::thread_list::ListOverlay;
 use crate::session::thread_list::ListRooms;
+use crate::session::thread_list::LiveListOverlay;
 use crate::session::thread_list::RowOverlay;
 use crate::session::thread_list::ThreadListService;
 
@@ -58,6 +60,10 @@ struct Rig {
 }
 
 async fn rig() -> Rig {
+    rig_with_overlay(Arc::new(NoOverlay)).await
+}
+
+async fn rig_with_overlay(overlay: Arc<dyn ListOverlay>) -> Rig {
     let data = crate::session::testing::DataDir::default();
     let tokens = mixdog_rt::testing::tokens();
     let root = data.path().to_path_buf();
@@ -70,7 +76,7 @@ async fn rig() -> Rig {
     .expect("index");
     let store = Arc::new(data.index(index));
     let workspace = Arc::new(crate::session::testing::FixedTaskWorkspace("/tasks"));
-    let list = Arc::new(ThreadListService::new(store.clone(), Arc::new(NoOverlay), Arc::new(TestRooms), workspace.clone()));
+    let list = Arc::new(ThreadListService::new(store.clone(), overlay, Arc::new(TestRooms), workspace.clone()));
     let limits = MockLimits::default();
     let feed = Arc::new(MockFeed::new("app".into(), mixdog_core_api::mock::epoch(1), Arc::new(mixdog_core_api::mock::EchoView), limits));
     let app = MockConnection::new(ConnectionId(1), limits);
@@ -197,4 +203,119 @@ async fn a_live_change_of_a_row_that_is_not_listed_sends_no_row() {
     rig.index_header(json!({ "id": "sess_hidden", "title": "...", "cwd": "/tasks", "createdAt": 1000, "updatedAt": 1000 })).await;
     LiveRows::publish_current(&rig.list, &rig.section, &ThreadId::from("sess_hidden"), false).await;
     assert_eq!(rig.frames_through("sess_sentinel").await, [frame_of("thread/deleted", "sess_sentinel")], "the unlisted row went out");
+}
+
+async fn quota_list(directory: Arc<crate::session::SessionDirectory>, id: &ThreadId) -> Rig {
+    let bots = Arc::new(mixdog_services::task_reports::host::BotWork::new(Arc::new(|_| {})));
+    let rig = rig_with_overlay(Arc::new(LiveListOverlay::new(directory.clone(), bots))).await;
+    rig.index_header(json!({ "id": id, "title": "Report", "cwd": "/tasks", "createdAt": 1000, "updatedAt": 1000,
+        "readState": { "messageCount": 0, "revision": 0 } }))
+        .await;
+    let publisher = ThreadEdgePublisher::new(rig.list.clone(), rig.section.clone(), rig.deletions.clone(), rig.publisher.task_workspace.clone());
+    directory.set_live_rows(LiveRows::new(rig.list.clone(), rig.section.clone(), super::ThreadEdges::start(publisher))).unwrap();
+    rig
+}
+
+impl Rig {
+    async fn listed_row(&self) -> Value {
+        use mixdog_core_api::call::Reply;
+        use mixdog_core_api::service::DomainService;
+        let request = crate::session::tests::request("thread/list", json!({}), "list");
+        let Reply::Value(page) = self.list.call(request).await.expect("thread/list") else { panic!("expected a page") };
+        assert_eq!(page["data"].as_array().unwrap().len(), 1);
+        page["data"][0].clone()
+    }
+
+    async fn next_summary(&self) -> Value {
+        self.summary_when(|_| true).await
+    }
+
+    async fn summary_when(&self, wanted: impl Fn(&Value) -> bool) -> Value {
+        let update = |text: &String| -> Option<Value> {
+            let frame: Value = serde_json::from_str(&text[text.find('{')?..]).ok()?;
+            let row = &frame["params"]["thread"];
+            (frame["method"] == "thread/summary/updated" && wanted(row)).then(|| row.clone())
+        };
+        let received = self.app.drain_text_until(|frames| frames.iter().any(|text| update(text).is_some()));
+        let frames = tokio::time::timeout(std::time::Duration::from_secs(10), received).await.expect("a summary update");
+        frames.iter().find_map(update).unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quota_changes_update_the_list_even_before_the_thread_is_opened() {
+    use mixdog_core_base::quota_resume::QuotaResumeStore;
+    let sessions = crate::session::testing::Rig::new();
+    let id = ThreadId::from("sess_lead");
+    let request = json!({ "sessionId": id, "turnKey": "turn:a", "provider": "test", "resetAt": 1_800_000_000_123_i64 });
+    let entry = sessions.quota.schedule(&request).await.unwrap();
+    let tokens = mixdog_rt::testing::tokens();
+    let store = QuotaResumeStore::open(sessions._data.path(), tokens.durability_io, mixdog_rt::CancellationToken::new()).await.unwrap();
+    let store = Arc::new(store);
+    let mut deps = sessions.deps_parts(sessions.store.clone());
+    deps.quota.goals = mixdog_core_goal::goal::quota::GoalQuotaResume::new(store.clone(), Arc::new(sessions.goals.clone()));
+    let directory = Arc::new(crate::session::SessionDirectory::new(Arc::new(deps)));
+    let rig = quota_list(directory.clone(), &id).await;
+    let mut row = rig.listed_row().await;
+    assert_eq!(row["quotaResumeAt"], entry.public()["resetAt"]);
+    store.defer(id.as_str(), Some(entry.generation), &json!({ "resetAt": 1_800_000_002_000_i64 })).await.unwrap().unwrap();
+    row["quotaResumeAt"] = json!(1_800_000_002_000_i64);
+    assert_eq!(rig.next_summary().await, row);
+    assert_eq!(rig.listed_row().await, row);
+    assert!(store.cancel(id.as_str(), None).await.unwrap());
+    row.as_object_mut().unwrap().remove("quotaResumeAt");
+    assert_eq!(rig.next_summary().await, row);
+    assert_eq!(rig.listed_row().await, row);
+    store.schedule(&request).await.unwrap();
+    row["quotaResumeAt"] = request["resetAt"].clone();
+    assert_eq!(rig.next_summary().await, row);
+    assert_eq!(store.cancel_automatic().await.unwrap(), 1);
+    row.as_object_mut().unwrap().remove("quotaResumeAt");
+    assert_eq!(rig.next_summary().await, row);
+    assert_eq!(rig.listed_row().await, row);
+    assert!(directory.handle(&id).is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_list_loses_the_quota_time_when_the_turn_resumes() {
+    use crate::session::actor::Inbox;
+    use crate::session::quota_resume_scheduler::FireOutcome;
+    use crate::session::seams::RunOutcome;
+    use crate::session::tests::{start_routed_thread, turn};
+    let sessions = crate::session::testing::Rig::new();
+    sessions.set_script(Arc::new(|run| {
+        Box::pin(async move {
+            run.port.input_durable().await.unwrap();
+            RunOutcome::Failed(crate::session::testing::quota_error(5000))
+        })
+    }));
+    let directory = Arc::new(crate::session::SessionDirectory::new(sessions.deps()));
+    let handle = start_routed_thread(&directory).await;
+    let rig = quota_list(directory, &handle.id).await;
+    assert!(rig.listed_row().await.get("quotaResumeAt").is_none());
+    turn(&handle, "write the report", "op-1").await;
+    let entry = crate::eventually_on!(&[&sessions.quota_changed, &handle.cell.stepped], || sessions.quota.entry(handle.id.as_str())).await;
+    crate::eventually_on!(&[&handle.cell.stepped], || {
+        let view = handle.cell.view.load_full();
+        (view.summary.quota_resume_at == Some(5000) && !handle.cell.retry_blocked.load(std::sync::atomic::Ordering::SeqCst)).then_some(())
+    })
+    .await;
+    let waiting = rig.summary_when(|row| row.get("quotaResumeAt").is_some()).await;
+    assert_eq!(waiting["quotaResumeAt"], entry.public()["resetAt"]);
+    assert_eq!(rig.listed_row().await["quotaResumeAt"], entry.public()["resetAt"]);
+    sessions.set_script(Arc::new(|run| {
+        Box::pin(async move {
+            run.port.input_durable().await.unwrap();
+            run.cancel.cancelled().await;
+            RunOutcome::Interrupted
+        })
+    }));
+    drop(rig.app.drain_text());
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    handle.inbox.send(Inbox::QuotaResumeFire { generation: entry.generation, tx }).await.unwrap();
+    assert_eq!(rx.await.unwrap(), Ok(FireOutcome::Fired));
+    let resumed = rig.summary_when(|row| row["working"] == true).await;
+    assert!(resumed.get("quotaResumeAt").is_none());
+    assert!(rig.listed_row().await.get("quotaResumeAt").is_none());
+    crate::eventually_on!(&[&handle.cell.stepped], || handle.cell.view.load_full().summary.quota_resume_at.is_none().then_some(())).await;
 }

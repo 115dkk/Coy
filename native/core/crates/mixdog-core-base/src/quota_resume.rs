@@ -191,7 +191,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-type Listener = Arc<dyn Fn(Option<&str>) + Send + Sync>;
+type Listener = Arc<dyn Fn(Option<&str>, &[Entry]) + Send + Sync>;
 
 /// Dropping it stops the notifications.
 pub struct Subscription {
@@ -240,10 +240,10 @@ impl Inner {
     /// Tells the listeners of a committed change. Called while the change still holds `writing`,
     /// so the next change cannot commit before they have heard of this one: notifications come
     /// in commit order and a listener reading the store sees the state of its own change.
-    fn notify(&self, session_id: Option<&str>) {
+    fn notify(&self, session_id: Option<&str>, before: &[Entry]) {
         let listeners: Vec<Listener> = lock(&self.listeners).iter().map(|(_, l)| l.clone()).collect();
         for listener in listeners {
-            listener(session_id);
+            listener(session_id, before);
         }
     }
 
@@ -308,8 +308,24 @@ impl QuotaResumeStore {
 
     /// Listener receives the changed session id, or `None` when every entry changed.
     pub fn subscribe(&self, listener: impl Fn(Option<&str>) + Send + Sync + 'static) -> Subscription {
+        self.listen(Arc::new(move |id, _| listener(id)))
+    }
+
+    /// Also names the sessions removed together by `cancel_automatic`, even when none of them is open.
+    pub fn subscribe_entries(&self, listener: impl Fn(&str) + Send + Sync + 'static) -> Subscription {
+        self.listen(Arc::new(move |id, before| match id {
+            Some(id) => listener(id),
+            None => {
+                for entry in before.iter().filter(|entry| !entry.manual) {
+                    listener(&entry.session_id);
+                }
+            }
+        }))
+    }
+
+    fn listen(&self, listener: Listener) -> Subscription {
         let id = self.next_listener.fetch_add(1, Ordering::SeqCst);
-        lock(&self.inner.listeners).push((id, Arc::new(listener)));
+        lock(&self.inner.listeners).push((id, listener));
         Subscription { id, inner: self.inner.clone() }
     }
 
@@ -320,7 +336,8 @@ impl QuotaResumeStore {
         let inner = self.inner.clone();
         on_lane(self.lane, &self.cancel, move |lane: &InLane<DurabilityIo>| {
             let _writing = lock(&inner.writing);
-            let staged = change(&inner.current())?;
+            let before = inner.current();
+            let staged = change(&before)?;
             if let Some(next) = staged.next {
                 let opts = Opts { fsync_dir: true, ..Opts::default() };
                 if let Err(error) = write_json(lane, &inner.path, &document(&next), &opts) {
@@ -334,7 +351,7 @@ impl QuotaResumeStore {
                 inner.unsaved.store(false, Ordering::SeqCst);
             }
             if let Some(notice) = staged.notice {
-                inner.notify(notice.as_deref());
+                inner.notify(notice.as_deref(), &before.entries);
             }
             Ok(staged.value)
         })

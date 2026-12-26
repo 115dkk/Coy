@@ -8159,7 +8159,11 @@ workspace?: JsonValue,
 /**
  * Coy: how far the session is with its steps. Absent without a list.
  */
-todo?: TodoProgress, };
+todo?: TodoProgress,
+/**
+ * When the session goes on by itself after a usage limit (epoch ms). Absent when no such plan waits.
+ */
+quotaResumeAt?: number, };
 
 export type ThreadSummaryUpdatedParams = { thread: ThreadSummary, };
 

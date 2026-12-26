@@ -216,6 +216,10 @@ pub struct ThreadSummary {
     /// Coy: how far the session is with its steps. Absent without a list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub todo: Option<crate::TodoProgress>,
+    /// When the session goes on by itself after a usage limit (epoch ms). Absent when no such plan waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub quota_resume_at: Option<i64>,
 }
 
 /// Today's `DesktopModelSelection`.

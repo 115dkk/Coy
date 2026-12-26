@@ -25045,6 +25045,14 @@
             "null"
           ]
         },
+        "quotaResumeAt": {
+          "description": "When the session goes on by itself after a usage limit (epoch ms). Absent when no such plan waits.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "readMessageCount": {
           "format": "int64",
           "type": [

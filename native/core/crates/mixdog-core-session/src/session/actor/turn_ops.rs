@@ -848,11 +848,8 @@ impl SessionActor {
     /// the Goal it revived.
     fn finish_resume(&mut self, key: &str, goal_id: &str, generation: Option<u64>) {
         self.quota.settlement.raise_epoch();
-        if generation.is_some() {
-            self.quota_answered = generation;
-            // `cancelQuotaResumeEntry` publishes as it removes the entry: the state stops showing it now, not when the
-            // store write lands.
-            self.publish_quota_resume();
+        if let Some(generation) = generation {
+            self.answer_quota_resume(generation);
         }
         let (goals, id, key, goal_id) = (self.deps.quota.goals.clone(), self.id.as_str().to_owned(), key.to_owned(), goal_id.to_owned());
         self.quota.call(async move {
@@ -865,9 +862,14 @@ impl SessionActor {
     pub(super) fn quota_cancel_now(&mut self) {
         self.quota.settlement.raise_epoch();
         if let Some(entry) = self.deps.quota.goals.entry(self.id.as_str()) {
-            self.quota_answered = Some(entry.generation);
-            self.publish_quota_resume();
+            self.answer_quota_resume(entry.generation);
         }
+    }
+
+    fn answer_quota_resume(&mut self, generation: u64) {
+        self.cell.quota_answered.store(generation, SeqCst);
+        self.publish_quota_resume();
+        self.cell.live_changed();
     }
 
     pub(super) fn supersede_quota_resume(&mut self) {
@@ -883,7 +885,7 @@ impl SessionActor {
     /// The queued entry `fireQuotaResume` reads (`quotaResumeEntry(id)`): one this session already
     /// answered reads as gone, as Node's synchronous cancel leaves it.
     fn quota_entry(&self) -> Option<mixdog_core_base::quota_resume::Entry> {
-        self.deps.quota.goals.entry(self.id.as_str()).filter(|entry| Some(entry.generation) != self.quota_answered)
+        self.deps.quota.waiting_entry(&self.id, Some(&self.cell))
     }
 
     /// `publishQuotaResume` (`quota-resume.mjs`): the state's `quotaResume` is the queued entry as it reads now, in

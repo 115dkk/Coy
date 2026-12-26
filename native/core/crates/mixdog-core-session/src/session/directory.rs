@@ -1662,16 +1662,16 @@ impl SessionDirectory {
             }
         }));
         *lock(&inner.goal_events) = Some(subscription);
-        // A change that names no session changed every entry: each loaded thread reads its own again.
         let me = Arc::downgrade(inner);
-        let subscription = inner.deps.quota.goals.subscribe(move |session| {
+        let subscription = inner.deps.quota.goals.subscribe_entries(move |session| {
             let Some(directory) = me.upgrade() else { return };
-            let handles: Vec<Arc<SessionHandle>> = match session {
-                Some(id) => directory.loaded(&ThreadId::from(id)).into_iter().collect(),
-                None => SessionDirectory::over(directory).loaded_handles(),
-            };
-            for handle in handles {
+            let id = ThreadId::from(session);
+            if let Some(handle) = directory.loaded(&id) {
                 let _ = handle.inbox.try_send(Inbox::QuotaResumeChanged);
+            }
+            // The queue outlives the actor. Its row can change even if nobody opened the session.
+            if let Some(rows) = directory.live_rows.get() {
+                rows.changed(&id);
             }
         });
         *lock(&inner.quota_events) = Some(subscription);
