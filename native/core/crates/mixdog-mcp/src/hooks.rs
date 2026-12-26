@@ -18,6 +18,8 @@ use mixdog_rt::InLane;
 use mixdog_rt::MaintenanceIo;
 use serde_json::Value;
 
+use crate::hook_bus::platforms;
+use crate::plugins::PluginFormat;
 use crate::plugins::RegisteredPlugin;
 
 pub const DEFAULT_EVENTS: [&str; 16] = [
@@ -200,7 +202,7 @@ pub(crate) fn collect_trusted_projects_bytes(bytes: &[u8], out: &mut HashSet<Str
 
 /// Use the same first parseable manifest as `plugins::manifest`. This also runs on the
 /// dedicated hook I/O pool, which is read-only and has no maintenance lane token.
-fn hook_sources(root: &Path) -> (bool, Vec<PathBuf>) {
+fn hook_sources(root: &Path) -> (PluginFormat, Vec<PathBuf>) {
     let mut paths = vec![root.join("hooks/hooks.json"), mixdog_brand::project::entry_to_read(root, "hooks.json")];
     for name in crate::plugins::MANIFEST_FILES {
         let manifest = root.join(name);
@@ -212,8 +214,9 @@ fn hook_sources(root: &Path) -> (bool, Vec<PathBuf>) {
         if !mixdog_js::truthy(&doc) {
             continue;
         }
-        if name != ".claude-plugin/plugin.json" {
-            break;
+        let format = crate::plugins::format_of(name);
+        if format != PluginFormat::Claude {
+            return (format, paths);
         }
         if let Some(hooks) = doc.get("hooks") {
             for item in hooks.as_array().map_or(std::slice::from_ref(hooks), Vec::as_slice) {
@@ -228,13 +231,28 @@ fn hook_sources(root: &Path) -> (bool, Vec<PathBuf>) {
             }
         }
         paths.retain(|path| crate::hook_bus::config::link_below_fast(root, path).is_none());
-        return (true, paths);
+        return (format, paths);
     }
-    (false, paths)
+    (PluginFormat::None, paths)
 }
 
 pub(crate) fn plugin_hook_files(root: &Path) -> Vec<PathBuf> {
     hook_sources(root).1
+}
+
+/// The hooks of the plugin at `root` that name no program for this system ([`platforms::elsewhere`]).
+pub(crate) fn plugin_hooks_elsewhere(root: &Path) -> Vec<Value> {
+    let documents =
+        plugin_hook_files(root).into_iter().filter_map(|path| mixdog_statefile::parse_json_text(&mixdog_statefile::read_content(&path).ok()??).ok());
+    let mut out = Vec::new();
+    for document in documents {
+        // A file wraps its events in `hooks`; a manifest has there an event map or a list of them.
+        let hooks = document.get("hooks").unwrap_or(&Value::Null);
+        for events in hooks.as_array().map_or(std::slice::from_ref(hooks), Vec::as_slice) {
+            out.extend(platforms::elsewhere(events));
+        }
+    }
+    out
 }
 
 pub struct HookSources<'a> {
@@ -262,7 +280,8 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
         all.push(entry(sources.data_dir.join("hooks.json"), SourceType::Data));
         all.push(entry(sources.data_dir.join("hooks").join("hooks.json"), SourceType::Data));
         for plugin in sources.plugins.iter().filter(|p| p.enabled) {
-            let (claude, paths) = hook_sources(&plugin.root);
+            let (format, paths) = hook_sources(&plugin.root);
+            let claude = format == PluginFormat::Claude;
             let id = if claude { crate::claude_components::data_id(&plugin.id) } else { clean_hook_id(&plugin.id) };
             let data = sources.data_dir.join("plugins").join("data").join(if id.is_empty() { "plugin" } else { &id });
             for path in paths {
@@ -380,7 +399,8 @@ impl HookGroup {
 
 pub type HookEvents = BTreeMap<String, Vec<HookGroup>>;
 
-/// Parses a standard hooks document. Groups without any typed handler are dropped.
+/// Parses a standard hooks document, each handler as it runs on this system ([`platforms::here`]). Groups without any typed
+/// handler are dropped.
 pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -> HookEvents {
     let mut events = HookEvents::new();
     let Some(hooks) = parsed.get("hooks").and_then(Value::as_object) else { return events };
@@ -394,8 +414,9 @@ pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -
                 .into_iter()
                 .flatten()
                 .filter(|h| h.is_object() && h.get("type").is_some_and(|t| !t.is_null()))
-                .map(|h| HookHandler {
-                    raw: h.clone(),
+                .filter_map(platforms::here)
+                .map(|raw| HookHandler {
+                    raw,
                     source: source.to_path_buf(),
                     plugin_root: origin.plugin_root.clone(),
                     plugin_data: origin.plugin_data.clone(),
@@ -484,6 +505,27 @@ mod tests {
             plugins: &[],
         });
         assert_eq!(env.len(), 1);
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "lays out a plugin")]
+    fn the_hooks_of_a_plugin_with_nothing_for_this_system_are_left_out_and_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = if platforms::OS == "windows" { "linux" } else { "windows" };
+        let away = json!({"type": "command", "platforms": {elsewhere: {"command": "guard"}}});
+        let here = json!({"type": "command", "command": "guard", "platforms": {elsewhere: {"command": "other"}}});
+        let events = json!({"PreToolUse": [{"matcher": "Bash", "hooks": [away, here]}], "Stop": [{"hooks": [away]}]});
+        for folder in [".claude-plugin", "hooks"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        std::fs::write(dir.path().join(".claude-plugin/plugin.json"), json!({"name": "p", "hooks": {"Stop": [{"hooks": [away]}]}}).to_string()).unwrap();
+        std::fs::write(dir.path().join("hooks/hooks.json"), json!({"hooks": events}).to_string()).unwrap();
+        let of = |event: &str, matcher: Value| json!({"event": event, "matcher": matcher, "systems": [elsewhere]});
+        assert_eq!(plugin_hooks_elsewhere(dir.path()), [of("PreToolUse", json!("Bash")), of("Stop", Value::Null), of("Stop", Value::Null)]);
+        let origin = entry(dir.path().join("hooks/hooks.json"), SourceType::Plugin);
+        let kept = parse_standard(&json!({"hooks": events}), &origin.path, &origin);
+        assert_eq!(kept.keys().collect::<Vec<_>>(), ["PreToolUse"]);
+        assert_eq!(kept["PreToolUse"][0].handlers[0].raw, json!({"type": "command", "command": "guard"}));
     }
 
     #[test]

@@ -28,7 +28,7 @@ pub enum PluginFormat {
     None,
 }
 
-fn format_of(manifest_file: &str) -> PluginFormat {
+pub(crate) fn format_of(manifest_file: &str) -> PluginFormat {
     match manifest_file {
         ".codex-plugin/plugin.json" => PluginFormat::Codex,
         "plugin.json" => PluginFormat::Mixdog,

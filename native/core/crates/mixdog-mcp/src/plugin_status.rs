@@ -219,6 +219,10 @@ fn registered_plugin(lane: &InLane<MaintenanceIo>, declarations: &DeclarationCac
     plugin.insert("agentCount".into(), json!(agents));
     plugin.insert("skillCount".to_owned(), json!(skill_count));
     plugin.insert("hooks".to_owned(), json!(hooks));
+    let elsewhere = if hooks { crate::hooks::plugin_hooks_elsewhere(root_path) } else { Vec::new() };
+    if !elsewhere.is_empty() {
+        plugin.insert("hooksElsewhere".to_owned(), json!(elsewhere));
+    }
     plugin.insert("mcpScript".to_owned(), mcp_script.clone());
     plugin.insert("mcpInline".to_owned(), json!(mcp_inline));
     if invalid {

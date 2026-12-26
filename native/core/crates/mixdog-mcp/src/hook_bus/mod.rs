@@ -7,6 +7,7 @@ pub(crate) mod claude;
 mod claude_dispatch;
 pub mod config;
 pub mod output;
+pub mod platforms;
 pub mod rules;
 pub mod runners;
 pub mod session;
