@@ -113,8 +113,7 @@ struct Shared {
     stream: Mutex<Option<TcpStream>>,
     closed: AtomicBool,
     claimed: AtomicBool,
-    // There is one allowance for the process, even while connections of an earlier run are closing.
-    slots: Arc<Mutex<Vec<TcpStream>>>,
+    slots: Mutex<Vec<Arc<TcpStream>>>,
 }
 
 impl Shared {
@@ -172,7 +171,7 @@ impl Link {
         let at = listener.local_addr()?;
         let key = random()?;
         let (send, heard) = mpsc::sync_channel(32);
-        let shared = Arc::new(Shared { wake, stream: Mutex::default(), closed: false.into(), claimed: false.into(), slots: Arc::default() });
+        let shared = Arc::new(Shared { wake, stream: Mutex::default(), closed: false.into(), claimed: false.into(), slots: Mutex::default() });
         let link = Self { at, key: key.clone(), proxy: Arc::new(proxy), heard, shared: shared.clone() };
         let proxy = link.proxy.clone();
         std::thread::Builder::new().spawn(move || {
@@ -186,14 +185,15 @@ impl Link {
                     continue;
                 }
                 let Ok(copy) = client.try_clone() else { continue };
-                let Ok(peer) = client.peer_addr() else { continue };
-                slots.push(copy);
+                // A socket that was shut down no longer knows the address of its peer.
+                let copy = Arc::new(copy);
+                slots.push(copy.clone());
                 let (state, send, key, proxy) = (shared.clone(), send.clone(), key.clone(), proxy.clone());
                 if std::thread::Builder::new()
                     .spawn(move || {
                         let _ = state.handle(client, &key, &proxy, &send);
                         if let Ok(mut slots) = state.slots.lock() {
-                            slots.retain(|stream| stream.peer_addr().ok() != Some(peer));
+                            slots.retain(|stream| !Arc::ptr_eq(stream, &copy));
                         }
                     })
                     .is_err()
@@ -238,16 +238,15 @@ impl Drop for Link {
 }
 
 pub fn random() -> io::Result<String> {
-    let bytes = getrandom::u64().map_err(io::Error::other)?;
-    let mut key = format!("{bytes:016x}");
-    for _ in 0..3 {
-        key.push_str(&format!("{:016x}", getrandom::u64().map_err(io::Error::other)?));
-    }
-    Ok(key)
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn nonsense_is_not_an_event() {
         for line in [
@@ -259,5 +258,40 @@ mod tests {
             assert!(decode(line.as_bytes()).is_err(), "{line}");
         }
         assert!(decode(br#"{"type":"caret","page":1}"#).is_ok());
+    }
+
+    #[test]
+    fn only_the_first_caller_with_the_key_can_speak_for_the_pages() {
+        let link = Link::new(Proxy::default(), Arc::new(|| {})).unwrap();
+        let connect = |key: &str| {
+            let mut stream = TcpStream::connect(link.at).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            writeln!(stream, "COY {key}").unwrap();
+            stream
+        };
+        let mut bad = connect("not-the-key");
+        assert_eq!(bad.read(&mut [0]).unwrap(), 0);
+        let mut first = connect(&link.key);
+        first.write_all(b"{\"type\":\"ready\",\"gecko\":\"153\"}\n").unwrap();
+        assert!(matches!(link.heard.recv_timeout(Duration::from_secs(2)).unwrap().body, Body::Ready { .. }));
+        assert_eq!(connect(&link.key).read(&mut [0]).unwrap(), 0);
+        first.write_all(&vec![b'x'; LIMIT + 1]).unwrap();
+        assert_eq!(first.read(&mut [0]).unwrap(), 0);
+        assert!(link.closed());
+    }
+
+    #[test]
+    fn a_refusal_stays_with_its_host_and_port() {
+        let link = Link::new(Proxy::default(), Arc::new(|| {})).unwrap();
+        let mut client = TcpStream::connect(link.at).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        client.write_all(b"CONNECT localhost:8001 HTTP/1.1\r\nHost: localhost:8001\r\n\r\n").unwrap();
+        let mut reply = String::new();
+        client.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 403 Forbidden\r\nCoy-Why: home\r\n"));
+        assert_eq!(link.proxy.reason(&Url::parse("https://localhost:8002").unwrap()), None);
+        let url = Url::parse("https://localhost:8001").unwrap();
+        assert_eq!(link.proxy.reason(&url), Some(coy_engine_host::Why::Home));
+        assert_eq!(link.proxy.reason(&url), None);
     }
 }
