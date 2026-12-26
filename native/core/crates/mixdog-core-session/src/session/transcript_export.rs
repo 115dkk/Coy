@@ -84,19 +84,6 @@ impl TranscriptFiles {
     }
 }
 
-#[cfg(test)]
-impl TranscriptFiles {
-    /// Counts as one who asks for the file of `id`, while it is held.
-    pub(super) fn waiter(&self, id: &str) -> impl Sized + use<> {
-        self.0.files().entry(id.to_owned()).or_default().clone()
-    }
-
-    /// How many ask for the file of `id` now. `None`: nobody, and nothing is kept of it.
-    pub(super) fn askers(&self, id: &str) -> Option<usize> {
-        self.0.files().get(id).map(|file| Arc::strong_count(file) - 1)
-    }
-}
-
 impl Exports {
     fn files(&self) -> std::sync::MutexGuard<'_, HashMap<String, SessionFile>> {
         self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -250,5 +237,23 @@ impl TranscriptExport for TranscriptFiles {
         let data_dir = &self.0.data_dir;
         let shown = if exported { export_path(data_dir, session_id) } else { data_dir.join("sessions").join(format!("{session_id}.json")) };
         json!(shown.to_string_lossy())
+    }
+}
+
+/// What the tests of the store (`sensitive_carry_tests`) see of who waits for a file.
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    impl super::TranscriptFiles {
+        /// Counts as one who asks for the file of `id`, while it is held.
+        pub(in crate::session) fn waiter(&self, id: &str) -> impl Sized + use<> {
+            self.0.files().entry(id.to_owned()).or_default().clone()
+        }
+
+        /// How many ask for the file of `id` now. `None`: nobody, and nothing is kept of it.
+        pub(in crate::session) fn askers(&self, id: &str) -> Option<usize> {
+            self.0.files().get(id).map(|file| Arc::strong_count(file) - 1)
+        }
     }
 }
