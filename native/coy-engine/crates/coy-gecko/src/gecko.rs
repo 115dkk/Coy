@@ -241,7 +241,23 @@ impl Child {
             command.envs(std::env::vars_os().filter(|(name, _)| name == "MOZ_LOG"));
         }
         headless(&mut command);
-        command.env("HOME", profile).env("XDG_CACHE_HOME", profile.join("own-cache")).env("COY_GECKO_AT", link.at.to_string()).env("COY_GECKO_KEY", &link.key);
+        let cache = profile.join("own-cache");
+        #[cfg(target_os = "linux")]
+        {
+            use coy_engine_fence::fonts;
+            // HOME is about to become the profile. Keep the reads with the guard, not in Gecko's environment.
+            command.env("COY_GECKO_FONTS", serde_json::to_string(&fonts::to_read()).map_err(io::Error::other).map_err(failed)?);
+            if let Some(path) = std::env::var_os("FONTCONFIG_PATH") {
+                command.env("FONTCONFIG_PATH", path);
+            }
+            match fonts::write(&cache, Kind::Gecko) {
+                Ok(file) => {
+                    command.env("FONTCONFIG_FILE", file);
+                }
+                Err(error) => eprintln!("WARN Gecko is starting without its own fontconfig file: {error}"),
+            }
+        }
+        command.env("HOME", profile).env("XDG_CACHE_HOME", cache).env("COY_GECKO_AT", link.at.to_string()).env("COY_GECKO_KEY", &link.key);
         for key in ["TMPDIR", "TEMP", "TMP"] {
             command.env(key, profile.join("own-temp"));
         }
@@ -381,9 +397,13 @@ pub fn exec(parent: &str, program: &Path, arguments: &[std::ffi::OsString]) -> R
     let profile = Path::new(arguments.last().ok_or("no profile")?);
     let port = std::env::var("COY_GECKO_AT").ok().and_then(|a| a.parse::<std::net::SocketAddr>().ok()).ok_or("no listener")?.port();
     let shared = PathBuf::from(std::env::var_os("COY_GECKO_FRAMES").ok_or("no frame folder")?);
-    let how = coy_engine_fence::enter_child(&grounds(profile, &shared), program.parent().ok_or("no program folder")?, port).map_err(|error| error.0)?;
+    let mut own = grounds(profile, &shared);
+    let fonts = std::env::var("COY_GECKO_FONTS").map_err(|error| error.to_string())?;
+    let paths: Vec<PathBuf> = serde_json::from_str(&fonts).map_err(|error| error.to_string())?;
+    own.read.extend(paths.into_iter().filter(|path| path.exists()));
+    let how = coy_engine_fence::enter_child(&own, program.parent().ok_or("no program folder")?, port).map_err(|error| error.0)?;
     eprintln!("fenced: {how}");
-    Err(Command::new(program).args(arguments).exec().to_string())
+    Err(Command::new(program).args(arguments).env_remove("COY_GECKO_FONTS").exec().to_string())
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! The desktop's end of a link. Nothing here makes its caller wait: the connecting, reading and writing is done by threads, and what the
 //! engine says is a stream any executor can poll.
-use std::net::{SocketAddr, TcpStream};
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
@@ -14,7 +14,6 @@ use crate::address::is_loopback;
 use crate::link::{self, End, Lines, Queue, SendError, lock};
 use crate::message::{ToDesktop, ToEngine};
 
-const CONNECT: Duration = Duration::from_secs(5);
 /// How many messages may wait for a window that stands still. Past it the engine is made to wait.
 const UNREAD: usize = 256;
 
@@ -95,7 +94,7 @@ impl Stream for Incoming {
 }
 
 fn talk(address: SocketAddr, queue: &Arc<Queue>, tell: &mut Sender<ToDesktop>) -> End {
-    let Ok(stream) = TcpStream::connect_timeout(&address, CONNECT) else {
+    let Ok(stream) = link::connect(address) else {
         return End::NotLet;
     };
     if let Err(error) = link::ready(&stream).and_then(|()| link::write_out("page-link-write", stream.try_clone()?, queue.clone())) {

@@ -2,7 +2,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -168,6 +168,13 @@ impl Queue {
             waiting = self.more.wait(waiting).unwrap_or_else(PoisonError::into_inner);
         }
     }
+}
+
+/// Connects to a program of this computer, where nobody has to be waited for. Not with `connect_timeout`: on Windows a copy of such a stream
+/// (`try_clone`) is now and then taken for one that is not connected. It reads and writes, but refuses to be closed, and the other end never
+/// hears that this one has gone. On a busy computer that was one connection in forty.
+pub fn connect(address: SocketAddr) -> io::Result<TcpStream> {
+    TcpStream::connect(address)
 }
 
 /// Makes the stream one of a link. Every message is short and somebody waits for it, so none is held back to fill a packet.

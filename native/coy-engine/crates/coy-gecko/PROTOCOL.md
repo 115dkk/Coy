@@ -21,6 +21,9 @@ When the connection ends, Gecko ends itself. The program tells its pages that it
 
 ## The program says
 
+On Linux, after `ready` and before opening a page, the program sends `fonts` with `directories`, the list of font folders for Gecko's content processes.
+The parent already has read access through Coy's fence; Gecko's own broker needs the folders too. Its comma-separated list cannot represent a comma in a path.
+
 | `type`                              | with                                                                             |                                                                                                |
 | :---------------------------------- | :------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
 | `open`                              | `page`, `url`, `frames`, `width`, `height`, `scale`                              | Hidden. `frames` is the picture path. Size in device pixels.                                   |
@@ -93,7 +96,10 @@ has changed, say `frame`, and touch nothing until `seen` comes. After `open`, `r
 If opening, mapping or drawing the picture fails, the page is dead. The next `reload` or `navigate` opens the file again and retries with the latest
 size. Frame numbers keep increasing across retries.
 
-A page that rests is not painted. Gecko says when it has painted (`MozAfterPaint`), and that alone makes a frame.
+Paint notifications (those of other sites' frames too), compositor activity and input wake capture for a visible page. A quarter of a second after
+the last of them the whole view is read once more, for a change that came while it was being read. Each damage rectangle describes pixels already written to the file;
+intermediate pictures may be coalesced while the view changes or the reader holds a frame. Once the view settles and the reader acknowledges frames,
+the file converges to the whole composited view, including video and other sites. Unchanged pixels alone produce no message. Capture stops when hidden.
 
 ## The proxy
 

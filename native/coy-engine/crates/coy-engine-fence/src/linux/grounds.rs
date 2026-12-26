@@ -65,32 +65,18 @@ const SYSTEM: &[&str] = &[
 const NAME_SERVERS: &str = "/etc/resolv.conf";
 
 /// Some of them are not there on most systems.
-pub fn to_read() -> Vec<PathBuf> {
+pub fn to_read(personal: bool) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).collect();
     paths.extend(libraries());
     paths.push(name_servers(Path::new(NAME_SERVERS)));
     // For the names in what it says when it panics.
     paths.extend(env::current_exe());
-    let home = env::home_dir();
-    let theirs = |variable: &str, otherwise: &str| set(variable).or_else(|| Some(home.as_ref()?.join(otherwise)));
-    let fonts = [
-        theirs("XDG_DATA_HOME", ".local/share").map(|folder| folder.join("fonts")),
-        theirs("XDG_CONFIG_HOME", ".config").map(|folder| folder.join("fontconfig")),
-        home.as_ref().map(|home| home.join(".fonts")),
-        home.as_ref().map(|home| home.join(".fonts.conf")),
-        home.as_ref().map(|home| home.join(".fonts.conf.d")),
-    ];
-    paths.extend(fonts.into_iter().flatten());
-    paths.extend(env::var_os("XDG_DATA_DIRS").iter().flat_map(env::split_paths).map(|folder| folder.join("fonts")));
-    // A variable may name anything, and none of these is a way to all that the person has.
-    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.into());
-    let home = home.as_deref().map(real);
-    paths.retain(|path| path.is_absolute() && !home.as_ref().is_some_and(|home| home.starts_with(real(path))));
+    paths.retain(crate::fonts::outside_home());
+    // A child brings these in Grounds::read. Its HOME is the profile a previous page could write to.
+    if personal {
+        paths.extend(crate::fonts::to_read());
+    }
     paths
-}
-
-fn set(variable: &str) -> Option<PathBuf> {
-    env::var_os(variable).filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
 /// Where the system's linker looks beside `/usr`: a maker of graphics drivers has a folder in `/opt`. Then where the person has told it to.
@@ -135,6 +121,6 @@ mod tests {
     #[test]
     fn nothing_that_is_read_holds_the_persons_folder() {
         let home = env::home_dir().unwrap();
-        assert!(to_read().iter().all(|path| path.is_absolute() && !home.starts_with(path)));
+        assert!(to_read(true).iter().all(|path| path.is_absolute() && !home.starts_with(path)));
     }
 }

@@ -1,4 +1,4 @@
-//! The real program and fence, with the host's core and a small program in Gecko's place.
+//! The real program and fence, with a stand-in or, when COY_GECKO_DIR is set, Gecko itself.
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
 
@@ -21,6 +21,99 @@ impl Drop for Program {
         let _ = self.0.wait();
         let _ = fs::remove_dir_all(&self.1);
     }
+}
+
+#[test]
+fn gecko_draws_korean_with_either_the_programs_fonts_or_the_persons() {
+    if std::env::var_os("COY_GECKO_DIR").is_none() {
+        return;
+    }
+    assert!(!different("none", None), "DejaVu alone has no Hangul");
+    assert!(different("installed", Some("fonts")));
+    assert!(different("personal", Some("A&B/.local/share/fonts")));
+}
+
+fn different(name: &str, font_dir: Option<&str>) -> bool {
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+
+    const PAGE: &str = r#"<!doctype html><meta charset="utf-8"><canvas width="80" height="80"></canvas><script>
+        const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+        function draw(letter) {
+            ctx.clearRect(0, 0, 80, 80);
+            ctx.fillText(letter, 4, 56);
+            return canvas.toDataURL();
+        }
+        // At larger sizes Gecko puts a different hexadecimal number in each missing glyph.
+        // Gecko may finish reading character maps after the first draw.
+        const until = performance.now() + 1500;
+        function compare() {
+            ctx.font = '10px sans-serif';
+            if (draw('가') !== draw('힣')) fetch('/different');
+            else if (performance.now() >= until) fetch('/same');
+            else setTimeout(compare, 50);
+        }
+        compare();
+    </script>"#;
+    let data = support::data(name);
+    let home = data.join("A&B");
+    fs::create_dir(&data).unwrap();
+    fs::create_dir(&home).unwrap();
+    let program = data.join("coy-gecko");
+    fs::copy(env!("CARGO_BIN_EXE_coy-gecko"), &program).unwrap();
+    if let Some(dir) = font_dir {
+        let folder = data.join(dir);
+        fs::create_dir_all(&folder).unwrap();
+        let font = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../desktop/assets/fonts/Pretendard-Medium.otf");
+        fs::copy(font, folder.join("test.otf")).unwrap();
+    }
+    let base = data.join("dejavu.conf");
+    fs::write(&base, "<fontconfig><dir>/usr/share/fonts/truetype/dejavu</dir></fontconfig>").unwrap();
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    let folders = Folders::of(&data, Shows::Here);
+    let child = Command::new(program)
+        .args(["--guest", "here", "letters"])
+        .arg(format!("http://{}/", server.local_addr().unwrap()))
+        .arg(folders.profile())
+        .env("HOME", home)
+        .env("FONTCONFIG_FILE", base)
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_DATA_DIRS")
+        .spawn()
+        .unwrap();
+    let mut program = Program(child, data);
+    let deadline = Instant::now() + Duration::from_secs(35);
+    let result = loop {
+        assert!(program.0.try_wait().unwrap().is_none() && Instant::now() < deadline, "no canvas result for {name}");
+        let Ok((mut stream, _)) = server.accept() else {
+            thread::sleep(Duration::from_millis(10));
+            continue;
+        };
+        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let mut lines = BufReader::new(&stream).lines();
+        let Some(Ok(line)) = lines.next() else { continue };
+        let path = line.split_whitespace().nth(1).unwrap();
+        for header in lines {
+            if header.unwrap().is_empty() {
+                break;
+            }
+        }
+        let body = if path == "/" { PAGE } else { "" };
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        if matches!(path, "/same" | "/different") {
+            break path == "/different";
+        }
+    };
+    let mut reader = FrameReader::open(&folders.frames(), "letters").unwrap();
+    reader.send_input(&InputEvent::Ping { sent_at_micros: coy_engine_host::self_test::metrics::CLOSE }).unwrap();
+    while program.0.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "Gecko did not close");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(program.0.wait().unwrap().success());
+    result
 }
 
 #[test]

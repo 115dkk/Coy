@@ -30,7 +30,16 @@ pub fn confine(profile: &Path, shows: Shows, read: &[u8]) -> io::Result<Confined
     let kind = if shows == Shows::Web { Kind::Web } else { Kind::Here };
     let others = folders.of_the_other(shows).map_or_else(Vec::new, |other| vec![other.profile(), other.frames(), other.picked()]);
     let grounds = Grounds { kind, read: vec![picked], write: vec![profile.into()], share: vec![frames.clone()], others };
+    #[cfg(target_os = "linux")]
+    let fonts = coy_engine_fence::fonts::write(&cache, kind);
     let fence = enter_after(&grounds, read).map_err(|error| error.to_string()).and_then(|fenced| holds(&fenced));
+    // Leave the original FONTCONFIG_FILE in place until the fence has opened it for reading.
+    #[cfg(target_os = "linux")]
+    match fonts {
+        // SAFETY: confine runs first, on the program's only thread, even on a kernel without Landlock.
+        Ok(file) => unsafe { std::env::set_var("FONTCONFIG_FILE", file) },
+        Err(error) => eprintln!("WARN Servo is starting without its own fontconfig file: {error}"),
+    }
     // One engine at a time has them, so what is there was left by one that was killed: a hundred megabytes for each page that it showed. It may have
     // been in the hands of a page, so this is done with no more rights than that one had.
     empty(&frames);

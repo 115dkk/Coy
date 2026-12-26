@@ -136,6 +136,8 @@ impl Gecko {
                 Err(_) => return Err(failed("Gecko did not begin with ready")),
             }
         }
+        #[cfg(target_os = "linux")]
+        link.say(json!({"type":"fonts", "directories":coy_engine_fence::fonts::directories()}))?;
         Ok((Self { child, link, pages: HashMap::new(), last_question: 0, proof: 0, wake, lost: None }, how))
     }
 

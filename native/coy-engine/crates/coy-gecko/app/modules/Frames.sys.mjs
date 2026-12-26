@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from 'resource://gre/modules/Timer.sys.mjs';
 import { ctypes } from 'resource://gre/modules/ctypes.sys.mjs';
 
 const { voidptr_t: ptr, size_t: size, int, uint32_t: dword } = ctypes;
@@ -67,6 +68,8 @@ class Picture {
     this.libc = ctypes.open(windows ? 'msvcrt.dll' : 'libc.so.6');
     try {
       this.copy = this.libc.declare('memcpy', ctypes.default_abi, ptr, ptr, ptr, size);
+      this.move = this.libc.declare('memmove', ctypes.default_abi, ptr, ptr, ptr, size);
+      this.compare = this.libc.declare('memcmp', ctypes.default_abi, int, ptr, ptr, size);
       this.fill = this.libc.declare('memset', ctypes.default_abi, ptr, ptr, int, size);
       if (windows) this.kernel = ctypes.open('kernel32.dll');
       this.file = windows ? windowsFile(path, this.kernel) : linuxFile(path, this.libc);
@@ -85,6 +88,48 @@ class Picture {
 
   white(width, height) {
     this.fill(this.file.address, 255, width * height * 4);
+  }
+
+  writeScroll(previous, words, width, height, estimate) {
+    // Use offsets only to find a possible translation. A band is reused ONLY
+    // if every pixel matches this single widget snapshot, including fixed layers.
+    if (!this.compare(previous, words, words.byteLength)) return false;
+    const mid = height >>> 1;
+    const center = mid * width + (width >>> 2);
+    const matches = dy => {
+      if (!dy || Math.abs(dy) >= mid || height < 8) return false;
+      for (let k = 0; k < 48; ++k) {
+        const i = center + (k % 4) * width + ((k * 331) % Math.max(1, width >>> 1));
+        if (previous[i + dy * width] !== words[i]) return false;
+      }
+      return true;
+    };
+    // An extent and the snapshot need not be from the same compositor tick.
+    let dy = matches(estimate) ? estimate : 0;
+    if (!dy) for (let d = 1; d < mid; ++d) {
+      if (matches(d)) { dy = d; break; }
+      if (matches(-d)) { dy = -d; break; }
+    }
+    const from = Math.max(0, dy), to = Math.max(0, -dy), rows = height - Math.abs(dy);
+    if (dy) this.move(this.pixels.addressOfElement(to * width), this.pixels.addressOfElement(from * width), rows * width * 4);
+
+    // Compare against the immutable previous snapshot, not the file we just moved.
+    // Consecutive unmatched bands (including the exposed strip) share one write.
+    let first = -1;
+    const repair = end => {
+      this.write(words.slice(first * width, end * width), width, { x: 0, y: first, w: width, h: end - first });
+      first = -1;
+    };
+    for (let y = 0; y < height;) {
+      const end = y < to ? to : y >= to + rows ? height : Math.min(to + rows, y + 32);
+      const same = y >= to && end <= to + rows && !this.compare(previous.subarray((y + dy) * width),
+        words.subarray(y * width), (end - y) * width * 4);
+      if (!same && first < 0) first = y;
+      if (same && first >= 0) repair(y);
+      y = end;
+    }
+    if (first >= 0) repair(height);
+    return true;
   }
 
   write(words, stride, { x, y, w, h }) {
@@ -137,7 +182,7 @@ export class Frames {
     this.number = 0;
     this.waiting = false;
     this.white = false;
-    this.afterPaint = event => this.painted(event.boundingClientRect);
+    this.afterPaint = () => this.painted();
     page.win.addEventListener('MozAfterPaint', this.afterPaint);
   }
 
@@ -153,8 +198,7 @@ export class Frames {
       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || width * height > capacity) {
         throw new Error('Invalid frame dimensions');
       }
-      this.context = null;
-      this.previous = null;
+      this.reset();
       this.whole();
     } catch (error) {
       this.fail(error);
@@ -163,20 +207,58 @@ export class Frames {
 
   visible(on) {
     this.showing = on;
-    if (on) {
+    if (on && !this.white) {
+      // Reactivating the remote docshell does not restore its compositor layers synchronously.
+      this.activating = true;
+      clearTimeout(this.activationTimer);
+      this.activationTimer = setTimeout(() => {
+        this.activating = false;
+        this.whole();
+      }, 40);
+    } else if (on) {
       this.whole();
     } else {
-      // The next frame is whole. Do not retain two full-size buffers per hidden tab.
-      this.context = null;
-      this.previous = null;
+      this.reset();
     }
   }
 
   blank(on) {
     if (on === this.white) return;
     this.white = on;
+    this.reset();
     if (!on && !this.picture) this.resize(this);
     else this.whole();
+  }
+
+  // Whatever a person does may change something that Gecko tells nobody of, as in a page of another site. So the compositor is asked soon, and
+  // not when a page at rest would be asked next.
+  input() {
+    if (!this.showing || this.white || !this.picture) return;
+    this.lookAgain();
+    this.watch(3);
+  }
+
+  keyInput() {
+    if (!this.showing || this.white || !this.picture) return;
+    this.inputUntil = ChromeUtils.now() + 65;
+    // A key often changes the last edited area again. Sample it once before
+    // falling back to the usual full check for damage elsewhere in the view.
+    if (this.hint && !this.needsFullCheck) {
+      this.fullNext = false;
+      this.fullBy = ChromeUtils.now() + 35;
+    }
+    this.movingUntil = this.inputUntil;
+    this.watch(3);
+  }
+
+  scrolled({ x, y }) {
+    if (this.sy !== undefined && (this.sy !== y || this.sx !== x)) {
+      this.scrollUntil = ChromeUtils.now() + 100;
+      this.hint = null;
+      this.painted();
+    }
+    this.sx = x;
+    this.sy = y;
   }
 
   seen(number) {
@@ -187,38 +269,57 @@ export class Frames {
 
   whole() {
     this.force = true;
-    this.dirty = { x: 0, y: 0, w: this.width, h: this.height };
+    this.pending = true;
     this.schedule();
   }
 
-  // Chrome viewport CSS coordinates. The browser fills its window.
-  painted({ left, top, right, bottom }) {
-    if (this.closed || !this.showing || this.white || !this.picture || !(right > left && bottom > top)) return;
-    if (![left, top, right, bottom].every(Number.isFinite)) return;
-    const scale = this.page.win.devicePixelRatio;
-    let x = Math.max(0, Math.floor(left * scale));
-    let y = Math.max(0, Math.floor(top * scale));
-    let endX = Math.min(this.width, Math.ceil(right * scale));
-    let endY = Math.min(this.height, Math.ceil(bottom * scale));
-    if (!(endX > x && endY > y)) return;
-    // One snapshot and one rectangle per message, including damage accumulated while the reader owns the picture.
-    const old = this.dirty;
-    if (old) {
-      x = Math.min(x, old.x);
-      y = Math.min(y, old.y);
-      endX = Math.max(endX, old.x + old.w);
-      endY = Math.max(endY, old.y + old.h);
-    }
-    this.dirty = { x, y, w: endX - x, h: endY - y };
+  painted() {
+    if (!this.showing || this.white || !this.picture) return;
+    this.lookAgain();
+    this.pending = true;
     this.schedule();
+  }
+
+  // What changes while the window is read cannot be told from what the read itself composites. Nobody tells of a canvas or a video either, so
+  // the whole view is read once more when all has been quiet for a moment.
+  lookAgain() {
+    this.lastLook = ChromeUtils.now() + 250;
+  }
+
+  // A window timer can be throttled with the document. This one watches the widget,
+  // including video, async scrolling and remote child frames with no DOM paint event.
+  watch(delay) {
+    clearTimeout(this.timer);
+    const utils = this.page.win.windowUtils;
+    this.index ??= utils.startFrameTimeRecording();
+    this.timer = setTimeout(() => {
+      try {
+        const composites = utils.stopFrameTimeRecording(this.index).length;
+        this.index = utils.startFrameTimeRecording();
+        const now = ChromeUtils.now();
+        const moving = now < this.movingUntil;
+        const last = now >= this.lastLook;
+        if (moving || composites || this.needsFullCheck || last) {
+          if (last || !moving && !composites) this.fullNext = true;
+          // A read may composite once more after its end. That alone is no reason to look again.
+          if (last) this.lastLook = Infinity;
+          else if (moving || composites && now > this.readUntil) this.lookAgain();
+          this.pending = true;
+          this.schedule();
+        }
+        this.watch(moving || composites || ChromeUtils.now() < this.inputUntil ? 3 : Math.min(96, delay * 2));
+      } catch (error) {
+        this.fail(error);
+      }
+    }, delay);
   }
 
   schedule() {
-    if (this.closed || !this.picture || !this.showing || !this.dirty || this.waiting || this.scheduled) return;
+    if (this.closed || !this.picture || !this.showing || this.activating || !this.pending || this.waiting || this.scheduled) return;
     this.scheduled = true;
     Services.tm.dispatchToMainThread(() => {
       this.scheduled = false;
-      if (this.closed || !this.picture || !this.showing || this.waiting) return;
+      if (this.closed || !this.picture || !this.showing || this.waiting || this.activating) return;
       try {
         this.publish();
       } catch (error) {
@@ -229,14 +330,15 @@ export class Frames {
 
   publish() {
     const { width, height } = this;
-    let dirty = this.dirty;
-    this.dirty = null;
+    this.pending = false;
+    let dirty = { x: 0, y: 0, w: width, h: height };
     if (this.white) {
       this.picture.white(width, height);
     } else {
       const win = this.page.win;
       if (!this.context) {
-        const canvas = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+        // No window presents this canvas. Keep its draws in a local software surface.
+        const canvas = win.document.implementation.createHTMLDocument('').createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         this.context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
@@ -245,18 +347,51 @@ export class Frames {
       const scale = win.devicePixelRatio;
       pen.setTransform(scale, 0, 0, scale, 0, 0);
       const flags = pen.DRAWWINDOW_DRAW_VIEW | pen.DRAWWINDOW_USE_WIDGET_LAYERS | pen.DRAWWINDOW_DRAW_CARET;
+      const now = ChromeUtils.now();
+      // Follow recent damage between full reads. Always check the rest of the view
+      // after a burst, even when no other frame comes, and periodically during motion.
+      const partial = !this.force && this.hint && !this.fullNext && (!this.needsFullCheck || now < this.fullBy);
+      if (partial) dirty = this.hint;
+      else this.fullBy = now + 300;
+      this.needsFullCheck = !!partial;
+      this.fullNext = false;
       const { x, y, w, h } = dirty;
       // drawWindow places the requested region at the canvas origin and skips extents smaller than one CSS pixel.
       pen.drawWindow(win, x / scale, y / scale, Math.max(1, w / scale), Math.max(1, h / scale), 'white', flags);
+      // drawWindow synchronously composites the widget itself. Counting those
+      // composites as page activity would make reading a still page an endless loop.
+      const utils = win.windowUtils;
+      if (this.index != null) utils.stopFrameTimeRecording(this.index);
+      this.index = utils.startFrameTimeRecording();
+      this.readUntil = ChromeUtils.now() + 60;
       const data = pen.getImageData(0, 0, w, h).data;
       const words = new Uint32Array(data.buffer, data.byteOffset, w * h);
-      if (this.force) {
+      const scroll = !this.force && w === width && h === height && this.scrollUntil > now;
+      if (scroll) {
+        const dy = Math.round((this.sy - this.frameY) * this.page.browser.fullZoom);
+        if (!this.picture.writeScroll(this.previous, words, w, h, dy)) return;
+        this.previous = words;
+        this.hint = null;
+      } else if (this.force) {
         this.previous = words.slice();
       } else {
         dirty = changes(this.previous, words, width, dirty);
-        if (!dirty) return;
+        if (!dirty) {
+          if (this.needsFullCheck && now >= this.movingUntil) this.fullNext = true;
+          return;
+        }
+        // Leave room for an object to move; a change elsewhere will be found by
+        // the next whole read. Never let a page accumulate a list of dirty regions.
+        const left = Math.max(0, dirty.x - 32), top = Math.max(0, dirty.y - 32);
+        const right = Math.min(width, dirty.x + dirty.w + 32), bottom = Math.min(height, dirty.y + dirty.h + 32);
+        this.hint = { x: left, y: top, w: right - left, h: bottom - top };
       }
-      this.picture.write(words.subarray(0, dirty.w * dirty.h), width, dirty);
+      this.frameY = this.sy;
+      if (!scroll) this.picture.write(words.subarray(0, dirty.w * dirty.h), width, dirty);
+      // Keep sampling briefly after a change: another refresh can fall inside the
+      // synchronous readback and be indistinguishable from its own composites.
+      this.movingUntil = ChromeUtils.now() + 24;
+      this.watch(2);
     }
     this.force = false;
     this.waiting = true;
@@ -275,9 +410,27 @@ export class Frames {
     this.release();
   }
 
-  release() {
+  reset() {
+    clearTimeout(this.activationTimer);
+    this.activating = false;
+    clearTimeout(this.timer);
+    this.timer = null;
+    // A window that is gone has nothing to stop, and the file still has to be let go.
+    try { if (this.index != null) this.page.win.windowUtils.stopFrameTimeRecording(this.index); } catch {}
+    this.index = null;
+    this.hint = null;
+    this.fullNext = this.needsFullCheck = false;
+    this.movingUntil = 0;
+    this.scrollUntil = 0;
+    this.readUntil = 0;
+    this.lastLook = Infinity;
+    this.frameY = undefined;
     this.context = null;
     this.previous = null;
+  }
+
+  release() {
+    this.reset();
     this.picture?.close();
     this.picture = null;
   }

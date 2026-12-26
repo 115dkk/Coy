@@ -86,6 +86,48 @@ async function start(t, { setup } = {}) {
       }[url.search.slice(1)];
       return response.end(`<title>icon</title><link rel="icon" href="${href}"><body onkeydown="document.querySelector('link').href='/badge.png'">`);
     }
+    if (url.pathname === '/moving') {
+      const kind = url.search.slice(1);
+      response.setHeader('Content-Type', 'text/html');
+      const style = '<style>*{margin:0;border:0}body{background:white}canvas,video,iframe{display:block;width:320px;height:240px}</style>';
+      if (kind === 'stripes') {
+        return response.end(`${style}<style>body{background:#07111f}canvas{width:640px;height:2400px}
+          aside{position:fixed;left:20px;top:22px;width:75px;height:33px;background:#9bf}</style>
+          <canvas width="640" height="2400"></canvas><aside></aside><script>
+          const ctx=document.querySelector('canvas').getContext('2d');
+          for(let y=0;y<2400;y++) {ctx.fillStyle='rgb('+[y&255,y>>8,193].join(',')+')';ctx.fillRect(0,y,640,1)}
+          onkeydown=()=>{let y=0;function step(){scrollTo(0,y+=17);if(y<1300)requestAnimationFrame(step)}step()};
+        </script>`);
+      }
+      if (kind === 'wheel') {
+        // A scrolled backing canvas repaints after the wheel settles, as a map or document viewer does.
+        return response.end(`${style}<canvas width="640" height="1200" style="width:640px;height:1200px"></canvas><script>
+          const pen=document.querySelector('canvas').getContext('2d');let timer;
+          pen.fillStyle='red';pen.fillRect(0,0,640,1200);
+          onscroll=()=>{clearTimeout(timer);timer=setTimeout(()=>{pen.fillStyle='blue';pen.fillRect(0,scrollY,640,480)},100)};
+        </script>`);
+      }
+      if (kind === 'otherSite') return response.end(`${style}<iframe src="http://127.0.0.2:8123/moving?child"></iframe>
+        <script>onkeydown=()=>frames[0].postMessage('change','*')</script>`);
+      if (kind === 'pointer') return response.end(`${style}<iframe src="http://127.0.0.2:8123/moving?hover"></iframe>`);
+      if (kind === 'hover') return response.end(`${style}<style>html{background:white}html:hover{background:blue}</style>`);
+      if (kind === 'child') return response.end(`${style}<body><script>onmessage=()=>document.body.style.background='blue'</script>`);
+      if (kind === 'settle') return response.end(`${style}<canvas width="320" height="240"></canvas><script>
+        const pen=document.querySelector('canvas').getContext('2d');
+        onkeydown=e=>{pen.fillStyle=e.key==='a'?'red':'blue';pen.fillRect(4,4,8,8);
+          if(e.key==='b'){pen.fillStyle='green';pen.fillRect(300,220,8,8)}};
+      </script>`);
+      const tag = kind === 'video' ? 'video' : 'canvas';
+      return response.end(`${style}<${tag} width="320" height="240" muted autoplay></${tag}><script>
+        const view=document.body.firstElementChild;
+        const canvas=view.localName==='video'?document.createElement('canvas'):view;
+        canvas.width=320; canvas.height=240;
+        const pen=canvas.getContext('2d');
+        if(view!==canvas)view.srcObject=canvas.captureStream(30);
+        function fill(color){pen.fillStyle=color;pen.fillRect(0,0,320,240)}
+        fill('white'); onkeydown=()=>fill('blue');
+      </script>`);
+    }
     if (url.pathname === '/quick') {
       return response.end(`<title>quick</title><script>onkeydown=async event=>{
         if (event.key==='a') await navigator.clipboard.writeText('first');
@@ -406,6 +448,118 @@ test('BGRA, damage, back pressure, hidden pages, scale and resize', options, asy
   send('visible', { on: true });
   frame = await take('frame');
   assert.deepEqual([frame.width, frame.height, frame.w, frame.h], [503, 401, 503, 401]);
+  await end();
+});
+
+test('Each move of the pointer into and out of a page of another site is seen', options, async t => {
+  const { open, send, seen, frames, messages, end } = await start(t);
+  await open('/moving?pointer');
+  const sample = 4 * (size.width * 220 + 80);
+  const shown = () => readFileSync(frames).readUInt32BE(sample) === 0xff0000ff;
+  const until = async (wanted, ms) => {
+    for (const end = performance.now() + ms; performance.now() < end; await wait(5)) {
+      for (const frame of messages.splice(0).filter(m => m.type === 'frame')) seen(frame);
+      if (wanted()) return true;
+    }
+    return false;
+  };
+  await until(() => false, 600);
+  // One in twenty was lost when the change fell into the reading of the picture. The pauses are uneven, so that it falls anywhere.
+  for (let move = 0; move < 60; move++) {
+    const inside = move % 2 === 0;
+    send('pointer', { x: inside ? 100 : 500, y: 100, kind: 'move', button: 0, clicks: 0, modifiers: 0 });
+    assert(await until(() => shown() === inside, 1500), `move ${move} is seen`);
+    await until(() => false, 90 + move * 37 % 110);
+  }
+  await end();
+});
+
+for (const [kind, change] of Object.entries({
+  canvas: 'a canvas draw', video: 'a captureStream video frame', otherSite: 'a repaint in another site',
+  wheel: 'a wheel scroll and viewport repaint', settle: 'a last change outside the previous damage rectangle',
+})) {
+  test(`The frame file settles after ${change}`, options, async t => {
+    const { open, send, take, seen, keypress, frames, messages, end } = await start(t);
+    await open('/moving?' + kind);
+    // Keep the displayed picture as the reader would, applying only announced damage.
+    const { width, height } = size;
+    const delivered = Buffer.alloc(width * height * 4);
+    async function drain() {
+      let last = performance.now();
+      while (performance.now() - last < 400) {
+        const at = messages.findIndex(m => m.type === 'frame');
+        if (at < 0) { await wait(10); continue; }
+        const [frame] = messages.splice(at, 1);
+        last = performance.now();
+        const file = readFileSync(frames);
+        for (let y = frame.y; y < frame.y + frame.h; y++) {
+          const start = 4 * (y * width + frame.x);
+          file.copy(delivered, start, start, start + frame.w * 4);
+        }
+        seen(frame);
+      }
+    }
+    await drain();
+    const sample = kind === 'settle' ? 4 * (width * 4 + 4) : 4 * (width * 220 + 80);
+    assert.notEqual(delivered.readUInt32BE(sample), 0xff0000ff);
+    if (kind === 'wheel') send('wheel', { x: 80, y: 80, dx: 0, dy: 480, modifiers: 0 });
+    else if (kind === 'settle') {
+      keypress('a');
+      await drain(); // Establish a small region; the last change also touches a distant corner.
+      assert.equal(delivered.readUInt32BE(sample), 0x0000ffff);
+      keypress('b');
+    } else keypress('x');
+    await drain();
+    assert.equal(delivered.readUInt32BE(sample), 0xff0000ff, 'the changed blue pixel reached the reader');
+    if (kind === 'settle') assert.equal(delivered.readUInt32BE(4 * (220 * width + 300)), 0x008000ff);
+    send('visible', { on: false });
+    send('visible', { on: true });
+    const fresh = await take('frame');
+    assert.deepEqual([fresh.w, fresh.h], [width, height]);
+    assert(delivered.equals(readFileSync(frames).subarray(0, delivered.length)), 'all settled pixels match a fresh full capture');
+    await end();
+  });
+}
+
+test('Mid-scroll frames match one offset, including the fixed overlay', options, async t => {
+  const { open, take, seen, keypress, frames, end } = await start(t);
+  const { width, height } = size;
+  await open('/moving?stripes');
+  let frame;
+  for (;;) {
+    frame = await take('frame');
+    if (readFileSync(frames).readUInt32BE(0) === 0xc10000ff) break;
+    seen(frame);
+  }
+  const view = Buffer.alloc(width * height * 4);
+  const expected = Buffer.alloc(view.length);
+  readFileSync(frames).copy(view, 0, 0, view.length);
+  seen(frame);
+  keypress('x');
+  let lastOffset = 0, checked = 0;
+  while (checked < 3) {
+    frame = await take('frame');
+    const file = readFileSync(frames);
+    for (let y = frame.y; y < frame.y + frame.h; y++) {
+      const start = (y * width + frame.x) * 4;
+      file.copy(view, start, start, start + frame.w * 4);
+    }
+    // The page encodes the document row in red and green. Decode one pixel,
+    // then check every delivered pixel against that offset before acknowledging.
+    const offset = view[2] + 256 * view[1];
+    if (offset !== lastOffset) {
+      assert(offset > lastOffset && offset < 1300, `expected an intermediate scroll offset, got ${offset}`);
+      for (let y = 0; y < height; y++) {
+        const color = Buffer.from([193, (offset + y) >> 8, (offset + y) & 255, 255]);
+        expected.fill(color, y * width * 4, (y + 1) * width * 4);
+        if (y >= 22 && y < 55) expected.fill(Buffer.from([255, 187, 153, 255]), (y * width + 20) * 4, (y * width + 95) * 4);
+      }
+      assert(view.equals(expected), `torn or incomplete frame at scroll offset ${offset}`);
+      lastOffset = offset;
+      checked++;
+    }
+    seen(frame);
+  }
   await end();
 });
 

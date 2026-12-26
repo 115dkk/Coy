@@ -71,7 +71,7 @@ impl Core {
     pub fn connect(start: &Start, post: SyncSender<Wake>, grace: Duration, last_resort: impl FnOnce() + Send + 'static) -> Result<Self, String> {
         let address = start.address()?;
         let said = |error: io::Error| format!("the core does not answer: {error}");
-        let stream = TcpStream::connect_timeout(&address, PATIENCE).map_err(said)?;
+        let stream = coy_page_link::connect(address).map_err(said)?;
         let line = Line { stream, writing: Arc::default() };
         line.stream.set_nodelay(true).map_err(said)?;
         line.stream.set_read_timeout(Some(PATIENCE)).map_err(said)?;

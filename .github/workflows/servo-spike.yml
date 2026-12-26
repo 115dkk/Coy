@@ -27,6 +27,10 @@ on:
         description: "Nothing of the above: a run of the release, whose packed core opens a page of the web on Windows with the coy-gecko of this branch"
         type: string
         default: ""
+      hunt:
+        description: "Nothing of the above: a test of coy-engine-host, by its whole name, run again and again on Windows until it fails"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -37,7 +41,7 @@ concurrency:
 
 jobs:
   engine:
-    if: ${{ !inputs.gecko && inputs.core_run == '' }}
+    if: ${{ !inputs.gecko && inputs.core_run == '' && inputs.hunt == '' }}
     name: engine (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -184,3 +188,42 @@ jobs:
           cp -r engine dist/core/native-tools/engine
           cp "$RUNNER_TEMP/ct/debug/coy-gecko.exe" dist/core/native-tools/engine/
           node scripts/check-bundle-gecko.mjs --bundle dist
+
+  # For a test that fails on a busy Windows once in a hundred runs of CI. Many at a time are what makes it busy.
+  hunt:
+    if: inputs.hunt != ''
+    name: hunt (windows)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/coy-engine
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build the tests
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test -p coy-engine-host --lib --locked --no-run
+      - name: Run the one again and again
+        env:
+          HUNT: ${{ inputs.hunt }}
+        run: |
+          program="$(ls target/debug/deps/coy_engine_host-*.exe | head -1)"
+          "$program" --list | grep -qxF "$HUNT: test" || { echo "::error::There is no such test"; exit 1; }
+          logs="$(cygpath -u "$RUNNER_TEMP")/hunt" && mkdir -p "$logs" && end=$((SECONDS + 1200))
+          again() {
+            local runs=0
+            while (( SECONDS < end )) && ! compgen -G "$logs/failed-*" > /dev/null; do
+              runs=$((runs + 1))
+              timeout 90 "$program" --exact "$HUNT" --nocapture > "$logs/$1.log" 2>&1 || cp "$logs/$1.log" "$logs/failed-$1.txt"
+            done
+            echo "$runs" > "$logs/$1.runs"
+          }
+          for one in $(seq 1 24); do again "$one" & done
+          wait
+          awk '{ all += $1 } END { print all " runs" }' "$logs"/*.runs
+          for log in "$logs"/failed-*; do [ -e "$log" ] || exit 0; echo "::group::$log"; cat "$log"; echo "::endgroup::"; done
+          exit 1

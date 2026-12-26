@@ -9,6 +9,9 @@
 //! What every engine needs (the system's libraries, fonts, certificates and the name server's address) this crate knows. What is this one's
 //! alone comes in [`Grounds`].
 mod bait;
+#[cfg(target_os = "linux")]
+#[path = "linux/fonts.rs"]
+pub mod fonts;
 #[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
 #[cfg_attr(windows, path = "windows/mod.rs")]
 #[cfg_attr(not(any(target_os = "linux", windows)), path = "elsewhere.rs")]
