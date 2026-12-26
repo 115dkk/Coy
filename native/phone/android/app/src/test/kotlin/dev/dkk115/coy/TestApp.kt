@@ -20,6 +20,7 @@ import dev.dkk115.coy.core.Way
 import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.store.Gate
 import dev.dkk115.coy.ui.parts.Shots
+import dev.dkk115.coy.ui.smallPicture
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,7 @@ class TestApp : CoyApp() {
     override val disk: CoroutineDispatcher get() = if (System.getProperty("coy.pairing") == null) Dispatchers.Unconfined else super.disk
 
     /** Robolectric's own ImageDecoder ends the whole run now and then when another thread uses it. */
-    override val shots by lazy { Shots(Dispatchers.Unconfined) }
+    override val shots by lazy { Shots(Dispatchers.Unconfined) { smallPicture(it) } }
 
     /** With a core that really runs the library's own. Its descriptors are copies: Android's way to give one away is a device's. */
     override fun desk(): FileDesk? {
