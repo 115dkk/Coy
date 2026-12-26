@@ -6,7 +6,7 @@ use std::path::Path;
 use std::ptr::null_mut;
 
 use mixdog_fsio::{self as fs, File, WriteProof};
-use windows_sys::Win32::Foundation::LocalFree;
+use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, LocalFree};
 use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
 use windows_sys::Win32::Security::{
     ACE_HEADER, GetAce, GetKernelObjectSecurity, GetSecurityDescriptorSacl, INHERITED_ACE, LABEL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
@@ -14,29 +14,78 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle, READ_CONTROL, WRITE_OWNER,
+    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle, READ_CONTROL, WRITE_OWNER,
 };
+
+use super::walk;
 
 const PRIVATE: &str = "S:(ML;OICI;NRNWNX;;;ME)";
 const PROGRAM: &str = "S:(ML;OICI;NW;;;ME)";
 const PICKED: &str = "S:(ML;OICI;NWNX;;;ME)";
 const WRITABLE: &str = "S:(ML;OICI;NW;;;LW)";
 
-/// On the core's I/O lane, before any engine starts. The root is marked last so an interrupted walk is retried.
 pub(super) fn protect(lane: &impl WriteProof, data: &Path) -> io::Result<()> {
-    let root = directory(lane, data)?;
-    Label::new(PRIVATE)?.tree(lane, data, &root)?;
+    protect_with(lane, data, |_| {})
+}
 
-    // Servo's fence sets low labels on profile and frames, but only changes the access list on picked. The desktop creates files there later.
+fn protect_with(lane: &impl WriteProof, data: &Path, mut labelled: impl FnMut(&Path)) -> io::Result<()> {
+    let private = Label::new(PRIVATE)?;
+    let root = live_directory(lane, data)?;
+    // Pin the engine folders while giving picked a less restrictive label. They are not part of the live walk.
     let engine = data.join("engine");
-    let _engine = make_directory(lane, &engine)?;
+    let parent = make_directory(lane, &engine)?;
+    let installs = engine.join("gecko-program");
+    let programs = make_directory(lane, &installs)?;
+    let marker = installs.join(walk::COMPLETE);
+    if !private.matches(&root, true)? {
+        // If inheritance was lost, even a completed walk cannot account for files made since then.
+        match fs::remove_file(lane, &marker) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        private.set(&root, true)?;
+    }
+    private.set(&parent, true)?;
+    private.set(&programs, true)?;
+
+    // Servo's fence sets low labels on profile and frames, but only changes the access list on picked.
     let web = engine.join("web");
     let _web = make_directory(lane, &web)?;
     let picked = Label::new(PICKED)?;
     for path in [engine.join("picked"), web.join("picked")] {
         picked.tree(lane, &path, &make_directory(lane, &path)?)?;
     }
-    Ok(())
+    walk::once(lane, &marker, || {
+        walk::children(lane, data, |path, folder| {
+            let file = retry(lane, || {
+                let file = opened(lane, path, folder, Access::Live)?;
+                if let Some(file) = &file {
+                    private.set(file, folder)?;
+                }
+                Ok(file)
+            })?;
+            if file.is_some() {
+                labelled(path);
+            }
+            Ok(file)
+        })
+    })
+}
+
+fn retry<T>(lane: &impl WriteProof, mut work: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..10 {
+        match work() {
+            Err(error) if matches!(error.raw_os_error().map(|code| code as u32), Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)) => {
+                fs::sleep(lane, std::time::Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
+    work()
+}
+
+fn live_directory(lane: &impl WriteProof, path: &Path) -> io::Result<File> {
+    retry(lane, || opened(lane, path, true, Access::Live))?.ok_or_else(|| io::Error::other("a data folder is a reparse point"))
 }
 
 /// The version folder alone, not the downloads and staging folders beside it. The scripts installed there later inherit its label.
@@ -76,15 +125,25 @@ fn make_directory(lane: &impl WriteProof, path: &Path) -> io::Result<File> {
 }
 
 fn directory(lane: &impl WriteProof, path: &Path) -> io::Result<File> {
-    open(lane, path, true, false)?.ok_or_else(|| io::Error::other("an engine folder is a reparse point"))
+    opened(lane, path, true, Access::Strict)?.ok_or_else(|| io::Error::other("an engine folder is a reparse point"))
 }
 
-/// Hold each directory open without sharing writes or deletion while descending. Check the handle, not the name used to open it.
-fn open(lane: &impl WriteProof, path: &Path, directory: bool, relaxing: bool) -> io::Result<Option<File>> {
+enum Access {
+    Live,
+    Strict,
+    Relaxing,
+}
+
+/// Only the walk over Coy's own files shares deletion. A less restrictive label must never reach another name.
+fn opened(lane: &impl WriteProof, path: &Path, directory: bool, access: Access) -> io::Result<Option<File>> {
     let mut options = fs::OpenOptions::new();
     options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
     options.access_mode(READ_CONTROL | WRITE_OWNER | FILE_READ_ATTRIBUTES | if directory { FILE_LIST_DIRECTORY } else { 0 });
-    options.share_mode(if directory { FILE_SHARE_READ } else { FILE_SHARE_READ | FILE_SHARE_WRITE });
+    options.share_mode(match access {
+        Access::Live => FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        _ if directory => FILE_SHARE_READ,
+        _ => FILE_SHARE_READ | FILE_SHARE_WRITE,
+    });
     let file = options.open(lane, path)?;
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the handle is open and the output is a writable instance of the requested structure.
@@ -95,7 +154,7 @@ fn open(lane: &impl WriteProof, path: &Path, directory: bool, relaxing: bool) ->
     if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory {
         return Err(io::Error::other("a file changed kind while setting its label"));
     }
-    if relaxing && !directory && info.nNumberOfLinks != 1 {
+    if matches!(access, Access::Relaxing) && !directory && info.nNumberOfLinks != 1 {
         return Err(io::Error::other("an engine file has another name"));
     }
     Ok(Some(file))
@@ -107,7 +166,6 @@ fn worked(answer: i32) -> io::Result<()> {
 
 struct Label {
     descriptor: PSECURITY_DESCRIPTOR,
-    relaxing: bool,
 }
 
 impl Drop for Label {
@@ -123,7 +181,7 @@ impl Label {
         let mut descriptor = null_mut();
         // SAFETY: the string is terminated and the output pointer lives through the call.
         worked(unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(wide.as_ptr(), SDDL_REVISION_1, &raw mut descriptor, null_mut()) })?;
-        Ok(Self { descriptor, relaxing: text != PRIVATE })
+        Ok(Self { descriptor })
     }
 
     fn tree(&self, lane: &impl WriteProof, path: &Path, root: &File) -> io::Result<()> {
@@ -140,11 +198,8 @@ impl Label {
             let entry = entry?;
             let folder = entry.metadata(lane)?.is_dir();
             let path = entry.path();
-            let Some(file) = open(lane, &path, folder, self.relaxing)? else {
-                if self.relaxing {
-                    return Err(io::Error::other("an engine file is a reparse point"));
-                }
-                continue;
+            let Some(file) = opened(lane, &path, folder, Access::Relaxing)? else {
+                return Err(io::Error::other("an engine file is a reparse point"));
             };
             self.set(&file, folder)?;
             if folder {

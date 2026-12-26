@@ -27,9 +27,10 @@ fn only_engine_files_open_at_low_integrity() {
     protect(&Unlaned, data).unwrap();
     fixture::write(data.join("private/new"), "secret");
     for path in ["private/existing", "private/new"] {
-        let file = open(&Unlaned, &data.join(path), false, false).unwrap().unwrap();
+        let file = opened(&Unlaned, &data.join(path), false, Access::Strict).unwrap().unwrap();
         assert!(Label::new(PRIVATE).unwrap().matches(&file, false).unwrap());
     }
+    fs::OpenOptions::new().access_mode(FILE_GENERIC_EXECUTE).open(&Unlaned, data.join("private/existing")).unwrap();
     prepare(&Unlaned, &engine, &program).unwrap();
     fixture::write(program.join("libraries/script"), "script");
     for path in ["picked", "web/picked", "gecko/picked"] {
@@ -41,6 +42,71 @@ fn only_engine_files_open_at_low_integrity() {
     // A filter matching zero tests also exits successfully. Only the probe writes this file.
     assert!(child.wait().unwrap().success());
     assert_eq!(fixture::read_string(engine.join("gecko/profile/result")), "passed");
+}
+
+#[test]
+fn the_walk_shares_live_files_and_does_not_enter_servos_profile() {
+    use std::io::{Read, Write};
+
+    let place = tempfile::tempdir().unwrap();
+    let data = place.path();
+    let profile = data.join("engine/profile");
+    fixture::create_dir_all(&profile);
+    let low = Label::new(WRITABLE).unwrap();
+    low.set(&directory(&Unlaned, &profile).unwrap(), true).unwrap();
+    fixture::write(profile.join("session"), "open");
+    let dir = data.join("state");
+    fixture::create_dir(&dir);
+    let current = dir.join("current");
+    let log = dir.join("log");
+    fixture::write(&current, "old");
+    fixture::write(&log, "a");
+    let mut reader = File::open(&Unlaned, &log).unwrap();
+    let mut writer = fs::OpenOptions::new().append(true).open(&Unlaned, &log).unwrap();
+    let mut replaced = false;
+    let mut read = String::new();
+    protect_with(&Unlaned, data, |path| {
+        if path == current && !replaced {
+            let new = dir.join("next");
+            fixture::write(&new, "new");
+            fs::rename(&Unlaned, new, &current).unwrap();
+            replaced = true;
+        } else if path == log && read.is_empty() {
+            writer.write_all(b"b").unwrap();
+            reader.read_to_string(&mut read).unwrap();
+        }
+    })
+    .unwrap();
+    assert!(replaced);
+    assert_eq!(fixture::read_string(&current), "new");
+    assert_eq!(read, "ab");
+    let private = Label::new(PRIVATE).unwrap();
+    for path in [current, log] {
+        let file = opened(&Unlaned, &path, false, Access::Live).unwrap().unwrap();
+        assert!(private.matches(&file, false).unwrap());
+    }
+    assert!(private.matches(&directory(&Unlaned, &data.join("engine")).unwrap(), true).unwrap());
+    assert!(low.matches(&directory(&Unlaned, &profile).unwrap(), true).unwrap());
+    let session = opened(&Unlaned, &profile.join("session"), false, Access::Live).unwrap().unwrap();
+    assert!(low.matches(&session, false).unwrap());
+    protect_with(&Unlaned, data, |_| panic!("the marker should have saved the walk")).unwrap();
+    fixture::remove_file(data.join("engine/gecko-program").join(walk::COMPLETE));
+    let mut visited = false;
+    protect_with(&Unlaned, data, |_| visited = true).unwrap();
+    assert!(visited, "a labelled root is not proof of a completed walk");
+}
+
+#[test]
+fn a_sharing_violation_is_retried_but_not_ignored() {
+    let mut calls = 0;
+    let busy = || io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION as i32);
+    retry(&Unlaned, || {
+        calls += 1;
+        if calls == 1 { Err(busy()) } else { Ok(()) }
+    })
+    .unwrap();
+    assert_eq!(calls, 2);
+    assert_eq!(retry::<()>(&Unlaned, || Err(busy())).unwrap_err().raw_os_error(), busy().raw_os_error());
 }
 
 #[test]

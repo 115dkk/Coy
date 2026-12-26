@@ -76,6 +76,49 @@ async fn a_broken_connection_starts_over_and_only_the_checked_file_passes() {
 }
 
 #[tokio::test]
+async fn only_interruptions_without_progress_use_up_the_three_tries() {
+    let lane = mixdog_rt::testing::tokens().cpu_bulk;
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("download");
+    let first = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\na";
+    let second = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nab";
+    let last = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabcd";
+    let (url, server) = serve(vec![first, first, second, second, last]).await;
+    fetch(&clients(), &url, &pin(b"abcd"), lane, &file, |_| {}).await.unwrap();
+    server.await.unwrap();
+    assert_eq!(files::read(&file), b"abcd");
+
+    let (url, server) = serve(vec![first; 4]).await;
+    let mut reports = Vec::new();
+    assert!(fetch(&clients(), &url, &pin(b"abcd"), lane, &file, |n| reports.push(n)).await.is_err());
+    server.await.unwrap();
+    assert_eq!(reports, [1; 4]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_download_can_take_two_hours_but_cannot_stall_for_a_minute() {
+    use mixdog_rt::time::sleep;
+
+    let start = Instant::now();
+    let stalled = download(next_data(std::future::pending())).await.unwrap_err();
+    assert!(stalled.contains("60 seconds"));
+    assert_eq!(start.elapsed(), Duration::from_secs(60));
+
+    let start = Instant::now();
+    let mut received = 0;
+    let slow = download(async {
+        loop {
+            next_data(sleep(Duration::from_secs(59))).await?;
+            received += 1;
+        }
+    })
+    .await;
+    assert_eq!(slow.unwrap_err(), "The Gecko download timed out.");
+    assert_eq!(received, 7200 / 59);
+    assert_eq!(start.elapsed(), Duration::from_secs(7200));
+}
+
+#[tokio::test]
 async fn only_a_marked_current_folder_is_ready_and_the_profile_outlives_removal() {
     if release().is_none() {
         return;
@@ -108,6 +151,36 @@ async fn only_a_marked_current_folder_is_ready_and_the_profile_outlives_removal(
     assert_eq!(status.state, GeckoState::Absent);
     assert!(!files::exists(target));
     assert!(files::is_dir(profile));
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn only_an_install_or_start_needs_protection_and_a_failed_walk_can_be_retried() {
+    let tokens = mixdog_rt::testing::tokens();
+    let data = tempfile::tempdir().unwrap();
+    let stop = CancellationToken::new();
+    let mut installer = Installer::open(data.path(), clients(), Outgoing::new(), tokens.maintenance_io, tokens.cpu_bulk, &stop).await;
+    Arc::get_mut(&mut installer).unwrap().url.clear();
+    assert!(!files::exists(&installer.root));
+    assert_eq!(installer.folder().await, Err(NoPage::GeckoNotInstalled));
+    assert!(!files::exists(&installer.root));
+    let folder = installer.target();
+    files::create_dir_all(&folder);
+    files::write(folder.join(PROGRAM), "program");
+    files::write(folder.join(MARKER), installer.marker());
+    let obstacle = data.path().join("engine/web");
+    files::write(&obstacle, "not a folder");
+    let error = installer.install(&stop).await.unwrap_err();
+    assert!(error.contains("Could not protect Coy's data folder"));
+    assert!(matches!(installer.folder().await, Err(NoPage::FailedToStart(_))));
+    files::remove_file(obstacle);
+    let (a, b) = tokio::join!(installer.protect(), installer.protect());
+    a.unwrap();
+    b.unwrap();
+    let marker = installer.root.join(walk::COMPLETE);
+    files::remove_file(&marker);
+    assert_eq!(installer.folder().await.unwrap(), folder);
+    assert!(!files::exists(marker), "one successful walk suffices for this run");
 }
 
 #[cfg(target_os = "linux")]
@@ -169,9 +242,10 @@ async fn a_second_install_joins_and_cancel_waits_for_the_partial_to_go() {
     assert_eq!(first.state, GeckoState::Downloading);
     let (_socket, _) = timeout(Duration::from_secs(30), listener.accept()).await.unwrap().unwrap();
     assert_eq!(call(INSTALL).await.unwrap(), first);
-    assert_eq!(files::entry_names(&installer.root).len(), 1);
+    let kept = if cfg!(windows) { vec![std::ffi::OsString::from(walk::COMPLETE)] } else { vec![] };
+    assert_eq!(files::entry_names(&installer.root).len(), kept.len() + 1);
     assert_eq!(call(CANCEL).await.unwrap().state, GeckoState::Absent);
-    assert!(files::entry_names(&installer.root).is_empty());
+    assert_eq!(files::entry_names(&installer.root), kept);
     assert_eq!(call(INSTALL).await.unwrap().state, GeckoState::Downloading);
     assert_eq!(call(CANCEL).await.unwrap().state, GeckoState::Absent);
 }
