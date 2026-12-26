@@ -262,3 +262,25 @@ pub fn exec(parent: &str, program: &Path, arguments: &[std::ffi::OsString]) -> R
     eprintln!("fenced: {how}");
     Err(Command::new(program).args(arguments).exec().to_string())
 }
+
+#[cfg(test)]
+mod tests {
+
+    #[test]
+    fn the_application_supplies_the_protections_that_gecko_alone_lacks() {
+        let prefs = include_str!("../app/defaults/preferences/coy.js");
+        for (key, value) in [
+            ("security.mixed_content.block_active_content", "true"),
+            ("security.allow_parent_unrestricted_js_loads", "false"),
+            ("dom.disable_open_during_load", "true"),
+            ("xpinstall.enabled", "false"),
+            ("xpinstall.signatures.required", "true"),
+            ("privacy.globalprivacycontrol.functionality.enabled", "true"),
+            ("privacy.globalprivacycontrol.pbmode.enabled", "true"),
+            ("network.http.max-connections", "400"),
+        ] {
+            let line = format!(r#"pref("{key}", {value});"#);
+            assert!(prefs.lines().any(|pref| pref.starts_with(&line)), "{key}");
+        }
+    }
+}

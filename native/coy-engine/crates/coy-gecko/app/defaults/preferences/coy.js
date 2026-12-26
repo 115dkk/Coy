@@ -13,6 +13,15 @@ pref("browser.tabs.remote.autostart", true);
 pref("fission.autostart", true);
 pref("fission.webContentIsolationStrategy", 1); // Separate all sites, not just those with sign-ins.
 
+// Firefox sets these in its own application, not in Gecko's defaults.
+pref("security.mixed_content.block_active_content", true); // No HTTP scripts in an HTTPS page.
+pref("security.allow_parent_unrestricted_js_loads", false); // Only trusted scripts in the first process.
+pref("dom.disable_open_during_load", true); // A new window needs a gesture.
+pref("privacy.globalprivacycontrol.functionality.enabled", true); // Honour the person's privacy signal when set.
+pref("privacy.globalprivacycontrol.pbmode.enabled", true); // Send it by default in private contexts.
+pref("xpinstall.signatures.required", true); // Never accept unsigned extensions.
+pref("xpinstall.enabled", false); // A page cannot install an extension.
+
 // Until the program gives us a port, even startup requests must go nowhere.
 pref("network.proxy.type", 1);
 pref("network.proxy.http", "127.0.0.1");
@@ -30,6 +39,7 @@ pref("network.dns.disablePrefetchFromHTTPS", true);
 pref("network.predictor.enabled", false);
 pref("network.prefetch-next", false);
 pref("network.http.speculative-parallel-limit", 0);
+pref("network.http.max-connections", 400); // Leave the proxy room for the scripts and connections still closing.
 pref("network.http.http3.enable", false); // The proxy carries TCP alone.
 pref("network.webtransport.enabled", false);
 pref("media.peerconnection.enabled", false); // No direct media sockets.
