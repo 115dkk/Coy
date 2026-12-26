@@ -29,6 +29,7 @@ pub use coy_presentation::prompt::{FileRefusal, PromptFile};
 pub use coy_presentation::{Activity, ContextUse, Question, Queued, Refused, Route, Row, RunState, WayOn};
 pub use error::PhoneError;
 pub use link::{Abilities, Closed, CoreInfo, LinkProblem, LinkState};
+pub use mixdog_app_protocol::v2::reach::ReachWayKind;
 pub use mixdog_app_server_client::{Connector, Target, TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};
 pub use mixdog_protocol::{ApprovalRemember, QuestionAnswer};
 pub use requests::{Answer, CoreOnly, Request, RequestKind};

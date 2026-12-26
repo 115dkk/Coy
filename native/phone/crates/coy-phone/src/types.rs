@@ -69,9 +69,17 @@ pub enum LinkState {
     Closed { why: Closing },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ConnectedFrom {
+    Home,
+    Outside,
+    Vpn,
+}
+
 /// What a core says of itself. The app goes by what it can do, not by the kind of device it runs on.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreInfo {
+    pub connected_from: ConnectedFrom,
     pub version: String,
     /// The system it runs on, in the core's words (`windows`, `linux`).
     pub system: String,
@@ -857,9 +865,14 @@ impl From<core::LinkState> for LinkState {
 
 impl From<core::CoreInfo> for CoreInfo {
     fn from(info: core::CoreInfo) -> Self {
-        let core::CoreInfo { version, system, can } = info;
+        let core::CoreInfo { version, system, can, connected_from } = info;
+        let connected_from = match connected_from {
+            core::ReachWayKind::Home => ConnectedFrom::Home,
+            core::ReachWayKind::Outside => ConnectedFrom::Outside,
+            core::ReachWayKind::Vpn => ConnectedFrom::Vpn,
+        };
         let core::Abilities { browser, computer, voice, office, folders, downloads } = can;
-        Self { version, system, browser, computer, voice, office, folders, downloads }
+        Self { connected_from, version, system, browser, computer, voice, office, folders, downloads }
     }
 }
 

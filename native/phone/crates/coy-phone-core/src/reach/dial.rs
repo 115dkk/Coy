@@ -1,6 +1,8 @@
 //! A race ends at the upgrade, not at the first open port. In particular neither a stale address nor a stranger's hint
 //! gets to keep us from trying the next one.
 
+use mixdog_app_protocol::v2::reach::{ReachWay, ReachWayKind as Kind};
+use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -26,7 +28,8 @@ use tokio_tungstenite::tungstenite::{
 use tokio_tungstenite::{WebSocketStream, client_async_with_config};
 use tokio_util::sync::CancellationToken;
 
-const STAGGER: Duration = Duration::from_millis(250);
+// Keep a head start for a previous success, but don't spend seconds walking a home network from mobile data.
+const STAGGER: Duration = Duration::from_millis(50);
 const ONE: Duration = Duration::from_secs(10);
 pub(super) const ALL: Duration = Duration::from_secs(15);
 
@@ -37,6 +40,7 @@ pub(super) struct Opened {
     pub endpoint: SocketAddr,
     pub version: Option<String>,
     pub phone: PublicKey,
+    pub kind: Kind,
 }
 
 /// The stream of one file. It has no WebSocket, and nothing was said on it.
@@ -45,19 +49,38 @@ pub(super) struct ForFile {
     pub endpoint: SocketAddr,
 }
 
+/// Numeric hints are ready immediately. Resolve names beside them, not before them.
+pub(super) struct Addresses {
+    pub numeric: Vec<SocketAddr>,
+    pub ways: Vec<ReachWay>,
+}
+
+fn kind(endpoint: SocketAddr) -> Kind {
+    use std::net::IpAddr;
+    match endpoint.ip().to_canonical() {
+        IpAddr::V4(ip) if matches!(ip.octets(), [100, 64..=127, _, _]) => Kind::Vpn,
+        IpAddr::V6(ip) if ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0] => Kind::Vpn,
+        IpAddr::V4(ip) if ip.is_private() || ip.is_loopback() || ip.is_link_local() => Kind::Home,
+        IpAddr::V6(ip) if ip.is_unique_local() || ip.is_loopback() || ip.is_unicast_link_local() => Kind::Home,
+        _ => Kind::Outside,
+    }
+}
+
 pub(super) async fn race(
-    addresses: Vec<SocketAddr>,
+    addresses: Addresses,
     host: KeyDigest,
     signer: Arc<dyn Signer>,
     alpn: Alpn,
     discard: impl Fn(SocketAddr),
 ) -> Result<Opened, DialFailure> {
-    race_by(addresses, |endpoint| dial(endpoint, host, signer.clone(), alpn), discard).await
+    let (mut opened, kind) = race_by(addresses, |endpoint| dial(endpoint, host, signer.clone(), alpn), discard).await?;
+    opened.kind = kind;
+    Ok(opened)
 }
 
 /// The first address at which the host proves its key. Whether it still knows this phone shows with the first byte it sends.
 pub(super) async fn race_for_file(
-    addresses: Vec<SocketAddr>,
+    addresses: Addresses,
     host: KeyDigest,
     signer: Arc<dyn Signer>,
     discard: impl Fn(SocketAddr),
@@ -66,23 +89,47 @@ pub(super) async fn race_for_file(
         let secured = secure(endpoint, host, signer.clone(), Alpn::Files);
         async move { secured.await.map(|(stream, ..)| ForFile { stream, endpoint }) }
     };
-    race_by(addresses, one, discard).await
+    race_by(addresses, one, discard).await.map(|(file, _)| file)
 }
 
 async fn race_by<T, F: Future<Output = Result<T, Failed>>>(
-    addresses: Vec<SocketAddr>,
+    addresses: Addresses,
     one: impl Fn(SocketAddr) -> F,
     discard: impl Fn(SocketAddr),
-) -> Result<T, DialFailure> {
-    let mut addresses = addresses.into_iter();
+) -> Result<(T, Kind), DialFailure> {
+    let mut queue = VecDeque::new();
+    let mut resolving = FuturesUnordered::new();
+    let mut tried = HashSet::new();
+    let mut hints = addresses.numeric.into_iter();
+    if let Some(last) = hints.next() {
+        let known = addresses.ways.iter().find(|w| w.address.parse() == Ok(last));
+        queue.push_back((last, known.map_or_else(|| kind(last), |w| w.kind)));
+    }
+    for way in addresses.ways {
+        if let Ok(endpoint) = way.address.parse::<SocketAddr>() {
+            queue.push_back((endpoint, way.kind));
+        } else {
+            resolving.push(async move {
+                let lookup = tokio::net::lookup_host(way.address);
+                (way.kind, timeout(Duration::from_secs(3), lookup).await)
+            });
+        }
+    }
+    queue.extend(hints.map(|addr| (addr, kind(addr))));
     let mut running = FuturesUnordered::new();
     let mut next = Instant::now();
     let mut failure = DialFailure::NoNetwork;
     loop {
         tokio::select! {
-            Some((endpoint, result)) = running.next(), if !running.is_empty() => {
+            Some((kind, resolved)) = resolving.next(), if !resolving.is_empty() => {
+                if let Ok(Ok(addresses)) = resolved {
+                    for endpoint in addresses { queue.push_front((endpoint, kind)); }
+                    next = Instant::now();
+                }
+            }
+            Some((endpoint, kind, result)) = running.next(), if !running.is_empty() => {
                 match result {
-                    Ok(opened) => return Ok(opened),
+                    Ok(opened) => return Ok((opened, kind)),
                     Err(Failed::Tls) => {
                         discard(endpoint);
                         failure = DialFailure::Unreachable;
@@ -93,10 +140,11 @@ async fn race_by<T, F: Future<Output = Result<T, Failed>>>(
                 }
                 next = Instant::now();
             }
-            () = sleep_until(next), if addresses.len() > 0 => {
-                let endpoint = addresses.next().expect("an address remains");
+            () = sleep_until(next), if !queue.is_empty() => {
+                let (endpoint, kind) = queue.pop_front().expect("an address remains");
+                if !tried.insert(endpoint) { continue; }
                 let dialling = timeout(ONE, one(endpoint));
-                running.push(async move { (endpoint, dialling.await.unwrap_or(Err(Failed::Tls))) });
+                running.push(async move { (endpoint, kind, dialling.await.unwrap_or(Err(Failed::Tls))) });
                 next = Instant::now() + STAGGER;
             }
             else => return Err(failure),
@@ -190,5 +238,5 @@ async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, al
         Err(_) => return Err(UNREACHABLE),
     };
     let socket = WebSocketStream::from_raw_socket(stream, Role::Client, Some(config)).await;
-    Ok(Opened { socket, endpoint, version, phone })
+    Ok(Opened { socket, endpoint, version, phone, kind: kind(endpoint) })
 }

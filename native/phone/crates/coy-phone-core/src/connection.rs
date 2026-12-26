@@ -65,6 +65,7 @@ pub(crate) const METHODS: &[&str] = &[
 // settings the person is warned as if it compacted. A way on that it does not have is not offered once it has said so.
 #[cfg(test)]
 const OPTIONAL_METHODS: &[&str] = &[
+    "reach/ways",
     "agent/getLeadHomeRoute",
     "files/list",
     "files/offer",
@@ -82,6 +83,7 @@ const OPTIONAL_METHODS: &[&str] = &[
 
 #[cfg(test)]
 const NOTIFICATIONS: &[&str] = &[
+    "reach/ways/updated",
     "app/snapshot",
     "serverRequest/resolved",
     "thread/ultracode/updated",
@@ -292,6 +294,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Connection {
     /// Starts connecting, on the runtime this is called in. What comes of it is told by [`Updates`], which one reader has to read.
     pub fn start(options: ConnectionOptions) -> (Self, Updates) {
+        Self::start_with(options, None)
+    }
+
+    fn start_with(options: ConnectionOptions, pinned: Option<Arc<PinnedConnector>>) -> (Self, Updates) {
         let (model, changes) = PresentationModel::new();
         let inner = Arc::new(Inner {
             model,
@@ -310,8 +316,8 @@ impl Connection {
             runtime: Handle::current(),
         });
         let core = options.core.clone();
-        let keeper = tokio::spawn(keep(inner.clone(), options));
-        (Self { core, inner: inner.clone(), keeper, pinned: None }, Updates::new(inner, changes))
+        let keeper = tokio::spawn(keep(inner.clone(), options, pinned.clone()));
+        (Self { core, inner: inner.clone(), keeper, pinned }, Updates::new(inner, changes))
     }
 
     /// Starts a direct connection. Reads the association once; a hint can never replace its key.
@@ -319,9 +325,7 @@ impl Connection {
         let host = hosts.get(id)?;
         let core = CoreRef { id: id.to_owned(), name: host.display_name().to_owned() };
         let pinned = Arc::new(PinnedConnector::new(host, hosts, signer));
-        let (mut connection, updates) = Self::start(ConnectionOptions { core, connector: pinned.clone(), device, version });
-        connection.pinned = Some(pinned);
-        Ok((connection, updates))
+        Ok(Self::start_with(ConnectionOptions { core, connector: pinned.clone(), device, version }, Some(pinned)))
     }
 
     /// The network is another one, or what may be done over it is ([`crate::files::FilesOptions::carries`]). The conversation and the files
@@ -1089,7 +1093,9 @@ async fn first_connection(inner: &Inner, options: &ConnectionOptions) -> Option<
 }
 
 /// Connects, and follows the connection for as long as there is one.
-async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
+async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<PinnedConnector>>) {
+    use mixdog_app_protocol::v2::reach::{ReachWayKind, ReachWays};
+    let from = || pinned.as_ref().map_or(ReachWayKind::Home, |p| p.connected_from());
     let Some(client) = first_connection(&inner, &options).await else { return };
     let client = Arc::new(client);
     let (mut events, mut sections) = (client.events(), client.store().subscribe());
@@ -1099,7 +1105,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
         lock(&inner.asked).ask(&request);
     }
     inner.model.attach_client(client.clone());
-    inner.move_to(LinkState::of(&client.status(), &client.server(), options.connector.failure()));
+    inner.move_to(LinkState::of(&client.status(), &client.server(), options.connector.failure(), from()));
     if !inner.serve(&client) {
         return client.close().await;
     }
@@ -1108,11 +1114,21 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
         tokio::spawn(async move { inner.read_list(&client).await })
     };
     let mut reading = Some(read());
+    // Older hosts reject the optional read. Never replace saved ways on an error or a malformed answer.
+    let ask = || Box::pin(client.call_raw("reach/ways", json!({}), CallOptions::default()));
+    let mut ways = pinned.as_ref().map(|_| ask());
     loop {
         let event = tokio::select! {
             // What the core said before it answered comes first.
             biased;
             event = events.recv() => event,
+            answer = async { ways.as_mut().expect("guarded").await }, if ways.is_some() => {
+                ways = None;
+                if let Some(pinned) = &pinned && let Ok(answer) = answer && let Ok(answer) = ReachWays::deserialize(answer) {
+                    pinned.learn(answer).await;
+                }
+                continue;
+            }
             // It ends with the client, and so do the events.
             Ok(change) = told_of_limits(&mut sections) => {
                 if change {
@@ -1130,12 +1146,23 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
             }
         };
         let changed = match event {
+            Ok(ClientEvent::Notification(news)) if news.method == "reach/ways/updated" => {
+                if let Some(pinned) = &pinned
+                    && let Some(answer) = news.params.and_then(|p| ReachWays::deserialize(p).ok())
+                {
+                    // The update supersedes an earlier read even when both arrived in the same poll.
+                    ways = None;
+                    pinned.learn(answer).await;
+                }
+                false
+            }
             Ok(ClientEvent::Notification(notification)) => lock(&inner.list).follow(&notification),
             Ok(ClientEvent::ServerRequest(request, _)) => lock(&inner.asked).ask(&request),
             Ok(ClientEvent::ServerRequestResolved(done)) => lock(&inner.asked).resolve(&done.request_id),
             Ok(ClientEvent::Status(status)) => {
                 match &status {
                     ConnectionStatus::Ready { .. } => {
+                        ways = pinned.as_ref().map(|_| ask());
                         abandon(reading.replace(read()));
                         // It may be another version of the core.
                         lock(&inner.lacks).clear();
@@ -1151,10 +1178,11 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
                         break;
                     }
                 }
-                inner.move_to(LinkState::of(&status, &client.server(), options.connector.failure()));
+                inner.move_to(LinkState::of(&status, &client.server(), options.connector.failure(), from()));
                 false
             }
             Err(RecvError::Lagged(_)) => {
+                ways = pinned.as_ref().map(|_| ask());
                 // Some of it is lost, so all of it is taken anew.
                 {
                     let mut asked = lock(&inner.asked);
@@ -1163,7 +1191,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
                         asked.ask(&request);
                     }
                 }
-                inner.move_to(LinkState::of(&client.status(), &client.server(), options.connector.failure()));
+                inner.move_to(LinkState::of(&client.status(), &client.server(), options.connector.failure(), from()));
                 abandon(reading.replace(read()));
                 false
             }
