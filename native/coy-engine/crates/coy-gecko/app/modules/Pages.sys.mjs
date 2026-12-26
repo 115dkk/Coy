@@ -344,7 +344,10 @@ class Page {
     }
     if (flags & progress.STATE_STOP) {
       this.wanted = null;
-      if (!Components.isSuccessCode(status) && ![Cr.NS_BINDING_ABORTED, Cr.NS_BINDING_REDIRECTED, Cr.NS_BINDING_RETARGETED].includes(status)) {
+      // ESR 153 reports a proxy 421 at stop but does not export its nsresult in Components.results.
+      const misdirected = Cr.NS_ERROR_PROXY_MISDIRECTED_REQUEST ?? 0x804b058d;
+      const cancelled = [Cr.NS_BINDING_ABORTED, Cr.NS_BINDING_REDIRECTED, Cr.NS_BINDING_RETARGETED, misdirected];
+      if (!Components.isSuccessCode(status) && !cancelled.includes(status)) {
         this.missing(uri, why(status));
       }
       this.update({ loading: false });

@@ -173,7 +173,9 @@ impl Proxy {
                 // A redirect can finish before the host's stop reaches Gecko. Keep the previous document when the address belongs elsewhere.
                 let shows = self.guest.map_or(coy_page_link::Shows::Web, Part::shows);
                 let elsewhere = if shows.takes(&url) { "" } else { "Coy-Elsewhere: 1\r\n" };
-                write!(client.get_mut(), "HTTP/1.1 403 Forbidden\r\nCoy-Why: {word}\r\n{elsewhere}")?;
+                // Gecko does not expose the headers of a failed CONNECT to response observers.
+                let status = if method == "CONNECT" && !shows.takes(&url) { "421 Misdirected Request" } else { "403 Forbidden" };
+                write!(client.get_mut(), "HTTP/1.1 {status}\r\nCoy-Why: {word}\r\n{elsewhere}")?;
                 return client.get_mut().write_all(b"Connection: close\r\nContent-Length: 0\r\n\r\n");
             }
         };
@@ -391,6 +393,19 @@ fn relay(client: BufReader<TcpStream>, remote: TcpStream, upload: Upload, idle: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_tunnel_bound_elsewhere_gets_misdirected() {
+        for (request, status) in [("CONNECT 192.168.0.1:443", 421), ("GET http://192.168.0.1/", 403)] {
+            let (socket, mut client) = pair();
+            let head = format!("{request} HTTP/1.1\r\n\r\n");
+            Proxy::default().serve(BufReader::new(socket), head.into_bytes()).unwrap();
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status} ")), "{response}");
+            assert!(response.contains("Coy-Elsewhere: 1\r\n"));
+        }
+    }
 
     #[test]
     fn every_answer_is_judged_before_a_connection_is_made() {

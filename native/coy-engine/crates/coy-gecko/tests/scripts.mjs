@@ -129,6 +129,7 @@ async function start(t, { setup } = {}) {
   });
   proxy.on('connect', (request, socket) => {
     hosts.push(request.url);
+    if (request.url === '192.168.0.1:443') return socket.end('HTTP/1.1 421 Misdirected Request\r\nCoy-Why: home\r\nCoy-Elsewhere: 1\r\n\r\n');
     if (request.url === '127.0.0.1:8831') {
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       socket.once('data', data => {
@@ -718,6 +719,20 @@ test('A page command that throws does not end another page or the link', options
   await take('facts', m => m.page === 2 && m.title === 'links');
   send('reload');
   await title('still');
+  await end();
+});
+
+test('A refused CONNECT for another engine keeps the current document without stop', options, async t => {
+  const { open, send, take, keypress, hosts, end } = await start(t);
+  await open('/copy');
+  send('navigate', { url: 'https://192.168.0.1/' });
+  await take('facts', m => m.loading && m.title === 'copy');
+  const after = await take('facts', m => !m.loading);
+  assert(hosts.includes('192.168.0.1:443'));
+  assert.equal(after.missing, null);
+  assert.equal(after.url, site + '/copy');
+  keypress('a');
+  assert.equal((await take('copied')).text, 'a');
   await end();
 });
 
