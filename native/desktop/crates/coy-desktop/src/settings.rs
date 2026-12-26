@@ -17,6 +17,7 @@ use crate::connection::Core;
 use crate::extensions::{Extensions, ExtensionsPage};
 use crate::font_settings::FontsPanel;
 use crate::fonts;
+use crate::gecko_settings;
 use crate::general::GeneralPanel;
 use crate::import_gate::Appearance;
 use crate::instructions::InstructionsPage;
@@ -33,6 +34,7 @@ use crate::ultracode_settings::UltracodePanel;
 use crate::updates::panel::UpdatesPanel;
 use crate::usage_page::UsagePage;
 use crate::widgets::{self, fact};
+use crate::workbench::page::gecko::Gecko;
 
 /// A category of the settings list, with Mixdog's label and Lucide icon (`CATEGORY_ICONS`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -202,6 +204,14 @@ impl SettingsView {
         let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
         let notifications = cx.new(|cx| NotificationsPanel::new(core.clone(), cx));
         let lists = cx.new(|_| Extensions::new(core.clone()));
+        // The page About names Gecko as soon as the core has said that it can be had.
+        let gecko = Gecko::shared(cx);
+        cx.observe(&gecko, |this, _, cx| {
+            if this.category == Category::About {
+                cx.notify()
+            }
+        })
+        .detach();
         SettingsView {
             category: Category::Providers,
             core,
@@ -523,6 +533,7 @@ impl SettingsView {
             .into_any_element(),
         ];
         let (folder, detail) = &*LICENCES;
+        let gecko = gecko_settings::whose(app, cx);
         rows.push(
             widgets::row_with(
                 t(cx, "Licenses"),
@@ -537,11 +548,12 @@ impl SettingsView {
                     })
                     .into_iter()
                     .collect(),
-                true,
+                gecko.is_none(),
                 app,
             )
             .into_any_element(),
         );
+        rows.extend(gecko);
         let updates = self.updates.get_or_insert_with(|| cx.new(|cx| UpdatesPanel::new(window, cx))).clone();
         let checkup = self.checkup(cx);
         // The page title already says About: the rows sit on their card alone.

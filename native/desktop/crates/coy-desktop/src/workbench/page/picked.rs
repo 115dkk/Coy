@@ -6,7 +6,7 @@
 //! <Coy's data>/engine/picked/<run of this program>/<pick>/<number>/<name>
 //! ```
 //!
-//! That is the engine of this computer. The one of the web has its own `picked` (`Folders` in coy-page-link), and neither can read the other's.
+//! That is the engine of this computer. The two of the web have a `picked` each (`folders` in `mod.rs`), and none can read another's.
 //!
 //! The folder of a pick goes with the page. That of a run is held by a lock beside it, which the system lets go when the program ends, however it
 //! ends, so that the next one sees what nobody needs any more ([`sweep`]).

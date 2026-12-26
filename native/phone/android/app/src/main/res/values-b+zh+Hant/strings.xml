@@ -155,8 +155,10 @@
     <string name="core_computer_action">電腦操作</string>
     <string name="core_computer_count_actions">電腦操作 %1$d 次</string>
     <string name="core_connection_or_server_error">連線或伺服器錯誤</string>
+    <string name="core_connection_to_the_provider_was_lost">與提供者的連線已中斷</string>
     <string name="core_content_search">內容搜尋</string>
     <string name="core_context_too_long">內容過長</string>
+    <string name="core_could_not_reach_the_provider">無法連線至提供者</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">摘要對話後無法重建工作階段提示詞。</string>
     <string name="core_could_not_resume_the_goal">無法恢復目標。</string>
     <string name="core_could_not_resume_the_goal_reason">無法恢復目標（%1$s）。</string>
@@ -283,6 +285,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">目標</string>
     <string name="core_hand_off">交給使用者</string>
+    <string name="core_hook_passed_over">Coy 已略過此掛鉤，繼續執行。</string>
+    <string name="core_hook_refuses">在此掛鉤恢復正常之前，所有需要它檢查的呼叫都會遭到封鎖。</string>
+    <string name="core_hook_said">掛鉤輸出：%1$s</string>
     <string name="core_image_viewing">檢視圖片</string>
     <string name="core_in_files">在 %2$s 中找到 %1$s</string>
     <string name="core_interrupted">已中斷</string>
@@ -322,6 +327,7 @@
     <string name="core_project_selection">指定工作專案</string>
     <string name="core_provider_authentication_failed">提供者驗證失敗</string>
     <string name="core_provider_busy">服務忙碌中</string>
+    <string name="core_provider_is_temporarily_unavailable">提供者暫時無法使用</string>
     <string name="core_provider_wait">提供者要求等待 %1$s 後再重試。</string>
     <string name="core_questions">問題</string>
     <string name="core_queued">排入佇列</string>
@@ -390,10 +396,24 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">工作階段已關閉，無法儲存續行提示。</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">續行提示在儲存前已取消。</string>
     <string name="core_the_conversation_is_too_long_for_this_model">對話對此模型來說太長了。</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">%1$s 掛鉤「%2$s」：這個事件不支援向模型提問。</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">%1$s 掛鉤「%2$s」：沒有可用的模型，因此無法請模型判斷。</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">%1$s 掛鉤「%2$s」：程式已結束，結束代碼為 %3$s。</string>
+    <string name="core_the_event_hook_program_failed">%1$s 掛鉤「%2$s」：執行失敗。</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">%1$s 掛鉤「%2$s」：回傳的內容不是 JSON 格式。</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">%1$s 掛鉤「%2$s」：無法從模型的回覆判斷是否允許這項操作。</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">%1$s 掛鉤「%2$s」：設定中缺少「%3$s」欄位。</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">%1$s 掛鉤「%2$s」：此程式不適用於目前的系統（%3$s）。</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">%1$s 掛鉤「%2$s」：Coy 無法辨識掛鉤類型「%3$s」。</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">%1$s 掛鉤「%2$s」：沒有執行權限。</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">%1$s 掛鉤「%2$s」：未能在 %3$s 秒內完成。</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">%1$s 掛鉤「%2$s」：Coy 目前還無法執行 %3$s 類型的掛鉤。</string>
+    <string name="core_the_event_hook_program_was_not_found">%1$s 掛鉤「%2$s」：找不到程式。</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">第一評判未能判定 %1$s 呼叫，改由第二評判決定。%2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">評判未能判定 %1$s 呼叫，依平常的核准方式處理。%2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">模型拒絕回應（安全拒絕），請重試或調整提示詞。</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">提供者找不到所要求的模型或端點。</string>
+    <string name="core_the_provider_did_not_respond_in_time">提供者未及時回應</string>
     <string name="core_the_provider_is_busy_right_now">提供者目前忙碌中。</string>
     <string name="core_the_provider_is_temporarily_limiting_requests">提供者正暫時限制請求頻率。</string>
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">提供者依其安全政策拒絕此請求。</string>
@@ -413,7 +433,6 @@
     <string name="core_this_model_isn_t_available_for_this_account">此帳戶無法使用這個模型。</string>
     <string name="core_this_model_isn_t_included_in_your_plan">此模型不包含在你的方案中。</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">此提供者帳戶額度已用盡或已達支出上限。</string>
-    <string name="core_this_turn_cannot_be_resumed_automatically_send_a_new">無法自動恢復此回合。請傳送新訊息以繼續。</string>
     <string name="core_tidy_check">整理檢查</string>
     <string name="core_tidy_code">整理程式碼</string>
     <string name="core_tidy_code_count_times">整理程式碼 %1$d 次</string>
@@ -446,7 +465,6 @@
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">等待限制重設或選擇其他帳戶。</string>
     <string name="core_worktree_management">工作樹管理</string>
     <string name="core_you_don_t_have_access_to_this_resource">你沒有存取此資源的權限。</string>
-    <string name="core_you_reached_the_provider_usage_limit">你已達到提供者的使用上限。</string>
     <string name="dark">深色</string>
     <string name="days_short">%1$s 天</string>
     <string name="decision_failed">回答未送達。請再試一次。</string>
@@ -544,6 +562,12 @@
     <string name="folders_failed">無法載入專案清單</string>
     <string name="folders_none">這台電腦上還沒有專案</string>
     <string name="go_on">繼續</string>
+    <string name="go_on_again">重試</string>
+    <string name="go_on_other">使用其他模型繼續</string>
+    <string name="go_on_reset">額度重設後繼續</string>
+    <string name="goes_on_at">將於 %1$s 繼續</string>
+    <string name="goes_on_day">將於 %1$s %2$s 繼續</string>
+    <string name="goes_on_tomorrow">將於明天 %1$s 繼續</string>
     <string name="home_empty">還沒有任務</string>
     <string name="home_empty_how">在下方寫下你想讓 Coy 做的事，任務就會在 %1$s 上開始。</string>
     <plurals name="hours_ago">
@@ -572,6 +596,9 @@
     <string name="later_messages">本回合結束後送達</string>
     <string name="licenses">授權條款</string>
     <string name="light">淺色</string>
+    <string name="limit_reached">你已達到 %1$s 的使用上限。</string>
+    <string name="limit_reached_any">你已達到提供者的使用上限。</string>
+    <string name="limit_resets">將於 %1$s 重設。</string>
     <string name="loading">正在載入</string>
     <string name="local_network">請允許存取區域網路</string>
     <string name="local_network_off">這個應用程式無權存取區域網路</string>
@@ -591,12 +618,17 @@
         <item quantity="other">%1$d 分鐘前</item>
     </plurals>
     <string name="minutes_short">%1$s 分鐘</string>
+    <string name="models_failed">無法載入模型</string>
+    <string name="models_none">沒有可用的模型。</string>
     <string name="must_connect_anew">需要重新連線</string>
     <string name="name">名稱</string>
     <string name="network_request">網路請求</string>
     <string name="new_task">新增任務</string>
     <string name="no_network">手機未連上網路</string>
     <string name="no_project">無專案</string>
+    <string name="no_way_model">無法用此模型繼續對話。請選擇其他模型。</string>
+    <string name="no_way_nothing">無法繼續此回應。請檢查狀態或傳送新訊息。</string>
+    <string name="no_way_planned">無法自動恢復此回合。請傳送新訊息以繼續。</string>
     <string name="not_now">稍後</string>
     <string name="note_ended">任務已完成</string>
     <string name="note_failed">任務失敗</string>
@@ -605,6 +637,7 @@
     <string name="note_file_lost">有檔案未能送達</string>
     <string name="note_file_lost_coming">未能接收</string>
     <string name="note_file_lost_going">未能傳送</string>
+    <string name="note_limit">任務因達到使用上限而停止</string>
     <string name="note_question">有問題等你回答</string>
     <string name="note_request">有請求等你核准</string>
     <string name="notifications">通知</string>
@@ -765,6 +798,7 @@
     <string name="todo_done_of">%2$s 個步驟中已完成 %1$s 個</string>
     <string name="todo_dropped">已放棄的步驟</string>
     <string name="todo_stopped">已停止</string>
+    <string name="tomorrow_at">明天 %1$s</string>
     <string name="try_again">再試一次</string>
     <string name="turn_cancelled">已取消</string>
     <string name="turn_cancelled_after">%1$s 後取消</string>
@@ -775,6 +809,7 @@
     <string name="use_of_computer">使用螢幕、滑鼠和鍵盤</string>
     <string name="version">版本</string>
     <string name="version_there">Coy 版本</string>
+    <string name="wait_not_cancelled">無法取消。請再試一次。</string>
     <string name="waiting_answer">等待回答</string>
     <string name="waiting_approval">等待核准</string>
     <string name="waiting_for_you">等你回覆</string>

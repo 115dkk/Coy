@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.text.format.DateFormat
 import android.util.Log
 import androidx.core.content.edit
 import dev.dkk115.coy.core.Book
@@ -53,6 +54,7 @@ import dev.dkk115.coy.telling.fileWorkOf
 import dev.dkk115.coy.telling.stayFor
 import dev.dkk115.coy.telling.veil
 import dev.dkk115.coy.ui.Place
+import dev.dkk115.coy.words.in24Hours
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -236,6 +238,7 @@ open class CoyApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        in24Hours = { DateFormat.is24HourFormat(this) }
         cores.onGivenBack = { ref, text -> scope.launch { drafts.giveBack(ref, text) } }
         notifications.open()
         computers.start()

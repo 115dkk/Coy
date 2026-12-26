@@ -27,10 +27,18 @@ There is a standard: the [hooks of Claude Code](https://code.claude.com/docs/en/
 - **An answer in JSON counts although the program ended with 1,** for hooks that go on when they fail. Claude Code does the same. Otherwise a plugin's guard that prints its refusal and ends with 1 would have stood open from this change on.
 - **One program is asked once, however many handlers name it.** Claude Code does the same. What they say of a failure may differ, and then the strictest holds. A handler that may not run, such as one of a project that is not trusted, has no say and takes nobody's place.
 - **The name of a server is no proof of whose it is.** A plugin's server gets another name here when the usual one is taken. A hook that went by the usual name would tell a stranger what the conversation is about and take that one's word. So Coy remembers for which plugin it connected a server.
-- **A `prompt` hook has nobody to ask yet.** The part that would ask a model was never connected in the app. Such a hook is a failure until it is: a guard that nobody asks must not look like one that agrees.
+- **A `prompt` hook used to have nobody to ask.** The part that would ask a model was never connected in the app. Such a hook counted as a failure: a guard that nobody asks must not look like one that agrees.
 - **A mark of the conversation must not be taken while it is written.** The session's log has a rewind a moment before the index is told. And a file that is being written goes on being written when nobody waits for it any more. So the export is a task of its own that holds the lock of the conversation's file to the end, and it looks once more afterwards whether the conversation was deleted meanwhile.
 - **Two files read in one call are two questions.** For a call that Claude Code would have made in parts, all parts are asked and all reasons are told, as it was before. There a first refusal ends nothing.
 - **What is left is the start of the process.** Coy forks, because each child leads a session of its own that a warden can end, and looks through all processes once when a child ends, for what it may have left behind. Both belong to the starter of all of Coy's processes and are the same for a shell command.
+
+## A hook that asks a model (2026-12-26)
+
+A `prompt` hook shares the Judge's one request, not its rules. It gets no tools and no second attempt. Its use counts on the conversation. As for the Judge, long fields keep both ends. Commands and paths stay whole. If the question is still too large, the hook fails.
+
+A hook of a project that is not trusted does not run. It must not spend the person's limit. An event can carry file contents. So a model named by a plugin is looked up only on the conversation's provider. A missing model, often `haiku`, gives way to the person's maintainer route, then to the conversation's own model. No other provider is asked.
+
+Only one JSON object with a boolean `ok` is a verdict. A no needs a reason. A yes grants no rights. A no follows Claude Code's rule for the event, including `continueOnBlock` and `impossible`. A failure follows `onFailure` instead. That includes an unreadable answer, an event that cannot ask a model and a request that could not be made or did not finish in time.
 
 ## Considered
 

@@ -140,6 +140,7 @@ function tables() {
     'utf8'
   ).split('#[cfg(test)]')[0];
   const rowsOf = readFileSync(join(DESKTOP, 'crates', 'coy-presentation', 'src', 'rows.rs'), 'utf8');
+  const waysOn = readFileSync(join(DESKTOP, 'crates', 'coy-presentation', 'src', 'ways_on.rs'), 'utf8');
   const table = (source, name) => between(source, `const ${name}: `, '\n];').replace(/^[^=]*= \[/, '');
   const rows = (source, name, width) => {
     const all = literals(table(source, name));
@@ -176,9 +177,11 @@ function tables() {
     // The sentences of the failures that have one. What is not in the catalogs is English on the desktop too.
     sentences: [
       ...new Set(
-        [...literals(errors.replace(/^\s*\/\/.*$/gm, '')), ...literals(table(rowsOf, 'POLICY_COPY'))].filter(
-          (text) => /^[A-Z].* .*\.$/.test(text) && !text.includes('{}')
-        )
+        [
+          ...literals(errors.replace(/^\s*\/\/.*$/gm, '')),
+          ...literals(table(rowsOf, 'POLICY_COPY')),
+          ...literals(table(waysOn, 'PASSING')).map((text) => `${text}.`),
+        ].filter((text) => /^[A-Z].* .*\.$/.test(text) && !text.includes('{}'))
       ),
     ],
   };
@@ -213,6 +216,9 @@ const CORE = {
   core_in_files: '{{matches}} in {{files}}',
   core_provider_wait: 'The provider asked to wait {{wait}} before retrying.',
   core_route_unavailable: 'unavailable',
+  core_hook_refuses: 'What it was asked about is refused until it works.',
+  core_hook_passed_over: 'Coy went on without it.',
+  core_hook_said: 'The hook said: {{said}}',
 };
 
 /** All strings: the app's name, the key in the desktop's catalogs or the text of the phone's own, and what they are given. */

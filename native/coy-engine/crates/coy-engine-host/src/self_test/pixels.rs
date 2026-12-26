@@ -51,7 +51,7 @@ impl Picture {
     }
 
     pub fn scaled(&self, milli: u32) -> bool {
-        let expected = if milli == 1500 { [168, 32, 102, 255] } else { [23, 124, 115, 255] };
+        let expected = if milli >= 1250 { [168, 32, 102, 255] } else { [23, 124, 115, 255] };
         self.size == (1000, 700) && self.pixel(510, 20) == expected
     }
 

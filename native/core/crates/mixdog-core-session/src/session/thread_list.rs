@@ -60,6 +60,7 @@ pub struct RowOverlay {
     pub awaiting_approval: Option<bool>,
     pub awaiting_question: Option<bool>,
     pub handed_by: Option<Vec<String>>,
+    pub quota_resume_at: Option<i64>,
     /// Context rows the running turn committed that the catalog row counts only once the turn settles
     /// (`ActiveRun::unsaved_messages`).
     pub unsaved_messages: u64,
@@ -67,6 +68,7 @@ pub struct RowOverlay {
 
 impl RowOverlay {
     fn lay_over(self, row: &mut ThreadSummary) {
+        row.quota_resume_at = self.quota_resume_at;
         row.message_count = (row.message_count - self.unsaved_messages as i64).max(0);
         // `leadWorking` is the session's own turn, `working` that or an agent's.
         row.lead_working = self.working.or(row.lead_working);
@@ -185,8 +187,10 @@ impl ListOverlay for LiveListOverlay {
     }
 
     fn of(&self, thread: &ThreadId) -> RowOverlay {
-        let mut overlay = RowOverlay::default();
-        if let Some(handle) = self.directory.handle(thread) {
+        let handle = self.directory.handle(thread);
+        let entry = self.directory.deps().quota.waiting_entry(thread, handle.as_ref().map(|handle| handle.cell.as_ref()));
+        let mut overlay = RowOverlay { quota_resume_at: entry.and_then(|entry| super::quota_lane::reset_ms(&entry.reset_at)), ..RowOverlay::default() };
+        if let Some(handle) = handle {
             if let Some(run) = handle.cell.run.load().as_ref() {
                 overlay.working = Some(true);
                 overlay.unsaved_messages = run.unsaved_messages.load(std::sync::atomic::Ordering::SeqCst);

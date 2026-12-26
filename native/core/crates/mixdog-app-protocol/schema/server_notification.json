@@ -1391,6 +1391,54 @@
       ],
       "type": "object"
     },
+    "GeckoState": {
+      "description": "The program is separate from what its pages have stored. Removing one leaves the other alone.",
+      "enum": [
+        "absent",
+        "downloading",
+        "unpacking",
+        "ready",
+        "failed",
+        "unsupported"
+      ],
+      "type": "string"
+    },
+    "GeckoStatus": {
+      "description": "What the desktop can tell the person before asking, and while they wait.",
+      "properties": {
+        "bytes": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "received": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/definitions/GeckoState"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bytes",
+        "state",
+        "version"
+      ],
+      "type": "object"
+    },
     "HeldRequest": {
       "description": "A held request of an unattended run (Node `meta.heldRequest`, `normalizeHeldRequest`). The desktop paints a pending one as an approval card and answers it with `id` through the ordinary approval call; `status` and `device` show how it settled.",
       "properties": {
@@ -7440,6 +7488,14 @@
             "null"
           ]
         },
+        "quotaResumeAt": {
+          "description": "When the session goes on by itself after a usage limit (epoch ms). Absent when no such plan waits.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "readMessageCount": {
           "format": "int64",
           "type": [
@@ -10741,6 +10797,24 @@
         },
         "params": {
           "$ref": "#/definitions/ThreadSectionParams_for_Nullable_ThreadRoomView"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "method": {
+          "enum": [
+            "browser/gecko/updated"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/GeckoStatus"
         }
       },
       "required": [

@@ -1,10 +1,13 @@
 package dev.dkk115.coy.ui
 
 import android.os.Looper
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -37,19 +40,27 @@ import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.FakeCore.Companion.state
 import dev.dkk115.coy.core.FakeCore.Companion.stepItem
 import dev.dkk115.coy.core.FakeCore.Companion.steps
+import dev.dkk115.coy.core.FakeCore.Companion.stopped
+import dev.dkk115.coy.core.FakeCore.Companion.ways
+import dev.dkk115.coy.core.Model
+import dev.dkk115.coy.core.NoWay
 import dev.dkk115.coy.core.PhoneFailure
 import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Plan
 import dev.dkk115.coy.core.PlanAmount
 import dev.dkk115.coy.core.PlanLimit
+import dev.dkk115.coy.core.Provider
 import dev.dkk115.coy.core.Question
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
+import dev.dkk115.coy.core.RowItem
 import dev.dkk115.coy.core.SessionEdit
 import dev.dkk115.coy.core.StepState
+import dev.dkk115.coy.core.WayOn
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.store.Drafts
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -353,6 +364,125 @@ class AppTest {
         tell { rows("a", rowsAt(1, 0, reply("2", "And more")), state = state(working = false, use = use(), plan = plan)) }
         settle()
         assertEquals(1, asked("plan a"))
+    }
+
+    /** Five hours from now, whatever the time is. */
+    private val reset get() = System.currentTimeMillis() + 5 * 3_600_000
+
+    /** Opens a conversation that ends with this, and offers these. */
+    private fun stopped(end: RowItem, vararg ways: WayOn) {
+        tell { sessions(add(0, session("a", "Release"))) }
+        rule.onNodeWithText("Release").performClick()
+        settle()
+        tell { rows("a", rowsAt(0, 0, reply("1", "Hello there"), end), state = state(ways = ways(end.id, *ways))) }
+        until("the answer") { shows("Hello there") }
+        pause(1_000)
+    }
+
+    /** [lies]: it lies still, and not among the cells of the conversation. */
+    private fun press(words: String, lies: Boolean = false) {
+        rule.onNodeWithText(words, substring = true).run { if (lies) this else performScrollTo() }.performClick()
+        settle()
+    }
+
+    private fun button(words: String) = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button) and hasText(words, substring = true)
+
+    @Test
+    fun `a limit offers to wait for it, once, and what comes of it stands over the field`() {
+        val at = reset
+        val answer = CompletableDeferred<NoWay?>()
+        core.onWay = { answer.await() }
+        stopped(stopped("e", at), WayOn.OtherModel, WayOn.WhenReset(at))
+        assertEquals("the models are looked at when somebody needs one", 1, asked("ways a"))
+        assertTrue(shows("You reached the Claude usage limit."))
+        assertTrue("the button has the time", !shows("Resets at"))
+        press("Continue when the limit resets")
+        rule.onNode(button("Continue when the limit resets")).assertIsNotEnabled()
+        rule.onNode(button("Continue in another model")).assertIsNotEnabled()
+        answer.complete(null)
+        settle()
+        assertEquals(1, asked("go on a later"))
+        tell { rows("a", state = state(ways = ways("e", WayOn.OtherModel), goesOnAt = at)) }
+        until("the plan") { shows("Continues ") }
+        rule.onNode(button("Continue in another model")).assertIsEnabled()
+        assertTrue("the line has the time", !shows("Resets at"))
+        core.onStopWaiting = { throw PhoneFailure.Refused(null, "no") }
+        press("Cancel", lies = true)
+        assertEquals(1, asked("stop waiting a"))
+        assertTrue(shows("Could not cancel. Try again."))
+        core.onStopWaiting = {}
+        press("Cancel", lies = true)
+        assertEquals(2, asked("stop waiting a"))
+        assertTrue(!shows("Could not cancel."))
+        tell { rows("a", state = state(ways = ways("e", WayOn.OtherModel, WayOn.WhenReset(at)))) }
+        until("no plan") { !shows("Continues ") }
+    }
+
+    @Test
+    fun `a turn goes on once, and a refusal says why and lets the person try again`() {
+        core.onWay = { NoWay.NOTHING_WENT }
+        stopped(stopped("e"), WayOn.Again)
+        press("Retry")
+        assertEquals(1, asked("go on a attempt:e"))
+        assertTrue(shows("Unable to resume this turn."))
+        core.onWay = { throw PhoneFailure.Lost() }
+        press("Retry")
+        assertTrue("that the computer is away stands at the top", !shows("Unable to resume"))
+        core.onWay = { null }
+        press("Retry")
+        press("Retry")
+        assertEquals("the computer takes it once", 3, asked("go on a attempt:e"))
+        tell { rows("a", state = state(working = true)) }
+        until("the turn") { !shows("Retry") }
+        // It has ended the same way.
+        tell { rows("a", state = state(ways = ways("e", WayOn.Again))) }
+        until("the end") { shows("Retry") }
+        pause(1_000)
+        press("Retry")
+        assertEquals(4, asked("go on a attempt:e"))
+    }
+
+    @Test
+    fun `a model that is picked goes on with the turn, and what cannot be is said`() {
+        core.onModels = { throw PhoneFailure.Lost() }
+        stopped(stopped("e", reset), WayOn.OtherModel)
+        assertTrue("nothing else says when", shows("Resets at"))
+        press("Continue in another model")
+        assertTrue(shows("Couldn't load models"))
+        val models = listOf("one" to "Astra", "two" to "Fable").map { (id, name) -> Model(id, name, emptyList(), null) }
+        core.onModels = { listOf(Provider("openai", "ChatGPT", models)) }
+        press("Try again", lies = true)
+        assertTrue(shows("ChatGPT") && shows("Astra"))
+        core.onWay = { NoWay.MODEL }
+        press("Fable", lies = true)
+        assertEquals(1, asked("go on a attempt:e in openai two"))
+        until("the sheet has gone") { !shows("Astra") }
+        assertTrue(shows("The conversation cannot continue in this model."))
+        assertEquals(2, asked("models a"))
+    }
+
+    @Test
+    fun `a computer that is away is asked for nothing, and what it was to do by now nobody knows`() {
+        val at = reset
+        stopped(stopped("e", at), WayOn.OtherModel, WayOn.WhenReset(at))
+        tell { rows("a", state = state(ways = ways("e", WayOn.OtherModel), goesOnAt = at)) }
+        until("the plan") { shows("Continues ") }
+        tell { away() }
+        rule.onNode(button("Continue in another model")).assertIsNotEnabled()
+        rule.onNode(button("Cancel")).assertIsNotEnabled()
+        tell { online() }
+        tell { rows("a", state = state(ways = ways("e", WayOn.OtherModel), goesOnAt = 1_000)) }
+        until("a time that has passed") { shows("Continues ") }
+        tell { away() }
+        assertTrue(!shows("Continues "))
+    }
+
+    @Test
+    fun `one that waits stands in the list with its time`() {
+        tell { sessions(add(0, session("a", "Release", goesOnAt = reset), session("b", "Notes"))) }
+        assertEquals(1, rule.onAllNodesWithText("Continues ", substring = true).fetchSemanticsNodes().size)
+        tell { away() }
+        assertTrue("it is not past", shows("Continues "))
     }
 
     @Test

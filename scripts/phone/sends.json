@@ -39,8 +39,20 @@
       "route.keepMainModel"
     ],
     "thread/archive": ["opId", "threadId"],
+    "thread/continueInModel": [
+      "opId",
+      "threadId",
+      "route",
+      "route.provider",
+      "route.model",
+      "route.effort",
+      "route.modelParameters",
+      "route.modelParameters.*"
+    ],
     "thread/list": ["cursor", "limit"],
     "thread/queue/delete": ["opId", "queuedId", "restore", "threadId"],
+    "thread/quotaResume/cancel": ["opId", "threadId"],
+    "thread/quotaResume/schedule": ["opId", "threadId"],
     "thread/resume": [
       "resumeFrom",
       "resumeFrom.epoch",
@@ -105,6 +117,7 @@
     "thread/unarchive": ["opId", "threadId"],
     "thread/unsubscribe": ["threadId"],
     "turn/interrupt": ["restorePrompt", "threadId"],
+    "turn/retryFailed": ["opId", "threadId", "turnKey"],
     "turn/start": [
       "input",
       "input.options",

@@ -20,6 +20,8 @@ pub struct Start {
     pub host_id: String,
     /// The folder of cookies and storage.
     pub profile: PathBuf,
+    /// Where the second engine finds Gecko. Servo needs no such folder.
+    pub gecko: Option<PathBuf>,
     /// Which of the two engines this one is (docs/adr/0030). A core that knows of one alone does not say.
     #[serde(default)]
     pub shows: Shows,
@@ -77,6 +79,13 @@ mod tests {
         for endpoint in ["ws://example.com:4000/rpc", "ws://192.168.0.2:4000/rpc", "192.168.0.2:4000", "http://127.0.0.1:4000/rpc", "ws://127.0.0.1/rpc", ""] {
             assert!(start(endpoint).address().is_err(), "{endpoint}");
         }
+    }
+
+    #[test]
+    fn only_the_second_program_needs_the_folder_of_gecko() {
+        assert!(start("x").gecko.is_none());
+        let line = r#"{"endpoint":"e","token":"t","hostId":"h","profile":"/p","gecko":"/g"}"#;
+        assert_eq!(Start::of(line).unwrap().gecko, Some("/g".into()));
     }
 
     #[test]

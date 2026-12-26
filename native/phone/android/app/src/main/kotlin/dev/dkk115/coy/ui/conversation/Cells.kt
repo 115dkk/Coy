@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,7 @@ import dev.dkk115.coy.ui.parts.InnerShape
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.WorkingMark
+import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.facts
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.rememberNow
@@ -73,6 +75,7 @@ import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.clock
 import dev.dkk115.coy.words.counted
+import dev.dkk115.coy.words.dayAndTime
 import dev.dkk115.coy.words.elapsed
 import dev.dkk115.coy.words.text
 
@@ -91,13 +94,13 @@ fun gapAbove(before: Cell?, cell: Cell): Int = when {
 
 /** Draws a cell, but for the card of [Cell.Sent]: that is about more than the conversation, and the list draws it itself ([SentCard]). */
 @Composable
-fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, modifier: Modifier = Modifier) {
+fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, modifier: Modifier = Modifier, ways: WaysBelow? = null) {
     when (cell) {
         is Cell.Bubble -> Bubble(cell.text, cell.attached, modifier)
         is Cell.Prose -> BlockView(cell.block, modifier)
         is Cell.Steps -> Steps(cell, onStep, modifier)
         is Cell.Helper -> Helper(cell, onStep, onOpen, modifier)
-        is Cell.End -> End(cell, modifier)
+        is Cell.End -> End(cell, modifier, ways)
         is Cell.Break -> Break(cell.content, modifier)
         is Cell.Notice -> Notice(cell.notice, modifier)
         is Cell.Line -> Facts(cell.facts.map { Fact(it) }, modifier.fillMaxWidth(), color = Coy.colors.muted, style = Type.meta)
@@ -455,9 +458,13 @@ private fun Helper(cell: Cell.Helper, onStep: (Row) -> Unit, onOpen: (SessionRef
     }
 }
 
+/** The ways on below the end of a turn. [timed]: when the limit starts anew is told there or over the field, and not once more. */
+@Immutable
+class WaysBelow(val timed: Boolean, val content: @Composable () -> Unit)
+
 /** The end of a turn: how long it worked and when it was done, and the whole answer to be copied. */
 @Composable
-private fun End(cell: Cell.End, modifier: Modifier) {
+private fun End(cell: Cell.End, modifier: Modifier, ways: WaysBelow?) {
     val resources = LocalResources.current
     val colors = Coy.colors
     val end = cell.end
@@ -485,7 +492,10 @@ private fun End(cell: Cell.End, modifier: Modifier) {
     Column(modifier.fillMaxWidth()) {
         end.failure?.let { failure ->
             val core = remember(resources) { CoreText(resources) }
-            val (what, how) = remember(failure, core) { core.failure(failure) }
+            val until = failure.limit?.until?.takeIf { ways?.timed != true }
+            val now = if (until == null) 0 else rememberNow(MINUTES_MS)
+            val resets = until?.takeIf { it > now }?.let { resources.dayAndTime(it, now) }
+            val (what, how) = remember(failure, core, resets) { core.failure(failure, resets) }
             val plate = Modifier.padding(top = 8.dp).background(colors.plate, RoundedCornerShape(14.dp))
             Column(
                 modifier =
@@ -494,9 +504,7 @@ private fun End(cell: Cell.End, modifier: Modifier) {
                         end = 14.dp,
                         top = 12.dp,
                         bottom =
-                            if (failure.details ==
-                                null
-                            ) {
+                            if (failure.details == null || ways != null) {
                                 12.dp
                             } else {
                                 4.dp
@@ -506,11 +514,13 @@ private fun End(cell: Cell.End, modifier: Modifier) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     BesideLine(Type.entry) { Glyph(Icons.Stopped, size = 19.dp, tint = colors.danger) }
                     Column(Modifier.weight(1f)) {
-                        Text(what, style = Type.entry)
-                        how?.let { Text(it, style = Type.body) }
+                        Text(what, style = Type.entry.breaking)
+                        how?.let { Text(it, style = Type.body.breaking) }
                         failure.details?.let { Raw(it) }
                     }
                 }
+                // As wide as the card: the words of two of them have room there beside each other, or under each other.
+                if (ways != null) Box(Modifier.padding(top = if (failure.details == null) 12.dp else 4.dp)) { ways.content() }
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

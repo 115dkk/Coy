@@ -544,6 +544,7 @@ impl Running {
         let hub = ConnectionHub::new(limits.clone())?;
         let origins = hub.clone();
         let mut config = ServerConfig { native_push: core.native_push_offered(), ..server_config(limits, core.defaults_separation()) };
+        config.capabilities.browser_gecko = core.page_engine().supervisor.gecko_capability();
         config.capabilities.browser_engine = core.page_engine().supervisor.capability();
         let server = AppServer::new(core.clone(), outgoing.clone(), Arc::new(move |id| origins.origin_of(id)), config)?;
         // One sink for every connection line, served or not.
@@ -599,6 +600,7 @@ pub(crate) fn server_config(limits: Limits, defaults_separation: mixdog_app_prot
             // The server holds a window-scoped connection to the window method table and echoes its id (`connection.window`).
             window_scope: 1,
             // Whether the engine is installed: `Running::build` puts what the core found.
+            browser_gecko: CapabilityState::Unavailable { detail: mixdog_app_protocol::v1::ENGINE_NOT_INSTALLED.to_owned() },
             browser_engine: CapabilityState::Unavailable { detail: mixdog_app_protocol::v1::ENGINE_NOT_INSTALLED.to_owned() },
         },
         native_push: Arc::new(|| false),

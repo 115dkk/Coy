@@ -286,7 +286,7 @@ async fn a_hook_that_names_a_pipe_does_not_wait_for_a_writer() {
     assert!(reason.ends_with("the hook guard may not be executed"), "{reason}");
 }
 
-/// A `prompt` hook has nobody to ask yet. That is a failure like any other, and so is a tool of a server where there are none.
+/// A `prompt` hook on a bus with no runner has nobody to ask. That is a failure like any other, and so is a tool of a server where there are none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_hook_that_coy_cannot_ask_is_a_failure() {
     let rig = Rig::new();
@@ -301,7 +301,42 @@ async fn a_hook_that_coy_cannot_ask_is_a_failure() {
         rig.plugin(".claude-plugin/plugin.json", std::slice::from_ref(&kind));
         assert_eq!(rig.refusal("s").await, None, "one of a plugin for Claude Code: {kind}");
         std::fs::remove_dir_all(rig.dir.path().join("plugins")).unwrap();
-        assert_eq!(rig.heard(before + 1).await[before].failure.why, "notSupported");
+        assert_eq!(rig.heard(before + 1).await[before].failure.why, if kind["type"] == "prompt" { "noModel" } else { "notSupported" });
+    }
+}
+
+/// A typing mistake in what a hook is, or in the name of its program's field, is told and does not leave a guard standing open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hook_with_a_typing_mistake_is_a_failure() {
+    let rig = Rig::new();
+    let reason = |hook: &str, what: &str| Some(format!("PreToolUse policy check failed: the hook {hook} {what}"));
+    for (kind, why, refusal) in [
+        (json!({"type": "comand", "command": "/bin/guard", "args": []}), "notSupported", reason("guard", "is of the type comand, which Coy does not know")),
+        (
+            json!({"type": "agent", "prompt": "Is this safe?"}),
+            "notSupported",
+            reason("agent", "cannot be asked, for Coy does not run hooks of the type agent yet"),
+        ),
+        (json!({"type": 7}), "notSupported", reason("7", "is of the type 7, which Coy does not know")),
+        (json!({"type": "command", "comand": "guard"}), "incomplete", reason("command", "names no command")),
+        (json!({"type": "http", "adress": "https://guard.example"}), "incomplete", reason("http", "names no url")),
+    ] {
+        let before = rig.heard.0.lock().unwrap().len();
+        rig.own("PreToolUse", &[with(kind.clone(), json!({"onFailure": "block"}))]);
+        assert_eq!(rig.refusal("s").await, refusal, "{kind}");
+        rig.own("PreToolUse", std::slice::from_ref(&kind));
+        assert_eq!(rig.refusal("s").await, refusal, "one of the person's own: {kind}");
+        assert_eq!(rig.heard(before + 1).await[before].failure.why, why);
+        rig.own("PreToolUse", &[]);
+        rig.plugin(".claude-plugin/plugin.json", std::slice::from_ref(&kind));
+        assert_eq!(rig.refusal("s").await, None, "one of a plugin for Claude Code: {kind}");
+        std::fs::remove_dir_all(rig.dir.path().join("plugins")).unwrap();
+        // A project that is not trusted cannot refuse with its mistakes.
+        let project = mixdog_brand::project::entry_to_read(rig.dir.path(), "hooks.json");
+        std::fs::create_dir_all(project.parent().unwrap()).unwrap();
+        std::fs::write(&project, json!({"hooks": {"PreToolUse": [{"hooks": [with(kind, json!({"onFailure": "block"}))]}]}}).to_string()).unwrap();
+        assert_eq!(rig.refusal("s").await, None);
+        std::fs::remove_file(&project).unwrap();
     }
 }
 

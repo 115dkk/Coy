@@ -57,6 +57,62 @@ fn nothing_goes_without_a_state() {
     }
 }
 
+/// The setup in the home, and what lies there beside it.
+fn setup_of(trial: &Trial) -> (String, Vec<String>) {
+    let there = std::fs::read_to_string(trial.0.root().join(SETUP)).unwrap_or_default();
+    (there, names(trial.0.root()).into_iter().filter(|name| name.starts_with(SETUP) && name != SETUP).collect())
+}
+
+#[test]
+fn the_setup_in_the_home_becomes_that_of_the_version_that_works() {
+    let trial = Trial::with(&["0.1.0", "0.2.0", "0.3.0"]);
+    let put = |path: &Path, bytes: &str| std::fs::write(path, bytes).unwrap();
+    let installed_by = |setup: &str| {
+        let mut held = trial.0.hold(Duration::from_secs(5)).unwrap();
+        held.state.set_setup(&v(setup));
+        held.keep().unwrap();
+    };
+    tidy(&trial);
+    assert_eq!(setup_of(&trial), (String::new(), vec![]), "a version without a setup brings none");
+    put(&trial.0.setup(&v("0.3.0")), "of 0.3.0");
+    tidy(&trial);
+    assert_eq!(setup_of(&trial), (String::new(), vec![]), "somebody has taken it away");
+
+    let copy = trial.0.root().join(SETUP);
+    put(&copy, "of 0.1.0");
+    // What was left when the one before broke off.
+    put(&trial.0.root().join(format!("{SETUP}.new")), "half of 0.3.0, and more of it than there is in the whole");
+    installed_by("0.1.0");
+    tidy(&trial);
+    assert_eq!(setup_of(&trial), ("of 0.3.0".into(), vec![]));
+    assert_eq!(trial.0.state().unwrap().setup(), Some(v("0.1.0")), "the starter is still the one of the first setup");
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&copy).unwrap().permissions()) & 0o100, 0o100, "it can be started");
+
+    // A person has started the setup of a newer version, which left this one as it is.
+    installed_by("0.4.0");
+    put(&copy, "of 0.4.0");
+    tidy(&trial);
+    assert_eq!(setup_of(&trial).0, "of 0.4.0");
+}
+
+#[test]
+fn a_version_that_has_not_started_yet_brings_no_setup() {
+    let trial = Trial::with(&["0.1.0", "0.2.0"]);
+    std::fs::write(trial.0.root().join(SETUP), "of 0.1.0").unwrap();
+    std::fs::write(trial.0.setup(&v("0.2.0")), "of 0.2.0").unwrap();
+    let mut held = trial.0.hold(Duration::from_secs(5)).unwrap();
+    held.state.switch_to(&v("0.1.0"), None);
+    held.state.switch_to(&v("0.2.0"), None);
+    held.keep().unwrap();
+    drop(held);
+    tidy(&trial);
+    assert_eq!(setup_of(&trial).0, "of 0.1.0");
+    trial.0.arrived(&v("0.2.0")).unwrap();
+    tidy(&trial);
+    assert_eq!(setup_of(&trial).0, "of 0.2.0");
+}
+
 /// Puts this program into the folder and starts it there, as the core of an older version that finishes a turn.
 pub fn runs_in(folder: &Path) -> std::process::Child {
     let core = folder.join("core").join("coyd").with_extension(std::env::consts::EXE_EXTENSION);

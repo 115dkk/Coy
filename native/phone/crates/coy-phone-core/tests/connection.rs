@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use coy_phone_core::presentation::{Pace, STANDS_STILL};
 use coy_phone_core::{
     AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Edit, LinkState, Message, NewTask,
-    PhoneError, QuestionAnswer, RequestKind, Row, Target, TransportHalves, Update, Updates,
+    PhoneError, QuestionAnswer, Refused, RequestKind, Row, Target, TransportHalves, Update, Updates, WayOn,
 };
 use mixdog_app_server_client::mock::{MockConn, MockNetwork};
 use serde_json::{Value, json};
@@ -1255,6 +1255,243 @@ async fn the_size_of_the_context_is_chosen_for_the_conversation() {
     soon("the choice", setting).await.unwrap().unwrap();
     runs_on(&core, 4, "anthropic-oauth", "claude-opus-5-6", 1_000_000);
     app.until("the next size", |app| app.state.context.as_ref().unwrap().next == Some(1_000_000)).await;
+}
+
+/// The end of a turn that Anthropic's limit has stopped until `reset`, as the core stores it.
+fn limited(id: &str, reset: i64) -> Value {
+    json!({
+        "type": "turnEnd", "id": id, "status": "failed", "elapsedMs": 145, "detail": "Provider usage limit reached.",
+        "errorDetails": "Anthropic OAuth API 429 quota/rate limit retryAfter=14399s",
+        "errorKind": { "kind": "quota_exhausted", "code": "rate_limit_error", "status": 429, "resetAt": reset, "providerName": "Anthropic OAuth" },
+        "quota": { "provider": "anthropic-oauth", "model": "claude-opus-5-6", "resetAt": reset, "scope": { "kind": "account" } },
+        "meta": { "at": 1, "provider": "anthropic-oauth", "modelId": "claude-opus-5-6", "ext": { "attemptId": format!("of-{id}") } },
+    })
+}
+
+/// The core's plan to go on at `at`, as it tells it to an open conversation.
+fn plan(at: i64) -> Value {
+    json!({ "value": { "state": "waiting", "turnKey": "attempt:of-end", "provider": "anthropic-oauth", "model": "claude-opus-5-6", "resetAt": at, "attempts": 0 } })
+}
+
+fn a_turn_runs() -> Value {
+    json!({ "value": { "busy": true, "spinner": { "active": true, "mode": "requesting", "startedAt": 1, "loopStartedAt": 1 } } })
+}
+
+/// A conversation on Opus that its limit has stopped until `reset`.
+async fn stopped(reset: i64) -> (Arc<MockNetwork>, Arc<Connection>, App, Core) {
+    let (net, phone, mut app, core) = reading().await;
+    runs_on(&core, 2, "anthropic-oauth", "claude-opus-5-6", 500_000);
+    core.tell("a", 3, "item/completed", json!({ "item": limited("end", reset) }));
+    app.until("the ways on", |app| app.state.ways_on.is_some()).await;
+    (net, phone, app, core)
+}
+
+fn ways(app: &App) -> Vec<WayOn> {
+    app.state.ways_on.as_ref().map(|on| on.ways.clone()).unwrap_or_default()
+}
+
+/// What the core has to pick from: Anthropic's by the plan and by a key, and ChatGPT's.
+fn models() -> Value {
+    json!([
+        { "provider": "anthropic-oauth", "id": "claude-opus-5-6", "display": "Claude Opus 5.6" },
+        { "provider": "anthropic", "id": "claude-opus-5-6", "display": "Claude Opus 5.6" },
+        { "provider": "openai-oauth", "id": "gpt-6.3-astra", "display": "GPT-6.3 Astra", "effortOptions": [{ "value": "low" }, { "value": "high" }],
+          "savedEffort": "low", "savedModelParameters": { "daybreak": "on" } },
+    ])
+}
+
+#[tokio::test]
+async fn a_limit_offers_another_model_and_to_wait_and_the_core_is_told_which() {
+    let reset = now() + 3_600_000;
+    let (_net, phone, mut app, mut core) = stopped(reset).await;
+    let on = app.state.ways_on.clone().unwrap();
+    assert_eq!((on.row.as_str(), on.turn.as_str()), ("end", "attempt:of-end"));
+    assert_eq!(on.ways, [WayOn::OtherModel, WayOn::WhenReset(reset)], "nobody knows yet that there is no other model");
+
+    // ChatGPT has nothing left either, and the key has limits of its own.
+    let looking = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.look_for_ways("a").await }
+    });
+    let call = core.asked("usage/getUsageDashboard").await;
+    assert_eq!(call["params"], json!({ "options": { "refresh": false } }), "no provider is asked for it");
+    let spent = json!([{ "id": "openai-oauth", "authenticated": true, "updatedAt": now(), "windows": [{ "label": "5H", "usedPct": 100, "resetAt": reset }] }]);
+    core.answer(&call, json!({ "checkedAt": now(), "rows": spent }));
+    let call = core.asked("model/list").await;
+    assert_eq!(call["params"], json!({ "quick": true }));
+    core.answer(&call, models());
+    soon("what decides", looking).await.unwrap().unwrap();
+    let listing = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.models_to_go_on("a").await }
+    });
+    let call = core.asked("model/list").await;
+    assert_eq!(call["params"], json!({ "quick": false }));
+    core.answer(&call, models());
+    let offered = soon("the models", listing).await.unwrap().unwrap();
+    assert_eq!(offered.iter().map(|provider| (provider.id.as_str(), provider.models.len())).collect::<Vec<_>>(), [("anthropic", 1)]);
+
+    let later = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.go_on_later("a").await }
+    });
+    let call = core.asked("thread/quotaResume/schedule").await;
+    assert_eq!(call["params"]["threadId"], "a");
+    core.answer(&call, json!(true));
+    assert_eq!(soon("the plan", later).await.unwrap(), Ok(None));
+    core.tell("a", 4, "thread/quotaResume/updated", plan(reset));
+    app.until("the plan", |app| app.state.goes_on_at == Some(reset)).await;
+    assert_eq!(ways(&app), [WayOn::OtherModel], "it waits already");
+    assert_eq!(phone.sessions().items[0].goes_on_at, Some(reset), "and the list says it");
+    // An agent goes on beside it, for which the core calls the session active.
+    core.tell("a", 5, "thread/status/changed", active(true));
+    core.tell("a", 6, "thread/name/updated", json!({ "title": "later" }));
+    app.until("the news after it", |app| app.state.title == "later").await;
+    assert!(!app.state.working && !phone.sessions().items[0].working, "the conversation itself waits");
+
+    let cancelling = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.stop_waiting("a").await }
+    });
+    let call = core.asked("thread/quotaResume/cancel").await;
+    core.answer(&call, json!(true));
+    assert_eq!(soon("the end of the wait", cancelling).await.unwrap(), Ok(()));
+    core.tell("a", 7, "thread/quotaResume/updated", json!({ "value": null }));
+    app.until("no plan", |app| app.state.goes_on_at.is_none()).await;
+    assert_eq!(ways(&app), [WayOn::OtherModel, WayOn::WhenReset(reset)]);
+    assert_eq!(phone.sessions().items[0].goes_on_at, None);
+}
+
+/// Nobody has opened these, and what is known of them is what the list says.
+#[tokio::test]
+async fn the_list_says_when_each_goes_on() {
+    let (net, phone, mut app) = phone();
+    let mut core = Core::greet(&net).await;
+    let call = core.page().await;
+    // An agent of the first works on beside it.
+    let waits = summary("a", 9, json!({ "quotaResumeAt": 1_798_254_215_000_i64, "working": true }));
+    core.answer(&call, json!({ "data": [waits, summary("b", 8, json!({}))] }));
+    core.serve(app.until("the list", |app| app.sessions.len() == 2)).await;
+    let told = |phone: &Connection| phone.sessions().items.iter().map(|it| (it.goes_on_at, it.working)).collect::<Vec<_>>();
+    assert_eq!(told(&phone), [(Some(1_798_254_215_000), false), (None, false)]);
+    core.tell("app", 1, "thread/summary/updated", json!({ "thread": summary("a", 10, json!({ "title": "later", "working": true })) }));
+    app.until("the news", |app| app.sessions[0] == "later").await;
+    assert_eq!(told(&phone), [(None, true), (None, false)], "it goes on");
+}
+
+#[tokio::test]
+async fn a_picked_model_is_changed_by_the_call_for_it_and_the_turn_goes_on() {
+    let (_net, phone, mut app, mut core) = stopped(now() + 3_600_000).await;
+    let listing = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.models_to_go_on("a").await }
+    });
+    let call = core.asked("model/list").await;
+    core.answer(&call, models());
+    assert_eq!(soon("the models", listing).await.unwrap().unwrap().len(), 2);
+    let pick = |turn: &'static str, model: &'static str| {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.go_on_in("a", turn, "openai-oauth", model).await })
+    };
+    let going = pick("attempt:of-end", "gpt-6.3-astra");
+    let call = core.asked("thread/continueInModel").await;
+    let route = json!({ "provider": "openai-oauth", "model": "gpt-6.3-astra", "effort": "high", "modelParameters": { "daybreak": "on" } });
+    assert_eq!((&call["params"]["threadId"], &call["params"]["route"]), (&json!("a"), &route), "on the effort in use, since it has that one");
+    core.answer(&call, json!({}));
+    let call = core.asked("turn/retryFailed").await;
+    assert_eq!(call["params"]["turnKey"], "attempt:of-end");
+    core.answer(&call, json!(true));
+    assert_eq!(soon("going on", going).await.unwrap(), Ok(None));
+
+    // The core's words are its own, and no person reads them.
+    let going = pick("attempt:of-end", "gpt-6.3-astra");
+    let call = core.asked("thread/continueInModel").await;
+    core.refuse(&call, json!({ "reason": "domainError", "domain": "route", "message": "fast mode is not available for p/m" }));
+    assert_eq!(soon("the refusal", going).await.unwrap(), Ok(Some(Refused::Model)));
+
+    // Somebody has written meanwhile: then the model is only changed.
+    core.tell("a", 4, "thread/runtime/updated", a_turn_runs());
+    app.until("another turn", |app| app.state.ways_on.is_none()).await;
+    let going = pick("attempt:of-end", "gpt-7");
+    let call = core.asked("route/set").await;
+    let route = json!({ "provider": "openai-oauth", "model": "gpt-7", "applyToCurrentSession": true, "keepMainModel": true });
+    assert_eq!(call["params"]["route"], route, "of one that is not known no more is said");
+    core.answer(&call, json!({}));
+    assert_eq!(soon("the change", going).await.unwrap(), Ok(None));
+}
+
+#[tokio::test]
+async fn what_an_error_has_stopped_is_tried_again_and_a_refusal_is_told() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    let busy = json!({ "type": "turnEnd", "id": "end", "status": "failed", "elapsedMs": 5, "detail": "Provider is busy at capacity.",
+        "errorKind": { "kind": "overloaded", "status": 529 }, "meta": { "at": 1, "provider": "p", "ext": { "attemptId": "one" } } });
+    core.tell("a", 2, "item/completed", json!({ "item": busy }));
+    app.until("the way on", |app| app.state.ways_on.is_some()).await;
+    assert_eq!(ways(&app), [WayOn::Again]);
+    // Nothing is asked for one that waits for nothing.
+    soon("nothing to look for", phone.look_for_ways("a")).await.unwrap();
+    let again = || {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.go_on("a", "attempt:one").await })
+    };
+    let going = again();
+    let call = core.asked("turn/retryFailed").await;
+    core.answer(&call, json!(false));
+    assert_eq!(soon("no", going).await.unwrap(), Ok(Some(Refused::NothingWent)), "it is not the last turn any more");
+    let going = again();
+    let call = core.asked("turn/retryFailed").await;
+    core.answer(&call, json!(true));
+    assert_eq!(soon("yes", going).await.unwrap(), Ok(None));
+    core.tell("a", 3, "thread/runtime/updated", a_turn_runs());
+    app.until("the turn", |app| app.state.ways_on.is_none()).await;
+}
+
+#[tokio::test]
+async fn the_limit_starts_anew_while_somebody_looks() {
+    let (_net, _phone, mut app, _core) = stopped(now() + 300).await;
+    assert!(matches!(ways(&app)[..], [WayOn::OtherModel, WayOn::WhenReset(_)]));
+    // Nothing more comes from the core.
+    app.until("that it is over", |app| ways(app) == [WayOn::OtherModel, WayOn::Now]).await;
+}
+
+/// Every core that lets a phone in has these calls. One that does not have them, or does not open them to a phone, says so once.
+#[tokio::test]
+async fn what_a_core_does_not_have_is_not_offered_any_more() {
+    let (_net, phone, mut app, mut core) = stopped(now() + 3_600_000).await;
+    let later = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.go_on_later("a").await }
+    });
+    let call = core.asked("thread/quotaResume/schedule").await;
+    core.refuse(&call, json!({ "reason": "methodNotFound", "method": "thread/quotaResume/schedule" }));
+    assert_eq!(soon("no", later).await.unwrap(), Ok(Some(Refused::NothingWent)));
+    app.until("one way less", |app| ways(app) == [WayOn::OtherModel]).await;
+    let going = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.go_on("a", "attempt:of-end").await }
+    });
+    let call = core.asked("turn/retryFailed").await;
+    core.refuse(&call, json!({ "reason": "permissionDenied", "method": "turn/retryFailed", "origin": "relay" }));
+    assert_eq!(soon("no", going).await.unwrap(), Ok(Some(Refused::NothingWent)));
+    app.until("no way at all", |app| app.state.ways_on.is_none()).await;
+    assert!(matches!(phone.link(), LinkState::Online(_)));
+}
+
+/// An agent's own session can be opened on the phone as any other, and what has stopped it is its lead's to settle.
+#[tokio::test]
+async fn an_agent_that_a_limit_has_stopped_offers_nothing() {
+    let (net, phone, mut app) = phone();
+    let mut core = Core::greet(&net).await;
+    core.threads = vec![summary("a", 1, json!({ "agentSession": true, "parentThreadId": "lead" }))];
+    let opening = tokio::spawn(async move { phone.open("a").await.map(|()| phone) });
+    let call = core.asked("thread/resume").await;
+    core.answer(&call, json!({ "thread": summary("a", 1, json!({})), "subscription": subscription("snapshot", 1) }));
+    core.tell("a", 1, "thread/snapshot", json!({ "thread": summary("a", 1, json!({})), "items": [limited("end", now() + 3_600_000)] }));
+    let _phone = core.serve(opening).await.unwrap().unwrap();
+    app.until("the row", |app| !app.rows.is_empty()).await;
+    core.tell("a", 2, "thread/name/updated", json!({ "title": "later" }));
+    app.until("the news after it", |app| app.state.title == "later").await;
+    assert_eq!(app.state.ways_on, None);
 }
 
 /// How far a file is changes a few times a second, and the list of files says it.

@@ -68,6 +68,11 @@ impl GoalQuotaResume {
         self.store.subscribe(listener)
     }
 
+    /// Each affected session, including those whose automatic resumes were cancelled together.
+    pub fn subscribe_entries(&self, listener: impl Fn(&str) + Send + Sync + 'static) -> mixdog_core_base::quota_resume::Subscription {
+        self.store.subscribe_entries(listener)
+    }
+
     /// `quotaResumeEntry(sessionId)?.generation`: the queued resume's generation, if one waits.
     pub fn entry_generation(&self, session_id: &str) -> Option<u64> {
         self.store.entry(session_id).map(|entry| entry.generation)

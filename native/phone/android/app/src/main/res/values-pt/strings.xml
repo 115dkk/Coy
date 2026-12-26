@@ -159,8 +159,10 @@
     <string name="core_computer_action">Ação do computador</string>
     <string name="core_computer_count_actions">%1$d ações do computador</string>
     <string name="core_connection_or_server_error">erro de conexão ou do servidor</string>
+    <string name="core_connection_to_the_provider_was_lost">A conexão com o provedor foi perdida</string>
     <string name="core_content_search">Busca de conteúdo</string>
     <string name="core_context_too_long">contexto longo demais</string>
+    <string name="core_could_not_reach_the_provider">Não foi possível acessar o provedor</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Não foi possível reconstruir o prompt da sessão após resumir a conversa.</string>
     <string name="core_could_not_resume_the_goal">Não foi possível retomar a meta.</string>
     <string name="core_could_not_resume_the_goal_reason">Não foi possível retomar a meta (%1$s).</string>
@@ -337,6 +339,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">Objetivo</string>
     <string name="core_hand_off">Repassar ao usuário</string>
+    <string name="core_hook_passed_over">O Coy continuou sem esse hook.</string>
+    <string name="core_hook_refuses">Até que o hook volte a funcionar, todas as chamadas que ele deve verificar ficarão bloqueadas.</string>
+    <string name="core_hook_said">Saída do hook: %1$s</string>
     <string name="core_image_viewing">Visualização de imagens</string>
     <string name="core_in_files">%1$s em %2$s</string>
     <string name="core_interrupted">Interrompido</string>
@@ -376,6 +381,7 @@
     <string name="core_project_selection">Seleção de projeto</string>
     <string name="core_provider_authentication_failed">Falha na autenticação com o provedor</string>
     <string name="core_provider_busy">provedor ocupado</string>
+    <string name="core_provider_is_temporarily_unavailable">Provedor temporariamente indisponível</string>
     <string name="core_provider_wait">O provedor pediu para aguardar %1$s antes de tentar novamente.</string>
     <string name="core_questions">Perguntas</string>
     <string name="core_queued">Na fila</string>
@@ -446,10 +452,24 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">O prompt de continuação não pôde ser salvo porque a sessão foi encerrada.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">O prompt de continuação foi cancelado antes de poder ser salvo.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">A conversa é longa demais para este modelo.</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s para %1$s: neste evento, o hook não pode consultar um modelo.</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s para %1$s: não foi possível consultar um modelo porque nenhum estava disponível.</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">Hook %2$s para %1$s: o programa terminou com o código %3$s.</string>
+    <string name="core_the_event_hook_program_failed">Hook %2$s para %1$s: falha na execução.</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">Hook %2$s para %1$s: a resposta não está no formato JSON.</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">Hook %2$s para %1$s: a resposta do modelo não indica se a ação deve ser permitida ou bloqueada.</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">Hook %2$s para %1$s: falta o campo “%3$s” nas configurações.</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">Hook %2$s para %1$s: o programa não é compatível com este sistema (%3$s).</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">Hook %2$s para %1$s: o Coy não reconhece o tipo de hook “%3$s”.</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">Hook %2$s para %1$s: o arquivo não tem permissão de execução.</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">Hook %2$s para %1$s: a execução levou mais de %3$s s.</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">Hook %2$s para %1$s: o Coy ainda não executa hooks do tipo %3$s.</string>
+    <string name="core_the_event_hook_program_was_not_found">Hook %2$s para %1$s: programa não encontrado.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">O primeiro juiz não deu um veredito sobre %1$s, então o segundo decide. %2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">O juiz não deu um veredito sobre %1$s, então valem as aprovações habituais. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">O modelo recusou responder (recusa de segurança) — tente novamente ou reformule o prompt.</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">O provedor não encontrou o modelo ou endpoint solicitado.</string>
+    <string name="core_the_provider_did_not_respond_in_time">O provedor não respondeu a tempo</string>
     <string name="core_the_provider_is_busy_right_now">O provedor está ocupado no momento.</string>
     <string name="core_the_provider_is_temporarily_limiting_requests">O provedor está limitando as solicitações temporariamente.</string>
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">O provedor recusou esta solicitação com base na sua política de segurança.</string>
@@ -469,7 +489,6 @@
     <string name="core_this_model_isn_t_available_for_this_account">Este modelo não está disponível para esta conta.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">Este modelo não está incluído no seu plano.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">Esta conta do provedor ficou sem créditos ou atingiu o limite de gastos.</string>
-    <string name="core_this_turn_cannot_be_resumed_automatically_send_a_new">Este turno não pode ser retomado automaticamente. Envie uma nova mensagem para continuar.</string>
     <string name="core_tidy_check">Verificação do Tidy</string>
     <string name="core_tidy_code">Organizar código</string>
     <string name="core_tidy_code_count_times">Organizar código %1$d vezes</string>
@@ -502,7 +521,6 @@
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Aguarde a redefinição do limite ou escolha outra conta.</string>
     <string name="core_worktree_management">Gerenciamento de worktrees</string>
     <string name="core_you_don_t_have_access_to_this_resource">Você não tem acesso a este recurso.</string>
-    <string name="core_you_reached_the_provider_usage_limit">Você atingiu o limite de uso do provedor.</string>
     <string name="dark">Escuro</string>
     <string name="days_short">%1$s d</string>
     <string name="decision_failed">Sua resposta não chegou. Tente novamente.</string>
@@ -606,6 +624,12 @@
     <string name="folders_failed">Não foi possível carregar os projetos</string>
     <string name="folders_none">Ainda não há projetos neste computador</string>
     <string name="go_on">Continuar</string>
+    <string name="go_on_again">Tentar novamente</string>
+    <string name="go_on_other">Continuar em outro modelo</string>
+    <string name="go_on_reset">Continuar quando o limite for reiniciado</string>
+    <string name="goes_on_at">Retomada: %1$s</string>
+    <string name="goes_on_day">Retomada: %1$s, %2$s</string>
+    <string name="goes_on_tomorrow">Retomada amanhã: %1$s</string>
     <string name="home_empty">Nenhuma tarefa ainda</string>
     <string name="home_empty_how">Escreva abaixo o que você quer que o Coy faça. A tarefa vai começar em %1$s.</string>
     <plurals name="hours_ago">
@@ -636,6 +660,9 @@
     <string name="later_messages">Após este turno</string>
     <string name="licenses">Licenças</string>
     <string name="light">Claro</string>
+    <string name="limit_reached">Você atingiu o limite de uso do %1$s.</string>
+    <string name="limit_reached_any">Você atingiu o limite de uso do provedor.</string>
+    <string name="limit_resets">Renovação: %1$s.</string>
     <string name="loading">Carregando</string>
     <string name="local_network">Permitir acesso à rede local</string>
     <string name="local_network_off">O app não tem permissão para usar a rede local</string>
@@ -657,12 +684,17 @@
         <item quantity="other">há %1$d min</item>
     </plurals>
     <string name="minutes_short">%1$s min</string>
+    <string name="models_failed">Não foi possível carregar os modelos</string>
+    <string name="models_none">Nenhum modelo disponível.</string>
     <string name="must_connect_anew">É preciso conectar de novo</string>
     <string name="name">Nome</string>
     <string name="network_request">Solicitação de rede</string>
     <string name="new_task">Nova tarefa</string>
     <string name="no_network">Este celular não está conectado à rede</string>
     <string name="no_project">Sem projeto</string>
+    <string name="no_way_model">Não é possível continuar a conversa com este modelo. Escolha outro.</string>
+    <string name="no_way_nothing">Não é possível retomar esta resposta. Verifique o status ou envie uma nova mensagem.</string>
+    <string name="no_way_planned">Este turno não pode ser retomado automaticamente. Envie uma nova mensagem para continuar.</string>
     <string name="not_now">Agora não</string>
     <string name="note_ended">Tarefa concluída</string>
     <string name="note_failed">A tarefa falhou</string>
@@ -671,6 +703,7 @@
     <string name="note_file_lost">Alguns arquivos não chegaram</string>
     <string name="note_file_lost_coming">Não recebido</string>
     <string name="note_file_lost_going">Não enviado</string>
+    <string name="note_limit">A tarefa parou em um limite de uso</string>
     <string name="note_question">Uma pergunta aguarda sua resposta</string>
     <string name="note_request">Uma solicitação aguarda sua aprovação</string>
     <string name="notifications">Notificações</string>
@@ -845,6 +878,7 @@
     <string name="todo_done_of">Etapas concluídas: %1$s de %2$s</string>
     <string name="todo_dropped">Etapa descartada</string>
     <string name="todo_stopped">Interrompido</string>
+    <string name="tomorrow_at">Amanhã, %1$s</string>
     <string name="try_again">Tente novamente</string>
     <string name="turn_cancelled">Cancelado</string>
     <string name="turn_cancelled_after">Cancelado após %1$s</string>
@@ -855,6 +889,7 @@
     <string name="use_of_computer">Uso da tela, do mouse e do teclado</string>
     <string name="version">Versão</string>
     <string name="version_there">Versão do Coy</string>
+    <string name="wait_not_cancelled">Não foi possível cancelar. Tente novamente.</string>
     <string name="waiting_answer">Aguardando sua resposta</string>
     <string name="waiting_approval">Aguardando aprovação</string>
     <string name="waiting_for_you">Aguardando sua resposta</string>

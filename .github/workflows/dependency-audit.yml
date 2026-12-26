@@ -13,6 +13,10 @@ name: dependency-audit
 # native/desktop/vendor, patched in by the desktop workspace) has no registry
 # source in its lock entry and cargo audit passes over it, so the releases those
 # copies were made from are audited from native/core/vendor/audit-bases.lock.
+#
+# Every day it also looks whether Mozilla has a newer Gecko than the one this
+# version of Coy downloads (native/coy-gecko/version.json, docs/adr/0040). A new
+# one closes holes that anybody can read about by then.
 on:
   pull_request:
     paths:
@@ -32,7 +36,7 @@ on:
       - native/core/vendor/audit-bases.lock
       - .github/workflows/dependency-audit.yml
   schedule:
-    - cron: "17 5 * * 1"
+    - cron: "17 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -66,6 +70,21 @@ jobs:
           . --omit=dev
           DIRECTORIES
           exit "$status"
+
+  # Not for a pull request: what Mozilla does must not hold up one that has nothing to do with it.
+  gecko:
+    name: gecko-version
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - run: node scripts/gecko.mjs newest
 
   # Every tracked Cargo.lock, so a new crate is audited without touching this
   # file. No toolchain build of the workspace: only cargo-audit is installed

@@ -5,12 +5,12 @@
 //! request finds the first one's prompt in the provider's cache.
 use std::sync::Arc;
 
+use super::side_request::{self, Seat, judge_sender, provider_failure, shorten};
 use async_trait::async_trait;
-use mixdog_agent::message::AgentMessage;
 use mixdog_ai::service::admin_route::{ensure_provider_enabled, provider_switched_off};
-use mixdog_core_api::domain::provider::{ErrorKind, ModelRequest, ProviderError, RequestOptions, Role, StopReason, StreamEvent};
+
 use mixdog_core_api::ids::ThreadId;
-use mixdog_core_ports::ports::route_facts::{RouteFacts, RouteSender};
+use mixdog_core_ports::ports::route_facts::RouteFacts;
 use mixdog_core_run::run_host::hop_host::ConfigSnapshot;
 use mixdog_protocol::auto_mode::{DENIAL_ANSWER, FIRST_JUDGE_CRITERIA, FIRST_JUDGE_CRITERIA_PROBABILITY};
 use mixdog_protocol::message_class::is_typed;
@@ -121,53 +121,6 @@ Return only one JSON object: {{"decision":"allow"|"soft_deny"|"hard_deny","rule"
     )
 }
 
-const CRITICAL_KEYS: &[&str] = &[
-    "command",
-    "cmd",
-    "script",
-    "code",
-    "path",
-    "file_path",
-    "paths",
-    "to",
-    "from",
-    "url",
-    "uri",
-    "urls",
-    "recipient",
-    "recipients",
-    "cc",
-    "bcc",
-    "patch",
-    "base_path",
-    "query",
-    "sql",
-    "args",
-];
-
-/// Leave critical fields whole, including arrays and objects below them.
-fn shorten(value: &mut Value) {
-    match value {
-        Value::String(text) => {
-            let count = text.chars().count();
-            if count > 8000 {
-                let start = text.char_indices().nth(4000).unwrap().0;
-                let end = text.char_indices().rev().nth(3999).unwrap().0;
-                text.replace_range(start..end, &format!("[… {} characters omitted …]", count - 8000));
-            }
-        }
-        Value::Object(map) => {
-            for (key, item) in map {
-                if !CRITICAL_KEYS.contains(&key.as_str()) {
-                    shorten(item);
-                }
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(shorten),
-        _ => {}
-    }
-}
-
 fn prompt(call: &JudgeCall<'_>) -> Result<String, JudgeFailure> {
     let recent: Vec<String> = call.recent_user_text[call.recent_user_text.len().saturating_sub(3)..].iter().map(|s| s.chars().take(2000).collect()).collect();
     let mut payload = json!({"tool":call.tool, "arguments":call.args, "cwd":call.cwd.to_string_lossy(), "recent_user_messages":recent});
@@ -243,58 +196,10 @@ fn parse_screening(text: &str) -> Result<Screening, JudgeFailure> {
     }
 }
 
-fn check_route(event: &StreamEvent, requested: &str) -> Result<(), JudgeFailure> {
-    let substituted = match event {
-        StreamEvent::ServedModel(model) => model != requested,
-        StreamEvent::AccountStage(_) | StreamEvent::WireRerouted(_) => true,
-        StreamEvent::ProviderMetadata(meta) => meta["anthropicFallbacks"].as_array().is_some_and(|entries| !entries.is_empty()),
-        _ => false,
-    };
-    if substituted {
-        return Err(JudgeFailure::Rejected("served by another model or account".into()));
-    }
-    Ok(())
-}
-
-fn judge_sender(sender: Result<Option<RouteSender>, String>) -> Result<Arc<dyn mixdog_core_api::domain::provider::ProviderAdapter>, JudgeFailure> {
-    sender.map_err(JudgeFailure::Rejected)?.and_then(RouteSender::adapter).ok_or(JudgeFailure::NotConfigured)
-}
-
-fn provider_failure(error: ProviderError) -> JudgeFailure {
-    let detail = error.message.clone();
-    if matches!(error.status, Some(400..=499)) && error.status != Some(429) {
-        return JudgeFailure::Rejected(detail);
-    }
-    let hint = format!("{} {} {}", error.code.as_deref().unwrap_or_default(), error.finish_reason.as_deref().unwrap_or_default(), detail).to_ascii_lowercase();
-    if error.status == Some(429)
-        || error.kind.is_quota()
-        || error.kind == ErrorKind::RateLimited
-        || hint.contains("usage_limit")
-        || hint.contains("usage limit")
-    {
-        JudgeFailure::Quota(detail)
-    } else if error.kind == ErrorKind::Policy || hint.contains("content_filter") || hint.contains("refusal") {
-        JudgeFailure::Refused(detail)
-    } else if error.timed_out || error.timeout_phase.is_some() {
-        JudgeFailure::Timeout
-    } else if error.transport.is_some() || error.kind == ErrorKind::Transient {
-        JudgeFailure::Network(detail)
-    } else {
-        JudgeFailure::Unparsable(detail)
-    }
-}
-
 pub struct AutoModeJudge {
     config: ConfigSnapshot,
     facts: Arc<dyn RouteFacts>,
     decisions: Option<Arc<dyn Decisions>>,
-}
-
-/// Who a judge is: the provider, the model and its effort.
-struct Seat<'a> {
-    provider: &'a str,
-    model: &'a str,
-    effort: Option<String>,
 }
 
 fn judge_route(settings: &AutoModeSettings) -> Result<(&str, &str), JudgeFailure> {
@@ -318,61 +223,18 @@ impl AutoModeJudge {
 
     /// One request about the call of `payload`, and the text of its answer.
     async fn ask(&self, seat: Seat<'_>, settings: &AutoModeSettings, payload: &str, question: &str, thread: &ThreadId) -> Result<String, JudgeFailure> {
-        let Seat { provider: id, model, effort } = seat;
+        let id = seat.provider;
         let config = (self.config)();
         if provider_switched_off(&config, id) {
             return Err(JudgeFailure::NotConfigured);
         }
         let providers = ensure_provider_enabled(&config, id);
         let provider = judge_sender(self.facts.sender(Some(&providers), id).await)?;
-        let mut system = AgentMessage::user(system_prompt(&settings.rules)).message;
-        system.role = Role::System;
-        let request = Arc::new(ModelRequest {
-            model: model.to_owned(),
-            messages: vec![system, AgentMessage::user(format!("{payload}\n\n{question}")).message],
-            tools: Vec::new(),
-            options: RequestOptions {
-                effort,
-                request_kind: Some("auto-mode-judge".into()),
-                model_parameters: mixdog_agent::explorer::explorer_model_parameters(id, None),
-                parent_session_id: Some(thread.as_str().to_owned()),
-                usage_session_id: Some(thread.as_str().to_owned()),
-                prompt_cache_scope: Some(mixdog_agent::cache_scope::SHARED.into()),
-                ..Default::default()
-            },
-        });
-        provider.prepare_send(&request).await;
-        let mut stream = provider.attempt(request).await.map_err(provider_failure)?;
-        stream.on_wire_left(Arc::new(|| {}));
-        let mut text = String::new();
-        while let Some(event) = stream.next().await {
-            let event = event.map_err(provider_failure)?;
-            check_route(&event, model)?;
-            match event {
-                StreamEvent::TextDelta(delta) => text.push_str(&delta),
-                StreamEvent::FinalContent(answer) => text = answer,
-                StreamEvent::Refusal(detail) => return Err(JudgeFailure::Refused(detail)),
-                StreamEvent::Completed { stop: Some(StopReason::ContentFilter | StopReason::Refusal), .. } => return Err(JudgeFailure::Refused(text)),
-                StreamEvent::Completed { .. } => return Ok(text),
-                _ => {}
-            }
-        }
-        Err(JudgeFailure::Unparsable("incomplete judge response".into()))
+        side_request::ask(provider, seat, None, "auto-mode-judge", system_prompt(&settings.rules), format!("{payload}\n\n{question}"), thread.as_str()).await
     }
 
-    /// A yes or no needs no long thought: without an effort of the person's, the least the model offers.
     fn least_effort(&self, provider: &str, model: &str) -> Option<String> {
-        let config = (self.config)();
-        // The efforts a person wrote down for a model of their own endpoint are in the configuration only.
-        let endpoint = config.get("providers").and_then(|providers| providers.get(provider));
-        let own = endpoint.and_then(|endpoint| endpoint.get("modelOverrides")?.get(model)?.get("reasoning")?.get("levels"));
-        let row = match own {
-            Some(levels) => json!({ "id": model, "reasoningLevels": levels, "customReasoning": true }),
-            None => self.facts.effort_meta(provider, model).unwrap_or_else(|| self.facts.model_meta(provider, model)),
-        };
-        let rejected = self.facts.effort_rejection(provider, model);
-        // Such a model's effort is only ever lowered to one it has, so the least is found from below.
-        ["minimal", "low", "medium", "high"].iter().find_map(|effort| mixdog_ai::effort::coerce_effort_for(provider, &row, effort, rejected.as_ref()))
+        side_request::least_effort(&(self.config)(), self.facts.as_ref(), provider, model)
     }
 }
 
@@ -411,8 +273,10 @@ mod tests {
     use mixdog_core_api::domain::mock::{MockAttempt, MockProvider};
     use mixdog_core_api::domain::provider::{ErrorResponse, ProviderAdapter};
 
+    use super::side_request::{CRITICAL_KEYS, check_route};
     use super::*;
     use crate::run_host::compaction_world::tests::facts_in;
+    use mixdog_core_api::domain::provider::{ErrorKind, ProviderError, StreamEvent};
 
     struct Builder(Arc<MockProvider>);
     #[async_trait]

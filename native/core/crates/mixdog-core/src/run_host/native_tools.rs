@@ -94,6 +94,8 @@ pub enum NativeTool {
     Computer,
     /// The engine host (`coy-engine`), in a folder of its own with what it loads.
     Engine,
+    /// The host for the downloaded Gecko, beside the Servo host.
+    Gecko,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -111,6 +113,7 @@ impl NativeTool {
             Self::Graph => "COY_GRAPH_BIN",
             Self::Computer => "COY_COMPUTER_BIN",
             Self::Engine => "COY_ENGINE_BIN",
+            Self::Gecko => "COY_GECKO_BIN",
         }
     }
 
@@ -119,6 +122,7 @@ impl NativeTool {
             Self::Graph => "mixdog-graph",
             Self::Computer => "mixdog-computer",
             Self::Engine => "coy-engine",
+            Self::Gecko => "coy-gecko",
         }
     }
 
@@ -127,7 +131,7 @@ impl NativeTool {
         match self {
             Self::Graph => &[Step::Env, Step::Package],
             Self::Computer => &[Step::Env, Step::Package, Step::BesideCore, Step::LocalBuild],
-            Self::Engine => &[Step::Env, Step::Package, Step::BesideCore],
+            Self::Engine | Self::Gecko => &[Step::Env, Step::Package, Step::BesideCore],
         }
     }
 
@@ -138,7 +142,7 @@ impl NativeTool {
     /// Where the tool is in `native-tools/`.
     fn packed(self) -> PathBuf {
         match self {
-            Self::Engine => Path::new("engine").join(self.file_name()),
+            Self::Engine | Self::Gecko => Path::new("engine").join(self.file_name()),
             Self::Graph | Self::Computer => self.file_name().into(),
         }
     }
@@ -1718,17 +1722,18 @@ mod tests {
     /// The engine is looked for where the package's other tools are, in a folder of its own, and is never a local build.
     #[tokio::test]
     async fn the_engine_is_an_override_or_the_packages_own() {
-        let tool = NativeTool::Engine;
-        let name = if cfg!(windows) { "coy-engine.exe" } else { "coy-engine" };
-        let packed = PathBuf::from("/pkg/native-tools").join("engine").join(name);
-        let beside = PathBuf::from("/app/native-tools").join("engine").join(name);
-        let all = [PathBuf::from("/x/engine"), packed.clone(), beside.clone(), built(tool), bundled(tool)];
-        let with = |env: &[(&str, &str)], present: &[PathBuf]| raw_paths(env, present).with_exe_dir(Some(PathBuf::from("/app/core")));
-        assert_eq!(with(&[("COY_ENGINE_BIN", "/x/engine")], &all).resolve(tool).await, Some(PathBuf::from("/x/engine")));
-        assert_eq!(with(&[("COY_ENGINE_BIN", "/x/gone")], &all).resolve(tool).await, Some(packed.clone()));
-        assert_eq!(with(&[], &all).resolve(tool).await, Some(packed));
-        assert_eq!(with(&[], &all[2..]).resolve(tool).await, Some(beside));
-        assert_eq!(with(&[], &all[3..]).resolve(tool).await, None);
+        for (tool, variable, stem) in [(NativeTool::Engine, "COY_ENGINE_BIN", "coy-engine"), (NativeTool::Gecko, "COY_GECKO_BIN", "coy-gecko")] {
+            let name = format!("{stem}{}", std::env::consts::EXE_SUFFIX);
+            let packed = PathBuf::from("/pkg/native-tools").join("engine").join(&name);
+            let beside = PathBuf::from("/app/native-tools").join("engine").join(&name);
+            let all = [PathBuf::from("/x/engine"), packed.clone(), beside.clone(), built(tool), bundled(tool)];
+            let with = |env: &[(&str, &str)], present: &[PathBuf]| raw_paths(env, present).with_exe_dir(Some(PathBuf::from("/app/core")));
+            assert_eq!(with(&[(variable, "/x/engine")], &all).resolve(tool).await, Some(PathBuf::from("/x/engine")));
+            assert_eq!(with(&[(variable, "/x/gone")], &all).resolve(tool).await, Some(packed.clone()));
+            assert_eq!(with(&[], &all).resolve(tool).await, Some(packed));
+            assert_eq!(with(&[], &all[2..]).resolve(tool).await, Some(beside));
+            assert_eq!(with(&[], &all[3..]).resolve(tool).await, None);
+        }
     }
 
     fn plain() -> WrapBackend {

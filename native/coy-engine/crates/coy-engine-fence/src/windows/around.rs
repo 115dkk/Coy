@@ -6,9 +6,6 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::null;
 
-use windows_sys::Win32::System::JobObjects::{
-    CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-};
 use windows_sys::Win32::System::Threading::{
     CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, DETACHED_PROCESS, EXTENDED_STARTUPINFO_PRESENT, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
     PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW,
@@ -16,7 +13,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::grounds;
-use super::names::{Rights, denies_the_other, wide, worked};
+use super::names::{Rights, denies_the_others, wide, worked};
 use super::start::{Attributes, MITIGATIONS, Place, Second, duplicate};
 use super::token::{Person, new_name};
 use crate::Grounds;
@@ -52,7 +49,7 @@ pub fn around(own: &Grounds, how: How, program: &Path, arguments: &[OsString]) -
     let person = Person::of_this_process()?;
     grounds::open(own, &person)?;
     let name = new_name()?;
-    let other = denies_the_other(own.kind, ";GA");
+    let other = denies_the_others(own.kind, ";GA");
     let marked = if how == How::Unmarked { "" } else { "(D;;GA;;;RC)" };
     let rights = Rights::parse(&format!("D:{marked}{other}(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})(A;;GA;;;{name})", person.name, person.session))?;
     let (kept, first) = match how {
@@ -63,25 +60,7 @@ pub fn around(own: &Grounds, how: How, program: &Path, arguments: &[OsString]) -
         How::Low => (person.at_the_low_level()?, None),
     };
     let place = Place::new(&person, own.kind)?;
-    // SAFETY: a job without a name and with the rights of this process's own things.
-    let job = unsafe { CreateJobObjectW(null(), null()) };
-    if job.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: it was made just now, and nobody else has it.
-    let job = unsafe { OwnedHandle::from_raw_handle(job) };
-    // It may start others, and all of them end with this process. The limits for windows stay away: a job within this one could not have its own.
-    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    // SAFETY: the structure belongs to the question, and the call only reads it.
-    worked(unsafe {
-        SetInformationJobObject(
-            job.as_raw_handle(),
-            JobObjectExtendedLimitInformation,
-            (&raw const limits).cast(),
-            size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-        )
-    })?;
+    let job = super::job::new()?;
 
     let streams = [
         duplicate(windows_sys::Win32::System::Console::STD_INPUT_HANDLE)?,

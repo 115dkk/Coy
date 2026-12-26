@@ -273,6 +273,21 @@ async fn a_call_on_a_dead_connection_reconnects_and_is_replayed_once() {
     assert_eq!(starts(&counted), 2, "one reconnect");
     server.close().await;
 }
+/// Who leaves while the server is connected again leaves the reconnect to the others. The call was sent nowhere, so there is nothing to take
+/// back, and nobody makes it later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_dropped_during_a_reconnect_is_not_made_and_the_reconnect_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, counted) = died(dir.path(), json!({"MOCK_FIXTURES": "[\"made\"]"})).await;
+    {
+        let mut left = std::pin::pin!(call(&server, "fixture_0", json!({})));
+        assert!(futures::poll!(left.as_mut()).is_pending());
+    }
+    until(&server, |s| matches!(s, ServerState::Ready(_))).await;
+    assert_eq!((starts(&counted), unlisted(&server, "fixture_count").await), (2, "0".to_owned()));
+    assert_eq!(call(&server, "cancels", json!({})).await.unwrap(), "0");
+    server.close().await;
+}
 /// `getMcpTools` and `resolveMcpToolTarget` (mcp/client.mjs:232-238, 1622-1633) do not look at liveness: a server whose
 /// connection ended by itself still offers its tools, and the call that finds the connection gone reconnects it.
 #[tokio::test(flavor = "multi_thread")]
@@ -776,6 +791,7 @@ async fn an_mcp_tool_hook_runs_the_tool_and_a_timeout_cancels_it() {
     assert_eq!((ran.exit_code, ran.timed_out), (-1, true));
     // The hook's own limit ended it, not the server's call timeout, whose text names the server and the tool.
     assert_eq!(ran.stderr, "mcp_tool hook timed out: mcp__mock__hang");
+    assert_eq!(call(&server, "cancels", json!({})).await.unwrap(), "1", "the server goes on with a call that nobody waits for");
 
     let none = hook_handler(json!({"type": "mcp_tool"}));
     let ran = run_mcp_tool_handler(&hub, None, &none, json!({}), "PreToolUse", &cancel).await;

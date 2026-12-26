@@ -59,6 +59,7 @@ pub struct HandlerRun {
     pub is_async: bool,
     /// Why a program did not start, where the system says it.
     pub not_started: Option<super::failure::NotStarted>,
+    pub prompt_error: Option<super::PromptError>,
     /// An MCP tool that answered, and said that it failed.
     pub tool_error: bool,
     /// It printed more than is kept: `stdout` is not the whole answer.
@@ -78,6 +79,11 @@ impl HandlerRun {
     /// There is nobody here who can ask a handler of the type `kind`.
     pub fn not_supported(kind: &str) -> Self {
         Self { not_started: Some(super::failure::NotStarted::NotSupported), ..Self::spawn_failed(format!("handler type {kind} not configured")) }
+    }
+
+    /// The handler has no `field`, without which there is nothing to ask.
+    pub fn incomplete(field: &'static str) -> Self {
+        Self { not_started: Some(super::failure::NotStarted::Incomplete(field)), ..Self::spawn_failed(format!("the handler has no {field}")) }
     }
 }
 

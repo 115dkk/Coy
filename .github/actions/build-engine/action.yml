@@ -1,8 +1,9 @@
 name: Build the browser engine
 description: >-
   coy-engine with Servo (native/coy-engine, docs/adr/0002) as a release has it: built with the locked crates, staged with the libraries that
-  have to lie beside it, and tried with its own self test where there is no display. The checkout and Node.js 22 have to be there. Nobody
-  builds it on a computer of their own: it takes 5 GB and up to twenty minutes.
+  have to lie beside it, and tried with its own self test where there is no display. Beside it lies coy-gecko, which starts Gecko
+  (docs/adr/0040) and has nothing of Servo. The checkout and Node.js 22 have to be there. Nobody builds it on a computer of their own: it
+  takes 5 GB and up to twenty minutes.
 inputs:
   stage:
     description: "The folder the program and its libraries are put into"
@@ -65,7 +66,9 @@ runs:
         CARGO_INCREMENTAL: "0"
         EVIDENCE: ${{ inputs.evidence }}
         FEATURES: ${{ inputs.features }}
-      run: node ../../scripts/servo/measure.mjs build "$EVIDENCE" cargo build --locked --release --timings -p coy-engine --features "$FEATURES"
+      run: |
+        node ../../scripts/servo/measure.mjs build "$EVIDENCE" cargo build --locked --release --timings -p coy-engine --features "$FEATURES"
+        cargo build --locked --release -p coy-gecko
     # The program with the libraries that lie beside it, away from the build tree.
     - name: Stage
       shell: bash
@@ -76,7 +79,7 @@ runs:
         set -euo pipefail
         built="$(cygpath -u "$CARGO_TARGET_DIR" 2>/dev/null || echo "$CARGO_TARGET_DIR")/release"
         mkdir -p "$STAGE"
-        cp "$built"/coy-engine* "$STAGE"/ && rm -f "$STAGE"/*.d "$STAGE"/*.pdb
+        cp "$built"/coy-engine* "$built"/coy-gecko* "$STAGE"/ && rm -f "$STAGE"/*.d "$STAGE"/*.pdb
         find "$built" -maxdepth 1 \( -name '*.dll' -o -name '*.so*' \) -exec cp {} "$STAGE"/ \;
         # ANGLE's libraries stay where the crate's build script made them.
         if [[ "$RUNNER_OS" == Windows ]]; then
@@ -96,9 +99,9 @@ runs:
         EVIDENCE: ${{ inputs.evidence }}
       run: |
         set -euo pipefail
-        objdump -p "$STAGE/coy-engine" | sed -n 's/^ *NEEDED *//p' | sort | tee "$EVIDENCE/needed.txt"
+        for program in coy-engine coy-gecko; do objdump -p "$STAGE/$program"; done | sed -n 's/^ *NEEDED *//p' | sort -u | tee "$EVIDENCE/needed.txt"
         if grep -vxE '(ld-linux-x86-64|libc|libm|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libz|libfontconfig|libEGL|libGLESv2|libudev|libdbus-1)\.so(\.[0-9]+)*' "$EVIDENCE/needed.txt"; then
-          echo "::error::coy-engine needs a library that a desktop system may not have"
+          echo "::error::An engine needs a library that a desktop system may not have"
           exit 1
         fi
     - name: Run it without a display

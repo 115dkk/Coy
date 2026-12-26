@@ -1299,7 +1299,15 @@ fn schema_and_typescript_goldens_match() {
 #[test]
 fn a_page_of_the_engine_is_for_this_computers_desktop() {
     use mixdog_app_protocol::common::Origin;
-    for method in ["browser/surface/attach", "browser/surface/close", "browser/surface/clear"] {
+    for method in [
+        "browser/surface/attach",
+        "browser/surface/close",
+        "browser/surface/clear",
+        "browser/gecko/read",
+        "browser/gecko/install",
+        "browser/gecko/cancel",
+        "browser/gecko/remove",
+    ] {
         let row = CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
         assert_eq!(row.origins, [Origin::Local]);
         assert!(mixdog_app_protocol::boundary::window_scope::allows(row.method).is_err());

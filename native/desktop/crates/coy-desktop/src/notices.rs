@@ -16,7 +16,7 @@ type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static s
 
 /// Phrases by code. The first one holds whose conditions are met and whose names are all known, so that the particular ones
 /// stand before the general.
-const PHRASES: [Phrase; 100] = [
+const PHRASES: [Phrase; 115] = [
     (
         "acp-images-not-sent",
         &[("reason", "unsupported"), ("count", "1")],
@@ -53,6 +53,34 @@ const PHRASES: [Phrase; 100] = [
     ("auto-mode-first-judge-failed", &[], "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}"),
     ("auto-mode-judge-failed", &[], "The judge gave no verdict on {{tool}}, so the usual approvals apply. {{cause}}"),
     ("allow-not-saved", &[], "Allowed this once. The setting could not be saved."),
+    // A hook that did not do its work (docs/hooks.md). Behind each stands what becomes of the call, and what the hook itself said.
+    ("hook-failed", &[("why", "otherSystem")], "The {{event}} hook {{program}} is not a program for this system ({{system}})."),
+    ("hook-failed", &[("why", "notExecutable")], "The {{event}} hook {{program}} may not be executed."),
+    ("hook-failed", &[("why", "notFound")], "The {{event}} hook {{program}} was not found."),
+    (
+        "hook-failed",
+        &[("why", "notSupported"), ("type", "agent")],
+        "The {{event}} hook {{program}} was not asked, for Coy does not run hooks of the type {{type}} yet.",
+    ),
+    ("hook-failed", &[("why", "noModel")], "The {{event}} hook {{program}} could not ask a model because none was ready."),
+    ("hook-failed", &[("why", "promptEvent")], "The {{event}} hook {{program}} cannot ask a model on this event."),
+    ("hook-failed", &[("why", "unreadable"), ("type", "prompt")], "The {{event}} hook {{program}} got no valid verdict from the model."),
+    (
+        "hook-failed",
+        &[("why", "notSupported"), ("type", "prompt")],
+        "The {{event}} hook {{program}} was not asked, for Coy does not run hooks of the type {{type}} yet.",
+    ),
+    (
+        "hook-failed",
+        &[("why", "notSupported"), ("type", "mcp_tool")],
+        "The {{event}} hook {{program}} was not asked, for Coy does not run hooks of the type {{type}} yet.",
+    ),
+    ("hook-failed", &[("why", "notSupported")], "The {{event}} hook {{program}} is of the type {{type}}, which Coy does not know."),
+    ("hook-failed", &[("why", "incomplete")], "The {{event}} hook {{program}} has no \"{{field}}\" in its settings."),
+    ("hook-failed", &[("why", "timedOut")], "The {{event}} hook {{program}} took longer than {{seconds}} s."),
+    ("hook-failed", &[("why", "ended")], "The {{event}} hook {{program}} ended with the exit code {{number}}."),
+    ("hook-failed", &[("why", "unreadable")], "The {{event}} hook {{program}} gave an answer that is not JSON."),
+    ("hook-failed", &[], "The {{event}} hook {{program}} failed."),
     // One for each thing that Anthropic's safeguards look for. A program that they are looser in is named where there is one.
     (
         "safety-refusal",
@@ -329,6 +357,9 @@ fn names(strings: &Strings, code: &str, params: &BTreeMap<String, String>) -> BT
     let reason = names.remove("reason").unwrap_or_default();
     let reason = if code == "route-switched" { Some(route_reason(&reason)) } else { failure_reason(&reason) };
     names.extend(reason.map(|reason| ("reason".to_owned(), strings.t(reason).into_owned())));
+    if let (Some(plugin), Some(program)) = (params.get("plugin"), names.get_mut("program")) {
+        *program = format!("{program} ({plugin})");
+    }
     if let Some(cause) = names.get_mut("cause").filter(|_| code.starts_with("auto-mode-"))
         && let Some(words) = crate::verdict::failure(cause)
     {
@@ -354,11 +385,34 @@ pub fn text(strings: &Strings, notice: &Notice) -> String {
         Some(strings.t_with(phrase, &args))
     };
     // What stands behind the first dot may be a name, and that can have one, too.
-    phrase().unwrap_or_else(|| notice.text.replacen(WIRE, ": ", 1))
+    let Some(said) = phrase() else { return notice.text.replacen(WIRE, ": ", 1) };
+    if notice.code.as_deref() == Some("hook-failed") {
+        [said].into_iter().chain(after_a_hook(strings, &notice.params)).collect::<Vec<_>>().join(" ")
+    } else {
+        said
+    }
+}
+
+/// So the core begins what it says of a turn that a hook has refused (`mixdog-core`'s `drive.rs`). The hook's own words follow.
+const REFUSED_BY_HOOK: &str = "prompt blocked by hook: ";
+const MESSAGE_REFUSED: &str = "A hook refused this message: {{reason}}";
+const REFUSED_UNTIL_IT_WORKS: &str = "What it was asked about is refused until it works.";
+const WITHOUT_IT: &str = "Coy went on without it.";
+const ITS_WORDS: &str = "The hook said: {{said}}";
+
+/// What becomes of the call that a failed hook was asked about, and what the hook itself said of it.
+fn after_a_hook(strings: &Strings, params: &BTreeMap<String, String>) -> impl Iterator<Item = String> {
+    let refused = params.get("refused").is_some_and(|refused| refused == "yes");
+    let then = strings.t(if refused { REFUSED_UNTIL_IT_WORKS } else { WITHOUT_IT }).into_owned();
+    let said = params.get("said").filter(|said| !said.is_empty()).map(|said| strings.t_with(ITS_WORDS, &[("said", Arg::Str(said))]));
+    [then].into_iter().chain(said)
 }
 
 /// Why a turn failed: what happened and what to do about it, in the interface language.
 pub fn failure(strings: &Strings, failure: &Failure) -> String {
+    if let Some(reason) = failure.summary.strip_prefix(REFUSED_BY_HOOK).filter(|reason| !reason.is_empty()) {
+        return strings.t_with(MESSAGE_REFUSED, &[("reason", Arg::Str(reason))]);
+    }
     // The catalogs have some of these sentences without their full stop.
     let known = strings.t(&failure.summary);
     let bare = failure.summary.trim_end_matches('.');
@@ -373,7 +427,8 @@ pub fn failure(strings: &Strings, failure: &Failure) -> String {
 
 /// Why a turn stopped that can go on, and what else the provider said of it. What to do stands below it on buttons, so it is not said.
 pub fn stopped(strings: &Strings, failure: &Failure, stop: &Stop, called: Option<&Called>, now: i64) -> (String, Option<String>) {
-    let details = Some(failure.details.trim()).filter(|details| !details.is_empty()).map(str::to_owned);
+    let said = failure.over_ways();
+    let details = Some(said.details.trim()).filter(|details| !details.is_empty()).map(str::to_owned);
     match &stop.by {
         // The other stops of an account, as one without credits, are no limit that starts anew.
         StoppedBy::Limit(spent) if failure.remedy == Some(Remedy::Usage) => {
@@ -385,46 +440,9 @@ pub fn stopped(strings: &Strings, failure: &Failure, stop: &Stop, called: Option
             let resets = resets.map(|time| strings.t_with("Resets at {{time}}.", &[("time", Arg::Str(&time))]));
             ([reached].into_iter().chain(resets).collect::<Vec<_>>().join(" "), details)
         }
-        StoppedBy::Limit(_) => (self::failure(strings, failure), details),
-        StoppedBy::PassingError => {
-            // `(UND_ERR_SOCKET)`, which says nothing to a person.
-            let bare = failure.summary.trim_end_matches('.');
-            // Of the refusals only one for too many requests passes.
-            let bare = if bare == "The provider rejected this request" { LIMITING } else { bare };
-            let known = [bare, bare.split_once(" (").map_or(bare, |(sentence, _)| sentence)].into_iter().find(|sentence| PASSING.contains(sentence));
-            // How long the provider wants one to wait is the one that says more than the button.
-            let advice = [
-                "Try again in a moment.",
-                "Try again in a moment, or switch to another model.",
-                "Check the connection, then try again.",
-                "Review the details, then try again.",
-            ];
-            let advice = advice.contains(&failure.recovery.as_str());
-            let failed = |summary: &str| {
-                let recovery = if advice { String::new() } else { failure.recovery.clone() };
-                self::failure(strings, &Failure { summary: format!("{summary}."), recovery, ..failure.clone() })
-            };
-            match known {
-                Some(sentence) => (failed(sentence), details),
-                None if failure.recovery.is_empty() => (failed(UNAVAILABLE), details.or_else(|| Some(failure.summary.clone()))),
-                None => (self::failure(strings, failure), details),
-            }
-        }
+        StoppedBy::Limit(_) | StoppedBy::PassingError => (self::failure(strings, &said), details),
     }
 }
-
-const UNAVAILABLE: &str = "Provider is temporarily unavailable";
-const LIMITING: &str = "The provider is temporarily limiting requests";
-
-/// What the core says of an error that may pass, without the code that it may have behind it. For any other, as a bare 500, [`UNAVAILABLE`] is said.
-const PASSING: [&str; 6] = [
-    UNAVAILABLE,
-    "Connection to the provider was lost",
-    "Could not reach the provider",
-    "The provider did not respond in time",
-    "The provider is busy right now",
-    LIMITING,
-];
 
 /// The session went on with another model by itself, which the transcript marks as it marks a switch by the person.
 pub fn is_route_change(notice: &Notice) -> bool {
@@ -469,9 +487,9 @@ impl Called {
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};
-    use coy_presentation::{Failure, Notice};
+    use coy_presentation::{Failure, Notice, PASSING};
 
-    use super::{Called, PASSING, PHRASES, failure, failure_reason, route_reason, stopped, text};
+    use super::{Called, ITS_WORDS, MESSAGE_REFUSED, PHRASES, REFUSED_UNTIL_IT_WORKS, WITHOUT_IT, failure, failure_reason, route_reason, stopped, text};
     use crate::model_picker::{ModelChoice, Names};
 
     fn notice(code: &str, params: &[(&str, &str)]) -> Notice {
@@ -532,6 +550,39 @@ mod tests {
         assert_eq!(text(&en, &notice("stop-hook-limit-reached", &[])), "Stop hook continuation limit (1) reached; ending turn.");
     }
 
+    /// Every `why` that the core has (mixdog-mcp, hook_bus/failure.rs), and one that comes later.
+    #[test]
+    fn a_failed_hook_is_told_with_what_is_wrong_and_what_follows() {
+        let en = Strings::new(Locale::En);
+        let of = |why: &str, more: &[(&str, &str)]| {
+            text(&en, &notice("hook-failed", &[&[("event", "PreToolUse"), ("program", "guard"), ("why", why), ("refused", "no")], more].concat()))
+        };
+        for (why, more, words) in [
+            ("otherSystem", ("system", "Linux, x64"), "is not a program for this system (Linux, x64)"),
+            ("notExecutable", ("", ""), "may not be executed"),
+            ("notFound", ("", ""), "was not found"),
+            ("notSupported", ("type", "prompt"), "was not asked, for Coy does not run hooks of the type prompt yet"),
+            ("notSupported", ("type", "agent"), "was not asked, for Coy does not run hooks of the type agent yet"),
+            ("noModel", ("", ""), "could not ask a model because none was ready"),
+            ("promptEvent", ("", ""), "cannot ask a model on this event"),
+            ("unreadable", ("type", "prompt"), "got no valid verdict from the model"),
+            ("notSupported", ("type", "comand"), "is of the type comand, which Coy does not know"),
+            ("incomplete", ("field", "url"), "has no \"url\" in its settings"),
+            ("timedOut", ("seconds", "5"), "took longer than 5 s"),
+            ("ended", ("number", "3"), "ended with the exit code 3"),
+            ("unreadable", ("", ""), "gave an answer that is not JSON"),
+            ("failed", ("", ""), "failed"),
+            ("later", ("", ""), "failed"),
+        ] {
+            assert_eq!(of(why, &[more]), format!("The PreToolUse hook guard {words}. Coy went on without it."));
+        }
+        let own = of("ended", &[("number", "1"), ("said", "no rules"), ("plugin", "secrets"), ("refused", "yes")]);
+        assert_eq!(
+            own,
+            "The PreToolUse hook guard (secrets) ended with the exit code 1. What it was asked about is refused until it works. The hook said: no rules"
+        );
+    }
+
     #[test]
     fn a_route_change_calls_the_models_what_the_person_does() {
         let models = [("custom-1", "coder", "My coder"), ("custom-2", "coder", "My coder"), ("custom-1", "x", "One"), ("custom-2", "x", "Two")];
@@ -568,6 +619,13 @@ mod tests {
         for notice in [notice("new-code", &[]), notice("route-switched", &[("from", "Opus")]), Notice { code: None, ..notice("", &[]) }] {
             assert_eq!(text(&ko, &notice), "in English");
         }
+    }
+
+    #[test]
+    fn a_message_that_a_hook_refused_is_told_in_its_words() {
+        let told = |summary: &str| failure(&Strings::new(Locale::En), &Failure { summary: summary.into(), ..Failure::default() });
+        assert_eq!(told("prompt blocked by hook: Name the ticket first."), "A hook refused this message: Name the ticket first.");
+        assert_eq!(told("prompt blocked by hook: "), "prompt blocked by hook: .");
     }
 
     #[test]
@@ -629,7 +687,7 @@ mod tests {
         ]
         .concat();
         let reasons = reasons.map(route_reason).into_iter().chain(failures.iter().map(|reason| failure_reason(reason).expect(reason)));
-        for phrase in PHRASES.iter().map(|(.., phrase)| *phrase).chain(reasons) {
+        for phrase in PHRASES.iter().map(|(.., phrase)| *phrase).chain(reasons).chain([REFUSED_UNTIL_IT_WORKS, WITHOUT_IT, ITS_WORDS, MESSAGE_REFUSED]) {
             assert_ne!(ko.t(phrase), phrase);
         }
         for sentence in PASSING.map(|sentence| format!("{sentence}.")) {

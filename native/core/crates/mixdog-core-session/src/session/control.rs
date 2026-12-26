@@ -436,6 +436,8 @@ pub(crate) struct ControlCell {
     pub shown_changed: tokio::sync::watch::Sender<u64>,
     /// What the session's open takeover holds (the secret fill's two locks read it).
     pub takeover: ArcSwap<super::secret_input::TakeoverHold>,
+    /// The generation already answered by the actor, hidden from both the thread and the list before the queue write lands. Zero means none.
+    pub quota_answered: std::sync::atomic::AtomicU64,
     /// The acked view (thread/read, resume results).
     pub view: ArcSwap<SessionView>,
     /// The feed's latest frames carry text `view` does not hold yet: a streaming reply is published ahead of it.

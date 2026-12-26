@@ -1780,7 +1780,7 @@
       "type": "object"
     },
     "BrowserSurfaceEngine": {
-      "description": "Which of the two engines a page comes from (ADR 0030). Each is a process with a profile of its own, and judges every address by it.",
+      "description": "Which engine a page comes from (ADRs 0030 and 0040). Each is a process with a profile of its own, and judges every address by it.",
       "oneOf": [
         {
           "description": "Shows the pages that this computer serves.",
@@ -1793,6 +1793,13 @@
           "description": "Shows the web, and reaches neither this computer nor the network it is in.",
           "enum": [
             "web"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shows the web with Gecko, with a profile of its own.",
+          "enum": [
+            "gecko"
           ],
           "type": "string"
         }
@@ -6231,6 +6238,54 @@
         "path",
         "recursive",
         "watchId"
+      ],
+      "type": "object"
+    },
+    "GeckoState": {
+      "description": "The program is separate from what its pages have stored. Removing one leaves the other alone.",
+      "enum": [
+        "absent",
+        "downloading",
+        "unpacking",
+        "ready",
+        "failed",
+        "unsupported"
+      ],
+      "type": "string"
+    },
+    "GeckoStatus": {
+      "description": "What the desktop can tell the person before asking, and while they wait.",
+      "properties": {
+        "bytes": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "received": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/definitions/GeckoState"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bytes",
+        "state",
+        "version"
       ],
       "type": "object"
     },
@@ -19152,6 +19207,14 @@
           },
           "description": "Whether this connection gets a page of the engine host (`browser/surface/attach`): the engine is installed beside the core, and the connection is a desktop of this computer. `browser` above says nothing of it. Absent from a core that predates it."
         },
+        "browserGecko": {
+          "$ref": "#/definitions/CapabilityState",
+          "default": {
+            "detail": "notInstalled",
+            "state": "unavailable"
+          },
+          "description": "Whether this desktop can use Gecko. The download itself may still be absent."
+        },
         "computer": {
           "$ref": "#/definitions/CapabilityState"
         },
@@ -25045,6 +25108,14 @@
             "null"
           ]
         },
+        "quotaResumeAt": {
+          "description": "When the session goes on by itself after a usage limit (epoch ms). Absent when no such plan waits.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "readMessageCount": {
           "format": "int64",
           "type": [
@@ -29875,6 +29946,38 @@
         "$ref": "#/definitions/BrowserCommandParams"
       },
       "result": true
+    },
+    "browser/gecko/cancel": {
+      "params": {
+        "$ref": "#/definitions/ConnectionsNoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/GeckoStatus"
+      }
+    },
+    "browser/gecko/install": {
+      "params": {
+        "$ref": "#/definitions/ConnectionsNoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/GeckoStatus"
+      }
+    },
+    "browser/gecko/read": {
+      "params": {
+        "$ref": "#/definitions/ConnectionsNoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/GeckoStatus"
+      }
+    },
+    "browser/gecko/remove": {
+      "params": {
+        "$ref": "#/definitions/ConnectionsNoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/GeckoStatus"
+      }
     },
     "browser/screenDisplays": {
       "params": {

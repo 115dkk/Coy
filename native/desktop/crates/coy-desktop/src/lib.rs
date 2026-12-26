@@ -35,6 +35,7 @@ pub mod find_bar;
 pub mod font_settings;
 pub mod fonts;
 pub mod found;
+pub mod gecko_settings;
 pub mod general;
 pub mod goal_strip;
 pub mod goes_on;

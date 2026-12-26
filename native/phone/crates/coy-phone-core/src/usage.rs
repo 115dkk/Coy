@@ -84,7 +84,8 @@ pub(crate) struct Known {
     compacts: Option<bool>,
 }
 
-fn now() -> i64 {
+/// Epoch ms.
+pub(crate) fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
@@ -118,6 +119,16 @@ impl Known {
     /// No answer came, and whoever looks next may ask again.
     pub fn is_unanswered(&mut self) {
         self.asked = None;
+    }
+
+    /// What each provider has said last.
+    pub fn limits(&self) -> &[Limits] {
+        &self.limits
+    }
+
+    /// Empty until they were read.
+    pub fn models(&self) -> &[ModelChoice] {
+        &self.models
     }
 
     pub fn read_models(&mut self, models: Vec<ModelChoice>) {

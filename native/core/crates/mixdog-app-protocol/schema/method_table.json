@@ -13515,6 +13515,78 @@
     },
     {
       "class": "C2",
+      "method": "browser/gecko/read",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConnectionsNoParams",
+      "result": "v2::browser_surface::GeckoStatus",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/gecko/install",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConnectionsNoParams",
+      "result": "v2::browser_surface::GeckoStatus",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/gecko/cancel",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConnectionsNoParams",
+      "result": "v2::browser_surface::GeckoStatus",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/gecko/remove",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConnectionsNoParams",
+      "result": "v2::browser_surface::GeckoStatus",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
       "method": "visualize/command",
       "mutation": {
         "kind": "none"
@@ -14346,6 +14418,11 @@
       "delivery": "thread",
       "method": "thread/roomView/updated",
       "params": "ThreadSectionParams<Option<ThreadRoomView>>"
+    },
+    {
+      "delivery": "connection",
+      "method": "browser/gecko/updated",
+      "params": "crate::v2::browser_surface::GeckoStatus"
     },
     {
       "delivery": "connection",

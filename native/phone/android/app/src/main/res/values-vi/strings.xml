@@ -155,8 +155,10 @@
     <string name="core_computer_action">Thao tác máy tính</string>
     <string name="core_computer_count_actions">%1$d thao tác máy tính</string>
     <string name="core_connection_or_server_error">lỗi kết nối hoặc máy chủ</string>
+    <string name="core_connection_to_the_provider_was_lost">Mất kết nối với nhà cung cấp</string>
     <string name="core_content_search">Tìm nội dung</string>
     <string name="core_context_too_long">ngữ cảnh quá dài</string>
+    <string name="core_could_not_reach_the_provider">Không thể kết nối tới nhà cung cấp</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Không thể tạo lại lời nhắc phiên sau khi tóm tắt cuộc trò chuyện.</string>
     <string name="core_could_not_resume_the_goal">Không thể tiếp tục mục tiêu.</string>
     <string name="core_could_not_resume_the_goal_reason">Không thể tiếp tục mục tiêu (%1$s).</string>
@@ -283,6 +285,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">Mục tiêu</string>
     <string name="core_hand_off">Chuyển cho người dùng</string>
+    <string name="core_hook_passed_over">Coy đã tiếp tục mà không dùng hook này.</string>
+    <string name="core_hook_refuses">Mọi lệnh gọi mà hook này cần kiểm tra đều bị chặn cho đến khi hook hoạt động trở lại.</string>
+    <string name="core_hook_said">Đầu ra của hook: %1$s</string>
     <string name="core_image_viewing">Xem hình ảnh</string>
     <string name="core_in_files">%1$s trong %2$s</string>
     <string name="core_interrupted">Bị gián đoạn</string>
@@ -322,6 +327,7 @@
     <string name="core_project_selection">Chọn dự án</string>
     <string name="core_provider_authentication_failed">Xác thực với nhà cung cấp thất bại</string>
     <string name="core_provider_busy">nhà cung cấp đang bận</string>
+    <string name="core_provider_is_temporarily_unavailable">Nhà cung cấp tạm thời không khả dụng</string>
     <string name="core_provider_wait">Nhà cung cấp yêu cầu chờ %1$s trước khi thử lại.</string>
     <string name="core_questions">Câu hỏi</string>
     <string name="core_queued">Trong hàng đợi</string>
@@ -390,10 +396,24 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">Không thể lưu lời nhắc tiếp tục vì phiên đã đóng.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">Lời nhắc tiếp tục đã bị hủy trước khi kịp lưu.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Cuộc trò chuyện quá dài đối với mô hình này.</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s cho sự kiện %1$s: hook không thể hỏi mô hình khi xảy ra sự kiện này.</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s cho sự kiện %1$s: không thể hỏi mô hình vì không có mô hình nào khả dụng.</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">Hook %2$s cho sự kiện %1$s: chương trình đã kết thúc với mã %3$s.</string>
+    <string name="core_the_event_hook_program_failed">Hook %2$s cho sự kiện %1$s: chạy hook không thành công.</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">Hook %2$s cho sự kiện %1$s: phản hồi không ở định dạng JSON.</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">Hook %2$s cho sự kiện %1$s: phản hồi của mô hình không nêu rõ có cho phép thực hiện thao tác này hay không.</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">Hook %2$s cho sự kiện %1$s: phần cài đặt thiếu trường “%3$s”.</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">Hook %2$s cho sự kiện %1$s: chương trình không tương thích với hệ thống này (%3$s).</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">Hook %2$s cho sự kiện %1$s: Coy không nhận ra loại hook “%3$s”.</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">Hook %2$s cho sự kiện %1$s: tệp không có quyền thực thi.</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">Hook %2$s cho sự kiện %1$s: thời gian chạy vượt quá %3$s giây.</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">Hook %2$s cho sự kiện %1$s: Coy chưa chạy được hook loại %3$s.</string>
+    <string name="core_the_event_hook_program_was_not_found">Hook %2$s cho sự kiện %1$s: không tìm thấy chương trình.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">Bộ phán xét thứ nhất không đưa ra phán quyết cho %1$s, nên bộ thứ hai quyết định. %2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">Bộ phán xét không đưa ra phán quyết cho %1$s, nên áp dụng cách phê duyệt thông thường. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Mô hình từ chối phản hồi (chính sách an toàn) — thử lại hoặc diễn đạt lại prompt.</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">Nhà cung cấp không tìm thấy mô hình hoặc điểm cuối được yêu cầu.</string>
+    <string name="core_the_provider_did_not_respond_in_time">Nhà cung cấp không phản hồi kịp thời</string>
     <string name="core_the_provider_is_busy_right_now">Nhà cung cấp hiện đang bận.</string>
     <string name="core_the_provider_is_temporarily_limiting_requests">Nhà cung cấp đang tạm thời giới hạn số yêu cầu.</string>
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">Nhà cung cấp đã từ chối yêu cầu này theo chính sách an toàn của họ.</string>
@@ -413,7 +433,6 @@
     <string name="core_this_model_isn_t_available_for_this_account">Mô hình này không khả dụng cho tài khoản này.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">Mô hình này không có trong gói của bạn.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">Tài khoản nhà cung cấp này đã hết tín dụng hoặc đạt giới hạn chi tiêu.</string>
-    <string name="core_this_turn_cannot_be_resumed_automatically_send_a_new">Không thể tự động tiếp tục lượt này. Hãy gửi tin nhắn mới để tiếp tục.</string>
     <string name="core_tidy_check">Kiểm tra dọn dẹp</string>
     <string name="core_tidy_code">Dọn dẹp mã</string>
     <string name="core_tidy_code_count_times">Dọn dẹp mã %1$d lần</string>
@@ -446,7 +465,6 @@
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Đợi đặt lại giới hạn hoặc chọn tài khoản khác.</string>
     <string name="core_worktree_management">Quản lý worktree</string>
     <string name="core_you_don_t_have_access_to_this_resource">Bạn không có quyền truy cập tài nguyên này.</string>
-    <string name="core_you_reached_the_provider_usage_limit">Bạn đã đạt giới hạn sử dụng của nhà cung cấp.</string>
     <string name="dark">Tối</string>
     <string name="days_short">%1$s ngày</string>
     <string name="decision_failed">Không chuyển được câu trả lời của bạn. Hãy thử lại.</string>
@@ -544,6 +562,12 @@
     <string name="folders_failed">Không thể tải danh sách dự án</string>
     <string name="folders_none">Máy tính này chưa có dự án nào</string>
     <string name="go_on">Tiếp tục</string>
+    <string name="go_on_again">Thử lại</string>
+    <string name="go_on_other">Tiếp tục bằng mô hình khác</string>
+    <string name="go_on_reset">Tiếp tục khi giới hạn được đặt lại</string>
+    <string name="goes_on_at">Tiếp tục lúc %1$s</string>
+    <string name="goes_on_day">Tiếp tục lúc %2$s, %1$s</string>
+    <string name="goes_on_tomorrow">Tiếp tục lúc %1$s ngày mai</string>
     <string name="home_empty">Chưa có tác vụ nào</string>
     <string name="home_empty_how">Nhập việc cần làm bên dưới. Coy sẽ bắt đầu làm việc trên %1$s.</string>
     <plurals name="hours_ago">
@@ -572,6 +596,9 @@
     <string name="later_messages">Tin nhắn chờ gửi sau lượt này</string>
     <string name="licenses">Giấy phép</string>
     <string name="light">Sáng</string>
+    <string name="limit_reached">Bạn đã đạt giới hạn sử dụng của %1$s.</string>
+    <string name="limit_reached_any">Bạn đã đạt giới hạn sử dụng của nhà cung cấp.</string>
+    <string name="limit_resets">Đặt lại lúc %1$s.</string>
     <string name="loading">Đang tải</string>
     <string name="local_network">Cho phép truy cập mạng cục bộ</string>
     <string name="local_network_off">Ứng dụng chưa được phép dùng mạng cục bộ</string>
@@ -591,12 +618,17 @@
         <item quantity="other">%1$d phút trước</item>
     </plurals>
     <string name="minutes_short">%1$s phút</string>
+    <string name="models_failed">Không thể tải mô hình</string>
+    <string name="models_none">Không có mô hình khả dụng.</string>
     <string name="must_connect_anew">Cần kết nối lại</string>
     <string name="name">Tên</string>
     <string name="network_request">Yêu cầu mạng</string>
     <string name="new_task">Tác vụ mới</string>
     <string name="no_network">Điện thoại chưa kết nối mạng</string>
     <string name="no_project">Không có dự án</string>
+    <string name="no_way_model">Không thể tiếp tục cuộc trò chuyện với mô hình này. Hãy chọn mô hình khác.</string>
+    <string name="no_way_nothing">Không thể tiếp tục phản hồi này. Kiểm tra trạng thái hoặc gửi tin nhắn mới.</string>
+    <string name="no_way_planned">Không thể tự động tiếp tục lượt này. Hãy gửi tin nhắn mới để tiếp tục.</string>
     <string name="not_now">Để sau</string>
     <string name="note_ended">Tác vụ đã hoàn tất</string>
     <string name="note_failed">Tác vụ không thành công</string>
@@ -605,6 +637,7 @@
     <string name="note_file_lost">Một số tệp không đến nơi</string>
     <string name="note_file_lost_coming">Chưa nhận được</string>
     <string name="note_file_lost_going">Chưa gửi được</string>
+    <string name="note_limit">Tác vụ đã dừng vì đạt giới hạn sử dụng</string>
     <string name="note_question">Có câu hỏi đang chờ bạn trả lời</string>
     <string name="note_request">Có yêu cầu đang chờ bạn cho phép</string>
     <string name="notifications">Thông báo</string>
@@ -765,6 +798,7 @@
     <string name="todo_done_of">Đã xong %1$s/%2$s bước</string>
     <string name="todo_dropped">Đã bỏ bước này</string>
     <string name="todo_stopped">Đã dừng</string>
+    <string name="tomorrow_at">Ngày mai lúc %1$s</string>
     <string name="try_again">Thử lại</string>
     <string name="turn_cancelled">Đã hủy</string>
     <string name="turn_cancelled_after">Đã hủy sau %1$s</string>
@@ -775,6 +809,7 @@
     <string name="use_of_computer">Sử dụng màn hình, chuột và bàn phím</string>
     <string name="version">Phiên bản</string>
     <string name="version_there">Phiên bản Coy</string>
+    <string name="wait_not_cancelled">Không hủy được. Hãy thử lại.</string>
     <string name="waiting_answer">Đang chờ trả lời</string>
     <string name="waiting_approval">Đang chờ phê duyệt</string>
     <string name="waiting_for_you">Chờ bạn trả lời</string>

@@ -456,7 +456,7 @@
       "type": "object"
     },
     "BrowserSurfaceEngine": {
-      "description": "Which of the two engines a page comes from (ADR 0030). Each is a process with a profile of its own, and judges every address by it.",
+      "description": "Which engine a page comes from (ADRs 0030 and 0040). Each is a process with a profile of its own, and judges every address by it.",
       "oneOf": [
         {
           "description": "Shows the pages that this computer serves.",
@@ -469,6 +469,13 @@
           "description": "Shows the web, and reaches neither this computer nor the network it is in.",
           "enum": [
             "web"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shows the web with Gecko, with a profile of its own.",
+          "enum": [
+            "gecko"
           ],
           "type": "string"
         }

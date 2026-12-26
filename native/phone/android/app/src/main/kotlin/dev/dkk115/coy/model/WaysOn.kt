@@ -1,0 +1,38 @@
+package dev.dkk115.coy.model
+
+// How a conversation goes on that a limit or an error has stopped, as the library tells it. Which ways there are is decided there
+// (`ways_on.rs`), for the desktop as well.
+
+/** The ways on at the end of a conversation, never without any. [row]: the one that says why it has stopped. [turn]: what goes on. */
+data class WaysOn(val row: String, val turn: String, val ways: List<WayOn>)
+
+sealed interface WayOn {
+    /** In a model that the person picks. */
+    data object OtherModel : WayOn
+
+    /** By itself, once the limit starts anew. */
+    data class WhenReset(val at: Long) : WayOn
+
+    /** At once, in the model that the conversation has. */
+    data object Now : WayOn
+
+    /** The same once more, after an error that may have passed. */
+    data object Again : WayOn
+}
+
+/** Why the computer did not go on. */
+enum class NoWay {
+    /** The turn is not the last one any more, or something else is on its way. */
+    NothingWent,
+
+    /** It cannot go on by itself. */
+    NotPlanned,
+
+    /** Not in the model that was picked. */
+    Model,
+}
+
+/** The models of a provider that a stopped conversation can go on in. */
+data class ModelGroup(val provider: String, val name: String, val models: List<ModelName>)
+
+data class ModelName(val id: String, val name: String)

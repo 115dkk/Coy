@@ -635,6 +635,7 @@ pub enum ToolErrorCode {
         rule: String,
     },
     DeniedByHook,
+    StoppedByHook,
     /// Auto mode did not let the call run (ADR 0021).
     DeniedByAutoMode(Box<mixdog_protocol::AutoModeVerdict>),
     /// The call's command is on the person's list of forbidden ones (ADR 0031).

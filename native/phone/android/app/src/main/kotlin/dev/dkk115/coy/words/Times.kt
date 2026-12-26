@@ -52,17 +52,66 @@ fun Resources.moment(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault())
     }
 }
 
+/**
+ * When something is to happen, beside other words: the time alone for today, and with its day otherwise. [stays]: the words are read on another
+ * day too, as those of a notification are, so that a day is called by its name.
+ */
+fun Resources.dayAndTime(at: Long, now: Long, stays: Boolean = false, zone: ZoneId = ZoneId.systemDefault()): String {
+    val time = clock(at, zone)
+    return when (val day = dayOf(at, now, stays, zone)) {
+        Day.Today -> time
+        Day.Tomorrow -> text(R.string.tomorrow_at, time)
+        is Day.Named -> "${day.name} $time"
+    }
+}
+
+/** That the computer goes on by itself with a conversation, and when. */
+fun Resources.goesOn(at: Long, now: Long, stays: Boolean = false, zone: ZoneId = ZoneId.systemDefault()): String {
+    val time = clock(at, zone)
+    return when (val day = dayOf(at, now, stays, zone)) {
+        Day.Today -> text(R.string.goes_on_at, time)
+        Day.Tomorrow -> text(R.string.goes_on_tomorrow, time)
+        is Day.Named -> text(R.string.goes_on_day, day.name, time)
+    }
+}
+
+private sealed interface Day {
+    data object Today : Day
+
+    data object Tomorrow : Day
+
+    data class Named(val name: String) : Day
+}
+
+/** As the desktop calls the days to come (`goes_on.rs`): by their names while they are near, and by the date otherwise. */
+private fun Resources.dayOf(at: Long, now: Long, stays: Boolean, zone: ZoneId): Day {
+    val then = Instant.ofEpochMilli(at).atZone(zone)
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val away = ChronoUnit.DAYS.between(today, then.toLocalDate())
+    return when {
+        away == 0L -> Day.Today
+        away == 1L && !stays -> Day.Tomorrow
+        away in 1..6 -> Day.Named(then.format(DateTimeFormatter.ofPattern("EEEE", written)))
+        else -> Day.Named(then.format(DateTimeFormatter.ofPattern(pattern(if (then.year == today.year) "MMMd" else "yMMMd"), written)))
+    }
+}
+
 /** Between two words that stay on one line. */
 private const val NO_BREAK = '\u00a0'
 
+/** Whether the phone writes 24 hours, as the person has set it; null where nobody has asked it. Resources do not know that, so the app says it. */
+@Volatile var in24Hours: () -> Boolean? = { null }
+
 /** The time of day. */
-fun Resources.clock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String = Instant
-    .ofEpochMilli(
-        at,
-    ).atZone(zone)
-    .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(written))
-    .replace(' ', NO_BREAK)
-    .replace('\u202f', NO_BREAK)
+fun Resources.clock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val written = in24Hours()?.let { DateTimeFormatter.ofPattern(pattern(if (it) "Hm" else "hm"), written) }
+    return Instant
+        .ofEpochMilli(at)
+        .atZone(zone)
+        .format(written ?: DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(this.written))
+        .replace(' ', NO_BREAK)
+        .replace('\u202f', NO_BREAK)
+}
 
 private fun Resources.pattern(skeleton: String) = DateFormat.getBestDateTimePattern(written, skeleton)
 

@@ -1,8 +1,8 @@
 //! The engine supervisor (ADR 0002, ADR 0009): it starts the engine host (`coy-engine`) when a desktop wants a page, gives the
 //! desktop the way to it (`browser/surface/attach`), and ends the engine when nobody has a page any more.
 //!
-//! There are two engines of the one program, for the pages of this computer and for the web (ADR 0030). What follows holds for each by
-//! itself: neither waits for the other, or is left alone because the other fails.
+//! Servo shows pages of this computer and the web separately (ADR 0030). Gecko shows the web too (ADR 0040).
+//! Each has its own profile and can fail without stopping either of the others.
 //!
 //! One program runs at a time, since its profile folder has one owner. It is told on its standard input where this core listens,
 //! connects with a token that is good for this start and for showing pages alone ([`WayIn`], ADR 0029), and claims with the `hostId` it
@@ -18,6 +18,7 @@
 //! The rules are here. The program and the connections are behind [`Launcher`] and [`Door`], so the rules are tested without either.
 
 mod door;
+mod gecko;
 mod program;
 
 use std::any::Any;
@@ -86,6 +87,8 @@ const ENGINE: &str = "browserEngine";
 
 /// From the start to the claim.
 const CLAIM: Duration = Duration::from_secs(20);
+/// coy-gecko itself waits up to 45 seconds for Gecko. A virus scanner may see these files for the first time.
+const GECKO_CLAIM: Duration = Duration::from_secs(60);
 /// From the question for a page to its answer.
 const ANSWER: Duration = Duration::from_secs(20);
 /// How long an engine without a page is kept. Not longer: a script that never ends goes on in Servo after its tab was closed, until the
@@ -120,6 +123,8 @@ pub struct StartLine {
     pub version: String,
     /// What the engine shows. It judges every address by it.
     pub shows: BrowserSurfaceEngine,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gecko: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for StartLine {
@@ -139,6 +144,13 @@ pub struct NameServers {
 #[async_trait]
 pub trait Launcher: Send + Sync {
     async fn find(&self) -> Option<PathBuf>;
+    async fn find_gecko(&self) -> Option<PathBuf> {
+        None
+    }
+    /// The program Gecko loads, not the host itself.
+    async fn gecko_folder(&self) -> Result<PathBuf, NoPage> {
+        Err(NoPage::GeckoNotInstalled)
+    }
     /// Where a program that starts now may read who knows the names of the web. For as long as it runs it may read them nowhere else.
     /// `None` where there is no such file, or where a new one is no trouble.
     async fn name_servers(&self) -> Option<NameServers> {
@@ -187,6 +199,7 @@ pub trait Door: Send + Sync {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoPage {
     NotInstalled,
+    GeckoNotInstalled,
     /// This core takes no connections, or is ending.
     NotServing,
     /// With what the program said last.
@@ -210,6 +223,7 @@ impl From<NoPage> for CoreError {
             detail: None,
         };
         match why {
+            NoPage::GeckoNotInstalled => unavailable(mixdog_app_protocol::v1::GECKO_NOT_INSTALLED),
             NoPage::NotInstalled => unavailable(ENGINE_NOT_INSTALLED),
             NoPage::NotServing => unavailable("notServing"),
             NoPage::FailedToStart(words) => failed("failedToStart", words),
@@ -372,21 +386,23 @@ enum End {
     Later(String),
 }
 
-/// What is known of one of the two engines.
+/// What is known of one engine.
 struct Inner {
-    shows: BrowserSurfaceEngine,
+    kind: BrowserSurfaceEngine,
     launcher: Arc<dyn Launcher>,
     door: Arc<dyn Door>,
     profile: PathBuf,
     stop: CancellationToken,
     state: Mutex<State>,
-    /// Of the program, which is the same for both.
+    /// The two Servo engines share this flag.
     installed: Arc<AtomicBool>,
 }
 
 pub struct EngineSupervisor {
     here: Arc<Inner>,
     web: Arc<Inner>,
+    gecko: Arc<Inner>,
+    installer: Option<Arc<gecko::Installer>>,
 }
 
 /// What the composition holds: the supervisor, and the door `serving::attach` opens for it.
@@ -400,14 +416,15 @@ impl ComposedEngine {
     pub async fn new(
         outgoing: &Arc<mixdog_app_server::Outgoing>,
         native: &Arc<mixdog_core::run_host::native_tools::NativeToolPaths>,
-        proxy: &Arc<mixdog_ai::netproxy::NetworkProxy>,
-        (io, writes): (InteractiveIo, MaintenanceIo),
+        net: &mixdog_ai::netproxy::stack::NetworkStack,
+        (io, writes, bulk): (InteractiveIo, MaintenanceIo, mixdog_rt::CpuBulk),
         data_dir: &Path,
         stop: &CancellationToken,
     ) -> Self {
         let door = Arc::new(CoreDoor::new(outgoing.clone()));
-        let launcher = Arc::new(EngineProgram::new(native.clone(), proxy.clone(), io, writes));
-        let supervisor = EngineSupervisor::new(launcher, door.clone(), &data_dir.join("engine"), stop);
+        let installer = gecko::Installer::open(data_dir, net.clients.clone(), outgoing.clone(), writes, bulk, stop).await;
+        let launcher = Arc::new(EngineProgram::new(native.clone(), net.policy.clone(), io, writes, installer.clone()));
+        let supervisor = EngineSupervisor::with_installer(launcher, door.clone(), &data_dir.join("engine"), stop, Some(installer));
         supervisor.look().await;
         Self { supervisor, door }
     }
@@ -418,21 +435,33 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl EngineSupervisor {
-    /// `folder` holds the profiles of both. `stop`: the core is ending, and the engines end with it at once.
+    /// `folder` holds the profiles. `stop`: the core is ending, and the engines end with it at once.
     pub fn new(launcher: Arc<dyn Launcher>, door: Arc<dyn Door>, folder: &Path, stop: &CancellationToken) -> Arc<Self> {
+        Self::with_installer(launcher, door, folder, stop, None)
+    }
+
+    fn with_installer(
+        launcher: Arc<dyn Launcher>,
+        door: Arc<dyn Door>,
+        folder: &Path,
+        stop: &CancellationToken,
+        installer: Option<Arc<gecko::Installer>>,
+    ) -> Arc<Self> {
         let installed = Arc::new(AtomicBool::new(false));
         let one = |shows, profile| {
-            let (launcher, door, installed) = (launcher.clone(), door.clone(), installed.clone());
-            Arc::new(Inner { shows, launcher, door, profile, stop: stop.child_token(), state: Mutex::default(), installed })
+            let (launcher, door) = (launcher.clone(), door.clone());
+            let installed = if shows == BrowserSurfaceEngine::Gecko { Arc::default() } else { installed.clone() };
+            Arc::new(Inner { kind: shows, launcher, door, profile, stop: stop.child_token(), state: Mutex::default(), installed })
         };
         let here = one(BrowserSurfaceEngine::Here, folder.join("profile"));
         let web = one(BrowserSurfaceEngine::Web, folder.join("web").join("profile"));
-        Arc::new(Self { here, web })
+        let gecko = one(BrowserSurfaceEngine::Gecko, folder.join("gecko").join("profile"));
+        Arc::new(Self { here, web, gecko, installer })
     }
 
     /// The runs there are now.
     fn runs(&self) -> impl Iterator<Item = Arc<Run>> {
-        [&self.here, &self.web].into_iter().filter_map(|engine| locked(&engine.state).current.clone())
+        [&self.here, &self.web, &self.gecko].into_iter().filter_map(|engine| locked(&engine.state).current.clone())
     }
 
     /// The run whose program has this connection.
@@ -443,11 +472,20 @@ impl EngineSupervisor {
     /// Looks for the program, for [`Self::capability`].
     pub async fn look(&self) {
         self.here.find().await;
+        self.gecko.find().await;
     }
 
     /// What `initialize` says of the engines: whether the last look found their program.
     pub fn capability(&self) -> CapabilityState {
-        match self.here.installed.load(Ordering::Relaxed) {
+        Self::availability(&self.here)
+    }
+
+    pub fn gecko_capability(&self) -> CapabilityState {
+        Self::availability(&self.gecko)
+    }
+
+    fn availability(engine: &Inner) -> CapabilityState {
+        match engine.installed.load(Ordering::Relaxed) {
             true => CapabilityState::Available,
             false => CapabilityState::Unavailable { detail: ENGINE_NOT_INSTALLED.to_owned() },
         }
@@ -458,13 +496,17 @@ impl EngineSupervisor {
         let engine = match wanted.engine {
             BrowserSurfaceEngine::Here => &self.here,
             BrowserSurfaceEngine::Web => &self.web,
+            BrowserSurfaceEngine::Gecko => &self.gecko,
         };
-        let params = serde_json::to_value(wanted).map_err(|error| NoPage::Failed(error.to_string()))?;
+        // The host judges addresses by the same rule as Servo on the web. It knows only here and web.
+        let mut request = wanted.clone();
+        request.engine = engine.shows();
+        let params = serde_json::to_value(request).map_err(|error| NoPage::Failed(error.to_string()))?;
         loop {
             let name_servers = match wanted.engine {
                 // What this computer serves is found without them.
                 BrowserSurfaceEngine::Here => None,
-                BrowserSurfaceEngine::Web => engine.launcher.name_servers().await,
+                BrowserSurfaceEngine::Web | BrowserSurfaceEngine::Gecko => engine.launcher.name_servers().await,
             };
             let asking = match engine.join(name_servers)? {
                 Joined::Asking(asking) => asking,
@@ -534,9 +576,9 @@ impl EngineSupervisor {
         }
     }
 
-    /// Throws away what the pages of both engines have stored, and the pages with it. Once it has begun it is done to the end, whoever waits.
+    /// Throws away what the pages of all engines have stored, and the pages with it. Once it has begun it is done to the end, whoever waits.
     pub async fn clear(&self) -> Result<(), NoPage> {
-        let cleared = [&self.here, &self.web].map(|engine| {
+        let cleared = [&self.here, &self.web, &self.gecko].map(|engine| {
             let engine = engine.clone();
             mixdog_rt::spawn("engine-clear", TaskClass::Work, async move { engine.clear().await })
         });
@@ -549,7 +591,10 @@ impl EngineSupervisor {
 
     /// Ends the engines with the core. Returns when they are gone, and after [`STOP`] at the latest.
     pub async fn stop(&self) {
-        tokio::join!(self.here.end(), self.web.end());
+        if let Some(installer) = &self.installer {
+            installer.stop();
+        }
+        tokio::join!(self.here.end(), self.web.end(), self.gecko.end());
     }
 }
 
@@ -584,14 +629,21 @@ impl Inner {
     }
 
     async fn find(&self) -> Option<PathBuf> {
-        let program = self.launcher.find().await;
+        let program = if self.kind == BrowserSurfaceEngine::Gecko { self.launcher.find_gecko().await } else { self.launcher.find().await };
         self.installed.store(program.is_some(), Ordering::Relaxed);
         program
     }
 
+    fn shows(&self) -> BrowserSurfaceEngine {
+        match self.kind {
+            BrowserSurfaceEngine::Here => BrowserSurfaceEngine::Here,
+            BrowserSurfaceEngine::Web | BrowserSurfaceEngine::Gecko => BrowserSurfaceEngine::Web,
+        }
+    }
+
     /// What this computer serves is asked for without a proxy.
     fn proxies(&self) -> u64 {
-        if self.shows == BrowserSurfaceEngine::Web { self.launcher.proxies() } else { 0 }
+        if self.shows() == BrowserSurfaceEngine::Web { self.launcher.proxies() } else { 0 }
     }
 
     async fn clear(&self) -> Result<(), NoPage> {
@@ -684,25 +736,41 @@ impl Inner {
 
     async fn live(&self, run: &Run) -> End {
         let Some(program) = self.find().await else { return End::Wanted(NoPage::NotInstalled) };
+        let gecko = if self.kind == BrowserSurfaceEngine::Gecko {
+            match self.launcher.gecko_folder().await {
+                Ok(folder) => Some(folder),
+                Err(why) => return End::Wanted(why),
+            }
+        } else {
+            None
+        };
         // `_held` goes with this run, on every way out of it.
         let Some(WayIn { endpoint, token, held: _held }) = self.door.way_in(&run.host) else { return End::Wanted(NoPage::NotServing) };
         let profile = self.profile.to_string_lossy().into_owned();
-        let line =
-            StartLine { endpoint, token, host_id: run.host.as_str().to_owned(), profile, version: mixdog_rt::app_version().to_owned(), shows: self.shows };
+        let line = StartLine {
+            endpoint,
+            token,
+            host_id: run.host.as_str().to_owned(),
+            profile,
+            version: mixdog_rt::app_version().to_owned(),
+            shows: self.shows(),
+            gecko,
+        };
         // Not given up by a stop: a start that is dropped halfway is killed by nobody but the system.
         let mut program = match self.launcher.start(&program, line).await {
             Ok(program) => program,
             Err(words) => return End::AtTheStart(words),
         };
+        let claim = if self.kind == BrowserSurfaceEngine::Gecko { GECKO_CLAIM } else { CLAIM };
         let connection = tokio::select! {
             biased;
             () = self.stop.cancelled() => return killed(&mut *program).await,
             words = program.ended() => return End::AtTheStart(words),
             connection = self.door.claimed(&run.host) => connection,
-            () = sleep(CLAIM) => {
+            () = sleep(claim) => {
                 program.kill();
                 let words = timeout(LEAVE, program.ended()).await.unwrap_or_default();
-                let late = format!("It did not connect to the core within {} seconds.", CLAIM.as_secs());
+                let late = format!("It did not connect to the core within {} seconds.", claim.as_secs());
                 return End::AtTheStart(if words.is_empty() { late } else { format!("{late}\n{words}") });
             }
         };
@@ -762,12 +830,12 @@ async fn killed(program: &mut dyn Started) -> End {
 #[async_trait]
 impl DomainService for EngineSupervisor {
     fn methods(&self) -> &'static [&'static str] {
-        &[ATTACH, CLOSE, CLEAR, PAGES]
+        &[ATTACH, CLOSE, CLEAR, PAGES, gecko::READ, gecko::INSTALL, gecko::CANCEL, gecko::REMOVE]
     }
 
     async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
         let method = req.method.as_str();
-        if ![ATTACH, CLOSE, CLEAR].contains(&method) {
+        if method == PAGES || !self.methods().contains(&method) {
             return Err(wrong_method("browser/surface", method));
         }
         // The method table refuses these already, and this is the second line: the answer opens a page to whoever has it.
@@ -775,6 +843,19 @@ impl DomainService for EngineSupervisor {
             Caller::Connection(from) if req.ctx.origin == Origin::Local && req.ctx.window.is_none() => from,
             _ => return Err(CoreError::PermissionDenied { method: method.into(), origin: req.ctx.origin }),
         };
+        if method.starts_with("browser/gecko/") {
+            let installer = self.installer.as_ref().ok_or(NoPage::NotServing)?;
+            // Removal holds the engine until its files are gone, even if the connection closes during the deletion.
+            let status = if method == gecko::REMOVE {
+                let (installer, engine) = (installer.clone(), self.gecko.clone());
+                mixdog_rt::spawn("gecko-remove", TaskClass::Work, async move { installer.call(gecko::REMOVE, &engine).await })
+                    .await
+                    .map_err(|_| NoPage::NotServing)??
+            } else {
+                installer.call(method, &self.gecko).await?
+            };
+            return Ok(Reply::Value(json!(status)));
+        }
         if method == CLOSE {
             let BrowserSurfaceCloseParams { page_id } = decode(&req)?;
             self.close(&page_id);

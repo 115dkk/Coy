@@ -1,6 +1,6 @@
 # Hooks in Coy
 
-A hook is a program of yours that Coy asks at certain moments: before a tool runs, after it, when a turn ends. It can refuse, change what a tool is given, or tell the model something.
+A hook is a program or a rule of yours that Coy consults at certain moments: before a tool runs, after it, when a turn ends. It can refuse, change what a tool is given, or tell the model something.
 
 Coy goes by the [hooks of Claude Code](https://code.claude.com/docs/en/hooks). What is written for Claude Code runs here. This page has the fields and events that Coy knows, and the two places where it goes its own way: [`platforms`](#one-hook-for-several-systems) and what happens [when a hook fails](#when-a-hook-fails).
 
@@ -159,9 +159,9 @@ These are medians of one guard that does the same in each language, on a Linux m
 
 | Field                                                                   | For                    | What it does                                                                               |
 | :---------------------------------------------------------------------- | :--------------------- | :----------------------------------------------------------------------------------------- |
-| `type`                                                                  | all                    | `command`, `http` or `mcp_tool`. `prompt` is read and not run yet.                         |
+| `type`                                                                  | all                    | `command`, `http`, `mcp_tool` or `prompt`. Coy does not run `agent` yet.                   |
 | `if`                                                                    | all                    | Runs only for calls that fit, such as `edit(src/*)`. Tool events only.                     |
-| `timeout`                                                               | all                    | Seconds. Without it 600; for `UserPromptSubmit` 30.                                        |
+| `timeout`                                                               | all                    | Seconds. Without it 600; for `prompt` and `UserPromptSubmit` 30.                           |
 | `onFailure`                                                             | all                    | `"block"` or `"continue"`. See [below](#when-a-hook-fails).                                |
 | `statusMessage`                                                         | all, in Claude plugins | A line for the log of hook events.                                                         |
 | `command`                                                               | `command`              | The program, or a line for the shell when there is no `args`.                              |
@@ -171,9 +171,38 @@ These are medians of one guard that does the same in each language, on a Linux m
 | `platforms`                                                             | `command`              | Which program is for which system. See [below](#one-hook-for-several-systems).             |
 | `url`, `headers`, `allowedEnvVars`, `allowedHosts`, `allowPrivateHosts` | `http`                 | The input is sent there with POST, and the answer is read like what a program prints.      |
 | `server`, `tool`, `input`                                               | `mcp_tool`             | A tool of an MCP server. See [below](#a-hook-that-stays-resident).                         |
-| `prompt`                                                                | `prompt`               | A question to a model. Coy cannot ask it yet: such a hook [fails](#when-a-hook-fails).     |
+| `prompt`                                                                | `prompt`               | The rule or condition. See [below](#a-hook-that-asks-a-model).                             |
+| `model`                                                                 | `prompt`               | Which model to ask, if your provider has it.                                               |
+| `continueOnBlock`                                                       | `prompt`               | `true` gives the reason back to the agent on a tool call. The default is `false`.          |
 
 In `command` and `args`, `${CLAUDE_PROJECT_DIR}` is the project, `${CLAUDE_PLUGIN_ROOT}` the plugin and `${CLAUDE_PLUGIN_DATA}` a folder in which the plugin may write. A program finds them in its environment under the same names.
+
+## A hook that asks a model
+
+```json
+{
+  "type": "prompt",
+  "prompt": "Refuse a command that publishes a package. Here is the call: $ARGUMENTS",
+  "continueOnBlock": true
+}
+```
+
+Use this handler on `PreToolUse` with the matcher `shell`. Coy puts the event's JSON in place of each `$ARGUMENTS`. Without one it adds the JSON at the end. Write `\$` for a literal dollar sign (`\\$` in JSON).
+
+Coy asks the first model that is ready:
+
+1. `model` on the conversation's provider. `haiku`, `sonnet` and `opus` mean the newest of that family there.
+2. The model you chose for the maintainer.
+3. The conversation's model.
+
+Each time the hook runs it costs one request at the least effort the model offers. It counts on the conversation. The provider gets the rule and the event, which may include commands and file contents. It gets no tools. Coy does not ask again if the request fails.
+
+The answer is one JSON object. `{"ok":true}` changes nothing, including permissions. A no needs a `reason`.
+
+- On `PreToolUse` a no refuses the call. On `PostToolUse` the tool has already run. Both end the turn and show the reason. With `continueOnBlock` the agent reads the reason and goes on instead.
+- On `PostToolUseFailure` the agent reads the reason with the error and goes on.
+- On `PostToolBatch` and `UserPromptSubmit` the turn ends.
+- On `Stop` and `SubagentStop` a no sends the agent back to work. If the condition can never be met, the model can add `"impossible":true` to let the turn end.
 
 ## What a hook is told
 
@@ -234,7 +263,9 @@ A program that several handlers name with the same arguments runs once for a cal
 
 ## When a hook fails
 
-A hook fails when its program is not there, may not be executed, is for another system, takes too long or ends with a number other than 0 and 2. It fails as well when Coy cannot ask it: a `prompt` hook for now, or a tool of a server that is not connected.
+A hook fails when its program is not there, may not be executed, is for another system, takes too long or ends with a number other than 0 and 2. It fails as well when Coy cannot ask it: a model that is not ready, an event that cannot ask a model, an `agent` hook, a tool of a server that is not connected, a `type` that Coy does not know, or a handler without its `command` or `url`. A handler that has no `type` at all is left out.
+
+A refusal to answer, a spent limit and a lost connection are failures. So is any answer to a `prompt` hook that is not a verdict. A guard of your own then refuses a tool call unless you wrote `"onFailure": "continue"`.
 
 |                                                          | Without `onFailure`                   | `"continue"` | `"block"` |
 | :------------------------------------------------------- | :------------------------------------ | :----------- | :-------- |

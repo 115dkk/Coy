@@ -50,8 +50,11 @@ import dev.dkk115.coy.core.StepState
 import dev.dkk115.coy.core.Steps
 import dev.dkk115.coy.core.StepsPace
 import dev.dkk115.coy.core.ToolState
+import dev.dkk115.coy.core.UsedUp
 import dev.dkk115.coy.core.Verdict
 import dev.dkk115.coy.core.WaitingMessage
+import dev.dkk115.coy.core.WayOn
+import dev.dkk115.coy.core.WaysOn
 import dev.dkk115.coy.core.toModel
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Asking
@@ -61,7 +64,10 @@ import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.model.ModelGroup
+import dev.dkk115.coy.model.ModelName
 import dev.dkk115.coy.model.Net
+import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.Parcels
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
@@ -72,8 +78,10 @@ import dev.dkk115.coy.model.state
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.telling.Note
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
+import dev.dkk115.coy.ui.conversation.WaysAsked
 import dev.dkk115.coy.ui.conversation.sentShown
 import dev.dkk115.coy.ui.files.FilesShown
 import dev.dkk115.coy.ui.files.Share
@@ -88,6 +96,8 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import dev.dkk115.coy.core.Agent as CoreAgent
 import dev.dkk115.coy.core.Choice as CoreChoice
+import dev.dkk115.coy.model.Failure as ModelFailure
+import dev.dkk115.coy.model.UsedUp as ModelUsedUp
 
 /**
  * What the pictures show. Each state is told by a made-up core and taken in by the real [Cores], so that no picture shows what the app could
@@ -1106,6 +1116,72 @@ class Shown(private val korean: Boolean) {
                 ),
             state(working = false),
         )
+    }
+
+    // What a limit or an error has stopped, and how it goes on.
+
+    /** Twenty to seven in the evening of the same day, and ten past two in the night after it. */
+    private val evening = NOW + 248 * MINUTE
+    private val night = NOW + 698 * MINUTE
+
+    private fun talkStopped(end: RowItem, ways: List<WayOn>, goesOnAt: Long? = null, steps: Steps? = null): Talk {
+        online()
+        pc.sessions(SessionEdit.Splice(0u, 0u, listOf(sessions[0].copy(working = false, needsApproval = false, goesOnAt = goesOnAt)) + sessions.drop(1)))
+        val on = WaysOn(end.id, "attempt:a", ways).takeIf { ways.isNotEmpty() }
+        return talk(listOf(person("u1", ask)) + this.steps + end, state(working = false).copy(steps = steps, waysOn = on, goesOnAt = goesOnAt))
+    }
+
+    private fun limited(until: Long, details: String? = null) =
+        end("e1", Ending.FAILED, 42_000, failure = Failure("You reached the provider usage limit.", null, details, UsedUp("Anthropic OAuth", until)))
+
+    /** All that a limit ever offers at a time. [late]: it starts anew in the night after. */
+    fun talkLimit(late: Boolean = false, refused: NoWay? = null): Talk {
+        val until = if (late) night else evening
+        val talk = talkStopped(limited(until), listOf(WayOn.OtherModel, WayOn.WhenReset(until)))
+        return talk.copy(ways = WaysAsked(refused = refused?.let { "attempt:a" to it }))
+    }
+
+    /** The limit has started anew, and nobody had said that it shall go on by itself. */
+    fun talkLimitOver() = talkStopped(limited(NOW - MINUTE), listOf(WayOn.OtherModel, WayOn.Now))
+
+    /** The person has chosen another model by hand. */
+    fun talkLimitLeft() = talkStopped(limited(evening), listOf(WayOn.Now))
+
+    fun talkBroken() = talkStopped(
+        end("e1", Ending.FAILED, 42_000, failure = Failure("Provider is temporarily unavailable.", null, "Anthropic OAuth API 500")),
+        listOf(WayOn.Again),
+    )
+
+    /** The computer goes on by itself, in the evening or [late]. [steps]: its agent has set itself some, and three are left. */
+    fun talkWaits(steps: Boolean = false, late: Boolean = false): Talk {
+        val until = if (late) night else evening
+        val list = steps(*phases(done = 4, dropped = false), pace = StepsPace.STOPPED).takeIf { steps }
+        return talkStopped(limited(until), listOf(WayOn.OtherModel), until, list)
+    }
+
+    /** One waits for the evening, and one for a day that has a name. */
+    fun waits(): Home {
+        online()
+        val until = mapOf("notes" to evening, "import" to NOW + 3 * 24 * 60 * MINUTE)
+        val all = sessions.map { it.copy(working = it.id == "fonts", needsApproval = false, goesOnAt = until[it.id]) }
+        pc.sessions(SessionEdit.Splice(0u, 0u, all), more = true)
+        return homeNow()
+    }
+
+    val models =
+        listOf(
+            ModelGroup("openai-oauth", "OpenAI OAuth", listOf(ModelName("a", "GPT-6.3 Astra"), ModelName("b", "GPT-6.2 Astra"))),
+            ModelGroup(
+                "anthropic",
+                "Anthropic API",
+                listOf("Claude Opus 5.6", "Claude Fable 5.2", "Claude Sonnet 5.6", "Claude Haiku 5.5").map { ModelName(it, it) },
+            ),
+        )
+
+    /** Tasks that a limit has stopped, for their notifications: one goes on in the evening, one in the night, and one by a press alone. */
+    fun stops() = listOf(evening, night, null).map { at ->
+        val why = ModelFailure("You reached the provider usage limit.", null, null, ModelUsedUp("Anthropic OAuth", at ?: evening))
+        Note.Failed(home, sessions[0].title, null, why, at)
     }
 
     /** An answer that is mostly code, with words that do not fit on a line. */

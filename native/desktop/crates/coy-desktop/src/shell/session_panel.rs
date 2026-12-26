@@ -172,8 +172,9 @@ impl Shell {
         let archived = self.sessions.is_archived(&id);
         let title = title_in(summary, lane.map(std::slice::from_ref).unwrap_or_default(), cx);
         // Nothing works in it while it waits for a limit to start anew, whatever its agents do beside it.
-        let plan = self.core.as_ref().and_then(|core| core.model.plan(&id).filter(|_| core.model.activity(&id).is_none()));
-        let working = marks.working && plan.is_none();
+        let busy = self.core.as_ref().is_some_and(|core| core.model.activity(&id).is_some());
+        let waits_until = summary.quota_resume_at.filter(|_| !busy);
+        let working = marks.working && waits_until.is_none();
         // The list of an open session is newer than what its summary says of it.
         let steps = || self.core.as_ref().and_then(|core| core.model.steps(&id)).map(|steps| steps.how_far());
         let far = working.then(|| steps().or_else(|| HowFar::of(summary))).flatten();
@@ -181,7 +182,7 @@ impl Shell {
             Some(Icon::new(Lucide::MessageCircleQuestionMark).size(px(12.)).text_color(app.status_needs_you).into_any_element())
         } else if marks.approval {
             Some(Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element())
-        } else if plan.is_some() {
+        } else if waits_until.is_some() {
             Some(Icon::new(Lucide::Clock).size(px(12.)).text_color(app.icon_muted).into_any_element())
         } else if let Some(far) = far.as_ref().filter(|far| far.count.done < far.count.of) {
             Some(StepRing::new(far.count.part(), app.status_running, px(12.)).moves(true).into_any_element())
@@ -190,7 +191,7 @@ impl Shell {
         } else {
             None
         };
-        let goes_on = plan.and_then(|plan| goes_on::sentence(&cx.global::<I18n>().0, plan.at, now_ms()));
+        let goes_on = waits_until.and_then(|at| goes_on::sentence(&cx.global::<I18n>().0, at, now_ms()));
         let far = far.map(|far| steps_strip::figure(far.count).ml(px(4.)).text_size(app.font_meta).text_color(app.text_soft));
         let automation = self.automation_of(summary, cx).is_some();
         let offers = match archived {

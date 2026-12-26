@@ -3,7 +3,7 @@
 
 use coy_phone_core::Row;
 use coy_phone_core::presentation::reading;
-use coy_phone_core::presentation::{self, Notice, SentCard, SessionChange, Standing, ToolCard};
+use coy_phone_core::presentation::{self, Notice, Remedy, SentCard, SessionChange, Standing, StoppedBy, ToolCard};
 use mixdog_protocol::{AutoModeDecision, AutoModeVerdict, CompactionStatus, ItemStatus, TurnEndStatus};
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -120,6 +120,18 @@ pub struct Failure {
     pub recovery: Option<String>,
     /// What the provider said, when it says more.
     pub details: Option<String>,
+    /// A limit is used up, which is said with its provider and its time in place of `summary`.
+    #[uniffi(default = None)]
+    pub limit: Option<UsedUp>,
+}
+
+/// A limit at a provider that has nothing left until it starts anew.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UsedUp {
+    /// The provider's name, when it is known.
+    pub provider: Option<String>,
+    /// When it starts anew (epoch ms), where the provider has said it.
+    pub until: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -128,6 +140,9 @@ pub enum NoticeTone {
     Warning,
     Error,
 }
+
+/// The name of a provider as the person knows it, by its id.
+pub(crate) type Names<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 fn filled(text: &str) -> Option<String> {
     Some(text.trim()).filter(|text| !text.is_empty()).map(str::to_owned)
@@ -152,14 +167,14 @@ fn facts_of(line: &str) -> Vec<String> {
 
 impl RowItem {
     /// `phone`: what the core knows this phone by.
-    pub(crate) fn of(row: &Row, phone: &str) -> Self {
-        let content = row.sent().map_or_else(|| RowContent::of(row), |sent| RowContent::sent(sent, phone));
+    pub(crate) fn of(row: &Row, phone: &str, names: Names<'_>) -> Self {
+        let content = row.sent().map_or_else(|| RowContent::of(row, names), |sent| RowContent::sent(sent, phone));
         Self { id: row.id().to_owned(), at: row.meta().at, content }
     }
 }
 
 impl RowContent {
-    fn of(row: &Row) -> Self {
+    fn of(row: &Row, names: Names<'_>) -> Self {
         let running = row.meta().status == Some(ItemStatus::InProgress);
         match row {
             Row::UserMessage { text, details, sent_as, .. } => Self::Person {
@@ -187,7 +202,7 @@ impl RowContent {
                 worked_ms: *elapsed_ms,
                 tools: *tool_count,
                 changed_files: changes.as_ref().map_or(0, |changes| u32::try_from(changes.files.len()).unwrap_or(u32::MAX)),
-                failure: failure.as_deref().map(Failure::of),
+                failure: failure.as_deref().map(|failure| Failure::of(failure, names)),
             },
             Row::ContextCompaction { status, .. } => {
                 Self::Compacted { running, failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed) }
@@ -256,8 +271,14 @@ impl RowContent {
 
 impl Failure {
     /// The template for what the person can do is filled in here, in English as the rest.
-    fn of(failure: &presentation::Failure) -> Self {
-        let recovery = failure.params.iter().fold(failure.recovery.clone(), |text, (name, value)| text.replace(&format!("{{{{{name}}}}}"), value));
-        Self { summary: failure.summary.clone(), recovery: filled(&recovery), details: filled(&failure.details) }
+    fn of(failure: &presentation::Failure, names: Names<'_>) -> Self {
+        let said = failure.over_ways();
+        let recovery = said.params.iter().fold(said.recovery, |text, (name, value)| text.replace(&format!("{{{{{name}}}}}"), value));
+        // The other stops of an account, as one without credits, are no limit that starts anew.
+        let limit = match failure.stop.as_deref().map(|stop| &stop.by) {
+            Some(StoppedBy::Limit(spent)) if failure.remedy == Some(Remedy::Usage) => Some(UsedUp { provider: names(&spent.provider), until: spent.until }),
+            _ => None,
+        };
+        Self { summary: said.summary, recovery: filled(&recovery), details: filled(&said.details), limit }
     }
 }

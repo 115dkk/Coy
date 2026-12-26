@@ -7141,7 +7141,7 @@
   "This theme is light only: the app stays light while it is on.": "Dieses Design ist nur hell: Die App bleibt hell, solange es aktiv ist.",
   "This theme uses an unsupported format ({{schema}}). Supported format: mixdog-theme/v1.": "Dieses Design nutzt ein nicht unterstütztes Format ({{schema}}). Unterstütztes Format: mixdog-theme/v1.",
   "This transparent generation costs up to {{cost}} credits plus background removal, which leaves no room under the limit of {{limit}} credits per generation. Nothing was spent.": "Diese transparente Generierung kostet bis zu {{cost}} Credits zuzüglich Hintergrundentfernung, sodass unter dem Limit von {{limit}} Credits pro Generierung kein Spielraum bleibt. Es wurde nichts ausgegeben.",
-  "This turn cannot be resumed automatically. Send a new message to continue.": "Dieser Zug kann nicht automatisch fortgesetzt werden. Sende eine neue Nachricht, um fortzufahren.",
+  "This turn cannot be resumed automatically. Send a new message to continue.": "Dieser Zug kann nicht automatisch fortgesetzt werden. Senden Sie eine neue Nachricht, um fortzufahren.",
   "This turn’s change record is no longer kept.": "Der Änderungsverlauf dieses Durchgangs wird nicht mehr aufbewahrt.",
   "This turn's changes are still being recorded.": "Die Änderungen dieses Durchgangs werden noch aufgezeichnet.",
   "This turn’s changes are still being recorded. Click the card to read them again.": "Die Änderungen dieses Durchgangs werden noch aufgezeichnet. Klicken Sie auf die Karte, um sie erneut zu lesen.",

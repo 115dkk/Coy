@@ -138,6 +138,14 @@ fn after_a_crash_while_tidying_the_next_one_goes_on() {
         assert!(outside.ends_well(&trial.0, "tidies"));
         assert_eq!(trial.versions(), ["0.3.0"], "{step}");
     }
+    let trial = Trial::with(&["0.1.0"]);
+    let copy = trial.0.root().join(SETUP);
+    std::fs::write(&copy, "an older one").unwrap();
+    std::fs::write(trial.0.setup(&v("0.1.0")), "the one of 0.1.0").unwrap();
+    outside.crashes(&trial.0, "tidies", "the setup lies beside the old one");
+    assert_eq!(std::fs::read(&copy).unwrap(), b"an older one");
+    assert!(outside.ends_well(&trial.0, "tidies"));
+    assert_eq!(std::fs::read(&copy).unwrap(), b"the one of 0.1.0");
 }
 
 #[test]

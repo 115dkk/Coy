@@ -32,7 +32,12 @@ Full license texts live in `LICENSES/`:
   Android app's library. Those under the Mozilla Public License (UniFFI) do not
   carry its text, which is in `LICENSES/MPL-2.0.txt`.
 - `LICENSES/rust-crates-engine-NOTICE.txt` — the same for the browser engine
-  (`coy-engine`), with Servo, SpiderMonkey and ANGLE. Two crates of Servo's are
+  (`coy-engine`), with Servo, SpiderMonkey and ANGLE, and for `coy-gecko`, which
+  starts the Gecko engine. No archive of Coy holds anything of that engine: Coy
+  downloads Mozilla's own build of it, unchanged, when somebody first wants it.
+  Gecko is made by Mozilla, which has nothing to do with Coy, and is under the
+  Mozilla Public License 2.0. Its source is at
+  <https://github.com/mozilla-firefox/firefox>. Two crates of Servo's are
   changed (see servo-fonts and servo-net below). The text of the Mozilla Public License is in it.
 - On Windows `vcruntime140.dll` lies beside the core's programs and its helpers,
   and beside the browser engine that file with `msvcp140.dll` and `vcruntime140_1.dll`:

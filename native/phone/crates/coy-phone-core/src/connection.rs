@@ -1,6 +1,6 @@
 //! One connection to one core, and what a person does over it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -8,7 +8,7 @@ use crate::PromptFile;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coy_presentation::limits::{self, Ask};
 use coy_presentation::models::{self, ModelChoice as Choice};
-use coy_presentation::{HandedBack, NullReducer, PresentationModel};
+use coy_presentation::{HandedBack, NullReducer, Plan, PresentationModel};
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
 use mixdog_app_server_client::engine::{Client, ladder_delay};
 use mixdog_app_server_client::{
@@ -29,6 +29,10 @@ use crate::sessions::{PAGE, SessionList, shown};
 use crate::updates::{ConversationState, StepsNow, Updates};
 use crate::usage::Known;
 use crate::{Answer, Closed, LinkState, PhoneError, Request, Session, Sessions};
+
+mod ways;
+
+pub use ways::WaysOn;
 
 /// Every required call the phone makes of the core. A phone comes as the origin `relay`, to which not every method is open.
 #[cfg(test)]
@@ -58,7 +62,7 @@ pub(crate) const METHODS: &[&str] = &[
 
 // A refusal leaves a new task on the host's default route. See the scripted new-task test. A host that knows no files has none to list,
 // and what is asked of it about one fails alone. One that does not say what is left at a provider has nothing shown of it, and without its
-// settings the person is warned as if it compacted.
+// settings the person is warned as if it compacted. A way on that it does not have is not offered once it has said so.
 #[cfg(test)]
 const OPTIONAL_METHODS: &[&str] = &[
     "agent/getLeadHomeRoute",
@@ -70,6 +74,10 @@ const OPTIONAL_METHODS: &[&str] = &[
     "files/cancel",
     "usage/getUsageDashboard",
     "config/getCompactionSettings",
+    "thread/quotaResume/schedule",
+    "thread/quotaResume/cancel",
+    "thread/continueInModel",
+    "turn/retryFailed",
 ];
 
 #[cfg(test)]
@@ -96,6 +104,7 @@ const NOTIFICATIONS: &[&str] = &[
     "thread/agents/updated",
     "thread/shellJobs/updated",
     "thread/todo/updated",
+    "thread/quotaResume/updated",
     "thread/historyReset",
     "item/started",
     "item/completed",
@@ -167,6 +176,8 @@ pub(crate) struct Inner {
     gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     sent: Mutex<Vec<Sent>>,
     known: Mutex<Known>,
+    /// The calls for a way on that this core has said it does not have.
+    lacks: Mutex<HashSet<&'static str>>,
     pub(crate) runtime: Handle,
 }
 
@@ -285,6 +296,7 @@ impl Connection {
             gates: Mutex::default(),
             sent: Mutex::default(),
             known: Mutex::default(),
+            lacks: Mutex::default(),
             runtime: Handle::current(),
         });
         let core = options.core.clone();
@@ -487,21 +499,8 @@ impl Connection {
     /// The full picker, not the quick list of models already in use.
     pub async fn models(&self) -> Result<Vec<Provider>, PhoneError> {
         let client = self.inner.client().await?;
-        let answer = client.call_raw("model/list", json!({"quick":false}), CallOptions::default()).await?;
-        let names =
-            client.store().section(mixdog_protocol::SectionName::ProviderSetup, None).map(|setup| models::provider_names(&setup.value)).unwrap_or_default();
-        let choices = Choice::list(&answer);
-        Ok(models::cards(&choices, &names)
-            .into_iter()
-            .map(|card| {
-                let models = choices
-                    .iter()
-                    .filter(|m| m.provider == card.id)
-                    .map(|m| Model { id: m.id.clone(), name: m.name.clone(), efforts: m.efforts.clone(), default_effort: m.effort.clone() })
-                    .collect();
-                Provider { id: card.id, name: card.name, models }
-            })
-            .collect())
+        let models = read_models(&client, false).await?;
+        Ok(providers(&client, &models))
     }
 
     /// Change this session alone. Only the core can say whether a choice still exists.
@@ -518,11 +517,17 @@ impl Connection {
     /// `anew`: the person wants the provider itself asked.
     pub async fn ask_plan(&self, session: &str, anew: bool) -> Result<(), PhoneError> {
         let provider = self.inner.model.route(session).and_then(|route| route.provider);
-        let Some(provider) = provider.filter(|provider| limits::may_tell(provider)) else { return Ok(()) };
+        self.ask_limits(&provider.unwrap_or_default(), anew).await
+    }
+
+    async fn ask_limits(&self, provider: &str, anew: bool) -> Result<(), PhoneError> {
+        if !limits::may_tell(provider) {
+            return Ok(());
+        }
         let ask = if anew {
             lock(&self.inner.known).is_asked();
-            Ask::Anew(Some(provider))
-        } else if lock(&self.inner.known).asks(&provider) {
+            Ask::Anew(Some(provider.to_owned()))
+        } else if lock(&self.inner.known).asks(provider) {
             Ask::Known
         } else {
             return Ok(());
@@ -539,13 +544,12 @@ impl Connection {
     pub async fn read_sizes(&self, session: &str) -> Result<(), PhoneError> {
         let Some(route) = self.inner.model.route(session) else { return Ok(()) };
         let client = self.inner.client().await?;
-        let read = async |quick: bool| client.call_raw("model/list", json!({ "quick": quick }), CallOptions::default()).await.map(|all| Choice::list(&all));
         let is_there =
             |models: &[Choice]| models.iter().any(|known| Some(&known.provider) == route.provider.as_ref() && Some(&known.id) == route.model.as_ref());
         // The quick answer has every model once the core has loaded them.
-        let models = match read(true).await? {
+        let models = match read_models(&client, true).await? {
             models if is_there(&models) => models,
-            _ => read(false).await?,
+            _ => read_models(&client, false).await?,
         };
         let settings = client.call_raw("config/getCompactionSettings", json!({}), CallOptions::default()).await;
         {
@@ -620,7 +624,7 @@ impl Connection {
             }
         };
         let summary = ThreadSummary::deserialize(&answer["thread"]).map_err(|error| PhoneError::Protocol(format!("thread/start: {error}")))?;
-        let session = Session::of(&summary, &[], &[], None);
+        let session = Session::of(&summary, &[], &[], None, None);
         lock(&self.inner.list).upsert(summary);
         self.inner.touched.notify_one();
         Ok(session)
@@ -675,6 +679,25 @@ impl Drop for Connection {
             self.inner.runtime.spawn(async move { client.close().await });
         }
     }
+}
+
+/// The models that can be picked, in the core's order. `quick`: those that it has loaded already.
+async fn read_models(client: &Client, quick: bool) -> Result<Vec<Choice>, PhoneError> {
+    Ok(Choice::list(&client.call_raw("model/list", json!({ "quick": quick }), CallOptions::default()).await?))
+}
+
+/// The names of the providers as a person knows them, by their ids.
+fn provider_names(client: &Client) -> HashMap<String, String> {
+    client.store().section(SectionName::ProviderSetup, None).map(|setup| models::provider_names(&setup.value)).unwrap_or_default()
+}
+
+fn providers(client: &Client, choices: &[Choice]) -> Vec<Provider> {
+    let provider = |card: models::Card| {
+        let models = choices.iter().filter(|m| m.provider == card.id);
+        let model = |m: &Choice| Model { id: m.id.clone(), name: m.name.clone(), efforts: m.efforts.clone(), default_effort: m.effort.clone() };
+        Provider { models: models.map(model).collect(), id: card.id, name: card.name }
+    };
+    models::cards(choices, &provider_names(client)).into_iter().map(provider).collect()
 }
 
 /// Cancellation also ends the temporary change to the list.
@@ -786,9 +809,21 @@ impl Inner {
     pub fn lists(&self) -> (Sessions, Vec<Request>) {
         let lanes = self.model.lanes();
         let open = lanes.iter().filter_map(|lane| Some((lane.thread_id.clone(), self.model.steps(&lane.thread_id)?.how_far()))).collect();
+        let plan = |summary: &ThreadSummary| self.waits(summary.id.as_str(), || Plan::of(summary));
         let asked = lock(&self.asked);
-        let sessions = lock(&self.list).view(&lanes, asked.list(), &open);
+        let sessions = lock(&self.list).view(&lanes, asked.list(), &open, plan);
         (sessions, asked.requests())
+    }
+
+    /// The core's plan to go on with a session that a limit has stopped. Nothing works in it until then, whatever its agents do beside it. `else_of`:
+    /// what is known of one that is not open.
+    fn waits(&self, session: &str, else_of: impl FnOnce() -> Option<Plan>) -> Option<Plan> {
+        self.model.plan(session).or_else(else_of).filter(|_| self.model.activity(session).is_none())
+    }
+
+    /// The name of a provider as the person knows it.
+    pub fn provider_name(&self, id: &str) -> Option<String> {
+        provider_names(self.client.borrow().as_deref()?).remove(id)
     }
 
     /// The conversations that are open, each with the number of its opening, and those that ended by themselves since this was last
@@ -813,11 +848,12 @@ impl Inner {
 
     pub fn state_of(&self, session: &str) -> Option<ConversationState> {
         let lane = self.model.lanes().into_iter().find(|lane| lane.thread_id == session)?;
-        let (route, chosen) = (self.model.route(session), self.model.chosen_window(session));
+        let (route, chosen, ways_on) = (self.model.route(session), self.model.chosen_window(session), self.ways_on(session));
+        let waits = self.waits(session, || None);
         let known = lock(&self.known);
         Some(ConversationState {
             title: lane.title,
-            working: lane.working,
+            working: lane.working && waits.is_none(),
             activity: self.model.activity(session),
             queued: self.model.queued(session),
             context: self.model.context(session).map(|used| known.context(route.as_ref(), used, chosen)),
@@ -826,6 +862,8 @@ impl Inner {
             ultracode: self.model.ultracode(session),
             runs: self.running(session),
             steps: self.model.steps(session).map(|steps| StepsNow { steps, is_still: false }),
+            ways_on,
+            goes_on_at: waits.map(|plan| plan.at),
         })
     }
 
@@ -1072,6 +1110,8 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
                 match &status {
                     ConnectionStatus::Ready { .. } => {
                         abandon(reading.replace(read()));
+                        // It may be another version of the core.
+                        lock(&inner.lacks).clear();
                         for open in &lock(&inner.open).list {
                             if open.there {
                                 inner.list_runs(&open.session);
@@ -1186,15 +1226,7 @@ mod tests {
                 // tones).
                 let desktop = matches!(
                     name,
-                    "search/updated"
-                        | "search/completed"
-                        | "review/diff/get"
-                        | "reach/read"
-                        | "reach/updated"
-                        | "thread/goal/updated"
-                        | "thread/goal/cleared"
-                        // The phone does not say yet that a conversation goes on by itself after a limit.
-                        | "thread/quotaResume/updated"
+                    "search/updated" | "search/completed" | "review/diff/get" | "reach/read" | "reach/updated" | "thread/goal/updated" | "thread/goal/cleared"
                 );
                 if words.contains(name) && !desktop && !matches!(name, "error" | "warning") {
                     assert!(listed.contains(&name) || OPTIONAL_METHODS.contains(&name), "{name} is missing from {group}");

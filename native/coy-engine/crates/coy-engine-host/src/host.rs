@@ -1,5 +1,5 @@
 //! The main loop, and the pages with their links and frames.
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -167,12 +167,40 @@ impl<E: Engine> Host<E> {
             }
             self.waker.heard();
             self.engine.turn();
+            if let Some(why) = self.engine.ended() {
+                let end = End::Refused(why.into());
+                self.finish_pages();
+                return end;
+            }
             self.turned = Instant::now();
             for held in self.pages.values_mut() {
                 held.tend(&self.limits);
             }
             if self.claimed && self.pages.len() != before {
                 self.core.pages(self.pages.len());
+            }
+        }
+    }
+
+    fn finish_pages(&mut self) {
+        // PageServer writes on another thread. Dropping it asks that thread to send the last messages and close its half.
+        // Wait for the desktops to close theirs, but not for one that has stopped reading.
+        let mut pending = BTreeSet::new();
+        for held in self.pages.values_mut() {
+            held.pass_on();
+            if held.until.is_none() {
+                pending.insert(held.number);
+            }
+        }
+        self.pages.clear();
+        let until = Instant::now() + Duration::from_secs(2);
+        while !pending.is_empty() && Instant::now() < until {
+            match self.hear.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(Wake::Link { link, heard: Heard::Ended(_), .. }) => {
+                    pending.remove(&link);
+                }
+                Ok(_) => {}
+                Err(_) => break,
             }
         }
     }
@@ -486,7 +514,7 @@ impl<P: Page> Held<P> {
             }
             for message in said {
                 let opens = question(&message).filter(|_| !matches!(message, ToDesktop::Dialog(_)));
-                if self.astray.is_some() {
+                if self.astray.is_some() && !matches!(message, ToDesktop::Failed { .. }) {
                     // Nobody sees who asks. A script that waits is told no.
                     if let ToDesktop::Dialog(dialog) = message {
                         self.page.answer(dialog.id, false, None);

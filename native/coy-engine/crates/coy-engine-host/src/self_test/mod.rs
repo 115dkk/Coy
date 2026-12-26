@@ -153,8 +153,7 @@ fn resize(s: &mut Session, size: (u32, u32), scale_milli: u32) -> Probe<()> {
     s.wait(7, |s| s.picture.size == size)
 }
 
-fn css_matches(event: &str, milli: u32) -> bool {
-    let dpr = milli as f64 / 1000.0;
+fn css_matches(event: &str, dpr: f64) -> bool {
     let Some(values) = event.strip_prefix("resize ") else {
         return false;
     };
@@ -167,10 +166,10 @@ fn css_matches(event: &str, milli: u32) -> bool {
     (w - 1000.0 / dpr).abs() < 1.0 && (h - 700.0 / dpr).abs() < 1.0 && (d - dpr).abs() < 0.001
 }
 
-fn scale(s: &mut Session, milli: u32) -> Value {
+fn scale(s: &mut Session, milli: u32, dpr: f64) -> Value {
     let start = s.reports.len();
     let result = resize(s, (1000, 700), milli)
-        .and_then(|_| s.wait(7, |s| s.picture.scaled(milli) && s.picture.corners() && s.reports[start..].iter().any(|event| css_matches(event, milli))));
+        .and_then(|_| s.wait(7, |s| s.picture.scaled(milli) && s.picture.corners() && s.reports[start..].iter().any(|event| css_matches(event, dpr))));
     let sizes: Vec<_> = s.reports[start..].iter().filter(|e| e.starts_with("resize ")).collect();
     json!({"ok":result.is_ok(),"error":result.err(),"reports":sizes,"rgba":s.picture.samples()})
 }
@@ -234,7 +233,7 @@ fn profile(s: &mut Session) -> (bool, Value) {
     )
 }
 
-fn step(name: &str, s: &mut Session, dir: &Path) -> (bool, Value) {
+fn step(name: &str, s: &mut Session, dir: &Path, ratio: fn(u32) -> f64) -> (bool, Value) {
     match name {
         "start" => {
             let start = Instant::now();
@@ -282,9 +281,14 @@ fn step(name: &str, s: &mut Session, dir: &Path) -> (bool, Value) {
         }
         "speed" => speed(s),
         "resize and scale" => {
-            let one = scale(s, 1000);
-            let fractional = scale(s, 1500);
-            (one["ok"] == true && fractional["ok"] == true, json!({"1.0":one,"1.5":fractional}))
+            let mut sizes = json!({});
+            let mut ok = true;
+            for (name, milli) in [("1.0", 1000), ("1.25", 1250), ("1.5", 1500), ("1.75", 1750), ("2.0", 2000)] {
+                let result = scale(s, milli, ratio(milli));
+                ok &= result["ok"] == true;
+                sizes[name] = result;
+            }
+            (ok, sizes)
         }
         "profile" => profile(s),
         "reach" => reach::reach(s.data, s.deadline),
@@ -294,6 +298,11 @@ fn step(name: &str, s: &mut Session, dir: &Path) -> (bool, Value) {
 }
 
 pub fn run(dir: &Path) -> Probe<bool> {
+    run_with_ratio(dir, |milli| f64::from(milli) / 1000.)
+}
+
+/// The device pixels per CSS pixel the engine should report for a screen scale in thousandths.
+pub fn run_with_ratio(dir: &Path, ratio: fn(u32) -> f64) -> Probe<bool> {
     let end = Instant::now() + Duration::from_secs(480);
     fs::create_dir_all(dir).map_err(|_| "cannot create evidence directory")?;
     let path = dir.join("result.json");
@@ -301,13 +310,16 @@ pub fn run(dir: &Path) -> Probe<bool> {
     let data = Data::create();
     let mut session = server.as_ref().ok().zip(data.as_ref().ok()).map(|(server, data)| Session::new(server, data, end));
     let mut results = json!({"steps":[]});
-    for (name, needed, seconds) in STEPS {
+    // Whoever looks for one fault names the steps by commas. The run fails all the same, for not all of them were gone through.
+    let only = std::env::var("COY_SELF_TEST_STEPS").unwrap_or_default();
+    let is_wanted = |name: &str| only.is_empty() || only.split(',').any(|one| one.trim() == name);
+    for (name, needed, seconds) in STEPS.into_iter().filter(|(name, ..)| is_wanted(name)) {
         let start = Instant::now();
         let deadline = end.min(start + Duration::from_secs(seconds));
         let (ok, mut detail) = match session.as_mut() {
             Some(s) if start < end => {
                 s.deadline = deadline;
-                step(name, s, dir)
+                step(name, s, dir, ratio)
             }
             Some(_) => (false, json!({"error":"whole run deadline"})),
             None => (false, json!({"error":"fixture or temporary profile unavailable"})),
@@ -343,10 +355,10 @@ mod tests {
     }
     #[test]
     fn fractional_css_size_is_not_physical_size() {
-        assert!(css_matches("resize 666 466 1.5", 1500));
-        assert!(css_matches("resize 667 467 1.5", 1500));
-        assert!(!css_matches("resize 1000 700 1.5", 1500));
-        assert!(!css_matches("resize 667 467 1", 1500));
+        assert!(css_matches("resize 666 466 1.5", 1.5));
+        assert!(css_matches("resize 667 467 1.5", 1.5));
+        assert!(!css_matches("resize 1000 700 1.5", 1.5));
+        assert!(!css_matches("resize 667 467 1", 1.5));
     }
     #[test]
     fn duplicate_commit_fails_even_after_correct_input() {

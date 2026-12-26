@@ -51,7 +51,7 @@ impl Bait {
     }
 
     /// Nobody but the person is to read it, wherever it lies.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub(crate) fn file(&self) -> &Path {
         &self.file
     }

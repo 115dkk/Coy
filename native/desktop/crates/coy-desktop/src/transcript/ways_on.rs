@@ -1,7 +1,7 @@
 //! The buttons under a turn that a limit or an error has stopped, for as long as the conversation ends with it. Which there are is decided in
 //! `coy_presentation::ways_on`, and what a press does in `shell/ways_on.rs`.
 
-use coy_presentation::{Failure, Spent, Stop, StoppedBy, WayOn, last_stop};
+use coy_presentation::{Failure, Spent, Stop, WayOn, last_stop, still_spent};
 
 use super::*;
 use crate::goes_on;
@@ -38,10 +38,7 @@ impl TranscriptView {
 
     /// The limits that turns of the conversation have run into and that have not started anew since.
     pub fn still_spent(&self, now: i64) -> impl Iterator<Item = &Spent> {
-        let stops =
-            self.mirror.rows().iter().filter_map(|row| if let Row::TurnEnd { failure, .. } = row.as_ref() { failure.as_ref()?.stop.as_ref() } else { None });
-        let limits = stops.filter_map(|stop| if let StoppedBy::Limit(spent) = &stop.by { Some(spent) } else { None });
-        limits.filter(move |spent| spent.until.is_some_and(|until| until > now))
+        still_spent(self.mirror.rows(), now)
     }
 
     pub fn set_ways(&mut self, ways: Option<WaysOn>, cx: &mut Context<Self>) {

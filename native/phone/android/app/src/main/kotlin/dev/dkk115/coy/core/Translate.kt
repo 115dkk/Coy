@@ -14,6 +14,8 @@ import dev.dkk115.coy.model.Given
 import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Hitch
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.ModelGroup
+import dev.dkk115.coy.model.ModelName
 import dev.dkk115.coy.model.Option
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Progress
@@ -38,6 +40,7 @@ import dev.dkk115.coy.model.Failure as ModelFailure
 import dev.dkk115.coy.model.HowFar as ModelHowFar
 import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
+import dev.dkk115.coy.model.NoWay as ModelNoWay
 import dev.dkk115.coy.model.Plan as ModelPlan
 import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
 import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
@@ -46,6 +49,9 @@ import dev.dkk115.coy.model.Request as ModelRequest
 import dev.dkk115.coy.model.SentFile as ModelSentFile
 import dev.dkk115.coy.model.StepGroup as ModelStepGroup
 import dev.dkk115.coy.model.ToolState as ModelToolState
+import dev.dkk115.coy.model.UsedUp as ModelUsedUp
+import dev.dkk115.coy.model.WayOn as ModelWayOn
+import dev.dkk115.coy.model.WaysOn as ModelWaysOn
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
 // with a state that somebody made up.
@@ -98,6 +104,7 @@ internal fun SessionItem.toModel(computer: String): Session {
                 else -> null
             },
         far = howFar?.toModel(),
+        goesOnAt = goesOnAt,
     )
 }
 
@@ -212,7 +219,31 @@ internal fun ConversationState.toModel(): About = About(
     use = context?.toModel(),
     plan = plan?.toModel(),
     progress = steps?.toModel(),
+    ways = waysOn?.toModel(),
+    goesOnAt = goesOnAt,
 )
+
+private fun WaysOn.toModel(): ModelWaysOn = ModelWaysOn(
+    row = row,
+    turn = turn,
+    ways =
+        ways.map {
+            when (it) {
+                WayOn.OtherModel -> ModelWayOn.OtherModel
+                is WayOn.WhenReset -> ModelWayOn.WhenReset(it.at)
+                WayOn.Now -> ModelWayOn.Now
+                WayOn.Again -> ModelWayOn.Again
+            }
+        },
+)
+
+internal fun NoWay.toModel(): ModelNoWay = when (this) {
+    NoWay.NOTHING_WENT -> ModelNoWay.NothingWent
+    NoWay.NOT_PLANNED -> ModelNoWay.NotPlanned
+    NoWay.MODEL -> ModelNoWay.Model
+}
+
+internal fun Provider.toModel(): ModelGroup = ModelGroup(id, name, models.map { ModelName(it.id, it.name) })
 
 private fun ContextUse.toModel(): ModelContextUse = ModelContextUse(
     used = used,
@@ -324,7 +355,7 @@ private fun RowContent.toModel(computer: String): Content = when (this) {
             workedMs = workedMs.toLong(),
             tools = tools?.toInt(),
             changedFiles = changedFiles.place(),
-            failure = failure?.let { ModelFailure(it.summary, it.recovery, it.details) },
+            failure = failure?.let { ModelFailure(it.summary, it.recovery, it.details, it.limit?.let { limit -> ModelUsedUp(limit.provider, limit.until) }) },
         )
     }
 

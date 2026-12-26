@@ -132,6 +132,13 @@ private fun Modifier.heardAs(facts: List<Fact>): Modifier {
     return clearAndSetSemantics { text = AnnotatedString(phrase) }
 }
 
+/** Words and a fact behind them in one text, for where there is a text and nothing else, as on a button. */
+@Composable
+internal fun apart(words: String, fact: String, style: TextStyle): AnnotatedString {
+    val gap = gap(style)
+    return remember(words, fact, gap) { listOf(Fact(words), Fact(fact.replace(' ', '\u00a0'), weight = FontWeight.Normal)).running(gap) }
+}
+
 /** What a space has to be wider by to be as wide as the room between two facts. */
 @Composable
 @ReadOnlyComposable

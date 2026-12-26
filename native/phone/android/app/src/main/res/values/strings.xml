@@ -157,8 +157,10 @@
     <string name="core_computer_action">Computer action</string>
     <string name="core_computer_count_actions">Computer %1$d actions</string>
     <string name="core_connection_or_server_error">connection or server error</string>
+    <string name="core_connection_to_the_provider_was_lost">Connection to the provider was lost</string>
     <string name="core_content_search">Content search</string>
     <string name="core_context_too_long">context too long</string>
+    <string name="core_could_not_reach_the_provider">Could not reach the provider</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Could not rebuild the session prompt after summarizing the conversation.</string>
     <string name="core_could_not_resume_the_goal">Could not resume the goal.</string>
     <string name="core_could_not_resume_the_goal_reason">Could not resume the goal (%1$s).</string>
@@ -310,6 +312,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">Goal</string>
     <string name="core_hand_off">Hand off to user</string>
+    <string name="core_hook_passed_over">Coy went on without it.</string>
+    <string name="core_hook_refuses">What it was asked about is refused until it works.</string>
+    <string name="core_hook_said">The hook said: %1$s</string>
     <string name="core_image_viewing">Image viewing</string>
     <string name="core_in_files">%1$s in %2$s</string>
     <string name="core_interrupted">Interrupted</string>
@@ -349,6 +354,7 @@
     <string name="core_project_selection">Project selection</string>
     <string name="core_provider_authentication_failed">Provider authentication failed</string>
     <string name="core_provider_busy">provider busy</string>
+    <string name="core_provider_is_temporarily_unavailable">Provider is temporarily unavailable</string>
     <string name="core_provider_wait">The provider asked to wait %1$s before retrying.</string>
     <string name="core_questions">Questions</string>
     <string name="core_queued">Queued</string>
@@ -418,10 +424,24 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">The continuation prompt could not be saved because the session closed.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">The continuation prompt was cancelled before it could be saved.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">The conversation is too long for this model.</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">The %1$s hook %2$s cannot ask a model on this event.</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">The %1$s hook %2$s could not ask a model because none was ready.</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">The %1$s hook %2$s ended with the exit code %3$s.</string>
+    <string name="core_the_event_hook_program_failed">The %1$s hook %2$s failed.</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">The %1$s hook %2$s gave an answer that is not JSON.</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">The %1$s hook %2$s got no valid verdict from the model.</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">The %1$s hook %2$s has no \"%3$s\" in its settings.</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">The %1$s hook %2$s is not a program for this system (%3$s).</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">The %1$s hook %2$s is of the type %3$s, which Coy does not know.</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">The %1$s hook %2$s may not be executed.</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">The %1$s hook %2$s took longer than %3$s s.</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">The %1$s hook %2$s was not asked, for Coy does not run hooks of the type %3$s yet.</string>
+    <string name="core_the_event_hook_program_was_not_found">The %1$s hook %2$s was not found.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">The first judge gave no verdict on %1$s, so the second one decides. %2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">The judge gave no verdict on %1$s, so the usual approvals apply. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">The model refused to respond (safety refusal) — retry or rephrase your prompt.</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">The provider couldn\'t find the requested model or endpoint.</string>
+    <string name="core_the_provider_did_not_respond_in_time">The provider did not respond in time</string>
     <string name="core_the_provider_is_busy_right_now">The provider is busy right now.</string>
     <string name="core_the_provider_is_temporarily_limiting_requests">The provider is temporarily limiting requests.</string>
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">The provider refused this request under its safety policy.</string>
@@ -441,7 +461,6 @@
     <string name="core_this_model_isn_t_available_for_this_account">This model isn\'t available for this account.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">This model isn\'t included in your plan.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">This provider account is out of credits or at its spend limit.</string>
-    <string name="core_this_turn_cannot_be_resumed_automatically_send_a_new">This turn cannot be resumed automatically. Send a new message to continue.</string>
     <string name="core_tidy_check">Tidy check</string>
     <string name="core_tidy_code">Tidy code</string>
     <string name="core_tidy_code_count_times">Tidy code %1$d times</string>
@@ -474,7 +493,6 @@
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Wait for the limit to reset, or choose another account.</string>
     <string name="core_worktree_management">Worktree management</string>
     <string name="core_you_don_t_have_access_to_this_resource">You don\'t have access to this resource.</string>
-    <string name="core_you_reached_the_provider_usage_limit">You reached the provider usage limit.</string>
     <string name="dark">Dark</string>
     <string name="days_short">%1$sd</string>
     <string name="decision_failed">Your answer was not delivered. Try again.</string>
@@ -575,6 +593,12 @@
     <string name="folders_failed">The projects could not be loaded</string>
     <string name="folders_none">This computer has no projects yet</string>
     <string name="go_on">Continue</string>
+    <string name="go_on_again">Retry</string>
+    <string name="go_on_other">Continue in another model</string>
+    <string name="go_on_reset">Continue when the limit resets</string>
+    <string name="goes_on_at">Continues at %1$s</string>
+    <string name="goes_on_day">Continues %1$s at %2$s</string>
+    <string name="goes_on_tomorrow">Continues tomorrow at %1$s</string>
     <string name="home_empty">No tasks yet</string>
     <string name="home_empty_how">Write below what you want done. It starts on %1$s.</string>
     <plurals name="hours_ago">
@@ -604,6 +628,9 @@
     <string name="later_messages">Delivered next</string>
     <string name="licenses">Licenses</string>
     <string name="light">Light</string>
+    <string name="limit_reached">You reached the %1$s usage limit.</string>
+    <string name="limit_reached_any">You reached the provider usage limit.</string>
+    <string name="limit_resets">Resets at %1$s.</string>
     <string name="loading">Loading</string>
     <string name="local_network">Allow access to the local network</string>
     <string name="local_network_off">This app may not use the local network</string>
@@ -624,12 +651,17 @@
         <item quantity="other">%1$d min ago</item>
     </plurals>
     <string name="minutes_short">%1$sm</string>
+    <string name="models_failed">Couldn\'t load models</string>
+    <string name="models_none">No models are available.</string>
     <string name="must_connect_anew">Needs to be connected again</string>
     <string name="name">Name</string>
     <string name="network_request">Network request</string>
     <string name="new_task">New task</string>
     <string name="no_network">This phone has no network connection</string>
     <string name="no_project">No project</string>
+    <string name="no_way_model">The conversation cannot continue in this model. Choose another one.</string>
+    <string name="no_way_nothing">Unable to resume this turn. Check its status or send a new message.</string>
+    <string name="no_way_planned">This turn cannot be resumed automatically. Send a new message to continue.</string>
     <string name="not_now">Not now</string>
     <string name="note_ended">Task finished</string>
     <string name="note_failed">Task failed</string>
@@ -638,6 +670,7 @@
     <string name="note_file_lost">Some files didn’t get through</string>
     <string name="note_file_lost_coming">Not received</string>
     <string name="note_file_lost_going">Not sent</string>
+    <string name="note_limit">Task stopped at a usage limit</string>
     <string name="note_question">A question is waiting for your answer</string>
     <string name="note_request">A request is waiting for your approval</string>
     <string name="notifications">Notifications</string>
@@ -805,6 +838,7 @@
     <string name="todo_done_of">Steps done: %1$s of %2$s</string>
     <string name="todo_dropped">Dropped step</string>
     <string name="todo_stopped">Stopped</string>
+    <string name="tomorrow_at">Tomorrow %1$s</string>
     <string name="try_again">Try again</string>
     <string name="turn_cancelled">Cancelled</string>
     <string name="turn_cancelled_after">Cancelled after %1$s</string>
@@ -815,6 +849,7 @@
     <string name="use_of_computer">Use of the screen, mouse and keyboard</string>
     <string name="version">Version</string>
     <string name="version_there">Coy version</string>
+    <string name="wait_not_cancelled">Could not cancel. Try again.</string>
     <string name="waiting_answer">Waiting for your answer</string>
     <string name="waiting_approval">Waiting for approval</string>
     <string name="waiting_for_you">Waiting for you</string>

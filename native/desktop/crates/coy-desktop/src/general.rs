@@ -20,6 +20,7 @@ use crate::command_shell::{self, ShellGroup};
 use crate::confirm::{self, Question};
 use crate::connection::Core;
 use crate::context_settings::ContextSizes;
+use crate::gecko_settings;
 use crate::model_picker::{Models, Names};
 use crate::network::NetworkGroup;
 use crate::prefs::Prefs;
@@ -32,7 +33,7 @@ use crate::task_folder::list::TaskFolders;
 use crate::theme::AppTheme;
 use crate::when_stopped;
 use crate::widgets::{self, Look};
-use crate::workbench::page;
+use crate::workbench::page::{self, gecko::Gecko};
 
 /// The switches of the core's compaction settings: the field, the title and what it does. Both are on when they were never set.
 const COMPACTION: [(&str, &str, &str); 2] = [
@@ -85,6 +86,10 @@ impl GeneralPanel {
         let cache = cx.new(|cx| CacheGroup::new(None, cx));
         cx.observe(&cache, |_, _, cx| cx.notify()).detach();
         standby::follow(cx).into_iter().for_each(Subscription::detach);
+        let gecko = Gecko::shared(cx);
+        cx.observe(&gecko, |_, _, cx| cx.notify()).detach();
+        // The sites that open with Gecko are among them.
+        cx.observe_global::<Prefs>(|_, cx| cx.notify()).detach();
         let sizes = cx.new(|cx| ContextSizes::new(None, cx));
         let folders = cx.new(|cx| TaskFolders::new(None, cx));
         let (about, network, shell, sessions) = (None, None, None, None);
@@ -215,7 +220,7 @@ impl GeneralPanel {
         cx.notify();
     }
 
-    /// The page tab: whether it opens the web, and what its pages have stored.
+    /// The page tab: whether it opens the web, the Gecko engine, and what its pages have stored.
     fn page_tab(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let switch = Switch::new("web-in-tab").checked(!Prefs::get(cx).web_in_browser).on_click(cx.listener(|_, on: &bool, _, cx| {
             Prefs::update(cx, |prefs| prefs.web_in_browser = !*on);
@@ -236,8 +241,9 @@ impl GeneralPanel {
         });
         let said = (self.data == SiteData::Gone).then(|| div().text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "Cleared")));
         let button = h_flex().gap(px(10.)).children(said).child(button);
-        let rows =
-            vec![widgets::setting(t(cx, WEB.0), Some(t(cx, WEB.1)), switch, false, app), widgets::setting(t(cx, title), Some(t(cx, help)), button, true, app)];
+        let web = widgets::setting(t(cx, WEB.0), Some(t(cx, WEB.1)), switch, false, app);
+        let clear = widgets::setting(t(cx, title), Some(t(cx, help)), button, true, app);
+        let rows = [web].into_iter().chain(gecko_settings::row(app, cx)).chain([clear]).collect();
         widgets::group(t(cx, "Page tab"), None, rows, app)
     }
 

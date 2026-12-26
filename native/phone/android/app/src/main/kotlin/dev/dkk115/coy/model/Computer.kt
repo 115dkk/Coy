@@ -100,6 +100,8 @@ data class Session(
     val doing: Doing? = null,
     /** How far it is with its steps, while it works and where that is told. */
     val far: HowFar? = null,
+    /** A limit has stopped it, and this is when the computer goes on with it by itself. */
+    val goesOnAt: Long? = null,
 )
 
 enum class WaitsFor { Approval, Answer }

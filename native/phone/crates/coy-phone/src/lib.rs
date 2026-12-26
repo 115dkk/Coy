@@ -24,11 +24,11 @@ pub use files::{
     CoreFiles, DrawerFailure, FileDesk, FileDrawer, FileEdit, FileItem, FileProblem, FileState, FileWay, FilesObserver, LandedFile, NewFile, new_file_id,
 };
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
-pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, Verdict};
+pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
     AmountKind, Answer, Change, ChangeLine, Choice, Closing, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Hunk, Lasting,
-    LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, PromptFile,
-    Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage,
+    LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, PromptFile,
+    Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -159,7 +159,7 @@ const BEAT: Duration = Duration::from_millis(30);
 async fn tell(mut updates: Updates, phone: &str, observer: &dyn PhoneObserver) -> Result<(), ObserverFailure> {
     while let Some(update) = updates.next().await {
         let streams = matches!(update, coy_phone_core::Update::Conversation { .. });
-        observer.updated(PhoneUpdate::of(update, phone))?;
+        observer.updated(PhoneUpdate::of(update, phone, &|provider| updates.provider_name(provider)))?;
         if streams {
             tokio::time::sleep(BEAT).await;
         }
@@ -337,6 +337,42 @@ impl CoreConnection {
     pub async fn set_context_size(&self, session: String, tokens: i64) -> Result<(), PhoneFailure> {
         let connection = self.connection.clone();
         run(async move { connection.set_context_size(&session, tokens).await }).await
+    }
+
+    /// Reads what decides which ways on an open conversation has that a limit has stopped, for whoever looks at it. They come with its state.
+    pub async fn look_for_ways(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.look_for_ways(&session).await }).await
+    }
+
+    /// The models that a conversation can go on in that a limit has stopped: without those that the limit is for, and those whose own is used up.
+    pub async fn models_to_go_on(&self, session: String) -> Result<Vec<Provider>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.models_to_go_on(&session).await }).await?.into_iter().map(Into::into).collect())
+    }
+
+    /// Has the stopped `turn` go on in the model that the conversation has. None when it does.
+    pub async fn go_on(&self, session: String, turn: String) -> Result<Option<NoWay>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.go_on(&session, &turn).await }).await?.map(Into::into))
+    }
+
+    /// Has it go on in another model, which the conversation keeps.
+    pub async fn go_on_in(&self, session: String, turn: String, provider: String, model: String) -> Result<Option<NoWay>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.go_on_in(&session, &turn, &provider, &model).await }).await?.map(Into::into))
+    }
+
+    /// Has the core go on by itself once the limit starts anew. When that is comes with the conversation's state.
+    pub async fn go_on_later(&self, session: String) -> Result<Option<NoWay>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.go_on_later(&session).await }).await?.map(Into::into))
+    }
+
+    /// The core is not to go on by itself.
+    pub async fn stop_waiting(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.stop_waiting(&session).await }).await
     }
 
     /// The projects of the core, to start a task in.

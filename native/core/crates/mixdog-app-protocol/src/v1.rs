@@ -162,10 +162,14 @@ pub struct ServerCapabilities {
     /// and the connection is a desktop of this computer. `browser` above says nothing of it. Absent from a core that predates it.
     #[serde(default = "no_browser_engine")]
     pub browser_engine: CapabilityState,
+    /// Whether this desktop can use Gecko. The download itself may still be absent.
+    #[serde(default = "no_browser_engine")]
+    pub browser_gecko: CapabilityState,
 }
 
 /// The detail of `capabilities.browserEngine` and of a refused `browser/surface/attach` where no engine is installed.
 pub const ENGINE_NOT_INSTALLED: &str = "notInstalled";
+pub const GECKO_NOT_INSTALLED: &str = "geckoNotInstalled";
 /// The detail of `capabilities.browserEngine` for a connection that is no desktop of this computer.
 pub const ENGINE_NOT_LOCAL: &str = "notLocal";
 
