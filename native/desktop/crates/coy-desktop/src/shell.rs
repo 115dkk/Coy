@@ -71,6 +71,7 @@ mod task_folders;
 mod ultracode_switch;
 mod update_mark;
 mod was_open;
+mod ways_on;
 
 pub use task_folders::{
     delete_task_folder, folder_settings_changed, go_on_with, look_at_project, open_session, open_worked_session, session_in, title_of_folder, worker_of,
@@ -173,6 +174,7 @@ pub struct Shell {
     /// Routes picked for open sessions that the core has not answered yet.
     picked: HashMap<String, RoutePick>,
     switches: ultracode_switch::Switches,
+    asked: ways_on::Asked,
     /// Approvals answered here and not yet resolved by the core.
     answering: HashSet<String>,
     /// The cards of the pending questions, by their requests: each keeps what was picked in it.
@@ -274,6 +276,7 @@ impl Shell {
             connected: Vec::new(),
             picked: HashMap::new(),
             switches: Default::default(),
+            asked: Default::default(),
             answering: HashSet::new(),
             questions: HashMap::new(),
             stopping: HashSet::new(),
@@ -317,6 +320,7 @@ impl Shell {
         self.answering.clear();
         self.going_back.forget();
         self.switches.forget();
+        self.asked.forget();
         self.notice = None;
         self.wizard = None;
         if let Some(settings) = &self.settings {
@@ -620,8 +624,13 @@ impl Shell {
             cx.notify();
         }
         // Their steps come several times a second, and nothing else of the window goes by them.
-        if batch.runs || batch.everything || batch.threads.values().any(|delta| delta.structure) {
+        let structure = batch.everything || batch.threads.values().any(|delta| delta.structure);
+        if batch.runs || structure {
             self.sync_runs(cx);
+        }
+        // The end of a turn may come before or after the word that nothing goes on any more.
+        if structure {
+            self.sync_ways(cx);
         }
     }
 
@@ -866,6 +875,7 @@ impl Shell {
                 });
             }
         }
+        self.sync_ways(cx);
     }
 
     fn make_tab(&mut self, thread_id: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Tab {
@@ -929,8 +939,11 @@ impl Shell {
             // A conversation always has a model.
             PickerEvent::Unset => {}
         }));
+        self._subscriptions.push(Self::follow_going_on(&picker, cx));
         let strip = composer.read(cx).runs().clone();
         self._subscriptions.push(Self::follow_strip(&strip, window, cx));
+        let wait = composer.read(cx).wait().clone();
+        self._subscriptions.push(Self::follow_wait(&wait, cx));
         let goal = composer.read(cx).goal().clone();
         self._subscriptions.push(Self::follow_goal(&goal, window, cx));
         let kept = match &thread_id {
@@ -974,6 +987,7 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_limits(cx));
                 }
             }
+            TranscriptEvent::GoOn { turn, way } => this.take_way(transcript, turn.clone(), *way, window, cx),
             TranscriptEvent::GoBack(point) => this.go_back(transcript.read(cx).thread_id().to_owned(), point.clone(), false, window, cx),
             TranscriptEvent::BranchOff(point) => this.branch_off(transcript.read(cx).thread_id().to_owned(), point.clone(), window, cx),
             TranscriptEvent::ChangeTurn { end, checkpoint, again } => {

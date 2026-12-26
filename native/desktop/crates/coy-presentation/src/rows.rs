@@ -20,6 +20,7 @@ use crate::jobs::{Agent, Board, Job, JobState, Lives};
 use crate::sent_files::{Deliveries, SentCard, names_in_call};
 use crate::steps::Deed;
 use crate::ultracode::{RunCard, Runs, name_in_call};
+use crate::ways_on::Stop;
 
 /// Display fields shared by ordinary and aggregate cards.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -190,6 +191,10 @@ pub struct Failure {
     /// What the provider said, when it says more.
     pub details: String,
     pub remedy: Option<Remedy>,
+    /// What stopped a turn that can go on.
+    pub stop: Option<Box<Stop>>,
+    /// The provider was busy or out of reach, so that the same may go through a moment later.
+    pub passes: bool,
 }
 
 /// What a provider says of why its policy has refused a request, by its code, where it says more than that. (The phone takes these sentences too:
@@ -229,7 +234,9 @@ impl Failure {
             "quota" => Some(Remedy::Usage),
             _ => cyber.then_some(Remedy::Daybreak),
         };
-        Some(Failure { summary, recovery, params, details, remedy })
+        // The model calls more than these worth another try: those that the person has something to do about first, and any that it does not know.
+        let passes = known.retryable && known.kind != "reauth" && matches!(known.provider_kind, "transient" | "overloaded" | "rate_limited");
+        Some(Failure { summary, recovery, params, details, remedy, stop: None, passes })
     }
 }
 
@@ -451,10 +458,13 @@ impl Row {
                 (card.run, card.sent) = (about_run.map(Box::new), sent.map(Box::new));
                 Self::ToolCall { meta: common(meta), name, card, verdict }
             }
-            ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, detail, error_details, error_kind, .. } => {
-                let failed = (status == TurnEndStatus::Failed)
-                    .then(|| Failure::read(detail.as_deref(), error_details.as_deref(), error_kind.map(Json::Object), meta.at));
-                let failure = failed.flatten().map(Box::new);
+            ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, detail, error_details, error_kind, quota, .. } => {
+                let (kind, quota) = (error_kind.map(Json::Object), quota.map(Json::Object));
+                let failed = (status == TurnEndStatus::Failed).then(|| Failure::read(detail.as_deref(), error_details.as_deref(), kind.clone(), meta.at));
+                let failure = failed.flatten().map(|failure| {
+                    let stop = Stop::read(&meta, checkpoint_id.as_deref(), kind.as_ref().unwrap_or(&Json::Null), quota.as_ref(), failure.passes);
+                    Box::new(Failure { stop: stop.map(Box::new), ..failure })
+                });
                 let tool_count = meta.ext.get("toolCount").and_then(Json::as_u64);
                 Self::TurnEnd { meta: common(meta), status, elapsed_ms, checkpoint_id, changes, tool_count, failure }
             }

@@ -6,7 +6,8 @@ use coy_i18n::{Arg, Locale, Strings};
 use serde_json::Value;
 
 use super::cron::CronExpr;
-use super::zone::{self, ScheduleZone};
+use super::zone;
+pub use super::zone::ScheduleZone;
 
 /// The days of a week that are meant, Monday first.
 pub type Week = [bool; 7];
@@ -278,8 +279,15 @@ pub fn day_and_time(strings: &Strings, at: DateTime<Utc>, now: DateTime<Utc>, zo
         0 => by_day("Today {{time}}"),
         1 => by_day("Tomorrow {{time}}"),
         -1 => by_day("Yesterday {{time}}"),
-        2..=6 => format!("{} {time}", strings.t(DAYS[at.weekday().num_days_from_monday() as usize])),
-        _ => format!("{} {time}", at.format("%Y-%m-%d")),
+        away => format!("{} {time}", far_day(strings, at.date_naive(), away)),
+    }
+}
+
+/// A day that is neither today nor next to it, but so many days `away`: by its name while that is near, and by the date otherwise.
+pub fn far_day(strings: &Strings, day: NaiveDate, away: i64) -> String {
+    match away {
+        2..=6 => strings.t(DAYS[day.weekday().num_days_from_monday() as usize]).into_owned(),
+        _ => day.format("%Y-%m-%d").to_string(),
     }
 }
 

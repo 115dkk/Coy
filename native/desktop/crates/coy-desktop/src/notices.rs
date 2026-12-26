@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use coy_i18n::{Arg, Strings};
-use coy_presentation::{Failure, Notice};
+use coy_presentation::{Failure, Notice, Remedy, Stop, StoppedBy};
 use gpui_kit::Global;
 
 use crate::model_picker::{ModelChoice, Names};
-use crate::strings::WIRE;
+use crate::strings::{WIRE, moment};
 
 /// A code, what must stand in the notice's names, and the phrase.
 type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static str);
@@ -371,6 +371,61 @@ pub fn failure(strings: &Strings, failure: &Failure) -> String {
     if recovery.is_empty() { summary } else { format!("{summary} {}", strings.t_with(recovery, &args)) }
 }
 
+/// Why a turn stopped that can go on, and what else the provider said of it. What to do stands below it on buttons, so it is not said.
+pub fn stopped(strings: &Strings, failure: &Failure, stop: &Stop, called: Option<&Called>, now: i64) -> (String, Option<String>) {
+    let details = Some(failure.details.trim()).filter(|details| !details.is_empty()).map(str::to_owned);
+    match &stop.by {
+        // The other stops of an account, as one without credits, are no limit that starts anew.
+        StoppedBy::Limit(spent) if failure.remedy == Some(Remedy::Usage) => {
+            let reached = match called.and_then(|called| called.providers.get(&spent.provider)) {
+                Some(name) => strings.t_with("You reached the {{provider}} usage limit.", &[("provider", Arg::Str(name))]),
+                None => strings.t("You reached the provider usage limit.").into_owned(),
+            };
+            let resets = spent.until.filter(|at| *at > now).and_then(|at| moment(strings, at, now));
+            let resets = resets.map(|time| strings.t_with("Resets at {{time}}.", &[("time", Arg::Str(&time))]));
+            ([reached].into_iter().chain(resets).collect::<Vec<_>>().join(" "), details)
+        }
+        StoppedBy::Limit(_) => (self::failure(strings, failure), details),
+        StoppedBy::PassingError => {
+            // `(UND_ERR_SOCKET)`, which says nothing to a person.
+            let bare = failure.summary.trim_end_matches('.');
+            // Of the refusals only one for too many requests passes.
+            let bare = if bare == "The provider rejected this request" { LIMITING } else { bare };
+            let known = [bare, bare.split_once(" (").map_or(bare, |(sentence, _)| sentence)].into_iter().find(|sentence| PASSING.contains(sentence));
+            // How long the provider wants one to wait is the one that says more than the button.
+            let advice = [
+                "Try again in a moment.",
+                "Try again in a moment, or switch to another model.",
+                "Check the connection, then try again.",
+                "Review the details, then try again.",
+            ];
+            let advice = advice.contains(&failure.recovery.as_str());
+            let failed = |summary: &str| {
+                let recovery = if advice { String::new() } else { failure.recovery.clone() };
+                self::failure(strings, &Failure { summary: format!("{summary}."), recovery, ..failure.clone() })
+            };
+            match known {
+                Some(sentence) => (failed(sentence), details),
+                None if failure.recovery.is_empty() => (failed(UNAVAILABLE), details.or_else(|| Some(failure.summary.clone()))),
+                None => (self::failure(strings, failure), details),
+            }
+        }
+    }
+}
+
+const UNAVAILABLE: &str = "Provider is temporarily unavailable";
+const LIMITING: &str = "The provider is temporarily limiting requests";
+
+/// What the core says of an error that may pass, without the code that it may have behind it. For any other, as a bare 500, [`UNAVAILABLE`] is said.
+const PASSING: [&str; 6] = [
+    UNAVAILABLE,
+    "Connection to the provider was lost",
+    "Could not reach the provider",
+    "The provider did not respond in time",
+    "The provider is busy right now",
+    LIMITING,
+];
+
 /// The session went on with another model by itself, which the transcript marks as it marks a switch by the person.
 pub fn is_route_change(notice: &Notice) -> bool {
     matches!(notice.code.as_deref(), Some("route-switched" | "route-recovered"))
@@ -416,7 +471,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use coy_presentation::{Failure, Notice};
 
-    use super::{Called, PHRASES, failure, failure_reason, route_reason, text};
+    use super::{Called, PASSING, PHRASES, failure, failure_reason, route_reason, stopped, text};
     use crate::model_picker::{ModelChoice, Names};
 
     fn notice(code: &str, params: &[(&str, &str)]) -> Notice {
@@ -528,6 +583,41 @@ mod tests {
         assert_eq!(said("No first response within 30s.", "", &[]), "No first response within 30s.");
     }
 
+    /// The ends are as the core stores them, and what stands below them on buttons is not said once more.
+    #[test]
+    fn a_stop_that_can_go_on_says_why_and_no_more() {
+        let ko = Strings::new(Locale::Ko);
+        let called = Called { providers: Names::new([("anthropic-oauth".to_owned(), "Claude".to_owned())].into()), ..Called::default() };
+        let now = 1_798_239_816_861;
+        let said = |kind: &str, status: u16, detail: &str, details: &str, reset_at: Option<i64>| {
+            let quota = (kind == "quota_exhausted").then(|| serde_json::json!({ "provider": "anthropic-oauth", "model": "m", "resetAt": reset_at }));
+            let end = serde_json::json!({
+                "type": "turnEnd", "id": "e", "status": "failed", "elapsedMs": 1, "detail": detail, "errorDetails": details, "quota": quota,
+                "errorKind": { "kind": kind, "status": status, "resetAt": reset_at },
+                "meta": { "at": now, "provider": "anthropic-oauth", "ext": { "attemptId": "a" } },
+            });
+            let Some(coy_presentation::Row::TurnEnd { failure: Some(failure), .. }) = coy_presentation::Row::read(&end) else { panic!("{end}") };
+            stopped(&ko, &failure, failure.stop.as_ref().unwrap(), Some(&called), now)
+        };
+        let limit = |reset_at| said("quota_exhausted", 429, "Provider usage limit reached.", "Anthropic OAuth API 429 quota/rate limit", reset_at);
+        let (words, details) = limit(Some(now + 60_000));
+        assert!(words.starts_with("Claude 사용 한도에 도달했습니다. ") && words.ends_with("에 초기화됩니다."), "{words}");
+        assert_eq!(details, None);
+        for over in [Some(now - 60_000), None] {
+            assert_eq!(limit(over).0, "Claude 사용 한도에 도달했습니다.");
+        }
+        let lost = said("transient", 0, "Connection to the provider was lost (UND_ERR_SOCKET).", "Connection error.", None);
+        assert_eq!(lost.0, "프로바이더 연결이 끊어졌습니다.");
+        let broken = said("transient", 500, "Anthropic OAuth API 500", "Anthropic OAuth API 500", None);
+        assert_eq!(broken, ("프로바이더를 일시적으로 사용할 수 없습니다.".to_owned(), Some("Anthropic OAuth API 500".to_owned())));
+        let busy = said("overloaded", 529, "Provider is busy at capacity.", "Anthropic OAuth API 529", None);
+        assert_eq!(busy, ("프로바이더 서버가 혼잡합니다.".to_owned(), None));
+        let many = said("rate_limited", 429, "The provider rejected this request (HTTP 429)", "Anthropic OAuth API 429 request rejected retryAfter=37s", None);
+        assert_eq!(many.0, "프로바이더에서 일시적으로 요청을 제한하고 있습니다.");
+        let unreached = said("transient", 0, "Could not reach the provider (ENOTFOUND).", "getaddrinfo ENOTFOUND api.anthropic.com", None);
+        assert_eq!(unreached.0, "프로바이더에 연결할 수 없습니다.");
+    }
+
     #[test]
     fn every_phrase_and_reason_is_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
@@ -541,6 +631,9 @@ mod tests {
         let reasons = reasons.map(route_reason).into_iter().chain(failures.iter().map(|reason| failure_reason(reason).expect(reason)));
         for phrase in PHRASES.iter().map(|(.., phrase)| *phrase).chain(reasons) {
             assert_ne!(ko.t(phrase), phrase);
+        }
+        for sentence in PASSING.map(|sentence| format!("{sentence}.")) {
+            assert_ne!(failure(&ko, &Failure { summary: sentence.clone(), ..Failure::default() }), sentence);
         }
     }
 }
