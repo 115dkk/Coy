@@ -324,7 +324,10 @@ impl HookBus {
                 self.emit("hook:error", json!({"name": error_name, "error": failure.text()}));
                 self.tell(&payload["session_id"], event, one.handler, &failure, refused);
                 if refused {
-                    agg.fail_closed(event, &failure.text());
+                    // Another part of this call may have been refused already, with a better reason.
+                    if !agg.blocked {
+                        agg.fail_closed(event, &failure.text());
+                    }
                     return agg;
                 }
                 if !failure.answered {

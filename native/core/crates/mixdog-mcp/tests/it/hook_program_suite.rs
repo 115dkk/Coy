@@ -286,6 +286,16 @@ async fn a_hook_that_names_a_pipe_does_not_wait_for_a_writer() {
     assert!(reason.ends_with("the hook guard may not be executed"), "{reason}");
 }
 
+/// A call that is several in Claude Code's terms is asked about for each of them, and a refusal of one is not covered by a failure of
+/// the next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failure_does_not_take_the_place_of_a_refusal() {
+    let rig = Rig::new();
+    rig.plugin(".claude-plugin/plugin.json", &[refusing("not this file"), missing(json!({"onFailure": "block"}))]);
+    let outcome = rig.call_of("s", "read", json!({"path": ["a", "b"]})).await.unwrap();
+    assert_eq!((outcome.action, outcome.reason.as_deref()), ("deny", Some("not this file")));
+}
+
 /// `bin/guard` with `args` starts `bin/guard.exe` on Windows, also where a `guard` for another system lies beside it: one hooks
 /// file serves both.
 #[cfg(windows)]
