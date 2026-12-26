@@ -310,7 +310,7 @@
   "this_phone": "Dieses Gerät",
   "to_end": "Zum Ende",
   "unlock": "Entsperren",
-  "unreachable_why": "Prüfen Sie, ob der Computer eingeschaltet ist. Damit die Verbindung aus einem anderen Netzwerk klappt, öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und schalten Sie „Verbindung aus anderen Netzwerken“ ein.",
+  "unreachable_why": "Prüfen Sie, ob der Computer eingeschaltet ist. Damit die Verbindung aus einem anderen Netzwerk klappt, öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und schalten Sie „Verbindung aus anderen Netzwerken“ ein. Öffnen Sie dann diese App einmal, wenn beide Geräte im selben WLAN sind.",
   "use_of_computer": "Bildschirm, Maus und Tastatur verwenden",
   "version_there": "Coy-Version",
   "wait_not_cancelled": "Abbrechen nicht möglich. Versuchen Sie es erneut.",

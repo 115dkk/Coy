@@ -818,7 +818,7 @@
     <string name="turn_complete">完了</string>
     <string name="turn_worked">%1$s 作業しました</string>
     <string name="unlock">ロックを解除</string>
-    <string name="unreachable_why">コンピューターの電源が入っているか確認してください。別のネットワークから接続するには、コンピューターの Coy で「設定」›「スマートフォン」を開き、「ほかのネットワークからも接続」をオンにしてください。</string>
+    <string name="unreachable_why">コンピューターの電源が入っているか確認してください。別のネットワークから接続するには、コンピューターの Coy で「設定」›「スマートフォン」を開き、「ほかのネットワークからも接続」をオンにしてください。その後、コンピューターと同じ Wi-Fi に接続して、このアプリを一度開いてください。</string>
     <string name="use_of_computer">画面、マウス、キーボードの使用</string>
     <string name="version">バージョン</string>
     <string name="version_there">Coy のバージョン</string>

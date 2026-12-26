@@ -858,7 +858,7 @@
     <string name="turn_complete">Complete</string>
     <string name="turn_worked">Worked for %1$s</string>
     <string name="unlock">Unlock</string>
-    <string name="unreachable_why">Check that the computer is on. To connect from another network, open Settings › Phone in Coy on the computer and turn on “Connect from other networks”.</string>
+    <string name="unreachable_why">Check that the computer is on. To connect from another network, open Settings › Phone in Coy on the computer and turn on “Connect from other networks”. Then open this app once in the same Wi-Fi.</string>
     <string name="use_of_computer">Use of the screen, mouse and keyboard</string>
     <string name="version">Version</string>
     <string name="version_there">Coy version</string>

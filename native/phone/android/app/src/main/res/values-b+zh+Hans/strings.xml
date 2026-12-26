@@ -818,7 +818,7 @@
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
     <string name="unlock">解锁</string>
-    <string name="unreachable_why">请确认电脑已开机。要从其他网络连接，请在电脑上的 Coy 中打开“设置” › “手机”，然后开启“允许从其他网络连接”。</string>
+    <string name="unreachable_why">请确认电脑已开机。要从其他网络连接，请在电脑上的 Coy 中打开“设置” › “手机”，然后开启“允许从其他网络连接”。然后让手机和电脑连上同一个 Wi-Fi 网络，再打开一次此应用。</string>
     <string name="use_of_computer">使用屏幕、鼠标和键盘</string>
     <string name="version">版本</string>
     <string name="version_there">Coy 版本</string>

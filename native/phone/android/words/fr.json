@@ -322,7 +322,7 @@
   "this_phone": "Ce téléphone",
   "to_end": "Aller à la fin",
   "unlock": "Déverrouiller",
-  "unreachable_why": "Vérifiez que l’ordinateur est allumé. Pour vous connecter depuis un autre réseau, ouvrez Réglages › Téléphone dans Coy sur l’ordinateur et activez « Connexion depuis d’autres réseaux ».",
+  "unreachable_why": "Vérifiez que l’ordinateur est allumé. Pour vous connecter depuis un autre réseau, ouvrez Réglages › Téléphone dans Coy sur l’ordinateur et activez « Connexion depuis d’autres réseaux ». Ouvrez ensuite cette application une fois sur le même réseau Wi-Fi que l’ordinateur.",
   "use_of_computer": "Utilisation de l’écran, de la souris et du clavier",
   "version_there": "Version de Coy",
   "wait_not_cancelled": "L’annulation a échoué. Réessayez.",

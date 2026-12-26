@@ -938,7 +938,7 @@
     <string name="turn_complete">Завершить</string>
     <string name="turn_worked">Работа заняла %1$s</string>
     <string name="unlock">Разблокировать</string>
-    <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей».</string>
+    <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей». Затем один раз откройте это приложение, когда телефон и компьютер подключены к одной сети Wi-Fi.</string>
     <string name="use_of_computer">Использование экрана, мыши и клавиатуры</string>
     <string name="version">Версия</string>
     <string name="version_there">Версия Coy</string>

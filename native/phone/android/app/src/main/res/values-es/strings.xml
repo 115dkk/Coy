@@ -898,7 +898,7 @@
     <string name="turn_complete">Completar</string>
     <string name="turn_worked">Trabajó durante %1$s</string>
     <string name="unlock">Desbloquear</string>
-    <string name="unreachable_why">Comprueba que el equipo esté encendido. Para conectarte desde otra red, abre Coy en el equipo, ve a Configuración › Teléfono y activa «Conectar desde otras redes».</string>
+    <string name="unreachable_why">Comprueba que el equipo esté encendido. Para conectarte desde otra red, abre Coy en el equipo, ve a Configuración › Teléfono y activa «Conectar desde otras redes». Luego abre esta app una vez en la misma red wifi que el equipo.</string>
     <string name="use_of_computer">Uso de la pantalla, el ratón y el teclado</string>
     <string name="version">Versión</string>
     <string name="version_there">Versión de Coy</string>

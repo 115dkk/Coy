@@ -818,7 +818,7 @@
     <string name="turn_complete">완료</string>
     <string name="turn_worked">%1$s 동안 작업함</string>
     <string name="unlock">잠금 해제</string>
-    <string name="unreachable_why">컴퓨터가 켜져 있는지 확인하세요. 다른 네트워크에서 연결하려면 컴퓨터의 Coy에서 설정 › 휴대폰을 열고 ‘다른 네트워크에서도 연결’을 켜야 합니다.</string>
+    <string name="unreachable_why">컴퓨터가 켜져 있는지 확인하세요. 다른 네트워크에서 연결하려면 컴퓨터의 Coy에서 설정 › 휴대폰을 열고 ‘다른 네트워크에서도 연결’을 켠 뒤, 같은 Wi-Fi에서 이 앱을 한 번 열어야 합니다.</string>
     <string name="use_of_computer">화면, 마우스, 키보드 사용</string>
     <string name="version">버전</string>
     <string name="version_there">Coy 버전</string>

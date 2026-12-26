@@ -322,7 +322,7 @@
   "this_phone": "Este celular",
   "to_end": "Ir para o fim",
   "unlock": "Desbloquear",
-  "unreachable_why": "Confira se o computador está ligado. Para se conectar a partir de outra rede, abra Configurações › Celular no Coy do computador e ative “Conectar a partir de outras redes”.",
+  "unreachable_why": "Confira se o computador está ligado. Para se conectar a partir de outra rede, abra Configurações › Celular no Coy do computador e ative “Conectar a partir de outras redes”. Depois, abra este app uma vez na mesma rede Wi-Fi do computador.",
   "use_of_computer": "Uso da tela, do mouse e do teclado",
   "version_there": "Versão do Coy",
   "wait_not_cancelled": "Não foi possível cancelar. Tente novamente.",

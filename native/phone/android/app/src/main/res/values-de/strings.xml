@@ -858,7 +858,7 @@
     <string name="turn_complete">Abschließen</string>
     <string name="turn_worked">Gearbeitet für %1$s</string>
     <string name="unlock">Entsperren</string>
-    <string name="unreachable_why">Prüfen Sie, ob der Computer eingeschaltet ist. Damit die Verbindung aus einem anderen Netzwerk klappt, öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und schalten Sie „Verbindung aus anderen Netzwerken“ ein.</string>
+    <string name="unreachable_why">Prüfen Sie, ob der Computer eingeschaltet ist. Damit die Verbindung aus einem anderen Netzwerk klappt, öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und schalten Sie „Verbindung aus anderen Netzwerken“ ein. Öffnen Sie dann diese App einmal, wenn beide Geräte im selben WLAN sind.</string>
     <string name="use_of_computer">Bildschirm, Maus und Tastatur verwenden</string>
     <string name="version">Version</string>
     <string name="version_there">Coy-Version</string>
