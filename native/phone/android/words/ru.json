@@ -34,6 +34,8 @@
   "computer_must_update_why": "Приложение не может подключиться к Coy {{version}}.",
   "computer_removed_phone": "На компьютере «{{computer}}» этот телефон удалили из списка устройств",
   "computer_removed_phone_why": "Чтобы продолжить работу, заново подключите телефон в Coy на компьютере.",
+  "computer_settings": "Настройки этого компьютера",
+  "computer_settings_old": "Установленная там версия не позволяет менять настройки с телефона.",
   "computers": {
     "one": "{{count}} компьютер",
     "few": "{{count}} компьютера",

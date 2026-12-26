@@ -32,7 +32,11 @@ enum class NoWay {
     Model,
 }
 
-/** The models of a provider that a stopped conversation can go on in. */
+/** The models of a provider that a stopped conversation can go on in, or that a setting can have. */
 data class ModelGroup(val provider: String, val name: String, val models: List<ModelName>)
 
-data class ModelName(val id: String, val name: String)
+/** [efforts]: how much it can be told to think, by the ids of the core. None where it cannot be told, or where nobody chooses it. */
+data class ModelName(val id: String, val name: String, val efforts: List<String> = emptyList())
+
+/** A model that was chosen, by the ids of the core. [effort]: null leaves it to the computer. */
+data class ModelChoice(val provider: String, val model: String, val effort: String? = null)

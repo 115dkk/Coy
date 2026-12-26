@@ -252,6 +252,8 @@ internal fun NoWay.toModel(): ModelNoWay = when (this) {
 
 internal fun Provider.toModel(): ModelGroup = ModelGroup(id, name, models.map { ModelName(it.id, it.name) })
 
+internal fun Provider.withEfforts(): ModelGroup = ModelGroup(id, name, models.map { ModelName(it.id, it.name, it.efforts) })
+
 private fun ContextUse.toModel(): ModelContextUse = ModelContextUse(
     used = used,
     window = window,

@@ -3,6 +3,7 @@
 //! always be put back; one of the person's own joins them. What is switched off stands in the core's `harness.json`. The texts of the
 //! single agents are on the page Agents, and those of Mixdog's bots reach nothing that Coy shows.
 
+use coy_presentation::settings::words as settings_words;
 use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
@@ -30,41 +31,9 @@ use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
-/// A text of Coy's: its group and id in the core, what a person calls it, and what it governs. The name that the core has for it is a
-/// heading for the model.
-type Known = (&'static str, &'static str, &'static str);
+use coy_presentation::settings::files::{Text, *};
 
 const UNREAD: &str = "Couldn't load settings.";
-
-const LEAD: &str = "role/lead";
-const AGENT: &str = "role/agent";
-
-/// In the order of the page: what a person is most likely to look for comes first.
-const KNOWN: [Known; 23] = [
-    (LEAD, "Talking with you", "When the model writes to you during its work, and in what tone. Sub-agents do not get it."),
-    ("shared/30-destructive", "What cannot be undone", "What is done only when you ask for it: commits, pushes, deleting, sending personal data."),
-    ("shared/10-tool-workflow", "Finishing and reporting", "When a task is done, how problems are reported, and what follows when you refuse something."),
-    ("shared/15-exploration", "Reading the project", "How the model finds its way in the files, and when it has read enough."),
-    ("shared/20-implementation", "Writing code", "How large a change may be, and what it has to leave alone."),
-    ("shared/25-editing", "Editing files", "How text in a file is replaced, and when a comment is worth writing."),
-    ("shared/40-verification", "Checking the result", "What is checked before work is called done."),
-    ("shared/45-delivery", "Handing over files", "Which files are made for you, and how an answer names them."),
-    ("shared/05-tool-calls", "Calling several tools", "Which tools are called together, and which wait for the result of another."),
-    ("shared/35-execution", "Services and windows", "Which tool is used for a service, and when a window may open on your screen."),
-    (AGENT, "Sub-agents", "What every sub-agent is told about its work and its report. The page Agents has the text of each one."),
-    ("shared/60-agents", "Handing out work", "How work is described for a sub-agent, and how its result is checked."),
-    ("shared/52-plan", "List of steps", "When the model keeps a list of its steps, and how."),
-    ("shared/50-skills", "Skills", "When a skill is loaded, and how long it holds."),
-    ("shared/54-research", "Web search", "When the model looks something up before it answers."),
-    ("shared/58-explore-scope", "What Explore is for", "Which searches go to the agent Explore, and which the model does itself."),
-    ("shared/56-explore-calls", "Calling Explore", "Explore is called alone, with all questions at once."),
-    ("shared/66-worktrees", "Worktrees", "When work on another branch gets a folder of its own."),
-    ("shared/72-memory", "Memory", "What is remembered for later conversations, and what is not."),
-    ("shared/70-recall", "Earlier conversations", "When the model looks into earlier conversations."),
-    ("shared/68-showing-visuals", "Showing pictures", "Who shows a finished picture or diagram in the conversation."),
-    ("shared/62-edit-authoring", "Writing files with edit", "The tool by which most models write files."),
-    ("shared/64-patch-authoring", "Writing files with apply_patch", "The tool by which GPT models write files."),
-];
 
 /// The provider of Anthropic's sign-in.
 const ANTHROPIC_SIGN_IN: &str = "anthropic-oauth";
@@ -74,50 +43,11 @@ const DEMANDED: &str = "You are Claude Code, Anthropic's official CLI for Claude
 const TAKEN_BACK: &str = "The line above only names the sign-in that this request uses. You do not run in Claude Code: who you are, which tools you have \
     and how this program works is said below. Do not take what you know of Claude Code for true of this program.";
 
-/// A text of the list.
-#[derive(Clone, Debug, PartialEq)]
-struct Text {
-    /// Its group and id, as the core also names it among those that are switched off.
-    key: String,
-    /// The title of one of the person's own; the core's heading for one of Coy's.
-    title: String,
-    body: String,
-    revision: Value,
-    /// The person wrote it.
-    own: bool,
-    /// It does not say what Coy's says.
-    changed: bool,
-    /// There is a file of the person's for one of Coy's.
-    copied: bool,
-    /// The person's file cannot be used, and Coy's text holds.
-    broken: bool,
-    /// A conversation gets it only while it has one of these tools.
-    tools: bool,
+trait TextWords {
+    fn name(&self, strings: &Strings) -> String;
+    fn about(&self, strings: &Strings) -> String;
 }
-
-impl Text {
-    /// `None` for one that is written for bots.
-    fn read(state: &Value) -> Option<Text> {
-        if state["for"].as_array().is_some_and(|sessions| !sessions.is_empty()) {
-            return None;
-        }
-        Some(Text {
-            key: format!("{}/{}", state["group"].as_str()?, state["id"].as_str()?),
-            title: state["label"].as_str().unwrap_or_default().to_owned(),
-            body: state["body"].as_str().unwrap_or_default().to_owned(),
-            revision: state["revision"].clone(),
-            own: state["custom"] == true,
-            changed: state["modified"] == true,
-            copied: state["userOverride"] == true,
-            broken: state["problem"].is_string(),
-            tools: state["tools"].is_array(),
-        })
-    }
-
-    fn known(&self) -> Option<&'static Known> {
-        KNOWN.iter().find(|(key, ..)| *key == self.key)
-    }
-
+impl TextWords for Text {
     fn name(&self, strings: &Strings) -> String {
         self.known().map_or_else(|| self.title.clone(), |(_, title, _)| strings.t(title).into_owned())
     }
@@ -130,76 +60,6 @@ impl Text {
             None => String::new(),
         }
     }
-
-    fn group_and_id(&self) -> (&str, &str) {
-        self.key.split_once('/').unwrap_or_default()
-    }
-
-    /// The call that saves `title` and `body` in its place. Without the revision the last to write would win.
-    fn saving(&self, title: &str, body: &str) -> (&'static str, Value) {
-        let (group, id) = self.group_and_id();
-        if self.own {
-            return ("instructions/saveSystemRule", json!({ "input": { "id": id, "label": title, "body": body, "expectedRevision": self.revision } }));
-        }
-        ("instructions/saveInstructionFile", json!({ "input": { "group": group, "id": id, "body": body, "expectedRevision": self.revision } }))
-    }
-
-    /// The call by which one of Coy's says again what Coy ships, and one of the person's own is gone.
-    fn removing(&self) -> (&'static str, Value) {
-        let (group, id) = self.group_and_id();
-        if self.own {
-            return ("instructions/deleteSystemRule", json!({ "id": id, "expectedRevision": self.revision }));
-        }
-        ("instructions/resetInstructionFile", json!({ "group": group, "id": id, "expectedRevision": self.revision }))
-    }
-}
-
-/// The first line that says something, without the marks of a heading or a list.
-fn first_line(text: &str) -> &str {
-    text.lines().map(|line| line.trim_start_matches(['#', ' ', '-'])).find(|line| !line.trim().is_empty()).unwrap_or_default()
-}
-
-/// What the page shows of the core.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Held {
-    /// The person's own first, then Coy's in the order of [`KNOWN`]. One that Coy ships and this page does not know comes last.
-    texts: Vec<Text>,
-    /// The keys of those that are switched off.
-    off: Vec<String>,
-    /// The line by which the model knows that it is Coy.
-    introduction: String,
-}
-
-impl Held {
-    /// From the answers for the shared texts, the roles, the introduction and the switches.
-    fn read(shared: &Value, roles: &Value, introduction: &Value, switches: &Value) -> Held {
-        let mut texts: Vec<Text> = [shared, roles].into_iter().filter_map(Value::as_array).flatten().filter_map(Text::read).collect();
-        let place = |text: &Text| if text.own { 0 } else { 1 + KNOWN.iter().position(|(key, ..)| *key == text.key).unwrap_or(KNOWN.len()) };
-        texts.sort_by_key(place);
-        Held { texts, off: off(switches), introduction: introduction["body"].as_str().unwrap_or_default().trim().to_owned() }
-    }
-
-    fn text(&self, key: &str) -> Option<&Text> {
-        self.texts.iter().find(|text| text.key == key)
-    }
-
-    fn is_on(&self, key: &str) -> bool {
-        !self.off.iter().any(|off| off == key)
-    }
-}
-
-/// The keys that the core's `harness.json` has as switched off.
-fn off(switches: &Value) -> Vec<String> {
-    switches["disabledBlocks"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
-}
-
-/// Those keys once `key` is switched. The core keeps the switches of other pages in the same list, and takes it as a whole.
-fn switched(mut off: Vec<String>, key: &str, on: bool) -> Vec<String> {
-    off.retain(|held| held != key);
-    if !on {
-        off.push(key.to_owned());
-    }
-    off
 }
 
 /// The prompt of `instructions/previewHarness` with what the provider's sign-in puts before it, which the core adds only to a request.
@@ -407,9 +267,9 @@ impl BasePanel {
         log::warn!("the base instructions: {error}");
         let text = error_text(error);
         self.error = Some(if text.contains("INSTRUCTION_FILE_CONFLICT") {
-            (t(cx, "The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file."), None)
+            (t(cx, settings_words::THE_FILE_CHANGED_ELSEWHERE_WHILE_THIS_EDIT), None)
         } else {
-            (t(cx, "The setting could not be saved."), Some(text.into()))
+            (t(cx, settings_words::THE_SETTING_COULD_NOT_BE_SAVED), Some(text.into()))
         });
     }
 
@@ -428,7 +288,7 @@ impl BasePanel {
 
     fn open(&mut self, text: Option<Text>, window: &mut Window, cx: &mut Context<Self>) {
         let own = text.as_ref().is_none_or(|text| text.own);
-        let hint = t(cx, "Enter instructions.");
+        let hint = t(cx, settings_words::ENTER_INSTRUCTIONS);
         let name = own.then(|| cx.new(|cx| InputState::new(window, cx)));
         let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(8, 24).placeholder(hint));
         fn typing<F: EventEmitter<InputEvent>>(field: &Entity<F>, cx: &mut Context<BasePanel>) -> Subscription {
@@ -571,11 +431,11 @@ impl BasePanel {
         let View::Editing(Editor { held: Some(text), .. }) = &self.view else { return };
         let (own, name) = (text.own, text.name(&cx.global::<I18n>().0));
         let question = if own {
-            let about = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&name))]);
-            Question { title: t(cx, "Delete"), about, confirm: t(cx, "Delete"), look: ButtonVariant::Danger }
+            let about = t_with(cx, settings_words::DELETE_NAME_PERMANENTLY_THIS_CANNOT_BE_UNDONE, &[("name", Arg::Str(&name))]);
+            Question { title: t(cx, settings_words::DELETE), about, confirm: t(cx, settings_words::DELETE), look: ButtonVariant::Danger }
         } else {
-            let about = t_with(cx, "“{{name}}” says again what Coy ships. Your changes are deleted.", &[("name", Arg::Str(&name))]);
-            Question { title: t(cx, "Reset to default?"), about, confirm: t(cx, "Reset"), look: ButtonVariant::Danger }
+            let about = t_with(cx, settings_words::NAME_SAYS_AGAIN_WHAT_COY_SHIPS_YOUR, &[("name", Arg::Str(&name))]);
+            Question { title: t(cx, settings_words::RESET_TO_DEFAULT), about, confirm: t(cx, settings_words::RESET), look: ButtonVariant::Danger }
         };
         let (panel, asked) = (cx.entity().downgrade(), text.key.clone());
         ask(question, window, cx, move |window, cx| {
@@ -649,15 +509,13 @@ impl BasePanel {
             fixed.push(Self::fixed(DEMANDED, why, held.introduction.is_empty(), app, cx));
         }
         if !held.introduction.is_empty() {
-            fixed.push(Self::fixed(&held.introduction, t(cx, "By this line the model knows that it is Coy."), true, app, cx));
+            fixed.push(Self::fixed(&held.introduction, t(cx, settings_words::BY_THIS_LINE_THE_MODEL_KNOWS_THAT), true, app, cx));
         }
         type Belongs = fn(&Text) -> bool;
         let parts: [(SharedString, Option<SharedString>, Option<AnyElement>, Belongs); 3] = [
-            (t(cx, "Your own"), Some(t(cx, "They come after those of Coy, for every model. Sub-agents get them too.")), Some(add.into_any_element()), |text| {
-                text.own
-            }),
-            (t(cx, "Way of working"), None, None, |text| !text.own && !text.tools),
-            (t(cx, "For single tools"), Some(t(cx, "A conversation gets one of these only while it has the tool.")), None, |text| !text.own && text.tools),
+            (t(cx, settings_words::YOUR_OWN), Some(t(cx, settings_words::THEY_COME_AFTER_THOSE_OF_COY_FOR)), Some(add.into_any_element()), |text| text.own),
+            (t(cx, settings_words::WAY_OF_WORKING), None, None, |text| !text.own && !text.tools),
+            (t(cx, settings_words::FOR_SINGLE_TOOLS), Some(t(cx, settings_words::A_CONVERSATION_GETS_ONE_OF_THESE_ONLY)), None, |text| !text.own && text.tools),
         ];
         let group = |name: SharedString, help: Option<SharedString>, action: Option<AnyElement>, rows: Vec<AnyElement>| {
             let copy = v_flex().flex_1().min_w_0().gap(px(4.)).child(head(name, app)).children(help.map(|help| widgets::muted(help, app)));
@@ -666,7 +524,12 @@ impl BasePanel {
         };
         let mut groups = Vec::new();
         if !fixed.is_empty() {
-            groups.push(group(t(cx, "How the model is introduced"), Some(t(cx, "These lines cannot be changed here.")), None, fixed));
+            groups.push(group(
+                t(cx, settings_words::HOW_THE_MODEL_IS_INTRODUCED),
+                Some(t(cx, settings_words::THESE_LINES_CANNOT_BE_CHANGED_HERE)),
+                None,
+                fixed,
+            ));
         }
         for (name, help, action, belongs) in parts {
             let texts: Vec<&Text> = held.texts.iter().filter(|text| belongs(text)).collect();
@@ -685,8 +548,8 @@ impl BasePanel {
     }
 
     fn pills(text: &Text, app: &AppTheme, cx: &App) -> Vec<Div> {
-        let changed = (text.changed && !text.own).then(|| widgets::pill(t(cx, "Modified"), Tone::Neutral, app));
-        let broken = text.broken.then(|| widgets::pill(t(cx, "Unavailable"), Tone::Warning, app));
+        let changed = (text.changed && !text.own).then(|| widgets::pill(t(cx, settings_words::MODIFIED), Tone::Neutral, app));
+        let broken = text.broken.then(|| widgets::pill(t(cx, settings_words::UNAVAILABLE), Tone::Warning, app));
         changed.into_iter().chain(broken).collect()
     }
 
@@ -736,7 +599,7 @@ impl BasePanel {
         let held = editor.held.as_ref();
         let name = held.map_or_else(|| t(cx, "New instruction"), |text| text.name(&strings).into());
         let delete = held.filter(|text| text.own).map(|_| {
-            widgets::button("delete-instruction", t(cx, "Delete"), Look::Danger, idle, app)
+            widgets::button("delete-instruction", t(cx, settings_words::DELETE), Look::Danger, idle, app)
                 .when(idle, |button| button.on_click(cx.listener(|this, _, window, cx| this.ask_remove(window, cx))))
         });
         let discard = (typed && held.is_some()).then(|| {
@@ -754,14 +617,14 @@ impl BasePanel {
         let page = v_flex().w_full().gap(px(16.)).child(top);
         let plate = widgets::text_plate("instruction-text", &editor.body, app);
         let Some(text) = held.filter(|text| !text.own) else {
-            let title = editor.name.as_ref().map(|name| widgets::section(t(cx, "Title"), None, false, app).child(widgets::field(name, app)));
-            let text = widgets::section(t(cx, "Instruction content"), None, true, app).child(plate);
+            let title = editor.name.as_ref().map(|name| widgets::section(t(cx, settings_words::TITLE), None, false, app).child(widgets::field(name, app)));
+            let text = widgets::section(t(cx, settings_words::INSTRUCTION_CONTENT), None, true, app).child(plate);
             return page.child(widgets::card(title.into_iter().chain([text]).map(IntoElement::into_any_element).collect(), app)).into_any_element();
         };
         let about = text.about(&strings);
         // Below the text: beside the title it would come up under the pointer that has just pressed Save.
         let reset = text.copied.then(|| {
-            let reset = widgets::button("reset-instruction", t(cx, "Reset to defaults"), Look::Plain, idle, app);
+            let reset = widgets::button("reset-instruction", t(cx, settings_words::RESET_TO_DEFAULTS), Look::Plain, idle, app);
             h_flex().child(reset.when(idle, |button| button.on_click(cx.listener(|this, _, window, cx| this.ask_remove(window, cx)))))
         });
         page.children((!about.is_empty()).then(|| widgets::muted(about, app)))
@@ -831,7 +694,7 @@ impl Render for BasePanel {
         match &self.held {
             Some(held) => page.children(self.list(held, &app, cx)),
             None if self.error.is_some() => page,
-            None => page.child(widgets::muted(t(cx, if connected { "Loading…" } else { "Not connected" }), &app)),
+            None => page.child(widgets::muted(t(cx, if connected { "Loading…" } else { settings_words::NOT_CONNECTED }), &app)),
         }
     }
 }
@@ -842,7 +705,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{AGENT, DEMANDED, Held, KNOWN, LEAD, TAKEN_BACK, Text, as_sent, off, switched};
+    use super::{AGENT, DEMANDED, Held, KNOWN, LEAD, TAKEN_BACK, Text, TextWords, as_sent, off, switched};
     use crate::strings::tests::untranslated;
 
     const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../..");

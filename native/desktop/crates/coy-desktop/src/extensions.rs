@@ -3,6 +3,7 @@
 //! after every change, for a change of one often moves others: a plugin takes its skills along, and of two skills with one name
 //! only one is in use.
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -369,7 +370,7 @@ impl Extensions {
         let changed = self.change(key, Some(on), method, params, cx);
         cx.spawn(async move |this, cx| {
             if let Some(Err(error)) = changed.await {
-                let _ = this.update(cx, |this, cx| this.fail(t(cx, "The setting could not be saved."), Some(error_text(&error).into()), cx));
+                let _ = this.update(cx, |this, cx| this.fail(t(cx, settings_words::THE_SETTING_COULD_NOT_BE_SAVED), Some(error_text(&error).into()), cx));
             }
         })
         .detach();
@@ -409,7 +410,7 @@ impl Extensions {
                 }
                 if let Some(Err(error)) = &answer {
                     this.wishes.remove(&id);
-                    return this.fail(t(cx, "The setting could not be saved."), Some(error_text(error).into()), cx);
+                    return this.fail(t(cx, settings_words::THE_SETTING_COULD_NOT_BE_SAVED), Some(error_text(error).into()), cx);
                 }
                 let Some(wish) = this.wishes.get_mut(&id) else { return };
                 if wish.who == wish.sent {
@@ -479,7 +480,7 @@ impl Render for ExtensionsPage {
                 this.lists.update(cx, |lists, cx| lists.clear_error(cx));
                 this.shown(cx);
             }))
-            .children([Tab::new().label(t(cx, "Skills")), Tab::new().label(t(cx, "Plugins"))]);
+            .children([Tab::new().label(t(cx, settings_words::SKILLS)), Tab::new().label(t(cx, settings_words::PLUGINS))]);
         let shown = if self.on_plugins { self.plugins.clone().into_any_element() } else { self.skills.clone().into_any_element() };
         v_flex().w_full().gap(px(20.)).child(h_flex().child(tabs)).child(shown)
     }
@@ -584,26 +585,7 @@ pub fn is_escape(event: &KeyDownEvent) -> bool {
     event.keystroke.key == "escape" && !event.keystroke.modifiers.modified()
 }
 
-/// The last part of a path, by which people know a folder.
-pub fn folder_name(path: &str) -> &str {
-    path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path)
-}
-
-/// The projects that a skill or plugin is only for, by the names of their folders; empty when it is for all.
-pub fn projects(row: &Value) -> Vec<String> {
-    let of = |key: &str| row[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(|path| folder_name(path).to_owned());
-    of("scope").chain(of("inheritedScope")).fold(Vec::new(), |mut names, name| {
-        if !names.contains(&name) {
-            names.push(name);
-        }
-        names
-    })
-}
-
-/// A text field of the core's answer, trimmed.
-pub fn text(row: &Value, key: &str) -> String {
-    row[key].as_str().unwrap_or_default().trim().to_owned()
-}
+pub use coy_presentation::settings::extensions::*;
 
 #[cfg(test)]
 mod tests {

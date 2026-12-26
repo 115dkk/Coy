@@ -126,6 +126,10 @@ internal fun ComputerRoute(app: CoyApp, places: Places, id: String) {
             rename = { app.computers.rename(id, it) },
             again = { app.cores.again(id) },
             connect = { places.go(Place.Pairing) },
+            settings = {
+                app.configs.opens(id, "")
+                places.go(Place.Config(id, ""))
+            },
             files = { places.go(Place.Files(id)) },
             remove = {
                 places.back()

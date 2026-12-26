@@ -3,6 +3,7 @@
 //! prompt and tells an open conversation of a change with the next message. An empty value puts nothing there, so that an answer to
 //! the question about the experience can also be that it is nobody's business.
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,18 +28,7 @@ const UNREAD: &str = "Couldn't load settings.";
 /// The name is saved once the person has not changed it for this long, or has left the field.
 const RESTS: Duration = Duration::from_millis(900);
 
-pub const EXPERIENCE: &str = "Development experience";
-pub const EXPERIENCE_HELP: &str = "How much development experience do you have? This only adjusts terminology and assumed background, not response length.";
-
-/// What each of the core's levels changes in an answer (`EXPERIENCE_PROMPTS` in `rules_lead.rs`), by its id.
-const LEVELS: [(&str, &str); 4] = [
-    ("beginner", "Explains the terms and basics that an answer needs."),
-    ("vibe-coder", "Says first what the result does and how to use it."),
-    ("junior", "Takes the basics as known and points out hidden connections."),
-    ("expert", "Uses technical terms and does not explain the basics."),
-];
-/// The answer of who does not want to say it, and what comes of it.
-const NOBODYS_BUSINESS: (&str, &str) = ("None of your business", "Nothing about it goes into the prompt.");
+pub use coy_presentation::settings::profile::{EXPERIENCE, EXPERIENCE_HELP, LEVELS, NOBODYS_BUSINESS};
 
 /// One of the choices of a list: the id that the core stores, its name, and a line about it.
 #[derive(Clone, PartialEq)]
@@ -159,7 +149,7 @@ pub struct AboutYou {
 
 impl AboutYou {
     pub fn new(core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let hint = t(cx, "Your name or role");
+        let hint = t(cx, settings_words::YOUR_NAME_OR_ROLE);
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let subscription = cx.subscribe_in(&name, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::Change => {
@@ -313,7 +303,7 @@ impl AboutYou {
             let _ = this.update_in(cx, |group, window, cx| {
                 if let Some(Err(error)) = answer {
                     log::warn!("{method}: {error}");
-                    group.error = Some(("The setting could not be saved.", error_text(&error).into()));
+                    group.error = Some((settings_words::THE_SETTING_COULD_NOT_BE_SAVED, error_text(&error).into()));
                 }
                 group.waiting.pop_front();
                 if group.waiting.is_empty() {
@@ -345,31 +335,30 @@ impl Render for AboutYou {
         };
         let rows = vec![
             widgets::wrapping_setting(
-                t(cx, "Profile: Title"),
-                t(cx, "How you are addressed."),
+                t(cx, settings_words::PROFILE_TITLE),
+                t(cx, settings_words::HOW_YOU_ARE_ADDRESSED),
                 div().w(px(240.)).max_w_full().child(widgets::field(&self.name, &app)),
                 false,
                 &app,
             ),
             widgets::wrapping_setting(t(cx, EXPERIENCE), t(cx, EXPERIENCE_HELP), select(|lists| &lists.level, EXPERIENCE, WIDE, cx), false, &app),
             widgets::wrapping_setting(
-                t(cx, "Response language"),
-                t(cx, "Every reply follows this language."),
-                select(|lists| &lists.language, "Response language", 240., cx),
+                t(cx, settings_words::RESPONSE_LANGUAGE),
+                t(cx, settings_words::EVERY_REPLY_FOLLOWS_THIS_LANGUAGE),
+                select(|lists| &lists.language, settings_words::RESPONSE_LANGUAGE, 240., cx),
                 false,
                 &app,
             ),
             widgets::wrapping_setting(
-                t(cx, "Output style"),
-                t(cx, "How much an answer says, and how it is laid out."),
-                select(|lists| &lists.style, "Output style", WIDE, cx),
+                t(cx, settings_words::OUTPUT_STYLE),
+                t(cx, settings_words::HOW_MUCH_AN_ANSWER_SAYS_AND_HOW),
+                select(|lists| &lists.style, settings_words::OUTPUT_STYLE, WIDE, cx),
                 true,
                 &app,
             ),
         ];
-        let when =
-            t(cx, "A change counts from your next message, in open conversations too. Only the output style waits there until the conversation is compacted.");
-        let group = widgets::group(t(cx, "About you"), None, rows, &app);
+        let when = t(cx, settings_words::A_CHANGE_COUNTS_FROM_YOUR_NEXT_MESSAGE);
+        let group = widgets::group(t(cx, settings_words::ABOUT_YOU), None, rows, &app);
         v_flex().w_full().gap(px(8.)).children(error).child(group).child(widgets::muted(when, &app).px(px(4.)))
     }
 }

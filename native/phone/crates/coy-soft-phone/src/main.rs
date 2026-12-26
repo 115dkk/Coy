@@ -30,6 +30,8 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
 
   archive <session>
   unarchive <session>
+  setting <page>          the computer's settings; an empty page name opens the list
+  set <page> <setting> <json>   one change, for example {\"On\":true}
   models                  the picker and the model for new tasks
   set-model <session> --model <provider>/<id> [--effort <effort>]
   list                    the sessions, the most recent first
@@ -63,6 +65,7 @@ enum Command {
     Archive(String, bool),
     Say(String, Message),
     New(NewTask),
+    Settings(String, Option<(String, coy_phone_core::SettingChange)>),
     Models,
     SetModel(String, coy_phone_core::ModelChoice),
     Switch(String, bool),
@@ -145,6 +148,8 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         _ if name.is_some() => return None,
         _ => Action::Use(match args[..] {
             [action @ ("archive" | "unarchive"), session] => Command::Archive(session.into(), action == "archive"),
+            ["setting", page] => Command::Settings(page.into(), None),
+            ["set", page, setting, change] => Command::Settings(page.into(), Some((setting.into(), serde_json::from_str(change).ok()?))),
             ["models"] => Command::Models,
             ["set-model", session] => Command::SetModel(session.into(), model?),
             ["list"] => Command::List,
@@ -254,6 +259,27 @@ struct Screen {
 impl Screen {
     async fn run(&mut self, command: Command) -> Result<(), PhoneError> {
         match command {
+            Command::Settings(id, change) => {
+                use coy_phone_core::SettingsRefused;
+                let answer = match change {
+                    Some((key, change)) => self.phone.change_setting(&id, &key, change).await,
+                    None => self.phone.settings_page(&id).await,
+                };
+                let page = answer.map_err(|e| match e {
+                    SettingsRefused::Client(error) => PhoneError::from(error),
+                    other => PhoneError::Refused { code: None, message: format!("{other:?}") },
+                })?;
+                println!("{}\t{}", page.id, page.title.text);
+                for group in page.groups {
+                    if let Some(title) = group.title {
+                        println!("[{}]", title.text);
+                    }
+                    for setting in group.items {
+                        println!("{}\t{}\t{}", setting.id, setting.title.text, serde_json::json!(setting));
+                    }
+                }
+                Ok(())
+            }
             Command::Models => {
                 for provider in self.phone.models().await? {
                     println!("{provider:?}");

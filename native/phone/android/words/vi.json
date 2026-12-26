@@ -34,6 +34,8 @@
   "computer_must_update_why": "Ứng dụng này không thể kết nối với Coy {{version}}.",
   "computer_removed_phone": "Điện thoại này đã bị xóa khỏi danh sách thiết bị trên {{computer}}",
   "computer_removed_phone_why": "Để tiếp tục sử dụng, hãy kết nối lại điện thoại trong Coy trên máy tính.",
+  "computer_settings": "Cài đặt của máy tính này",
+  "computer_settings_old": "Phiên bản đang cài không cho phép thay đổi cài đặt từ điện thoại.",
   "computers": {
     "other": "{{count}} máy tính"
   },

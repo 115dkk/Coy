@@ -513,7 +513,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "pair-done" to pairing { Pairing.Done(paired) },
                 "pair-done-notes" to pairing(notes = true) { Pairing.Done(paired) },
                 *PairingEnd.entries.map { "pair-over-${it.name.lowercase()}" to pairing { Pairing.Over(it) } }.toTypedArray(),
-            ) + COMPOSER
+            ) + COMPOSER + CONFIG
 
         /** Each on every phone and tablet, light and dark, in Korean and German, with text of the usual size and of twice that. */
         private val every =

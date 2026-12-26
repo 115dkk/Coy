@@ -56,6 +56,7 @@ import dev.dkk115.coy.telling.stayFor
 import dev.dkk115.coy.telling.veil
 import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.parts.Shots
+import dev.dkk115.coy.ui.settings.Configs
 import dev.dkk115.coy.ui.smallPicture
 import dev.dkk115.coy.words.in24Hours
 import kotlinx.coroutines.CoroutineDispatcher
@@ -98,6 +99,7 @@ open class CoyApp : Application() {
     private val connections by lazy { book() }
     val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note) }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
+    val configs by lazy { Configs(scope, cores) }
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
     val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope, porter = porter) }
     private val attachments by lazy { Attachments(filesDir, contentResolver, cores, porter, outbox, scope) }
@@ -235,6 +237,7 @@ open class CoyApp : Application() {
     fun remove(computer: String) {
         porter.forget(computer)
         computers.remove(computer)
+        configs.forget(computer)
         drafts.forget(computer)
         outbox.forget(computer)
         attachments.forget(computer)

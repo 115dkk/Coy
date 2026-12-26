@@ -2,6 +2,7 @@
 //! every model or for some. Each is a Markdown file in the core's `prompt-layers` folder. The core reads, orders, saves and
 //! matches them; this page shows what it answers.
 
+use coy_presentation::settings::words as settings_words;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::switch::Switch;
@@ -9,7 +10,7 @@ use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::ClientError;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use coy_i18n::Arg;
 
@@ -18,52 +19,13 @@ use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts;
 use crate::model_picker::{Models, Names, PickerEvent};
-use crate::model_scope::{Scope, ScopeFields};
+use crate::model_scope::{ScopeFields, ScopeWords};
 use crate::provider_model::Tone;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look, fact};
 
-/// A text as the core lists it.
-#[derive(Clone, Debug, PartialEq)]
-struct Layer {
-    id: String,
-    enabled: bool,
-    /// An empty list in it, which only a hand writes, applies to no model.
-    scope: Scope,
-    body: String,
-    revision: Value,
-    /// Why the file cannot serve.
-    problem: Option<String>,
-}
-
-impl Layer {
-    fn read(value: &Value) -> Option<Layer> {
-        let list = |key: &str| Some(value[key].as_array()?.iter().filter_map(Value::as_str).map(str::to_owned).collect());
-        Some(Layer {
-            id: value["id"].as_str()?.to_owned(),
-            enabled: value["enabled"] != false,
-            scope: Scope { families: list("families"), models: list("models"), providers: list("providers") },
-            body: value["body"].as_str().unwrap_or_default().to_owned(),
-            revision: value["revision"].clone(),
-            problem: value["problem"].as_str().map(str::to_owned),
-        })
-    }
-
-    /// The `input` of `instructions/savePromptLayer`; `previous` is the text it replaces.
-    fn input(&self, previous: Option<&Layer>) -> Value {
-        json!({
-            "id": self.id,
-            "previousId": previous.map(|layer| &layer.id),
-            "enabled": self.enabled,
-            "families": self.scope.families,
-            "models": self.scope.models,
-            "providers": self.scope.providers,
-            "body": self.body,
-            "expectedRevision": previous.map(|layer| &layer.revision),
-        })
-    }
-}
+use coy_presentation::settings::layers::Layer;
 
 /// The text that is being written.
 struct Editor {
@@ -160,17 +122,15 @@ impl LayersPanel {
         log::warn!("saving the instructions: {error}");
         let text = error_text(error);
         self.error = Some(match () {
-            _ if text.contains("PROMPT_LAYER_EXISTS") => (t(cx, "That name is already in use. Choose another name."), None),
-            _ if text.contains("INSTRUCTION_FILE_CONFLICT") => {
-                (t(cx, "The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file."), None)
-            }
-            _ => (t(cx, "The setting could not be saved."), Some(text.into())),
+            _ if text.contains("PROMPT_LAYER_EXISTS") => (t(cx, settings_words::THAT_NAME_IS_ALREADY_IN_USE_CHOOSE), None),
+            _ if text.contains("INSTRUCTION_FILE_CONFLICT") => (t(cx, settings_words::THE_FILE_CHANGED_ELSEWHERE_WHILE_THIS_EDIT), None),
+            _ => (t(cx, settings_words::THE_SETTING_COULD_NOT_BE_SAVED), Some(text.into())),
         });
     }
 
     fn edit(&mut self, layer: Option<Layer>, window: &mut Window, cx: &mut Context<Self>) {
         let (name, body, scope) = layer.as_ref().map(|layer| (layer.id.clone(), layer.body.clone(), layer.scope.clone())).unwrap_or_default();
-        let (named, content) = (t(cx, "Name"), t(cx, "Enter instructions to apply to this model."));
+        let (named, content) = (t(cx, settings_words::NAME), t(cx, settings_words::ENTER_INSTRUCTIONS_TO_APPLY_TO_THIS_MODEL));
         let name = cx.new(|cx| InputState::new(window, cx).default_value(name).placeholder(named));
         let scope = cx.new(|cx| ScopeFields::new(scope, self.core.clone(), self.models.clone(), window, cx));
         let body = cx.new(|cx| {
@@ -242,8 +202,8 @@ impl LayersPanel {
     }
 
     fn confirm_delete(&mut self, layer: Layer, window: &mut Window, cx: &mut Context<Self>) {
-        let about = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&layer.id))]);
-        let delete = t(cx, "Delete");
+        let about = t_with(cx, settings_words::DELETE_NAME_PERMANENTLY_THIS_CANNOT_BE_UNDONE, &[("name", Arg::Str(&layer.id))]);
+        let delete = t(cx, settings_words::DELETE);
         let panel = cx.entity().downgrade();
         ask(Question { title: delete.clone(), about, confirm: delete, look: ButtonVariant::Danger }, window, cx, move |_, cx| {
             let _ = panel.update(cx, |panel, cx| panel.delete(&layer, cx));
@@ -263,7 +223,7 @@ impl LayersPanel {
             match (&layer.problem, &self.folder) {
                 // A block that never ends is written anew when the text is saved; other files are for another program to correct.
                 (Some(problem), folder) if problem != "unclosed" => {
-                    pills.push(widgets::pill(t(cx, "Unavailable"), Tone::Warning, app).into_any_element());
+                    pills.push(widgets::pill(t(cx, settings_words::UNAVAILABLE), Tone::Warning, app).into_any_element());
                     let open = folder.clone().map(|folder| {
                         widgets::action(("open-layer", at), t(cx, "Open folder"), Look::Plain, true, app).on_click(move |_, _, cx| cx.reveal_path(&folder))
                     });
@@ -271,7 +231,7 @@ impl LayersPanel {
                 }
                 (problem, _) => {
                     if problem.is_some() {
-                        pills.push(widgets::pill(t(cx, "Unavailable"), Tone::Warning, app).into_any_element());
+                        pills.push(widgets::pill(t(cx, settings_words::UNAVAILABLE), Tone::Warning, app).into_any_element());
                     }
                     let edit = widgets::action(("edit-layer", at), t(cx, "Edit"), Look::Plain, connected, app)
                         .when(connected, |button| button.on_click(cx.listener(move |this, _, window, cx| this.edit(Some(edit.clone()), window, cx))));
@@ -298,9 +258,11 @@ impl LayersPanel {
 
     fn editor(&self, editor: &Editor, app: &AppTheme, cx: &App) -> AnyElement {
         let fields = vec![
-            widgets::section(t(cx, "Name"), None, false, app).child(widgets::field(&editor.name, app)).into_any_element(),
+            widgets::section(t(cx, settings_words::NAME), None, false, app).child(widgets::field(&editor.name, app)).into_any_element(),
             editor.scope.clone().into_any_element(),
-            widgets::section(t(cx, "Instruction content"), None, true, app).child(widgets::text_plate("layer-body", &editor.body, app)).into_any_element(),
+            widgets::section(t(cx, settings_words::INSTRUCTION_CONTENT), None, true, app)
+                .child(widgets::text_plate("layer-body", &editor.body, app))
+                .into_any_element(),
         ];
         widgets::card(fields, app).into_any_element()
     }
@@ -312,7 +274,7 @@ impl LayersPanel {
         let title = t(cx, if previous.is_some() { "Edit model instruction" } else { "Add model instruction" });
         let title = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(title);
         let delete = previous.clone().map(|layer| {
-            widgets::action("delete-layer", t(cx, "Delete"), Look::Danger, !self.saving, app)
+            widgets::action("delete-layer", t(cx, settings_words::DELETE), Look::Danger, !self.saving, app)
                 .on_click(cx.listener(move |this, _, window, cx| this.confirm_delete(layer.clone(), window, cx)))
         });
         let cancel = widgets::action("cancel-layer", t(cx, "Cancel"), Look::Plain, true, app).on_click(cx.listener(|this, _, _, cx| this.close(cx)));
@@ -330,11 +292,7 @@ impl Render for LayersPanel {
         if let Some(editor) = &self.editor {
             return page.child(self.editor_head(editor, &app, cx)).children(error).child(self.editor(editor, &app, cx));
         }
-        let about = t(
-            cx,
-            "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its \
-            model.",
-        );
+        let about = t(cx, settings_words::YOUR_OWN_TEXT_FOR_THE_MODEL_AFTER);
         let connected = self.core.is_some();
         let add = widgets::action("add-layer", t(cx, "Add model instruction"), Look::Primary, connected, &app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx))));
@@ -348,7 +306,8 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::json;
 
-    use super::{Layer, Scope};
+    use super::Layer;
+    use crate::model_scope::Scope;
     use crate::model_scope::listed;
     use crate::settings::Category;
 

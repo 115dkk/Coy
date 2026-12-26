@@ -18,6 +18,7 @@ mod rows;
 pub mod search;
 mod sent_files;
 mod sessions;
+pub mod settings;
 mod step_list;
 pub mod steps;
 mod ultracode;

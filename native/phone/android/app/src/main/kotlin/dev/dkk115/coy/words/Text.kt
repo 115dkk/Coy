@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalResources
 import dev.dkk115.coy.R
+import dev.dkk115.coy.model.Say
 
 /** The language of the strings that the system chose for this app. */
 internal val Resources.language: String get() = getString(R.string.language)
@@ -43,6 +44,26 @@ fun counted(
     count: Int,
     vararg names: Any,
 ): String = LocalResources.current.counted(id, count, *names)
+
+/** What stands in `{{…}}` in a key of the desktop's catalogs. */
+private val PLACE = Regex("\\{\\{\\s*(\\w+)\\s*\\}\\}")
+
+/**
+ * The words of a page of the computer's settings. A string has its names in the order in which its English key does (`placeholders` in
+ * strings.mjs). A key that this app does not know comes from a newer computer: it is English that can be read.
+ */
+fun Resources.text(say: Say, strings: Map<String, Int> = SETTINGS): String {
+    if (say.own) return say.text
+    val id = strings[say.text] ?: return PLACE.replace(say.text) { say.given[it.groupValues[1]] ?: it.value }
+    // The one name that stands for a number in the resources is the count.
+    val names = PLACE.findAll(say.text).mapTo(LinkedHashSet()) { it.groupValues[1] }
+    val given = names.map<String, Any> { if (it == "count") say.given[it]?.toIntOrNull() ?: 0 else say.given[it].orEmpty() }.toTypedArray()
+    return text(id, *given)
+}
+
+@Composable
+@ReadOnlyComposable
+fun text(say: Say): String = LocalResources.current.text(say)
 
 private val DUAL =
     mapOf(

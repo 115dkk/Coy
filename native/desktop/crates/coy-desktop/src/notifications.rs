@@ -3,7 +3,7 @@
 //! person is not looking at, and not in the quiet hours. The settings are this PC's entry in its `notifications` section; a
 //! value that was never set has its default.
 
-use std::ops::RangeInclusive;
+use coy_presentation::settings::words as settings_words;
 use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -13,7 +13,7 @@ use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_protocol::SectionName;
-use mixdog_protocol::config::{NotificationDevicePreferences, NotificationEvents, NotificationQuietDays, NotificationScope};
+use mixdog_protocol::config::{NotificationDevicePreferences, NotificationQuietDays, NotificationScope};
 use serde_json::{Value, json};
 
 use crate::connection::Core;
@@ -52,57 +52,11 @@ pub fn preferences(core: &Core) -> NotificationDevicePreferences {
     read(core.section(SectionName::Config, Some(SECTION)).as_ref())
 }
 
-fn read(section: Option<&Value>) -> NotificationDevicePreferences {
-    section.and_then(|section| serde_json::from_value(section["devices"]["pc"].clone()).ok()).unwrap_or_default()
-}
-
-fn scope_name(scope: NotificationScope) -> (&'static str, &'static str) {
-    match scope {
-        NotificationScope::All => ("all", "All conversations"),
-        NotificationScope::Bots => ("bots", "Bot chats only"),
-        NotificationScope::Off => ("off", "Off"),
-    }
-}
-
-/// The scopes to choose from. Coy has no bot chats yet: that scope is there for who has it from Mixdog.
-fn scopes(chosen: NotificationScope) -> Vec<NotificationScope> {
-    [NotificationScope::All, NotificationScope::Bots, NotificationScope::Off]
-        .into_iter()
-        .filter(|scope| *scope != NotificationScope::Bots || chosen == NotificationScope::Bots)
-        .collect()
-}
-
-/// The events: the setting's name, the title, what it means, and whether it is on.
-type Event = (&'static str, &'static str, Option<&'static str>, fn(&NotificationEvents) -> bool);
-
-const EVENTS: [Event; 4] = [
-    ("finished", "When a reply finishes", None, |events| events.finished),
-    ("question", "When a question arrives", Some("The agent stopped to wait for your answer."), |events| events.question),
-    ("approval", "When an approval is requested", None, |events| events.approval),
-    ("error", "When a turn stops on an error", None, |events| events.error),
-];
-
-/// The two times of the quiet hours: the setting's name and what the field is called.
-const TIMES: [(&str, &str); 2] = [("start", "Quiet hours start"), ("end", "Quiet hours end")];
-
-/// A time of day as the core stores it. A person may leave a zero out or type the colon of an East Asian keyboard; `None` for
-/// what is no time.
-fn clock(typed: &str) -> Option<String> {
-    let typed = typed.trim().replace('：', ":");
-    let (hours, minutes) = typed.split_once(':')?;
-    let number = |text: &str, digits: RangeInclusive<usize>, below: u8| {
-        let whole = digits.contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit());
-        text.parse::<u8>().ok().filter(|number| whole && *number < below)
-    };
-    Some(format!("{:02}:{:02}", number(hours, 1..=2, 24)?, number(minutes, 2..=2, 60)?))
-}
+use coy_presentation::settings::notifications::*;
 
 /// The days that quiet hours can be on: the setting's value and its name.
 #[derive(Clone)]
 struct Days(NotificationQuietDays, SharedString);
-
-const DAYS: [(NotificationQuietDays, &str); 3] =
-    [(NotificationQuietDays::Every, "Every day"), (NotificationQuietDays::Weekdays, "Weekdays"), (NotificationQuietDays::Weekends, "Weekends")];
 
 impl SelectItem for Days {
     type Value = NotificationQuietDays;
@@ -286,21 +240,21 @@ impl NotificationsPanel {
         let set = |name: &str, on: bool| json!({ "quietHours": { name: on } });
         let on = self.switch("enabled", saved.enabled, told, set, cx);
         let waiting = self.switch("allowWaiting", saved.allow_waiting, told, set, cx);
-        let whole_day = (saved.start == saved.end).then(|| t(cx, "Start and end are the same, so this is the whole day."));
+        let whole_day = (saved.start == saved.end).then(|| t(cx, settings_words::START_AND_END_ARE_THE_SAME_SO));
         let [start, end] = [0, 1].map(|at| self.time_field(at, &quiet.times[at], told, app, cx));
         let times = h_flex().gap(px(8.)).child(start).child(div().text_color(app.text_muted).child("–")).child(end);
         let no_time = self.typed.contains(&Typed::NoTime).then(|| {
-            let text = t(cx, "Not saved. Write the time like 23:00 or 08:30.");
+            let text = t(cx, settings_words::NOT_SAVED_WRITE_THE_TIME_LIKE_23);
             div().max_w(px(200.)).text_right().text_size(app.font_meta).line_height(app.line_meta).text_color(app.danger).child(text)
         });
-        let days = div().w(px(150.)).child(Select::new(&quiet.days).id("quiet-days").accessibility_label(t(cx, "Days")).disabled(!told));
+        let days = div().w(px(150.)).child(Select::new(&quiet.days).id("quiet-days").accessibility_label(t(cx, settings_words::DAYS)).disabled(!told));
         vec![
-            widgets::setting(t(cx, "Use quiet hours"), Some(t(cx, "In these hours Coy shows no notification and does not flash the taskbar.")), on, false, app),
+            widgets::setting(t(cx, settings_words::USE_QUIET_HOURS), Some(t(cx, settings_words::IN_THESE_HOURS_COY_SHOWS_NO_NOTIFICATION)), on, false, app),
             widgets::setting(t(cx, "Time"), whole_day, v_flex().items_end().gap(px(6.)).child(times).children(no_time), false, app),
-            widgets::setting(t(cx, "Days"), Some(t(cx, "What counts is the day on which the quiet hours start.")), days, false, app),
+            widgets::setting(t(cx, settings_words::DAYS), Some(t(cx, settings_words::WHAT_COUNTS_IS_THE_DAY_ON_WHICH)), days, false, app),
             widgets::setting(
-                t(cx, "Still notify questions and approvals"),
-                Some(t(cx, "Only when the agent stopped to wait for your answer.")),
+                t(cx, settings_words::STILL_NOTIFY_QUESTIONS_AND_APPROVALS),
+                Some(t(cx, settings_words::ONLY_WHEN_THE_AGENT_STOPPED_TO_WAIT)),
                 waiting,
                 true,
                 app,
@@ -326,7 +280,7 @@ impl Render for NotificationsPanel {
         });
         let choices = h_flex().gap(px(6.)).children(choices.collect::<Vec<_>>());
         let told = connected && scope != NotificationScope::Off;
-        let mut events = vec![widgets::setting(t(cx, "Notification scope"), None, choices, false, &app)];
+        let mut events = vec![widgets::setting(t(cx, settings_words::NOTIFICATION_SCOPE), None, choices, false, &app)];
         for (at, (name, title, about, on)) in EVENTS.into_iter().enumerate() {
             let switch = self.switch(name, on(&self.saved.events), told, |name, on| json!({ "events": { name: on } }), cx);
             events.push(widgets::setting(t(cx, title), about.map(|about| t(cx, about)), switch, at + 1 == EVENTS.len(), &app));
@@ -335,23 +289,23 @@ impl Render for NotificationsPanel {
         let flash = self.switch("taskbarFlash", self.saved.taskbar_flash, told, |name, on| json!({ name: on }), cx);
         let test = widgets::action("test-notification", t(cx, "Send"), Look::Plain, connected, &app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, _, cx| this.test(cx))));
-        let help = t(cx, "Send a test notification with current settings.");
+        let help = t(cx, settings_words::SEND_A_TEST_NOTIFICATION_WITH_CURRENT_SETTINGS);
         let here = vec![
-            widgets::setting(t(cx, "Taskbar flash"), None, flash, false, &app),
-            widgets::setting(t(cx, "Send test notification"), Some(help), test, true, &app),
+            widgets::setting(t(cx, settings_words::TASKBAR_FLASH), None, flash, false, &app),
+            widgets::setting(t(cx, settings_words::SEND_TEST_NOTIFICATION), Some(help), test, true, &app),
         ];
         v_flex()
             .w_full()
             .gap(px(24.))
             .children(self.error.clone().map(|detail| widgets::error_notice(t(cx, "Couldn't save notification settings."), Some(detail), &app)))
-            .child(widgets::group(t(cx, "What to notify"), None, events, &app))
-            .child(widgets::group(t(cx, "Quiet hours"), None, quiet, &app))
-            .child(widgets::group(t(cx, "On this PC"), None, here, &app))
+            .child(widgets::group(t(cx, settings_words::WHAT_TO_NOTIFY), None, events, &app))
+            .child(widgets::group(t(cx, settings_words::QUIET_HOURS), None, quiet, &app))
+            .child(widgets::group(t(cx, settings_words::ON_THIS_PC), None, here, &app))
             .children(self.tested.map(|sent| {
                 if sent {
                     widgets::success_notice(t(cx, "Test notification sent."), &app)
                 } else {
-                    widgets::error_notice(t(cx, "Could not send the test notification."), None, &app)
+                    widgets::error_notice(t(cx, settings_words::COULD_NOT_SEND_THE_TEST_NOTIFICATION), None, &app)
                 }
             }))
     }

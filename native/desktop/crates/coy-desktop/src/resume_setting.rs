@@ -9,7 +9,7 @@ use gpui_kit::component::{Disableable, v_flex};
 use gpui_kit::*;
 use mixdog_app_server_client::engine::Client;
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::account::error_text;
 use crate::connection::Core;
@@ -17,14 +17,7 @@ use crate::strings::t;
 use crate::theme::AppTheme;
 use crate::widgets;
 
-const KEY: &str = "quotaAutoResume";
-const TITLE: &str = "Continue when the limit resets";
-const HELP: &str = "A conversation that a limit stopped goes on by itself.";
-
-/// Only a stored "no" is one.
-fn is_on(answer: &Value) -> bool {
-    answer["config"].get(KEY) != Some(&Value::Bool(false))
-}
+use coy_presentation::settings::resume::*;
 
 impl Core {
     async fn goes_on_by_itself(client: Arc<Client>) -> Result<bool, ClientError> {

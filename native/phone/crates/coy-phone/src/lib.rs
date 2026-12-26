@@ -9,7 +9,9 @@
 mod files;
 mod reach;
 mod rows;
+mod settings;
 mod types;
+pub use settings::{Confirms, Entry, Say, Setting, SettingChange, SettingKind, SettingOption, SettingsGroup, SettingsPage, SettingsRefused};
 
 use std::future::Future;
 use std::sync::{Arc, LazyLock};
@@ -303,6 +305,14 @@ impl CoreConnection {
         run(async move { connection.stop(&session).await }).await
     }
 
+    pub async fn settings_page(&self, id: String) -> Result<SettingsPage, SettingsRefused> {
+        let connection = self.connection.clone();
+        settings::run(async move { connection.settings_page(&id).await }).await
+    }
+    pub async fn change_setting(&self, page: String, setting: String, change: SettingChange) -> Result<SettingsPage, SettingsRefused> {
+        let connection = self.connection.clone();
+        settings::run(async move { connection.change_setting(&page, &setting, change.into()).await }).await
+    }
     /// Providers and their models in picker order.
     pub async fn models(&self) -> Result<Vec<Provider>, PhoneFailure> {
         let connection = self.connection.clone();

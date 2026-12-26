@@ -25,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
@@ -49,6 +51,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -200,7 +203,11 @@ private fun RowScope.Writing(
     }
 }
 
-/** Text that is typed, over as many lines as [highest] has room for. A touch on what is [around] it is one on the text. */
+/**
+ * Text that is typed, over as many lines as [highest] has room for. A touch on what is [around] it is one on the text. [style] is what it is
+ * set in; the keys are those for sentences unless [keyboard] says otherwise, and [onKey] is what its Enter does then. [takes]: what of the
+ * typed text gets in.
+ */
 @Composable
 fun Field(
     field: TextFieldState,
@@ -211,9 +218,13 @@ fun Field(
     onSend: (() -> Unit)? = null,
     name: String = hint,
     around: PaddingValues = PaddingValues(0.dp),
+    style: TextStyle = Type.reading.copy(lineHeight = Type.title.lineHeight),
+    keyboard: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+    onKey: KeyboardActionHandler? = null,
+    takes: InputTransformation? = null,
+    enabled: Boolean = true,
 ) {
     val colors = Coy.colors
-    val style = Type.reading.copy(color = colors.text, lineHeight = Type.title.lineHeight)
     BasicTextField(
         state = field,
         modifier =
@@ -227,13 +238,17 @@ fun Field(
                     if (sends && event.type == KeyEventType.KeyDown) onSend()
                     sends
                 },
-        textStyle = style,
+        enabled = enabled,
+        inputTransformation = takes,
+        textStyle = style.copy(color = colors.text),
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = lines),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        keyboardOptions = keyboard,
+        onKeyboardAction = onKey,
         cursorBrush = SolidColor(colors.accent),
         decorator = { inner ->
             Box(Modifier.padding(around)) {
-                if (field.text.isEmpty()) Text(hint, color = colors.muted, style = style)
+                // The hint is words, also where code is written.
+                if (field.text.isEmpty()) Text(hint, color = colors.muted, style = style.copy(fontFamily = Type.reading.fontFamily))
                 inner()
             }
         },

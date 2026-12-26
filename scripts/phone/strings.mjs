@@ -221,6 +221,16 @@ const CORE = {
   core_hook_said: 'The hook said: {{said}}',
 };
 
+/** All settings keys go through this macro, including those used by the shared desktop tables. */
+export function settingKeys() {
+  const source = readFileSync(join(DESKTOP, 'crates', 'coy-presentation', 'src', 'settings', 'words.rs'), 'utf8');
+  const table = between(source, 'keys! {', '\n}');
+  const keys = literals(table);
+  if (!keys.length || keys.length !== table.match(/=>/g)?.length || new Set(keys).size !== keys.length)
+    throw new Error('each setting needs one distinct catalog key');
+  return keys;
+}
+
 /** All strings: the app's name, the key in the desktop's catalogs or the text of the phone's own, and what they are given. */
 export function collect(core = tables()) {
   const strings = new Map();
@@ -252,8 +262,10 @@ export function collect(core = tables()) {
     const key = [text, text.slice(0, -1)].find((it) => known.has(it));
     return key ? [[text, shared(key)]] : [];
   });
+  const settings = settingKeys().map((key) => [key, shared(key)]);
   return {
     strings,
+    settings,
     core: {
       ...core,
       counted: core.counted.map((row) => ({ ...row, many: shared(row.many), one: shared(row.one) })),
@@ -297,7 +309,7 @@ const HEAD =
 
 /** All files that this script writes: path and content. */
 export function files() {
-  const { strings, core } = collect();
+  const { strings, core, settings } = collect();
   const english = catalog('en');
   const plural = (string, name) =>
     string.own ? typeof json(join(APP, 'words', 'en.json'))[name] !== 'string' : english.has(`${string.key}_one`);
@@ -335,6 +347,27 @@ export function files() {
   out.set(
     join(APP, 'app', 'src', 'main', 'kotlin', 'dev', 'dkk115', 'coy', 'words', 'CoreWords.kt'),
     kotlin(core, counts)
+  );
+  const entries = settings.map(([key, name]) => {
+    if (counts.get(name)) throw new Error(`a setting must be a string, not a plural: ${key}`);
+    return `        ${JSON.stringify(key).replaceAll('$', '\\$')} to R.string.${name},`;
+  });
+  out.set(
+    join(APP, 'app', 'src', 'main', 'kotlin', 'dev', 'dkk115', 'coy', 'words', 'SettingWords.kt'),
+    `// ${HEAD}
+@file:Suppress("ktlint")
+
+package dev.dkk115.coy.words
+
+import dev.dkk115.coy.R
+
+// For Say.own show text unchanged. Otherwise pass given[name] to getString once per distinct
+// {{name}}, in first-occurrence order in the English key (not map order or translation order).
+internal val SETTINGS: Map<String, Int> =
+    mapOf(
+${entries.join('\n')}
+    )
+`
   );
   return out;
 }

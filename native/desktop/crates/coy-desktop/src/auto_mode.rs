@@ -4,6 +4,7 @@
 //! answers with a probability: the person chooses up to which one a call goes through. The core keeps all of it as the
 //! `autoMode` section of its configuration; what this page does not show of it stays as it is.
 
+use coy_presentation::settings::words as settings_words;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use gpui_kit::*;
 use mixdog_app_server_client::engine::Client;
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient};
 use mixdog_protocol::SectionName;
-use mixdog_protocol::auto_mode::{DENIAL_ANSWER, FIRST_JUDGE_CRITERIA, FIRST_JUDGE_CRITERIA_PROBABILITY, PASS_UP_TO_PERCENT};
+use mixdog_protocol::auto_mode::PASS_UP_TO_PERCENT;
 use serde_json::{Value, json};
 
 use crate::composer::RouteLabel;
@@ -28,205 +29,7 @@ use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
-pub const SECTION: &str = "autoMode";
-
-/// A text the person writes: where the section keeps it, its heading and what it does.
-struct Field {
-    path: [&'static str; 2],
-    title: &'static str,
-    help: &'static str,
-    /// The core's own text, which stands while the person wrote none; `None` for a list of rules, one a line.
-    own: Option<&'static str>,
-    /// What differs while the first judge answers with a probability: what the field does, and the core's own text.
-    probability: Option<(&'static str, &'static str)>,
-}
-
-const RULES: usize = 4;
-const CRITERIA: usize = 4;
-const DENIAL: usize = 5;
-
-const FIELDS: [Field; 6] = [
-    Field {
-        path: ["rules", "environment"],
-        title: "What it should know",
-        help: "Facts about your machines, repositories and services.",
-        own: None,
-        probability: None,
-    },
-    Field {
-        path: ["rules", "allow"],
-        title: "Allow",
-        help: "It may let these through, and answer in your place where you would be asked.",
-        own: None,
-        probability: None,
-    },
-    Field {
-        path: ["rules", "softDeny"],
-        title: "Block unless I asked",
-        help: "It blocks these unless your messages clearly asked for them.",
-        own: None,
-        probability: None,
-    },
-    Field { path: ["rules", "hardDeny"], title: "Always block", help: "It blocks these whatever the conversation says.", own: None, probability: None },
-    Field {
-        path: ["firstJudge", "criteria"],
-        title: "What it is asked",
-        help: "A yes sends the call to the second judge, a no lets it run. Coy tells the judge so.",
-        own: Some(FIRST_JUDGE_CRITERIA),
-        probability: Some((
-            "The judge gives the probability that the answer is yes. Up to the share above the call runs, beyond it the second judge decides.",
-            FIRST_JUDGE_CRITERIA_PROBABILITY,
-        )),
-    },
-    Field {
-        path: ["judge", "denialAnswer"],
-        title: "How it words a denial",
-        help: "You and the agent both read it. Coy adds what the agent may do next.",
-        own: Some(DENIAL_ANSWER),
-        probability: None,
-    },
-];
-
-impl Field {
-    fn help(&self, probability: bool) -> &'static str {
-        self.probability.filter(|_| probability).map_or(self.help, |(help, _)| help)
-    }
-
-    fn own(&self, probability: bool) -> Option<&'static str> {
-        self.probability.filter(|_| probability).map(|(_, own)| own).or(self.own)
-    }
-
-    /// The value that `text` stands for in the section. The core's own text is none of the person's: a later version may word
-    /// it better, and the one for the other way to answer is not theirs either.
-    fn value(&self, text: &str) -> Value {
-        if self.own.is_none() {
-            return json!(rules_of(text));
-        }
-        let own = [self.own(false), self.own(true)];
-        Some(text.trim()).filter(|text| !text.is_empty() && !own.contains(&Some(*text))).map_or(Value::Null, |text| json!(text))
-    }
-}
-
-/// The section, as the page changes it.
-#[derive(Clone, Debug, PartialEq)]
-struct AutoMode(Value);
-
-impl AutoMode {
-    fn read(section: Option<Value>) -> Self {
-        AutoMode(section.filter(Value::is_object).unwrap_or_else(|| json!({})))
-    }
-
-    /// The section with `value` at `path`; what stands in the way of it and is no object is replaced.
-    fn with(mut self, path: &[&str], value: Value) -> Self {
-        let mut at = &mut self.0;
-        for key in path {
-            if !at.is_object() {
-                *at = json!({});
-            }
-            at = &mut at[*key];
-        }
-        *at = value;
-        self
-    }
-
-    fn enabled(&self) -> bool {
-        self.0["enabled"] == true
-    }
-
-    /// The judge that decides.
-    fn judge(&self) -> Option<RouteLabel> {
-        RouteLabel::from_value(&self.0["judge"])
-    }
-
-    fn with_route(self, judge: &str, pick: Option<&RoutePick>) -> Self {
-        let route = [
-            ("provider", pick.map(|pick| pick.provider.clone())),
-            ("model", pick.map(|pick| pick.model.clone())),
-            ("effort", pick.and_then(|pick| pick.effort.clone())),
-        ];
-        route.into_iter().fold(self, |mode, (key, value)| mode.with(&[judge, key], json!(value)))
-    }
-
-    fn two_judges(&self) -> bool {
-        self.0["stages"] == 2
-    }
-
-    /// The first judge's own model; `None` while it is the second one's.
-    fn first(&self) -> Option<RouteLabel> {
-        RouteLabel::from_value(&self.0["firstJudge"]).filter(|route| route.provider.is_some())
-    }
-
-    /// Whether the first judge answers with a probability.
-    fn probability(&self) -> bool {
-        self.0["firstJudge"]["answer"].as_str().is_some_and(|answer| answer.trim().eq_ignore_ascii_case(PROBABILITY))
-    }
-
-    /// Up to which probability, in percent, the first judge lets a call through; as the core reads it.
-    fn pass_up_to(&self) -> u8 {
-        self.0["firstJudge"]["passUpToPercent"].as_u64().and_then(|n| u8::try_from(n).ok()).filter(|n| *n <= 100).unwrap_or(PASS_UP_TO_PERCENT)
-    }
-
-    fn blocks_on_failure(&self) -> bool {
-        self.0["onJudgeFailure"].as_str().is_some_and(|policy| policy.trim().eq_ignore_ascii_case("block"))
-    }
-
-    fn rules(&self, list: &str) -> Vec<&str> {
-        self.0["rules"][list].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|rule| !rule.trim().is_empty()).collect()
-    }
-
-    /// What the field shows for the section.
-    fn text(&self, field: &Field) -> String {
-        let [group, key] = field.path;
-        match field.own(self.probability()) {
-            None => self.rules(key).join("\n"),
-            Some(own) => self.0[group][key].as_str().map(str::trim).filter(|text| !text.is_empty()).unwrap_or(own).to_owned(),
-        }
-    }
-}
-
-/// The value of `firstJudge.answer` for a model that answers with one.
-const PROBABILITY: &str = "probability";
-const WORDS: &str = "text";
-
-/// Whether the person is asked how the first judge answers. A provider says of its models how they do, and then a choice could
-/// only be wrong; an endpoint of the person's own may not say it. What is chosen and cannot work is shown, so that it can be
-/// changed.
-fn asks_how_it_answers(answers: Option<Answers>, own_endpoint: bool, probability: bool) -> bool {
-    match answers {
-        None | Some(Answers::Either) => true,
-        Some(Answers::Words) => own_endpoint || probability,
-        Some(Answers::Probability) => !probability,
-    }
-}
-
-/// The rules of a field: one a line.
-fn rules_of(text: &str) -> Vec<&str> {
-    text.lines().map(str::trim).filter(|rule| !rule.is_empty()).collect()
-}
-
-/// The decision models of `autoMode/models` and the providers that did not list theirs.
-fn decision_models(answer: &Value) -> (Vec<ModelChoice>, Vec<String>) {
-    let models = answer["models"].as_array().into_iter().flatten().filter_map(|row| {
-        let answers = if row["alsoChat"] == true { Answers::Either } else { Answers::Probability };
-        Some(ModelChoice { answers, ..ModelChoice::plain(row["provider"].as_str()?, row["id"].as_str()?, row["name"].as_str()) })
-    });
-    let failed = answer["failed"].as_array().into_iter().flatten().filter_map(|row| Some(row["provider"].as_str()?.to_owned()));
-    (models.collect(), failed.collect())
-}
-
-/// What the first judge can be: every chat model, and the decision models, which nothing else lists. One that is both is there
-/// once.
-fn first_choices(chat: &[ModelChoice], decisions: &[ModelChoice]) -> Vec<ModelChoice> {
-    let same = |a: &ModelChoice, b: &ModelChoice| a.provider == b.provider && a.id == b.id;
-    let mut all: Vec<ModelChoice> = chat.to_vec();
-    for model in &mut all {
-        if decisions.iter().any(|decision| same(decision, model)) {
-            model.answers = Answers::Either;
-        }
-    }
-    all.extend(decisions.iter().filter(|decision| !chat.iter().any(|model| same(model, decision))).cloned());
-    all
-}
+pub use coy_presentation::settings::auto_mode::*;
 
 impl Core {
     /// `autoMode/models`: the connected providers' models that answer with a probability.
@@ -513,7 +316,7 @@ impl AutoModePanel {
     fn pass_slider(&self, app: &AppTheme, cx: &App) -> Div {
         let share = SharedString::from(format!("{}%", self.passing));
         let end = |words: &'static str| div().text_size(app.font_micro).text_color(app.text_muted).child(t(cx, words));
-        let line = Slider::new(&self.pass).disabled(self.core.is_none()).bg(app.success).accessibility_label(t(cx, "Let through up to"));
+        let line = Slider::new(&self.pass).disabled(self.core.is_none()).bg(app.success).accessibility_label(t(cx, settings_words::LET_THROUGH_UP_TO));
         v_flex()
             .w(px(280.))
             .gap(px(2.))
@@ -523,7 +326,7 @@ impl AutoModePanel {
                     .child(div().flex_1().px(px(8.)).child(line))
                     .child(div().w(px(40.)).flex_none().text_right().text_size(app.font_ui).font_weight(fonts::LABEL).text_color(app.text).child(share)),
             )
-            .child(h_flex().pl(px(8.)).pr(px(60.)).justify_between().child(end("Goes through")).child(end("Second judge")))
+            .child(h_flex().pl(px(8.)).pr(px(60.)).justify_between().child(end("Goes through")).child(end(settings_words::SECOND_JUDGE)))
     }
 
     fn first_judge(&self, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -535,7 +338,7 @@ impl AutoModePanel {
         let connected = self.core.is_some();
         let same =
             route.is_some().then(|| {
-                widgets::action("first-same", t(cx, "Use the second judge's"), Look::Plain, connected, app).when(connected, |button| {
+                widgets::action("first-same", t(cx, settings_words::USE_THE_SECOND_JUDGE_S), Look::Plain, connected, app).when(connected, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| {
                         this.write(this.saved.clone().with_route("firstJudge", None).with(&["firstJudge", "answer"], json!(WORDS)), cx)
                     }))
@@ -544,26 +347,22 @@ impl AutoModePanel {
         let model = h_flex().gap(px(6.)).children(same).child(self.first.clone());
         let unlisted = (!self.unlisted.is_empty()).then(|| {
             let names: Vec<&str> = self.unlisted.iter().map(|id| self.models.1.get(id).unwrap_or(id).as_str()).collect();
-            t_with(cx, "No list of decision models from: {{providers}}", &[("providers", Arg::Str(&names.join(", ")))])
+            t_with(cx, settings_words::NO_LIST_OF_DECISION_MODELS_FROM_PROVIDERS, &[("providers", Arg::Str(&names.join(", ")))])
         });
-        let mut rows = vec![widgets::setting(t(cx, "Model"), unlisted, model, false, app)];
+        let mut rows = vec![widgets::setting(t(cx, settings_words::MODEL), unlisted, model, false, app)];
         let probability = self.saved.probability();
         if asks_how_it_answers(answers, own_endpoint, probability) {
             let choices: [Choice; 2] = [
-                ("answers-words", t(cx, "Yes or no"), !probability, |mode| mode.with(&["firstJudge", "answer"], json!(WORDS))),
-                ("answers-probability", t(cx, "Probability"), probability, |mode| mode.with(&["firstJudge", "answer"], json!(PROBABILITY))),
+                ("answers-words", t(cx, settings_words::YES_OR_NO), !probability, |mode| mode.with(&["firstJudge", "answer"], json!(WORDS))),
+                ("answers-probability", t(cx, settings_words::PROBABILITY), probability, |mode| mode.with(&["firstJudge", "answer"], json!(PROBABILITY))),
             ];
-            let help = t(cx, "Decision models such as Jev answer with nothing but a probability.");
-            rows.push(widgets::setting(t(cx, "How it answers"), Some(help), self.either(choices, app, cx), false, app));
+            let help = t(cx, settings_words::DECISION_MODELS_SUCH_AS_JEV_ANSWER_WITH);
+            rows.push(widgets::setting(t(cx, settings_words::HOW_IT_ANSWERS), Some(help), self.either(choices, app, cx), false, app));
         }
         if probability {
-            let help = if self.passing == 100 {
-                "At 100% every call goes through and no rule is applied."
-            } else {
-                "How likely it may be that a rule applies. A call above it goes to the second judge."
-            };
+            let help = if self.passing == 100 { settings_words::AT_100_EVERY_CALL_GOES_THROUGH_AND } else { settings_words::HOW_LIKELY_IT_MAY_BE_THAT_A };
             let help = t(cx, help);
-            rows.push(widgets::setting(t(cx, "Let through up to"), Some(help), self.pass_slider(app, cx), false, app));
+            rows.push(widgets::setting(t(cx, settings_words::LET_THROUGH_UP_TO), Some(help), self.pass_slider(app, cx), false, app));
         }
         rows.push(self.text_field(CRITERIA, true, app, cx));
         rows
@@ -625,21 +424,17 @@ impl Render for AutoModePanel {
             .text_color(app.text_muted)
             .hover(|style| style.text_color(app.text))
             .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)))
-            .child(t(cx, "Judges and rules"))
+            .child(t(cx, settings_words::JUDGES_AND_RULES))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.unfolded = Some(!open);
                 cx.notify();
             }));
-        let about = t(
-            cx,
-            "A model of your choice reads each tool call and applies your rules. Each check is one more request to its provider, with the call's arguments \
-            and your latest messages.",
-        );
-        let switch = widgets::setting(t(cx, "Auto mode"), Some(about), switch, true, &app);
+        let about = t(cx, settings_words::A_MODEL_OF_YOUR_CHOICE_READS_EACH);
+        let switch = widgets::setting(t(cx, settings_words::AUTO_MODE), Some(about), switch, true, &app);
         let page = v_flex()
             .w_full()
             .gap(px(16.))
-            .children(self.error.clone().map(|detail| widgets::error_notice(t(cx, "The setting could not be saved."), Some(detail), &app)))
+            .children(self.error.clone().map(|detail| widgets::error_notice(t(cx, settings_words::THE_SETTING_COULD_NOT_BE_SAVED), Some(detail), &app)))
             .child(widgets::card(vec![switch], &app))
             .child(h_flex().child(fold));
         if !open {
@@ -647,32 +442,28 @@ impl Render for AutoModePanel {
         }
         let two = self.saved.two_judges();
         let stages: [Choice; 2] = [
-            ("one-judge", t(cx, "One judge"), !two, |mode| mode.with(&["stages"], json!(1))),
-            ("two-judges", t(cx, "Two judges"), two, |mode| mode.with(&["stages"], json!(2))),
+            ("one-judge", t(cx, settings_words::ONE_JUDGE), !two, |mode| mode.with(&["stages"], json!(1))),
+            ("two-judges", t(cx, settings_words::TWO_JUDGES), two, |mode| mode.with(&["stages"], json!(2))),
         ];
-        let help = if two {
-            "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides."
-        } else {
-            "One judge reads every call and decides."
-        };
-        let stages = widgets::setting(t(cx, "How calls are judged"), Some(t(cx, help)), self.either(stages, &app, cx), true, &app);
+        let help = if two { settings_words::THE_FIRST_JUDGE_LETS_PLAIN_CALLS_THROUGH } else { settings_words::ONE_JUDGE_READS_EVERY_CALL_AND_DECIDES };
+        let stages = widgets::setting(t(cx, settings_words::HOW_CALLS_ARE_JUDGED), Some(t(cx, help)), self.either(stages, &app, cx), true, &app);
         let first = two.then(|| {
             let rows = self.first_judge(&app, cx);
-            let help = t(cx, "It answers one question, and its provider receives the call's arguments. When it cannot answer, the second judge decides.");
-            self.group(t(cx, "First judge"), Some(help), CRITERIA..CRITERIA + 1, rows, &app, cx)
+            let help = t(cx, settings_words::IT_ANSWERS_ONE_QUESTION_AND_ITS_PROVIDER);
+            self.group(t(cx, settings_words::FIRST_JUDGE), Some(help), CRITERIA..CRITERIA + 1, rows, &app, cx)
         });
         let blocks = self.saved.blocks_on_failure();
         let failure: [Choice; 2] = [
-            ("failure-goes-on", t(cx, "Go on as usual"), !blocks, |mode| mode.with(&["onJudgeFailure"], json!("allow"))),
-            ("failure-blocks", t(cx, "Block the call"), blocks, |mode| mode.with(&["onJudgeFailure"], json!("block"))),
+            ("failure-goes-on", t(cx, settings_words::GO_ON_AS_USUAL), !blocks, |mode| mode.with(&["onJudgeFailure"], json!("allow"))),
+            ("failure-blocks", t(cx, settings_words::BLOCK_THE_CALL), blocks, |mode| mode.with(&["onJudgeFailure"], json!("block"))),
         ];
-        let fails = t(cx, "The model does not answer in time, refuses, or its quota is spent.");
+        let fails = t(cx, settings_words::THE_MODEL_DOES_NOT_ANSWER_IN_TIME);
         let judge = vec![
-            widgets::setting(t(cx, "Model"), None, self.judge.clone(), false, &app),
-            widgets::setting(t(cx, "When a check fails"), Some(fails), self.either(failure, &app, cx), false, &app),
+            widgets::setting(t(cx, settings_words::MODEL), None, self.judge.clone(), false, &app),
+            widgets::setting(t(cx, settings_words::WHEN_A_CHECK_FAILS), Some(fails), self.either(failure, &app, cx), false, &app),
             self.text_field(DENIAL, true, &app, cx),
         ];
-        let title = t(cx, if two { "Second judge" } else { "Judge" });
+        let title = t(cx, if two { settings_words::SECOND_JUDGE } else { settings_words::JUDGE });
         let judge = self.group(title, None, DENIAL..DENIAL + 1, judge, &app, cx);
         let no_judge = (self.saved.enabled() && self.saved.judge().is_none()).then(|| {
             div()
@@ -680,11 +471,11 @@ impl Render for AutoModePanel {
                 .text_size(app.font_meta)
                 .line_height(app.line_meta)
                 .text_color(app.warning)
-                .child(t(cx, "Choose a model: without one every check fails."))
+                .child(t(cx, settings_words::CHOOSE_A_MODEL_WITHOUT_ONE_EVERY_CHECK))
         });
         let rules = (0..RULES).map(|at| self.text_field(at, at + 1 == RULES, &app, cx)).collect();
-        let help = t(cx, "One rule a line, in your own words. A call that no rule covers goes on.");
-        let rules = self.group(t(cx, "Rules"), Some(help), 0..RULES, rules, &app, cx);
+        let help = t(cx, settings_words::ONE_RULE_A_LINE_IN_YOUR_OWN);
+        let rules = self.group(t(cx, settings_words::RULES), Some(help), 0..RULES, rules, &app, cx);
         page.child(widgets::card(vec![stages], &app)).children(first).child(v_flex().gap(px(8.)).child(judge).children(no_judge)).child(rules)
     }
 }

@@ -4,6 +4,7 @@
 //! it keeps sessions (`retention.rs`). To compact is to put a summary in place of what was said, so a person who wants to choose the
 //! moment switches it off and compacts from the composer's context button.
 
+use coy_presentation::settings::words as settings_words;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, h_flex, v_flex};
@@ -36,10 +37,7 @@ use crate::widgets::{self, Look};
 use crate::workbench::page::{self, gecko::Gecko};
 
 /// The switches of the core's compaction settings: the field, the title and what it does. Both are on when they were never set.
-const COMPACTION: [(&str, &str, &str); 2] = [
-    ("auto", "Auto-compact", "Compact automatically as the active context reaches its limit."),
-    ("onModelChange", "Auto-compact on model change", "Compacts before switching models if usage remains."),
-];
+use coy_presentation::settings::profile::COMPACTION;
 
 /// Whether the page tab opens the web: the title and what it does.
 const WEB: (&str, &str) = (
@@ -322,11 +320,11 @@ impl Render for GeneralPanel {
             .children(standby::group(&app, cx))
             .child(network)
             .children(self.shell.clone())
-            .child(widgets::group(t(cx, "Conversation"), None, vec![rail], &app))
+            .child(widgets::group(t(cx, settings_words::CONVERSATION), None, vec![rail], &app))
             .children(web)
             .children((!self.cache.read(cx).is_empty()).then(|| self.cache.clone()))
             .child(self.sizes.clone())
-            .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
+            .child(widgets::group(t(cx, settings_words::COMPACTION), None, compaction, &app))
             .child(sessions)
             .child(self.folders.clone())
     }

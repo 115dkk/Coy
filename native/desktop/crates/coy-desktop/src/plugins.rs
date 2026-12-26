@@ -12,6 +12,7 @@ mod long_list;
 pub mod marketplaces;
 pub mod words;
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -27,13 +28,14 @@ use mixdog_protocol::SectionName;
 use serde_json::{Value, json};
 
 use crate::account::error_text;
-use crate::allotment::{ASKING, Allotment, By, Fold, HEAD, Line, Members, NOBODY_FITS, Who, change_button, failed_words, reason, short_words, sign};
+use crate::allotment::{ASKING, By, Fold, HEAD, Line, Members, NOBODY_FITS, Who, change_button, failed_words, reason, short_words, sign};
 use crate::confirm::{Question, ask};
-use crate::extensions::{self, Answer, Extensions, Phase, Words, at_hand, button, fact, folder_name, head, is_escape, line, opener, section, text, title};
+use crate::extensions::{Answer, Extensions, Phase, Words, at_hand, button, fact, head, is_escape, line, opener, section, text, title};
 use crate::fonts::CodeText;
 use crate::mcp::{State, reason_lines};
 use crate::provider_model::Tone;
 use crate::settings::Place;
+use crate::skills::SkillWords;
 use crate::skills::{Skill, Source, back_button, folder_link};
 use crate::strings::{I18n, local_time, t, t_with};
 use crate::theme::AppTheme;
@@ -45,132 +47,11 @@ use self::claude::{Bring, Found};
 use self::marketplaces::added;
 use self::words::{NO_MARKETPLACE, told, told_of};
 
-/// An MCP server that a plugin brings.
-#[derive(Clone, Debug, PartialEq)]
-struct Server {
-    name: String,
-    state: State,
-    error: Option<String>,
+pub use coy_presentation::settings::plugins::*;
+trait Problems {
+    fn problems(&self, skills: usize, cx: &App) -> Vec<SharedString>;
 }
-
-/// A plugin as the core lists it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Plugin {
-    pub id: String,
-    pub title: String,
-    version: String,
-    description: String,
-    enabled: bool,
-    /// Its folder is not there any more, and nothing else is known of it.
-    gone: bool,
-    /// It stands in a folder of the person's own, which the core reads there.
-    local: bool,
-    /// The marketplace that it was installed from.
-    marketplace: Option<String>,
-    /// A newer version was seen where it comes from.
-    outdated: bool,
-    /// Why the last update failed, in the core's words.
-    update_error: Option<String>,
-    /// Hooks and servers that an update brought, until the person has said that they know: `hook:Stop`, `mcp:search`.
-    added: Vec<String>,
-    /// Coy updates it by itself. Only for one from a Git address of its own: the others go with their marketplace.
-    auto_update: bool,
-    author: String,
-    homepage: String,
-    license: String,
-    /// The Git address it came from.
-    address: String,
-    root: PathBuf,
-    updated: String,
-    /// The SKILL.md files in it, whether they hold a skill or not.
-    skill_files: i64,
-    commands: i64,
-    agents: i64,
-    hooks: bool,
-    servers: Vec<Server>,
-    /// Its plugin.json cannot be read.
-    damaged: bool,
-    /// What is wrong with the servers that it declares, in the core's words.
-    mcp_problems: Vec<String>,
-    /// Where the core looked, when it found nothing in the plugin.
-    searched: Vec<String>,
-    /// The projects that it is only for.
-    projects: Vec<String>,
-    /// The agents that have it.
-    pub allotment: Allotment,
-}
-
-impl Plugin {
-    fn read(row: &Value) -> Option<Plugin> {
-        let id = Some(text(row, "id")).filter(|id| !id.is_empty())?;
-        let texts = |key: &str| row[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-        let server = |server: &Value| Server {
-            // The name in the plugin, without the plugin's own before it.
-            name: Some(text(server, "key")).filter(|key| !key.is_empty()).unwrap_or_else(|| text(server, "name")),
-            state: State::read(server["status"].as_str().unwrap_or_default()),
-            error: Some(text(server, "error")).filter(|error| !error.is_empty()),
-        };
-        let problem = |problem: &Value| {
-            let parts = [folder_name(&text(problem, "source")).to_owned(), text(problem, "key"), text(problem, "message")];
-            parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(": ")
-        };
-        let local = row["sourceType"] == "local";
-        Some(Plugin {
-            title: [text(row, "title"), text(row, "name")].into_iter().find(|name| !name.is_empty()).unwrap_or_else(|| id.clone()),
-            version: text(row, "version"),
-            description: text(row, "description"),
-            enabled: row["enabled"] != false,
-            gone: false,
-            local,
-            marketplace: Some(text(row, "marketplace")).filter(|id| !id.is_empty()),
-            outdated: row["updateAvailable"] == true,
-            update_error: Some(text(row, "updateError")).filter(|error| !error.is_empty()),
-            added: texts("added"),
-            auto_update: row["autoUpdate"] == true,
-            author: text(row, "author"),
-            homepage: text(row, "homepage"),
-            license: text(row, "license"),
-            address: if local { String::new() } else { text(row, "sourceUrl") },
-            root: text(row, "root").into(),
-            updated: text(row, "updatedAt"),
-            skill_files: row["skillCount"].as_i64().unwrap_or_default(),
-            commands: row["commandCount"].as_i64().unwrap_or_default(),
-            agents: row["agentCount"].as_i64().unwrap_or_default(),
-            hooks: row["hooks"] == true,
-            servers: row["mcpServers"].as_array().into_iter().flatten().map(server).collect(),
-            damaged: row["invalid"] == true,
-            mcp_problems: row["mcpErrors"].as_array().into_iter().flatten().map(problem).collect(),
-            searched: texts("searchedSkillRoots"),
-            projects: extensions::projects(row),
-            allotment: Allotment::read(row),
-            id,
-        })
-    }
-
-    /// The plugins of an answer, those whose folder is gone last.
-    pub fn list(answer: &Value) -> Vec<Plugin> {
-        let rows = |key: &str| answer[key].as_array().into_iter().flatten().filter_map(Plugin::read).collect::<Vec<_>>();
-        rows("plugins").into_iter().chain(rows("missing").into_iter().map(|plugin| Plugin { gone: true, ..plugin })).collect()
-    }
-
-    pub fn connecting(&self) -> bool {
-        self.servers.iter().any(|server| server.state == State::Connecting)
-    }
-
-    /// Whether it has anything that one agent can have and another not. Its hooks run for everybody.
-    fn is_shared_out(&self) -> bool {
-        !self.gone && (self.skill_files + self.commands > 0 || !self.servers.is_empty())
-    }
-
-    /// The same for one that is on: while it is off, nobody has it.
-    pub fn is_offered(&self) -> bool {
-        self.enabled && self.is_shared_out()
-    }
-
-    pub fn brings_agents(&self) -> bool {
-        self.agents > 0
-    }
-
+impl Problems for Plugin {
     /// Why it, or something in it, did not load. `skills` of its files are in the list.
     fn problems(&self, skills: usize, cx: &App) -> Vec<SharedString> {
         let mut problems = Vec::new();
@@ -585,7 +466,7 @@ impl PluginsPanel {
     fn acknowledge(&mut self, id: &str, cx: &mut Context<Self>) {
         self.done = None;
         let asked = self.lists.update(cx, |lists, cx| lists.queue(&added_key(id), None, "plugins/acknowledgePluginUpdate", json!({ "plugin": id }), cx));
-        self.tell_failure(asked, "The setting could not be saved.", cx);
+        self.tell_failure(asked, settings_words::THE_SETTING_COULD_NOT_BE_SAVED, cx);
     }
 
     /// Tells above the list when `asked` fails.
@@ -604,12 +485,12 @@ impl PluginsPanel {
     fn remove(&mut self, plugin: &Plugin, window: &mut Window, cx: &mut Context<Self>) {
         let named = [("name", Arg::Str(plugin.title.as_str()))];
         let question = Question {
-            title: t(cx, "Remove plugin?"),
+            title: t(cx, settings_words::REMOVE_PLUGIN),
             about: match plugin.local {
-                true => t_with(cx, "Coy will no longer use {{name}}. Its folder stays on this computer.", &named),
-                false => t_with(cx, "{{name}} will be removed.", &named),
+                true => t_with(cx, settings_words::COY_WILL_NO_LONGER_USE_NAME_ITS, &named),
+                false => t_with(cx, settings_words::NAME_WILL_BE_REMOVED, &named),
             },
-            confirm: t(cx, "Remove"),
+            confirm: t(cx, settings_words::REMOVE),
             look: ButtonVariant::Danger,
         };
         let (panel, plugin) = (cx.entity().downgrade(), plugin.clone());
@@ -645,7 +526,7 @@ impl PluginsPanel {
     fn list(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let lists = self.lists.read(cx);
         let Some(plugins) = lists.plugins.clone() else {
-            let waiting = if lists.core().is_some() { "Loading plugins…" } else { "Not connected" };
+            let waiting = if lists.core().is_some() { "Loading plugins…" } else { settings_words::NOT_CONNECTED };
             return widgets::card(vec![div().py(px(20.)).child(widgets::muted(t(cx, waiting), app)).into_any_element()], app).into_any_element();
         };
         let none = plugins.is_empty() && lists.marketplaces.as_ref().is_some_and(|known| known.all.is_empty());
@@ -658,7 +539,7 @@ impl PluginsPanel {
         if none {
             return v_flex().w_full().gap(px(16.)).children(running).child(self.first(claude, app, cx)).into_any_element();
         }
-        let about = t(cx, "A plugin is a folder that brings skills, MCP servers and hooks together.");
+        let about = t(cx, settings_words::A_PLUGIN_IS_A_FOLDER_THAT_BRINGS);
         let members = self.members(cx);
         let mut rows: Vec<_> = plugins.iter().enumerate().map(|(at, plugin)| self.row(plugin, members.as_ref(), at + 1 == plugins.len(), app, cx)).collect();
         if rows.is_empty() {
@@ -856,7 +737,7 @@ impl PluginsPanel {
             let line = Line {
                 id: format!("has-{}", member.id).into(),
                 name: SharedString::from(&member.name),
-                beside: (!member.on).then(|| t(cx, "Off")),
+                beside: (!member.on).then(|| t(cx, settings_words::OFF)),
                 about: SharedString::from(&member.about),
                 sign: None,
                 on: who.has(&member.id),
@@ -947,7 +828,7 @@ impl PluginsPanel {
             .on_click(cx.listener(move |this, _, _, cx| this.open_plugin(&id, cx)));
         let update = outdated.then(|| {
             let (id, ready) = (plugin.id.clone(), !self.busy(&plugin.id, cx) && self.lists.read(cx).core().is_some());
-            button(SharedString::from(format!("update-{id}")), t(cx, updating(phase, "Update")), Look::Plain, ready, app)
+            button(SharedString::from(format!("update-{id}")), t(cx, updating(phase, settings_words::UPDATE)), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(move |this, _, _, cx| this.update(&id, cx))))
         });
         let controls = h_flex().gap(px(12.)).children(update).child(self.on_switch(plugin, cx));
@@ -965,13 +846,13 @@ impl PluginsPanel {
         let (skills, commands) = self.skills(plugin, cx);
         let (renew, remove) = (plugin.id.clone(), plugin.clone());
         // One in the person's own folder has no newer version to fetch: the core reads the folder anew.
-        let label = updating(lists.phase(&update_key(&plugin.id)), if plugin.local { "Reload" } else { "Update" });
+        let label = updating(lists.phase(&update_key(&plugin.id)), if plugin.local { settings_words::RELOAD } else { settings_words::UPDATE });
         let update = (!plugin.gone && !self.orphan(plugin, cx)).then(|| {
             button("update-plugin", t(cx, label), Look::Plain, idle, app)
                 .when(idle, |button| button.on_click(cx.listener(move |this, _, _, cx| this.update(&renew, cx))))
         });
         let news = self.outdated(plugin, cx).then(|| widgets::pill(t(cx, "Update available"), Tone::Neutral, app));
-        let remove = button("remove-plugin", t(cx, "Remove"), Look::Danger, idle, app)
+        let remove = button("remove-plugin", t(cx, settings_words::REMOVE), Look::Danger, idle, app)
             .when(idle, |button| button.on_click(cx.listener(move |this, _, window, cx| this.remove(&remove, window, cx))));
         let top = h_flex()
             .w_full()
@@ -1004,7 +885,7 @@ impl PluginsPanel {
         });
         page = page.child(widgets::card([facts.into_any_element()].into_iter().chain(who).chain(by_itself).collect(), app));
         let named = |skills: Vec<Skill>| skills.into_iter().map(|skill| (SharedString::from(&skill.name), skill.about(cx))).collect::<Vec<_>>();
-        for (heading, brought) in [("Skills", named(skills)), ("Commands", named(commands)), ("Agents", self.agents(plugin, cx))] {
+        for (heading, brought) in [(settings_words::SKILLS, named(skills)), ("Commands", named(commands)), (settings_words::AGENTS, self.agents(plugin, cx))] {
             if brought.is_empty() {
                 continue;
             }
@@ -1062,7 +943,7 @@ impl PluginsPanel {
             }
         };
         add("Description", &plugin.description);
-        add("Version", &plugin.version);
+        add(settings_words::VERSION, &plugin.version);
         add("Author", &plugin.author);
         add("License", &plugin.license);
         let updated = chrono::DateTime::parse_from_rfc3339(&plugin.updated).ok();

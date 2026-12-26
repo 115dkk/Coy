@@ -34,6 +34,8 @@
   "computer_must_update_why": "Esta app no puede conectarse a Coy {{version}}.",
   "computer_removed_phone": "Se eliminó este teléfono de {{computer}}",
   "computer_removed_phone_why": "Para seguir usándolo, vuelve a conectarlo desde Coy en el equipo.",
+  "computer_settings": "Configuración de este equipo",
+  "computer_settings_old": "La versión instalada no permite cambiar la configuración desde el teléfono.",
   "computers": {
     "one": "{{count}} equipo",
     "many": "{{count}} de equipos",

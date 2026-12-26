@@ -18,6 +18,7 @@ import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.SettingsAnswer
 import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -40,6 +41,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import dev.dkk115.coy.model.SettingChange as Change
 
 /** A folder on a computer that tasks are started in. */
 data class Folder(val path: String, val name: String)
@@ -687,6 +689,43 @@ class Cores(
     suspend fun refresh(computer: String) = asking { connection(computer).refreshSessions() }
 
     suspend fun more(computer: String) = asking { connection(computer).moreSessions() }
+
+    /** The models that a setting of the computer can have, with how much each can be told to think. */
+    suspend fun models(computer: String): List<ModelGroup> = asking { connection(computer).models().map { it.withEfforts() } }
+
+    /** A [page] of the computer's settings. */
+    suspend fun settings(computer: String, page: String): SettingsAnswer = answering { connection(computer).settingsPage(page) }
+
+    /** Changes one [setting] there. The answer is the page as it is then: that above it once what it was about is gone. */
+    suspend fun set(computer: String, page: String, setting: String, change: Change): SettingsAnswer =
+        answering { connection(computer).changeSetting(page, setting, change.toCore()) }
+
+    private inline fun answering(call: () -> SettingsPage): SettingsAnswer = try {
+        SettingsAnswer.There(call().toModel())
+    } catch (refused: SettingsRefused) {
+        when (refused) {
+            is SettingsRefused.OldComputer -> {
+                SettingsAnswer.OldComputer
+            }
+
+            is SettingsRefused.Gone -> {
+                SettingsAnswer.Gone
+            }
+
+            is SettingsRefused.Said -> {
+                SettingsAnswer.Refused(refused.reason.toModel())
+            }
+
+            is SettingsRefused.Client -> {
+                val failure = refused.error
+                note("${failure::class.simpleName}: ${failure.message}")
+                SettingsAnswer.Failed(sure = failure !is PhoneFailure.Unknown, away = failure is PhoneFailure.Lost || failure is PhoneFailure.Closed)
+            }
+        }
+    } catch (_: RefusedException) {
+        // It is not connected to any more.
+        SettingsAnswer.Failed(sure = true, away = true)
+    }
 
     private inline fun <T> asking(call: () -> T): T = try {
         call()

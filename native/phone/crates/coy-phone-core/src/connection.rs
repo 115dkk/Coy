@@ -65,6 +65,54 @@ pub(crate) const METHODS: &[&str] = &[
 // settings the person is warned as if it compacted. A way on that it does not have is not offered once it has said so.
 #[cfg(test)]
 const OPTIONAL_METHODS: &[&str] = &[
+    "agent/deleteAgentDefinition",
+    "agent/getAgentDefinition",
+    "agent/resetAgentDefinition",
+    "agent/saveAgentDefinition",
+    "autoMode/models",
+    "config/getNetworkProxy",
+    "config/getOutputStyle",
+    "config/getProfile",
+    "config/getPromptCacheSettings",
+    "config/getSystemShell",
+    "config/getWhenStopped",
+    "config/read",
+    "config/setCacheWarmingEnabled",
+    "config/setCompactionSettings",
+    "config/setNetworkProxy",
+    "config/setProfile",
+    "config/setPromptCacheSettings",
+    "config/setSystemShell",
+    "config/setWhenStopped",
+    "config/testNetworkProxy",
+    "config/value/write",
+    "instructions/deletePromptLayer",
+    "instructions/deleteSystemRule",
+    "instructions/getHarnessMeta",
+    "instructions/getInstructionFile",
+    "instructions/listInstructionFiles",
+    "instructions/listPromptLayers",
+    "instructions/resetInstructionFile",
+    "instructions/saveHarnessMeta",
+    "instructions/saveInstructionFile",
+    "instructions/savePromptLayer",
+    "instructions/saveSystemRule",
+    "mcp/addMcpServer",
+    "mcp/mcpStatus",
+    "mcp/reconnectMcp",
+    "mcp/removeMcpServer",
+    "mcp/setMcpServerEnabled",
+    "mcp/signOutMcpServer",
+    "notify/test",
+    "plugins/pluginsStatus",
+    "plugins/removePlugin",
+    "plugins/setPluginEnabled",
+    "plugins/updatePlugin",
+    "skills/saveSkill",
+    "skills/setSkillEnabled",
+    "skills/skillContent",
+    "skills/skillsStatus",
+    "thread/setOutputStyle",
     "reach/ways",
     "agent/getLeadHomeRoute",
     "files/list",
@@ -126,7 +174,18 @@ const REQUESTS: &[&str] = &[
 ];
 
 #[cfg(test)]
-const ERRORS: &[&str] = &["clientOutdated", "serverOutdated", "inflightLimit", "queueFull", "windowFull", "blobCorrupt", "blobNotFound", "domainError"];
+const ERRORS: &[&str] = &[
+    "clientOutdated",
+    "serverOutdated",
+    "inflightLimit",
+    "queueFull",
+    "windowFull",
+    "blobCorrupt",
+    "blobNotFound",
+    "domainError",
+    "methodNotFound",
+    "permissionDenied",
+];
 
 /// How many sessions one call reads. The core ends a page early that would grow too large.
 const READ: usize = 50;
@@ -180,6 +239,8 @@ pub(crate) struct Inner {
     known: Mutex<Known>,
     /// The calls for a way on that this core has said it does not have.
     lacks: Mutex<HashSet<&'static str>>,
+    /// The pages of settings as the person has seen them last, by their id.
+    pages: Mutex<HashMap<String, SettingsPage>>,
     pub(crate) runtime: Handle,
 }
 
@@ -252,14 +313,8 @@ pub struct Model {
     pub default_effort: Option<String>,
 }
 
-/// The provider and model ids, not their display names. None leaves effort to the core.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
-pub struct ModelChoice {
-    pub provider: String,
-    pub model: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-}
+pub use coy_presentation::settings::ModelChoice;
+use coy_presentation::settings::{self, Refused as SettingsRefused, SettingChange, SettingsPage};
 
 /// A task whose first message must wait for files. Keep its operation name until the session is on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,6 +368,7 @@ impl Connection {
             sent: Mutex::default(),
             known: Mutex::default(),
             lacks: Mutex::default(),
+            pages: Mutex::default(),
             runtime: Handle::current(),
         });
         let core = options.core.clone();
@@ -515,6 +571,20 @@ impl Connection {
         let client = self.inner.client().await?;
         let models = read_models(&client, false).await?;
         Ok(providers(&client, &models))
+    }
+
+    pub async fn settings_page(&self, id: &str) -> Result<SettingsPage, SettingsRefused> {
+        let client = self.inner.client().await.map_err(|_| SettingsRefused::Client(ClientError::ClientClosed))?;
+        let page = settings::page(client.as_ref(), id).await?;
+        lock(&self.inner.pages).insert(id.to_owned(), page.clone());
+        Ok(page)
+    }
+    pub async fn change_setting(&self, page: &str, setting: &str, change: SettingChange) -> Result<SettingsPage, SettingsRefused> {
+        let client = self.inner.client().await.map_err(|_| SettingsRefused::Client(ClientError::ClientClosed))?;
+        let seen = lock(&self.inner.pages).get(page).cloned();
+        let now = settings::change(client.as_ref(), page, setting, change, seen.as_ref()).await?;
+        lock(&self.inner.pages).insert(now.id.clone(), now.clone());
+        Ok(now)
     }
 
     /// Change this session alone. Only the core can say whether a choice still exists.

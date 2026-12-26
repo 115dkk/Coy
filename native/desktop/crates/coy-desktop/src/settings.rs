@@ -1,6 +1,7 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
 //! area. Instructions, Auto mode, Command permissions, Ultracode and Phone are Coy's own; those of Mixdog's that are missing come later and are not shown.
 
+use coy_presentation::settings::words as settings_words;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
@@ -75,18 +76,18 @@ impl Category {
 
     pub fn label(self) -> &'static str {
         match self {
-            Category::General => "General",
+            Category::General => settings_words::GENERAL,
             Category::Providers => "Providers",
             Category::Usage => "Usage",
-            Category::Instructions => "Instructions",
-            Category::AutoMode => "Auto mode",
-            Category::CommandRules => "Command permissions",
-            Category::Ultracode => "Ultracode",
+            Category::Instructions => settings_words::INSTRUCTIONS,
+            Category::AutoMode => settings_words::AUTO_MODE,
+            Category::CommandRules => settings_words::COMMAND_PERMISSIONS,
+            Category::Ultracode => settings_words::ULTRACODE,
             Category::Phone => "Phone",
-            Category::Mcp => "MCP",
-            Category::Agents => "Agents",
+            Category::Mcp => settings_words::MCP,
+            Category::Agents => settings_words::AGENTS,
             Category::Extensions => "Skills and plugins",
-            Category::Notifications => "Notifications",
+            Category::Notifications => settings_words::NOTIFICATIONS,
             Category::Appearance => "Appearance",
             Category::About => "About",
         }
@@ -113,7 +114,7 @@ impl Category {
 }
 
 /// The Appearance tiles (appearance-choice.tsx `THEME_TILES`): System, Dark, Light.
-pub const APPEARANCES: [(Appearance, &str); 3] = [(Appearance::System, "System"), (Appearance::Dark, "Dark"), (Appearance::Light, "Light")];
+pub const APPEARANCES: [(Appearance, &str); 3] = [(Appearance::System, settings_words::SYSTEM), (Appearance::Dark, "Dark"), (Appearance::Light, "Light")];
 
 /// Where a panel stands in the scroll that the pages of Settings share: what is opened from a list begins at its top, and the list is
 /// where it was when one comes back to it.
@@ -525,7 +526,11 @@ impl SettingsView {
             widgets::row(
                 t(cx, "Core"),
                 vec![],
-                Some(core_version.map(|version| SharedString::from(format!("{} {version}", t(cx, "Version")))).unwrap_or_else(|| t(cx, "Not connected"))),
+                Some(
+                    core_version
+                        .map(|version| SharedString::from(format!("{} {version}", t(cx, settings_words::VERSION))))
+                        .unwrap_or_else(|| t(cx, settings_words::NOT_CONNECTED)),
+                ),
                 vec![],
                 false,
                 app,

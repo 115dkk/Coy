@@ -219,7 +219,8 @@ async fn value_write(config: &Config, params: &Value, relay: bool) -> Result<Val
     let announce = scope_of(params, "announce")?;
     // A phone announced only what Node's relay `updateSetting` announced: `desktop`, after one of its keys.
     let announce_allowed = announce.is_none_or(|scope| scope == "desktop" && relay_setting_allowed(edit.path.as_str()));
-    if relay && !(relay_may_write(&edit) && announce_allowed) {
+    // Coy: and what the pages of its Settings write (ADR 0042).
+    if relay && !((relay_may_write(&edit) && announce_allowed) || (super::phone::may_write(&edit) && announce.is_none())) {
         return Err(CoreError::DomainError {
             domain: "config".into(),
             code: Some("REMOTE_DESKTOP_ONLY".into()),

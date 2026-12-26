@@ -296,7 +296,7 @@ internal val ROUTE_REASONS: Map<String, Int> =
         "billing" to R.string.core_out_of_credits,
         "rate_limited" to R.string.core_rate_limited,
         "auth" to R.string.core_sign_in_failed,
-        "auth_required" to R.string.core_sign_in_required,
+        "auth_required" to R.string.core_sign_in_required_2,
         "permission" to R.string.core_access_denied,
         "invalid_request" to R.string.core_model_not_available,
         "context_overflow" to R.string.core_context_too_long,

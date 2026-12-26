@@ -145,18 +145,7 @@ pub fn reason(error: &ClientError) -> Option<String> {
     said("message").or_else(|| said("expected").filter(|_| data["reason"] == "invalidParams"))
 }
 
-/// Why a setting is not on the disk, as far as a person can do something about it. The core's own words for it are the system's.
-const NOT_WRITTEN: [(&str, &str); 3] = [
-    ("configNoAccess", "Coy may not write to its settings file. Check who may write to the folder that it lies in."),
-    ("configDiskFull", "The disk is full, or your share of it is used up. Free some space, then try again."),
-    ("configInUse", "Another program is using the settings file. Close it, then try again."),
-];
-
-fn not_written(error: &ClientError) -> Option<&'static str> {
-    let ClientError::Rpc(body) = error else { return None };
-    let code = body.data.as_ref()?.get("code")?.as_str()?;
-    NOT_WRITTEN.iter().find(|(known, _)| *known == code).map(|(_, words)| *words)
-}
+use coy_presentation::settings::failure::*;
 
 /// A failed call's text for the screen. The protocol's own words for a refusal (`rpc error -32602: invalidParams`) say nothing to a
 /// person, so where the core gives no reason only that is said.

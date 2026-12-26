@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -23,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -32,6 +36,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.ui.theme.Coy
@@ -82,10 +87,20 @@ internal fun SmallChip(icon: ImageVector, name: String, says: String, modifier: 
     }
 }
 
-/** A page of a sheet on which one of several is chosen. [onBack]: to the page before; null where it is the only one. */
+/**
+ * A page of a sheet on which one of several is chosen. [onBack]: to the page before; null where it is the only one. [above]: what stands
+ * still over them.
+ */
 @Composable
-internal fun Choosing(title: String, onBack: (() -> Unit)? = null, entries: LazyListScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
+internal fun Choosing(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    list: LazyListState = rememberLazyListState(),
+    above: (@Composable () -> Unit)? = null,
+    entries: LazyListScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth()) {
         if (onBack == null) {
             Text(
                 title,
@@ -98,7 +113,8 @@ internal fun Choosing(title: String, onBack: (() -> Unit)? = null, entries: Lazy
                 Text(title, Modifier.weight(1f).semantics { heading() }, style = Type.title)
             }
         }
-        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 12.dp), content = entries)
+        above?.invoke()
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 12.dp), list, content = entries)
     }
 }
 
@@ -128,5 +144,25 @@ internal fun Choice(icon: ImageVector, name: String, path: String?, chosen: Bool
             }
             if (chosen) Glyph(Icons.Check, tint = colors.accent)
         }
+    }
+}
+
+/** One of several of which one holds, in words alone. [beside]: how far they stand from its edges. */
+@Composable
+internal fun Option(title: String, why: String?, chosen: Boolean, modifier: Modifier = Modifier, beside: Dp = 14.dp, onChoose: () -> Unit) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .selectable(chosen, role = Role.RadioButton, onClick = onChoose)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = beside, vertical = 10.dp),
+        Arrangement.spacedBy(14.dp),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(title, style = Type.entry.breaking)
+            if (why != null) Text(why, color = Coy.colors.muted, style = Type.body.breaking)
+        }
+        Glyph(Icons.Check, Modifier.alpha(if (chosen) 1f else 0f), tint = Coy.colors.accent)
     }
 }

@@ -3,6 +3,7 @@
 //! the person's directives. The core keeps all of it as the `ultracode` section of its configuration. A change is made to what the
 //! core has at that moment, so what the page does not show, and what was changed elsewhere meanwhile, stays.
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,7 +25,7 @@ use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts;
 use crate::model_picker::{Models, Names, PickerEvent};
-use crate::model_scope::{Scope, ScopeFields, listed};
+use crate::model_scope::{Scope, ScopeFields, ScopeWords};
 use crate::provider_model::Tone;
 use crate::rewind::Told;
 use crate::settings::Place;
@@ -32,133 +33,16 @@ use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
-pub const SECTION: &str = "ultracode";
+pub use coy_presentation::settings::ultra::*;
 
 const UNREAD: &str = "Couldn't load settings.";
 
 /// A number is saved once the person has not changed it for this long, or has left the field.
 const RESTS: Duration = Duration::from_millis(700);
 
-/// A switch of the section: its key, whether it is on when nothing is stored, its title and what it does.
-const SWITCHES: [(&str, bool, &str, &str); 2] = [
-    ("newTasks", false, "New tasks start with ultracode", "You can still turn it on or off for each task with the switch beside the model."),
-    ("word", true, "Turn on with the word", "A message that contains “ultracode” or “울트라코드” turns it on for the rest of the task."),
-];
-
-/// A bound of a run. The core takes the default for a value that is not from 1 to `most`.
-struct Bound {
-    key: &'static str,
-    most: u64,
-    default: u64,
-    title: &'static str,
-    help: &'static str,
-}
-
-const BOUNDS: [Bound; 2] = [
-    Bound { key: "atOnce", most: 16, default: 8, title: "Agents at once", help: "How many work at the same time, up to {{most}}. The others wait." },
-    Bound { key: "agents", most: 1_000, default: 1_000, title: "Agents per run", help: "How many a run may start in all, up to {{most}}." },
-];
-
-impl Bound {
-    /// The number that holds, as the core reads the section.
-    fn of(&self, section: &Value) -> u64 {
-        section[self.key].as_u64().filter(|n| (1..=self.most).contains(n)).unwrap_or(self.default)
-    }
-
-    /// What was typed, as a number that the core takes.
-    fn typed(&self, text: &str) -> Option<u64> {
-        text.trim().parse::<u64>().ok().map(|n| n.clamp(1, self.most))
-    }
-}
-
-fn is_on(section: &Value, (key, default, ..): &(&str, bool, &str, &str)) -> bool {
-    section[*key].as_bool().unwrap_or(*default)
-}
-
-/// The person's own guide.
-fn guide(section: &Value) -> Option<&str> {
-    section["guide"].as_str().map(str::trim).filter(|text| !text.is_empty())
-}
-
-/// What `text` stands for in the section. Coy's own is none of the person's: a later version may word it better.
-fn guide_value(text: &str) -> Value {
-    Some(text.trim()).filter(|text| !text.is_empty() && *text != GUIDE.trim()).map_or(Value::Null, |text| json!(text))
-}
-
-/// A text of the person's for the model that writes the scripts.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Directive {
-    text: String,
-    enabled: bool,
-    scope: Scope,
-    /// The core leaves it out, for something in it does not read. A hand wrote it.
-    broken: bool,
-    /// Models were chosen, and which ones cannot be told. Without them it would be for every model.
-    unclear: bool,
-}
-
-/// The names in a choice of models. A hand may have written one of them without a list, or something else among them.
-fn names(choice: &Value) -> Option<Vec<String>> {
-    if let Some(text) = choice.as_str() {
-        return listed(text);
-    }
-    let names = choice.as_array()?.iter().filter_map(Value::as_str).map(str::trim).filter(|name| !name.is_empty());
-    // Unlike the list of an instruction for models, an empty one is for every model.
-    Some(names.map(str::to_owned).collect::<Vec<_>>()).filter(|names| !names.is_empty())
-}
-
-impl Directive {
-    fn read(entry: &Value) -> Directive {
-        let text = entry["text"].as_str().unwrap_or_default().trim().to_owned();
-        let switch = entry["enabled"].is_null() || entry["enabled"].is_boolean();
-        let choices = [&entry["families"], &entry["models"]];
-        let reads = |choice: &Value| choice.is_null() || choice.as_array().is_some_and(|names| names.iter().all(Value::is_string));
-        Directive {
-            // What cannot be read turns nothing on.
-            enabled: entry["enabled"].is_null() || entry["enabled"] == true,
-            scope: Scope { families: names(choices[0]), models: names(choices[1]), providers: None },
-            broken: text.is_empty() || !switch || !choices.into_iter().all(reads),
-            unclear: choices.into_iter().any(|choice| !reads(choice) && names(choice).is_none()),
-            text,
-        }
-    }
-
-    /// The person has yet to say which models it is for: `scope` is no more than what could be read.
-    fn asks(&self, scope: &Scope) -> bool {
-        self.unclear && *scope == self.scope
-    }
-
-    /// The entry with this in it, and with `id` when it has none. What else stands in it stays.
-    fn write(&self, entry: Option<&Value>, id: &str) -> Value {
-        let mut entry = entry.filter(|entry| entry.is_object()).cloned().unwrap_or_else(|| json!({}));
-        if id_of(&entry).is_none() {
-            entry["id"] = json!(id);
-        }
-        entry["text"] = json!(self.text);
-        entry["enabled"] = json!(self.enabled);
-        entry["families"] = json!(self.scope.families.clone().unwrap_or_default());
-        entry["models"] = json!(self.scope.models.clone().unwrap_or_default());
-        entry
-    }
-}
-
-fn id_of(entry: &Value) -> Option<&str> {
-    entry["id"].as_str().filter(|id| !id.is_empty())
-}
-
-/// Where an entry stands now. Another window may have changed it since: then its id tells, and one without is known by all that it says.
-fn place_of(entry: &Value, entries: &[Value]) -> Option<usize> {
-    let by_id = || entries.iter().position(|held| id_of(held).is_some() && id_of(held) == id_of(entry));
-    entries.iter().position(|held| held == entry).or_else(by_id)
-}
-
 /// An id for a directive that has none.
 fn new_id() -> String {
     format!("d{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis())
-}
-
-fn directives(section: &Value) -> &[Value] {
-    section["directives"].as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
 /// What the person changes on the page.
@@ -469,7 +353,7 @@ impl UltracodePanel {
                     }
                     Err(error) => {
                         log::warn!("writing the settings of ultracode: {error}");
-                        panel.error = Some(("The setting could not be saved.", error_text(&error).into()));
+                        panel.error = Some((settings_words::THE_SETTING_COULD_NOT_BE_SAVED, error_text(&error).into()));
                         // A number goes back to what holds. A text stays as it was typed, to be saved again.
                         let number = panel.known.waiting.pop_front().and_then(|(change, _)| match change {
                             Change::Set(key, _) => BOUNDS.iter().position(|bound| bound.key == key),
@@ -552,9 +436,9 @@ impl UltracodePanel {
 
     fn ask_reset_guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let question = Question {
-            title: t(cx, "Reset to default?"),
-            about: t(cx, "Your guide is deleted, and Coy's own takes its place."),
-            confirm: t(cx, "Reset"),
+            title: t(cx, settings_words::RESET_TO_DEFAULT),
+            about: t(cx, settings_words::YOUR_GUIDE_IS_DELETED_AND_COY_S),
+            confirm: t(cx, settings_words::RESET),
             look: ButtonVariant::Danger,
         };
         let panel = cx.entity().downgrade();
@@ -570,7 +454,7 @@ impl UltracodePanel {
 
     fn open(&mut self, was: Option<Value>, window: &mut Window, cx: &mut Context<Self>) {
         let directive = was.as_ref().map(Directive::read).unwrap_or_default();
-        let hint = t(cx, "For example: have a second agent check every finding.");
+        let hint = t(cx, settings_words::FOR_EXAMPLE_HAVE_A_SECOND_AGENT_CHECK);
         let text = cx.new(|cx| {
             let mut state = TextareaState::new(window, cx).auto_grow(5, 24).placeholder(hint);
             state.set_value(directive.text, window, cx);
@@ -635,9 +519,9 @@ impl UltracodePanel {
 
     fn ask_delete(&mut self, was: Value, window: &mut Window, cx: &mut Context<Self>) {
         let question = Question {
-            title: t(cx, "Delete directive?"),
-            about: t(cx, "The model no longer gets this text. You cannot bring it back."),
-            confirm: t(cx, "Delete"),
+            title: t(cx, settings_words::DELETE_DIRECTIVE),
+            about: t(cx, settings_words::THE_MODEL_NO_LONGER_GETS_THIS_TEXT),
+            confirm: t(cx, settings_words::DELETE),
             look: ButtonVariant::Danger,
         };
         let panel = cx.entity().downgrade();
@@ -675,7 +559,7 @@ impl UltracodePanel {
             widgets::setting(t(cx, bound.title), Some(help), h_flex().w(px(128.)).child(field), at + 1 == BOUNDS.len(), app)
         });
         let rows = rows.collect();
-        widgets::group(t(cx, "Limits"), None, rows, app)
+        widgets::group(t(cx, settings_words::LIMITS), None, rows, app)
     }
 
     /// The title of a group with a line under it, and what can be done at its right.
@@ -690,12 +574,12 @@ impl UltracodePanel {
         let (typed, own) = (self.guide_typed(cx), guide(section).is_some());
         // A text that was typed and not saved is not folded away.
         let open = self.guide_open || typed;
-        let title = widgets::fold("guide-fold", t(cx, "Guide"), open, app).on_click(cx.listener(move |this, _, _, cx| {
+        let title = widgets::fold("guide-fold", t(cx, settings_words::GUIDE), open, app).on_click(cx.listener(move |this, _, _, cx| {
             this.guide_open = !open;
             cx.notify();
         }));
-        let modified = own.then(|| widgets::pill(t(cx, "Modified"), Tone::Neutral, app));
-        let help = t(cx, "Teaches the model how to write these scripts. Claude models know it already and do not get this text.");
+        let modified = own.then(|| widgets::pill(t(cx, settings_words::MODIFIED), Tone::Neutral, app));
+        let help = t(cx, settings_words::TEACHES_THE_MODEL_HOW_TO_WRITE_THESE);
         let buttons = typed.then(|| {
             let discard = widgets::button("discard-guide", t(cx, "Discard"), Look::Plain, true, app)
                 .on_click(cx.listener(|this, _, window, cx| this.show_guide(window, cx)));
@@ -710,7 +594,7 @@ impl UltracodePanel {
             // Below the text: beside the title it would come up under the pointer that has just pressed Save.
             let ready = self.ready();
             let reset = own.then(|| {
-                let reset = widgets::button("reset-guide", t(cx, "Reset to defaults"), Look::Plain, ready, app);
+                let reset = widgets::button("reset-guide", t(cx, settings_words::RESET_TO_DEFAULTS), Look::Plain, ready, app);
                 h_flex().child(reset.when(ready, |button| button.on_click(cx.listener(|this, _, window, cx| this.ask_reset_guide(window, cx)))))
             });
             let plate = widgets::text_plate("guide", &self.guide, app).bg(app.bg_layer_1).rounded(app.radius_lg).border_color(app.border_muted).py(px(10.));
@@ -721,15 +605,15 @@ impl UltracodePanel {
 
     fn directives(&self, section: &Value, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let ready = self.ready();
-        let add = widgets::button("add-directive", t(cx, "Add directive"), Look::Primary, ready, app)
+        let add = widgets::button("add-directive", t(cx, settings_words::ADD_DIRECTIVE), Look::Primary, ready, app)
             .when(ready, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))));
-        let help = t(cx, "Your own instructions for the model that writes the scripts. The agents of a script do not get them.");
-        let head = self.head(t(cx, "Directives"), help, vec![add.into_any_element()], app);
+        let help = t(cx, settings_words::YOUR_OWN_INSTRUCTIONS_FOR_THE_MODEL_THAT);
+        let head = self.head(t(cx, settings_words::DIRECTIVES), help, vec![add.into_any_element()], app);
         let entries = directives(section);
         let none = match (ready, self.core.is_some()) {
             (true, _) => "No directives added yet.",
             (false, true) => "Loading…",
-            (false, false) => "Not connected",
+            (false, false) => settings_words::NOT_CONNECTED,
         };
         let rows = if entries.is_empty() {
             vec![div().w_full().py(px(20.)).child(widgets::muted(t(cx, none), app)).into_any_element()]
@@ -746,7 +630,7 @@ impl UltracodePanel {
         let start = directive.text.split_whitespace().collect::<Vec<_>>().join(" ");
         let text = div().w_full().text_size(app.font_ui).line_height(app.line_ui).line_clamp(2).text_ellipsis();
         let text = text.text_color(if directive.enabled { app.text } else { app.text_muted }).child(start);
-        let broken = directive.broken.then(|| widgets::pill(t(cx, "Unavailable"), Tone::Warning, app));
+        let broken = directive.broken.then(|| widgets::pill(t(cx, settings_words::UNAVAILABLE), Tone::Warning, app));
         let whom = (!directive.broken).then(|| widgets::muted(directive.scope.words(&cx.global::<I18n>().0), app).min_w_0().truncate());
         let ready = self.ready();
         let was = entry.clone();
@@ -775,10 +659,10 @@ impl UltracodePanel {
         let idle = !editor.saving;
         let ready = idle && self.ready();
         let can_save = ready && !editor.draft(cx).text.is_empty() && !editor.asks(cx);
-        let title = t(cx, if editor.was.is_some() { "Edit directive" } else { "Add directive" });
+        let title = t(cx, if editor.was.is_some() { settings_words::EDIT_DIRECTIVE } else { settings_words::ADD_DIRECTIVE });
         let title = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(title);
         let delete = editor.was.clone().map(|was| {
-            widgets::button("delete-directive", t(cx, "Delete"), Look::Danger, ready, app)
+            widgets::button("delete-directive", t(cx, settings_words::DELETE), Look::Danger, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(move |this, _, window, cx| this.ask_delete(was.clone(), window, cx))))
         });
         let cancel = widgets::button("cancel-directive", t(cx, "Cancel"), Look::Plain, idle, app)
@@ -804,7 +688,7 @@ impl UltracodePanel {
     }
 
     fn editor(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
-        let text = widgets::section(t(cx, "Text"), None, false, app).child(widgets::text_plate("directive-text", &editor.text, app));
+        let text = widgets::section(t(cx, settings_words::TEXT), None, false, app).child(widgets::text_plate("directive-text", &editor.text, app));
         let unclear = editor.asks(cx).then(|| self.unclear(editor, app, cx).into_any_element());
         let scope = editor.scope.clone().into_any_element();
         widgets::card([Some(text.into_any_element()), unclear, Some(scope)].into_iter().flatten().collect(), app)
@@ -833,8 +717,8 @@ impl Render for UltracodePanel {
             return page.child(self.editor_head(editor, &app, cx)).children(error).child(self.editor(editor, &app, cx));
         }
         let section = self.known.section().unwrap_or_default();
-        let about = t(cx, "With ultracode the model can hand a large task to many agents that work at the same time: it writes a script, and Coy runs it.");
-        let cost = t(cx, "Every agent uses tokens. A run with a hundred agents costs about as much as a hundred tasks.");
+        let about = t(cx, settings_words::WITH_ULTRACODE_THE_MODEL_CAN_HAND_A);
+        let cost = t(cx, settings_words::EVERY_AGENT_USES_TOKENS_A_RUN_WITH);
         let intro = v_flex().w_full().gap(px(6.)).child(widgets::muted(about, &app)).child(widgets::muted(cost, &app).text_color(app.text_soft));
         page.gap(px(24.))
             .child(intro)

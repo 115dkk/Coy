@@ -47,6 +47,7 @@ import dev.dkk115.coy.ui.parts.ShotAt
 import dev.dkk115.coy.ui.parts.UprightHairline
 import dev.dkk115.coy.ui.settings.AboutScreen
 import dev.dkk115.coy.ui.settings.ComputerRoute
+import dev.dkk115.coy.ui.settings.ConfigRoute
 import dev.dkk115.coy.ui.settings.LicenceRoute
 import dev.dkk115.coy.ui.settings.ReceivingRoute
 import dev.dkk115.coy.ui.settings.SettingsRoute
@@ -204,6 +205,10 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
 
                     is Place.AComputer -> {
                         ComputerRoute(app, places, place.id)
+                    }
+
+                    is Place.Config -> {
+                        ConfigRoute(app, places, place)
                     }
 
                     is Place.Files -> {

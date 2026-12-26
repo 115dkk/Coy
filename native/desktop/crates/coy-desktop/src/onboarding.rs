@@ -2,8 +2,6 @@
 //! Coy in Mixdog's order, where a wizard that was closed resumes, and the profile its first step edits. Mixdog's Git and
 //! GitHub-star steps are left out (a later package).
 
-use serde_json::Value;
-
 /// One step of the wizard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -101,48 +99,7 @@ impl Wizard {
     }
 }
 
-/// The profile the first step edits (`config/getProfile`).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Profile {
-    pub title: String,
-    pub experience_level: String,
-    pub language: String,
-    /// `(id, label)`; the labels are catalog keys (`System (locale)`, `English`, …).
-    pub languages: Vec<(String, String)>,
-    pub levels: Vec<(String, String)>,
-}
-
-fn choices(list: &Value) -> Vec<(String, String)> {
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let id = entry["id"].as_str().or_else(|| entry["value"].as_str())?.to_owned();
-            let label = entry["label"].as_str().or_else(|| entry["name"].as_str()).unwrap_or(&id).to_owned();
-            Some((id, label))
-        })
-        .collect()
-}
-
-impl Profile {
-    pub fn from_value(value: &Value) -> Profile {
-        let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
-        let mut levels = choices(&value["experienceLevels"]);
-        if levels.is_empty() {
-            // Mixdog's fallback when the core sent no list.
-            levels = [("beginner", "Beginner"), ("vibe-coder", "Vibe coder"), ("junior", "Junior"), ("expert", "Expert")]
-                .into_iter()
-                .map(|(id, label)| (id.to_owned(), label.to_owned()))
-                .collect();
-        }
-        let mut languages = choices(&value["languages"]);
-        if languages.is_empty() {
-            languages = vec![("system".to_owned(), "System".to_owned())];
-        }
-        let language = Some(text("language")).filter(|language| !language.is_empty()).unwrap_or_else(|| "system".to_owned());
-        Profile { title: text("title"), experience_level: text("experienceLevel"), language, languages, levels }
-    }
-}
+pub use coy_presentation::settings::profile::Profile;
 
 /// The profile card's greeting: `Hello, {{name}} 👋` with the trimmed title, or `Hello there 👋`.
 pub fn greeting(title: &str) -> (&'static str, Option<String>) {
