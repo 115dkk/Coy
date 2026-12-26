@@ -463,7 +463,7 @@ impl App {
             let addresses = vec![Address { endpoint: core.address, last_worked: None }];
             let id = AssociationId::random().unwrap();
             let host = core.key.public_key().digest();
-            hosts.add(Association { id, host, host_name: None, name: None, addresses, paired_at: 0, last_online: None }).unwrap();
+            hosts.add(Association { id, host, host_name: None, name: None, addresses, ways: Vec::new(), paired_at: 0, last_online: None }).unwrap();
         }
         let id = hosts.list().unwrap()[0].id.clone();
         let (phone, updates) = Connection::to_host(id.as_str(), hosts, core.phone.clone(), "Phone".into(), "app".into()).unwrap();

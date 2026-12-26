@@ -1,4 +1,5 @@
 use mixdog_app_protocol::v1::{CapabilityState, InitializeResponse};
+use mixdog_app_protocol::v2::reach::ReachWayKind;
 use mixdog_app_server_client::{ClientError, ConnectionStatus, DialFailure};
 
 /// How the connection to the core stands.
@@ -76,8 +77,9 @@ impl Closed {
 }
 
 /// What a core says of itself when it is greeted. An app goes by what the core can do and not by the kind of device it runs on.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreInfo {
+    pub connected_from: ReachWayKind,
     pub version: String,
     /// The system it runs on, in the core's words (`windows`, `linux`).
     pub system: String,
@@ -101,11 +103,18 @@ pub struct Abilities {
     pub downloads: bool,
 }
 
+impl Default for CoreInfo {
+    fn default() -> Self {
+        Self { version: String::new(), system: String::new(), connected_from: ReachWayKind::Home, can: Abilities::default() }
+    }
+}
+
 impl From<&InitializeResponse> for CoreInfo {
     fn from(answer: &InitializeResponse) -> Self {
         let there = |state: &CapabilityState| *state == CapabilityState::Available;
         let can = &answer.capabilities;
         Self {
+            connected_from: ReachWayKind::Home,
             version: answer.server_version.clone(),
             system: answer.platform_os.clone(),
             can: Abilities {
@@ -122,9 +131,9 @@ impl From<&InitializeResponse> for CoreInfo {
 
 impl LinkState {
     /// `answer`: what the core said when it was greeted last.
-    pub(crate) fn of(status: &ConnectionStatus, answer: &InitializeResponse, failure: Option<DialFailure>) -> Self {
+    pub(crate) fn of(status: &ConnectionStatus, answer: &InitializeResponse, failure: Option<DialFailure>, connected_from: ReachWayKind) -> Self {
         match status {
-            ConnectionStatus::Ready { .. } => Self::Online(answer.into()),
+            ConnectionStatus::Ready { .. } => Self::Online(CoreInfo { connected_from, ..answer.into() }),
             ConnectionStatus::Reconnecting { attempt } => Self::Reconnecting { attempt: *attempt, problem: failure.map(Into::into) },
             ConnectionStatus::Closed { reason } => Self::Closed(Closed::of(reason, failure)),
         }

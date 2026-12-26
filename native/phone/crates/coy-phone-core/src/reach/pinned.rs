@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use mixdog_app_protocol::v2::reach::{ReachWayKind, ReachWays};
 use mixdog_reach_wire::tls::Alpn;
 use tokio::net::TcpStream;
 use tokio::sync::watch;
@@ -27,6 +28,7 @@ struct State {
     host: Association,
     hints: Vec<(SocketAddr, Instant)>,
     version: Option<String>,
+    connected_from: ReachWayKind,
     failure: Option<DialFailure>,
 }
 
@@ -50,12 +52,30 @@ impl State {
 impl PinnedConnector {
     pub fn new(mut host: Association, hosts: Hosts, signer: Arc<dyn Signer>) -> Self {
         host.addresses.sort_by_key(|a| Reverse(a.last_worked));
-        let state = State { host, hints: Vec::new(), version: None, failure: None };
+        let state = State { host, hints: Vec::new(), version: None, connected_from: ReachWayKind::Home, failure: None };
         Self { signer, hosts, state: Mutex::new(state), network: watch::Sender::new(()), talk: watch::Sender::new(None) }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn connected_from(&self) -> ReachWayKind {
+        self.state().connected_from
+    }
+
+    pub(crate) async fn learn(&self, answer: ReachWays) {
+        let ways = answer.ways;
+        if ways.len() > 32 || ways.iter().any(|w| w.address.len() > 260) {
+            return;
+        }
+        let (id, key) = {
+            let mut state = self.state();
+            state.host.ways.clone_from(&ways);
+            (state.host.id.clone(), state.host.host)
+        };
+        let hosts = self.hosts.clone();
+        let _ = tokio::task::spawn_blocking(move || hosts.ways(&id, key, ways)).await;
     }
 
     pub fn add_hint(&self, endpoint: SocketAddr) {
@@ -82,7 +102,7 @@ impl PinnedConnector {
             loop {
                 let (addresses, key) = {
                     let mut state = self.state();
-                    (state.addresses(), state.host.host)
+                    (dial::Addresses { numeric: state.addresses(), ways: state.host.ways.clone() }, state.host.host)
                 };
                 let race = dial::race_for_file(addresses, key, self.signer.clone(), |endpoint| self.state().discard(endpoint));
                 tokio::select! {
@@ -105,7 +125,7 @@ impl PinnedConnector {
         let opened = loop {
             let (addresses, key) = {
                 let mut state = self.state();
-                (state.addresses(), state.host.host)
+                (dial::Addresses { numeric: state.addresses(), ways: state.host.ways.clone() }, state.host.host)
             };
             let race = dial::race(addresses, key, self.signer.clone(), Alpn::Phone, |endpoint| self.state().discard(endpoint));
             tokio::select! {
@@ -114,6 +134,7 @@ impl PinnedConnector {
             }
         };
         let mut state = self.state();
+        state.connected_from = opened.kind;
         state.version = opened.version;
         state.failure = None;
         state.discard(opened.endpoint);
@@ -165,6 +186,7 @@ mod tests {
             name: None,
             host_name: None,
             addresses,
+            ways: Vec::new(),
             paired_at: 1,
             last_online: None,
         };

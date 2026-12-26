@@ -26,9 +26,10 @@ pub use files::{
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
-    AmountKind, Answer, Change, ChangeLine, Choice, Closing, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Hunk, Lasting,
-    LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, PromptFile,
-    Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage, WayOn, WaysOn,
+    AmountKind, Answer, Change, ChangeLine, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal,
+    Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit,
+    Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage, WayOn,
+    WaysOn,
 };
 
 uniffi::setup_scaffolding!();

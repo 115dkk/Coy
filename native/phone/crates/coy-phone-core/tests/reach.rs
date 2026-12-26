@@ -68,6 +68,7 @@ impl Host {
             host_name: Some("Home".into()),
             name: None,
             addresses: addresses.iter().map(|&endpoint| Address { endpoint, last_worked: None }).collect(),
+            ways: Vec::new(),
             paired_at: 0,
             last_online: None,
         }
@@ -529,4 +530,104 @@ async fn a_silent_host_is_lost_ten_seconds_after_the_comparison_ping() {
     // Leave the automatic pong queued.
     assert_eq!(pairing.finish().await.unwrap_err(), PairingError::Lost);
     assert!(start.elapsed().abs_diff(30 * SECOND) < SECOND);
+}
+
+#[tokio::test]
+async fn ten_silent_addresses_do_not_delay_the_one_that_answers() {
+    let host = Host::new().await;
+    let mut silent = Vec::new();
+    for _ in 0..10 {
+        silent.push(listen().await);
+    }
+    let mut addresses: Vec<_> = silent.iter().map(|s| s.local_addr().unwrap()).collect();
+    addresses.push(host.address());
+    let (_connection, mut updates) = host.connect(&addresses);
+    timeout(SECOND, async {
+        tokio::join!(host.greet(), link(&mut updates, |state| matches!(state, LinkState::Online(_))));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn the_phone_learns_and_replaces_ways_on_the_pinned_connection() {
+    let host = Host::new().await;
+    let (connection, mut updates) = host.connect(&[host.address()]);
+    let mut socket = host.greet().await;
+    link(&mut updates, |state| matches!(state, LinkState::Online(_))).await;
+    let request = timeout(SECOND, async {
+        loop {
+            let call: Value = serde_json::from_str(&text(&mut socket).await).unwrap();
+            if call["method"] == "reach/ways" {
+                break call;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let first = json!({"ways":[{"address":"localhost:22690", "kind":"outside"}]});
+    socket.send(Message::text(json!({"id":request["id"],"result":first}).to_string())).await.unwrap();
+    let hosts = &host.hosts;
+    let saved = |expected: Value| async move {
+        timeout(SECOND, async {
+            loop {
+                let saved = serde_json::to_value(hosts.list().unwrap()).unwrap();
+                if saved[0]["ways"] == expected {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    };
+    saved(first["ways"].clone()).await;
+    let next = json!({"ways":[{"address":"100.64.0.1:22690", "kind":"vpn"}]});
+    socket.send(Message::text(json!({"method":"reach/ways/updated", "params":next}).to_string())).await.unwrap();
+    saved(next["ways"].clone()).await;
+    // Do not let the test phone dial any non-loopback address on reconnect.
+    let local = json!({"ways":[{"address":host.address(), "kind":"home"}]});
+    socket.send(Message::text(json!({"method":"reach/ways/updated", "params":local}).to_string())).await.unwrap();
+    saved(local["ways"].clone()).await;
+    drop(socket);
+    let mut older = timeout(Duration::from_secs(10), host.greet()).await.unwrap();
+    timeout(SECOND, async {
+        let mut asked = false;
+        while !asked || !connection.sessions().known {
+            let message = tokio::select! {
+                message = text(&mut older) => message,
+                _ = tokio::time::sleep(Duration::from_millis(10)) => continue,
+            };
+            let call: Value = serde_json::from_str(&message).unwrap();
+            if call["id"].is_null() {
+                continue;
+            }
+            let answer = if call["method"] == "thread/list" {
+                json!({"id":call["id"],"result":{"data":[]}})
+            } else {
+                asked |= call["method"] == "reach/ways";
+                json!({"id":call["id"],"error":{"code":-32601,"message":"unknown method"}})
+            };
+            older.send(Message::text(answer.to_string())).await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    saved(local["ways"].clone()).await;
+}
+
+#[tokio::test]
+async fn a_saved_name_is_dialled_and_the_winning_way_reaches_the_screen() {
+    use mixdog_app_protocol::v2::reach::{ReachWay, ReachWayKind};
+    let host = Host::new().await;
+    let silent = listen().await;
+    let mut saved = host.association(&[silent.local_addr().unwrap()]);
+    saved.ways.push(ReachWay { address: format!("localhost:{}", host.address().port()), kind: ReachWayKind::Outside });
+    let id = saved.id.clone();
+    host.hosts.add(saved).unwrap();
+    let (_connection, mut updates) = Connection::to_host(id.as_str(), host.hosts.clone(), host.phone.clone(), "Phone".into(), "app".into()).unwrap();
+    let (_socket, state) =
+        timeout(SECOND, async { tokio::join!(host.greet(), link(&mut updates, |state| matches!(state, LinkState::Online(_)))) }).await.unwrap();
+    let LinkState::Online(info) = state else { panic!("expected a live connection") };
+    assert_eq!(info.connected_from, ReachWayKind::Outside);
 }
