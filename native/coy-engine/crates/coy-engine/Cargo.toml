@@ -11,8 +11,9 @@ publish.workspace = true
 workspace = true
 
 [features]
-# The program's `--trial`, which drives the engine of the web by hand and without a fence (src/trial.rs). No release is built with it.
-the-web = []
+# The program's `--trial`, which drives the engine of the web by hand and without a fence (coy-engine-host/src/trial.rs). No release is built
+# with it.
+the-web = ["coy-engine-host/the-web"]
 
 [dependencies]
 coy-engine-host = { path = "../coy-engine-host" }

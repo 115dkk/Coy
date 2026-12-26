@@ -38,6 +38,15 @@ fn main() -> ExitCode {
                 error
             })
         }
+        #[cfg(feature = "the-web")]
+        [mode, folder, steps] if mode == "--trial" => {
+            let build = |profile: &Path, wake| {
+                let gecko = std::env::var_os("COY_GECKO_DIR").ok_or_else(|| EngineError("COY_GECKO_DIR does not say where Gecko is".into()))?;
+                let _lock = coy_engine_host::for_child(profile).map_err(|error| EngineError(format!("the engine's folders: {error}")))?;
+                Gecko::new(Path::new(&gecko), profile, None, wake).map(|(engine, _)| engine)
+            };
+            coy_engine_host::trial::run(Path::new(folder), &steps.to_string_lossy(), build).map_err(|EngineError(error)| error)
+        }
         #[cfg(target_os = "linux")]
         [mode, parent, program, args @ ..] if mode == "--gecko" => gecko::guard(&parent.to_string_lossy(), Path::new(program), args).map_err(|e| e.to_string()),
         #[cfg(target_os = "linux")]

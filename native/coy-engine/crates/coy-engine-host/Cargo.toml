@@ -10,6 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# `--trial` of both programs, which drives an engine of the web by hand (src/trial.rs). No release is built with it.
+the-web = []
+
 [dependencies]
 base64 = "0.22"
 coy-engine-fence = { path = "../coy-engine-fence" }

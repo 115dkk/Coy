@@ -15,6 +15,8 @@ pub mod self_test;
 mod start;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "the-web")]
+pub mod trial;
 
 // The stand-in names this crate as a program outside it does.
 #[cfg(test)]

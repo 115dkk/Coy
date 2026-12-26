@@ -1,29 +1,32 @@
-//! `coy-engine --trial <folder> <steps>`: one page on the web, driven by a list of steps, with pictures of what came of them. For the times when
-//! a site is to be tried where no desktop is. It is the engine of the web in all but the fence, for it reads and writes wherever its steps say. So
-//! only a build with the feature `the-web` has it, and no release is one.
+//! `coy-engine --trial <folder> <steps>`, and the same of `coy-gecko`: one page on the web, driven by a list of steps, with pictures of what came
+//! of them. For the times when a site is to be tried where no desktop is. It is the engine of the web in all but the fence of this program, for it
+//! reads and writes wherever its steps say. (Gecko is behind its own as ever.) So only a build with the feature `the-web` has it, and no release
+//! is one.
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use coy_engine_host::self_test::metrics::emit;
-use coy_engine_host::self_test::pixels::Picture;
-use coy_engine_host::{Edit, Engine, EngineError, Facts, Page, Shows, Size, Tell, ToDesktop};
 use coy_frame_channel::{FrameReader, FrameWriter, InputEvent};
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::adapter::{ServoEngine, ServoPage};
+use crate::self_test::metrics::emit;
+use crate::self_test::pixels::Picture;
+use crate::{Edit, Engine, EngineError, Facts, Page, Shows, Size, Tell, ToDesktop};
 
 const SIZE: Size = Size { width: 1280, height: 860, scale: 1. };
 
-struct Trial {
+/// To be called whenever the engine has something to do.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+struct Trial<E: Engine> {
     tell: Tell,
     facts: Facts,
     /// The number of the last list, files or menu that the page has asked for.
     asked: u64,
-    engine: ServoEngine,
-    page: ServoPage,
+    engine: E,
+    page: E::Page,
     frames: FrameWriter,
     shown: FrameReader,
     picture: Picture,
@@ -33,18 +36,20 @@ struct Trial {
 /// The steps are a list of lists: `["go", url]`, `["wait", ms]`, `["click", x, y]`, `["type", text]`, `["key", name]`, `["wheel", x, y, dy]`,
 /// `["back"]`, `["reload"]` and `["shot", name]`, which also says where the page is. `["press", x, y]` is the right button. What the page then asks
 /// a person is said too, and answered with `["choose", number, ...]`, `["pick", path, ...]`, `["edit", "cut" | "copy" | "selectAll"]` or
-/// `["leave"]`.
-pub fn run(folder: &Path, steps: &str) -> Result<(), EngineError> {
+/// `["leave"]`. `build` starts the engine of the web, with its profile in the folder that it is given.
+pub fn run<E: Engine>(folder: &Path, steps: &str, build: impl FnOnce(&Path, Wake) -> Result<E, EngineError>) -> Result<(), EngineError> {
     let failed = |what: &dyn std::fmt::Display| EngineError(format!("the trial: {what}"));
     let steps: Vec<Vec<Value>> = serde_json::from_str(steps).map_err(|error| failed(&error))?;
-    fs::create_dir_all(folder).map_err(|error| failed(&error))?;
+    let profile = folder.join("profile");
+    fs::create_dir_all(&profile).map_err(|error| failed(&error))?;
     let name = format!("coy-trial-{}", std::process::id());
     let frames = FrameWriter::create(folder, &name, SIZE.width, SIZE.height).map_err(|error| failed(&error))?;
     let shown = FrameReader::open(folder, &name).map_err(|error| failed(&error))?;
     let (wake, woken) = mpsc::sync_channel(1);
-    let mut engine = ServoEngine::new(Shows::Web, &folder.join("profile"), move || {
+    let wake = move || {
         let _ = wake.try_send(());
-    })?;
+    };
+    let mut engine = build(&profile, Arc::new(wake))?;
     let tell = Tell::of(Shows::Web);
     let mut page = engine.open(&Url::parse("about:blank").map_err(|error| failed(&error))?, tell.clone())?;
     page.resize(SIZE);
@@ -87,8 +92,8 @@ pub fn run(folder: &Path, steps: &str) -> Result<(), EngineError> {
             "shot" => {
                 trial.picture.save(&folder.join(format!("{}.png", text(1)))).map_err(|error| failed(&error))?;
                 trial.hear();
-                let Facts { url, title, loading, .. } = &trial.facts;
-                emit(json!({"shot": text(1), "url": url, "title": title, "loading": loading}));
+                let Facts { url, title, loading, missing, .. } = &trial.facts;
+                emit(json!({"shot": text(1), "url": url, "title": title, "loading": loading, "missing": missing}));
             }
             other => return Err(failed(&format!("no such step: {other}"))),
         }
@@ -96,8 +101,8 @@ pub fn run(folder: &Path, steps: &str) -> Result<(), EngineError> {
     Ok(())
 }
 
-impl Trial {
-    /// Says what the page asks a person, and what became of it.
+impl<E: Engine> Trial<E> {
+    /// Says what the page asks a person and where else it leads, and what became of it.
     fn hear(&mut self) {
         let (facts, said) = self.tell.take();
         self.facts = facts.unwrap_or(std::mem::take(&mut self.facts));
@@ -106,7 +111,7 @@ impl Trial {
                 ToDesktop::Choice(choice) => self.asked = choice.id,
                 ToDesktop::Files(files) => self.asked = files.id,
                 ToDesktop::Menu(menu) => self.asked = menu.id,
-                ToDesktop::DialogGone { .. } | ToDesktop::Copied { .. } => {}
+                ToDesktop::DialogGone { .. } | ToDesktop::Copied { .. } | ToDesktop::Open { .. } | ToDesktop::Elsewhere { .. } | ToDesktop::Dialog(_) => {}
                 _ => continue,
             }
             emit(json!(message));

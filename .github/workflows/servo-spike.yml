@@ -7,15 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       the_web:
-        description: "Build an engine that can go through the steps below on the web. It is kept for three days and never released"
+        description: "Build an engine that can go through the steps below on the web. It is never released, and Servo's is kept for three days"
         type: boolean
         default: false
       steps:
-        description: "With the web: what to do there, as coy-engine's trial.rs has it. With gecko: the steps of its self test by commas, or all"
+        description: "With the web: what to do there, as coy-engine-host's trial.rs has it. With gecko alone: steps of its self test by commas, or all"
         type: string
         default: ""
       gecko:
-        description: "Nothing of the above: coy-gecko and Mozilla's Gecko (docs/adr/0040), with all that they say to each other"
+        description: "With coy-gecko and Mozilla's Gecko (docs/adr/0040) in place of Servo. Without the web: its self test, with all that they say"
         type: boolean
         default: false
       log:
@@ -106,8 +106,20 @@ jobs:
       - name: Build
         shell: bash
         working-directory: native/coy-engine
-        run: cargo build --locked -p coy-gecko --features trace --target-dir "$RUNNER_TEMP/ct"
+        # What is said on the web is not kept: it has in it what is typed there.
+        run: cargo build --locked -p coy-gecko --features ${{ inputs.the_web && 'the-web' || 'trace' }} --target-dir "$RUNNER_TEMP/ct"
+      - name: Try the web
+        if: inputs.the_web
+        shell: bash
+        env:
+          STEPS: ${{ inputs.steps }}
+        run: |
+          export COY_GECKO_DIR="$RUNNER_TEMP/gecko"
+          "$RUNNER_TEMP/ct/debug/coy-gecko" --trial "$RUNNER_TEMP/evidence/trial" "$STEPS" 2>&1 | tee "$RUNNER_TEMP/said.txt"
+          mkdir "$RUNNER_TEMP/evidence/pictures"
+          mv "$RUNNER_TEMP/said.txt" "$RUNNER_TEMP"/evidence/trial/*.png "$RUNNER_TEMP/evidence/pictures"
       - name: Self test
+        if: ${{ !inputs.the_web }}
         shell: bash
         env:
           COY_SELF_TEST_STEPS: ${{ inputs.steps }}
@@ -120,6 +132,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: gecko-${{ matrix.name }}
-          path: ${{ runner.temp }}/evidence
+          # Without what the sites of a trial have left in the engine's folders.
+          path: |
+            ${{ runner.temp }}/evidence
+            !${{ runner.temp }}/evidence/trial
           if-no-files-found: ignore
           retention-days: 14

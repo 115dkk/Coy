@@ -15,6 +15,8 @@ workspace = true
 # For whoever looks for a fault: every line between the program and its scripts on standard error, and what Gecko logs (`MOZ_LOG`). It has in it
 # what pages say and what is typed, so nothing that is given out is built with it.
 trace = []
+# The program's `--trial`, which drives Gecko by hand (coy-engine-host/src/trial.rs). No release is built with it.
+the-web = ["coy-engine-host/the-web"]
 
 [dependencies]
 coy-engine-fence = { path = "../coy-engine-fence" }
