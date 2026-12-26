@@ -16,6 +16,7 @@ pub(super) fn document(key: &DocumentKey, at: Option<Spot>, folder: &Folder, cor
         DocumentKey::Terminal { id } => terminal::open(folder, id.clone(), core, window, cx),
         DocumentKey::Page { id } => page::open(folder, id.clone(), core, window, cx),
         DocumentKey::Pull { number } => pulls::open(folder, *number, core, window, cx),
+        DocumentKey::NewPull { branch } => pulls::form::open(folder, branch.clone(), core, window, cx),
     }
 }
 

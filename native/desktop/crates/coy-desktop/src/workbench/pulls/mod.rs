@@ -1,12 +1,12 @@
-//! Pull requests: the list at the side, and each request as a document. GitHub is asked by way of the core, which has its program `gh` and never
-//! shows anybody a token.
+//! Pull requests: the list at the side, each request as a document, and the form that opens a new one. GitHub is asked by way of the core, which
+//! has its program `gh` and never shows anybody a token.
 //!
 //! - `model.rs` says what follows from what GitHub tells, without a window: groups, the order of the checks, why something cannot be merged, and
 //!   what is written into the message field.
 //! - `gh.rs` makes the calls, and knows why something was refused.
 //! - `known.rs` keeps what is known of each folder, for all who show some of it.
 //! - `view.rs` is the list, and `setup.rs` what stands in its place until GitHub can be asked.
-//! - `document.rs` is a request, drawn by `draw.rs`.
+//! - `document.rs` is a request, drawn by `draw.rs`, and `form.rs` a new one.
 //!
 //! What people wrote on GitHub is shown and nothing more. Its links lead to the person's browser alone, and pictures in it are not loaded: the
 //! app gives the Kit nothing to fetch them with, so their description stands there in their place.
@@ -21,6 +21,7 @@ use crate::strings::{self, I18n};
 
 mod document;
 mod draw;
+pub(super) mod form;
 mod gh;
 pub(super) mod known;
 mod model;
@@ -29,6 +30,7 @@ pub(super) mod source;
 mod view;
 
 pub use model::Way;
+pub(super) use view::{beside_changes, look_beside_changes};
 
 /// Makes the view for the side panel.
 pub(super) fn make(folder: &Folder, core: Option<Core>, window: &mut Window, cx: &mut App) -> AnySideView {

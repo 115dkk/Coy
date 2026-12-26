@@ -33,6 +33,10 @@ pub enum DocumentKey {
     Pull {
         number: u64,
     },
+    /// The form for a new one, of the branch that it is for.
+    NewPull {
+        branch: SharedString,
+    },
 }
 
 /// What a diff compares.

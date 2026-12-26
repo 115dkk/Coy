@@ -8,6 +8,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
+use coy_i18n::Arg;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
@@ -17,15 +18,16 @@ use gpui_kit::*;
 
 use super::super::document::{DocumentKey, Open};
 use super::super::folder::Folder;
+use super::super::fs::GitStatus;
 use super::super::side::{AnySideView, LINE, SideView, band, band_button, menu_by_key, says};
 use super::super::watch::{self, Known};
-use super::known::{Requests, requests};
+use super::known::{Branch, Requests, requests};
 use super::model::{Entry, Group, Health, State, grouped, is_cut};
 use super::setup::{Ready, Setup};
-use super::when;
+use super::{form, when};
 use crate::connection::Core;
 use crate::fonts;
-use crate::strings::{self, I18n, t};
+use crate::strings::{self, I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look, fact};
 use crate::working_mark::WorkingMark;
@@ -309,6 +311,24 @@ impl PullsView {
         }
     }
 
+    /// The button for a new request, with the branch that it is for; nothing where the branch has one or can have none.
+    fn offer(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
+        let Known::Status(status) = &self.repository else { return None };
+        let Branch::Free(over) = self.requests.read(cx).of(Some(status)) else { return None };
+        let look = if over.is_some() { Look::Plain } else { Look::Primary };
+        let (folder, branch) = (self.folder.clone(), status.branch.clone());
+        let name = h_flex()
+            .min_w_0()
+            .gap(px(6.))
+            .text_size(app.font_meta)
+            .text_color(app.text_muted)
+            .child(Icon::new(Lucide::GitBranch).size(px(13.)).flex_none())
+            .child(div().min_w_0().truncate().child(branch.clone()));
+        let button = widgets::button("new-pull", t(cx, "Create pull request"), look, true, app).role(Role::Button);
+        let button = button.on_click(move |_, window, cx| form::start(&folder, &branch, window, cx));
+        Some(v_flex().flex_none().w_full().px(px(6.)).pb(px(10.)).gap(px(6.)).child(name).child(h_flex().child(button)))
+    }
+
     /// What there is in place of the list, and what can be done about it.
     fn instead(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let loading = |words: &str, cx: &App| {
@@ -431,7 +451,7 @@ impl Render for PullsView {
             return frame.track_focus(&self.focus).child(band(title, reload, &app)).child(instead);
         }
         let stale = refused.map(|refusal| div().flex_none().w_full().pb(px(8.)).child(widgets::warning_notice(refusal.words(cx).0, &app)));
-        let frame = frame.child(band(title, reload, &app)).children(stale);
+        let frame = frame.child(band(title, reload, &app)).children(stale).children(self.offer(&app, cx));
         if self.rows.is_empty() {
             return frame.track_focus(&self.focus).child(div().px(px(6.)).child(widgets::muted(t(cx, "No open pull requests"), &app)));
         }
@@ -457,6 +477,36 @@ impl Render for PullsView {
             .child(list.track_scroll(&self.scroll));
         frame.child(list)
     }
+}
+
+/// So old may be what the view of the changes knows of the requests: it is not there for them.
+const OLD: Duration = Duration::from_secs(5 * 60);
+
+/// Has GitHub asked for the request of the branch that is checked out, for [`beside_changes`]. A folder whose remote is another place is none of
+/// its business.
+pub fn look_beside_changes(folder: &Folder, status: &GitStatus, cx: &mut App) {
+    let host = status.remote_url.split("://").last().unwrap_or_default().split(['/', ':']).next().unwrap_or_default().to_lowercase();
+    if host.contains("github") && !status.detached && !status.unborn {
+        let branch = Some(status.branch.clone());
+        requests(folder, cx).update(cx, |requests, cx| requests.read_if_older(OLD, branch, cx));
+    }
+}
+
+/// What the view of the changes says of the requests of the branch: the one that it has, or the button for a new one.
+pub fn beside_changes(folder: &Folder, status: &GitStatus, app: &AppTheme, cx: &mut App) -> Option<AnyElement> {
+    let requests = requests(folder, cx);
+    let (label, number) = match requests.read(cx).of(Some(status)) {
+        Branch::Has(entry) => (t_with(cx, "Pull Request #{{number}}", &[("number", Arg::Str(&entry.number.to_string()))]), Some(entry.number)),
+        Branch::Free(_) => (t(cx, "Create pull request"), None),
+        _ => return None,
+    };
+    let (folder, branch) = (folder.clone(), status.branch.clone());
+    let icon = if number.is_some() { Lucide::GitPullRequest } else { Lucide::GitPullRequestCreate };
+    let button = band_button("pull-of-branch", icon, label, app).on_click(move |_, window, cx| match number {
+        Some(number) => super::super::open(&folder, Open::keep(DocumentKey::Pull { number }), window, cx),
+        None => form::start(&folder, &branch, window, cx),
+    });
+    Some(button.into_any_element())
 }
 
 #[cfg(test)]
