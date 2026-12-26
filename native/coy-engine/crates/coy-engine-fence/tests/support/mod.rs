@@ -43,6 +43,11 @@ pub fn run(program: &Path, place: &Place, without: bool, prepare: impl FnOnce(&m
     // The person's folder is the test's own: nothing is written into the real one, and nobody's variables name another.
     command.env("HOME", &place.0).env("USERPROFILE", &place.0).env_remove("XDG_DATA_HOME").env_remove("XDG_CONFIG_HOME");
     prepare(&mut command);
+    // Without a fence the example tries to trace this process. Only one tracer at a time can succeed.
+    #[cfg(target_os = "linux")]
+    static TRACER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    #[cfg(target_os = "linux")]
+    let _tracer = without.then(|| TRACER.lock().unwrap());
     let output = command.output().unwrap();
     let said = String::from_utf8_lossy(&output.stdout);
     let errors = String::from_utf8_lossy(&output.stderr);

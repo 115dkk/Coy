@@ -2,13 +2,14 @@
 //! makes ready what the engine needs and starts the same program a second time, with a token that has less (`token.rs`), at the low level, in a job,
 //! and on a desktop of its own (`start.rs`). It waits for that one and ends with it.
 //!
-//! The engine's own folders are opened to that token by name (`grounds.rs`), and what is the other engine's is shut to it by name (`names.rs`). It is
+//! The engine's own folders are opened to that token by name (`grounds.rs`), and the other engines' are shut to it by name (`names.rs`). It is
 //! not an AppContainer, which Windows would cut off from `localhost`.
 #[cfg(feature = "around")]
 mod around;
 pub mod child;
 mod entries;
 mod grounds;
+mod job;
 mod lure;
 mod names;
 mod start;

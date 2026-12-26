@@ -16,7 +16,7 @@ use landlock::{
     RulesetCreatedAttr, RulesetStatus, Scope, make_bitflags,
 };
 
-use crate::{Bait, Grounds, Unfenced};
+use crate::{Bait, Grounds, Kind, Unfenced};
 pub use lure::Lure;
 
 /// What this was written for and tried with. A kernel with an older one does without what is new in this one, and a newer one changes nothing.
@@ -62,13 +62,14 @@ pub fn prepare() -> Result<(), Unfenced> {
 
 fn fence(own: &Grounds, around: Option<&Path>, port: Option<u16>) -> Result<String, Unfenced> {
     let version = landlock_version()?;
-    let rules = rules(own, around, port).map_err(|error| Unfenced(format!("the rules of Landlock cannot be made: {error}")))?;
+    let scoped_kill = port.is_some() && own.kind == Kind::Gecko && version >= 6;
+    let rules = rules(own, around, port, scoped_kill).map_err(|error| Unfenced(format!("the rules of Landlock cannot be made: {error}")))?;
     give_up_capabilities()?;
     let status = rules.restrict_self().map_err(|error| Unfenced(format!("Landlock does not take the rules: {error}")))?;
     if status.ruleset == RulesetStatus::NotEnforced || !status.no_new_privs {
         return Err(Unfenced("Landlock has taken the rules and does not hold to them".into()));
     }
-    filter::enter(around.is_some(), port.is_some())?;
+    filter::enter(around.is_some(), port.is_some(), scoped_kill)?;
     Ok(format!("Landlock {version} and a filter for system calls"))
 }
 
@@ -91,7 +92,7 @@ fn landlock_version() -> Result<i64, Unfenced> {
     }))
 }
 
-fn rules(own: &Grounds, around: Option<&Path>, port: Option<u16>) -> Result<RulesetCreated, Box<dyn std::error::Error>> {
+fn rules(own: &Grounds, around: Option<&Path>, port: Option<u16>, scoped_kill: bool) -> Result<RulesetCreated, Box<dyn std::error::Error>> {
     let rules = Ruleset::default()
         // The first version is asked for in earnest, and what came later where it is there.
         .set_compatibility(CompatLevel::HardRequirement)
@@ -100,6 +101,12 @@ fn rules(own: &Grounds, around: Option<&Path>, port: Option<u16>) -> Result<Rule
         .handle_access(AccessFs::from_all(NEWEST))?
         .handle_access(AccessNet::BindTcp)?
         .scope(Scope::from_all(NEWEST))?;
+    // Only give up the filter's check on kill if the kernel takes this rule in its place.
+    let rules = if scoped_kill {
+        rules.set_compatibility(CompatLevel::HardRequirement).scope(Scope::Signal)?.set_compatibility(CompatLevel::BestEffort)
+    } else {
+        rules
+    };
     let rules = if port.is_some() { rules.handle_access(AccessNet::ConnectTcp)? } else { rules };
     let mut rules = rules
         .create()?
@@ -132,7 +139,6 @@ fn rules(own: &Grounds, around: Option<&Path>, port: Option<u16>) -> Result<Rule
     if port.is_some() {
         // Each new process has a different /proc/self. The C library finds its stack there.
         allow("/proc".into(), READ, true)?;
-        allow("/dev/shm".into(), WRITE, true)?;
     }
     allow("/dev/null".into(), READ | AccessFs::WriteFile, false)?;
     for (folders, rights) in [(&own.read, READ), (&own.share, SHARE), (&own.write, WRITE)] {

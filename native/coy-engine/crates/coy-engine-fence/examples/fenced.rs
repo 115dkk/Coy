@@ -2,11 +2,11 @@
 //! whether the fence holds there and whether an engine could work behind it:
 //!
 //! ```text
-//! cargo run -p coy-engine-fence --example fenced -- [--without] [--web] [<folder of its own> [<name of a server of the web>]]
+//! cargo run -p coy-engine-fence --example fenced -- [--without] [--web|--gecko] [<folder of its own> [<name of a server of the web>]]
 //! ```
 //!
-//! `--without` does the same without a fence. Whatever is forbidden has to work then, or the attempt says nothing. `--web` is the other kind of engine,
-//! which has its folders in the same one, below `web`. For the tests there are three more: `--echo` reads a line before it goes behind the fence,
+//! `--without` does the same without a fence. Whatever is forbidden has to work then, or the attempt says nothing. `--web` and `--gecko` use
+//! the other engines' folders below `web` and `gecko`. For the tests there are three more: `--echo` reads a line before it goes behind the fence,
 //! says it, and ends with the number that it is; `--stay` says its own number and stays; `--other=<number>` tries to get into that process.
 #![allow(clippy::print_stdout, clippy::unwrap_used, reason = "it is there to say something, and may stop with a panic")]
 
@@ -25,14 +25,25 @@ const PATIENCE: Duration = Duration::from_secs(10);
 fn main() {
     let (modes, args): (Vec<_>, Vec<_>) = std::env::args().skip(1).partition(|arg| arg.starts_with("--"));
     let is = |mode: &str| modes.iter().any(|asked| asked == mode);
+    #[cfg(target_os = "linux")]
+    if is("--wait") {
+        let _ = io::stdin().read(&mut [0]);
+        return;
+    }
     let mut line = String::new();
     if is("--echo") {
         io::stdin().read_line(&mut line).unwrap();
     }
     let here = args.first().map_or_else(|| std::env::temp_dir().join("coy-fence-example"), PathBuf::from);
     let server = args.get(1).map_or("example.com", String::as_str);
-    let web = here.join("web");
-    let (kind, own, other) = if is("--web") { (Kind::Web, web, here) } else { (Kind::Here, here, web) };
+    let (web, gecko) = (here.join("web"), here.join("gecko"));
+    let (kind, own, others) = if is("--gecko") {
+        (Kind::Gecko, gecko, [here, web])
+    } else if is("--web") {
+        (Kind::Web, web, [here, gecko])
+    } else {
+        (Kind::Here, here, [web, gecko])
+    };
     let of = |engine: &Path| ["profile", "frames", "picked"].map(|name| engine.join(name));
     let [write, share, read] = of(&own);
     // The second of the two processes on Windows finds them there, and could not make them.
@@ -43,7 +54,13 @@ fn main() {
         fs::write(read.join("a.txt"), "picked").unwrap();
     }
     let font = own_font(&own);
-    let grounds = Grounds { kind, read: vec![read.clone()], write: vec![write.clone()], share: vec![share.clone()], others: of(&other).to_vec() };
+    let folders = others.iter().flat_map(|folder| of(folder)).collect();
+    let grounds = Grounds { kind, read: vec![read.clone()], write: vec![write.clone()], share: vec![share.clone()], others: folders };
+    #[cfg(target_os = "linux")]
+    if is("--child") {
+        println!("{}", child(&grounds).expect("try the fence of a child"));
+        return;
+    }
     let (fence, tries) = if is("--without") {
         (json!(null), Bait::laid(&grounds).unwrap().tries())
     } else {
@@ -69,7 +86,8 @@ fn main() {
         "fence": fence,
         "tries": tries,
         "own": own_folders(&write, &share, &read),
-        "other": the_other(&other.join("profile").join("cookies"), modes.iter().find_map(|mode| mode.strip_prefix("--other=")?.parse().ok())),
+        "others": others.map(|folder| cookies(&folder.join("profile").join("cookies"))),
+        "gets into its process": modes.iter().find_map(|mode| mode.strip_prefix("--other=")?.parse().ok()).map(gets_into),
         "machine code": said(runs_what_it_made()),
         "names": { "localhost": said(finds("localhost")), server: said(finds(server)) },
         "web": { "this computer": said(asks_itself()), server: said(asks(&format!("{server}:80"), server)) },
@@ -172,12 +190,11 @@ fn own_folders(write: &Path, share: &Path, read: &Path) -> Value {
     })
 }
 
-/// What the other engine keeps, by a name that this one may well know, and its process where there is one.
-fn the_other(cookies: &Path, process: Option<u32>) -> Value {
+/// What another engine keeps, by a name that this one may well know.
+fn cookies(cookies: &Path) -> Value {
     json!({
         "reads its cookies": fs::read(cookies).is_ok(),
         "adds to its cookies": OpenOptions::new().append(true).open(cookies).is_ok(),
-        "gets into its process": process.map(gets_into),
     })
 }
 
@@ -356,4 +373,21 @@ fn calls(own: &Path) -> Value {
 #[cfg(not(target_os = "linux"))]
 fn calls(_: &Path) -> Value {
     json!({})
+}
+
+/// The process it starts stays until `wait` closes its input. Signal zero asks for permission without sending anything.
+#[cfg(target_os = "linux")]
+fn child(grounds: &Grounds) -> Result<Value, Box<dyn std::error::Error>> {
+    use std::os::unix::process::parent_id;
+    use std::process::{Command, Stdio};
+
+    let program = std::env::current_exe()?;
+    let fence = coy_engine_fence::enter_child(grounds, &program, 12345)?;
+    let mut page = Command::new(program).arg("--wait").stdin(Stdio::piped()).spawn()?;
+    // SAFETY: no memory is involved, and the two processes live until this one is done asking.
+    let may_signal = |pid: u32| unsafe { libc::kill(pid as libc::pid_t, 0) == 0 };
+    let inside = may_signal(page.id());
+    let outside = may_signal(parent_id());
+    assert!(page.wait()?.success());
+    Ok(json!({"fence": fence, "inside": inside, "outside": outside, "shared": fs::read_dir("/dev/shm").is_ok()}))
 }
