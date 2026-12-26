@@ -548,6 +548,7 @@
   "Daybreak is not available for this model and account.": "Daybreak n’est pas disponible pour ce modèle et ce compte.",
   "Decision models such as Jev answer with nothing but a probability.": "Les modèles de décision comme Jev ne répondent que par une probabilité.",
   "Declined on the phone": "Refusé sur le téléphone",
+  "Delivered next": "À l’étape suivante",
   "Delete archived sessions automatically?": "Supprimer automatiquement les sessions archivées ?",
   "Delete \"{{branch}}\" and its commits?": "Supprimer « {{branch}} » et ses commits ?",
   "Delete directive?": "Supprimer la consigne ?",

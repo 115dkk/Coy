@@ -599,7 +599,7 @@
     <string name="key_gone_why">這支手機上儲存的連線金鑰已遺失。請重新連接電腦。對話和任務都還在電腦上。</string>
     <string name="last_connected">上次連線：%1$s</string>
     <string name="last_there">上次連線</string>
-    <string name="later_messages">本回合結束後送達</string>
+    <string name="later_messages">下一步送達</string>
     <string name="licenses">授權條款</string>
     <string name="light">淺色</string>
     <string name="limit_reached">你已達到 %1$s 的使用上限。</string>

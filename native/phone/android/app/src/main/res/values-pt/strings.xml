@@ -663,7 +663,7 @@
     <string name="key_gone_why">A chave de conexão não está mais neste celular. Conecte seus computadores novamente. Suas conversas e tarefas continuam nos computadores.</string>
     <string name="last_connected">Última conexão: %1$s</string>
     <string name="last_there">Última conexão</string>
-    <string name="later_messages">Após este turno</string>
+    <string name="later_messages">Envio na próxima etapa</string>
     <string name="licenses">Licenças</string>
     <string name="light">Claro</string>
     <string name="limit_reached">Você atingiu o limite de uso do %1$s.</string>

@@ -151,7 +151,7 @@
   "key_gone_why": "La clave de conexión ya no está en este teléfono. Vuelve a conectar tus equipos. Tus conversaciones y tareas siguen en ellos.",
   "last_connected": "Última conexión: {{ago}}",
   "last_there": "Última conexión",
-  "later_messages": "Al terminar este turno",
+  "later_messages": "En el próximo paso",
   "loading": "Cargando",
   "local_network": "Permitir el acceso a la red local",
   "local_network_off": "La app no tiene permiso para usar la red local",

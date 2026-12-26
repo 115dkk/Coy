@@ -143,7 +143,7 @@
   "key_gone_why": "Khóa kết nối không còn trên điện thoại này. Hãy kết nối lại các máy tính của bạn. Các cuộc trò chuyện và tác vụ vẫn còn trên máy tính.",
   "last_connected": "Kết nối lần cuối: {{ago}}",
   "last_there": "Kết nối lần cuối",
-  "later_messages": "Tin nhắn chờ gửi sau lượt này",
+  "later_messages": "Gửi ở bước tiếp theo",
   "loading": "Đang tải",
   "local_network": "Cho phép truy cập mạng cục bộ",
   "local_network_off": "Ứng dụng chưa được phép dùng mạng cục bộ",

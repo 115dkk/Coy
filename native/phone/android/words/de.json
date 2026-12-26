@@ -147,7 +147,7 @@
   "key_gone_why": "Der Verbindungsschlüssel auf diesem Smartphone ist nicht mehr vorhanden. Verbinden Sie Ihre Computer erneut. Ihre Unterhaltungen und Aufgaben sind dort weiterhin verfügbar.",
   "last_connected": "Zuletzt verbunden: {{ago}}",
   "last_there": "Zuletzt verbunden",
-  "later_messages": "Nach diesem Durchgang",
+  "later_messages": "Im nächsten Schritt",
   "loading": "Wird geladen",
   "local_network": "Zugriff auf das lokale Netzwerk erlauben",
   "local_network_off": "Zugriff auf das lokale Netzwerk nicht erlaubt",

@@ -599,7 +599,7 @@
     <string name="key_gone_why">このスマートフォンに保存されていた接続キーがなくなりました。コンピューターをもう一度接続してください。会話やタスクはコンピューターに残っています。</string>
     <string name="last_connected">最終接続：%1$s</string>
     <string name="last_there">最終接続</string>
-    <string name="later_messages">このターンの終了後に送信</string>
+    <string name="later_messages">次のステップで送信</string>
     <string name="licenses">ライセンス</string>
     <string name="light">ライト</string>
     <string name="limit_reached">%1$s の利用上限に達しました。</string>

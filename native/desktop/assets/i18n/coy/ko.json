@@ -542,6 +542,7 @@
   "Daybreak is not available for this model and account.": "이 모델이나 계정에서는 Daybreak를 사용할 수 없습니다.",
   "Decision models such as Jev answer with nothing but a probability.": "Jev 같은 판정 전용 모델은 확률로만 답합니다.",
   "Declined on the phone": "휴대폰에서 거부됨",
+  "Delivered next": "다음에 전달",
   "Delete archived sessions automatically?": "보관된 세션 자동 삭제",
   "Delete \"{{branch}}\" and its commits?": "'{{branch}}' 브랜치와 커밋 삭제",
   "Delete directive?": "지시 사항 삭제",

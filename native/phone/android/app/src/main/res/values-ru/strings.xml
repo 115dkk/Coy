@@ -695,7 +695,7 @@
     <string name="key_gone_why">На телефоне больше нет ключа подключения. Подключите компьютеры заново. Все беседы и задачи остались на компьютерах.</string>
     <string name="last_connected">Последняя связь: %1$s</string>
     <string name="last_there">Последняя связь</string>
-    <string name="later_messages">Сообщения в очереди</string>
+    <string name="later_messages">На следующем шаге</string>
     <string name="licenses">Лицензии</string>
     <string name="light">Светлая</string>
     <string name="limit_reached">Достигнут лимит использования %1$s.</string>

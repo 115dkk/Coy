@@ -548,6 +548,7 @@
   "Daybreak is not available for this model and account.": "このモデルとアカウントでは Daybreak を使用できません。",
   "Decision models such as Jev answer with nothing but a probability.": "Jev などの判定専用モデルは、確率だけで答えます。",
   "Declined on the phone": "スマートフォンで拒否されました",
+  "Delivered next": "次のステップで送信",
   "Delete archived sessions automatically?": "アーカイブ済みのセッションを自動で削除しますか？",
   "Delete \"{{branch}}\" and its commits?": "「{{branch}}」とそのコミットを削除しますか？",
   "Delete directive?": "追加指示を削除しますか？",

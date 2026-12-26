@@ -631,7 +631,7 @@
     <string name="key_gone_why">Der Verbindungsschlüssel auf diesem Smartphone ist nicht mehr vorhanden. Verbinden Sie Ihre Computer erneut. Ihre Unterhaltungen und Aufgaben sind dort weiterhin verfügbar.</string>
     <string name="last_connected">Zuletzt verbunden: %1$s</string>
     <string name="last_there">Zuletzt verbunden</string>
-    <string name="later_messages">Nach diesem Durchgang</string>
+    <string name="later_messages">Im nächsten Schritt</string>
     <string name="licenses">Lizenzen</string>
     <string name="light">Hell</string>
     <string name="limit_reached">Sie haben das %1$s-Nutzungslimit erreicht.</string>

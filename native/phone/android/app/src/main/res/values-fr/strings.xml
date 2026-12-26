@@ -663,7 +663,7 @@
     <string name="key_gone_why">La clé de connexion n’est plus sur ce téléphone. Reconnectez vos ordinateurs. Vos conversations et vos tâches s’y trouvent toujours.</string>
     <string name="last_connected">Dernière connexion : %1$s</string>
     <string name="last_there">Dernière connexion</string>
-    <string name="later_messages">Envoi après ce tour</string>
+    <string name="later_messages">À l’étape suivante</string>
     <string name="licenses">Licences</string>
     <string name="light">Clair</string>
     <string name="limit_reached">Vous avez atteint la limite d’utilisation %1$s.</string>

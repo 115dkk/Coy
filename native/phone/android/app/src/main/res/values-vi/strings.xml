@@ -599,7 +599,7 @@
     <string name="key_gone_why">Khóa kết nối không còn trên điện thoại này. Hãy kết nối lại các máy tính của bạn. Các cuộc trò chuyện và tác vụ vẫn còn trên máy tính.</string>
     <string name="last_connected">Kết nối lần cuối: %1$s</string>
     <string name="last_there">Kết nối lần cuối</string>
-    <string name="later_messages">Tin nhắn chờ gửi sau lượt này</string>
+    <string name="later_messages">Gửi ở bước tiếp theo</string>
     <string name="licenses">Giấy phép</string>
     <string name="light">Sáng</string>
     <string name="limit_reached">Bạn đã đạt giới hạn sử dụng của %1$s.</string>

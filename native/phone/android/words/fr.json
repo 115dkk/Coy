@@ -151,7 +151,7 @@
   "key_gone_why": "La clé de connexion n’est plus sur ce téléphone. Reconnectez vos ordinateurs. Vos conversations et vos tâches s’y trouvent toujours.",
   "last_connected": "Dernière connexion : {{ago}}",
   "last_there": "Dernière connexion",
-  "later_messages": "Envoi après ce tour",
+  "later_messages": "À l’étape suivante",
   "loading": "Chargement",
   "local_network": "Autoriser l’accès au réseau local",
   "local_network_off": "L’accès au réseau local n’est pas autorisé",

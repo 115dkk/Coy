@@ -143,7 +143,7 @@
   "key_gone_why": "這支手機上儲存的連線金鑰已遺失。請重新連接電腦。對話和任務都還在電腦上。",
   "last_connected": "上次連線：{{ago}}",
   "last_there": "上次連線",
-  "later_messages": "本回合結束後送達",
+  "later_messages": "下一步送達",
   "loading": "正在載入",
   "local_network": "請允許存取區域網路",
   "local_network_off": "這個應用程式無權存取區域網路",

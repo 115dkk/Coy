@@ -548,6 +548,7 @@
   "Daybreak is not available for this model and account.": "此模型和帳戶無法使用 Daybreak。",
   "Decision models such as Jev answer with nothing but a probability.": "Jev 等判定專用模型只會回傳機率。",
   "Declined on the phone": "已在手機上拒絕",
+  "Delivered next": "下一步送達",
   "Delete archived sessions automatically?": "要自動刪除已封存的工作階段嗎？",
   "Delete \"{{branch}}\" and its commits?": "刪除「{{branch}}」及其提交？",
   "Delete directive?": "刪除額外指令？",

@@ -904,9 +904,10 @@ impl Composer {
         }
     }
 
-    /// The prompts that wait for the running turn, a line each, above the field they can be taken back into.
+    /// The prompts that the agent gets at its next step, a line each, above the field they can be taken back into. One whose provider takes none
+    /// while it works gets them when it has finished.
     fn queue(&self, app: &AppTheme, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let (title, edit) = (t(cx, "Queued"), t(cx, "Edit"));
+        let (title, edit) = (t(cx, "Delivered next"), t(cx, "Edit"));
         let rows = self.queued.iter().enumerate().map(|(index, queued)| {
             let (id, edit) = (queued.id.clone(), edit.clone());
             let line = queued.text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().trim().to_owned();

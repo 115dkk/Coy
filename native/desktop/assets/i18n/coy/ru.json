@@ -548,6 +548,7 @@
   "Daybreak is not available for this model and account.": "Daybreak недоступен для этой модели и этого аккаунта.",
   "Decision models such as Jev answer with nothing but a probability.": "Модели решений, такие как Jev, отвечают только вероятностью.",
   "Declined on the phone": "Отклонён на телефоне",
+  "Delivered next": "На следующем шаге",
   "Delete archived sessions automatically?": "Автоматически удалять архивные сессии?",
   "Delete \"{{branch}}\" and its commits?": "Удалить «{{branch}}» вместе с коммитами?",
   "Delete directive?": "Удалить указание?",
