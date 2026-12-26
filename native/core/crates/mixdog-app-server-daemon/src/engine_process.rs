@@ -87,6 +87,8 @@ const ENGINE: &str = "browserEngine";
 
 /// From the start to the claim.
 const CLAIM: Duration = Duration::from_secs(20);
+/// coy-gecko itself waits up to 45 seconds for Gecko. A virus scanner may see these files for the first time.
+const GECKO_CLAIM: Duration = Duration::from_secs(60);
 /// From the question for a page to its answer.
 const ANSWER: Duration = Duration::from_secs(20);
 /// How long an engine without a page is kept. Not longer: a script that never ends goes on in Servo after its tab was closed, until the
@@ -759,15 +761,16 @@ impl Inner {
             Ok(program) => program,
             Err(words) => return End::AtTheStart(words),
         };
+        let claim = if self.kind == BrowserSurfaceEngine::Gecko { GECKO_CLAIM } else { CLAIM };
         let connection = tokio::select! {
             biased;
             () = self.stop.cancelled() => return killed(&mut *program).await,
             words = program.ended() => return End::AtTheStart(words),
             connection = self.door.claimed(&run.host) => connection,
-            () = sleep(CLAIM) => {
+            () = sleep(claim) => {
                 program.kill();
                 let words = timeout(LEAVE, program.ended()).await.unwrap_or_default();
-                let late = format!("It did not connect to the core within {} seconds.", CLAIM.as_secs());
+                let late = format!("It did not connect to the core within {} seconds.", claim.as_secs());
                 return End::AtTheStart(if words.is_empty() { late } else { format!("{late}\n{words}") });
             }
         };

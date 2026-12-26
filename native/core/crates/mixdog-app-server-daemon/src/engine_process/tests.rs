@@ -460,6 +460,21 @@ async fn a_program_that_does_not_claim_in_twenty_seconds_is_killed() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn only_gecko_has_a_minute_to_claim() {
+    let rig = Rig::new(Manner::NeverClaims);
+    let web = rig.asks(of_the_web(), DESKTOP);
+    let gecko = rig.asks(gecko_page(), DESKTOP);
+    pass(21 * SECOND).await;
+    assert!(web.is_finished());
+    assert_eq!(web.await.unwrap(), Err(NoPage::FailedToStart("It did not connect to the core within 20 seconds.\nkilled".into())));
+    pass(38 * SECOND).await;
+    assert!(!gecko.is_finished());
+    pass(2 * SECOND).await;
+    assert!(gecko.is_finished());
+    assert_eq!(gecko.await.unwrap(), Err(NoPage::FailedToStart("It did not connect to the core within 60 seconds.\nkilled".into())));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_program_that_ends_before_the_claim_fails_the_start_with_its_words() {
     let rig = Rig::new(Manner::EndsAtOnce);
     let (first, second) = (rig.asking(), rig.asking());
