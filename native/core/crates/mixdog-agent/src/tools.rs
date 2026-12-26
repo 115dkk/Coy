@@ -1172,12 +1172,13 @@ async fn execute_call_inner(
     // it never breaks the loop.
     if executed.failed
         && let Some(hooks) = &env.hooks
-    {
-        hooked(
+        && let Some(Some(feedback)) = hooked(
             &env.cancel,
             hooks.after_failure(&call.id, &GateCall::new(call.name.clone(), call.arguments.clone()).at(cwd.as_path()), &executed.message.text()),
         )
-        .await;
+        .await
+    {
+        executed.message.message.content = Content::Text(format!("{}\n\n{feedback}", executed.message.text()).into());
     }
     executed
 }
@@ -1354,9 +1355,11 @@ pub async fn run_nested(
             }
             Ok(output)
         }
-        Err(error) => {
-            if let Some(hooks) = &pipeline.hooks {
-                hooked(&ctx.cancel, hooks.after_failure(ctx.call_id.as_str(), &hook_call, &error.message_for_model)).await;
+        Err(mut error) => {
+            if let Some(hooks) = &pipeline.hooks
+                && let Some(Some(feedback)) = hooked(&ctx.cancel, hooks.after_failure(ctx.call_id.as_str(), &hook_call, &error.message_for_model)).await
+            {
+                error.message_for_model.push_str(&format!("\n\n{feedback}"));
             }
             Err(error)
         }

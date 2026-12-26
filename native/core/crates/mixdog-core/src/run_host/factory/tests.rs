@@ -1,6 +1,7 @@
 mod cache_expiry;
 mod effort;
 mod forwarding;
+mod hook_prompts;
 #[cfg(feature = "live-bytes-probe")]
 mod live_bytes;
 mod outside_tests;
@@ -2219,6 +2220,13 @@ async fn turn_world_routed(
     let rig_deps = rig.deps_parts(thread_store);
     let gateway = rig_deps.gateway_usage.clone();
     let route_facts = super::super::compaction_world::tests::facts_in(workspace.path(), registry.clone()).await;
+    let prompts = super::super::hook_prompts::HookPrompts {
+        headers: Arc::new(super::super::compose_parts::DirectoryHeaders(late.clone())),
+        config: Arc::new(Default::default),
+        facts: route_facts.clone(),
+        catalog: super::super::compaction_world::tests::cold_catalog(workspace.path()).await,
+    };
+    assert!(hook_bus.bind_prompt(Arc::new(prompts)).is_ok());
     let parts = super::super::turn_path::TurnPathParts {
         tokens: tokens.clone(),
         clock: clock.clone(),
@@ -2235,7 +2243,10 @@ async fn turn_world_routed(
         next: next.clone(),
         files,
         processes,
-        policy: Arc::new(mixdog_tools::policy::ToolPolicy::new(Arc::new(mixdog_tools::policy::MemoryGrantStore::default()), connectors.clone())),
+        policy: Arc::new(
+            mixdog_tools::policy::ToolPolicy::new(Arc::new(mixdog_tools::policy::MemoryGrantStore::default()), connectors.clone())
+                .with_hook(Arc::new(mixdog_mcp::pre_tool::BusPreToolHook::new(hook_bus.clone(), Arc::new(|_| Default::default())))),
+        ),
         connectors,
         resolver: Arc::new(PoolResolver(pool.iter().chain(&connected).cloned().collect())),
         unattended: crate::run_host::unattended::UnattendedRunRegistry::new(Arc::new(NoStamps)),

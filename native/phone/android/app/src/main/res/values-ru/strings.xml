@@ -480,9 +480,12 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">Не удалось сохранить запрос продолжения, так как сессия закрылась.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">Запрос продолжения был отменён до сохранения.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Беседа слишком длинная для этой модели.</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">Хук %2$s для %1$s: при этом событии хук не может обращаться к модели.</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">Хук %2$s для %1$s: не удалось обратиться к модели, так как не было доступных моделей.</string>
     <string name="core_the_event_hook_program_ended_with_the_exit_code">Хук %2$s для %1$s: программа завершилась с кодом %3$s.</string>
     <string name="core_the_event_hook_program_failed">Хук %2$s для %1$s: не удалось выполнить хук.</string>
     <string name="core_the_event_hook_program_gave_an_answer_that_is">Хук %2$s для %1$s: ответ не в формате JSON.</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">Хук %2$s для %1$s: из ответа модели неясно, разрешить действие или нет.</string>
     <string name="core_the_event_hook_program_has_no_field_in_its">Хук %2$s для %1$s: в настройках нет поля «%3$s».</string>
     <string name="core_the_event_hook_program_is_not_a_program_for">Хук %2$s для %1$s: программа не предназначена для этой системы (%3$s).</string>
     <string name="core_the_event_hook_program_is_of_the_type_type">Хук %2$s для %1$s: Coy не распознаёт тип хука «%3$s».</string>

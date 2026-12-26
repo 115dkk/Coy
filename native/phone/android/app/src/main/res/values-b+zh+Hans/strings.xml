@@ -396,9 +396,12 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">会话已关闭，无法保存续行提示。</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">续行提示在保存前已取消。</string>
     <string name="core_the_conversation_is_too_long_for_this_model">对话内容超出此模型的长度限制。</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">%1$s 钩子“%2$s”：此事件不支持向模型提问。</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">%1$s 钩子“%2$s”：没有可用的模型，无法请模型作出判断。</string>
     <string name="core_the_event_hook_program_ended_with_the_exit_code">%1$s 钩子“%2$s”：程序已退出，退出代码为 %3$s。</string>
     <string name="core_the_event_hook_program_failed">%1$s 钩子“%2$s”：运行失败。</string>
     <string name="core_the_event_hook_program_gave_an_answer_that_is">%1$s 钩子“%2$s”：返回的内容不是 JSON 格式。</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">%1$s 钩子“%2$s”：无法从模型的回复中判断是否允许该操作。</string>
     <string name="core_the_event_hook_program_has_no_field_in_its">%1$s 钩子“%2$s”：设置中缺少“%3$s”字段。</string>
     <string name="core_the_event_hook_program_is_not_a_program_for">%1$s 钩子“%2$s”：此程序不适用于当前系统（%3$s）。</string>
     <string name="core_the_event_hook_program_is_of_the_type_type">%1$s 钩子“%2$s”：Coy 无法识别钩子类型“%3$s”。</string>

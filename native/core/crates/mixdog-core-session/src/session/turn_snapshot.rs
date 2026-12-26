@@ -266,6 +266,9 @@ impl ReviewGate {
 
 #[async_trait]
 impl ToolGate for ReviewGate {
+    fn hook_stop(&self) -> Option<&str> {
+        self.inner.hook_stop()
+    }
     async fn check_call(&self, call_id: &str, call: &GateCall) -> GateDecision {
         self.snapshot.ready().await;
         self.snapshot.note_tool_dispatch();

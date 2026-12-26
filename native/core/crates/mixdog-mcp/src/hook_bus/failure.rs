@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use mixdog_js::js_trim;
 use serde_json::Value;
 
+use super::PromptError;
 use super::output::EXIT2_BLOCK_EVENTS;
 use super::output::HandlerRun;
 use super::output::handler_timeout;
@@ -15,7 +16,7 @@ use super::platforms;
 use super::rules;
 use crate::hooks::HookGroup;
 use crate::hooks::HookHandler;
-use crate::hooks::SUPPORTED_HANDLER_TYPES;
+use crate::hooks::KNOWN_HANDLER_TYPES;
 
 /// Events on which a refusal sends the model back to work: it cannot repair a hook, so a failed one never refuses there.
 const NEVER_REFUSED: [&str; 4] = ["Stop", "SubagentStop", "TaskCompleted", "TeammateIdle"];
@@ -72,7 +73,7 @@ pub enum NotStarted {
 pub struct Failure {
     /// The hook as the person knows it: its program, address or tool.
     pub program: String,
-    /// `otherSystem`, `notExecutable`, `notFound`, `notSupported`, `incomplete`, `timedOut`, `ended`, `unreadable` or `failed`.
+    /// `otherSystem`, `notExecutable`, `notFound`, `notSupported`, `incomplete`, `noModel`, `promptEvent`, `timedOut`, `ended`, `unreadable` or `failed`.
     pub why: &'static str,
     /// What is wrong, after the program's name.
     pub words: String,
@@ -141,7 +142,7 @@ fn program_of(handler: &HookHandler) -> String {
     let text = |key: &str| handler.raw.get(key).and_then(Value::as_str).unwrap_or_default();
     // An unknown type may be a known one with a typing mistake.
     let kind = match js_trim(text("type")) {
-        kind if SUPPORTED_HANDLER_TYPES.contains(&kind) => kind,
+        kind if KNOWN_HANDLER_TYPES.contains(&kind) => kind,
         _ => "command",
     };
     let named = match kind {
@@ -191,6 +192,14 @@ pub(super) fn of(run: &HandlerRun, handler: &HookHandler, event: &str, on_failur
         said if said.is_empty() => Some(failure),
         said => Some(Failure { words: format!("{}: {said}", failure.words), said: Some(said), ..failure }),
     };
+    // No usable verdict is the same as no answer. In particular a person's own guard still refuses a tool call.
+    match run.prompt_error {
+        Some(PromptError::NoModel) => return Some(failure("noModel", "could not ask a model because none was ready".into())),
+        Some(PromptError::Event) => return Some(failure("promptEvent", format!("cannot ask a model on {event}"))),
+        Some(PromptError::Unreadable) => return named("type", "prompt".into(), failure("unreadable", "got no valid verdict from the model".into())),
+        Some(PromptError::Failed(words)) => return saying(words, failure("failed", "failed".into())),
+        Some(PromptError::Timeout) | None => (),
+    }
     if run.timed_out {
         let seconds = handler_timeout(&handler.raw, event).as_secs_f64().to_string();
         return named("seconds", seconds.clone(), failure("timedOut", format!("took longer than {seconds} s")));
@@ -203,7 +212,7 @@ pub(super) fn of(run: &HandlerRun, handler: &HookHandler, event: &str, on_failur
             NotStarted::NotFound => Some(failure("notFound", "was not found".to_owned())),
             NotStarted::NotSupported => {
                 let kind = type_of(handler);
-                let words = if SUPPORTED_HANDLER_TYPES.contains(&kind.as_str()) {
+                let words = if KNOWN_HANDLER_TYPES.contains(&kind.as_str()) {
                     format!("cannot be asked, for Coy does not run hooks of the type {kind} yet")
                 } else {
                     format!("is of the type {kind}, which Coy does not know")

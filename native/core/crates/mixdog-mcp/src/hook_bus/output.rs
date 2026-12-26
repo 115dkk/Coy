@@ -59,6 +59,7 @@ pub struct HandlerRun {
     pub is_async: bool,
     /// Why a program did not start, where the system says it.
     pub not_started: Option<super::failure::NotStarted>,
+    pub prompt_error: Option<super::PromptError>,
     /// An MCP tool that answered, and said that it failed.
     pub tool_error: bool,
     /// It printed more than is kept: `stdout` is not the whole answer.

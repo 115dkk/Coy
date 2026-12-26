@@ -1014,7 +1014,7 @@ impl Run {
             self.run_tool_phase(response).await?;
             // A capped turn that kept calling tools after it was told to reply
             // ends here with no reply, keeping the answers it went past.
-            if self.turn_limit_ended {
+            if self.turn_limit_ended || self.hook_stop().is_some() {
                 self.until_saved().await?;
                 let response = self.response.take().unwrap_or_default();
                 let ended = ModelResponse { content: String::new(), tool_calls: Vec::new(), ..response };

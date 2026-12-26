@@ -1212,6 +1212,10 @@ pub struct GateAsk {
 
 #[async_trait]
 pub trait ToolGate: Send + Sync {
+    /// A PreToolUse hook ended this turn.
+    fn hook_stop(&self) -> Option<&str> {
+        None
+    }
     /// The answer for one call. `call_id` is the provider's id, which hooks and the approval
     /// card carry.
     async fn check_call(&self, call_id: &str, call: &GateCall) -> GateDecision;
@@ -1258,13 +1262,18 @@ pub trait ToolGate: Send + Sync {
 /// (`executeOpts.toolCallId`, `call.id`), as [`ToolGate::check_call`] gets it.
 #[async_trait]
 pub trait ToolHooks: Send + Sync {
+    /// A post-tool hook ended this turn.
+    fn hook_stop(&self) -> Option<&str> {
+        None
+    }
     /// May override the model-visible text of a successful call.
     async fn after_tool(&self, call_id: &str, call: &GateCall, result: &str) -> Option<String> {
         let _ = (call_id, call, result);
         None
     }
-    async fn after_failure(&self, call_id: &str, call: &GateCall, result: &str) {
+    async fn after_failure(&self, call_id: &str, call: &GateCall, result: &str) -> Option<String> {
         let _ = (call_id, call, result);
+        None
     }
     /// The whole batch resolved: `Some(reason)` blocks continuation and
     /// injects the reason as a system note before the next model call.
@@ -1535,6 +1544,7 @@ impl mixdog_core_api::domain::approval::ApprovalGate for WaitingApprovals {
 /// by `mixdog_tools::policy::ToolPolicy::authorize`. The approval is awaited inside the gate
 /// (through the run's `ApprovalGate`), so it never answers `GateDecision::Ask`.
 pub struct PolicyGate {
+    hook_stop: std::sync::OnceLock<String>,
     policy: Arc<mixdog_tools::policy::ToolPolicy>,
     connectors: Arc<dyn mixdog_tools::policy::ConnectorPermissions>,
     session: Arc<dyn GateSession>,
@@ -1568,6 +1578,7 @@ pub struct PolicyGateParts {
 impl PolicyGate {
     pub fn new(parts: PolicyGateParts) -> Self {
         Self {
+            hook_stop: Default::default(),
             policy: parts.policy,
             connectors: parts.connectors,
             session: parts.session,
@@ -1658,6 +1669,10 @@ impl PolicyGate {
             Err(ToolError { code: ToolErrorCode::DeniedByCommandRule(hit), message_for_model: text, .. }) => {
                 GateDecision::Refuse(Box::new(Refusal { text, verdict: Some(RefusalVerdict::CommandRule(hit)) }))
             }
+            Err(ToolError { code: ToolErrorCode::StoppedByHook, message_for_model: text, .. }) => {
+                let _ = self.hook_stop.set(text.clone());
+                GateDecision::Deny(text)
+            }
             Err(error) => GateDecision::Deny(error.message_for_model),
             Ok((authorized, connector_account)) => {
                 if authorized.allow_not_saved {
@@ -1701,6 +1716,9 @@ impl mixdog_tools::policy::pipeline::AccountResolver for PolicyGate {
 
 #[async_trait]
 impl ToolGate for PolicyGate {
+    fn hook_stop(&self) -> Option<&str> {
+        self.hook_stop.get().map(String::as_str)
+    }
     async fn check_call(&self, call_id: &str, call: &GateCall) -> GateDecision {
         let facts = self.session.facts().await;
         self.check_call_with_facts(call_id, call, &facts).await

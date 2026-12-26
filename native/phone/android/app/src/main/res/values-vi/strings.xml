@@ -396,9 +396,12 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">Không thể lưu lời nhắc tiếp tục vì phiên đã đóng.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">Lời nhắc tiếp tục đã bị hủy trước khi kịp lưu.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Cuộc trò chuyện quá dài đối với mô hình này.</string>
+    <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s cho sự kiện %1$s: hook không thể hỏi mô hình khi xảy ra sự kiện này.</string>
+    <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s cho sự kiện %1$s: không thể hỏi mô hình vì không có mô hình nào khả dụng.</string>
     <string name="core_the_event_hook_program_ended_with_the_exit_code">Hook %2$s cho sự kiện %1$s: chương trình đã kết thúc với mã %3$s.</string>
     <string name="core_the_event_hook_program_failed">Hook %2$s cho sự kiện %1$s: chạy hook không thành công.</string>
     <string name="core_the_event_hook_program_gave_an_answer_that_is">Hook %2$s cho sự kiện %1$s: phản hồi không ở định dạng JSON.</string>
+    <string name="core_the_event_hook_program_got_no_valid_verdict_from">Hook %2$s cho sự kiện %1$s: phản hồi của mô hình không nêu rõ có cho phép thực hiện thao tác này hay không.</string>
     <string name="core_the_event_hook_program_has_no_field_in_its">Hook %2$s cho sự kiện %1$s: phần cài đặt thiếu trường “%3$s”.</string>
     <string name="core_the_event_hook_program_is_not_a_program_for">Hook %2$s cho sự kiện %1$s: chương trình không tương thích với hệ thống này (%3$s).</string>
     <string name="core_the_event_hook_program_is_of_the_type_type">Hook %2$s cho sự kiện %1$s: Coy không nhận ra loại hook “%3$s”.</string>
