@@ -10979,6 +10979,7 @@
         "plugins-1"
       ],
       "apply": true,
+      "anew": true,
       "opId": "0190f3c2-7a31-7c00-8000-000000000199"
     },
     "source": "packages/protocol-client/src/actions/action-namespaces.mjs:allotAgents",

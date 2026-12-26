@@ -25,6 +25,7 @@ futures = { workspace = true, features = ["std"] }
 mixdog-app-protocol = { workspace = true }
 mixdog-app-server-transport = { workspace = true }
 mixdog-core-api = { workspace = true }
+mixdog-reach-way = { workspace = true }
 mixdog-reach-wire = { workspace = true }
 mixdog-rt = { workspace = true }
 mixdog-secrets = { workspace = true }

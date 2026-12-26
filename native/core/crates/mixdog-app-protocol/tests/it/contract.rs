@@ -1337,12 +1337,12 @@ fn a_file_is_offered_by_the_side_that_has_it() {
 #[test]
 fn reach_is_local_and_only_the_screen_can_confirm() {
     use mixdog_app_protocol::common::Origin;
-    let names = ["reach/read", "reach/write", "reach/pairing/start", "reach/pairing/cancel", "reach/phone/rename", "reach/phone/remove"];
+    let names = ["reach/ways", "reach/read", "reach/write", "reach/pairing/start", "reach/pairing/cancel", "reach/phone/rename", "reach/phone/remove"];
     let rows: Vec<_> = CLIENT_METHODS.iter().filter(|row| row.method.starts_with("reach/")).collect();
     assert_eq!(rows.len(), names.len());
     for row in rows {
         assert!(names.contains(&row.method));
-        assert_eq!(row.origins, [Origin::Local], "{}", row.method);
+        assert_eq!(row.origins, [if row.method == "reach/ways" { Origin::Relay } else { Origin::Local }], "{}", row.method);
     }
     assert!(CLIENT_METHODS.iter().find(|r| r.method == "agent/getLeadHomeRoute").unwrap().origins.contains(&Origin::Relay));
     fn walk(root: &Value, node: &Value) {
@@ -1355,6 +1355,13 @@ fn reach_is_local_and_only_the_screen_can_confirm() {
                     matches!(
                         field.as_str(),
                         "enabled"
+                            | "outside"
+                            | "lastCameAt"
+                            | "way"
+                            | "ways"
+                            | "kind"
+                            | "on"
+                            | "address"
                             | "port"
                             | "listener"
                             | "state"
@@ -1405,10 +1412,10 @@ fn reach_is_local_and_only_the_screen_can_confirm() {
     for row in feed["oneOf"].as_array().unwrap() {
         let name = row["properties"]["method"]["enum"][0].as_str().unwrap_or_default();
         if name.starts_with("reach/") {
-            assert!(matches!(name, "reach/updated" | "reach/pairing/updated"));
+            assert!(matches!(name, "reach/updated" | "reach/ways/updated" | "reach/pairing/updated"));
             count += 1;
             walk(&feed, &row["properties"]["params"]);
         }
     }
-    assert_eq!(count, 2);
+    assert_eq!(count, 3);
 }

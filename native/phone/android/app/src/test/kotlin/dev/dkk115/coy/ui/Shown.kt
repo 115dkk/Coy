@@ -1281,6 +1281,9 @@ class Shown(private val korean: Boolean) {
             "Finde heraus, warum der Zahlungstest manchmal scheitert, und behebe es. Wiederhole ihn danach 200-mal.",
         )
 
+    /** One that has room on a line. */
+    val line = say("이 화면의 여백을 맞춰 주세요", "Gleiche die Abstände an")
+
     val computer get() = cores.computers.value.first()
 
     companion object {

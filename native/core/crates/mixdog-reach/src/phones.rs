@@ -38,6 +38,8 @@ pub(crate) struct Phone {
     pub(crate) paired_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) last_seen_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) last_came_at: Option<u64>,
 }
 
 impl Phone {
@@ -153,7 +155,15 @@ mod tests {
 
     fn phone(name: &str) -> Phone {
         let key = SoftwareKey::generate().unwrap().public_key();
-        Phone { id: AssociationId::random().unwrap(), key, name: name.to_owned(), model: "SM-F966N".to_owned(), paired_at: 5, last_seen_at: None }
+        Phone {
+            id: AssociationId::random().unwrap(),
+            key,
+            name: name.to_owned(),
+            model: "SM-F966N".to_owned(),
+            paired_at: 5,
+            last_seen_at: None,
+            last_came_at: None,
+        }
     }
 
     fn file(data: &Path) -> PhonesFile {

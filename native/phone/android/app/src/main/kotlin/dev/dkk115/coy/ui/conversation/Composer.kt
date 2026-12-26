@@ -1,16 +1,27 @@
 package dev.dkk115.coy.ui.conversation
 
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +43,8 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -42,51 +56,140 @@ import dev.dkk115.coy.R
 import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.TouchSize
+import dev.dkk115.coy.ui.parts.roomOverKeyboard
 import dev.dkk115.coy.ui.theme.Coy
+import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
 
+private val SHAPE = RoundedCornerShape(26.dp)
+
+/** Above and below the text. */
+private val AROUND = 13.dp
+
 /**
- * The field for a message, which grows with it. While the agent works and nothing is typed its button stops the work; with a text there are
- * both, for the message waits for the turn to end.
+ * The field for a message, which grows with it: the one of a conversation, and that for a new task. While the agent works and nothing is
+ * typed its button stops the work; with a text there are both, for the message waits for the turn to end.
+ *
+ * [name] is what a screen reader calls the field, and [goes] what it calls the arrow. [covered]: something else is over the screen, for which
+ * the keyboard goes; it comes back after that. [under]: what can be chosen for the message, on one line of any length where it is told so. It
+ * stands under the text while the field has the [keys] or something is written, and takes no room before.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Composer(field: TextFieldState, hint: String, onSend: () -> Unit, modifier: Modifier = Modifier, onStop: (() -> Unit)? = null, files: FieldFiles? = null) {
+fun Composer(
+    field: TextFieldState,
+    hint: String,
+    files: FieldFiles,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+    name: String = hint,
+    goes: String = text(R.string.send),
+    onStop: (() -> Unit)? = null,
+    keys: Keys = remember { Keys() },
+    covered: Boolean = false,
+    under: (@Composable (oneLine: Boolean) -> Unit)? = null,
+) {
     val colors = Coy.colors
     val typed by remember(field) { derivedStateOf { field.text.isNotBlank() } }
-    val filled = typed || files?.pieces.orEmpty().isNotEmpty()
+    val filled = typed || files.pieces.any { it.goes }
+    val receiving = rememberReceiving(files.add)
+    Follow(keys, covered || files.add.open || files.add.away)
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
+            .contentReceiver(receiving)
+            .clip(SHAPE)
             .background(colors.composer)
-            .border(1.dp, colors.border, RoundedCornerShape(26.dp)),
+            .border(1.dp, if (receiving.over) colors.accent else colors.border, SHAPE),
     ) {
-        if (files != null && files.pieces.isNotEmpty()) PieceRow(files)
-        Row(Modifier.fillMaxWidth().padding(end = 2.dp), verticalAlignment = Alignment.Bottom) { Writing(field, hint, onSend, filled, onStop, files) }
+        // Beside the pictures there is no room for a second row then.
+        val short = !roomOverKeyboard()
+        val beside = under.takeIf { short && files.pieces.isNotEmpty() }
+        Pieces(files, short, beside)
+        // Of a long text less is seen where the room is short: it can be scrolled, and what stands above and under it cannot.
+        Row(Modifier.weight(1f, fill = false).fillMaxWidth().padding(end = 2.dp), verticalAlignment = Alignment.Bottom) {
+            Writing(field, hint, name, goes, onSend, filled, onStop, files, keys)
+        }
+        if (under != null && beside == null) {
+            val written by remember(field) { derivedStateOf { field.text.isNotEmpty() } }
+            Unfolded(rememberUnfolding(keys, held = written || files.pieces.isNotEmpty() || keys.due)) {
+                if (short) {
+                    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp).padding(bottom = 4.dp)) { under(true) }
+                } else {
+                    under(false)
+                }
+            }
+        }
     }
+    if (files.add.open) AddSheet(files.add, files.where)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun rememberReceiving(add: Adding): Receiving {
+    val context = LocalContext.current
+    val now by rememberUpdatedState(add)
+    return remember(context) { Receiving(context.packageName, { context.contentResolver.kindOf(it) }) { now } }
+}
+
+private fun ContentResolver.kindOf(at: Uri): String? = try {
+    getType(at)
+} catch (_: RuntimeException) {
+    // The app that has it does not say.
+    null
+}
+
+/** The first of the pieces makes room for itself, and the last gives it back. */
+@Composable
+private fun Pieces(files: FieldFiles, short: Boolean, beside: (@Composable (oneLine: Boolean) -> Unit)?) {
+    if (!LocalMotion.current) {
+        if (files.pieces.isNotEmpty()) PieceRow(files, short, beside)
+        return
+    }
+    val last = remember { arrayOf(files) }
+    if (files.pieces.isNotEmpty()) last[0] = files
+    AnimatedVisibility(
+        files.pieces.isNotEmpty(),
+        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+    ) { PieceRow(last[0], short, beside) }
 }
 
 @Composable
-private fun RowScope.Writing(field: TextFieldState, hint: String, onSend: () -> Unit, filled: Boolean, onStop: (() -> Unit)?, files: FieldFiles?) {
+private fun RowScope.Writing(
+    field: TextFieldState,
+    hint: String,
+    name: String,
+    goes: String,
+    onSend: () -> Unit,
+    filled: Boolean,
+    onStop: (() -> Unit)?,
+    files: FieldFiles,
+    keys: Keys,
+) {
     val colors = Coy.colors
     // As high as a field of one line: the buttons stand beside the last line, in the middle of it.
-    val line = with(LocalDensity.current) { Type.title.lineHeight.toDp() } + 26.dp
+    val line = with(LocalDensity.current) { Type.title.lineHeight.toDp() } + AROUND * 2
     val place = Modifier.padding(vertical = ((line - TouchSize) / 2).coerceAtLeast(0.dp))
-    if (files != null) Plus(files, place.padding(start = 2.dp))
-    Field(
-        field,
-        hint,
-        Modifier.weight(1f).padding(start = if (files == null) 18.dp else 2.dp, top = 13.dp, bottom = 13.dp, end = 4.dp),
-        onSend = { if (filled) onSend() },
-    )
+    IconAct(Icons.Plus, text(R.string.add_to_message), { files.add.open = true }, place.padding(start = 2.dp), tint = colors.muted)
+    InterceptPlatformTextInput(TellsKinds) {
+        Field(
+            field,
+            hint,
+            Modifier.weight(1f).has(keys),
+            onSend = { if (filled) onSend() },
+            name = name,
+            around = PaddingValues(start = 2.dp, top = AROUND, bottom = AROUND, end = 4.dp),
+        )
+    }
     if (onStop != null) {
         IconAct(Icons.Stop, text(R.string.stop), onStop, place, plate = colors.plate, iconSize = 24.dp)
     }
     if (onStop == null || filled) {
         IconAct(
             Icons.Up,
-            text(R.string.send),
+            goes,
             onSend,
             place,
             enabled = filled,
@@ -97,9 +200,18 @@ private fun RowScope.Writing(field: TextFieldState, hint: String, onSend: () -> 
     }
 }
 
-/** Text that is typed, over as many lines as [highest] has room for. */
+/** Text that is typed, over as many lines as [highest] has room for. A touch on what is [around] it is one on the text. */
 @Composable
-fun Field(field: TextFieldState, hint: String, modifier: Modifier = Modifier, highest: Dp = fieldHeight(), lines: Int = 1, onSend: (() -> Unit)? = null) {
+fun Field(
+    field: TextFieldState,
+    hint: String,
+    modifier: Modifier = Modifier,
+    highest: Dp = fieldHeight(),
+    lines: Int = 1,
+    onSend: (() -> Unit)? = null,
+    name: String = hint,
+    around: PaddingValues = PaddingValues(0.dp),
+) {
     val colors = Coy.colors
     val style = Type.reading.copy(color = colors.text, lineHeight = Type.title.lineHeight)
     BasicTextField(
@@ -107,8 +219,8 @@ fun Field(field: TextFieldState, hint: String, modifier: Modifier = Modifier, hi
         modifier =
             modifier
                 .defaultMinSize(minHeight = TouchSize - 24.dp)
-                .heightIn(max = highest)
-                .semantics { contentDescription = hint }
+                .heightIn(max = highest + around.calculateTopPadding() + around.calculateBottomPadding())
+                .semantics { contentDescription = name }
                 // On a keyboard of its own Enter makes a line, as the phone's does, and Ctrl sends.
                 .onPreviewKeyEvent { event ->
                     val sends = onSend != null && event.key == Key.Enter && event.isCtrlPressed
@@ -120,7 +232,7 @@ fun Field(field: TextFieldState, hint: String, modifier: Modifier = Modifier, hi
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         cursorBrush = SolidColor(colors.accent),
         decorator = { inner ->
-            Box {
+            Box(Modifier.padding(around)) {
                 if (field.text.isEmpty()) Text(hint, color = colors.muted, style = style)
                 inner()
             }

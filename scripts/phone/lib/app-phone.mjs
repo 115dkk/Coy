@@ -65,6 +65,7 @@ export class AppPhone {
     await emulator.tap('프로젝트 없음');
     await emulator.tap(basename(folder));
     await emulator.type(text);
+    await emulator.picture('new-task');
     await emulator.tap(word('시작'));
     // The new task is on the list, under what was asked until it has a title.
     await emulator.picture('started');
@@ -94,9 +95,13 @@ export class AppPhone {
     this.said = [answer];
   }
 
-  async sayAndAllow(text, answer) {
+  /** `picture`: one that was copied in another app goes with the message, from the clipboard. */
+  async sayAndAllow(text, answer, picture) {
     const { emulator } = this;
+    await emulator.paste(picture, 'image/png');
+    await emulator.see('사진 1');
     await emulator.type(text);
+    await emulator.picture('message-with-picture');
     await emulator.tap(word('보내기'));
     await emulator.see(word('거부'));
     await emulator.picture('asks');

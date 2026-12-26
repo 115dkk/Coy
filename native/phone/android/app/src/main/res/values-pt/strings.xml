@@ -32,6 +32,8 @@
     <string name="book_damaged">Não foi possível ler a lista de computadores</string>
     <string name="book_damaged_why">O arquivo estava danificado, então uma nova lista foi criada. Conecte seus computadores novamente.</string>
     <string name="book_newer_why">A lista de computadores foi salva por uma versão mais recente do app. Esta versão não consegue ler a lista.</string>
+    <string name="camera">Câmera</string>
+    <string name="camera_settings">Nas configurações do celular, permita que o Coy use a câmera</string>
     <string name="cancel">Cancelar</string>
     <string name="change_cut">A alteração é longa demais para ser exibida por inteiro. Veja o restante no computador.</string>
     <string name="channel_came">Arquivos recebidos</string>
@@ -59,6 +61,8 @@
     <string name="connect_again">Reconectar</string>
     <string name="connect_computer">Conectar um computador</string>
     <string name="connected">Conectado</string>
+    <string name="connected_outside">Conectado a partir de outra rede</string>
+    <string name="connected_vpn">Conectado por VPN</string>
     <string name="connecting">Conectando…</string>
     <string name="connection_failed">Não foi possível conectar a %1$s</string>
     <string name="connection_failed_why">Confira se o Coy está em execução no computador e tente se conectar novamente.</string>
@@ -558,6 +562,8 @@
     <string name="file_install">Instalar</string>
     <string name="file_into_folder">Vai para a pasta desta conversa</string>
     <string name="file_into_folder_metered">Vai para a pasta desta conversa usando dados móveis</string>
+    <string name="file_into_task_folder">Vai para a pasta da nova tarefa</string>
+    <string name="file_into_task_folder_metered">Vai para a pasta da nova tarefa usando dados móveis</string>
     <string name="file_later_wifi">Será recebido no Wi-Fi</string>
     <string name="file_left">faltam %1$s</string>
     <string name="file_no">Recusar</string>
@@ -723,8 +729,8 @@
     <string name="pair_camera">Permitir acesso à câmera</string>
     <string name="pair_camera_failed">Não é possível usar a câmera</string>
     <string name="pair_camera_failed_why">Feche os outros apps que usam a câmera e tente novamente.</string>
-    <string name="pair_camera_settings">Nas configurações do celular, permita que o Coy use a câmera. Ela só é usada para ler o código na tela do computador.</string>
-    <string name="pair_camera_why">A câmera só é usada para ler o código na tela do computador.</string>
+    <string name="pair_camera_settings">Nas configurações do celular, permita que o Coy use a câmera. Ela é usada para ler o código na tela do computador.</string>
+    <string name="pair_camera_why">A câmera é usada para ler o código na tela do computador.</string>
     <string name="pair_cancelled">Conexão cancelada no computador</string>
     <string name="pair_compare">Confira se o computador mostra o mesmo número</string>
     <string name="pair_compare_how">Se os seis dígitos coincidirem com os da tela do computador, clique em “São iguais” no computador. Se algum for diferente, clique em “São diferentes”.</string>
@@ -756,6 +762,10 @@
     <string name="phone_key">Não é possível usar a chave de conexão deste celular</string>
     <string name="phone_key_why">Desbloqueie o celular e tente novamente.</string>
     <string name="phone_settings">Abrir configurações do celular</string>
+    <string name="photo">Foto %1$s</string>
+    <string name="photo_too_large">Fotos grandes demais e as que vêm após a 8ª ficam de fora</string>
+    <string name="photo_unreadable">Fotos que não podem ser lidas ficam de fora</string>
+    <string name="photos">Fotos</string>
     <string name="pick_several">Você pode escolher mais de uma opção</string>
     <string name="plan_balance">Saldo</string>
     <string name="plan_credits">Créditos</string>
@@ -770,6 +780,7 @@
     <string name="plan_unread">Não foi possível carregar o uso.</string>
     <string name="plan_updated">atualizado há %1$s</string>
     <string name="plan_warning">Limites quase atingidos: %1$s</string>
+    <string name="preparing">Preparando</string>
     <plurals name="questions">
         <item quantity="one">%1$d pergunta</item>
         <item quantity="many">%1$d de perguntas</item>
@@ -811,6 +822,7 @@
     <string name="send_again">Enviar novamente</string>
     <string name="send_answers">Enviar respostas</string>
     <string name="send_refused">Não enviado</string>
+    <string name="send_refused_file">Não enviado por causa de “%1$s”</string>
     <string name="send_secret">Isto pode conter senhas, chaves ou outras credenciais. Enviar para o seu celular?</string>
     <string name="send_to_phone">Enviar para o celular</string>
     <string name="send_unsure">Não dá para saber se a mensagem chegou</string>
@@ -837,6 +849,7 @@
     <string name="start">Iniciar</string>
     <string name="start_again">Iniciar de novo</string>
     <string name="start_refused">A tarefa não foi iniciada</string>
+    <string name="start_refused_file">A tarefa não foi iniciada por causa de “%1$s”</string>
     <string name="start_unsure">Não dá para saber se a tarefa começou</string>
     <string name="starting">Iniciando</string>
     <string name="starts_later">Começa assim que a conexão voltar</string>
@@ -885,7 +898,7 @@
     <string name="turn_complete">Concluir</string>
     <string name="turn_worked">Trabalhou por %1$s</string>
     <string name="unlock">Desbloquear</string>
-    <string name="unreachable_why">Confira se o computador está ligado e conectado à mesma rede que o celular.</string>
+    <string name="unreachable_why">Confira se o computador está ligado. Para se conectar a partir de outra rede, abra Configurações › Celular no Coy do computador e ative “Conectar a partir de outras redes”. Depois, abra este app uma vez na mesma rede Wi-Fi do computador.</string>
     <string name="use_of_computer">Uso da tela, do mouse e do teclado</string>
     <string name="version">Versão</string>
     <string name="version_there">Versão do Coy</string>

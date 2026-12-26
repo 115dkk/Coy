@@ -1,5 +1,5 @@
 //! The phone listener belongs to serving, not to an in-process core. Methods exist in both,
-//! but only a local connection to a serving core can use them.
+//! but only local connections can change settings. A paired phone can ask for addresses.
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -119,7 +119,12 @@ impl mixdog_reach::Core for Host {
     }
 }
 
-pub(crate) async fn open(core: &ComposedCore, running: &Running, lifecycle: &Arc<Lifecycle>) -> Result<Arc<Gateway>, ServingError> {
+pub(crate) async fn open(
+    core: &ComposedCore,
+    running: &Running,
+    lifecycle: &Arc<Lifecycle>,
+    route_io: mixdog_rt::InteractiveIo,
+) -> Result<Arc<Gateway>, ServingError> {
     let reach = core.reach();
     let files = crate::files::open(
         reach.data.clone(),
@@ -156,7 +161,7 @@ pub(crate) async fn open(core: &ComposedCore, running: &Running, lifecycle: &Arc
             secrets,
             io: reach.io,
             screen,
-            options: Default::default(),
+            options: mixdog_reach::Options { route_io: Some(route_io), ..Default::default() },
         })
         .await,
     );
@@ -168,6 +173,18 @@ pub(crate) async fn open(core: &ComposedCore, running: &Running, lifecycle: &Arc
     }
     // By then the gateway has cut the connections.
     core.on_stop("files of phones", async move { files.stop(std::time::Duration::from_secs(3)).await });
+    let mut ways = gateway.watch_ways();
+    let phones = Arc::downgrade(&gateway);
+    let outgoing = running.outgoing.clone();
+    mixdog_rt::spawn("reach.ways", TaskClass::Control, async move {
+        while ways.changed().await.is_ok() {
+            let Some(phones) = phones.upgrade() else { break };
+            let value = json!(&*ways.borrow_and_update());
+            for id in phones.connections() {
+                let _ = mixdog_core_api::host::ConnectionNotifier::notify(&*outgoing, id, Method("reach/ways/updated"), value.clone());
+            }
+        }
+    });
     let mut state = gateway.watch();
     let outgoing = running.outgoing.clone();
     mixdog_rt::spawn("reach.updates", TaskClass::Control, async move {
@@ -190,6 +207,7 @@ fn refused(error: ReachError) -> CoreError {
         ReachError::NoSuchPairing => "noSuchPairing",
         ReachError::Name => "name",
         ReachError::Port => "port",
+        ReachError::Way => "way",
         ReachError::Look => "look",
         ReachError::PairingUnderWay => "pairingUnderWay",
         ReachError::TooManyPhones => "tooManyPhones",
@@ -206,8 +224,8 @@ fn refused(error: ReachError) -> CoreError {
 async fn change(gateway: &Gateway, req: &CoreRequest) -> Result<Value, CoreError> {
     let state = match req.method.as_str() {
         "reach/write" => {
-            let ReachWriteParams { enabled, port, .. } = decode(req)?;
-            gateway.write(enabled, port).await
+            let ReachWriteParams { enabled, port, outside, .. } = decode(req)?;
+            gateway.configure(enabled, port, outside).await
         }
         "reach/phone/rename" => {
             let ReachPhoneRenameParams { id, name, .. } = decode(req)?;
@@ -236,9 +254,19 @@ async fn change(gateway: &Gateway, req: &CoreRequest) -> Result<Value, CoreError
 #[async_trait]
 impl DomainService for Service {
     fn methods(&self) -> &'static [&'static str] {
-        &["reach/read", "reach/write", "reach/pairing/start", "reach/pairing/cancel", "reach/phone/rename", "reach/phone/remove"]
+        &["reach/ways", "reach/read", "reach/write", "reach/pairing/start", "reach/pairing/cancel", "reach/phone/rename", "reach/phone/remove"]
     }
     async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
+        if req.method.as_str() == "reach/ways" {
+            if let Caller::Connection(id) = req.ctx.caller
+                && req.ctx.origin == mixdog_protocol::Origin::Relay
+                && let Some(gateway) = self.reach.get()
+                && gateway.connections().contains(&id)
+            {
+                return Ok(Reply::Value(json!(&*gateway.watch_ways().borrow())));
+            }
+            return Err(CoreError::PermissionDenied { method: req.method.as_str().into(), origin: req.ctx.origin });
+        }
         // Internal producers also have Local origin. They are not people at this PC.
         if !matches!(req.ctx.caller, Caller::Connection(_)) || req.ctx.origin != mixdog_protocol::Origin::Local {
             return Err(CoreError::PermissionDenied { method: req.method.as_str().into(), origin: req.ctx.origin });

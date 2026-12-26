@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use mixdog_app_protocol::v2::reach::ReachWay;
 use mixdog_reach_wire::clean_name;
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +29,8 @@ pub struct Association {
     pub host_name: Option<String>,
     pub name: Option<String>,
     pub addresses: Vec<Address>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ways: Vec<ReachWay>,
     pub paired_at: u64,
     pub last_online: Option<u64>,
 }
@@ -222,10 +225,21 @@ impl Hosts {
         })
     }
 
+    pub(super) fn ways(&self, id: &AssociationId, key: KeyDigest, ways: Vec<ReachWay>) -> Result<(), StoreError> {
+        self.change(|hosts| {
+            let host = hosts.iter_mut().find(|host| host.id == *id && host.host == key).ok_or(StoreError::Missing)?;
+            if host.ways == ways {
+                return Ok(false);
+            }
+            host.ways = ways;
+            Ok(true)
+        })
+    }
+
     pub(super) fn online(&self, id: &AssociationId, key: KeyDigest, endpoint: SocketAddr, at: u64) -> Result<(), StoreError> {
         self.change(|hosts| {
             let host = hosts.iter_mut().find(|host| host.id == *id && host.host == key).ok_or(StoreError::Missing)?;
-            if host.last_online.is_some_and(|last| at >= last && at - last < 60) {
+            if host.addresses.first().is_some_and(|a| a.endpoint == endpoint) && host.last_online.is_some_and(|last| at >= last && at - last < 60) {
                 return Ok(false);
             }
             host.worked(endpoint, at);
@@ -246,6 +260,7 @@ mod tests {
             host_name: Some("Host".into()),
             name: None,
             addresses: vec![],
+            ways: Vec::new(),
             paired_at: 1,
             last_online: None,
         }

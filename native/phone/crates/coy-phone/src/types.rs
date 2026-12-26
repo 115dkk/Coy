@@ -69,9 +69,17 @@ pub enum LinkState {
     Closed { why: Closing },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ConnectedFrom {
+    Home,
+    Outside,
+    Vpn,
+}
+
 /// What a core says of itself. The app goes by what it can do, not by the kind of device it runs on.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CoreInfo {
+    pub connected_from: ConnectedFrom,
     pub version: String,
     /// The system it runs on, in the core's words (`windows`, `linux`).
     pub system: String,
@@ -613,6 +621,16 @@ impl From<core::ModelChoice> for ModelChoice {
     }
 }
 
+/// A task whose first message must wait for files. Keep its operation name until the session is on disk.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OpenTask {
+    pub folder: Option<String>,
+    pub model: Option<ModelChoice>,
+    pub ultracode: Option<bool>,
+    /// A saved UUIDv7. The first message will have its own submission id.
+    pub name: String,
+}
+
 /// The first message and the settings chosen for a new conversation.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct NewTask {
@@ -847,9 +865,14 @@ impl From<core::LinkState> for LinkState {
 
 impl From<core::CoreInfo> for CoreInfo {
     fn from(info: core::CoreInfo) -> Self {
-        let core::CoreInfo { version, system, can } = info;
+        let core::CoreInfo { version, system, can, connected_from } = info;
+        let connected_from = match connected_from {
+            core::ReachWayKind::Home => ConnectedFrom::Home,
+            core::ReachWayKind::Outside => ConnectedFrom::Outside,
+            core::ReachWayKind::Vpn => ConnectedFrom::Vpn,
+        };
         let core::Abilities { browser, computer, voice, office, folders, downloads } = can;
-        Self { version, system, browser, computer, voice, office, folders, downloads }
+        Self { connected_from, version, system, browser, computer, voice, office, folders, downloads }
     }
 }
 

@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +54,7 @@ import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.ToolState
+import dev.dkk115.coy.store.Inside
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
@@ -63,6 +65,8 @@ import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.InnerShape
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Pressable
+import dev.dkk115.coy.ui.parts.Shot
+import dev.dkk115.coy.ui.parts.ShotAt
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.facts
@@ -94,9 +98,9 @@ fun gapAbove(before: Cell?, cell: Cell): Int = when {
 
 /** Draws a cell, but for the card of [Cell.Sent]: that is about more than the conversation, and the list draws it itself ([SentCard]). */
 @Composable
-fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, modifier: Modifier = Modifier, ways: WaysBelow? = null) {
+fun CellView(cell: Cell, computer: String, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, modifier: Modifier = Modifier, ways: WaysBelow? = null) {
     when (cell) {
-        is Cell.Bubble -> Bubble(cell.text, cell.attached, modifier)
+        is Cell.Bubble -> ArrivedBubble(cell, computer, modifier)
         is Cell.Prose -> BlockView(cell.block, modifier)
         is Cell.Steps -> Steps(cell, onStep, modifier)
         is Cell.Helper -> Helper(cell, onStep, onOpen, modifier)
@@ -111,13 +115,36 @@ fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, mo
 /** More of a message than this is folded: the person knows what they wrote. */
 private const val BUBBLE_LINES = 12
 
-/** What the person wrote, on the right. */
 @Composable
-fun Bubble(text: String, attached: List<String>, modifier: Modifier = Modifier, under: (@Composable () -> Unit)? = null) {
+private fun ArrivedBubble(cell: Cell.Bubble, computer: String, modifier: Modifier) {
+    val references = cell.thumbnails
+    val pictures = references.filterNotNull().map { ShotAt.There(computer, it) }
+    Bubble(cell.text, cell.attached.filterIndexed { at, _ -> references.getOrNull(at) == null }, modifier, pictures)
+}
+
+/** What the person wrote, on the right. [pictures]: those that came with it, null for one that is not ready yet. */
+@Composable
+fun Bubble(
+    text: String,
+    attached: List<String>,
+    modifier: Modifier = Modifier,
+    pictures: List<ShotAt?> = emptyList(),
+    under: (@Composable () -> Unit)? = null,
+) {
     val colors = Coy.colors
     var whole by rememberSaveable { mutableStateOf(false) }
     var cut by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.End) {
+        if (pictures.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                pictures.forEachIndexed { place, at ->
+                    val name = text(R.string.photo, "${place + 1}")
+                    Shot(at, if (pictures.size == 1) ALONE else AMONG, RoundedCornerShape(16.dp), Modifier.semantics { contentDescription = name }) {
+                        WorkingMark(size = 18.dp, color = colors.muted)
+                    }
+                }
+            }
+        }
         val named = if (attached.size > NAMED) listOf(counted(R.plurals.files, attached.countOfFiles())) else attached.map(::withoutDisguise)
         named.forEach { name ->
             Row(
@@ -152,6 +179,10 @@ fun Bubble(text: String, attached: List<String>, modifier: Modifier = Modifier, 
     }
 }
 
+/** How large a picture is that came by itself, and one of several: three of them stand beside each other on a small phone. */
+private val ALONE = 156.dp
+private val AMONG = 88.dp
+
 /** Gives its content at most this part of the width, and only as much as it needs. */
 @Composable
 private fun Share(part: Float, content: @Composable () -> Unit) {
@@ -180,8 +211,12 @@ fun OutgoingBubble(
     modifier: Modifier = Modifier,
 ) {
     val colors = Coy.colors
-    Bubble(one.text, one.files.map { it.name.ifEmpty { text(R.string.file) } }, modifier) {
-        if (one.awaitsFiles) {
+    val (inside, others) = one.files.partition { it.inside != null }
+    // Those that cannot go were shown at the field, and the message has gone without them.
+    val pictures = inside.mapNotNull { it.inside }.filter { it.state == Inside.State.Ready || it.state == Inside.State.Preparing }
+    val shown = pictures.map { picture -> ShotAt.Here(picture.path).takeIf { picture.state == Inside.State.Ready } }
+    Bubble(one.text, others.map { it.name.ifEmpty { text(R.string.file) } }, modifier, shown) {
+        if (one.awaitsFiles && others.any { !it.landed }) {
             val lost = files.any { it is PieceState.Lost }
             Pressable(onFiles, Modifier, RoundedCornerShape(8.dp), says = text(R.string.files_title)) {
                 Row(Modifier.padding(4.dp), Arrangement.spacedBy(5.dp)) {
@@ -199,8 +234,10 @@ fun OutgoingBubble(
             }
             return@Bubble
         }
+        val refused = one.refusedFile?.name?.takeIf { one.state == Outgoing.State.Refused }?.let(::withoutDisguise)
         val said =
             when (one.state) {
+                Outgoing.State.Waiting if pictures.any { it.state == Inside.State.Preparing } -> R.string.preparing
                 Outgoing.State.Waiting -> if (one.task) R.string.starts_later else R.string.sends_later
                 Outgoing.State.Going -> if (one.task) R.string.starting else R.string.sending
                 Outgoing.State.Arrived -> null
@@ -215,7 +252,8 @@ fun OutgoingBubble(
                     else -> WorkingMark(size = 12.dp, color = colors.muted)
                 }
             }
-            Text(text(said), color = if (one.stuck) colors.warning else colors.muted, style = Type.meta)
+            val words = if (refused == null) text(said) else text(if (one.task) R.string.start_refused_file else R.string.send_refused_file, refused)
+            Text(words, color = if (one.stuck) colors.warning else colors.muted, style = Type.meta)
         }
         if (one.stuck || one.state == Outgoing.State.Waiting) {
             FlowRow(Modifier.offset(x = 16.dp), Arrangement.End) {

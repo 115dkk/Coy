@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
@@ -23,29 +22,21 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.dkk115.coy.core.BookTrouble
 import dev.dkk115.coy.core.Closing
-import dev.dkk115.coy.core.Folder
 import dev.dkk115.coy.core.LinkProblem
 import dev.dkk115.coy.core.Pairing
 import dev.dkk115.coy.core.PairingEnd
@@ -54,6 +45,7 @@ import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.store.Passing
@@ -61,10 +53,8 @@ import dev.dkk115.coy.telling.FileNote
 import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.telling.Stay
 import dev.dkk115.coy.ui.conversation.ConversationScreen
-import dev.dkk115.coy.ui.conversation.FieldFiles
 import dev.dkk115.coy.ui.conversation.ModelsDetail
 import dev.dkk115.coy.ui.conversation.ModelsToGoOn
-import dev.dkk115.coy.ui.conversation.Plus
 import dev.dkk115.coy.ui.conversation.ProgressDetail
 import dev.dkk115.coy.ui.conversation.StepSheet
 import dev.dkk115.coy.ui.conversation.Talk
@@ -86,6 +76,8 @@ import dev.dkk115.coy.ui.pairing.PairingScreen
 import dev.dkk115.coy.ui.pairing.Sight
 import dev.dkk115.coy.ui.parts.LinkWords
 import dev.dkk115.coy.ui.parts.LocalClock
+import dev.dkk115.coy.ui.parts.LocalShots
+import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.request.RequestActions
 import dev.dkk115.coy.ui.request.RequestAwaited
 import dev.dkk115.coy.ui.request.RequestScreen
@@ -99,14 +91,11 @@ import dev.dkk115.coy.ui.settings.ReceivingScreen
 import dev.dkk115.coy.ui.settings.SettingsActions
 import dev.dkk115.coy.ui.settings.SettingsScreen
 import dev.dkk115.coy.ui.settings.read
-import dev.dkk115.coy.ui.task.Folders
-import dev.dkk115.coy.ui.task.NewTaskActions
-import dev.dkk115.coy.ui.task.NewTaskSheet
-import dev.dkk115.coy.ui.task.Start
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.CoyTheme
 import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.ui.theme.Look
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -124,12 +113,26 @@ import java.io.File
 /** A screen in the state that [Shown] tells; true on a tablet. */
 typealias Screen = @Composable (Shown, Boolean) -> Unit
 
+/** A sheet, whose content is what is looked at. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Sheet(content: @Composable () -> Unit) {
+    ModalBottomSheet(
+        {},
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        containerColor = if (Coy.colors.dark) Coy.colors.band else Coy.colors.base,
+        scrimColor = Coy.colors.scrim,
+        dragHandle = null,
+    ) { content() }
+}
+
 /** A phone in somebody's hand, as they have set it. */
 data class Held(val size: String, val language: String, val dark: Boolean, val font: Float) {
     private val screen =
         when (size) {
             "small" -> "w360dp-h640dp-xhdpi"
             "large" -> "w412dp-h915dp-xhdpi"
+            "side" -> "w780dp-h360dp-land-xhdpi"
             else -> "w1280dp-h800dp-land-hdpi"
         }
     val qualifiers =
@@ -172,7 +175,7 @@ class Pictures(private val name: String, private val held: Held) {
         val shown = Shown(held.language == "ko")
         val screen = SCREENS.getValue(name)
         rule.setContent {
-            CompositionLocalProvider(LocalMotion provides false, LocalClock provides { Shown.NOW }) {
+            CompositionLocalProvider(LocalMotion provides false, LocalClock provides { Shown.NOW }, LocalShots provides Shots(Dispatchers.Unconfined)) {
                 CoyTheme { screen(shown, held.size == "tablet") }
             }
         }
@@ -212,12 +215,12 @@ class Pictures(private val name: String, private val held: Held) {
         private fun Open(shown: Shown, wide: Boolean, chosen: Boolean = true, content: @Composable () -> Unit) {
             if (!wide) return content()
             val home = remember { shown.homeNow() }
-            Panes({ HomeScreen(home, HomeActions(), chosen = shown.home.takeIf { chosen }) }, content)
+            Panes({ HomeScreen(home, taskOf(home), HomeActions(), chosen = shown.home.takeIf { chosen }) }, content)
         }
 
         private fun home(state: Shown.() -> Home): Screen = { shown, wide ->
             val home = remember { shown.state() }
-            if (wide) Panes({ HomeScreen(home, HomeActions()) }) { Beside() } else HomeScreen(home, HomeActions())
+            if (wide) Panes({ HomeScreen(home, taskOf(home), HomeActions()) }) { Beside() } else HomeScreen(home, taskOf(home), HomeActions())
         }
 
         private fun settings(locked: Boolean = false, lockable: Boolean = true, several: Boolean = false): Screen = { shown, _ ->
@@ -241,7 +244,7 @@ class Pictures(private val name: String, private val held: Held) {
         /** Home with something at its top that only its caller knows. */
         private fun noted(trouble: BookTrouble? = null, networkRefused: Boolean = false, state: Shown.() -> Home): Screen = { shown, wide ->
             val home = remember { shown.state() }
-            val list = @Composable { HomeScreen(home, HomeActions(), trouble = trouble, networkRefused = networkRefused) }
+            val list = @Composable { HomeScreen(home, taskOf(home), HomeActions(), trouble = trouble, networkRefused = networkRefused) }
             if (wide) Panes(list) { Beside() } else list()
         }
 
@@ -255,22 +258,8 @@ class Pictures(private val name: String, private val held: Held) {
             Open(shown, wide) { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide })) }
         }
 
-        /** The same while the person types. The keyboard is a plate of the usual height: the phone tells the app no more of it either. */
-        private fun typing(typed: String = "", state: Shown.() -> Talk): Screen = { shown, wide ->
-            val high = 262.dp
-            val (view, density) = LocalView.current to LocalDensity.current
-            LaunchedEffect(Unit) {
-                // With its first frames the window tells that there is no keyboard.
-                repeat(3) { withFrameNanos {} }
-                val keys = Insets.of(0, 0, 0, with(density) { high.roundToPx() })
-                val told = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), keys).setVisible(WindowInsetsCompat.Type.ime(), true).build()
-                ViewCompat.dispatchApplyWindowInsets(view.rootView, told)
-            }
-            Box {
-                talk(typed, state)(shown, wide)
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(high).background(Color(if (Coy.colors.dark) 0xFF303134 else 0xFFD5D8DD)))
-            }
-        }
+        /** The same while the person types. */
+        private fun typing(typed: String = "", state: Shown.() -> Talk): Screen = { shown, wide -> OverKeyboard { talk(typed, state)(shown, wide) } }
 
         /** The sheet of the steps, over the conversation. */
         private fun steps(unfolded: Boolean = false, state: Shown.() -> Talk): Screen = { shown, wide ->
@@ -309,7 +298,7 @@ class Pictures(private val name: String, private val held: Held) {
         private fun filesAtHome(at: Shown.() -> Home, state: Shown.() -> Passing): Screen = { shown, wide ->
             val home = remember { shown.at() }
             val passing = remember { shown.state() }
-            val list = @Composable { HomeScreen(home, HomeActions(), questions = passing.questions, files = passing.traffic) }
+            val list = @Composable { HomeScreen(home, taskOf(home), HomeActions(), questions = passing.questions, files = passing.traffic) }
             if (wide) Panes(list) { Beside() } else list()
         }
 
@@ -325,23 +314,10 @@ class Pictures(private val name: String, private val held: Held) {
             Over { SendSheet(words, share, ShareActions(), first = first) }
         }
 
-        @OptIn(ExperimentalMaterial3Api::class)
         @Composable
         private fun Over(content: @Composable () -> Unit) {
             Box(Modifier.fillMaxSize().background(Color(0xFF6E7F8D)))
             Sheet(content)
-        }
-
-        @OptIn(ExperimentalMaterial3Api::class)
-        @Composable
-        private fun Sheet(content: @Composable () -> Unit) {
-            ModalBottomSheet(
-                {},
-                sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
-                containerColor = if (Coy.colors.dark) Coy.colors.band else Coy.colors.base,
-                scrimColor = Coy.colors.scrim,
-                dragHandle = null,
-            ) { content() }
         }
 
         private fun receiving(asking: Asking, folder: String? = null): Screen = { _, _ -> ReceivingScreen(asking, folder, {}, {}, {}, {}) }
@@ -364,13 +340,6 @@ class Pictures(private val name: String, private val held: Held) {
                     }
                 }
             }
-        }
-
-        private fun task(typed: Shown.() -> String, folder: String?, state: Shown.() -> Home): Screen = { shown, wide ->
-            val home = remember { shown.state() }
-            home { home }(shown, wide)
-            val field = remember { TextFieldState(shown.typed()) }
-            NewTaskSheet(field, Start(home.computers[0], folder), home.computers, Folders.Known(listOf(Folder("/home/mina/work/coy", "coy"))), NewTaskActions())
         }
 
         val SCREENS: Map<String, Screen> =
@@ -441,8 +410,6 @@ class Pictures(private val name: String, private val held: Held) {
                 "request-decided" to request { requestDecided() },
                 "request-awaited" to { shown, _ -> RequestAwaited(remember { shown.connecting().computers.first() }, {}) },
                 "request-over" to request(open = false) { requestCommand() },
-                "task-new" to task({ "" }, null) { several() },
-                "task-typed" to task({ task }, "/home/mina/work/shop-api") { busy() },
                 "step" to step(cell = 1, row = 1) { talkDone() },
                 "step-search" to step(cell = 1, row = 0) { talkCalls() },
                 "home-file-asked" to filesAtHome({ calm() }) { filesAsked() },
@@ -463,14 +430,6 @@ class Pictures(private val name: String, private val held: Held) {
                 "files-choices" to files(chosen = "d1") { filesBusy() },
                 "files-choices-going" to files(chosen = "f1") { filesAwaitWifi() },
                 "talk-pieces" to talk { talkPieces() },
-                "talk-plus" to
-                    { shown, wide ->
-                        Open(shown, wide) {
-                            Box(Modifier.fillMaxSize().background(Coy.colors.sheet).padding(24.dp), Alignment.BottomStart) {
-                                Plus(FieldFiles(emptyList(), metered = true, there = true, {}, {}, {}), opens = true)
-                            }
-                        }
-                    },
                 "talk-piece-lost" to talk { talkPieceLost() },
                 "talk-named" to talk { talkNamed() },
                 "talk-low" to talk { talkLow() },
@@ -530,6 +489,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "settings-many" to settings(locked = true, several = true),
                 "settings-no-lock" to settings(lockable = false),
                 "computer" to computer { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
+                "computer-outside" to computer { ComputerFacts(name, null, "0.8.0", null, firstConnected, from = From.Outside) },
                 "computer-away" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected) },
                 "computer-removed" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected, mustPair = true) },
                 "computer-removing" to computer(asks = true) { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
@@ -553,7 +513,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "pair-done" to pairing { Pairing.Done(paired) },
                 "pair-done-notes" to pairing(notes = true) { Pairing.Done(paired) },
                 *PairingEnd.entries.map { "pair-over-${it.name.lowercase()}" to pairing { Pairing.Over(it) } }.toTypedArray(),
-            )
+            ) + COMPOSER
 
         /** Each on every phone and tablet, light and dark, in Korean and German, with text of the usual size and of twice that. */
         private val every =
@@ -566,11 +526,21 @@ class Pictures(private val name: String, private val held: Held) {
         /** What goes wrong goes wrong here first: the least room for the longest words, and the most room. */
         private val corners = listOf(Held("small", "de", dark = true, font = 2f), Held("tablet", "ko", dark = false, font = 1f))
 
+        /** A phone that lies on its side has the least height, and the keyboard takes more than half of that. */
+        private val side = listOf(Held("side", "de", dark = true, font = 1f), Held("side", "ko", dark = false, font = 2f))
+
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
         fun all(): List<Array<Any>> {
             val phones = if (System.getProperty("coy.pictures") == null) corners else every
-            return SCREENS.keys.flatMap { screen -> phones.map { arrayOf<Any>(screen, it) } }
+            val all = SCREENS.keys.flatMap { screen -> (if (screen in COMPOSER) phones + side else phones).map { screen to it } }
+            // One that is not wanted costs a whole activity if it is only skipped. Of none at all the runner makes an error.
+            val only = Regex(System.getProperty("coy.picture").orEmpty())
+            return all
+                .filter { (screen, held) ->
+                    only.containsMatchIn("$screen-$held")
+                }.ifEmpty { all.take(1) }
+                .map { (screen, held) -> arrayOf(screen, held) }
         }
     }
 }

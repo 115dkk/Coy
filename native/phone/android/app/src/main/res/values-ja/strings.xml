@@ -32,6 +32,8 @@
     <string name="book_damaged">コンピューターの一覧を読み込めませんでした</string>
     <string name="book_damaged_why">ファイルが破損していたため、一覧を作り直しました。コンピューターをもう一度接続してください。</string>
     <string name="book_newer_why">コンピューターの一覧は、このアプリより新しいバージョンで保存されたため読み込めません。</string>
+    <string name="camera">カメラ</string>
+    <string name="camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください</string>
     <string name="cancel">キャンセル</string>
     <string name="change_cut">変更が長いため、一部だけを表示しています。残りはコンピューターで確認してください。</string>
     <string name="channel_came">受信したファイル</string>
@@ -57,6 +59,8 @@
     <string name="connect_again">再接続</string>
     <string name="connect_computer">コンピューターを接続</string>
     <string name="connected">接続済み</string>
+    <string name="connected_outside">別のネットワークから接続済み</string>
+    <string name="connected_vpn">VPN 経由で接続済み</string>
     <string name="connecting">接続中…</string>
     <string name="connection_failed">%1$s に接続できません</string>
     <string name="connection_failed_why">コンピューターで Coy が起動していることを確認してから、もう一度接続してください。</string>
@@ -502,6 +506,8 @@
     <string name="file_install">インストール</string>
     <string name="file_into_folder">この会話のフォルダーに送信します</string>
     <string name="file_into_folder_metered">モバイルデータを使ってこの会話のフォルダーに送信します</string>
+    <string name="file_into_task_folder">新しいタスクのフォルダーに送信します</string>
+    <string name="file_into_task_folder_metered">モバイルデータを使って新しいタスクのフォルダーに送信します</string>
     <string name="file_later_wifi">Wi-Fi接続時に受信します</string>
     <string name="file_left">残り%1$s</string>
     <string name="file_no">拒否</string>
@@ -657,8 +663,8 @@
     <string name="pair_camera">カメラの使用を許可してください</string>
     <string name="pair_camera_failed">カメラを使用できません</string>
     <string name="pair_camera_failed_why">カメラを使用している他のアプリを閉じて、もう一度お試しください。</string>
-    <string name="pair_camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください。カメラはコンピューターの画面に表示されたコードの読み取りにのみ使用します。</string>
-    <string name="pair_camera_why">カメラはコンピューターの画面に表示されたコードの読み取りにのみ使用します。</string>
+    <string name="pair_camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください。カメラでコンピューターの画面に表示されたコードを読み取ります。</string>
+    <string name="pair_camera_why">カメラでコンピューターの画面に表示されたコードを読み取ります。</string>
     <string name="pair_cancelled">コンピューターで接続がキャンセルされました</string>
     <string name="pair_compare">コンピューターと同じ数字か確認してください</string>
     <string name="pair_compare_how">6桁すべてが一致したら、コンピューターで「同じです」を押してください。1桁でも違う場合は「違います」を押してください。</string>
@@ -690,6 +696,10 @@
     <string name="phone_key">このスマートフォンの接続キーを使用できません</string>
     <string name="phone_key_why">スマートフォンのロックを解除して、もう一度お試しください。</string>
     <string name="phone_settings">スマートフォンの設定を開く</string>
+    <string name="photo">写真 %1$s</string>
+    <string name="photo_too_large">大きすぎる写真と 9 枚目以降の写真は除いて送信します</string>
+    <string name="photo_unreadable">読み取れない写真は除いて送信します</string>
+    <string name="photos">写真</string>
     <string name="pick_several">複数選択できます</string>
     <string name="plan_balance">残高</string>
     <string name="plan_credits">クレジット</string>
@@ -704,6 +714,7 @@
     <string name="plan_unread">使用量を読み込めませんでした。</string>
     <string name="plan_updated">%1$s 前に更新</string>
     <string name="plan_warning">上限まであとわずか: %1$s</string>
+    <string name="preparing">準備中</string>
     <plurals name="questions">
         <item quantity="other">質問%1$d件</item>
     </plurals>
@@ -741,6 +752,7 @@
     <string name="send_again">再送信</string>
     <string name="send_answers">回答を送信</string>
     <string name="send_refused">送信できませんでした</string>
+    <string name="send_refused_file">「%1$s」が原因で送信できませんでした</string>
     <string name="send_secret">パスワードやキーなどの認証情報が含まれている可能性があります。スマートフォンに送信しますか？</string>
     <string name="send_to_phone">スマートフォンに送信</string>
     <string name="send_unsure">メッセージが届いたか確認できません</string>
@@ -765,6 +777,7 @@
     <string name="start">開始</string>
     <string name="start_again">もう一度開始</string>
     <string name="start_refused">タスクを開始できませんでした</string>
+    <string name="start_refused_file">「%1$s」が原因でタスクを開始できませんでした</string>
     <string name="start_unsure">タスクが始まったか確認できません</string>
     <string name="starting">開始中</string>
     <string name="starts_later">接続時に開始します</string>
@@ -805,7 +818,7 @@
     <string name="turn_complete">完了</string>
     <string name="turn_worked">%1$s 作業しました</string>
     <string name="unlock">ロックを解除</string>
-    <string name="unreachable_why">コンピューターの電源が入っていて、スマートフォンと同じネットワークに接続されているか確認してください。</string>
+    <string name="unreachable_why">コンピューターの電源が入っているか確認してください。別のネットワークから接続するには、コンピューターの Coy で「設定」›「スマートフォン」を開き、「ほかのネットワークからも接続」をオンにしてください。その後、コンピューターと同じ Wi-Fi に接続して、このアプリを一度開いてください。</string>
     <string name="use_of_computer">画面、マウス、キーボードの使用</string>
     <string name="version">バージョン</string>
     <string name="version_there">Coy のバージョン</string>

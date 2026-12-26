@@ -35,6 +35,8 @@ import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.store.Destination
+import dev.dkk115.coy.store.Inside
+import dev.dkk115.coy.store.Slot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -134,10 +136,11 @@ class RealCoreTest {
         receive(shared)
         fromTheAgent(shared)
         send()
+        begin()
         File(meeting, "remove").writeText("now")
         until("the end") { app.cores.computers.value.single().link == Link.Ended(End.Removed) }
         assertTrue("wherever the person is", shows("이 휴대폰을 제거했습니다"))
-        repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         settle()
         picture("removed")
         assertTrue("and the list has the way back", shows("컴퓨터 연결"))
@@ -268,6 +271,39 @@ class RealCoreTest {
         rule.runOnUiThread { app.cores.leave(ref) }
     }
 
+    /** A new task has a file and a picture with it. The file lies in its folder before its first message comes, which has the picture inside. */
+    private fun begin() {
+        val computer = { app.cores.computers.value.single() }
+        val before = computer().sessions.map { it.ref }
+        val plan = made("plan.txt", 2)
+        val picked = { app.attaching.all.value[Slot.Task].orEmpty().firstNotNullOfOrNull { it.inside } }
+        val photo = File(meeting, "still.png").also { it.writeBytes(checkNotNull(javaClass.getResourceAsStream("/pictures/still.png")).readBytes()) }
+        rule.runOnUiThread {
+            app.attaching.files(Slot.Task, listOf(FakeSource.of(plan)), metered = true)
+            app.attaching.pictures(Slot.Task, listOf(FakeSource.of(photo)))
+        }
+        // From the files of the computer to the first page.
+        repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
+        until("both in the field") { rule.onAllNodesWithText("plan.txt").fetchSemanticsNodes().isNotEmpty() && picked()?.state == Inside.State.Ready }
+        rule.onNodeWithContentDescription("새 작업").performTextInput("살펴봐 주세요")
+        settle()
+        picture("task-with-files")
+        rule.onNodeWithContentDescription("시작").performClick()
+        until("the plan there") { word("landed").endsWith("plan.txt") }
+        assertTrue("it is the same", File(word("landed")).readBytes().contentEquals(plan.readBytes()))
+        until("the new task") { computer().sessions.size > before.size }
+        val ref = (computer().sessions.map { it.ref } - before.toSet()).single()
+        val first = { app.cores.conversation(ref).value.rows.firstNotNullOfOrNull { it.content as? Content.Person } }
+        until("its first message") { first() != null }
+        assertEquals("살펴봐 주세요\n\n`./plan.txt`", first()?.text)
+        assertEquals("the picture is in it, the file is not", 1, first()?.attached?.size)
+        until("nothing of it left to be sent") { app.outbox.all.value.none { it.task || it.ref == ref } }
+        val title = first()?.text?.lines()?.first()
+        until("its name, which is of the words alone") { computer().sessions.single { it.ref == ref }.title == title }
+        assertEquals("it was started once", before.size + 1, computer().sessions.size)
+        picture("task-begun")
+    }
+
     @Test
     fun `a task is started, allowed, answered and gone on with`() {
         overLoopback()
@@ -280,11 +316,9 @@ class RealCoreTest {
     private fun converse() {
         until("the computer") { app.cores.computers.value.single().run { there && known } }
         picture("home")
-        rule.onNodeWithContentDescription("새 작업").performClick()
+        rule.onNodeWithContentDescription("새 작업").performTextInput("Build it 만들어 주세요")
         settle()
-        rule.onNode(hasSetTextAction()).performTextInput("Build it 만들어 주세요")
-        settle()
-        rule.onNodeWithText("시작").performClick()
+        rule.onNodeWithContentDescription("시작").performClick()
         until("the request") { shows("허용") }
         until("the steps") { shows("단계 3개 중 0개 완료, 명령 실행하기") }
         picture("asked")

@@ -37,7 +37,8 @@ async fn the_state_is_what_a_client_reads() {
     let state = bench.state(|state| state.listener.state == Listening::Listening).await;
     let listed = json!({ "id": phone.id, "name": "내 휴대폰", "model": "SM-F966N", "pairedAt": 5, "connected": false });
     let listener = json!({ "state": "listening", "addresses": [format!("192.168.0.7:{}", bench.port)] });
-    let mut expected = json!({ "enabled": true, "port": bench.port, "listener": listener, "phones": [listed] });
+    let mut expected =
+        json!({ "enabled": true, "port": bench.port, "listener": listener, "phones": [listed], "outside": {"on":false,"way":"auto","state":"off"} });
     #[cfg(not(windows))]
     assert_eq!(state.listener.firewall, None);
     if let Some(firewall) = state.listener.firewall {
@@ -48,6 +49,57 @@ async fn the_state_is_what_a_client_reads() {
     bench.around.addresses.lock().unwrap().push("10.8.0.2".parse().unwrap());
     bench.gateway.network_changed();
     assert_eq!(bench.gateway.read().listener.addresses, [format!("192.168.0.7:{}", bench.port), format!("10.8.0.2:{}", bench.port)]);
+}
+
+#[tokio::test]
+async fn fixed_name_needs_a_network_but_not_a_lookup() {
+    use mixdog_app_protocol::v2::reach::{ReachOutsideReason, ReachOutsideSettings, ReachOutsideState};
+    let phone = Known::new("phone");
+    let bench = Bench::new(Given::knowing(&[&phone])).await;
+    bench.listening().await;
+    *bench.around.addresses.lock().unwrap() = ["127.0.0.1", "::1", "fe80::1", "169.254.2.1"].map(|ip| ip.parse().unwrap()).to_vec();
+    bench.gateway.network_changed();
+    let fixed = ReachOutsideSettings { on: true, way: "fixed home.invalid:22690".into() };
+    bench.gateway.configure(None, None, Some(fixed)).await.unwrap();
+    let state = bench.state(|s| s.outside.state != ReachOutsideState::Opening).await;
+    assert_eq!(state.outside.state, ReachOutsideState::Closed);
+    assert_eq!(state.outside.reason, Some(ReachOutsideReason::NoNetwork));
+    assert!(bench.gateway.watch_ways().borrow().ways.is_empty());
+    bench.around.addresses.lock().unwrap().push("fd00::1".parse().unwrap());
+    bench.gateway.network_changed();
+    let open = bench.state(|s| s.outside.state == ReachOutsideState::Open).await;
+    assert_eq!(open.outside.address.as_deref(), Some("home.invalid:22690"));
+    bench.around.addresses.lock().unwrap().clear();
+    bench.gateway.network_changed();
+    bench.state(|s| s.outside.reason == Some(ReachOutsideReason::NoNetwork)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ways_follow_the_port_and_network_but_a_local_key_is_not_an_outside_arrival() {
+    use mixdog_app_protocol::v2::reach::{ReachOutsideSettings, ReachOutsideState, ReachWayKind};
+    let phone = Known::new("phone");
+    let bench = Bench::new(Given::knowing(&[&phone])).await;
+    bench.listening().await;
+    let mut rpc = connect(&bench, &phone).await;
+    let ways = bench.gateway.watch_ways();
+    let before = ways.borrow().ways.clone();
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].kind, ReachWayKind::Home);
+    let outside = |on| Some(ReachOutsideSettings { on, way: "fixed home.iptime.org:22690".into() });
+    bench.gateway.configure(None, None, outside(true)).await.unwrap();
+    bench.state(|s| s.outside.state == ReachOutsideState::Open).await;
+    bench.around.addresses.lock().unwrap().extend(["100.64.1.5".parse::<std::net::IpAddr>().unwrap(), "2606:4700::1".parse().unwrap()]);
+    bench.gateway.network_changed();
+    let port = free_port();
+    bench.gateway.write(None, Some(port)).await.unwrap();
+    bench.state(|s| s.outside.state == ReachOutsideState::Open && s.listener.addresses[0].ends_with(&format!(":{port}"))).await;
+    let addresses = ways.borrow().ways.clone();
+    assert!(addresses.iter().any(|w| w.kind == ReachWayKind::Vpn && w.address == format!("100.64.1.5:{port}")));
+    assert!(addresses.iter().any(|w| w.kind == ReachWayKind::Outside && w.address == format!("[2606:4700::1]:{port}")));
+    assert!(!addresses.contains(&before[0]));
+    assert!(bench.gateway.configure(None, None, outside(false)).await.unwrap().outside.last_came_at.is_none());
+    assert!(!ways.borrow().ways.iter().any(|w| w.kind == ReachWayKind::Outside));
+    assert!(rpc.works().await);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -93,7 +145,7 @@ async fn changing_the_port_and_turning_access_off_keep_both_changes() {
         }
         let state = bench.gateway.read();
         assert_eq!((state.enabled, state.port), (false, port));
-        assert_eq!(bench.around.stored.lock().unwrap().last(), Some(&Settings { enabled: false, port }));
+        assert_eq!(bench.around.stored.lock().unwrap().last(), Some(&Settings { enabled: false, port, outside: None }));
         bench.state(|state| state.listener.state == Listening::Off).await;
     }
 }
@@ -107,7 +159,7 @@ async fn a_new_port_takes_the_place_of_the_old_one() {
     let (old, port) = (bench.address(), free_port());
     let state = bench.gateway.write(None, Some(port)).await.unwrap();
     assert_eq!((state.enabled, state.port), (true, port));
-    assert_eq!(*bench.around.stored.lock().unwrap(), [Settings { enabled: true, port }]);
+    assert_eq!(*bench.around.stored.lock().unwrap(), [Settings { enabled: true, port, outside: None }]);
     bench.state(|state| state.listener.addresses == [format!("192.168.0.7:{port}")]).await;
     assert!(TcpStream::connect(old).await.is_err());
     assert!(rpc.works().await, "a connection does not depend on the port it came through");
@@ -138,7 +190,7 @@ async fn access_is_off_even_when_the_settings_cannot_be_stored() {
     assert!(!bench.gateway.read().enabled);
     *bench.around.refuses_settings.lock().unwrap() = None;
     bench.state(|s| s.problem.is_none()).await;
-    assert_eq!(bench.around.stored.lock().unwrap().last(), Some(&Settings { enabled: false, port: bench.port }));
+    assert_eq!(bench.around.stored.lock().unwrap().last(), Some(&Settings { enabled: false, port: bench.port, outside: None }));
 }
 
 /// A torn list neither stops the core nor forgets the phones without a word: it says so, lets nobody in, and is kept.

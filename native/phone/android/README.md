@@ -40,6 +40,9 @@ have changed. `-PcoyCore=<folder>` takes one that is built already: a folder wit
   writes the resources in all languages. `CoreText` words the core's English as the desktop does, `FileWords` and `PlanWords` what is said of
   files and of a provider's limits.
 - `ui/`: the screens. They are given state and callbacks and know nothing else; `Routes` connects them to what lives longer.
+  `ui/conversation/Composer` is the one field for what the person writes, in a conversation and for a new task on the first page
+  (`ui/task/NewTask`). What is chosen for a task unfolds in it with the keyboard (`Keys`). `Adding` is how pictures and files come to a
+  message: behind the plus, from the keyboard, the clipboard or another app. `ui/AddingRoute` goes to the phone's picker and its camera.
   `ui/files/FileLines` draws one file, for the page of the files and for the card of what an agent sent (`ui/conversation/SentCard`).
   `ui/parts/Facts` puts several facts beside each other in a line, by space and not by a sign between them; where there is one text and
   nothing else, as in a notification, `listed` has a comma. A test of `scripts/phone` refuses a middle dot.

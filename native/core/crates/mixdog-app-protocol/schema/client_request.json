@@ -11814,6 +11814,23 @@
       ],
       "type": "object"
     },
+    "ReachOutsideSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "way": {
+          "description": "`auto`, `forward <port>` or `fixed <address>:<port>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "on",
+        "way"
+      ],
+      "type": "object"
+    },
     "ReachPairingCancelParams": {
       "additionalProperties": false,
       "properties": {
@@ -11897,6 +11914,16 @@
         },
         "opId": {
           "type": "string"
+        },
+        "outside": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachOutsideSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "port": {
           "format": "uint16",
@@ -17273,6 +17300,35 @@
         "id",
         "method",
         "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The ways to this PC, for a paired phone. Its pinned key, not an address, identifies it.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "reach/ways"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachReadParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "method"
       ],
       "type": "object"
     },

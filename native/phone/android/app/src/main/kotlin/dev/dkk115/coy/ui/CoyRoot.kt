@@ -22,11 +22,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -37,12 +35,15 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.dev.DevDoor
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.telling.Looking
 import dev.dkk115.coy.ui.files.FilesRoute
 import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
+import dev.dkk115.coy.ui.parts.LocalShots
+import dev.dkk115.coy.ui.parts.ShotAt
 import dev.dkk115.coy.ui.parts.UprightHairline
 import dev.dkk115.coy.ui.settings.AboutScreen
 import dev.dkk115.coy.ui.settings.ComputerRoute
@@ -50,6 +51,8 @@ import dev.dkk115.coy.ui.settings.LicenceRoute
 import dev.dkk115.coy.ui.settings.ReceivingRoute
 import dev.dkk115.coy.ui.settings.SettingsRoute
 import dev.dkk115.coy.ui.settings.versionWords
+import dev.dkk115.coy.ui.task.NextTask
+import dev.dkk115.coy.ui.task.rememberNextTask
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.words.text
@@ -93,10 +96,17 @@ fun CoyRoot(app: CoyApp, places: Places = rememberPlaces()) {
             }
 
             Stage.App -> {
-                Computing(app, places)
+                CompositionLocalProvider(LocalShots provides app.shots) { Computing(app, places) }
             }
         }
     }
+}
+
+/** Null when the computer has none, or is not there to be asked. */
+internal suspend fun CoyApp.smallPicture(at: ShotAt.There): ByteArray? = try {
+    cores.thumbnail(at.computer, at.reference)
+} catch (_: RefusedException) {
+    null
 }
 
 /** What fills the whole screen, also that of a tablet. */
@@ -112,7 +122,7 @@ private fun Computing(app: CoyApp, places: Places) {
             app.outbox.done(task.id)
         }
     }
-    var writing by rememberSaveable { mutableStateOf(false) }
+    val next = rememberNextTask()
     BoxWithConstraints(Modifier.fillMaxSize().background(Coy.colors.sheet)) {
         val wide = maxWidth >= WIDE
         val going by app.going.collectAsStateWithLifecycle()
@@ -127,15 +137,9 @@ private fun Computing(app: CoyApp, places: Places) {
             onStopOrDispose { app.looking.value = null }
         }
         if (wide) {
-            Panes({ HomeRoute(app, places, wide = true, { writing = true }) }) { Way(app, places, wide = true, { writing = true }) }
+            Panes({ HomeRoute(app, places, wide = true, next) }) { Way(app, places, wide = true, next) }
         } else {
-            Way(app, places, wide = false, { writing = true })
-        }
-    }
-    if (writing) {
-        NewTaskRoute(app, onClose = { writing = false }) { id ->
-            writing = false
-            places.goFromHome(Place.Starting(id))
+            Way(app, places, wide = false, next)
         }
     }
 }
@@ -165,7 +169,7 @@ internal fun Panes(list: @Composable () -> Unit, open: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Way(app: CoyApp, places: Places, wide: Boolean, onNewTask: () -> Unit, modifier: Modifier = Modifier) {
+private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modifier: Modifier = Modifier) {
     val moves = LocalMotion.current
     NavDisplay(
         backStack = places.stack,
@@ -179,7 +183,7 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, onNewTask: () -> Uni
                 when (place) {
                     // The first fills the screen instead ([CoyRoot]).
                     Place.Pairing, Place.Home -> {
-                        if (wide) Beside() else HomeRoute(app, places, wide = false, onNewTask)
+                        if (wide) Beside() else HomeRoute(app, places, wide = false, next)
                     }
 
                     is Place.Talk -> {
@@ -187,7 +191,7 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, onNewTask: () -> Uni
                     }
 
                     is Place.Starting -> {
-                        StartingRoute(app, places, place.id, onNewTask, back = !wide)
+                        StartingRoute(app, places, place.id, next, back = !wide)
                     }
 
                     is Place.Asked -> {

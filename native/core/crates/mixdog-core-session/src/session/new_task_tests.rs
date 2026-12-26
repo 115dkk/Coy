@@ -218,6 +218,29 @@ async fn bounded<T>(what: impl FnOnce() -> String, work: impl std::future::Futur
         _ = expired => panic!("{}: not within {BOUND:?}", what()),
     }
 }
+#[tokio::test(start_paused = true)]
+async fn a_phone_that_lost_the_opening_reply_gets_the_same_empty_task() {
+    let rig = Rig::new();
+    let runs = counting(&rig);
+    let (directory, _) = directory_over(&rig);
+    let open = |socket| {
+        let mut ctx = CallContext::connection(ConnectionId(socket), mixdog_protocol::Origin::Relay, CancellationToken::new());
+        ctx.replay_principal = Some("phone".into());
+        let op = "0190f3c2-7a31-7c00-8000-000000000522";
+        directory.request(CoreRequest {
+            method: Method("thread/start"),
+            params: json!({"opId":op,"kind":"task","projectPath":"/ws","draft":{}}),
+            op: Some(OpId::from(op)),
+            ctx,
+        })
+    };
+    let Reply::Subscribe(first) = within("open", open(1)).await.unwrap() else { panic!("thread/start subscribes") };
+    let Reply::Subscribe(again) = within("repeat", open(2)).await.unwrap() else { panic!("thread/start subscribes") };
+    assert_eq!(first.result["thread"]["id"], again.result["thread"]["id"]);
+    assert_eq!(directory.loaded_ids().len(), 1);
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+}
+
 /// The dedupe itself: a retry (a new `opId`, the same submission id and content) answers the first task and sends no second prompt.
 #[tokio::test(start_paused = true)]
 async fn a_retried_request_starts_one_task() {

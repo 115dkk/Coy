@@ -32,6 +32,8 @@
     <string name="book_damaged">The list of your computers couldn’t be read</string>
     <string name="book_damaged_why">The file was damaged, so the list starts anew. Connect your computers again.</string>
     <string name="book_newer_why">A newer version of this app saved the list of your computers, and this one can’t read it.</string>
+    <string name="camera">Camera</string>
+    <string name="camera_settings">Allow the camera for Coy in your phone’s settings</string>
     <string name="cancel">Cancel</string>
     <string name="change_cut">The change is too long to be shown whole. See the rest on the computer.</string>
     <string name="channel_came">Received files</string>
@@ -58,6 +60,8 @@
     <string name="connect_again">Connect again</string>
     <string name="connect_computer">Connect a computer</string>
     <string name="connected">Connected</string>
+    <string name="connected_outside">Connected from another network</string>
+    <string name="connected_vpn">Connected through a VPN</string>
     <string name="connecting">Connecting…</string>
     <string name="connection_failed">Can’t connect to %1$s</string>
     <string name="connection_failed_why">Check that Coy is running on the computer, then connect again.</string>
@@ -530,6 +534,8 @@
     <string name="file_install">Install</string>
     <string name="file_into_folder">Goes into the folder of this conversation</string>
     <string name="file_into_folder_metered">Goes into the folder of this conversation, over mobile data</string>
+    <string name="file_into_task_folder">Goes into the folder of the new task</string>
+    <string name="file_into_task_folder_metered">Goes into the folder of the new task, over mobile data</string>
     <string name="file_later_wifi">Will be received on Wi-Fi</string>
     <string name="file_left">%1$s left</string>
     <string name="file_no">Decline</string>
@@ -690,8 +696,8 @@
     <string name="pair_camera">Allow access to the camera</string>
     <string name="pair_camera_failed">The camera can’t be used</string>
     <string name="pair_camera_failed_why">Close other apps that use the camera, then try again.</string>
-    <string name="pair_camera_settings">Allow the camera for Coy in your phone’s settings. It is used only to read the code on your computer’s screen.</string>
-    <string name="pair_camera_why">It is used only to read the code on your computer’s screen.</string>
+    <string name="pair_camera_settings">Allow the camera for Coy in your phone’s settings. It is used to read the code on your computer’s screen.</string>
+    <string name="pair_camera_why">It is used to read the code on your computer’s screen.</string>
     <string name="pair_cancelled">Connecting was cancelled on the computer</string>
     <string name="pair_compare">Check that the computer shows the same number</string>
     <string name="pair_compare_how">If all six digits are the same, press “They match” on the computer. If any of them differs, press “They differ”.</string>
@@ -723,6 +729,10 @@
     <string name="phone_key">This phone’s connection key can’t be used</string>
     <string name="phone_key_why">Unlock the phone and try again.</string>
     <string name="phone_settings">Open phone settings</string>
+    <string name="photo">Photo %1$s</string>
+    <string name="photo_too_large">Photos that are too large or beyond the eighth are left out</string>
+    <string name="photo_unreadable">Photos that can’t be read are left out</string>
+    <string name="photos">Photos</string>
     <string name="pick_several">You can choose more than one</string>
     <string name="plan_balance">Balance</string>
     <string name="plan_credits">Credits</string>
@@ -737,6 +747,7 @@
     <string name="plan_unread">Couldn\'t load usage.</string>
     <string name="plan_updated">updated %1$s ago</string>
     <string name="plan_warning">Nearly used up: %1$s</string>
+    <string name="preparing">Preparing</string>
     <plurals name="questions">
         <item quantity="one">%1$d question</item>
         <item quantity="other">%1$d questions</item>
@@ -776,6 +787,7 @@
     <string name="send_again">Send again</string>
     <string name="send_answers">Send answers</string>
     <string name="send_refused">Not sent</string>
+    <string name="send_refused_file">Not sent because of “%1$s”</string>
     <string name="send_secret">This can hold passwords, keys or other credentials. Send it to your phone?</string>
     <string name="send_to_phone">Send to phone</string>
     <string name="send_unsure">It’s unclear whether this was delivered</string>
@@ -801,6 +813,7 @@
     <string name="start">Start</string>
     <string name="start_again">Start again</string>
     <string name="start_refused">The task did not start</string>
+    <string name="start_refused_file">The task did not start because of “%1$s”</string>
     <string name="start_unsure">It’s unclear whether the task started</string>
     <string name="starting">Starting</string>
     <string name="starts_later">Will start when connected</string>
@@ -845,7 +858,7 @@
     <string name="turn_complete">Complete</string>
     <string name="turn_worked">Worked for %1$s</string>
     <string name="unlock">Unlock</string>
-    <string name="unreachable_why">Check that the computer is on and in the same network.</string>
+    <string name="unreachable_why">Check that the computer is on. To connect from another network, open Settings › Phone in Coy on the computer and turn on “Connect from other networks”. Then open this app once in the same Wi-Fi.</string>
     <string name="use_of_computer">Use of the screen, mouse and keyboard</string>
     <string name="version">Version</string>
     <string name="version_there">Coy version</string>

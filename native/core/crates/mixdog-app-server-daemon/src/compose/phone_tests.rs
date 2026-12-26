@@ -218,6 +218,15 @@ fn a_paired_phone_recovers_its_task_and_an_approval_until_removed() {
             };
             assert!(matches!(service.call(internal).await, Err(mixdog_core_api::CoreError::PermissionDenied { .. })));
             let mut phone = Phone::connect(&invitation, key.clone()).await;
+            let (ways, _) = phone.ask(101, "reach/ways", json!({})).await;
+            assert!(ways["result"]["ways"].is_array(), "{ways}");
+            let settings = json!({"opId":"0190f3c2-7a31-7c00-8000-000000000591","outside":{"on":true,"way":"fixed home.iptime.org:22690"}});
+            assert_eq!(phone.ask(102, "reach/write", settings.clone()).await.0["error"]["data"]["reason"], "permissionDenied");
+            let changed = call(&mut pc, 101, "reach/write", settings).await;
+            assert_eq!(changed["result"]["outside"]["on"], true, "{changed}");
+            let news: Value = serde_json::from_str(&phone.hear().await).unwrap();
+            assert_eq!(news["method"], "reach/ways/updated");
+            assert_eq!(news["params"]["ways"][0], json!({"address":"home.iptime.org:22690", "kind":"outside"}));
             phone.send(1, "reach/read", json!({})).await;
             assert_eq!(phone.answer().await["error"]["data"]["reason"], "permissionDenied");
             phone.send(5, "remoteAccess/deliverScreenControllerKey", json!({})).await;
