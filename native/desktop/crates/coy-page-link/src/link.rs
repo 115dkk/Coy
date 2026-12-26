@@ -2,7 +2,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -170,10 +170,11 @@ impl Queue {
     }
 }
 
-/// For the hunt alone.
-pub fn note(what: std::fmt::Arguments<'_>) {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_millis() % 1_000_000);
-    eprintln!("{now:>6} {:?} {what}", thread::current().name().unwrap_or("-"));
+/// Connects to a program of this computer, where nobody has to be waited for. Not with `connect_timeout`: on Windows a copy of such a stream
+/// (`try_clone`) is now and then taken for one that is not connected. It reads and writes, but refuses to be closed, and the other end never
+/// hears that this one has gone. On a busy computer that was one connection in forty.
+pub fn connect(address: SocketAddr) -> io::Result<TcpStream> {
+    TcpStream::connect(address)
 }
 
 /// Makes the stream one of a link. Every message is short and somebody waits for it, so none is held back to fill a packet.
@@ -187,32 +188,15 @@ pub(crate) fn write_out(name: &str, stream: TcpStream, queue: Arc<Queue>) -> io:
     thread::Builder::new().name(name.into()).spawn(move || {
         let mut written = true;
         while written && let Some(line) = queue.next() {
-            let wrote = (&stream).write_all(&line);
-            if let Err(error) = &wrote {
-                note(format_args!("{:?} write failed: {error}", stream.local_addr()));
-            }
-            written = wrote.is_ok();
+            written = (&stream).write_all(&line).is_ok();
         }
         queue.abandon();
         // The other half waits for the other end. Windows cuts a connection that nobody reads when more arrives, and what was written last
         // is lost with it. Nor does closing wake a thread there that reads.
-        let half = stream.shutdown(Shutdown::Write);
-        note(format_args!("{:?} the writing ends, written {written}, half {half:?}", stream.local_addr()));
-        if half.is_err() {
-            for wait in [1, 10, 100, 1000] {
-                thread::sleep(std::time::Duration::from_millis(wait));
-                let (peer, again) = (stream.peer_addr(), stream.shutdown(Shutdown::Write));
-                note(format_args!("AGAIN after {wait}: peer {peer:?}, half {again:?}"));
-                if again.is_ok() {
-                    break;
-                }
-            }
-        }
-        if written && half.is_ok() {
+        if written && stream.shutdown(Shutdown::Write).is_ok() {
             queue.finished();
         }
-        let both = stream.shutdown(Shutdown::Both);
-        note(format_args!("{:?} closed by the writer {both:?}", stream.local_addr()));
+        let _ = stream.shutdown(Shutdown::Both);
     })?;
     Ok(())
 }
@@ -239,7 +223,6 @@ pub(crate) fn read_in<M: DeserializeOwned>(lines: &mut Lines, queue: &Queue, mut
             Err(_) => break End::NoMessage,
         }
     };
-    note(format_args!("{:?} the reading ends: {end:?}", lines.stream.local_addr()));
     let closed_here = queue.finish();
     let _ = lines.stream.shutdown(Shutdown::Both);
     // Each system has errors of its own for a connection that this end has closed.
