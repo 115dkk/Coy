@@ -2,14 +2,16 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::time::Duration;
 
 use coy_presentation::mirror::{Batch, Mirror, RowOp, coalesce, edits};
-use coy_presentation::{Activity, ChangeReceiver, Queued, Route, Row, Steps, Stillness};
+use coy_presentation::{Activity, ChangeReceiver, Queued, Route, Row, Steps, Stillness, WayOn};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::connection::Inner;
-use crate::{Context, LinkState, Plan, Request, Session};
+use crate::usage::now;
+use crate::{Context, LinkState, Plan, Request, Session, WaysOn};
 use coy_presentation::{Progress, RunState};
 
 /// One edit of a list, to be made in the order they come.
@@ -70,6 +72,10 @@ pub struct ConversationState {
     pub runs: Vec<Run>,
     /// `None` where the agent has set itself no steps.
     pub steps: Option<StepsNow>,
+    /// How the turn that it ends with can go on, where a limit or an error has stopped it.
+    pub ways_on: Option<WaysOn>,
+    /// When the core goes on by itself with a turn that a limit has stopped (epoch ms).
+    pub goes_on_at: Option<i64>,
 }
 
 /// The steps that the agent of a conversation has set itself.
@@ -119,6 +125,18 @@ struct Told {
     mirror: Mirror,
     state: Option<ConversationState>,
     still: Stillness,
+    /// When the limit starts anew that it waits for a press to go on after: then it offers something else.
+    resets: Option<Instant>,
+}
+
+/// A little after the limit has started anew, for clocks that are not alike.
+const AFTER: Duration = Duration::from_millis(500);
+
+/// When a limit starts anew that one of the ways on names.
+fn resets(state: &ConversationState) -> Option<Instant> {
+    let ways = state.ways_on.iter().flat_map(|on| &on.ways);
+    let at = ways.filter_map(|way| if let WayOn::WhenReset(at) = way { Some(*at) } else { None }).min()?;
+    Some(Instant::now() + Duration::from_millis(u64::try_from(at - now()).unwrap_or_default()) + AFTER)
 }
 
 /// The one reader of what changes. A slow one loses nothing: what happened meanwhile comes as fewer, larger updates.
@@ -161,7 +179,7 @@ impl Updates {
             if matches!(self.link_told, Some(LinkState::Closed(_))) {
                 return None;
             }
-            let due = self.stands_still_at();
+            let due = self.next_look();
             let batch = tokio::select! {
                 Some(first) = self.changes.recv() => {
                     let mut queued = vec![first];
@@ -172,17 +190,23 @@ impl Updates {
                 }
                 _ = self.link.changed() => Batch::default(),
                 () = self.inner.touched.notified() => Batch { lanes: true, approvals: true, ..Batch::default() },
-                // Nothing comes from the core when nobody is at the steps.
+                // Nothing comes from the core when nobody is at the steps, nor when a limit starts anew.
                 () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => Batch { lanes: true, ..Batch::default() },
             };
             self.look(&batch);
         }
     }
 
-    /// When the first conversation is to be said to have stopped, as long as nothing changes.
-    fn stands_still_at(&self) -> Option<Instant> {
+    /// When there is something else to be said of a conversation although nothing changes: its work is to be said to have stopped, or the limit
+    /// that it has run into starts anew.
+    fn next_look(&self) -> Option<Instant> {
         let now = Instant::now().into_std();
-        self.conversations.values().filter_map(|told| told.still.due(now)).min().map(Instant::from_std)
+        self.conversations.values().flat_map(|told| told.still.due(now).map(Instant::from_std).into_iter().chain(told.resets)).min()
+    }
+
+    /// The name of a provider as the person knows it, for a row that is about one.
+    pub fn provider_name(&self, id: &str) -> Option<String> {
+        self.inner.provider_name(id)
     }
 
     fn look(&mut self, batch: &Batch) {
@@ -223,6 +247,8 @@ impl Updates {
         for (session, opening) in open {
             let fresh = !self.conversations.contains_key(&session);
             let told = self.conversations.entry(session.clone()).or_insert_with(|| Told { opening, ..Told::default() });
+            // The end of a turn may come before or after the word that nothing goes on any more.
+            let structure = batch.delta(&session).is_some_and(|delta| delta.structure);
             let ops = match batch.delta(&session) {
                 _ if fresh => told.mirror.reorder(model.rows(&session)),
                 Some(mut delta) => {
@@ -250,13 +276,14 @@ impl Updates {
                 }
                 None => Vec::new(),
             };
-            let mut state = (fresh || batch.lanes || batch.runs || batch.everything).then(|| self.inner.state_of(&session)).flatten();
+            let mut state = (fresh || structure || batch.lanes || batch.runs || batch.everything).then(|| self.inner.state_of(&session)).flatten();
             if let Some(state) = &mut state {
                 let now = Instant::now().into_std();
                 told.still.follow(state.steps.as_ref().map(|now| now.steps.pace), now);
                 if let Some(steps) = &mut state.steps {
                     steps.is_still = told.still.is_still(now);
                 }
+                told.resets = resets(state);
             }
             let state = state.filter(|state| told.state.as_ref() != Some(state));
             if state.is_some() {

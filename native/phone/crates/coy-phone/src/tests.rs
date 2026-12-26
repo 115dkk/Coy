@@ -275,7 +275,7 @@ fn a_card_of_files_says_whether_they_are_for_this_phone_and_why_one_was_kept_bac
     };
     let files = vec![file("app.apk", Some(2_834_112), Some("t1"), None), file("notes", None, None, Some("folder"))];
     for (phone, here) in [("ph1", true), ("ph2", false)] {
-        let content = RowItem::of(&row, phone).content;
+        let content = RowItem::of(&row, phone, &|_| None).content;
         assert_eq!(content, RowContent::Sent { here, phone: Some("Pixel".into()), files: files.clone() });
     }
 }
@@ -283,7 +283,7 @@ fn a_card_of_files_says_whether_they_are_for_this_phone_and_why_one_was_kept_bac
 /// The core writes several facts into one line. The app shows them beside each other, so it is given each.
 #[test]
 fn a_quiet_line_comes_by_its_facts() {
-    let facts = |item: Value| match RowItem::of(&coy_phone_core::Row::read(&item).unwrap(), "ph1").content {
+    let facts = |item: Value| match RowItem::of(&coy_phone_core::Row::read(&item).unwrap(), "ph1", &|_| None).content {
         RowContent::Line { facts } => facts,
         other => panic!("{other:?}"),
     };
@@ -324,4 +324,43 @@ fn numbers_of_tokens_come_as_they_are_written() {
     let context = ContextUse::from(core::Context { used, sizes, next: Some(272_000), is_by_plan: true, compacts: None });
     assert_eq!([&context.used, &context.window, &context.sizes[0].said, context.next.as_ref().unwrap()], ["310k", "380k", "1M", "272k"]);
     assert!(context.nearly_full && context.compacts, "until it is known the person is warned of the summary");
+}
+
+/// How a conversation can go on, and when it does by itself, as the core of the phone tells it.
+#[test]
+fn the_ways_on_come_as_buttons_in_their_order() {
+    use coy_phone_core as core;
+    let ways = vec![core::WayOn::OtherModel, core::WayOn::WhenReset(9), core::WayOn::Now, core::WayOn::Again];
+    let on = core::WaysOn { row: "end".into(), turn: "attempt:a".into(), ways };
+    let state = ConversationState::from(Box::new(core::ConversationState { ways_on: Some(on), goes_on_at: Some(9), ..Default::default() }));
+    let ways = vec![WayOn::OtherModel, WayOn::WhenReset { at: 9 }, WayOn::Now, WayOn::Again];
+    assert_eq!(state.ways_on, Some(WaysOn { row: "end".into(), turn: "attempt:a".into(), ways }));
+    assert_eq!(state.goes_on_at, Some(9));
+    let refused = [core::Refused::NothingWent, core::Refused::CannotBePlanned, core::Refused::Model].map(NoWay::from);
+    assert_eq!(refused, [NoWay::NothingWent, NoWay::NotPlanned, NoWay::Model]);
+}
+
+/// What a button offers is not told to do beside it, and a limit is said with its provider and its time.
+#[test]
+fn a_turn_that_can_go_on_says_why_it_stopped_and_no_more() {
+    let failure = |kind: Value, detail: &str, quota: Value| {
+        let end = json!({"type":"turnEnd","id":"e","status":"failed","elapsedMs":1,"detail":detail,"errorDetails":detail,"errorKind":kind,"quota":quota,
+            "meta":{"at":1,"provider":"anthropic-oauth","ext":{"attemptId":"a"}}});
+        let names = |id: &str| (id == "anthropic-oauth").then(|| "Claude".to_owned());
+        match RowItem::of(&coy_phone_core::Row::read(&end).unwrap(), "ph1", &names).content {
+            RowContent::TurnEnd { failure: Some(failure), .. } => failure,
+            other => panic!("{other:?}"),
+        }
+    };
+    let reset = 1_798_254_215_000_i64;
+    let quota = |provider: &str| json!({"provider":provider,"model":"m","resetAt":reset,"scope":{"kind":"account"}});
+    let spent = json!({"kind":"quota_exhausted","status":429,"resetAt":reset});
+    let limit = failure(spent.clone(), "Provider usage limit reached.", quota("anthropic-oauth"));
+    assert_eq!((limit.limit, limit.recovery), (Some(UsedUp { provider: Some("Claude".into()), until: Some(reset) }), None));
+    assert_eq!(failure(spent, "Provider usage limit reached.", quota("new")).limit, Some(UsedUp { provider: None, until: Some(reset) }));
+    // An account without credits starts anew at no time, and what to do about it is said.
+    let billing = failure(json!({"kind":"billing","code":"insufficient_quota","status":429}), "You exceeded your current quota", quota("anthropic-oauth"));
+    assert!(billing.limit.is_none() && billing.recovery.is_some(), "{billing:?}");
+    let busy = failure(json!({"kind":"overloaded","status":529}), "Provider is busy at capacity.", Value::Null);
+    assert_eq!((busy.summary.as_str(), busy.recovery, busy.limit), ("The provider is busy right now.", None, None));
 }

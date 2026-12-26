@@ -122,9 +122,14 @@ class Teller(
         cores.follow(ref)
         val conversation =
             try {
-                withTimeoutOrNull(PATIENCE) {
-                    cores.conversation(ref).first { it.state == Reading.Open && it.about?.working != true && it.rows.lastTurn() != null }
-                }
+                val ended =
+                    withTimeoutOrNull(PATIENCE) {
+                        cores.conversation(ref).first { it.state == Reading.Open && it.about?.working != true && it.rows.lastTurn() != null }
+                    }
+                // The computer may make its plan to go on a moment after a limit has stopped it.
+                val awaitsPlan = ended?.rows?.lastTurn()?.failure?.limit != null && ended.about?.goesOnAt == null
+                val planned = if (awaitsPlan) withTimeoutOrNull(PLANS_WITHIN) { cores.conversation(ref).first { it.about?.goesOnAt != null } } else null
+                planned ?: ended
             } finally {
                 cores.leave(ref)
             }
@@ -137,7 +142,7 @@ class Teller(
             Ending.Stopped -> {}
 
             Ending.Failed -> {
-                put(Note.Failed(ref, name, computer, turn.failure))
+                put(Note.Failed(ref, name, computer, turn.failure, conversation.about?.goesOnAt))
             }
 
             Ending.Done, null -> {
@@ -146,7 +151,13 @@ class Teller(
         }
     }
 
-    private fun List<dev.dkk115.coy.model.Row>.lastTurn(): Content.TurnEnd? = lastOrNull { it.content is Content.TurnEnd }?.content as Content.TurnEnd?
+    /** How the last turn ended; null while its end has not come yet, which may be a moment after the word that nothing works any more. */
+    private fun List<dev.dkk115.coy.model.Row>.lastTurn(): Content.TurnEnd? = lastOrNull { it.content.isOfTurn() }?.content as? Content.TurnEnd
+
+    private fun Content.isOfTurn() = when (this) {
+        is Content.Notice, is Content.Line, is Content.ModelChanged, is Content.Compacted, Content.Forked -> false
+        is Content.Person, is Content.Reply, is Content.Thought, is Content.Tool, is Content.Sent, is Content.TurnEnd -> true
+    }
 
     private fun lastWords(conversation: dev.dkk115.coy.model.Conversation): String? =
         conversation.rows.asReversed().firstNotNullOfOrNull { row -> (row.content as? Content.Reply)?.text?.takeIf { it.isNotBlank() } }
@@ -195,5 +206,6 @@ class Teller(
 
     private companion object {
         val PATIENCE = 10.seconds
+        val PLANS_WITHIN = 3.seconds
     }
 }

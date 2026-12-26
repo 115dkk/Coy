@@ -38,6 +38,8 @@ import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.amount
 import dev.dkk115.coy.words.bytes
 import dev.dkk115.coy.words.counted
+import dev.dkk115.coy.words.dayAndTime
+import dev.dkk115.coy.words.goesOn
 import dev.dkk115.coy.words.listed
 import dev.dkk115.coy.words.lostLine
 import dev.dkk115.coy.words.lostTitle
@@ -72,6 +74,7 @@ class Notifications(
     /** The app has a lock: nothing is allowed past it, and with [veiled] nothing of it is told. */
     private val locked: () -> Boolean,
     private val veiled: () -> Boolean,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : Shelf,
     FileBoard {
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -85,6 +88,8 @@ class Notifications(
     override fun take(tag: String) = manager.cancel(tag, NOTE)
 
     override fun there(): Set<String> = manager.activeNotifications.filter { it.id == NOTE }.mapNotNullTo(HashSet()) { it.tag }
+
+    internal fun drawn(note: Note): Notification = note.drawn(quietly = false)
 
     private fun kind(note: Note) = when (note) {
         is Note.Asks -> if (note.request.asks is Asks.Questions) Kind.Questions else Kind.Requests
@@ -104,12 +109,23 @@ class Notifications(
         when (this) {
             is Note.Asks -> whole.asks(this)
             is Note.Ended -> whole.says(session.ifEmpty { resources.text(R.string.note_ended) }, said?.let(::plainWords) ?: resources.text(R.string.note_ended))
-            is Note.Failed -> whole.says(session.ifEmpty { resources.text(R.string.note_failed) }, reason() ?: resources.text(R.string.note_failed))
+            is Note.Failed -> whole.says(session.ifEmpty { resources.text(name) }, reason() ?: resources.text(name))
         }
         return whole.build()
     }
 
-    private fun Note.Failed.reason() = why?.let { CoreText(resources).failure(it) }?.let { (what, how) -> listOfNotNull(what, how).joinToString("\n") }
+    /** One that a limit has stopped goes on by itself, or with the next press. */
+    private val Note.Failed.name get() = if (why?.limit != null) R.string.note_limit else R.string.note_failed
+
+    /** Why it failed and what to do about it. When a limit has stopped it, what the person wants to know first is when it goes on. */
+    private fun Note.Failed.reason(): String? {
+        val why = why ?: return null
+        val now = clock()
+        val goesOn = goesOnAt?.takeIf { why.limit != null }?.let { resources.goesOn(it, now, stays = true) }
+        val resets = why.limit?.until?.takeIf { goesOn == null && it > now }?.let { resources.dayAndTime(it, now, stays = true) }
+        val (what, how) = CoreText(resources).failure(why, resets)
+        return listOfNotNull(goesOn, what, how).joinToString("\n")
+    }
 
     /** What it is, and nothing of what is in it. */
     private fun bare(note: Note): Notification.Builder {
@@ -118,7 +134,7 @@ class Notifications(
             when (kind) {
                 Kind.Requests -> R.string.note_request
                 Kind.Questions -> R.string.note_question
-                Kind.Failed -> R.string.note_failed
+                Kind.Failed -> (note as Note.Failed).name
                 Kind.Ended, Kind.Staying, Kind.Files, Kind.Came, Kind.Passing -> R.string.note_ended
             }
         return builder(kind).setContentTitle(resources.text(what)).setContentIntent(opens(note.place, note.tag)).setAutoCancel(note !is Note.Asks)

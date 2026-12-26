@@ -21,6 +21,7 @@ import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.FileAct
 import dev.dkk115.coy.core.LocalNetwork
+import dev.dkk115.coy.core.Refusal
 import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Cells
@@ -28,10 +29,12 @@ import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Net
+import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Turn
+import dev.dkk115.coy.model.WayOn
 import dev.dkk115.coy.model.homeOf
 import dev.dkk115.coy.model.state
 import dev.dkk115.coy.store.Destination
@@ -43,12 +46,15 @@ import dev.dkk115.coy.store.ref
 import dev.dkk115.coy.store.take
 import dev.dkk115.coy.store.unseen
 import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.ModelsToGoOn
 import dev.dkk115.coy.ui.conversation.SentShown
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
 import dev.dkk115.coy.ui.conversation.UsageActions
 import dev.dkk115.coy.ui.conversation.UsageAsked
+import dev.dkk115.coy.ui.conversation.WaysActions
+import dev.dkk115.coy.ui.conversation.WaysAsked
 import dev.dkk115.coy.ui.conversation.sentShown
 import dev.dkk115.coy.ui.files.fileActions
 import dev.dkk115.coy.ui.files.rememberOpenings
@@ -189,6 +195,74 @@ private class UsageLook(private val app: CoyApp, private val ref: SessionRef) {
     }
 }
 
+/** Has a stopped conversation go on, and knows how that goes. */
+@Stable
+private class GoingOn(private val app: CoyApp, private val ref: SessionRef) {
+    var asked by mutableStateOf(WaysAsked())
+        private set
+
+    /** Something works again. Should the same end be the last one once more, it can be asked for again. */
+    fun works() {
+        asked = asked.copy(pressed = null, refused = null)
+    }
+
+    fun look() = app.asking { app.cores.lookForWays(ref) }
+
+    fun models() {
+        asked = asked.copy(models = ModelsToGoOn.Reading)
+        app.scope.launch {
+            val models =
+                try {
+                    ModelsToGoOn.Known(app.cores.modelsToGoOn(ref))
+                } catch (_: RefusedException) {
+                    ModelsToGoOn.Failed
+                }
+            asked = asked.copy(models = models)
+        }
+    }
+
+    fun take(turn: String, way: WayOn) = when (way) {
+        is WayOn.WhenReset -> press(turn, once = false) { app.cores.goOnLater(ref) }
+        WayOn.Now, WayOn.Again -> press(turn) { app.cores.goOn(ref, turn) }
+        WayOn.OtherModel -> models()
+    }
+
+    fun goOnIn(turn: String, provider: String, model: String) = press(turn) { app.cores.goOnIn(ref, turn, provider, model) }
+
+    /** [once]: the computer takes the turn once and says a moment later that it goes on, so what has gone stays pressed. */
+    private fun press(turn: String, once: Boolean = true, call: suspend () -> NoWay?) {
+        if (asked.pressed == turn) return
+        asked = asked.copy(pressed = turn, refused = null)
+        app.scope.launch {
+            var went = false
+            val why =
+                try {
+                    call().also { went = it == null }
+                } catch (lost: RefusedException) {
+                    // That the computer is away stands at the top.
+                    NoWay.NothingWent.takeIf { lost.why == Refusal.Refused }
+                }
+            val over = asked.pressed == turn && !(went && once)
+            asked = asked.copy(pressed = asked.pressed.takeIf { !over }, refused = why?.let { turn to it })
+        }
+    }
+
+    fun stopWaiting() {
+        if (asked.cancelling) return
+        asked = asked.copy(cancelling = true, notCancelled = false)
+        app.scope.launch {
+            val refused =
+                try {
+                    app.cores.stopWaiting(ref)
+                    false
+                } catch (lost: RefusedException) {
+                    lost.why == Refusal.Refused
+                }
+            asked = asked.copy(cancelling = false, notCancelled = refused)
+        }
+    }
+}
+
 @Composable
 internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boolean) {
     DisposableEffect(ref) {
@@ -211,13 +285,18 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val outgoing by app.outbox.all.collectAsStateWithLifecycle()
     val conversation = shown?.first
     val look = remember(ref) { UsageLook(app, ref) }
+    val going = remember(ref) { GoingOn(app, ref) }
     // A turn uses something up, and whoever sent it may want to know before the next. The library asks at most every two minutes.
     var worked by remember(ref) { mutableStateOf(false) }
     val works = conversation?.about?.working
     LaunchedEffect(ref, works) {
         if (works == false && worked) look.ask(anew = false)
+        if (works == true) going.works()
         worked = works == true
     }
+    // Which models have something left is not read before a conversation needs another one.
+    val stopped = conversation?.about?.ways?.turn
+    LaunchedEffect(ref, stopped) { if (stopped != null) going.look() }
     val openings = rememberOpenings()
     LaunchedEffect(conversation) { conversation?.let(app.outbox::saw) }
     val computer = computers.find { it.id == ref.computer }
@@ -241,6 +320,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             sent = spoken.sent,
             trouble = openings.trouble,
             usage = look.asked,
+            ways = going.asked,
             asks =
                 remember(
                     computer?.answerable,
@@ -256,7 +336,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             if (picked.isNotEmpty()) app.send(Destination(ref.computer, ref), picked, emptyMap(), "", share = false, pickedMetered)
         }
     val actions =
-        remember(app, places, ref, back, openings, look) {
+        remember(app, places, ref, back, openings, look, going) {
             TalkActions(
                 back = places::back.takeIf { back },
                 send = { app.outbox.send(ref, field.take().trim(), app.pieces.drop(ref)) },
@@ -295,6 +375,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                         ask = { look.ask(anew = true) },
                         size = look::size,
                     ),
+                ways = WaysActions(going::take, going::models, going::goOnIn, going::stopWaiting),
             )
         }
     ConversationScreen(talk, field, actions)

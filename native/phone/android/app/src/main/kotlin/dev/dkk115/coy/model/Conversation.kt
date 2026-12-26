@@ -28,6 +28,10 @@ data class About(
     val plan: Plan? = null,
     /** Null where the agent has set itself no steps. */
     val progress: Progress? = null,
+    /** How it can go on where a limit or an error has stopped it, for as long as it ends with that. */
+    val ways: WaysOn? = null,
+    /** When the computer goes on by itself with a turn that a limit has stopped. */
+    val goesOnAt: Long? = null,
 )
 
 data class Waiting(val name: String, val text: String)
@@ -94,6 +98,10 @@ data class Agent(val name: String, val tag: String?, val session: SessionRef?)
 
 enum class Ending { Done, Stopped, Failed }
 
-data class Failure(val summary: String, val recovery: String?, val details: String?)
+/** [limit]: a limit is used up, which is said in place of the [summary]. */
+data class Failure(val summary: String, val recovery: String?, val details: String?, val limit: UsedUp? = null)
+
+/** [provider]: its name, where that is known. [until]: when the limit starts anew, where the provider has said it. */
+data class UsedUp(val provider: String?, val until: Long?)
 
 enum class Tone { Info, Warning, Error }

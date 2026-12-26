@@ -14,6 +14,7 @@ import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.ToolState
+import dev.dkk115.coy.model.UsedUp
 import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
 import dev.dkk115.coy.ui.parts.SECRET_QUESTION
@@ -23,6 +24,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,6 +37,12 @@ import java.time.ZonedDateTime
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37], application = android.app.Application::class)
 class WordsTest {
+    /** Another test may have been here with an app that has asked a phone of its own. */
+    @Before
+    fun nobodyHasAskedThePhone() {
+        in24Hours = { null }
+    }
+
     private fun words(language: String): Resources {
         RuntimeEnvironment.setQualifiers(language)
         return RuntimeEnvironment.getApplication().resources
@@ -154,6 +162,10 @@ class WordsTest {
         val ko = CoreText(words("ko-rKR"))
         fun said(summary: String, recovery: String?) = ko.failure(Failure(summary, recovery, null))
         assertEquals("프로바이더 사용 한도에 도달했습니다.", said("You reached the provider usage limit.", null).first)
+        val spent = Failure("You reached the provider usage limit.", null, null, UsedUp("Claude", 5))
+        assertEquals("Claude 사용 한도에 도달했습니다." to "내일 오전 2:10에 초기화됩니다.", ko.failure(spent, "내일 오전 2:10"))
+        assertEquals("프로바이더 사용 한도에 도달했습니다." to null, ko.failure(spent.copy(limit = UsedUp(null, null))))
+        assertEquals("프로바이더 연결이 끊어졌습니다.", said("Connection to the provider was lost.", null).first)
         val (what, how) = said("The provider is temporarily limiting requests.", "Try again in 5m.")
         assertFalse(what.any { it in 'a'..'z' })
         assertEquals(true, how?.contains("5분"))
@@ -262,6 +274,33 @@ class WordsTest {
             "Yesterday",
             words("fi-rFI").ago(now - 20 * 60 * minute, now, ZoneOffset.UTC),
         )
+    }
+
+    @Test
+    fun `when it goes on is said with its day, unless that is today`() {
+        // A Friday, half past two in the afternoon, as the desktop's own cases have it (goes_on.rs).
+        val now = ZonedDateTime.of(2026, 12, 25, 14, 30, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+        val minute = 60_000L
+        val (evening, night, monday, year) = listOf(250L, 700L, 3_630L, 12_270L).map { now + it * minute }
+
+        fun Resources.both(at: Long, stays: Boolean = false) =
+            (dayAndTime(at, now, stays, ZoneOffset.UTC) to goesOn(at, now, stays, ZoneOffset.UTC)).toList().map { it.replace('\u00a0', ' ') }
+        val en = words("en-rUS")
+        assertEquals(listOf("6:40 PM", "Continues at 6:40 PM"), en.both(evening))
+        assertEquals(listOf("Tomorrow 2:10 AM", "Continues tomorrow at 2:10 AM"), en.both(night))
+        assertEquals(listOf("Monday 3:00 AM", "Continues Monday at 3:00 AM"), en.both(monday))
+        assertEquals(listOf("Jan 3, 2027 3:00 AM", "Continues Jan 3, 2027 at 3:00 AM"), en.both(year))
+        assertEquals("who reads it tomorrow", listOf("Saturday 2:10 AM", "Continues Saturday at 2:10 AM"), en.both(night, stays = true))
+        assertEquals("18:40", words("de-rDE").both(evening)[0])
+        in24Hours = { false }
+        assertEquals("as the person has set the phone", "6:40 PM", words("de-rDE").both(evening)[0])
+        in24Hours = { true }
+        assertEquals(listOf("18:40", "Continues at 18:40"), words("en-rUS").both(evening))
+        in24Hours = { null }
+        val ko = words("ko-rKR")
+        assertEquals(listOf("오후 6:40", "오후 6:40에 계속 예정"), ko.both(evening))
+        assertEquals(listOf("내일 오전 2:10", "내일 오전 2:10에 계속 예정"), ko.both(night))
+        assertEquals(listOf("월요일 오전 3:00", "월요일 오전 3:00에 계속 예정"), ko.both(monday))
     }
 
     @Test

@@ -159,8 +159,10 @@
     <string name="core_computer_action">Acción del equipo</string>
     <string name="core_computer_count_actions">%1$d acciones del equipo</string>
     <string name="core_connection_or_server_error">error de conexión o del servidor</string>
+    <string name="core_connection_to_the_provider_was_lost">Se perdió la conexión con el proveedor</string>
     <string name="core_content_search">Búsqueda de contenido</string>
     <string name="core_context_too_long">contexto demasiado largo</string>
+    <string name="core_could_not_reach_the_provider">No se pudo contactar con el proveedor</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">No se pudo reconstruir el prompt de la sesión después de resumir la conversación.</string>
     <string name="core_could_not_resume_the_goal">No se pudo reanudar el objetivo.</string>
     <string name="core_could_not_resume_the_goal_reason">No se pudo reanudar el objetivo (%1$s).</string>
@@ -376,6 +378,7 @@
     <string name="core_project_selection">Selección de proyecto</string>
     <string name="core_provider_authentication_failed">Falló la autenticación con el proveedor</string>
     <string name="core_provider_busy">proveedor ocupado</string>
+    <string name="core_provider_is_temporarily_unavailable">El proveedor no está disponible temporalmente</string>
     <string name="core_provider_wait">El proveedor pidió esperar %1$s antes de reintentar.</string>
     <string name="core_questions">Preguntas</string>
     <string name="core_queued">En cola</string>
@@ -450,6 +453,7 @@
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">El juez no emitió un veredicto sobre %1$s, así que se aplican las aprobaciones habituales. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">El modelo se negó a responder (política de seguridad) — reintenta o reformula tu mensaje.</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">El proveedor no encontró el modelo o endpoint solicitado.</string>
+    <string name="core_the_provider_did_not_respond_in_time">El proveedor no respondió a tiempo</string>
     <string name="core_the_provider_is_busy_right_now">El proveedor está ocupado en este momento.</string>
     <string name="core_the_provider_is_temporarily_limiting_requests">El proveedor está limitando temporalmente las solicitudes.</string>
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">El proveedor rechazó esta solicitud según su política de seguridad.</string>
@@ -469,7 +473,6 @@
     <string name="core_this_model_isn_t_available_for_this_account">Este modelo no está disponible para esta cuenta.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">Este modelo no está incluido en tu plan.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">Esta cuenta del proveedor se quedó sin créditos o alcanzó su límite de gasto.</string>
-    <string name="core_this_turn_cannot_be_resumed_automatically_send_a_new">Este turno no se puede reanudar automáticamente. Envía un nuevo mensaje para continuar.</string>
     <string name="core_tidy_check">Comprobación de Tidy</string>
     <string name="core_tidy_code">Organizar código</string>
     <string name="core_tidy_code_count_times">Organizar código %1$d veces</string>
@@ -502,7 +505,6 @@
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Espera a que se restablezca el límite o elige otra cuenta.</string>
     <string name="core_worktree_management">Gestión de worktrees</string>
     <string name="core_you_don_t_have_access_to_this_resource">No tienes acceso a este recurso.</string>
-    <string name="core_you_reached_the_provider_usage_limit">Has alcanzado el límite de uso del proveedor.</string>
     <string name="dark">Oscuro</string>
     <string name="days_short">%1$s d</string>
     <string name="decision_failed">Tu respuesta no llegó. Inténtalo de nuevo.</string>
@@ -606,6 +608,12 @@
     <string name="folders_failed">No se pudieron cargar los proyectos</string>
     <string name="folders_none">Aún no hay proyectos en este equipo</string>
     <string name="go_on">Continuar</string>
+    <string name="go_on_again">Reintentar</string>
+    <string name="go_on_other">Continuar con otro modelo</string>
+    <string name="go_on_reset">Continuar cuando se restablezca el límite</string>
+    <string name="goes_on_at">Reanudación: %1$s</string>
+    <string name="goes_on_day">Reanudación: %1$s, %2$s</string>
+    <string name="goes_on_tomorrow">Reanudación mañana: %1$s</string>
     <string name="home_empty">Aún no hay tareas</string>
     <string name="home_empty_how">Escribe abajo qué quieres que haga Coy. La tarea se iniciará en %1$s.</string>
     <plurals name="hours_ago">
@@ -636,6 +644,9 @@
     <string name="later_messages">Al terminar este turno</string>
     <string name="licenses">Licencias</string>
     <string name="light">Claro</string>
+    <string name="limit_reached">Has alcanzado el límite de uso de %1$s.</string>
+    <string name="limit_reached_any">Has alcanzado el límite de uso del proveedor.</string>
+    <string name="limit_resets">Restablecimiento: %1$s.</string>
     <string name="loading">Cargando</string>
     <string name="local_network">Permitir el acceso a la red local</string>
     <string name="local_network_off">La app no tiene permiso para usar la red local</string>
@@ -657,12 +668,17 @@
         <item quantity="other">hace %1$d min</item>
     </plurals>
     <string name="minutes_short">%1$s min</string>
+    <string name="models_failed">No se pudieron cargar los modelos</string>
+    <string name="models_none">No hay modelos disponibles.</string>
     <string name="must_connect_anew">Es necesario volver a conectarse</string>
     <string name="name">Nombre</string>
     <string name="network_request">Solicitud de red</string>
     <string name="new_task">Nueva tarea</string>
     <string name="no_network">Este teléfono no tiene conexión a la red</string>
     <string name="no_project">Sin proyecto</string>
+    <string name="no_way_model">La conversación no puede continuar con este modelo. Elige otro.</string>
+    <string name="no_way_nothing">No se puede reanudar esta respuesta. Revisa su estado o envía un nuevo mensaje.</string>
+    <string name="no_way_planned">Este turno no se puede reanudar automáticamente. Envía un nuevo mensaje para continuar.</string>
     <string name="not_now">Ahora no</string>
     <string name="note_ended">Tarea finalizada</string>
     <string name="note_failed">La tarea ha fallado</string>
@@ -671,6 +687,7 @@
     <string name="note_file_lost">Algunos archivos no llegaron</string>
     <string name="note_file_lost_coming">No recibido</string>
     <string name="note_file_lost_going">No enviado</string>
+    <string name="note_limit">La tarea se detuvo en un límite de uso</string>
     <string name="note_question">Hay una pregunta pendiente de respuesta</string>
     <string name="note_request">Hay una solicitud pendiente de aprobación</string>
     <string name="notifications">Notificaciones</string>
@@ -845,6 +862,7 @@
     <string name="todo_done_of">Pasos completados: %1$s de %2$s</string>
     <string name="todo_dropped">Paso descartado</string>
     <string name="todo_stopped">Detenido</string>
+    <string name="tomorrow_at">Mañana, %1$s</string>
     <string name="try_again">Inténtalo de nuevo</string>
     <string name="turn_cancelled">Cancelado</string>
     <string name="turn_cancelled_after">Cancelado tras %1$s</string>
@@ -855,6 +873,7 @@
     <string name="use_of_computer">Uso de la pantalla, el ratón y el teclado</string>
     <string name="version">Versión</string>
     <string name="version_there">Versión de Coy</string>
+    <string name="wait_not_cancelled">No se pudo cancelar. Inténtalo de nuevo.</string>
     <string name="waiting_answer">Esperando tu respuesta</string>
     <string name="waiting_approval">Esperando aprobación</string>
     <string name="waiting_for_you">Esperando tu respuesta</string>

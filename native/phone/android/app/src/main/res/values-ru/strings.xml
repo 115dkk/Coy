@@ -161,8 +161,10 @@
     <string name="core_computer_action">Действие на компьютере</string>
     <string name="core_computer_count_actions">Действий на компьютере: %1$d</string>
     <string name="core_connection_or_server_error">ошибка подключения или сервера</string>
+    <string name="core_connection_to_the_provider_was_lost">Соединение с провайдером потеряно</string>
     <string name="core_content_search">Поиск по содержимому</string>
     <string name="core_context_too_long">контекст слишком длинный</string>
+    <string name="core_could_not_reach_the_provider">Не удалось связаться с провайдером</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Не удалось пересобрать промпт сессии после сжатия разговора.</string>
     <string name="core_could_not_resume_the_goal">Не удалось возобновить цель.</string>
     <string name="core_could_not_resume_the_goal_reason">Не удалось возобновить цель (%1$s).</string>
@@ -403,6 +405,7 @@
     <string name="core_project_selection">Выбор проекта</string>
     <string name="core_provider_authentication_failed">Ошибка аутентификации у провайдера</string>
     <string name="core_provider_busy">провайдер перегружен</string>
+    <string name="core_provider_is_temporarily_unavailable">Провайдер временно недоступен</string>
     <string name="core_provider_wait">Провайдер попросил подождать %1$s перед повторной попыткой.</string>
     <string name="core_questions">Вопросы</string>
     <string name="core_queued">В очереди</string>
@@ -478,6 +481,7 @@
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">Судья не вынес решения по %1$s, поэтому действуют обычные подтверждения. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Модель отказалась отвечать (политика безопасности) — повторите попытку или перефразируйте запрос.</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">Провайдер не нашёл запрошенную модель или эндпоинт.</string>
+    <string name="core_the_provider_did_not_respond_in_time">Провайдер не ответил вовремя</string>
     <string name="core_the_provider_is_busy_right_now">Провайдер сейчас перегружен.</string>
     <string name="core_the_provider_is_temporarily_limiting_requests">Провайдер временно ограничивает количество запросов.</string>
     <string name="core_the_provider_refused_this_request_under_its_safety_policy">Провайдер отклонил этот запрос в соответствии со своей политикой безопасности.</string>
@@ -497,7 +501,6 @@
     <string name="core_this_model_isn_t_available_for_this_account">Эта модель недоступна для этого аккаунта.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">Эта модель не входит в ваш тариф.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">На этом аккаунте провайдера закончились средства или достигнут лимит расходов.</string>
-    <string name="core_this_turn_cannot_be_resumed_automatically_send_a_new">Этот ход нельзя возобновить автоматически. Отправьте новое сообщение, чтобы продолжить.</string>
     <string name="core_tidy_check">Проверка Tidy</string>
     <string name="core_tidy_code">Очистка кода</string>
     <string name="core_tidy_code_count_times">Очисток кода: %1$d</string>
@@ -530,7 +533,6 @@
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Дождитесь сброса лимита или выберите другой аккаунт.</string>
     <string name="core_worktree_management">Управление worktree</string>
     <string name="core_you_don_t_have_access_to_this_resource">У вас нет доступа к этому ресурсу.</string>
-    <string name="core_you_reached_the_provider_usage_limit">Достигнут лимит использования провайдера.</string>
     <string name="dark">Тёмная</string>
     <string name="days_short">%1$s дн.</string>
     <string name="decision_failed">Ваш ответ не доставлен. Повторите попытку.</string>
@@ -637,6 +639,12 @@
     <string name="folders_failed">Не удалось загрузить проекты</string>
     <string name="folders_none">На этом компьютере пока нет проектов</string>
     <string name="go_on">Продолжить</string>
+    <string name="go_on_again">Повторить</string>
+    <string name="go_on_other">Продолжить в другой модели</string>
+    <string name="go_on_reset">Продолжить после сброса лимита</string>
+    <string name="goes_on_at">Продолжится в %1$s</string>
+    <string name="goes_on_day">Продолжится: %1$s, %2$s</string>
+    <string name="goes_on_tomorrow">Продолжится завтра в %1$s</string>
     <string name="home_empty">Задач пока нет</string>
     <string name="home_empty_how">Напишите ниже, что нужно сделать. Coy начнёт работу на компьютере «%1$s».</string>
     <plurals name="hours_ago">
@@ -668,6 +676,9 @@
     <string name="later_messages">Сообщения в очереди</string>
     <string name="licenses">Лицензии</string>
     <string name="light">Светлая</string>
+    <string name="limit_reached">Достигнут лимит использования %1$s.</string>
+    <string name="limit_reached_any">Достигнут лимит использования провайдера.</string>
+    <string name="limit_resets">Сброс: %1$s.</string>
     <string name="loading">Загрузка</string>
     <string name="local_network">Разрешите доступ к локальной сети</string>
     <string name="local_network_off">Нет разрешения на доступ к локальной сети</string>
@@ -690,12 +701,17 @@
         <item quantity="other">%1$d мин назад</item>
     </plurals>
     <string name="minutes_short">%1$s мин</string>
+    <string name="models_failed">Не удалось загрузить модели</string>
+    <string name="models_none">Нет доступных моделей.</string>
     <string name="must_connect_anew">Нужно подключить заново</string>
     <string name="name">Имя</string>
     <string name="network_request">Сетевой запрос</string>
     <string name="new_task">Новая задача</string>
     <string name="no_network">Телефон не подключён к сети</string>
     <string name="no_project">Без проекта</string>
+    <string name="no_way_model">С этой моделью продолжить беседу нельзя. Выберите другую.</string>
+    <string name="no_way_nothing">Не удалось продолжить этот ответ. Проверьте статус или отправьте новое сообщение.</string>
+    <string name="no_way_planned">Этот ход нельзя возобновить автоматически. Отправьте новое сообщение, чтобы продолжить.</string>
     <string name="not_now">Не сейчас</string>
     <string name="note_ended">Задача завершена</string>
     <string name="note_failed">Не удалось выполнить задачу</string>
@@ -704,6 +720,7 @@
     <string name="note_file_lost">Некоторые файлы не дошли</string>
     <string name="note_file_lost_coming">Не получено</string>
     <string name="note_file_lost_going">Не отправлено</string>
+    <string name="note_limit">Задача остановлена из-за лимита использования</string>
     <string name="note_question">Вопрос ждёт вашего ответа</string>
     <string name="note_request">Запрос ждёт вашего одобрения</string>
     <string name="notifications">Уведомления</string>
@@ -885,6 +902,7 @@
     <string name="todo_done_of">Выполнено шагов: %1$s из %2$s</string>
     <string name="todo_dropped">Шаг отменён</string>
     <string name="todo_stopped">Остановлено</string>
+    <string name="tomorrow_at">Завтра в %1$s</string>
     <string name="try_again">Попробовать ещё раз</string>
     <string name="turn_cancelled">Отменено</string>
     <string name="turn_cancelled_after">Отменено через %1$s</string>
@@ -895,6 +913,7 @@
     <string name="use_of_computer">Использование экрана, мыши и клавиатуры</string>
     <string name="version">Версия</string>
     <string name="version_there">Версия Coy</string>
+    <string name="wait_not_cancelled">Не удалось отменить. Повторите попытку.</string>
     <string name="waiting_answer">Ожидание вашего ответа</string>
     <string name="waiting_approval">Ожидание одобрения</string>
     <string name="waiting_for_you">Ждут ответа</string>

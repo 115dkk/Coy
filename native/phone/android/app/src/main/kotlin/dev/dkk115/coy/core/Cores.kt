@@ -10,6 +10,8 @@ import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.ModelGroup
+import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Parcels
 import dev.dkk115.coy.model.Reading
@@ -644,6 +646,25 @@ class Cores(
 
     /** Has a conversation go on with a context of [tokens] from its next message on. */
     suspend fun setContextSize(ref: SessionRef, tokens: Long) = asking { connection(ref.computer).setContextSize(ref.session, tokens) }
+
+    /** Reads what decides which ways on a followed conversation has that a limit has stopped. They come with what is told [About] it. */
+    suspend fun lookForWays(ref: SessionRef) = asking { connection(ref.computer).lookForWays(ref.session) }
+
+    /** The models that it can go on in. */
+    suspend fun modelsToGoOn(ref: SessionRef): List<ModelGroup> = asking { connection(ref.computer).modelsToGoOn(ref.session).map { it.toModel() } }
+
+    /** Has a stopped [turn] go on in the model that the conversation has. The answer is why it does not; null when it does. */
+    suspend fun goOn(ref: SessionRef, turn: String): NoWay? = asking { connection(ref.computer).goOn(ref.session, turn)?.toModel() }
+
+    /** Has it go on in another model, which the conversation keeps. */
+    suspend fun goOnIn(ref: SessionRef, turn: String, provider: String, model: String): NoWay? =
+        asking { connection(ref.computer).goOnIn(ref.session, turn, provider, model)?.toModel() }
+
+    /** Has the computer go on by itself once the limit starts anew. */
+    suspend fun goOnLater(ref: SessionRef): NoWay? = asking { connection(ref.computer).goOnLater(ref.session)?.toModel() }
+
+    /** The computer is not to go on by itself. */
+    suspend fun stopWaiting(ref: SessionRef) = asking { connection(ref.computer).stopWaiting(ref.session) }
 
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
 

@@ -60,7 +60,7 @@ pub use ultracode::{
     Progress, Run, RunAgent, RunAgentState, RunCard, RunFailure, RunFiles, RunPart, RunPhase, RunState, agent_failure, agent_rank, foremost, phase_rank,
     took_ms,
 };
-pub use ways_on::{Around, Plan, Spent, Stop, StoppedBy, WayOn, last_stop};
+pub use ways_on::{Around, PASSING, Plan, Refused, Spent, Stop, StoppedBy, WayOn, last_stop, still_spent};
 
 /// The observer owns the rows; the client need only remember each feed's position.
 pub struct NullReducer;

@@ -19,6 +19,11 @@ class FakeCore {
     var onNetwork: () -> Unit = {}
 
     var onPlan: suspend () -> Unit = {}
+
+    /** What becomes of a way on that the person takes: null when it goes. */
+    var onWay: suspend () -> NoWay? = { null }
+    var onStopWaiting: suspend () -> Unit = {}
+    var onModels: suspend () -> List<Provider> = { emptyList() }
     var onSize: suspend (Long) -> Unit = {}
 
     /** The files of each connection, the last one's at the end. */
@@ -119,6 +124,35 @@ class FakeCore {
             onSize(tokens)
         }
 
+        override suspend fun lookForWays(session: String) {
+            asked += "ways $session"
+        }
+
+        override suspend fun modelsToGoOn(session: String): List<Provider> {
+            asked += "models $session"
+            return onModels()
+        }
+
+        override suspend fun goOn(session: String, turn: String): NoWay? {
+            asked += "go on $session $turn"
+            return onWay()
+        }
+
+        override suspend fun goOnIn(session: String, turn: String, provider: String, model: String): NoWay? {
+            asked += "go on $session $turn in $provider $model"
+            return onWay()
+        }
+
+        override suspend fun goOnLater(session: String): NoWay? {
+            asked += "go on $session later"
+            return onWay()
+        }
+
+        override suspend fun stopWaiting(session: String) {
+            asked += "stop waiting $session"
+            onStopWaiting()
+        }
+
         override suspend fun setUltracode(session: String, on: Boolean) = Unit
 
         override suspend fun stopRun(session: String, runId: String) = Unit
@@ -148,7 +182,8 @@ class FakeCore {
             working: Boolean = false,
             asks: Boolean = false,
             far: HowFar? = null,
-        ) = SessionItem(id, title, "", folder, at, working, asks, false, far)
+            goesOnAt: Long? = null,
+        ) = SessionItem(id, title, "", folder, at, working, asks, false, far, goesOnAt)
 
         fun far(done: Int, of: Int, inHand: String? = null) = HowFar(done.toUInt(), of.toUInt(), inHand)
 
@@ -218,8 +253,23 @@ class FakeCore {
             told: Boolean = true,
         ) = FileItem(id, if (comes) FileWay.TO_PHONE else FileWay.TO_COMPUTER, name, size, agent, note, session, state, why, told, held, place, at, changedAt)
 
-        fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList(), use: ContextUse? = null, plan: Plan? = null, steps: Steps? = null) =
-            ConversationState("A title", working, null, waiting, null, null, null, use, plan, null, emptyList(), steps)
+        fun state(
+            working: Boolean = false,
+            waiting: List<WaitingMessage> = emptyList(),
+            use: ContextUse? = null,
+            plan: Plan? = null,
+            steps: Steps? = null,
+            ways: WaysOn? = null,
+            goesOnAt: Long? = null,
+        ) = ConversationState("A title", working, null, waiting, null, null, null, use, plan, null, emptyList(), steps, ways, goesOnAt)
+
+        /** The end of a turn that a limit has stopped until [until], or without one an error that may pass. */
+        fun stopped(id: String, until: Long? = null, provider: String? = "Claude"): RowItem {
+            val why = if (until == null) "The provider is busy right now." else "You reached the provider usage limit."
+            return RowItem(id, null, RowContent.TurnEnd(Ending.FAILED, 5_000u, null, 0u, Failure(why, null, null, until?.let { UsedUp(provider, it) })))
+        }
+
+        fun ways(row: String, vararg ways: WayOn) = WaysOn(row, "attempt:$row", ways.toList())
     }
 }
 

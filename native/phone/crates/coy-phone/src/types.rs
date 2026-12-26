@@ -5,7 +5,7 @@ use std::sync::Arc;
 use coy_phone_core as core;
 use coy_phone_core::presentation::{self, reading::short_tokens};
 
-use crate::rows::RowItem;
+use crate::rows::{Names, RowItem};
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum PhoneUpdate {
@@ -143,6 +143,9 @@ pub struct SessionItem {
     /// How far it is with its steps. None for one that keeps no list, that does not work, or whose core does not say.
     #[uniffi(default = None)]
     pub how_far: Option<HowFar>,
+    /// A limit has stopped it, and this is when the core goes on with it by itself (epoch ms). Nothing works in it until then.
+    #[uniffi(default = None)]
+    pub goes_on_at: Option<i64>,
 }
 
 /// So many steps are done, of those that were not dropped.
@@ -299,6 +302,67 @@ pub struct ConversationState {
     /// None where the agent has set itself no steps.
     #[uniffi(default = None)]
     pub steps: Option<Steps>,
+    /// How it can go on where a limit or an error has stopped it, for as long as it ends with that.
+    #[uniffi(default = None)]
+    pub ways_on: Option<WaysOn>,
+    /// When the core goes on by itself with a turn that a limit has stopped (epoch ms).
+    #[uniffi(default = None)]
+    pub goes_on_at: Option<i64>,
+}
+
+/// The ways on at the end of a conversation, for the row that says why it has stopped.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WaysOn {
+    pub row: String,
+    /// What the calls for them name.
+    pub turn: String,
+    /// As buttons, in their order. At least one is there.
+    pub ways: Vec<WayOn>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum WayOn {
+    /// In a model that the person picks: [`CoreConnection::go_on_in`](crate::CoreConnection::go_on_in).
+    OtherModel,
+    /// By itself once the limit starts anew, at this time (epoch ms): [`CoreConnection::go_on_later`](crate::CoreConnection::go_on_later).
+    WhenReset { at: i64 },
+    /// At once, in the model that the conversation has: [`CoreConnection::go_on`](crate::CoreConnection::go_on).
+    Now,
+    /// The same once more, after an error that may have passed. The same call.
+    Again,
+}
+
+/// Why the core did not go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum NoWay {
+    /// Nothing goes on for it: the turn is not the last one any more, or something else is on its way.
+    NothingWent,
+    /// It cannot go on by itself.
+    NotPlanned,
+    /// The conversation cannot go on in the model that was picked.
+    Model,
+}
+
+impl From<core::WaysOn> for WaysOn {
+    fn from(on: core::WaysOn) -> Self {
+        let way = |way| match way {
+            core::WayOn::OtherModel => WayOn::OtherModel,
+            core::WayOn::WhenReset(at) => WayOn::WhenReset { at },
+            core::WayOn::Now => WayOn::Now,
+            core::WayOn::Again => WayOn::Again,
+        };
+        Self { row: on.row, turn: on.turn, ways: on.ways.into_iter().map(way).collect() }
+    }
+}
+
+impl From<core::Refused> for NoWay {
+    fn from(refused: core::Refused) -> Self {
+        match refused {
+            core::Refused::NothingWent => Self::NothingWent,
+            core::Refused::CannotBePlanned => Self::NotPlanned,
+            core::Refused::Model => Self::Model,
+        }
+    }
 }
 
 /// Numbers of tokens come as they are written, `310k`.
@@ -733,8 +797,8 @@ pub(crate) fn place(at: usize) -> u32 {
 }
 
 impl PhoneUpdate {
-    /// `phone`: what the core knows this phone by.
-    pub(crate) fn of(update: core::Update, phone: &str) -> Self {
+    /// `phone`: what the core knows this phone by. `names`: what the person knows a provider by.
+    pub(crate) fn of(update: core::Update, phone: &str, names: Names<'_>) -> Self {
         match update {
             core::Update::Link(state) => Self::Link { state: state.into() },
             core::Update::Sessions { edits, more, known } => {
@@ -750,9 +814,9 @@ impl PhoneUpdate {
             core::Update::Conversation { session, edits, state } => {
                 let edit = |edit: core::Edit<Arc<core::Row>>| match edit {
                     core::Edit::Splice { at, remove, insert } => {
-                        RowEdit::Splice { at: place(at), remove: place(remove), insert: insert.iter().map(|row| RowItem::of(row, phone)).collect() }
+                        RowEdit::Splice { at: place(at), remove: place(remove), insert: insert.iter().map(|row| RowItem::of(row, phone, names)).collect() }
                     }
-                    core::Edit::Replace { at, item } => RowEdit::Replace { at: place(at), item: Box::new(RowItem::of(&item, phone)) },
+                    core::Edit::Replace { at, item } => RowEdit::Replace { at: place(at), item: Box::new(RowItem::of(&item, phone, names)) },
                 };
                 Self::Conversation { session, edits: edits.into_iter().map(edit).collect(), state: state.map(|state| Box::new(state.into())) }
             }
@@ -791,8 +855,8 @@ impl From<core::CoreInfo> for CoreInfo {
 
 impl From<core::Session> for SessionItem {
     fn from(session: core::Session) -> Self {
-        let core::Session { id, title, preview, folder, active_at, working, needs_approval, has_question, how_far } = session;
-        Self { id, title, preview, folder, active_at, working, needs_approval, has_question, how_far: how_far.map(Into::into) }
+        let core::Session { id, title, preview, folder, active_at, working, needs_approval, has_question, how_far, goes_on_at } = session;
+        Self { id, title, preview, folder, active_at, working, needs_approval, has_question, how_far: how_far.map(Into::into), goes_on_at }
     }
 }
 
@@ -814,6 +878,8 @@ impl From<Box<core::ConversationState>> for ConversationState {
             context: state.context.map(Into::into),
             plan: state.plan.map(Into::into),
             steps: state.steps.map(Into::into),
+            ways_on: state.ways_on.map(Into::into),
+            goes_on_at: state.goes_on_at,
         }
     }
 }
