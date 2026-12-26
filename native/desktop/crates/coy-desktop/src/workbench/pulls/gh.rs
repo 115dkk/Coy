@@ -87,22 +87,19 @@ impl Refusal {
         let is_change = message.contains(NOT_TRIED_AGAIN);
         let message = message.replace(NOT_TRIED_AGAIN, "");
         let says = |words: &str| message.contains(words);
+        let status = |rest: &str| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse::<u16>().ok();
+        let http = message.split("HTTP ").skip(1).filter_map(status).max();
+        let refused = matches!(http, Some(400..=499)) || says("GraphQL:");
         Some(match data["code"].as_str().unwrap_or_default() {
             "FEATURE_DISABLED" => Refusal::Off { fixed: false },
             "INSTALL_UNSUPPORTED" | "INSTALL_UNAVAILABLE" | "INSTALL_FAILED" => Refusal::NotInstalled(message.trim().to_owned().into()),
             "INSTALL_NOT_VISIBLE" => Refusal::NotFoundYet,
+            _ if is_change && http.is_some_and(|code| code >= 500) => Refusal::Unsure,
             _ if says("GitHub CLI is not installed") => Refusal::NoGh,
             // It advises to sign in there as well, so it comes first.
             _ if says("no git remotes found") || says("point to a known GitHub host") => Refusal::NoRemote,
             _ if says("gh auth login") || says("Bad credentials") || says("(HTTP 401)") => Refusal::SignIn,
             _ if says("but its response was unreadable") => Refusal::Unsure,
-            _ if says("error connecting to") || says("did not answer within") || says("i/o timeout") || says("no such host") => {
-                if is_change {
-                    Refusal::Unsure
-                } else {
-                    Refusal::NoAnswer
-                }
-            }
             _ if says("rate limit") => Refusal::TooOften,
             _ if says("Head branch was modified") || says("(HTTP 409)") => Refusal::Moved,
             _ if says("not allowed on this repository") => Refusal::NotThisWay,
@@ -110,11 +107,15 @@ impl Refusal {
             _ if says("No commits between") => Refusal::NoCommits,
             _ if says("Could not resolve to a") || says("(HTTP 404)") => Refusal::Gone,
             _ if says("Resource not accessible") || says("Must have admin rights") || says("must have push access") || says("(HTTP 403)") => Refusal::NoAccess,
-            "COMMAND_FAILED" if data["domain"] == "github" => {
+            _ if !is_change && (says("error connecting to") || says("did not answer within") || says("i/o timeout") || says("no such host")) => {
+                Refusal::NoAnswer
+            }
+            code if is_change || code == "COMMAND_FAILED" && data["domain"] == "github" => {
                 // A checkout is done by Git, which has its own reasons.
                 match git::Refusal::told(data) {
                     Some(refusal) => Refusal::Git(refusal),
                     None if says("not a git repository") => Refusal::Git(git::Refusal::Other(Trouble::NoRepository)),
+                    None if is_change && !refused => Refusal::Unsure,
                     None => Refusal::Said(bare(&message).into()),
                 }
             }
@@ -209,6 +210,8 @@ pub struct Lists {
 /// A request as it is at one moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Looked {
+    /// A look can turn into a full read, even when it was the timer that asked.
+    pub all: bool,
     /// The commit that it was at before the rest was asked for.
     pub sha: String,
     pub detail: Detail,
@@ -294,13 +297,9 @@ impl GitHub {
         self.wanted(async move |client, cwd| again(&client, &cwd, &known, &follow, Instant::now()).await)
     }
 
-    /// One page of the files, and whether there are more.
-    pub fn files(&self, number: u64, repo: Repo, page: usize) -> impl Future<Output = Answer<(Vec<File>, bool)>> + Send + 'static + use<> {
-        self.wanted(async move |client, cwd| {
-            let input = json!({ "action": "pr.files", "number": number, "limit": PAGE, "page": page });
-            let (files, more) = page_of(&client, &cwd, input, &repo).await?;
-            Ok((files, more))
-        })
+    /// What comes after the first files, if they are still of that commit.
+    pub fn files(&self, number: u64, repo: Repo, page: usize, sha: String) -> impl Future<Output = Answer<Vec<File>>> + Send + 'static + use<> {
+        self.wanted(async move |client, cwd| files(&client, &cwd, number, &repo, page, &sha).await)
     }
 
     /// The names of the steps that failed, by the job.
@@ -467,7 +466,7 @@ async fn look(client: &Client, cwd: &str, number: u64, known: Option<Repo>) -> A
         let (first, (checks, commits)) = (first?, checks?);
         let sha = first["data"]["head"]["sha"].as_str().unwrap_or_default().to_owned();
         if !sha.is_empty() && sha == detail.head_ref_oid && commits.iter().all(|commit| *commit == sha) {
-            return Ok(Looked { sha, listed: detail.entry.checks, detail, checks, repo: of });
+            return Ok(Looked { all: true, sha, listed: detail.entry.checks, detail, checks, repo: of });
         }
         known = Some(of);
     }
@@ -488,7 +487,7 @@ async fn again(client: &Client, cwd: &str, known: &Looked, follow: &Mutex<Follow
     if !is_of || detail.head_ref_oid != known.sha || (is.state(), &is.base, &is.head) != (was.state(), &was.base, &was.head) {
         return whole(is_of.then(|| known.repo.clone())).await;
     }
-    let mut looked = Looked { detail, ..known.clone() };
+    let mut looked = Looked { all: false, detail, ..known.clone() };
     let wants = followed(follow).wants_checks(known, &looked.detail, now);
     if wants {
         let (checks, commits) = checks(client, cwd, number, &known.repo).await?;
@@ -521,6 +520,26 @@ async fn checks(client: &Client, cwd: &str, number: u64, repo: &Repo) -> Answer<
     Ok((in_order(checks), commits))
 }
 
+/// Keep the extra pages together until the last call confirms the commit they belong to.
+async fn files(client: &Client, cwd: &str, number: u64, repo: &Repo, first: usize, sha: &str) -> Answer<Vec<File>> {
+    let mut files = Vec::new();
+    for page in first..=FILE_PAGES {
+        let input = json!({ "action": "pr.files", "number": number, "limit": PAGE, "page": page });
+        let (some, more): (Vec<File>, _) = page_of(client, cwd, input, repo).await?;
+        let last = !more || some.is_empty();
+        files.extend(some);
+        if last {
+            break;
+        }
+    }
+    let now = request(client, cwd, json!({ "action": "pr.view", "number": number }), repo).await?;
+    match now["data"]["head"]["sha"].as_str() {
+        Some(commit) if commit == sha => Ok(files),
+        Some(_) => Err(Refusal::Moved),
+        None => Err(Refusal::Unsteady),
+    }
+}
+
 async fn steps_of(client: &Client, cwd: &str, run: u64, repo: &Repo) -> Answer<Vec<(u64, Vec<String>)>> {
     let (jobs, _): (Vec<Value>, _) = page_of(client, cwd, json!({ "action": "run.jobs", "id": run, "limit": PAGE }), repo).await?;
     Ok(jobs.iter().filter_map(|job| Some((job["id"].as_u64()?, failed_steps(job)))).collect())
@@ -531,7 +550,7 @@ fn failed_steps(job: &Value) -> Vec<String> {
     let steps = job["steps"].as_array().map(Vec::as_slice).unwrap_or_default();
     let of = |wanted: &[&str]| -> Vec<String> {
         let failed = steps.iter().filter(|step| step["conclusion"].as_str().is_some_and(|went| wanted.contains(&went)));
-        failed.filter_map(|step| step["name"].as_str()).map(super::model::one_line).collect()
+        failed.filter_map(|step| step["name"].as_str()).map(super::model::identifier).collect()
     };
     let failed = of(&["failure", "timed_out"]);
     if failed.is_empty() { of(&["cancelled"]) } else { failed }
@@ -618,6 +637,18 @@ mod tests {
             ("gh: Resource not accessible by integration (HTTP 403)", Refusal::NoAccess),
             ("error connecting to api.github.com", Refusal::Unsure),
             (in_the_way, Refusal::Git(git::Refusal::InTheWay)),
+            (to_sign_in, Refusal::SignIn),
+            (elsewhere, Refusal::NoRemote),
+            ("fatal: not a git repository", Refusal::Git(git::Refusal::Other(Trouble::NoRepository))),
+            ("unexpected EOF", Refusal::Unsure),
+            ("connection reset by peer", Refusal::Unsure),
+            ("TLS handshake timeout", Refusal::Unsure),
+            ("gh: Bad Gateway (HTTP 502)", Refusal::Unsure),
+            ("HTTP 500: GraphQL: something broke", Refusal::Unsure),
+            ("Nobody knows what this means.", Refusal::Unsure),
+            ("GraphQL: Not today", Refusal::Said("Not today".into())),
+            ("gh: Not today (HTTP 499)", Refusal::Said("Not today".into())),
+            ("HTTP 400: Bad request", Refusal::Said("HTTP 400: Bad request".into())),
             ("gh: Required status check \"ci\" is expected. (HTTP 405)", Refusal::Said("Required status check \"ci\" is expected.".into())),
         ] {
             assert_eq!(change(said), Some(refusal), "{said}");
@@ -819,6 +850,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_look_after_the_last_file_page_catches_a_push_between_pages() {
+        let world = World::default();
+        let github = |method: &str, asked: &Value| match asked["page"].as_u64() {
+            Some(page) => Ok(json!({ "data": [{ "filename": format!("file-{page}") }], "hasMore": page == 2 })),
+            None => world.answer(method, asked),
+        };
+        for sha in [world.sha.clone(), "b".repeat(40)] {
+            let same = sha == world.sha;
+            let (calls, answer) = played(async move |client| files(&client, "/w", 7, &known(), 2, &sha).await, github).await;
+            assert_eq!(actions(&calls), ["pr.files", "pr.files", "pr.view"]);
+            assert!(calls.iter().all(|(_, asked)| asked["repo"] == "o/n" && asked["number"] == 7));
+            if same {
+                assert_eq!(answer.unwrap().iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["file-2", "file-3"]);
+            } else {
+                assert_eq!(answer, Err(Refusal::Moved));
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn all_pages_of_the_checks_are_read_after_the_commit() {
         let world = World::default();
         let github = |method: &str, asked: &Value| match asked["page"].as_u64() {
@@ -932,7 +983,9 @@ mod tests {
             let (calls, looked) = played(async move |client| again(&client, "/w", &shown, &follow, now).await, github).await;
             (actions(&calls).join(" "), looked.unwrap())
         };
-        assert_eq!(at(30, &world).await.0, "github/pr/view");
+        let (calls, looked) = at(30, &world).await;
+        assert_eq!(calls, "github/pr/view");
+        assert!(!looked.all);
         assert_eq!(at(300, &world).await.0, "github/pr/view pr.checks", "after five minutes all is read");
         let ended = World { checks: vec![check(1, "completed", Some("failure"))], ..world.clone() };
         let (calls, looked) = at(30, &ended).await;
@@ -940,6 +993,7 @@ mod tests {
         let all = "github/pr/view pr.view github/pr/view pr.checks";
         for other in [World { sha: "b".repeat(40), ..world.clone() }, World { base: "release", ..world.clone() }, World { state: "MERGED", ..world.clone() }] {
             let (calls, looked) = at(30, &other).await;
+            assert!(looked.all);
             assert_eq!((calls.as_str(), looked.sha, looked.detail.entry.base.as_str()), (all, other.sha.clone(), other.base));
         }
     }

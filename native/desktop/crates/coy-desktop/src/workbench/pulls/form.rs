@@ -2,14 +2,12 @@
 //! subject of the last commit as the title, and the project's own template as the description. A branch that is not on GitHub yet, or lacks
 //! commits there, is pushed first, with the push of the view of the changes.
 
-use std::time::Instant;
-
 use coy_i18n::Arg;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::searchable_list::SearchableVec;
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -25,8 +23,8 @@ use super::super::side::{self, BAND};
 use super::super::{ForPrompt, to_prompt, watch};
 use super::agreed::Filled;
 use super::gh::{GitHub, New, Refusal};
-use super::known::{About, Branch, Requests, requests};
-use super::model::{one_line, to_write};
+use super::known::{About, Branch, LostForm, Requests, requests};
+use super::model::{identifier, to_write};
 use crate::confirm::Question;
 use crate::connection::Core;
 use crate::fonts;
@@ -43,7 +41,22 @@ pub fn open(folder: &Folder, branch: SharedString, core: Option<Core>, window: &
     AnyDocument::new(cx.new(|cx| NewPull::new(folder.clone(), branch, core, window, cx)))
 }
 
-type Branches = SearchableVec<SharedString>;
+type Branches = SearchableVec<Base>;
+
+#[derive(Clone)]
+struct Base(SharedString);
+
+impl SelectItem for Base {
+    type Value = SharedString;
+
+    fn title(&self) -> SharedString {
+        identifier(&self.0).into()
+    }
+
+    fn value(&self) -> &SharedString {
+        &self.0
+    }
+}
 
 struct NewPull {
     folder: Folder,
@@ -61,9 +74,11 @@ struct NewPull {
     filled: (String, String),
     draft: bool,
     filling: Option<Task<()>>,
-    doing: Option<Task<()>>,
-    /// When the answer to it was lost, until the list was read since.
-    lost: Option<Instant>,
+    doing: Option<(About, Task<()>)>,
+    lost: Option<LostForm>,
+    again: Option<Task<()>>,
+    /// Whether Git last said that the branch and remote of the lost answer are here.
+    waiting_here: bool,
     trouble: Option<(SharedString, Option<SharedString>)>,
     /// It is opened, so nothing is lost with the form.
     is_open: bool,
@@ -159,15 +174,8 @@ impl NewPull {
                     cx.notify();
                 }
             }),
-            cx.observe_in(&requests, window, |this, requests, window, cx| {
-                let requests = requests.read(cx);
-                if this.lost.is_some_and(|lost| requests.has_answered_since(lost)) {
-                    this.lost = None;
-                    // It was opened after all, which is said by itself.
-                    if this.had(cx).is_some() {
-                        this.trouble = None;
-                    }
-                }
+            cx.observe_in(&requests, window, |this, _, window, cx| {
+                this.hear_list(cx);
                 this.choose_base(window, cx);
                 cx.notify();
             }),
@@ -188,6 +196,8 @@ impl NewPull {
             filling: None,
             doing: None,
             lost: None,
+            again: None,
+            waiting_here: false,
             trouble: None,
             is_open: false,
             focus: cx.focus_handle(),
@@ -226,12 +236,13 @@ impl NewPull {
             let (branches, subject, template) = (branches.await.unwrap_or_default(), subject.await, template.await.unwrap_or_default());
             let _ = this.update_in(cx, |this, window, cx| {
                 this.bases = bases(&branches, &this.branch);
-                let names = SearchableVec::new(this.bases.clone());
+                let names = SearchableVec::new(this.bases.iter().cloned().map(Base).collect::<Vec<_>>());
                 this.choice.update(cx, |choice, cx| choice.set_items(names, window, cx));
                 this.choose_base(window, cx);
                 // Somebody may have begun to write.
                 if this.written(cx) == this.filled {
-                    this.filled = (one_line(&subject), template);
+                    let title = subject.chars().filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}')).collect();
+                    this.filled = (title, template);
                     let (title, body) = this.filled.clone();
                     this.title.update(cx, |field, cx| field.set_value(title, window, cx));
                     this.body.update(cx, |field, cx| field.set_value(body, window, cx));
@@ -289,27 +300,74 @@ impl NewPull {
         filled.can_open()
     }
 
+    fn lost(&mut self, about: About, cx: &mut Context<Self>) {
+        self.lost = Some(self.requests.read(cx).lost(about));
+        self.waiting_here = false;
+        self.hear_git(cx);
+    }
+
+    /// When Git comes back, ask at once. A change of files alone does not shorten the pause.
+    fn hear_git(&mut self, cx: &mut Context<Self>) {
+        let here = self.core.is_some() && self.lost.as_ref().is_some_and(|lost| self.status(cx).map(About::of).as_ref() == Some(&lost.about));
+        if here != self.waiting_here {
+            self.waiting_here = here;
+            self.again = None;
+            if here {
+                self.read_list(cx);
+            }
+        }
+    }
+
+    fn hear_list(&mut self, cx: &mut Context<Self>) {
+        let Some(lost) = &mut self.lost else { return };
+        let requests = self.requests.read(cx);
+        if requests.has_answered_since(lost) {
+            (self.lost, self.again, self.waiting_here) = (None, None, false);
+            if self.had(cx).is_some() {
+                self.trouble = None;
+            }
+            return;
+        }
+        if !self.waiting_here || requests.waits_for(&lost.about) {
+            self.again = None;
+            return;
+        }
+        if let Some(wait) = lost.retry(requests) {
+            self.again = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |this, cx| this.read_list(cx));
+            }));
+        }
+    }
+
     /// Asks which requests there are now.
     fn read_list(&self, cx: &mut Context<Self>) {
-        if let Some(about) = self.status(cx).map(About::of) {
+        if let Some(about) = self.status(cx).map(About::of)
+            && self.lost.as_ref().is_none_or(|lost| lost.about == about)
+        {
             self.requests.update(cx, |requests, cx| requests.read(about, true, cx));
         }
     }
 
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (true, Some(core), Some(base)) = (self.can(cx), self.core.clone(), self.base(cx)) else { return };
-        let Some(push) = self.status(cx).map(|status| Stands::of(status, &self.branch).push) else { return };
+        let Some(status) = self.status(cx) else { return };
+        let (push, about) = (Stands::of(status, &self.branch).push, About::of(status));
+        let sent = about.clone();
         let (title, body) = self.written(cx);
         let new = New { base: base.to_string(), head: self.branch.to_string(), title: title.trim().to_owned(), body, draft: self.draft, push };
         self.trouble = None;
         let opening = GitHub::new(core, self.folder.clone()).open(new);
-        self.doing = Some(cx.spawn_in(window, async move |this, cx| {
+        let task = cx.spawn_in(window, async move |this, cx| {
             let answer = opening.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.doing = None;
-                this.lost = answer.as_ref().is_err_and(Refusal::is_lost).then(Instant::now);
-                // Also when it was refused: somebody else may have opened one.
-                this.read_list(cx);
+                if answer.as_ref().is_err_and(Refusal::is_lost) {
+                    this.lost(sent, cx);
+                } else {
+                    // Also when it was refused: somebody else may have opened one.
+                    this.read_list(cx);
+                }
                 match answer {
                     Ok(entry) => {
                         this.is_open = true;
@@ -322,7 +380,8 @@ impl NewPull {
                 }
                 cx.notify();
             });
-        }));
+        });
+        self.doing = Some((about, task));
         cx.notify();
     }
 
@@ -364,7 +423,7 @@ impl Document for NewPull {
     }
 
     fn tooltip(&self, _: &App) -> Option<SharedString> {
-        Some(one_line(&self.branch).into())
+        Some(identifier(&self.branch).into())
     }
 
     fn unsaved(&self, cx: &App) -> bool {
@@ -389,6 +448,7 @@ impl Document for NewPull {
     fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !shown {
             self.held = None;
+            self.hear_git(cx);
             return;
         }
         let repository = watch::repository(&self.folder, cx);
@@ -397,13 +457,15 @@ impl Document for NewPull {
                 let of_branch = Refusal::OtherBranch.words(cx);
                 this.trouble.take_if(|trouble| *trouble == of_branch);
             }
+            this.hear_git(cx);
             this.fill(window, cx);
             cx.notify();
         });
         self.held = Some((repository, hears));
         self.fill(window, cx);
         // The branch that others go into comes with the lists.
-        if self.requests.read(cx).lists().is_none() || self.lost.is_some() {
+        self.hear_git(cx);
+        if self.requests.read(cx).lists().is_none() && self.lost.is_none() {
             self.read_list(cx);
         }
     }
@@ -411,11 +473,12 @@ impl Document for NewPull {
     fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         // Whether the request was opened is seen in the list.
         self.core = core;
-        if self.doing.take().is_some() {
-            (self.lost, self.trouble) = (Some(Instant::now()), Some(Refusal::Unsure.words(cx)));
-        }
-        if self.lost.is_some() {
-            self.read_list(cx);
+        if let Some((about, _)) = self.doing.take() {
+            self.trouble = Some(Refusal::Unsure.words(cx));
+            self.lost(about, cx);
+        } else {
+            self.waiting_here = false;
+            self.hear_git(cx);
         }
         if self.bases.is_empty() {
             self.filling = None;
@@ -436,7 +499,7 @@ impl Render for NewPull {
         let label = |words: &str| div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(t(cx, words));
         let icon = |icon: Icon| icon.size(px(14.)).flex_none().text_color(app.icon_muted);
         let from = h_flex().min_w_0().max_w_full().gap(px(6.)).text_size(app.font_ui).child(icon(Lucide::GitBranch.into()));
-        let from = from.child(div().min_w_0().truncate().text_color(app.text_soft).child(one_line(&self.branch))).child(icon(IconName::ArrowRight.into()));
+        let from = from.child(div().min_w_0().truncate().text_color(app.text_soft).child(identifier(&self.branch))).child(icon(IconName::ArrowRight.into()));
         let into = Select::new(&self.choice)
             .id("pull-base")
             .accessibility_label(t(cx, "Pull request base branch"))

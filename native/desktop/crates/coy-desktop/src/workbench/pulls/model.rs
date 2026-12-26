@@ -4,6 +4,8 @@
 //! Titles, descriptions, names of checks and lines of a log are other people's text. What goes into a message of it stands in a block that says
 //! so ([`to_fix`]), whose fence is longer than any in the text.
 
+use std::collections::{HashMap, HashSet};
+
 use coy_i18n::{Arg, Strings};
 use serde::{Deserialize, Serialize};
 
@@ -339,7 +341,7 @@ impl From<CheckRun> for Check {
         let took = at(run.started_at).zip(at(run.completed_at)).and_then(|(from, to)| u64::try_from(to - from).ok());
         Check {
             id: run.id,
-            name: one_line(&run.name),
+            name: identifier(&run.name),
             went: Went::of(&run.status, run.conclusion.as_deref()),
             job: job_of(&url),
             url,
@@ -561,11 +563,22 @@ fn is_unseen(c: char) -> bool {
     ['\u{ad}', '\u{34f}', '\u{61c}', '\u{feff}'].contains(&c) || ranges.iter().any(|range| range.contains(&c))
 }
 
-/// A text of somebody else that is to stand in one line, without what would steer a screen and without what nobody sees. It is for showing: a
-/// branch goes by its own name to Git and to GitHub.
+/// The marks and joiners that belong to people's writing stay in prose, not in identifiers.
+fn writing(text: &str) -> String {
+    text.chars().filter(|c| matches!(c, '\u{200c}'..='\u{200f}' | '\u{61c}') || !is_unseen(*c)).collect()
+}
+
 pub fn one_line(text: &str) -> String {
-    let seen: String = text.chars().filter(|c| !is_unseen(*c)).collect();
-    seen.split(|c: char| c.is_whitespace() || c.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+    line(&writing(text))
+}
+
+/// For showing only. Git and GitHub take the original name.
+pub fn identifier(name: &str) -> String {
+    line(&name.chars().filter(|c| !is_unseen(*c)).collect::<String>())
+}
+
+fn line(text: &str) -> String {
+    text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// A name that somebody is to work with, in one line and exact: what nobody sees is written out, for without it the name is another one.
@@ -653,7 +666,7 @@ pub fn to_fix(strings: &Strings, entry: &Entry, failure: &Failure, is_here: bool
         vec![named("Pull request title", &entry.title), format!("{}: {}", strings.t("Branch"), exact(&entry.head)), named("Failed check", &check.name)];
     block.extend(steps.iter().map(|step| named("Step", step)));
     block.extend(check.title.iter().map(|title| named("Message", title)));
-    block.extend((!check.url.is_empty()).then(|| named("Address", &check.url)));
+    block.extend((!check.url.is_empty()).then(|| named("Address", &identifier(&check.url))));
     if !lines.is_empty() {
         block.push(String::new());
         block.extend(lines.iter().cloned());
@@ -688,9 +701,9 @@ const LONGEST: usize = 20_000;
 
 /// The beginning of a text that is too long to be laid out as one, up to the end of a line where there is one.
 pub fn beginning(text: &str) -> Piece {
-    let Some((end, _)) = text.char_indices().nth(LONGEST) else { return Piece { text: text.to_owned(), is_cut: false } };
+    let Some((end, _)) = text.char_indices().nth(LONGEST) else { return Piece { text: writing(text), is_cut: false } };
     let end = text[..end].rfind('\n').filter(|at| *at > end / 2).unwrap_or(end);
-    Piece { text: text[..end].to_owned(), is_cut: true }
+    Piece { text: writing(&text[..end]), is_cut: true }
 }
 
 /// A description in pieces that each stand by themselves. It is cut before a heading or a paragraph that begins at the margin, and never in a
@@ -706,15 +719,90 @@ pub fn pieces(text: &str) -> Vec<Piece> {
     }
     let mut pieces: Vec<Piece> = pieces.iter().filter(|piece| !piece.trim().is_empty()).map(|piece| beginning(piece)).collect();
     if pieces.len() > 1 {
-        // Where a link leads may stand at the very end, for every piece.
-        let named = |line: &&str| line.starts_with('[') && line.split_once("]:").is_some_and(|(name, to)| !name.contains(' ') && to.starts_with(' '));
-        let leads: String = text.lines().filter(named).flat_map(|line| [line, "\n"]).collect();
-        if !leads.is_empty() {
+        let mut links = HashMap::new();
+        let clean = writing(text);
+        for line in prose(&clean) {
+            if let Some(label) = definition(line) {
+                links.entry(label).or_insert(line);
+            }
+        }
+        if !links.is_empty() {
             // What was cut may end in the middle of a block of code.
-            pieces.iter_mut().filter(|piece| !piece.is_cut).for_each(|piece| piece.text.push_str(&format!("\n\n{leads}")));
+            for piece in pieces.iter_mut().filter(|piece| !piece.is_cut) {
+                add_links(&mut piece.text, &links);
+            }
         }
     }
     pieces
+}
+
+/// What stands inside a fence neither names a link nor uses one.
+fn prose(text: &str) -> impl Iterator<Item = &str> {
+    let mut fence = None::<String>;
+    text.lines().filter(move |line| {
+        let start = line.trim_start();
+        if let Some(open) = &fence {
+            if start.starts_with(open) {
+                fence = None;
+            }
+            return false;
+        }
+        if start.starts_with("```") || start.starts_with("~~~") {
+            fence = Some(start.chars().take_while(|c| matches!(c, '`' | '~')).collect());
+            return false;
+        }
+        !line.starts_with("    ")
+    })
+}
+
+fn label(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+fn definition(line: &str) -> Option<String> {
+    let (name, to) = line.trim_start().strip_prefix('[')?.split_once("]:")?;
+    (!name.contains(['[', ']']) && !to.trim().is_empty()).then(|| label(name))
+}
+
+/// A reference can be [words][name], [name][] or just [name]. Copy whole definitions or none.
+fn add_links(text: &mut String, links: &HashMap<String, &str>) {
+    let mut seen: HashSet<_> = prose(text).filter_map(definition).collect();
+    let mut extra = String::new();
+    let mut left = 4_000 - 2;
+    for line in prose(text).filter(|line| definition(line).is_none()) {
+        for mut rest in line.split('`').step_by(2) {
+            while let Some((before, after)) = rest.split_once('[') {
+                rest = after;
+                if before.ends_with('\\') {
+                    continue;
+                }
+                let Some((words, after)) = rest.split_once(']') else { break };
+                rest = after;
+                if rest.starts_with('(') {
+                    continue;
+                }
+                let name = match rest.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+                    Some((name, after)) => {
+                        rest = after;
+                        if name.is_empty() { words } else { name }
+                    }
+                    None => words,
+                };
+                let name = label(name);
+                let Some(link) = links.get(&name).filter(|_| seen.insert(name.clone())) else { continue };
+                let size = link.chars().count() + 1;
+                if size <= left {
+                    extra.push_str(link);
+                    extra.push('\n');
+                    left -= size;
+                }
+            }
+        }
+    }
+    if !extra.is_empty() {
+        text.push_str("\n\n");
+        text.push_str(&extra);
+    }
 }
 
 /// The parts of a text that can be laid out without the others.
@@ -936,8 +1024,20 @@ mod tests {
         for whole in [format!("```\n{all}```\n"), format!("<details>\n\n{all}</details>\n"), "- item\n\n  more\n\n".repeat(400)] {
             assert_eq!(pieces(&whole).len(), 1);
         }
-        let linked = pieces(&format!("[one][a]\n\n{all}[a]: https://x.y\n"));
-        assert!(linked.iter().all(|piece| piece.contains("[a]: https://x.y")));
+    }
+
+    #[test]
+    fn each_piece_gets_only_the_links_it_uses_and_no_more_than_four_thousand_characters() {
+        let first = format!("[one][A] [big] [small][]\n\n{}\n\n", "word ".repeat(700));
+        let other = "[a]: https://x.y\n[one]: https://wrong\n[small]: https://s\n[unused]: https://unused\n";
+        let text = format!("{first}Last\n\n{other}[big]: https://x.y/{}\n", "가".repeat(4_000));
+        let parts = pieces(&text);
+        assert_eq!(parts.len(), 2);
+        let added = parts[0].text.strip_prefix(&first).unwrap();
+        assert!(added.chars().count() <= 4_000);
+        assert!(added.contains("[a]: https://x.y") && added.contains("[small]: https://s"));
+        assert!(!added.contains("[one]:") && !added.contains("[unused]:") && !added.contains("[big]:"));
+        assert_eq!(parts[1].text.matches("[a]:").count(), 1);
     }
 
     #[test]
@@ -950,6 +1050,15 @@ mod tests {
         assert_eq!(beginning("short"), Piece { text: "short".into(), is_cut: false });
         // Many that are short are not cut, however long they are together.
         assert!(pieces(&("word ".repeat(700) + "\n\n").repeat(30)).iter().all(|piece| !piece.is_cut));
+    }
+
+    #[test]
+    fn joining_letters_and_marks_stay_in_prose_but_not_in_names() {
+        let words = "👩\u{200d}👧 می\u{200c}روم क्\u{200d}ष \u{200e}abc\u{200f} \u{61c}١";
+        assert_eq!(one_line(words), words);
+        assert_eq!(one_line("a\u{202e}bc\u{202c}\u{2067}d\u{2069}"), "abcd");
+        assert_eq!(pieces(&format!("{words}\u{202e}\n\nnext"))[0].text, format!("{words}\n\nnext"));
+        assert_eq!(check("a\u{200c}\u{200d}\u{200e}\u{200f}\u{61c}b", "queued", None).name, "ab");
     }
 
     /// With such characters a name can be written so that it looks like another branch, and its end can stand at its beginning.

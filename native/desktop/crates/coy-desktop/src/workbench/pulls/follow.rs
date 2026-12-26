@@ -29,6 +29,10 @@ const LIST: Duration = Duration::from_secs(120);
 const COINS: u32 = 10;
 const COIN: Duration = Duration::from_secs(80);
 
+pub fn after_failure(failed: u32) -> Duration {
+    (AGAIN * 2_u32.pow(failed.saturating_sub(1).min(4))).min(LONGEST)
+}
+
 /// How old a list of requests gets while checks run.
 pub fn list_again(beside: bool) -> Duration {
     if beside { LIST_BESIDE } else { LIST }
@@ -96,7 +100,7 @@ impl Follow {
     pub fn wait(&mut self, known: Option<&Looked>, refusal: Option<&Refusal>, now: Instant) -> Option<Duration> {
         if let Some(refusal) = refusal {
             self.failed += u32::from(refusal.may_pass());
-            return refusal.may_pass().then(|| (AGAIN * 2_u32.pow(self.failed.min(5) - 1)).min(LONGEST));
+            return refusal.may_pass().then(|| after_failure(self.failed));
         }
         self.failed = 0;
         let known = known?;
@@ -126,8 +130,11 @@ pub struct Steps {
     known: HashMap<u64, Vec<String>>,
     /// The jobs that were asked about.
     asked: HashSet<u64>,
-    /// The runs that are being asked.
-    under_way: HashSet<u64>,
+    /// Which jobs were known when each run was asked.
+    under_way: HashMap<u64, Vec<u64>>,
+    failures: HashMap<u64, usize>,
+    /// These runs wait for the next full read.
+    later: HashSet<u64>,
 }
 
 /// So many runs are asked at the same time.
@@ -141,25 +148,40 @@ impl Steps {
     /// The next run to ask about its jobs that failed.
     pub fn next(&self, checks: &[Check]) -> Option<u64> {
         let mut failed = checks.iter().filter(|check| check.went.has_failed()).filter_map(|check| check.job);
-        failed.find(|(run, job)| !self.asked.contains(job) && !self.under_way.contains(run)).map(|(run, _)| run).filter(|_| self.under_way.len() < RUNS)
+        if self.under_way.len() >= RUNS {
+            return None;
+        }
+        failed.find_map(|(run, job)| {
+            let waits = self.under_way.contains_key(&run) || self.later.contains(&run);
+            (!waits && !self.asked.contains(&job)).then_some(run)
+        })
     }
 
     /// It is being asked now.
     pub fn begin(&mut self, run: u64, checks: &[Check]) {
         let failed = checks.iter().filter(|check| check.went.has_failed()).filter_map(|check| check.job);
-        self.asked.extend(failed.filter(|(of, _)| *of == run).map(|(_, job)| job));
-        self.under_way.insert(run);
+        self.under_way.insert(run, failed.filter(|(of, _)| *of == run).map(|(_, job)| job).collect());
+    }
+
+    pub fn failed(&mut self, run: u64) {
+        self.under_way.remove(&run);
+        *self.failures.entry(run).or_default() += 1;
+        self.later.insert(run);
+    }
+
+    pub fn read_all(&mut self) {
+        self.later.retain(|run| self.failures[run] > 3);
     }
 
     pub fn end(&mut self, run: u64, steps: Vec<(u64, Vec<String>)>) {
-        self.under_way.remove(&run);
+        self.asked.extend(self.under_way.remove(&run).unwrap_or_default());
+        self.failures.remove(&run);
         self.known.extend(steps.into_iter().filter(|(_, steps)| !steps.is_empty()));
     }
 
     /// What was being asked is not answered any more, and what is not known can be asked again.
     pub fn stop(&mut self) {
         self.under_way.clear();
-        self.asked.retain(|job| self.known.contains_key(job));
     }
 }
 
@@ -175,7 +197,7 @@ mod tests {
     fn looked(state: &str, status: &str, pending: u64) -> Looked {
         let entry = Entry { number: 7, state: state.into(), checks: Tally { total: 9, pending, passing: 9 - pending, failing: 0 }, ..Entry::default() };
         let detail = Detail { entry, merge_state_status: status.into(), mergeable: "MERGEABLE".into(), ..Detail::default() };
-        Looked { sha: "a".into(), listed: detail.entry.checks, detail, checks: Vec::new(), repo: Repo::default() }
+        Looked { all: true, sha: "a".into(), listed: detail.entry.checks, detail, checks: Vec::new(), repo: Repo::default() }
     }
 
     fn seconds(wait: Option<Duration>) -> Option<u64> {
@@ -240,6 +262,28 @@ mod tests {
         assert_eq!(steps.next(&checks[9..]), Some(1), "another job of a run that was asked");
         steps.stop();
         assert_eq!(steps.next(&checks[1..]), Some(2), "the answer did not come");
+    }
+
+    #[test]
+    fn missing_steps_are_tried_three_more_times_on_full_reads_only() {
+        let check = Check { id: 1, name: "test".into(), went: Went::Failed, url: String::new(), job: Some((2, 1)), title: None, took: None };
+        let checks = &[check];
+        let mut steps = Steps::default();
+        for _ in 0..=3 {
+            assert_eq!(steps.next(checks), Some(2));
+            steps.begin(2, checks);
+            steps.failed(2);
+            assert_eq!(steps.next(checks), None, "not right away");
+            steps.read_all();
+        }
+        steps.stop();
+        steps.read_all();
+        assert_eq!(steps.next(checks), None, "no more tries");
+        let mut steps = Steps::default();
+        steps.begin(2, checks);
+        steps.end(2, Vec::new());
+        steps.read_all();
+        assert_eq!(steps.next(checks), None, "an empty answer is an answer");
     }
 
     #[test]

@@ -20,7 +20,7 @@ use super::super::page;
 use super::super::side::{self, BAND, Side, band_button, reachable, says};
 use super::document::{Doing, FILE, Others, Part, PullDocument, Row, elsewhere, more};
 use super::gh::Looked;
-use super::model::{Check, Stand, State, Tally, Way, Went, Why, one_line, stand};
+use super::model::{Check, Stand, State, Tally, Way, Went, Why, identifier, one_line, stand};
 use super::view::health_mark;
 use super::{follow, when};
 use crate::confirm::More;
@@ -79,7 +79,7 @@ impl PullDocument {
             h_flex().flex_none().gap(px(6.)).text_size(app.font_ui).text_color(ink(state, app)).child(sign(state).size(px(16.)).flex_none()).child(words)
         });
         let time = entry.and_then(|entry| when(&entry.updated_at, cx));
-        let author = entry.map(|entry| entry.author.clone()).filter(|author| !author.is_empty());
+        let author = entry.map(|entry| one_line(&entry.author)).filter(|author| !author.is_empty());
         let facts = [fact(format!("#{}", self.number)).counts(app.text)].into_iter();
         let facts = facts.chain(author.map(|author| fact(author).gives_way())).chain(time.map(|(time, _)| fact(time)));
         let reload = band_button("reload-pull", Lucide::RefreshCw, t(cx, "Refresh"), app).when(self.is_reading(), |button| button.opacity(0.5));
@@ -95,7 +95,7 @@ impl PullDocument {
     /// From which branch into which.
     fn branches(&self, app: &AppTheme, cx: &App) -> Option<Div> {
         let entry = &self.looked.as_ref()?.detail.entry;
-        let name = |name: &str| div().min_w_0().truncate().text_color(app.text_soft).child(one_line(name));
+        let name = |name: &str| div().min_w_0().truncate().text_color(app.text_soft).child(identifier(name));
         let icon = |icon: Icon| icon.size(px(13.)).flex_none().text_color(app.icon_muted);
         let here = self.is_here(cx).then(|| {
             let words = t(cx, "Checked out here");
@@ -108,7 +108,7 @@ impl PullDocument {
 
     /// The button that merges, the other ways and acts behind an arrow, and beside it why it is off.
     fn action(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
-        let (stand, base) = (self.stand()?, self.looked.as_ref()?.detail.entry.base.clone());
+        let (stand, base) = (self.stand()?, identifier(&self.looked.as_ref()?.detail.entry.base));
         if stand == Stand::Over {
             return None;
         }
@@ -318,11 +318,12 @@ impl PullDocument {
 
     fn file_line(&self, at: usize, app: &AppTheme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(file) = self.files.get(at) else { return Empty.into_any_element() };
-        let (folder, name) = file.path.rsplit_once('/').unwrap_or(("", &file.path));
+        let path = identifier(&file.path);
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", &path));
         // The folder gives way before the name.
         let mut folder = div().min_w_0().truncate().text_size(app.font_meta).text_color(app.text_muted).child(folder.to_owned());
         folder.style().flex_shrink = Some(100.);
-        let whole = SharedString::from(file.path.clone());
+        let whole = SharedString::from(path.clone());
         let (ring, marked) = (app.border_strong, at == self.marked_file);
         let has_keys = marked && self.file_keys.is_focused(window) && window.last_input_was_keyboard();
         h_flex()
@@ -387,7 +388,7 @@ impl PullDocument {
             let time = div().id(("said-at", at)).flex_none().text_color(app.text_muted).child(time);
             time.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
         });
-        let author = div().min_w_0().truncate().font_weight(fonts::LABEL).text_color(app.text).child(said.author.clone());
+        let author = div().min_w_0().truncate().font_weight(fonts::LABEL).text_color(app.text).child(one_line(&said.author));
         let line = h_flex().w_full().flex_wrap().gap_x(widgets::BETWEEN).text_size(app.font_meta).line_height(app.line_ui);
         let line = line.child(author).children(verdict).children(time);
         let frame = v_flex().w_full().py(px(10.)).gap(px(4.)).border_t_1().border_color(app.border_muted).child(line);
@@ -450,7 +451,7 @@ pub(super) fn about_merge(looked: &Looked, way: Way, is_new: bool) -> More {
     Rc::new(move |cx| {
         let app = AppTheme::global(cx).clone();
         let icon = |icon: Icon| icon.size(px(14.)).flex_none().text_color(app.icon_muted);
-        let name = |name: &str| div().min_w_0().truncate().text_color(app.text).child(one_line(name));
+        let name = |name: &str| div().min_w_0().truncate().text_color(app.text).child(identifier(name));
         let title = div().w_full().line_clamp(3).font_weight(fonts::LABEL).text_color(app.text).child(one_line(&entry.title));
         let from = h_flex().min_w_0().max_w_full().gap(px(6.)).child(icon(Lucide::GitBranch.into())).child(name(&entry.head));
         let into = h_flex().min_w_0().max_w_full().gap(px(6.)).child(icon(IconName::ArrowRight.into())).child(name(&entry.base));

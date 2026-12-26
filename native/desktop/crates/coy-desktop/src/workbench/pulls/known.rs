@@ -13,6 +13,7 @@ use gpui_kit::*;
 
 use super::super::folder::{Folder, FolderId};
 use super::super::fs::GitStatus;
+use super::follow::list_again;
 use super::gh::{Answer, GitHub, Lists, Refusal};
 use super::model::{Entry, State, address, of_branch};
 use crate::connection::Core;
@@ -98,6 +99,30 @@ impl About {
     }
 }
 
+/// The question to ask after the answer to opening a request was lost.
+pub struct LostForm {
+    pub about: About,
+    after: usize,
+    failed: usize,
+}
+
+impl LostForm {
+    /// Count each refusal once, even if a document changes the list meanwhile.
+    pub fn retry(&mut self, requests: &Requests) -> Option<Duration> {
+        if requests.about != self.about || requests.answered <= self.after || !requests.refused()?.may_pass() {
+            return None;
+        }
+        self.after = requests.answered;
+        self.failed += 1;
+        Some(Duration::from_secs(match self.failed {
+            1 => 30,
+            2 => 60,
+            3 => 120,
+            _ => 300,
+        }))
+    }
+}
+
 pub struct Requests {
     folder: Folder,
     lists: Option<Arc<Lists>>,
@@ -108,6 +133,8 @@ pub struct Requests {
     /// When it was answered.
     at: Option<Instant>,
     turn: Turn,
+    answered: usize,
+    failed: u32,
     /// What is being asked about.
     reading: Option<(About, Task<()>)>,
     /// So many requests of the folder are shown as documents.
@@ -116,7 +143,18 @@ pub struct Requests {
 
 impl Requests {
     fn new(folder: Folder) -> Requests {
-        Requests { folder, lists: None, about: About::default(), refused: None, at: None, turn: Turn::default(), reading: None, beside: 0 }
+        Requests {
+            folder,
+            lists: None,
+            about: About::default(),
+            refused: None,
+            at: None,
+            turn: Turn::default(),
+            answered: 0,
+            failed: 0,
+            reading: None,
+            beside: 0,
+        }
     }
 
     /// A request of the folder is shown as a document now, or no more.
@@ -124,13 +162,26 @@ impl Requests {
         self.beside = if shown { self.beside + 1 } else { self.beside.saturating_sub(1) };
     }
 
-    pub fn has_beside(&self) -> bool {
-        self.beside > 0
+    /// How long the list can stand before the timer asks again.
+    pub fn wait(&self, entries: &[Entry]) -> Option<Duration> {
+        if let Some(refusal) = &self.refused {
+            return refusal.may_pass().then(|| super::follow::after_failure(self.failed));
+        }
+        let runs = |entry: &Entry| matches!(entry.state(), State::Open | State::Draft) && entry.checks.pending > 0;
+        entries.iter().any(runs).then(|| list_again(self.beside > 0))
     }
 
-    /// Whether GitHub has answered since then, and not with a refusal.
-    pub fn has_answered_since(&self, then: Instant) -> bool {
-        self.refused.is_none() && self.at.is_some_and(|at| at > then)
+    /// A hidden document no longer hears Git. Its last change may still have an answer on the way.
+    pub fn for_list(&self, shown: bool, remembered: Option<&About>) -> Option<About> {
+        if shown { remembered.cloned() } else { (self.about != About::default()).then(|| self.about.clone()) }
+    }
+
+    pub fn lost(&self, about: About) -> LostForm {
+        LostForm { about, after: self.turn.asked, failed: 0 }
+    }
+
+    pub fn has_answered_since(&self, lost: &LostForm) -> bool {
+        self.about == lost.about && self.answered > lost.after && self.refused.is_none()
     }
 
     /// The question that is under way is this one.
@@ -162,7 +213,8 @@ impl Requests {
             let answer = asking.await;
             let _ = this.update(cx, |this, cx| {
                 if this.turn.takes(question) {
-                    this.take(answer, cx);
+                    this.record(answer);
+                    cx.notify();
                 }
             });
         });
@@ -175,6 +227,9 @@ impl Requests {
         if self.about.remote != about.remote {
             (self.lists, self.refused, self.at) = (None, None, None);
         }
+        if self.about != *about {
+            (self.answered, self.failed, self.at) = (0, 0, None);
+        }
         self.about = about.clone();
     }
 
@@ -186,8 +241,10 @@ impl Requests {
         }
     }
 
-    fn take(&mut self, answer: Answer<Lists>, cx: &mut Context<Self>) {
+    fn record(&mut self, answer: Answer<Lists>) {
         (self.at, self.reading) = (Some(Instant::now()), None);
+        self.answered = self.turn.asked;
+        self.failed = if answer.as_ref().is_err_and(Refusal::may_pass) { self.failed + 1 } else { 0 };
         match answer {
             Ok(lists) => (self.lists, self.refused) = (Some(Arc::new(lists)), None),
             Err(refusal) => {
@@ -198,7 +255,6 @@ impl Requests {
                 self.refused = Some(refusal);
             }
         }
-        cx.notify();
     }
 
     /// A request that is shown was read, so the list says the same of it without a question of its own.
@@ -315,6 +371,81 @@ mod tests {
         assert!(requests.lists.is_some(), "the same repository");
         requests.turn_to(&elsewhere);
         assert!(requests.lists.is_none() && requests.at.is_none(), "what was known is of another one");
+    }
+
+    #[test]
+    fn only_a_new_question_about_the_form_can_settle_a_lost_answer() {
+        let mut requests = Requests::new(Folder::new("/w", None));
+        let form = About { remote: "one".into(), branch: Some("fix".into()) };
+        requests.turn_to(&form);
+        let first = requests.turn.begin();
+        let lost = requests.lost(form.clone());
+        let answer = |requests: &mut Requests, question| {
+            assert!(requests.turn.takes(question));
+            requests.record(Ok(Lists::default()));
+            requests.has_answered_since(&lost)
+        };
+        assert!(!answer(&mut requests, first), "asked before the loss");
+        for about in [About { remote: "two".into(), ..form.clone() }, About { branch: Some("other".into()), ..form.clone() }] {
+            requests.turn_to(&about);
+            let question = requests.turn.begin();
+            assert!(!answer(&mut requests, question));
+        }
+        requests.turn_to(&form);
+        let question = requests.turn.begin();
+        assert!(!requests.has_answered_since(&lost), "not answered yet");
+        assert!(requests.turn.takes(question));
+        requests.record(Err(Refusal::NoAnswer));
+        assert!(!requests.has_answered_since(&lost));
+        let question = requests.turn.begin();
+        assert!(answer(&mut requests, question));
+    }
+
+    #[test]
+    fn the_form_waits_longer_after_each_refusal_that_may_pass() {
+        let mut requests = Requests::new(Folder::new("/w", None));
+        let mut lost = requests.lost(About::default());
+        for seconds in [30, 60, 120, 300, 300] {
+            requests.turn.begin();
+            requests.record(Err(Refusal::TooOften));
+            assert_eq!(lost.retry(&requests), Some(Duration::from_secs(seconds)));
+            assert_eq!(lost.retry(&requests), None);
+        }
+        requests.turn.begin();
+        requests.record(Err(Refusal::NoAccess));
+        assert_eq!(lost.retry(&requests), None);
+    }
+
+    #[test]
+    fn the_list_follows_only_open_requests_and_stops_after_a_lasting_refusal() {
+        let mut requests = Requests::new(Folder::new("/w", None));
+        let mut entry = Entry::default();
+        entry.checks.pending = 1;
+        let wait = |requests: &Requests, entry: &Entry| requests.wait(std::slice::from_ref(entry)).map(|wait| wait.as_secs());
+        assert_eq!(wait(&requests, &entry), Some(120));
+        requests.set_beside(true);
+        assert_eq!(wait(&requests, &entry), Some(300));
+        for seconds in [30, 60, 120, 240, 300, 300] {
+            requests.record(Err(Refusal::NoAnswer));
+            assert_eq!(wait(&requests, &entry), Some(seconds));
+        }
+        requests.record(Err(Refusal::NoAccess));
+        assert_eq!(wait(&requests, &entry), None);
+        requests.record(Ok(Lists::default()));
+        for state in ["CLOSED", "MERGED"] {
+            entry.state = state.into();
+            assert_eq!(wait(&requests, &entry), None);
+        }
+    }
+
+    #[test]
+    fn a_hidden_document_does_not_turn_the_list_back() {
+        let mut requests = Requests::new(Folder::new("/w", None));
+        let old = About { remote: "one".into(), branch: Some("old".into()) };
+        let now = About { remote: "two".into(), branch: Some("now".into()) };
+        requests.turn_to(&now);
+        assert_eq!(requests.for_list(false, Some(&old)), Some(now));
+        assert_eq!(requests.for_list(true, Some(&old)), Some(old));
     }
 
     #[test]

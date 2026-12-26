@@ -64,7 +64,7 @@ impl Filled {
     }
 }
 
-/// What the question before a merge has named.
+/// What the question before a merge or a close has named.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {
     host: String,
@@ -81,6 +81,13 @@ impl Named {
         let (entry, repo) = (&looked.detail.entry, &looked.repo);
         let (host, name) = (repo.host.clone(), repo.name.clone());
         Named { host, repo: name, number: entry.number, head: entry.head.clone(), base: entry.base.clone(), sha: looked.sha.clone(), way }
+    }
+
+    pub fn refuse_close(&self, looked: Option<&Looked>, may: May) -> Option<Refusal> {
+        let Some(looked) = looked.filter(|_| may.close) else { return Some(Refusal::Changed) };
+        let entry = &looked.detail.entry;
+        let same = self.host == looked.repo.host && self.repo == looked.repo.name && self.number == entry.number;
+        (!same || self.head != entry.head || self.base != entry.base).then_some(Refusal::Changed)
     }
 
     pub fn act(&self) -> Act {
@@ -167,7 +174,7 @@ mod tests {
         let entry = Entry { number: 7, head: "fix".into(), base: "main".into(), state: "OPEN".into(), ..Entry::default() };
         let detail = Detail { entry, mergeable: "MERGEABLE".into(), merge_state_status: "CLEAN".into(), head_ref_oid: sha.into(), ..Detail::default() };
         let repo = Repo { name: "o/n".into(), host: "github.com".into(), ways: Way::ALL.into(), may_write: Some(true), ..Repo::default() };
-        Looked { sha: sha.into(), detail, checks: Vec::new(), listed: Tally::default(), repo }
+        Looked { all: true, sha: sha.into(), detail, checks: Vec::new(), listed: Tally::default(), repo }
     }
 
     fn now(looked: &Looked) -> Now<'_> {
@@ -196,6 +203,25 @@ mod tests {
         assert_eq!(with(|looked| looked.detail.merge_state_status = "BLOCKED".into()), changed, "it cannot be merged any more");
         assert_eq!(with(|looked| looked.detail.entry.state = "MERGED".into()), changed);
         assert_eq!(named.refused(None, Way::Squash, May::default()), changed, "the folder has another remote by now");
+    }
+
+    #[test]
+    fn only_the_request_named_can_be_closed_even_after_a_push() {
+        let named = Named::of(&looked("a"), Way::Merge);
+        let with = |change: fn(&mut Looked)| {
+            let mut shown = looked("b");
+            change(&mut shown);
+            named.refuse_close(Some(&shown), May::of(&now(&shown)))
+        };
+        assert_eq!(with(|_| {}), None);
+        let changed = Some(Refusal::Changed);
+        assert_eq!(with(|shown| shown.repo.name = "o/other".into()), changed);
+        assert_eq!(with(|shown| shown.repo.host = "git.example".into()), changed);
+        assert_eq!(with(|shown| shown.detail.entry.number = 8), changed);
+        assert_eq!(with(|shown| shown.detail.entry.head = "other".into()), changed);
+        assert_eq!(with(|shown| shown.detail.entry.base = "release".into()), changed);
+        assert_eq!(with(|shown| shown.detail.entry.state = "CLOSED".into()), changed);
+        assert_eq!(named.refuse_close(None, May::default()), changed);
     }
 
     /// An answer was lost, and what is shown is from before.

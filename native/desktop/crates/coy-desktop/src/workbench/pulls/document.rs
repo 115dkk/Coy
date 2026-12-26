@@ -28,7 +28,7 @@ use super::agreed::{Lost, May, Named, Now, Seen, is_news};
 use super::follow::{self, Follow, Steps};
 use super::gh::{Act, Answer, GitHub, Looked, Refusal, followed};
 use super::known::{About, Requests, Turn, requests};
-use super::model::{Check, Failure, File, Piece, Repo, Said, Stand, State, Way, beginning, end_of_log, one_line, pieces, stand, to_fix};
+use super::model::{Check, Entry, Failure, File, Piece, Repo, Said, Stand, State, Way, beginning, end_of_log, identifier, one_line, pieces, stand, to_fix};
 use super::source::page_of;
 use crate::confirm::{self, Choice, Question};
 use crate::connection::Core;
@@ -179,6 +179,30 @@ pub(super) enum Others {
     OnGitHub,
 }
 
+#[derive(Default)]
+struct Comments {
+    /// The repository whose text is in the field. The number belongs to the tab.
+    here: Option<String>,
+    kept: HashMap<String, String>,
+}
+
+impl Comments {
+    fn turn_to(&mut self, repo: Option<String>, typed: String) -> String {
+        if let Some(before) = self.here.take().filter(|_| !typed.is_empty()) {
+            self.kept.insert(before, typed);
+        }
+        self.here = repo;
+        self.here.as_ref().and_then(|key| self.kept.remove(key)).unwrap_or_default()
+    }
+}
+
+/// What was on the screen when the person asked for help. A new list may arrive before the log.
+struct ToFix {
+    entry: Entry,
+    check: Check,
+    steps: Vec<String>,
+}
+
 pub(super) struct PullDocument {
     pub folder: Folder,
     pub number: u64,
@@ -214,6 +238,7 @@ pub(super) struct PullDocument {
     pub rows: Vec<Row>,
     pub list: ListState,
     pub comment: Entity<TextareaState>,
+    comments: Comments,
     /// The way to merge that was chosen here.
     way: Option<Way>,
     /// What is on its way, and what is to be known if the answer is lost.
@@ -282,6 +307,7 @@ impl PullDocument {
             rows: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, px(300.)),
             comment,
+            comments: Comments::default(),
             way: None,
             doing: None,
             lost: None,
@@ -334,7 +360,7 @@ impl PullDocument {
             busy: self.doing.is_some(),
             lost: self.lost.is_some(),
             here: self.is_here(cx),
-            typed: !self.typed(cx).is_empty(),
+            typed: self.looked.as_ref().is_some_and(|looked| self.comments.here.as_ref() == Some(&looked.repo.key())) && !self.typed(cx).is_empty(),
         })
     }
 
@@ -410,11 +436,15 @@ impl PullDocument {
                 if all {
                     followed(&self.follow).has_listed(now);
                 }
+                if looked.all {
+                    self.steps.read_all();
+                }
                 self.seen = Some(Seen::or_first(self.seen.take(), &looked));
                 self.take_text(&looked);
-                self.take_files(&looked, all);
+                self.take_files(&looked);
                 let entry = looked.detail.entry.clone();
                 (self.looked, self.refused) = (Some(looked), None);
+                self.show_comment(cx);
                 self.settle_lost(cx);
                 self.lay_out(cx);
                 self.read_files(cx);
@@ -434,15 +464,42 @@ impl PullDocument {
         cx.notify();
     }
 
-    /// The state is known again after an answer was lost. When it shows that the change was made, it is as if the answer had come.
+    /// Git and the request can both tell of another repository before the window is free.
+    fn show_comment(&self, cx: &mut Context<Self>) {
+        if self.comments.here == self.looked.as_ref().map(|looked| looked.repo.key()) {
+            return;
+        }
+        let (this, window) = (cx.weak_entity(), self.window);
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    let repo = this.looked.as_ref().map(|looked| looked.repo.key());
+                    if this.comments.here != repo {
+                        let typed = this.comment.read(cx).value().to_string();
+                        let text = this.comments.turn_to(repo, typed);
+                        this.comment.update(cx, |field, cx| field.set_value(text, window, cx));
+                        cx.notify();
+                    }
+                });
+            });
+        });
+    }
+
+    /// The state can show a merge but not who merged or how.
     fn settle_lost(&mut self, cx: &mut Context<Self>) {
         let Some(lost) = self.lost.take() else { return };
-        if self.looked.as_ref().is_some_and(|looked| lost.was_made(looked)) {
+        if self.looked.as_ref().is_some_and(|looked| lost.repo == looked.repo.key() && lost.was_made(looked)) {
             self.trouble = None;
-            let (this, window) = (cx.weak_entity(), self.window);
-            cx.defer(move |cx| {
-                let _ = window.update(cx, |_, window, cx| this.update(cx, |this, cx| this.done(lost, window, cx)));
-            });
+            match lost.act {
+                Act::Merge { .. } | Act::Close => self.read_list(false, cx),
+                Act::Comment(text) => {
+                    let (this, window) = (cx.weak_entity(), self.window);
+                    cx.defer(move |cx| {
+                        let _ = window.update(cx, |_, window, cx| this.update(cx, |this, cx| this.sent_comment(&lost.repo, &text, window, cx)));
+                    });
+                }
+                Act::Checkout => {}
+            }
         }
     }
 
@@ -460,13 +517,13 @@ impl PullDocument {
     }
 
     /// The files are those of a commit against a branch. Those that could not be read are tried again when all of the request is read.
-    fn take_files(&mut self, looked: &Looked, all: bool) {
+    fn take_files(&mut self, looked: &Looked) {
         let of = (looked.sha.clone(), looked.detail.entry.base.clone());
         if self.files_of != of {
             (self.files_of, self.others, self.reading_files) = (of, Others::Come, None);
             self.files = looked.detail.files.clone();
             self.marked_file = 0;
-        } else if all && self.others == Others::Failed {
+        } else if looked.all && self.others == Others::Failed {
             self.others = Others::Come;
         }
     }
@@ -483,6 +540,7 @@ impl PullDocument {
         self.said.clear();
         self.rows.clear();
         self.list.reset(0);
+        self.show_comment(cx);
         cx.emit(DocumentEvent::Changed);
     }
 
@@ -527,38 +585,28 @@ impl PullDocument {
         if self.files.len() >= wanted || self.others != Others::Come || self.reading_files.is_some() {
             return;
         }
-        let (number, repo) = (self.number, looked.repo.clone());
         // Only whole pages are gone on from.
-        let mut page = self.files.len() / super::gh::PAGE + 1;
+        let page = self.files.len() / super::gh::PAGE + 1;
+        let asking = github.files(self.number, looked.repo.clone(), page, looked.sha.clone());
         self.reading_files = Some(cx.spawn(async move |this, cx| {
-            loop {
-                let answer = github.files(number, repo.clone(), page).await;
-                let goes_on = this.update(cx, |this, cx| {
-                    let (more, failed) = match answer {
-                        Ok((files, more)) if !files.is_empty() => {
+            let answer = asking.await;
+            let _ = this.update(cx, |this, cx| {
+                this.reading_files = None;
+                match answer {
+                    Ok(files) => {
+                        if !files.is_empty() {
                             this.files.truncate((page - 1) * super::gh::PAGE);
                             this.files.extend(files);
-                            (more && page < super::gh::FILE_PAGES, false)
                         }
-                        answer => (false, answer.is_err()),
-                    };
-                    if !more {
-                        this.reading_files = None;
-                        this.others = match () {
-                            () if failed => Others::Failed,
-                            // It lists three thousand at most.
-                            () if this.files.len() < wanted => Others::OnGitHub,
-                            () => Others::Come,
-                        };
+                        if this.files.len() < wanted {
+                            this.others = Others::OnGitHub;
+                        }
                     }
-                    this.lay_out(cx);
-                    more
-                });
-                if !goes_on.unwrap_or(false) {
-                    return;
+                    Err(Refusal::Moved) => return this.read(cx),
+                    Err(_) => this.others = Others::Failed,
                 }
-                page += 1;
-            }
+                this.lay_out(cx);
+            });
         }));
     }
 
@@ -582,7 +630,10 @@ impl PullDocument {
             let task = cx.spawn(async move |this, cx| {
                 let answer = asking.await;
                 let _ = this.update(cx, |this, cx| {
-                    this.steps.end(run, answer.unwrap_or_default());
+                    match answer {
+                        Ok(steps) => this.steps.end(run, steps),
+                        Err(_) => this.steps.failed(run),
+                    }
                     this.reading_steps.remove(&run);
                     this.read_steps(by_itself, cx);
                     this.list.remeasure();
@@ -624,17 +675,24 @@ impl PullDocument {
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(looked) = self.looked.as_ref().filter(|_| self.may(cx).close) else { return };
+        let named = Named::of(looked, self.way(cx));
+        let entry = &looked.detail.entry;
+        let repo = identifier(&looked.repo.name);
+        let branches = format!("{} → {}", identifier(&entry.head), identifier(&entry.base));
+        let note = t(cx, "Its commits stay on the branch, and it can be opened again on GitHub.");
         let question = Question {
             title: t_with(cx, "Close pull request #{{number}} without merging", &[("number", Arg::Str(&self.number.to_string()))]),
-            about: format!("{}\n{}", one_line(&looked.detail.entry.title), t(cx, "Its commits stay on the branch, and it can be opened again on GitHub."))
-                .into(),
+            about: format!("{}\n{repo}\n{branches}\n{note}", one_line(&entry.title)).into(),
             confirm: t(cx, "Close without merging"),
             look: ButtonVariant::Danger,
         };
         let this = cx.weak_entity();
         confirm::ask(question, window, cx, move |window, cx| {
             let _ = this.update(cx, |this, cx| {
-                if this.may(cx).close {
+                if let Some(refusal) = named.refuse_close(this.looked.as_ref(), this.may(cx)) {
+                    this.refuse(&refusal, cx);
+                    this.read(cx);
+                } else {
                     this.act(Doing::Closing, Act::Close, window, cx);
                 }
             });
@@ -692,10 +750,19 @@ impl PullDocument {
         cx.notify();
     }
 
+    /// What was typed since then is another comment.
+    fn sent_comment(&mut self, repo: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.comments.here.as_deref() == Some(repo) && self.typed(cx) == text {
+            self.comment.update(cx, |comment, cx| comment.set_value("", window, cx));
+        } else if self.comments.kept.get(repo).is_some_and(|kept| kept.trim() == text) {
+            self.comments.kept.remove(repo);
+            cx.emit(DocumentEvent::Changed);
+        }
+    }
+
     fn done(&mut self, sent: Lost, window: &mut Window, cx: &mut Context<Self>) {
         match sent.act {
-            // What was typed since then is another comment.
-            Act::Comment(sent) if self.typed(cx) == sent => self.comment.update(cx, |comment, cx| comment.set_value("", window, cx)),
+            Act::Comment(text) => self.sent_comment(&sent.repo, &text, window, cx),
             Act::Merge { way, .. } => {
                 BenchPrefs::update(cx, |prefs| {
                     prefs.merge_ways.insert(sent.repo, way);
@@ -708,7 +775,7 @@ impl PullDocument {
     }
 
     fn read_list(&self, anew: bool, cx: &mut Context<Self>) {
-        if let Some(about) = self.about.clone() {
+        if let Some(about) = self.requests.read(cx).for_list(self.held.is_some(), self.about.as_ref()) {
             self.requests.update(cx, |requests, cx| requests.read(about, anew, cx));
         }
     }
@@ -716,8 +783,13 @@ impl PullDocument {
     /// Writes into the message field what failed, for the person to send. The end of the log is read for it first, where there is one.
     pub fn fix(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some((github, looked)) = self.github().zip(self.looked.as_ref()).filter(|_| self.fixing.is_none()) else { return };
-        let Some(job) = self.check(id).and_then(|check| check.job).map(|(_, job)| job).filter(|job| !self.logs.contains_key(job)) else {
-            return self.ask_to_fix(id, window, cx);
+        let Some(check) = self.check(id).cloned() else { return };
+        cx.emit(DocumentEvent::Kept);
+        let job = check.job.map(|(_, job)| job);
+        let steps = job.map(|job| self.steps.of(job).to_vec()).unwrap_or_default();
+        let fix = ToFix { entry: looked.detail.entry.clone(), check, steps };
+        let Some(job) = job.filter(|job| !self.logs.contains_key(job)) else {
+            return self.ask_to_fix(fix, window, cx);
         };
         let (reading, asked) = (github.log(job, looked.repo.clone()), place(window, cx));
         // The line may break under a very long log. It is not asked for a second time, and the message says what else is known.
@@ -732,7 +804,7 @@ impl PullDocument {
                 this.fixing = None;
                 this.logs.insert(job, lines);
                 if place(window, cx) == asked {
-                    this.ask_to_fix(id, window, cx);
+                    this.ask_to_fix(fix, window, cx);
                 } else {
                     // The log is kept, so the next press writes at once.
                     let words = t(cx, "You have gone to another conversation, so nothing was written there. Press “Fix with Coy” again to write it here.");
@@ -748,13 +820,11 @@ impl PullDocument {
         cx.notify();
     }
 
-    fn ask_to_fix(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_to_fix(&mut self, fix: ToFix, window: &mut Window, cx: &mut Context<Self>) {
         self.trouble.take_if(|trouble| trouble.is_of_message);
-        let (Some(looked), Some(check)) = (&self.looked, self.check(id)) else { return };
-        let job = check.job.map(|(_, job)| job);
-        let steps = job.map(|job| self.steps.of(job)).unwrap_or_default();
-        let lines = job.and_then(|job| self.logs.get(&job)).map(Vec::as_slice).unwrap_or_default();
-        let words = to_fix(&cx.global::<I18n>().0, &looked.detail.entry, &Failure { check, steps, lines }, self.is_here(cx));
+        let lines = fix.check.job.and_then(|(_, job)| self.logs.get(&job)).map(Vec::as_slice).unwrap_or_default();
+        let failure = Failure { check: &fix.check, steps: &fix.steps, lines };
+        let words = to_fix(&cx.global::<I18n>().0, &fix.entry, &failure, self.is_here(cx));
         to_prompt(ForPrompt::Lines(words), window, cx);
         cx.notify();
     }
@@ -913,7 +983,7 @@ impl Document for PullDocument {
     }
 
     fn unsaved(&self, cx: &App) -> bool {
-        !self.typed(cx).is_empty()
+        !self.typed(cx).is_empty() || self.comments.kept.values().any(|text| !text.trim().is_empty())
     }
 
     fn menu(&mut self, menu: PopupMenu, _: &mut Window, cx: &mut Context<Self>) -> PopupMenu {
@@ -921,7 +991,7 @@ impl Document for PullDocument {
     }
 
     fn closing(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Closing {
-        if self.typed(cx).is_empty() {
+        if !self.unsaved(cx) {
             return Closing::Now;
         }
         Closing::ask(Question {
@@ -978,7 +1048,22 @@ mod tests {
         let check = |(id, went): &(u64, Went)| Check { id: *id, name: id.to_string(), went: *went, url: String::new(), job: None, title: None, took: None };
         let entry = Entry { number: 7, checks: Tally { total, ..Tally::default() }, ..Entry::default() };
         let detail = Detail { entry, changed_files: files, timeline: vec![Said::default(); said], ..Detail::default() };
-        Looked { sha: "a".into(), listed: detail.entry.checks, detail, checks: checks.iter().map(check).collect(), repo: Repo::default() }
+        Looked { all: true, sha: "a".into(), listed: detail.entry.checks, detail, checks: checks.iter().map(check).collect(), repo: Repo::default() }
+    }
+
+    #[test]
+    fn a_comment_stays_with_its_repository() {
+        let mut comments = Comments::default();
+        let repo = |host: &str, name: &str| Some(Repo { host: host.into(), name: name.into(), ..Repo::default() }.key());
+        let here = repo("github.com", "o/n");
+        let other = repo("github.com", "o/m");
+        let elsewhere = repo("git.example", "o/n");
+        assert_eq!(comments.turn_to(here.clone(), String::new()), "");
+        assert_eq!(comments.turn_to(other.clone(), "  mine\n".into()), "");
+        assert_eq!(comments.turn_to(None, "another".into()), "");
+        assert_eq!(comments.turn_to(elsewhere, String::new()), "");
+        assert_eq!(comments.turn_to(here, "third".into()), "  mine\n");
+        assert_eq!(comments.turn_to(other, String::new()), "another");
     }
 
     #[test]
