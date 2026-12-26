@@ -311,6 +311,9 @@ impl Link {
         let mut line = serde_json::to_vec(&message).map_err(|_| failed())?;
         line.push(b'\n');
         if line.len() > LIMIT {
+            if message["type"] == "open" {
+                return Err(EngineError("the address is too long to open in Gecko".into()));
+            }
             return Ok(());
         }
         if self.closed() {
@@ -388,6 +391,17 @@ mod tests {
         for broken in [r#"{"page":1"#, r#"{"page":0}"#, r#"{"page":2,"type":"caret"}"#] {
             assert!(decode(broken.as_bytes(), 1).is_err());
         }
+    }
+
+    #[test]
+    fn an_overlong_open_fails_without_issuing_a_page() {
+        let link = Link::new(Proxy::default(), Arc::new(|| {})).unwrap();
+        let open = |url: &str| link.say(serde_json::json!({"type":"open","page":1,"url":url}));
+        assert!(open(&"x".repeat(LIMIT)).is_err());
+        assert_eq!(link.next_page(), 1);
+        open("about:blank").unwrap();
+        assert_eq!(link.next_page(), 2);
+        assert!(!link.closed());
     }
 
     #[test]
