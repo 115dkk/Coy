@@ -4,7 +4,7 @@ Each folder is the crates.io release named below with a Coy change marked `// Co
 
 | Folder        | Release             | Licence | Change                                                                                                                                                                                                                                                       |
 | ------------- | ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `servo-fonts` | `servo-fonts` 0.9.0 | MPL-2.0 | On Windows a font family is found by its name in any language (see "Names of fonts" below).                                                                                                                                                                  |
+| `servo-fonts` | `servo-fonts` 0.9.0 | MPL-2.0 | On Windows a font family is found by its name in any language (see "Names of fonts" below). On Linux the system says which font has a letter that a page's fonts lack.                                                                                       |
 | `servo-net`   | `servo-net` 0.9.0   | MPL-2.0 | A program may set a rule for the addresses that a page's load connects to (see "The rule for addresses" below). A redirect is told by the address that it leads to (see "Redirects"). The program hears why a page could not be loaded (see "Failed loads"). |
 
 The Mozilla Public License covers each file by itself, Coy's new one among them, and every one of them says so in its head. Whoever gets the engine is told where these sources are: in `LICENSES/rust-crates-engine-NOTICE.txt`, which lies in every release, and in `NOTICE.md`.
@@ -14,6 +14,10 @@ The Mozilla Public License covers each file by itself, Coy's new one among them,
 Servo lists the font families of Windows by their names in the language of the system, and looks each up by the one name that a page or its own list of fallbacks has. For Korean letters that list says `Malgun Gothic`. A Korean Windows calls the family `맑은 고딕`, so nothing was found, and every letter that the page's own fonts lacked was an empty box (seen by the owner on 2026-12-25; Servo has a note of it, "Issue #188"). The same holds for the Japanese and Chinese fonts of those systems.
 
 `system_font_service.rs` asks Windows now for a name that is not in the list, and DirectWrite knows each family by all of its names (`has_family` in `platform/windows/font_list.rs`, with the test).
+
+On Linux Servo has a list of names as well, and for Korean the list has two of Noto's fonts. A system with another Korean font, such as Nanum
+Gothic, showed boxes. `fallback_font_families` in `platform/freetype/font_list.rs` asks fontconfig now which family has the letter, after the
+names that Servo knows. So it also finds the fonts that lie beside the engine (`coy-engine-fence`, `linux/fonts.rs`).
 
 ## The rule for addresses
 
@@ -46,5 +50,5 @@ In place of a page that could not be loaded Servo shows one of its own, in Engli
 
 - Whether anything else connects: `TcpStream`, `UdpSocket` and `lookup_host` in all crates of Servo. WebRTC and the server for developer tools do, and are switched off by default.
 - `cargo test -p servo-net` in the folder above, which needs neither SpiderMonkey nor a display. It loads a picture and a web socket by all of Servo's own way there, with the rule and without, and follows a redirect, and loads pages that are not there. What comes of a page is in the self test of `coy-engine` (`reach`).
-- `cargo test -p servo-fonts` on Windows, for the names of fonts.
+- `cargo test -p servo-fonts` on Windows and on Linux, for the names of fonts and for the letters that a font lacks.
 - The releases' own tests are left out, and with them the crates and fonts that they need.

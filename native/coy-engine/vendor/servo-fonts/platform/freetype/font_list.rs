@@ -2,21 +2,24 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
 use std::ptr;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use fontconfig_sys::constants::{
-    FC_FAMILY, FC_FILE, FC_FONTFORMAT, FC_INDEX, FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_OBLIQUE,
+    FC_CHARSET, FC_FAMILY, FC_FILE, FC_FONTFORMAT, FC_INDEX, FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_OBLIQUE,
     FC_WEIGHT, FC_WEIGHT_BOLD, FC_WEIGHT_EXTRABLACK, FC_WEIGHT_REGULAR, FC_WIDTH,
     FC_WIDTH_CONDENSED, FC_WIDTH_EXPANDED, FC_WIDTH_EXTRACONDENSED, FC_WIDTH_EXTRAEXPANDED,
     FC_WIDTH_NORMAL, FC_WIDTH_SEMICONDENSED, FC_WIDTH_SEMIEXPANDED, FC_WIDTH_ULTRACONDENSED,
     FC_WIDTH_ULTRAEXPANDED,
 };
 use fontconfig_sys::{
-    FcChar8, FcConfigGetCurrent, FcConfigGetFonts, FcConfigSubstitute, FcDefaultSubstitute,
+    FcChar8, FcCharSetAddChar, FcCharSetCreate, FcCharSetDestroy, FcCharSetHasChar,
+    FcConfigGetCurrent, FcConfigGetFonts, FcConfigSubstitute, FcDefaultSubstitute,
     FcFontMatch, FcFontSetDestroy, FcFontSetList, FcMatchPattern, FcNameParse, FcObjectSetAdd,
-    FcObjectSetCreate, FcObjectSetDestroy, FcPattern, FcPatternAddString, FcPatternCreate,
-    FcPatternDestroy, FcPatternGetInteger, FcPatternGetString, FcResultMatch, FcSetSystem,
+    FcObjectSetCreate, FcObjectSetDestroy, FcPattern, FcPatternAddCharSet, FcPatternAddString,
+    FcPatternCreate, FcPatternDestroy, FcPatternGetCharSet, FcPatternGetInteger, FcPatternGetString, FcResultMatch, FcSetSystem,
 };
 use fonts_traits::{FontTemplate, FontTemplateDescriptor, LocalFontIdentifier};
 use icu_locale_core::subtags::language;
@@ -174,6 +177,67 @@ where
     }
 }
 
+/// Coy: the family that the person's system has for a letter, by fontconfig, whatever its name is.
+fn family_with(character: char) -> Option<&'static str> {
+    type Known = HashMap<char, Option<&'static str>>;
+    static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
+    // A name is kept for good. There are no more of them than the system has families.
+    static NAMES: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
+
+    if let Some(known) = KNOWN.lock().unwrap_or_else(PoisonError::into_inner).get(&character) {
+        return *known;
+    }
+    let found = ask_for_family_with(character).map(|name| {
+        let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+        names.get(name.as_str()).copied().unwrap_or_else(|| {
+            let name: &'static str = Box::leak(name.into_boxed_str());
+            names.insert(name);
+            name
+        })
+    });
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    // A page may have every letter there is on it.
+    if known.len() >= 1 << 14 {
+        known.clear();
+    }
+    known.insert(character, found);
+    found
+}
+
+fn ask_for_family_with(character: char) -> Option<String> {
+    let charset_name = FC_CHARSET.as_ptr() as *mut c_char;
+    // SAFETY: each object is made and destroyed here. What is read out of a pattern belongs to it and is copied before it goes.
+    unsafe {
+        let pattern = FcNameParse(c"sans-serif:scalable=true".as_ptr() as *mut FcChar8);
+        let wanted = FcCharSetCreate();
+        if pattern.is_null() || wanted.is_null() {
+            return None;
+        }
+        FcCharSetAddChar(wanted, character as u32);
+        FcPatternAddCharSet(pattern, charset_name, wanted);
+        FcCharSetDestroy(wanted);
+        FcConfigSubstitute(ptr::null_mut(), pattern, FcMatchPattern);
+        FcDefaultSubstitute(pattern);
+
+        let mut result = 0;
+        let best = FcFontMatch(ptr::null_mut(), pattern, &mut result);
+        FcPatternDestroy(pattern);
+        if best.is_null() {
+            return None;
+        }
+        let (mut has, mut name) = (ptr::null_mut(), ptr::null_mut());
+        // It names the best there is, which may not have the letter either.
+        let family = (FcPatternGetCharSet(best, charset_name, 0, &mut has) == FcResultMatch &&
+            FcCharSetHasChar(has, character as u32) != 0 &&
+            FcPatternGetString(best, FC_FAMILY.as_ptr() as *mut c_char, 0, &mut name) ==
+                FcResultMatch)
+            .then(|| CStr::from_ptr(name as *const c_char).to_str().ok().map(str::to_owned))
+            .flatten();
+        FcPatternDestroy(best);
+        family
+    }
+}
+
 // Based on gfxPlatformGtk::GetCommonFallbackFonts() in Gecko
 pub fn fallback_font_families(options: FallbackFontSelectionOptions) -> Vec<&'static str> {
     let mut families = Vec::new();
@@ -208,6 +272,9 @@ pub fn fallback_font_families(options: FallbackFontSelectionOptions) -> Vec<&'st
             _ => {},
         }
     }
+
+    // Coy: the names above are all that Servo knows, and for Korean those are two of Noto's.
+    families.extend(family_with(options.character));
 
     families.push("DejaVu Serif");
     families.push("FreeSerif");
@@ -330,4 +397,28 @@ fn font_weight_from_fontconfig_pattern(pattern: *mut FcPattern) -> Option<FontWe
 
     let mapped_weight = map_platform_values_to_style_values(&mapping, weight as f64);
     Some(FontWeight::from_float(mapped_weight as f32))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Coy: a system whose only Korean font is none that Servo knows by name.
+    #[test]
+    fn a_letter_is_found_in_whatever_font_of_the_system_has_it() {
+        let fonts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../desktop/assets/fonts");
+        let settings = std::env::temp_dir().join(format!("coy-fonts-{}.conf", std::process::id()));
+        std::fs::write(&settings, format!("<fontconfig><dir>{fonts}</dir></fontconfig>")).unwrap();
+        // SAFETY: it is the only test of this crate on this system, and nothing has asked fontconfig before.
+        unsafe { std::env::set_var("FONTCONFIG_FILE", &settings) };
+        let families = |character| {
+            fallback_font_families(FallbackFontSelectionOptions { character, ..Default::default() })
+        };
+        let known = families('\u{e000}');
+        for korean in ['가', '힣', '가'] {
+            let found: Vec<_> = families(korean).into_iter().filter(|name| !known.contains(name)).collect();
+            assert!(found.iter().any(|name| ["Pretendard", "Coy Mono", "Sarasa Mono K"].contains(name)), "{found:?}");
+        }
+        std::fs::remove_file(settings).unwrap();
+    }
 }
