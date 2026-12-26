@@ -234,7 +234,8 @@ impl Shell {
                     let (title, place, own, goes_on) = (title.clone(), place.clone(), own.clone(), goes_on.clone());
                     Tooltip::element(move |_, cx| {
                         let app = AppTheme::global(cx);
-                        let lines = v_flex().text_size(app.font_meta).text_color(app.text_muted).child(place.clone()).children(own.clone()).children(goes_on.clone());
+                        let more = [own.clone(), goes_on.clone().map(SharedString::from)].into_iter().flatten();
+                        let lines = v_flex().text_size(app.font_meta).text_color(app.text_muted).child(place.clone()).children(more);
                         v_flex().max_w(px(360.)).child(title.clone()).child(lines)
                     })
                     .build(window, cx)

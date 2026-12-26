@@ -392,7 +392,13 @@ pub fn stopped(strings: &Strings, failure: &Failure, stop: &Stop, called: Option
             // Of the refusals only one for too many requests passes.
             let bare = if bare == "The provider rejected this request" { LIMITING } else { bare };
             let known = [bare, bare.split_once(" (").map_or(bare, |(sentence, _)| sentence)].into_iter().find(|sentence| PASSING.contains(sentence));
-            let advice = ["Try again in a moment.", "Try again in a moment, or switch to another model.", "Review the details, then try again."];
+            // How long the provider wants one to wait is the one that says more than the button.
+            let advice = [
+                "Try again in a moment.",
+                "Try again in a moment, or switch to another model.",
+                "Check the connection, then try again.",
+                "Review the details, then try again.",
+            ];
             let advice = advice.contains(&failure.recovery.as_str());
             let failed = |summary: &str| {
                 let recovery = if advice { String::new() } else { failure.recovery.clone() };
@@ -608,6 +614,8 @@ mod tests {
         assert_eq!(busy, ("프로바이더 서버가 혼잡합니다.".to_owned(), None));
         let many = said("rate_limited", 429, "The provider rejected this request (HTTP 429)", "Anthropic OAuth API 429 request rejected retryAfter=37s", None);
         assert_eq!(many.0, "프로바이더에서 일시적으로 요청을 제한하고 있습니다.");
+        let unreached = said("transient", 0, "Could not reach the provider (ENOTFOUND).", "getaddrinfo ENOTFOUND api.anthropic.com", None);
+        assert_eq!(unreached.0, "프로바이더에 연결할 수 없습니다.");
     }
 
     #[test]
