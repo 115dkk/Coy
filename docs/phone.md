@@ -20,17 +20,19 @@ Pairing turns on phone access. Return to your usual desktop. You can close the d
 
 ## From another network
 
-Pair at home first. To use mobile data or another Wi-Fi network, leave the phone connected to Coy and turn on access from other networks in **Settings → Phone** on the PC. This lets the Internet reach Coy's port. Only a phone that has already paired can get in. A new phone still has to pair at home.
+Pair at home first. To use mobile data or another Wi-Fi network, leave the phone connected to Coy and turn on **Connect from other networks** in **Settings → Phone** on the PC. This lets the Internet reach Coy's port. The switch is there once a phone is paired and **Let phones connect** is on. Only a phone that has already paired can get in. A new phone still has to pair at home.
+
+How the way is opened stands under **Connection details** on the same page:
 
 - **Automatic** asks the router to forward a TCP port. Coy renews the mapping while it is in use and asks the router to remove it when you turn access off.
-- **Forward a port** is for a port you have already forwarded to Coy's port on the PC. Enter the outside port. Coy asks a public STUN server for your public IPv4 address. You remove the forwarding rule yourself.
+- **Port forwarding** is for a port you have already forwarded to Coy's port on the PC. Enter the outside port. Coy asks a public STUN server for your public IPv4 address. You remove the forwarding rule yourself.
 - **Fixed address** is for an address you know, such as `home.iptime.org:22690`. Include the outside port. A name that follows your router's address helps when the address changes. The phone looks it up each time it connects. You still need a way through the router.
 
 Wait for the address to appear. Then turn off Wi-Fi on the phone and try over mobile data. An open port alone does not tell you that the phone can get through. The time of the last connection from outside tells you when a paired phone actually got in.
 
-If another router stands in front of yours, you may need to forward a port on both. If your provider shares a public address among customers, try a VPN such as Tailscale on both devices instead. With that VPN you can leave access from other networks off. A global IPv6 address can also work if the firewall lets the phone through.
+If another router stands in front of yours, you may need to forward a port on both and choose **Port forwarding**. If your provider shares a public address among customers, try a VPN such as Tailscale on both devices instead. With that VPN you can leave access from other networks off. A global IPv6 address can also work if the firewall lets the phone through.
 
-The phone learns new addresses while connected. If the PC's address changes while you are away, you may have to connect at home again. Turning off access from other networks leaves home connections alone.
+The phone learns new addresses while connected. If the PC's address changes while you are away, you may have to connect at home again. Turning off access from other networks leaves home connections alone. It also goes off when you remove the last phone in **Settings → Phone**.
 
 ## Files from an agent
 
