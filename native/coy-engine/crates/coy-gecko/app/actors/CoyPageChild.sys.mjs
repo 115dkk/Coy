@@ -1,3 +1,80 @@
+import { NetUtil } from 'resource://gre/modules/NetUtil.sys.mjs';
+
+const iconLimit = 512 * 1024;
+
+// Let Gecko apply the document's image policy, mixed content checks and cookie rules, including on redirects.
+function iconChannel(doc, link, url) {
+  const node = link ?? doc;
+  const principal = doc.nodePrincipal;
+  const load = Ci.nsILoadInfo;
+  let flags = link?.crossOrigin == null ? load.SEC_ALLOW_CROSS_ORIGIN_INHERITS_SEC_CONTEXT : load.SEC_REQUIRE_CORS_INHERITS_SEC_CONTEXT;
+  if (link?.crossOrigin === 'use-credentials') flags |= load.SEC_COOKIES_INCLUDE;
+  const channel = Services.io.newChannelFromURI(Services.io.newURI(url), node, principal, principal,
+    flags | load.SEC_DISALLOW_SCRIPT, Ci.nsIContentPolicy.TYPE_INTERNAL_IMAGE_FAVICON);
+  channel.loadGroup = doc.documentLoadGroup;
+  channel.loadFlags |= Ci.nsIRequest.LOAD_BACKGROUND;
+  if (channel instanceof Ci.nsIHttpChannel) {
+    const referrer = Cc['@mozilla.org/referrer-info;1'].createInstance(Ci.nsIReferrerInfo);
+    if (link) referrer.initWithElement(link);
+    else referrer.initWithDocument(doc);
+    channel.referrerInfo = referrer;
+    channel.QueryInterface(Ci.nsIHttpChannelInternal).blockAuthPrompt = true;
+  }
+  return channel;
+}
+
+function readIcon(channel) {
+  return new Promise((resolve, reject) => {
+    let bytes = 0;
+    const parts = [];
+    channel.asyncOpen({
+      onStartRequest(request) {
+        request.QueryInterface(Ci.nsIChannel);
+        if (request.contentLength > iconLimit || (request instanceof Ci.nsIHttpChannel && !request.requestSucceeded)) {
+          request.cancel(Cr.NS_BINDING_ABORTED);
+        }
+      },
+      onDataAvailable(request, stream, offset, count) {
+        bytes += count;
+        if (bytes > iconLimit) return request.cancel(Cr.NS_BINDING_ABORTED);
+        parts.push(NetUtil.readInputStream(stream, count));
+      },
+      onStopRequest(request, status) {
+        if (!Components.isSuccessCode(status) || !bytes || bytes > iconLimit) return reject();
+        resolve(new Blob(parts, { type: request.QueryInterface(Ci.nsIChannel).contentType }));
+      },
+    });
+  });
+}
+
+async function drawIcon(win, blob) {
+  let image;
+  if (blob.type === 'image/svg+xml') {
+    // ImageBitmap cannot decode SVG in this ESR. Only load it as an image, never as a scriptable document.
+    const reader = new FileReader();
+    const src = await new Promise((resolve, reject) => {
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    image = new win.Image();
+    image.src = src;
+    await image.decode();
+  } else {
+    image = await win.createImageBitmap(blob);
+  }
+  try {
+    const canvas = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+    const ratio = Math.min(1, 32 / image.width, 32 / image.height);
+    canvas.width = Math.max(1, Math.round(image.width * ratio));
+    canvas.height = Math.max(1, Math.round(image.height * ratio));
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  } finally {
+    image.close?.();
+  }
+}
+
 // A child lives for one document. Never give its scripts access to chrome, the
 // control connection or the paths returned by the desktop's file picker.
 export class CoyPageChild extends JSWindowActorChild {
@@ -21,14 +98,19 @@ export class CoyPageChild extends JSWindowActorChild {
       case 'pageshow': case 'DOMContentLoaded':
         if (this.top) this.icon();
         return this.extent();
-      case 'pagehide': return this.sendAsyncMessage('dismiss');
+      case 'pagehide':
+        this.iconRequest?.cancel(Cr.NS_BINDING_ABORTED);
+        this.iconRequest = null;
+        this.lastIcon = null;
+        return this.sendAsyncMessage('dismiss');
       case 'DOMLinkAdded': case 'DOMLinkChanged':
         if (this.top) this.icon();
         return;
       case 'MozAfterPaint': {
         const { left, top, right, bottom } = event.boundingClientRect;
         if (this.top && right > left && bottom > top) {
-          const zoom = this.browsingContext.fullZoom;
+          // Gecko rounds fullZoom to a whole number of app units per device pixel.
+          const zoom = win.devicePixelRatio;
           this.sendAsyncMessage('damage', { left: left * zoom, top: top * zoom, right: right * zoom, bottom: bottom * zoom });
         }
         return this.extent();
@@ -63,16 +145,34 @@ export class CoyPageChild extends JSWindowActorChild {
     }
   }
 
-  icon() {
+  async icon() {
     const doc = this.document;
-    let icon = doc.querySelector('link[rel~="icon" i]')?.href;
-    if (!icon && /^https?:/.test(doc.URL)) icon = `${doc.location.origin}/favicon.ico`;
-    if (!icon || icon.length > 16384 || !/^(?:https?:|data:image\/)/.test(icon) || icon === this.lastIcon) return;
-    this.sendAsyncMessage('icon', icon);
-    this.lastIcon = icon;
+    if (!/^https?:/.test(doc.URL)) return;
+    const link = doc.querySelector('link[rel~="icon" i]');
+    const url = link?.href || `${doc.location.origin}/favicon.ico`;
+    if (typeof url !== 'string' || url === this.lastIcon) return;
+    this.iconRequest?.cancel(Cr.NS_BINDING_ABORTED);
+    this.iconRequest = null;
+    this.lastIcon = null;
+    if (!/^(?:https?:|data:image\/)/i.test(url) || url.length > (url.startsWith('data:') ? 2 * iconLimit : 65536) || !URL.canParse(url)) return;
+    this.lastIcon = url;
+    let channel;
+    try {
+      channel = iconChannel(doc, link, url);
+      this.iconRequest = channel;
+      const blob = await readIcon(channel);
+      if (this.iconRequest !== channel) return;
+      const png = await drawIcon(this.contentWindow, blob);
+      if (this.iconRequest === channel) this.sendAsyncMessage('icon', png);
+    } catch {
+      // No icon is better than a broken one. The document might also have gone away.
+    } finally {
+      if (this.iconRequest === channel) this.iconRequest = null;
+    }
   }
 
   receiveMessage({ name, data }) {
+    if (name === 'gesture') return this.document.hasValidTransientUserGestureActivation && this.document.hasFocus();
     if (name !== 'scrollTo' || !this.top) return;
     const win = this.contentWindow;
     win.scrollTo({ left: win.scrollMinX + data.x, top: win.scrollMinY + data.y, behavior: 'instant' });
@@ -82,15 +182,15 @@ export class CoyPageChild extends JSWindowActorChild {
   extent(force = false) {
     if (!this.top) return;
     const win = this.contentWindow;
-    const zoom = this.browsingContext.fullZoom;
+    // Extent and scrollTo both count the page's own CSS pixels, not the chrome window's.
     const viewWidth = win.innerWidth;
     const viewHeight = win.innerHeight;
     const extent = {
       x: win.scrollX - win.scrollMinX, y: win.scrollY - win.scrollMinY,
       width: win.scrollMaxX - win.scrollMinX + viewWidth, height: win.scrollMaxY - win.scrollMinY + viewHeight,
-      viewWidth, viewHeight, percent: Math.round(zoom * 100),
+      viewWidth, viewHeight,
     };
-    const key = JSON.stringify(extent);
+    const key = JSON.stringify([this.browsingContext.fullZoom, extent]);
     if (force || key !== this.lastExtent) this.sendAsyncMessage('extent', extent);
     this.lastExtent = key;
   }
@@ -103,8 +203,10 @@ export class CoyPageChild extends JSWindowActorChild {
       if (writes) edits.push('cut');
     }
     const picture = target.closest('img')?.currentSrc;
+    // Unlike getElementBoundingScreenRect, screenX and screenY are in the document's pixels.
+    const ratio = this.contentWindow.devicePixelRatio;
     this.sendQuery('menu', {
-      x: event.screenX, y: event.screenY, link: link?.length <= 65536 ? link : null,
+      x: event.screenX * ratio, y: event.screenY * ratio, link: link?.length <= 65536 ? link : null,
       picture: picture?.length <= 65536 ? picture : null, writes, edits,
     }).catch(() => {}); // The page may already be gone.
   }

@@ -21,7 +21,7 @@ function attachment(channel) {
 export class Pages {
   pages = new Map();
   // Who asked for a window of its own, by its address, until the desktop opens it.
-  askers = new Map();
+  askers = [];
 
   constructor(win, send) {
     this.win = win;
@@ -50,6 +50,8 @@ export class Pages {
       try { why = channel.getResponseHeader('Coy-Why'); } catch { return; }
       if (!['home', 'name', 'refused', 'silent', 'noWay'].includes(why)) return;
       channel.cancel(Cr.NS_BINDING_ABORTED);
+      // The proxy can be quicker than stop. A page opened elsewhere must not replace this one with about:blank.
+      try { if (channel.getResponseHeader('Coy-Elsewhere') === '1') return; } catch {}
       page.missing(channel.URI, why);
     }
   }
@@ -62,9 +64,17 @@ export class Pages {
     } else if (message.type === 'close') {
       this.pages.delete(id);
       page?.close();
+      this.send({ type: 'closed', page: id });
     } else {
       page?.handle(message);
     }
+  }
+
+  fail(id, error) {
+    console.error(error);
+    const page = this.pages.get(id);
+    if (page) page.fail();
+    else this.send({ type: 'failed', page: id, why: 'Gecko could not handle the page.' });
   }
 
   close() {
@@ -114,6 +124,7 @@ class Page {
   visible = false;
   pending = [];
   zoom = 100;
+  scale = 1;
   facts = { title: '', loading: true, icon: null, missing: null };
 
   constructor(owner, open) {
@@ -123,13 +134,24 @@ class Page {
     this.win = Services.ww.openWindow(owner.win, 'chrome://coy/content/page.xhtml', '_blank', 'chrome,dialog=no,resizable', null);
     this.win.addEventListener('load', () => {
       if (this.closed) return;
-      this.win.browserDOMWindow = new Windows(this);
-      this.attach(this.win.document.getElementById('page'));
-      this.frames = new Frames(this);
-      this.resize(open);
-      this.navigate(open.url);
-      for (const message of this.pending) this.handle(message);
-      this.pending = null;
+      try {
+        this.win.browserDOMWindow = new Windows(this);
+        this.attach(this.win.document.getElementById('page'));
+        this.frames = new Frames(this);
+        this.resize(open);
+        this.navigate(open.url);
+        for (const message of this.pending) {
+          try {
+            this.handle(message);
+          } catch (error) {
+            this.owner.fail(this.id, error);
+          }
+        }
+      } catch (error) {
+        this.owner.fail(this.id, error);
+      } finally {
+        this.pending = null;
+      }
     }, { once: true });
   }
 
@@ -143,8 +165,10 @@ class Page {
       fields = { url };
     } else if (type === 'menu') {
       fields = { ...fields, link: address(fields.link), picture: address(fields.picture) };
-    } else if (type === 'facts' && !address(fields.url)) {
-      fields = { ...fields, url: address(URL.parse(fields.url)?.origin) || 'about:blank' };
+    } else if (type === 'facts') {
+      const url = address(fields.url) || address(URL.parse(fields.url)?.origin) || 'about:blank';
+      const icon = address(fields.icon);
+      fields = { ...fields, url, icon: icon?.startsWith('data:image/png;base64,') ? icon : null };
     }
     this.owner.send({ ...fields, type, page: this.id });
   }
@@ -155,18 +179,26 @@ class Page {
     browser.addEventListener('pagetitlechanged', () => this.update());
     browser.addEventListener('DOMWindowClose', event => event.preventDefault());
     browser.addEventListener('oop-browser-crashed', event => {
-      if (event.isTopFrame === false || this.dead) return;
-      this.dead = true;
-      this.questions.close();
-      this.input.close();
-      this.frames.blank(true);
-      this.send('failed', { why: 'The page process ended.' });
+      if (event.isTopFrame !== false && this.browser === browser) this.fail('The page process ended.');
     });
     browser.docShellIsActive = this.visible;
-    browser.fullZoom = this.zoom / 100;
+    browser.fullZoom = this.scale * this.zoom / 100;
     browser.addProgressListener(this);
     this.questions = new Questions(this);
     this.input = new Input(this);
+  }
+
+  fail(why = 'Gecko could not handle the page.') {
+    if (this.closed || this.dead) return;
+    this.dead = true;
+    try {
+      this.questions?.close();
+      this.input?.close();
+      this.frames?.blank(true);
+    } catch (error) {
+      console.error(error);
+    }
+    this.send('failed', { why });
   }
 
   close() {
@@ -186,18 +218,20 @@ class Page {
 
   resize(size) {
     const { width, height, scale } = size;
-    Services.prefs.setCharPref('layout.css.devPixelsPerPx', String(scale));
-    this.win.resizeTo(Math.ceil(width / scale), Math.ceil(height / scale));
+    // The chrome widget stays at one device pixel per pixel, even on a second screen.
+    this.scale = scale;
+    this.win.resizeTo(width, height);
+    if (!this.dead) this.browser.fullZoom = scale * this.zoom / 100;
     this.frames.resize(size);
   }
 
   /** The page wants a window of its own. Which site asked decides what the new one is sent, such as strict cookies. */
   opens(url, asker) {
     const { askers } = this.owner;
-    if (!address(url)) return;
-    askers.delete(address(url));
-    askers.set(address(url), asker);
-    if (askers.size > 32) askers.delete(askers.keys().next().value);
+    url = address(url);
+    // Each announced window needs its own principal, even two for the same address.
+    if (this.closed || this.dead || !url || !asker || askers.length >= 32) return;
+    askers.push({ url, asker });
     this.send('opens', { url });
   }
 
@@ -214,8 +248,9 @@ class Page {
     }
     // An address that no page asked for comes from the person. It is loaded as Firefox loads one from its address bar. With a principal
     // of nobody it would count as a link from another site, and a site with strict cookies would show the person as signed out.
-    const asker = this.owner.askers.get(url);
-    this.owner.askers.delete(url);
+    const { askers } = this.owner;
+    const index = askers.findIndex(request => request.url === url);
+    const asker = index < 0 ? null : askers.splice(index, 1)[0].asker;
     this.browser.loadURI(Services.io.newURI(url), {
       triggeringPrincipal: asker ?? Services.scriptSecurityManager.getSystemPrincipal(),
       loadFlags: replacement ? Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY : 0,
@@ -223,12 +258,14 @@ class Page {
   }
 
   handle(message) {
-    if (!this.frames) return this.pending.push(message);
+    if (!this.frames) return this.pending?.push(message);
     switch (message.type) {
       case 'navigate': return this.navigate(message.url);
+      case 'reload': return this.dead || this.facts.missing ? this.navigate(this.facts.url) : this.browser.reload();
       case 'resize': return this.resize(message);
       case 'visible':
         this.visible = message.on;
+        if (!this.visible) this.input?.stopCopy();
         this.browser.docShellIsActive = this.visible;
         return this.frames.visible(this.visible);
       case 'seen': return this.frames.seen(message.number);
@@ -237,11 +274,10 @@ class Page {
     switch (message.type) {
       case 'back': return this.browser.goBack(false);
       case 'forward': return this.browser.goForward();
-      case 'reload': return this.facts.missing ? this.navigate(this.facts.url) : this.browser.reload();
       case 'stop': return this.browser.stop();
       case 'zoom':
         this.zoom = message.percent;
-        this.browser.fullZoom = message.percent / 100;
+        this.browser.fullZoom = this.scale * message.percent / 100;
         return;
       case 'scrollTo': return this.browser.browsingContext.currentWindowGlobal?.getActor('CoyPage').sendAsyncMessage('scrollTo', message);
       case 'answer': case 'choose': case 'picked': case 'edit': case 'leave': return this.questions.handle(message);

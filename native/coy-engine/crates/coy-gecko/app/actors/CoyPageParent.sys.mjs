@@ -46,17 +46,21 @@ export class CoyPageParent extends JSWindowActorParent {
   receiveMessage({ name, data }) {
     const bc = this.browsingContext;
     const page = lookup(bc.top.embedderElement);
-    if (!page || !this.manager.isCurrentGlobal) return null;
+    if (!page || page.dead || !this.manager.isCurrentGlobal) return null;
     if (name === 'damage' && bc === bc.top) page.frames.painted(data);
-    if (name === 'extent' && bc === bc.top) page.send(name, data);
+    if (name === 'extent' && bc === bc.top) page.send(name, { ...data, percent: page.zoom });
     if (name === 'icon' && bc === bc.top) page.update({ icon: data });
-    if (name === 'cursor' || name === 'leads') page.send(name, data);
+    if (name === 'cursor' || (name === 'leads' && bc === bc.top)) page.send(name, data);
     if (name === 'opens') page.opens(data.url, this.manager.documentPrincipal);
     if (name === 'dismiss') this.dismiss();
     if (name === 'choice' || name === 'menu') {
       this.dismiss();
-      data.x -= page.win.mozInnerScreenX;
-      data.y -= page.win.mozInnerScreenY;
+      data.x = (data.x - page.win.mozInnerScreenX) / page.scale;
+      data.y = (data.y - page.win.mozInnerScreenY) / page.scale;
+      if (name === 'choice') {
+        data.width /= page.scale;
+        data.height /= page.scale;
+      }
       return new Promise(resolve => {
         this.page = page;
         this.id = page.questions.ask(name, data, answer => {
