@@ -360,6 +360,12 @@ async fn a_hook_that_is_not_waited_for_does_not_stand_in_for_one_that_is() {
     let rig = Rig::new();
     rig.own("PreToolUse", &[with(refusing("waited for"), json!({"async": true})), refusing("waited for")]);
     assert_eq!(rig.refusal("s").await.as_deref(), Some("waited for"));
+    // Its word on a failure counts all the same: the program is as little there for the one as for the other.
+    let (leaves, waits) = (missing(json!({"async": true, "onFailure": "block"})), missing(json!({"onFailure": "continue"})));
+    for both in [[leaves.clone(), waits.clone()], [waits, leaves]] {
+        rig.own("PreToolUse", &both);
+        assert!(rig.refusal("s").await.is_some(), "{both:?}");
+    }
 }
 
 /// The hooks file of a project that is not trusted is read first. Its hook does not run, and so it does not take the place of

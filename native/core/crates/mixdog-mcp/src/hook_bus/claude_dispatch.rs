@@ -215,10 +215,9 @@ impl HookBus {
                         Entry::Vacant(first) => drop(first.insert(selected.len())),
                         Entry::Occupied(same) => {
                             let same = &mut selected[*same.get()];
-                            match (waited_for(same.handler), waited_for(handler)) {
-                                (true, false) => {}
-                                (false, true) => (same.group, same.handler, same.on_failure) = (group, handler, on_failure),
-                                _ => same.on_failure = same.on_failure.max(on_failure),
+                            same.on_failure = same.on_failure.max(on_failure);
+                            if waited_for(handler) && !waited_for(same.handler) {
+                                (same.group, same.handler) = (group, handler);
                             }
                             continue;
                         }
