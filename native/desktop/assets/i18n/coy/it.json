@@ -333,6 +333,7 @@
   "Sent by the automation": "Inviato dall’automazione",
   "Stands still until you write": "In attesa del tuo messaggio",
   "Continue when the limit resets": "Continua quando il limite si azzera",
+  "A conversation that a limit stopped goes on by itself.": "Le conversazioni interrotte al raggiungimento di un limite riprendono automaticamente.",
   "Continues at {{time}}": "Continua alle {{time}}",
   "Continues tomorrow at {{time}}": "Continua domani alle {{time}}",
   "Continues {{day}} at {{time}}": "Continua: {{day}}, {{time}}",

@@ -333,6 +333,7 @@
   "Sent by the automation": "Do mục tự động hóa gửi",
   "Stands still until you write": "Tạm dừng đến khi bạn gửi tin nhắn",
   "Continue when the limit resets": "Tiếp tục khi giới hạn được đặt lại",
+  "A conversation that a limit stopped goes on by itself.": "Cuộc trò chuyện bị gián đoạn do đạt giới hạn sẽ tự động tiếp tục.",
   "Continues at {{time}}": "Tiếp tục lúc {{time}}",
   "Continues tomorrow at {{time}}": "Tiếp tục lúc {{time}} ngày mai",
   "Continues {{day}} at {{time}}": "Tiếp tục lúc {{time}}, {{day}}",

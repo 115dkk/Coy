@@ -333,6 +333,7 @@
   "Sent by the automation": "Отправлено автоматизацией",
   "Stands still until you write": "Пауза до вашего сообщения",
   "Continue when the limit resets": "Продолжить после сброса лимита",
+  "A conversation that a limit stopped goes on by itself.": "Беседа, прерванная из-за исчерпания лимита, возобновляется автоматически.",
   "Continues at {{time}}": "Продолжится в {{time}}",
   "Continues tomorrow at {{time}}": "Продолжится завтра в {{time}}",
   "Continues {{day}} at {{time}}": "Продолжится: {{day}}, {{time}}",

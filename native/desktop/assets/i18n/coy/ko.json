@@ -328,6 +328,7 @@
   "Sent by the automation": "자동화가 보냄",
   "Stands still until you write": "메시지를 보낼 때까지 멈춤",
   "Continue when the limit resets": "한도가 풀리면 계속",
+  "A conversation that a limit stopped goes on by itself.": "한도에 걸려 멈춘 대화를 자동으로 이어서 진행합니다.",
   "Continues at {{time}}": "{{time}}에 계속 예정",
   "Continues tomorrow at {{time}}": "내일 {{time}}에 계속 예정",
   "Continues {{day}} at {{time}}": "{{day}} {{time}}에 계속 예정",

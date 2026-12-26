@@ -7,6 +7,7 @@ use gpui_kit::*;
 
 use crate::connection::Core;
 use crate::model_picker::PickerEvent;
+use crate::resume_setting::ResumeSetting;
 use crate::strings::t;
 use crate::theme::AppTheme;
 use crate::usage::UsagePanel;
@@ -14,6 +15,7 @@ use crate::used::UsedPanel;
 
 pub struct UsagePage {
     limits: Entity<UsagePanel>,
+    resume: Entity<ResumeSetting>,
     used: Entity<UsedPanel>,
     on_used: bool,
     scroll: ScrollHandle,
@@ -25,10 +27,12 @@ impl EventEmitter<PickerEvent> for UsagePage {}
 impl UsagePage {
     /// `scroll` moves the page, which both tabs share.
     pub fn new(core: Option<Core>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
-        UsagePage { limits: cx.new(UsagePanel::new), used: cx.new(|cx| UsedPanel::new(core, cx)), on_used: false, scroll }
+        let resume = cx.new(|cx| ResumeSetting::new(core.clone(), cx));
+        UsagePage { limits: cx.new(UsagePanel::new), resume, used: cx.new(|cx| UsedPanel::new(core, cx)), on_used: false, scroll }
     }
 
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+        self.resume.update(cx, |setting, cx| setting.set_core(core.clone(), cx));
         self.used.update(cx, |panel, cx| panel.set_core(core, cx));
         self.shown(cx);
     }
@@ -40,7 +44,10 @@ impl UsagePage {
                 cx.emit(PickerEvent::Opened);
                 self.used.update(cx, |panel, cx| panel.read(cx));
             }
-            false => self.limits.update(cx, |panel, cx| panel.shown(cx)),
+            false => {
+                self.limits.update(cx, |panel, cx| panel.shown(cx));
+                self.resume.update(cx, ResumeSetting::read);
+            }
         }
     }
 
@@ -69,7 +76,10 @@ impl Render for UsagePage {
             .children([Tab::new().label(t(cx, "Remaining limits")), Tab::new().label(t(cx, "Usage history"))]);
         let (told, shown) = match self.on_used {
             true => (self.used.update(cx, |panel, cx| panel.periods(&app, cx)), self.used.clone().into_any_element()),
-            false => (self.limits.update(cx, |panel, cx| panel.refresh(&app, cx)), self.limits.clone().into_any_element()),
+            false => {
+                let shown = v_flex().w_full().gap(px(24.)).child(self.limits.clone()).child(self.resume.clone());
+                (self.limits.update(cx, |panel, cx| panel.refresh(&app, cx)), shown.into_any_element())
+            }
         };
         let line = h_flex().w_full().flex_wrap().justify_between().gap(px(12.)).child(tabs).child(told);
         v_flex().w_full().gap(px(20.)).child(line).child(shown)

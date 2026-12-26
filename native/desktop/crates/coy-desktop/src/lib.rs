@@ -67,6 +67,7 @@ pub mod provider_model;
 pub mod providers;
 pub mod question;
 pub mod quick_open;
+pub mod resume_setting;
 pub mod retention;
 pub mod rewind;
 pub mod rows;

@@ -333,6 +333,7 @@
   "Sent by the automation": "由自动化发送",
   "Stands still until you write": "已暂停，等待你发送消息",
   "Continue when the limit resets": "额度重置后继续",
+  "A conversation that a limit stopped goes on by itself.": "因达到限额而中断的对话会自动继续。",
   "Continues at {{time}}": "将于 {{time}} 继续",
   "Continues tomorrow at {{time}}": "将于明天 {{time}} 继续",
   "Continues {{day}} at {{time}}": "将于{{day}} {{time}} 继续",

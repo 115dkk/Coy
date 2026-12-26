@@ -333,6 +333,7 @@
   "Sent by the automation": "自動化が送信",
   "Stands still until you write": "メッセージの送信待ち",
   "Continue when the limit resets": "上限がリセットされたら続行",
+  "A conversation that a limit stopped goes on by itself.": "上限に達して中断した会話を自動的に再開します。",
   "Continues at {{time}}": "{{time}}に続行します",
   "Continues tomorrow at {{time}}": "明日 {{time}}に続行します",
   "Continues {{day}} at {{time}}": "{{day}} {{time}}に続行します",
