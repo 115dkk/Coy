@@ -159,9 +159,9 @@ These are medians of one guard that does the same in each language, on a Linux m
 
 | Field                                                                   | For                    | What it does                                                                               |
 | :---------------------------------------------------------------------- | :--------------------- | :----------------------------------------------------------------------------------------- |
-| `type`                                                                  | all                    | `command`, `http`, `mcp_tool` or `prompt`.                                                 |
+| `type`                                                                  | all                    | `command`, `http` or `mcp_tool`. `prompt` is read and not run yet.                         |
 | `if`                                                                    | all                    | Runs only for calls that fit, such as `edit(src/*)`. Tool events only.                     |
-| `timeout`                                                               | all                    | Seconds. Without it 600; for `prompt` and `UserPromptSubmit` 30.                           |
+| `timeout`                                                               | all                    | Seconds. Without it 600; for `UserPromptSubmit` 30.                                        |
 | `onFailure`                                                             | all                    | `"block"` or `"continue"`. See [below](#when-a-hook-fails).                                |
 | `statusMessage`                                                         | all, in Claude plugins | A line for the log of hook events.                                                         |
 | `command`                                                               | `command`              | The program, or a line for the shell when there is no `args`.                              |
@@ -171,7 +171,7 @@ These are medians of one guard that does the same in each language, on a Linux m
 | `platforms`                                                             | `command`              | Which program is for which system. See [below](#one-hook-for-several-systems).             |
 | `url`, `headers`, `allowedEnvVars`, `allowedHosts`, `allowPrivateHosts` | `http`                 | The input is sent there with POST, and the answer is read like what a program prints.      |
 | `server`, `tool`, `input`                                               | `mcp_tool`             | A tool of an MCP server. See [below](#a-hook-that-stays-resident).                         |
-| `prompt`                                                                | `prompt`               | A question to a model about the call.                                                      |
+| `prompt`                                                                | `prompt`               | A question to a model. Coy cannot ask it yet: such a hook [fails](#when-a-hook-fails).     |
 
 In `command` and `args`, `${CLAUDE_PROJECT_DIR}` is the project, `${CLAUDE_PLUGIN_ROOT}` the plugin and `${CLAUDE_PLUGIN_DATA}` a folder in which the plugin may write. A program finds them in its environment under the same names.
 
@@ -228,16 +228,22 @@ Any other number is a [failure](#when-a-hook-fails).
 
 The hooks of one event run at the same time, twelve at most. Their answers are counted in the order in which they stand. The first refusal answers for all. The hooks before it have ended by then. Those after it that still run are ended, so a hook that writes a record belongs before one that may refuse.
 
+Some calls are several in Claude Code's terms: a `read` of two files, an `edit` of three places. A hook of a Claude plugin is asked about each of them, and a refusal does not end the others. The model reads the reasons of all.
+
+A program that several handlers name with the same arguments runs once for a call. If one of them says `"onFailure": "block"`, that holds. The same program named in two ways, such as by two spellings of its path, runs twice.
+
 ## When a hook fails
 
-A hook fails when its program is not there, may not be executed, is for another system, takes too long or ends with a number other than 0 and 2.
+A hook fails when its program is not there, may not be executed, is for another system, takes too long or ends with a number other than 0 and 2. It fails as well when Coy cannot ask it: a `prompt` hook for now, or a tool of a server that is not connected.
 
 |                                                          | Without `onFailure`                   | `"continue"` | `"block"` |
 | :------------------------------------------------------- | :------------------------------------ | :----------- | :-------- |
 | A hook of a Claude Code or Codex plugin                  | goes on                               | goes on      | refuses   |
 | Your own, a project's, and those of plugins made for Coy | refuses tool calls, goes on elsewhere | goes on      | refuses   |
 
-`"block"` refuses wherever ending with 2 would refuse. `Stop` and `SubagentStop` are left out, for the model cannot repair a hook. With `"block"` an answer that is not JSON where JSON was meant is a failure too.
+`"block"` refuses wherever ending with 2 would refuse. `Stop` and `SubagentStop` are left out, for the model cannot repair a hook. With `"block"` it is a failure too when an answer begins with `{` and is not a whole JSON object.
+
+Coy keeps 10 MiB of an answer. A longer one is no verdict, whatever it says: with `"block"` it is a failure.
 
 Claude Code goes on for every hook without the word. A guard that has to hold everywhere says `"onFailure": "block"`.
 
@@ -264,7 +270,7 @@ A compiled program runs on one system. `platforms` says which one is for which:
 - A value replaces `command`, `args` and `shell`. What it leaves out stays as in the handler.
 - The most exact key counts, then the one of the system, then the handler itself.
 - `null` says that there is nothing for this system. The hook is left out there. That is no failure, and the page of the plugins can name it.
-- Codex's `commandWindows` is read as `platforms.windows.command`.
+- Codex's `commandWindows` is read as `platforms.windows.command`, where that is not there.
 
 This key is Coy's proposal. Claude Code 2.1.356 takes a plugin with it, also with `claude plugin validate --strict`, and runs `command`. So keep `command` in the handler: Claude Code refuses a hook without it. The [schema for `settings.json`](https://json.schemastore.org/claude-code-settings.json) that editors use does not know the key and marks it there.
 
@@ -300,7 +306,7 @@ Some hooks have much to load: a model, a large table, a connection. Make such a 
 - The server has to be connected already. A hook does not start one.
 - `${…}` in the texts of `input` is filled from [what the hook is told](#what-a-hook-is-told). Without `input` the tool gets all of it.
 - The tool answers with one text: nothing, or the JSON object of [above](#what-a-hook-answers).
-- A server of a plugin is called `plugin:<plugin>:<server>`, as in Claude Code.
+- A server of a plugin is called `plugin:<plugin>:<server>`, as in Claude Code. In a plugin's own hooks that is its own server. To reach the server of another plugin, write that plugin's whole id from Coy's list of plugins.
 
 It saves the start of a process for each call. In a trial with a small guard Coy waited about 2 ms for the tool of such a server, written in Go, and about 10 ms for a program in C that it started.
 

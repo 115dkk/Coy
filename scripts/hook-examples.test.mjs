@@ -3,7 +3,7 @@
 // @test-input ../docs/examples/hooks/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -31,13 +31,32 @@ const COMPILED = process.env.COY_HOOK_EXAMPLES === 'all';
 function runnable(name, folder) {
   const source = join(EXAMPLES, name);
   const works = (command, ...args) => spawnSync(command, args, { stdio: 'ignore' }).status === 0;
+  // Left out where there is no compiler. Where there is one the example has to build.
   const built = (command, ...args) => {
+    if (!COMPILED || spawnSync(command, ['--help'], { stdio: 'ignore' }).error) return undefined;
     const program = join(folder, `${name.replace('.', '-')}${exe}`);
-    return COMPILED && works(command, ...args.map((arg) => (arg === 'OUT' ? program : arg))) ? [program] : undefined;
+    const { status, stderr } = spawnSync(
+      command,
+      args.map((arg) => (arg === 'OUT' ? program : arg)),
+      { encoding: 'utf8' }
+    );
+    assert.equal(status, 0, `${name} does not build: ${stderr}`);
+    return [program];
   };
   switch (name) {
     case 'guard.go':
       return built('go', 'build', '-o', 'OUT', source);
+    case 'guard.rs': {
+      // With the serde_json that Cargo has at hand: a test fetches nothing.
+      const project = join(folder, 'rust');
+      mkdirSync(join(project, 'src'), { recursive: true });
+      cpSync(source, join(project, 'src', 'main.rs'));
+      const manifest = '[package]\nname = "guard"\nedition = "2024"\n[dependencies]\nserde_json = "1"\n[workspace]\n';
+      writeFileSync(join(project, 'Cargo.toml'), manifest);
+      const target = join(folder, 'target');
+      const build = ['build', '--offline', '--manifest-path', join(project, 'Cargo.toml'), '--target-dir', target];
+      return built('cargo', ...build) && [join(target, 'debug', `guard${exe}`)];
+    }
     case 'guard.c':
       return built('cc', '-Wall', '-Wextra', '-Werror', '-o', 'OUT', source, '-lcjson');
     case 'guard.cpp':
