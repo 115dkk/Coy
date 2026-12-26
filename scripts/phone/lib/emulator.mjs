@@ -224,15 +224,19 @@ export class Emulator {
    * Types into the field that is on the screen. When the screen changes between the look and the typing, the way to the field leads to something
    * else or to nothing, so it is looked for again.
    */
-  async type(text, { seconds = 10 } = {}) {
+  type(text, options) {
+    return this.toField({ do: 'type', text }, options);
+  }
+
+  async toField(what, { seconds = 10 } = {}) {
     let failure;
     for (const end = Date.now() + seconds * 1000; ; await delay(250)) {
       try {
         const field = (await this.look()).find(({ takesText }) => takesText);
         if (!field) throw new Error('there is no field to type into');
-        const { done } = await this.ask({ do: 'type', node: field.node, text });
+        const { done } = await this.ask({ ...what, node: field.node });
         if (done) return;
-        throw new Error('the field did not take the text');
+        throw new Error(`the field did not take the ${what.text === undefined ? 'file' : 'text'}`);
       } catch (error) {
         failure = error;
       }
@@ -253,10 +257,20 @@ export class Emulator {
   }
 
   /** Has another app of the phone share a file of this computer: its sheet with the apps that take it opens. */
-  async share(file, type) {
+  share(file, type) {
+    return this.lent(file, (there) => this.ask({ do: 'share', file: there, name: basename(file), type }));
+  }
+
+  /** Has another app of the phone copy a file of this computer, and pastes it into the field that is on the screen. */
+  paste(file, type) {
+    return this.lent(file, (there) => this.toField({ do: 'paste', file: there, name: basename(file), type }));
+  }
+
+  /** The operator reads a file from where the shell has it. */
+  async lent(file, use) {
     const there = `/data/local/tmp/${basename(file)}`;
     await this.adb('push', file, there);
-    await this.ask({ do: 'share', file: there, name: basename(file), type });
+    await use(there);
     await this.shell('rm', there);
   }
 
