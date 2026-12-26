@@ -83,6 +83,15 @@ fn arguments(handler: &Value, payload: Value) -> Value {
     }
 }
 
+/// What a tool said, of which as much is kept as of a program's output.
+fn answered(mut stdout: String) -> HandlerRun {
+    let cut = stdout.len() > MAX_BUFFER_BYTES;
+    if cut {
+        stdout.truncate(stdout.floor_char_boundary(MAX_BUFFER_BYTES));
+    }
+    HandlerRun { stdout, cut, ..HandlerRun::default() }
+}
+
 /// Runs one `mcp_tool` handler with the hook `payload` as the tool's arguments. `scope` is the MCP
 /// scope of the session the hook fires for (`executeMcpTool(.., { scopeId: rt.mcpScopeId })`,
 /// `boot/infrastructure.mjs:97`): the tool is found among that session's servers only. `cancel` is the
@@ -131,7 +140,7 @@ pub async fn run_mcp_tool_handler(
         }
         // A tool that reports `isError` answers its `Error:` text as the handler's stdout (Node's
         // `executeMcpTool` returns it, never throws), so the output parser reads it like any text.
-        Ok(Err(CallError::Reported(reported))) => HandlerRun { stdout: reported.text, tool_error: true, ..HandlerRun::default() },
+        Ok(Err(CallError::Reported(reported))) => HandlerRun { tool_error: true, ..answered(reported.text) },
         Ok(Err(error)) => {
             let message = error.to_string();
             let timed_out = message.to_ascii_lowercase().contains("timed out");
@@ -139,11 +148,7 @@ pub async fn run_mcp_tool_handler(
         }
         Ok(Ok(output)) => {
             let text: Vec<&str> = output.parts.iter().filter_map(|p| if let ToolPart::Text(t) = p { Some(t.as_str()) } else { None }).collect();
-            let mut stdout = text.join("\n");
-            // As much as is kept of a program's output.
-            let cut = stdout.len() > MAX_BUFFER_BYTES;
-            stdout.truncate((0..=MAX_BUFFER_BYTES).rev().find(|at| stdout.is_char_boundary(*at)).unwrap_or(0));
-            HandlerRun { exit_code: 0, stdout, cut, ..HandlerRun::default() }
+            answered(text.join("\n"))
         }
     }
 }

@@ -213,8 +213,9 @@ pub(super) fn of(run: &HandlerRun, handler: &HookHandler, event: &str, on_failur
     // One that is to refuse when it fails may have been ended in the middle of its answer.
     let meant_as_json = said.starts_with('{') && (said.ends_with('}') || run.cut || block);
     // A program may print words. A tool that is to refuse when it fails has to answer in JSON, or with nothing.
-    let words_do_not_count = block && (run.cut || (handler.raw["type"] == "mcp_tool" && !said.is_empty()));
-    (!object && (meant_as_json || words_do_not_count))
+    let words_do_not_count = block && handler.raw["type"] == "mcp_tool" && !said.is_empty();
+    // Also when what is left can be read: nobody knows what stood behind it.
+    ((block && run.cut) || (!object && (meant_as_json || words_do_not_count)))
         .then(|| Failure { answered: true, ..failure("unreadable", "gave an answer that is not JSON".to_owned()) })
 }
 

@@ -407,6 +407,10 @@ async fn an_answer_that_was_cut_is_no_answer() {
     let told = rig.heard.0.lock().unwrap().len();
     assert_eq!(rig.refusal("s2").await, None);
     assert_eq!(rig.heard(told + 1).await[told].failure.why, "unreadable");
+    // What is left of this one can be read, and nobody knows what stood behind it.
+    let padded = rig.printing("padded", &format!("{{}}{}", " ".repeat(mixdog_mcp::hook_bus::MAX_BUFFER_BYTES)));
+    rig.own("PreToolUse", &[with(padded, json!({"onFailure": "block"}))]);
+    assert!(rig.refusal("s2").await.is_some());
 }
 
 /// An earlier hook of Coy's own may give the call any shape. A plugin's change to a part of it that is not there any more is given
