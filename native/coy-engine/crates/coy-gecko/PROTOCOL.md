@@ -21,52 +21,52 @@ When the connection ends, Gecko ends itself. The program tells its pages that it
 
 ## The program says
 
-| `type` | with | |
-| :- | :- | :- |
-| `open` | `page`, `url`, `frames`, `width`, `height`, `scale` | Hidden. `frames` is the picture path. Size in device pixels. |
-| `close` | `page` | |
-| `navigate` | `page`, `url` | |
-| `back`, `forward`, `reload`, `stop` | `page` | |
-| `resize` | `page`, `width`, `height`, `scale` | |
-| `zoom` | `page`, `percent` | |
-| `scrollTo` | `page`, `x`, `y` | Page CSS pixels as in `extent`. An `extent` follows in any case. |
-| `visible`, `focus` | `page`, `on` | A hidden page paints nothing and is slowed down as Gecko does it with a tab in the background. |
-| `pointer` | `page`, `kind` (`move`, `down`, `up`), `x`, `y`, `button`, `clicks`, `modifiers` | Logical pixels. DOM button number. |
-| `wheel` | `page`, `x`, `y`, `dx`, `dy`, `modifiers` | Pixels; down and right are positive. |
-| `key` | `page`, `down`, `key`, `text`, `modifiers` | `key` is the DOM's name. `text` is there when it types something. |
-| `compose` | `page`, `text`, `selection` | What the input method composes now, `selection` as two offsets in UTF-16 units or null. |
-| `commit` | `page`, `text` | It has composed this. An empty text drops what was composed. |
-| `paste` | `page`, `text` | As a person's paste: the page gets a `paste` event and may take it over. |
-| `answer` | `page`, `id`, `accept`, `text` | To `dialog`. |
-| `choose` | `page`, `id`, `options` | To `choice`: these are chosen from now on, by their numbers without headings. |
-| `picked` | `page`, `id`, `paths` | To `files`. |
-| `edit` | `page`, `id`, `edit` (`cut`, `copy`, `selectAll`) | To `menu`. |
-| `leave` | `page`, `id` | The person has left the question `id`, and nothing changes. |
-| `seen` | `page`, `number` | The frame `number` has been taken. Until then the scripts paint no other. |
-| `connect` | `id`, `url` | A connection as a page's load makes it, or a page's web socket, for the proof of ADR 0030. |
-| `end` | | Close all pages, write the profile and end. |
+| `type`                              | with                                                                             |                                                                                                |
+| :---------------------------------- | :------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| `open`                              | `page`, `url`, `frames`, `width`, `height`, `scale`                              | Hidden. `frames` is the picture path. Size in device pixels.                                   |
+| `close`                             | `page`                                                                           |                                                                                                |
+| `navigate`                          | `page`, `url`                                                                    |                                                                                                |
+| `back`, `forward`, `reload`, `stop` | `page`                                                                           |                                                                                                |
+| `resize`                            | `page`, `width`, `height`, `scale`                                               |                                                                                                |
+| `zoom`                              | `page`, `percent`                                                                |                                                                                                |
+| `scrollTo`                          | `page`, `x`, `y`                                                                 | Page CSS pixels as in `extent`. An `extent` follows in any case.                               |
+| `visible`, `focus`                  | `page`, `on`                                                                     | A hidden page paints nothing and is slowed down as Gecko does it with a tab in the background. |
+| `pointer`                           | `page`, `kind` (`move`, `down`, `up`), `x`, `y`, `button`, `clicks`, `modifiers` | Logical pixels. DOM button number.                                                             |
+| `wheel`                             | `page`, `x`, `y`, `dx`, `dy`, `modifiers`                                        | Pixels; down and right are positive.                                                           |
+| `key`                               | `page`, `down`, `key`, `text`, `modifiers`                                       | `key` is the DOM's name. `text` is there when it types something.                              |
+| `compose`                           | `page`, `text`, `selection`                                                      | What the input method composes now, `selection` as two offsets in UTF-16 units or null.        |
+| `commit`                            | `page`, `text`                                                                   | It has composed this. An empty text drops what was composed.                                   |
+| `paste`                             | `page`, `text`                                                                   | As a person's paste: the page gets a `paste` event and may take it over.                       |
+| `answer`                            | `page`, `id`, `accept`, `text`                                                   | To `dialog`.                                                                                   |
+| `choose`                            | `page`, `id`, `options`                                                          | To `choice`: these are chosen from now on, by their numbers without headings.                  |
+| `picked`                            | `page`, `id`, `paths`                                                            | To `files`.                                                                                    |
+| `edit`                              | `page`, `id`, `edit` (`cut`, `copy`, `selectAll`)                                | To `menu`.                                                                                     |
+| `leave`                             | `page`, `id`                                                                     | The person has left the question `id`, and nothing changes.                                    |
+| `seen`                              | `page`, `number`                                                                 | The frame `number` has been taken. Until then the scripts paint no other.                      |
+| `connect`                           | `id`, `url`                                                                      | A connection as a page's load makes it, or a page's web socket, for the proof of ADR 0030.     |
+| `end`                               |                                                                                  | Close all pages, write the profile and end.                                                    |
 
 ## The scripts say
 
-| `type` | with | |
-| :- | :- | :- |
-| `ready` | `gecko` | First of all: the version of Gecko. |
-| `facts` | `page`, `url`, `title`, `loading`, `back`, `forward`, `icon`, `missing` | All fields on each change. See below. |
-| `frame` | `page`, `number`, `width`, `height`, `x`, `y`, `w`, `h` | The picture has been written, and this part of it is new. |
-| `cursor` | `page`, `kind` | The CSS name. |
-| `caret` | `page`, `x`, `y`, `width`, `height` | Logical pixels of the view, or no numbers when the page takes no text. |
-| `extent` | `page` and the fields of `Extent` | |
-| `opens` | `page`, `url` | The page wants a window of its own. |
-| `leads` | `page`, `url` | The page itself (no frame in it) begins to load this address: a link, a redirect, a script or a form. See "Which addresses". |
-| `copied` | `page`, `text` | Text copied in the focused page during a gesture or by a copy or cut command. |
-| `dialog` | `page`, `id`, `kind` (`alert`, `confirm`, `prompt`), `message`, `value` | The script of the page waits. |
-| `choice` | `page`, `id`, `x`, `y`, `width`, `height`, `multiple`, `rows` | As `Choice`. |
-| `files` | `page`, `id`, `multiple`, `folder`, `kinds` | As `Files`. |
-| `menu` | `page`, `id`, `x`, `y`, `link`, `picture`, `writes`, `edits` | As `Menu`. |
-| `gone` | `page`, `id` | Nobody waits for the answer any more. |
-| `failed` | `page`, `why` | The process, a command or the picture of the page failed. Reload or navigate to try again. |
-| `closed` | `page` | The scripts have released the frame file after `close`. |
-| `connected` | `id`, `ok` | To `connect`. |
+| `type`      | with                                                                    |                                                                                                                              |
+| :---------- | :---------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| `ready`     | `gecko`                                                                 | First of all: the version of Gecko.                                                                                          |
+| `facts`     | `page`, `url`, `title`, `loading`, `back`, `forward`, `icon`, `missing` | All fields on each change. See below.                                                                                        |
+| `frame`     | `page`, `number`, `width`, `height`, `x`, `y`, `w`, `h`                 | The picture has been written, and this part of it is new.                                                                    |
+| `cursor`    | `page`, `kind`                                                          | The CSS name.                                                                                                                |
+| `caret`     | `page`, `x`, `y`, `width`, `height`                                     | Logical pixels of the view, or no numbers when the page takes no text.                                                       |
+| `extent`    | `page` and the fields of `Extent`                                       |                                                                                                                              |
+| `opens`     | `page`, `url`                                                           | The page wants a window of its own.                                                                                          |
+| `leads`     | `page`, `url`                                                           | The page itself (no frame in it) begins to load this address: a link, a redirect, a script or a form. See "Which addresses". |
+| `copied`    | `page`, `text`                                                          | Text copied in the focused page during a gesture or by a copy or cut command.                                                |
+| `dialog`    | `page`, `id`, `kind` (`alert`, `confirm`, `prompt`), `message`, `value` | The script of the page waits.                                                                                                |
+| `choice`    | `page`, `id`, `x`, `y`, `width`, `height`, `multiple`, `rows`           | As `Choice`.                                                                                                                 |
+| `files`     | `page`, `id`, `multiple`, `folder`, `kinds`                             | As `Files`.                                                                                                                  |
+| `menu`      | `page`, `id`, `x`, `y`, `link`, `picture`, `writes`, `edits`            | As `Menu`.                                                                                                                   |
+| `gone`      | `page`, `id`                                                            | Nobody waits for the answer any more.                                                                                        |
+| `failed`    | `page`, `why`                                                           | The process, a command or the picture of the page failed. Reload or navigate to try again.                                   |
+| `closed`    | `page`                                                                  | The scripts have released the frame file after `close`.                                                                      |
+| `connected` | `id`, `ok`                                                              | To `connect`.                                                                                                                |
 
 `id` is a number that the scripts give, new for each question of a run. Beyond 64 open questions on one page the program answers `leave`.
 
