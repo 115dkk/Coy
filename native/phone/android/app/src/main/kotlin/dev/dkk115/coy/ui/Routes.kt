@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.R
-import dev.dkk115.coy.core.FileAct
 import dev.dkk115.coy.core.LocalNetwork
 import dev.dkk115.coy.core.Refusal
 import dev.dkk115.coy.core.RefusedException
@@ -41,8 +40,8 @@ import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.store.Slot
 import dev.dkk115.coy.store.giveBack
-import dev.dkk115.coy.store.ref
 import dev.dkk115.coy.store.take
 import dev.dkk115.coy.store.unseen
 import dev.dkk115.coy.ui.conversation.ConversationScreen
@@ -146,18 +145,18 @@ private fun CoyApp.transfersOf(ref: SessionRef): Flow<Set<String>> = cores
     .distinctUntilChanged()
 
 private fun CoyApp.spokenOf(ref: SessionRef): Flow<SpokenFiles> {
-    val messages = combine(pieces.all, outbox.all, ::Pair)
+    val messages = combine(attaching.all, outbox.all, ::Pair)
     val computer = cores.computers.map { all -> all.find { it.id == ref.computer } }.distinctUntilChanged()
     return combine(porter.passing, messages, transfersOf(ref), computer, porter.steady) { passing, (pieces, outgoing), sent, at, steady ->
         spoken(ref, passing, pieces, outgoing).copy(sent = sentShown(passing, { steady[it.ref] }, at, sent))
     }.distinctUntilChanged()
 }
 
-private fun spoken(ref: SessionRef, passing: Passing, pieces: Map<SessionRef, List<Piece>>, outgoing: List<Outgoing>): SpokenFiles {
+private fun spoken(ref: SessionRef, passing: Passing, pieces: Map<Slot, List<Piece>>, outgoing: List<Outgoing>): SpokenFiles {
     fun state(piece: Piece) = piece.state(passing.files[ref.computer], passing.ready.keys)
     fun shown(piece: Piece) = state(piece).let { ShownPiece(piece, it, (it as? PieceState.Going)?.file?.let(passing::turn) ?: Turn.Nobody) }
     val waiting = outgoing.filter { it.ref == ref }.flatMap { it.files }
-    return SpokenFiles(pieces[ref].orEmpty().map(::shown), waiting.associate { it.id to state(it) }, passing.net == Net.Metered)
+    return SpokenFiles(pieces[Slot.Talk(ref)].orEmpty().map(::shown), waiting.associate { it.id to state(it) }, passing.net == Net.Metered)
 }
 
 /** Asks about what a conversation uses, and knows how that goes. */
@@ -339,13 +338,13 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
         remember(app, places, ref, back, openings, look, going) {
             TalkActions(
                 back = places::back.takeIf { back },
-                send = { app.outbox.send(ref, field.take().trim(), app.pieces.drop(ref)) },
+                send = { app.outbox.send(ref, field.take().trim(), app.attaching.take(Slot.Talk(ref))) },
                 stop = { app.asking { app.cores.stop(ref)?.let(field::giveBack) } },
                 decide = { request, decision -> app.cores.decide(request, decision) },
                 request = { places.go(Place.Asked(it)) },
                 open = { places.go(Place.Talk(it)) },
                 again = app.outbox::again,
-                takeBack = { id -> app.outbox.takeBack(id) { files -> app.pieces.add(ref, files) }?.let(field::giveBack) },
+                takeBack = { id -> app.outbox.takeBack(id) { files -> app.attaching.giveBack(Slot.Talk(ref), files) }?.let(field::giveBack) },
                 openAgain = { app.cores.openAgain(ref) },
                 pickFiles = {
                     pickedMetered = metered
@@ -355,11 +354,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                         // A phone without a file manager has nothing to pick from.
                     }
                 },
-                dropPiece = { id ->
-                    // One that is on its way was wanted for this message alone.
-                    val gone = app.pieces.drop(ref, id).filter { !it.landed }
-                    app.porter.act(gone.map { it.ref(ref) }, FileAct.Cancel)
-                },
+                dropPiece = { id -> app.attaching.drop(Slot.Talk(ref), id) },
                 files = { places.go(Place.Files(ref.computer)) },
                 withoutFiles = { id ->
                     val all = app.porter.passing.value

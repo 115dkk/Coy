@@ -49,7 +49,21 @@ class MessagesWithFilesTest {
     private fun TestScope.outbox(cores: Cores) =
         Outbox(folder.root.resolve("outbox.json"), cores, backgroundScope, { 1_000 }, StandardTestDispatcher(testScheduler))
 
-    private fun TestScope.pieces(cores: Cores) = Pieces(folder.root.resolve("pieces.json"), cores.files, backgroundScope, StandardTestDispatcher(testScheduler))
+    private fun TestScope.pieces(cores: Cores): Attachments {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val disk = StandardTestDispatcher(testScheduler)
+        val porter =
+            Porter(
+                cores,
+                dev.dkk115.coy.core.Sources(context, folder.root),
+                context.getSharedPreferences("p", 0),
+                kotlinx.coroutines.flow.MutableStateFlow(dev.dkk115.coy.model.Net.Free),
+                backgroundScope,
+                disk = disk,
+                others = disk,
+            )
+        return Attachments(folder.root, context.contentResolver, cores, porter, outbox(cores), backgroundScope, disk, disk)
+    }
 
     private fun sent() = core.asked.filter { it.startsWith("send") }
 
@@ -108,17 +122,18 @@ class MessagesWithFilesTest {
         val cores = cores()
         val pieces = pieces(cores)
         core.files(moving())
-        pieces.add(a, listOf(voice))
-        pieces.add(a, listOf(voice, Piece("2", "b")))
+        val slot = Slot.Talk(a)
+        pieces.giveBack(slot, listOf(voice))
+        pieces.giveBack(slot, listOf(voice, Piece("2", "b")))
         runCurrent()
-        assertEquals(listOf("1", "2"), pieces(cores).of(a).map { it.id })
+        assertEquals(listOf("1", "2"), pieces(cores).all.value.getValue(slot).map { it.id })
         core.files(moving(FileState.DONE, "voice (2).m4a"))
         runCurrent()
         core.files()
         runCurrent()
-        assertEquals(Piece("1", "voice (2).m4a", landed = true), pieces(cores).of(a).first())
-        assertEquals(listOf("2"), pieces.drop(a, "2").map { it.id })
-        assertEquals(listOf("1"), pieces.drop(a).map { it.id })
+        assertEquals(Piece("1", "voice (2).m4a", landed = true), pieces(cores).all.value.getValue(slot).first())
+        pieces.drop(slot, "2")
+        assertEquals(listOf("1"), pieces.take(slot).map { it.id })
         runCurrent()
         assertTrue(pieces(cores).all.value.isEmpty())
     }

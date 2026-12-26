@@ -18,7 +18,10 @@ import dev.dkk115.coy.core.RustBook
 import dev.dkk115.coy.core.SharedFolder
 import dev.dkk115.coy.core.Way
 import dev.dkk115.coy.core.phoneSettings
+import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.store.Gate
+import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.store.Slot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +29,15 @@ import kotlinx.coroutines.Dispatchers
 /** The app as it is, with a book of computers that a test writes. */
 class TestApp : CoyApp() {
     val book = FakeBook()
+
+    // Older screen fixtures still refer to the conversation-only store.
+    val pieces = Fixtures()
+
+    inner class Fixtures {
+        val all get() = attaching.all
+        fun add(ref: SessionRef, files: List<Piece>) = attaching.giveBack(Slot.Talk(ref), files)
+        fun of(ref: SessionRef) = all.value[Slot.Talk(ref)].orEmpty()
+    }
 
     /** Whether the phone has a lock, and who has been asked for. A test says yes by [opens]. */
     val asked = ArrayList<String>()

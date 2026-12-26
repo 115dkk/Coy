@@ -1,8 +1,12 @@
 package dev.dkk115.coy.store
 
 import dev.dkk115.coy.core.Cores
+import dev.dkk115.coy.core.FileAct
+import dev.dkk115.coy.core.FileRefusal
+import dev.dkk115.coy.core.PromptFile
 import dev.dkk115.coy.core.Refusal
 import dev.dkk115.coy.core.RefusedException
+import dev.dkk115.coy.core.RefusedFile
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Conversation
 import dev.dkk115.coy.model.Reading
@@ -47,6 +51,10 @@ data class Outgoing(
     val name: String,
     /** The files that it speaks of. It goes once all of them are there, since the agent would look for them at once. */
     val files: List<Piece> = emptyList(),
+    val refusedFile: RefusedFile? = null,
+    /** A task that must be opened before the message. Its operation id is saved before the first attempt. */
+    val opening: String? = null,
+    internal val withdrawn: Boolean = false,
 ) {
     enum class State {
         /** There is no connection. It goes out by itself once there is one, and can be taken back until then. */
@@ -67,7 +75,11 @@ data class Outgoing(
 
     val ref: SessionRef? get() = session?.let { SessionRef(computer, it) }
 
-    val awaitsFiles: Boolean get() = state == State.Waiting && files.any { !it.landed }
+    val awaitsFiles: Boolean get() =
+        state == State.Waiting &&
+            files.any {
+                if (it.inside == null) !it.landed else it.inside.state == Inside.State.Preparing
+            }
 
     /** It is for the person to say what happens with it. */
     val stuck: Boolean get() = state == State.Refused || state == State.Unsure
@@ -85,8 +97,17 @@ class Outbox(
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
     private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    private val porter: Porter? = null,
 ) {
-    private val box = MutableStateFlow(read())
+    private var written: List<Outgoing>? = null
+    private val retiring = ConcurrentHashMap<String, Outgoing>()
+    private val box =
+        MutableStateFlow(
+            read().filterNot {
+                if (it.withdrawn) retiring[it.id] = it
+                it.withdrawn
+            },
+        )
     val all: StateFlow<List<Outgoing>> = box.asStateFlow()
 
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -95,7 +116,8 @@ class Outbox(
     private val turns = ConcurrentHashMap<SessionRef, Mutex>()
 
     init {
-        scope.launch { box.collect { withContext(disk) { write(it) } } }
+        scope.launch { box.collect { saved() } }
+        retiring.values.forEach(::retire)
         // Where a file has landed is known for good, whatever the computer forgets.
         scope.launch { cores.files.collect { now -> box.update { all -> all.map { one -> one.copy(files = one.files.seen(now[one.computer])) } } } }
         box.value.filter { it.state == Outgoing.State.Waiting || it.state == Outgoing.State.Unsure }.forEach(::carry)
@@ -108,7 +130,19 @@ class Outbox(
     fun start(computer: String, folder: String?, text: String, files: List<Piece> = emptyList()): String = put(computer, null, folder, text, files)
 
     private fun put(computer: String, session: String?, folder: String?, text: String, files: List<Piece> = emptyList()): String {
-        val one = Outgoing(newName(), computer, session, folder, session == null, text, now(), Outgoing.State.Waiting, name = newName(), files)
+        val one =
+            Outgoing(
+                newName(),
+                computer,
+                session,
+                folder,
+                session == null,
+                text,
+                now(),
+                Outgoing.State.Waiting,
+                name = newName(),
+                files.limited().seen(cores.files.value[computer]),
+            )
         box.update { it + one }
         carry(one)
         return one.id
@@ -122,7 +156,7 @@ class Outbox(
      */
     fun again(id: String) {
         val one = box.value.find { it.id == id && it.stuck } ?: return
-        val next = if (one.state == Outgoing.State.Refused) one.copy(name = newName(), state = Outgoing.State.Waiting, at = now()) else one
+        val next = if (one.state == Outgoing.State.Refused) one.copy(name = newName(), state = Outgoing.State.Waiting, at = now(), refusedFile = null) else one
         change(id) { next }
         jobs.remove(id)?.cancel()
         carry(next)
@@ -138,15 +172,57 @@ class Outbox(
         }
         val one = taken ?: return null
         jobs.remove(id)?.cancel()
-        if (one.files.isNotEmpty()) files(one.files)
+        val emptyTask = one.opening != null && one.state != Outgoing.State.Unsure && (one.session != null || one.state != Outgoing.State.Refused)
+        if (emptyTask) {
+            val back = one.copy(withdrawn = true, files = one.files.filter { it.inside == null })
+            retiring[id] = back
+            retire(back)
+        }
+        if (one.files.isNotEmpty()) {
+            files(
+                one.files.map {
+                    if (emptyTask && it.source != null) it.copy(id = randomId(), landed = false) else it
+                },
+            )
+        }
         return one.text
     }
 
+    /** A cancelled opening may still succeed on the computer. Rejoin it by name, even after a restart. */
+    private fun retire(one: Outgoing) {
+        scope.launch {
+            saved()
+            while (retiring.containsKey(one.id)) {
+                try {
+                    if (one.ref == null) cores.computers.first { all -> all.any { it.id == one.computer && it.there } }
+                    if (!retiring.containsKey(one.id)) break
+                    val ref = one.ref ?: cores.openTask(one.computer, one.folder, requireNotNull(one.opening))
+                    cores.filesOpen(ref.computer)
+                    val moving = one.files.filterNot { it.landed }.map { it.ref(ref) }
+                    if (porter != null) porter.act(moving, FileAct.Cancel) else cores.act(moving, FileAct.Cancel)
+                    cores.computers.first { all -> all.any { it.id == one.computer && it.there } }
+                    if (retiring.containsKey(one.id)) cores.archive(ref)
+                    break
+                } catch (failure: RefusedException) {
+                    if (failure.why == Refusal.Refused) break
+                    delay(FIRST_PAUSE)
+                }
+            }
+            retiring.remove(one.id)
+            saved()
+        }
+    }
+
+    internal fun prepared(piece: Piece) = box.update { all ->
+        all.map { one -> if (one.files.any { it.id == piece.id }) one.copy(files = one.files.updated(piece)) else one }
+    }
+
     /** Sends a message without the files that are [lost]. It still waits for those that are on their way. */
-    fun withoutFiles(id: String, lost: (Piece) -> Boolean) = change(id) { copy(files = files.filter { it.landed || !lost(it) }) }
+    fun withoutFiles(id: String, lost: (Piece) -> Boolean) = change(id) { copy(files = files.filter { it.inside != null || it.landed || !lost(it) }) }
 
     /** Nothing goes to a computer that is not known any more. */
     fun forget(computer: String) {
+        if (retiring.entries.removeIf { it.value.computer == computer }) scope.launch { saved() }
         val gone = box.value.filter { it.computer == computer }
         box.update { all -> all - gone.toSet() }
         gone.forEach { jobs.remove(it.id)?.cancel() }
@@ -171,6 +247,9 @@ class Outbox(
     private fun carry(one: Outgoing) {
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
+                if (one.task && (one.opening != null || one.files.any { it.inside == null })) {
+                    if (!open(one)) return@launch
+                }
                 // Before its turn: what is written meanwhile need not wait for a film.
                 box.first { all -> all.none { it.id == one.id && it.awaitsFiles } }
                 val turn = one.ref?.let { turns.getOrPut(it, ::Mutex) } ?: Mutex()
@@ -180,7 +259,8 @@ class Outbox(
                         cores.computers.first { all -> all.any { it.id == one.computer && it.there } }
                         change(one.id) { copy(state = Outgoing.State.Going) }
                         // Its name has to be known before it goes: an app that is ended now must send it under the same.
-                        withContext(disk) { write(box.value) }
+                        // On a full disk it still goes out from memory.
+                        saved()
                         val state = deliver(one)
                         if (state != Outgoing.State.Waiting && state != Outgoing.State.Unsure) break
                         // Lost with the connection, which says itself when it is back. One that is there and does not answer is given time.
@@ -196,27 +276,70 @@ class Outbox(
         job.start()
     }
 
-    private suspend fun deliver(it: Outgoing): Outgoing.State {
-        val one = box.value.find { now -> now.id == it.id } ?: it
-        val state =
+    private fun openingName(): String {
+        val random = UUID.randomUUID()
+        val high = (now() shl 16) or 0x7000L or (random.mostSignificantBits and 0xfffL)
+        return UUID(high, random.leastSignificantBits).toString()
+    }
+
+    private suspend fun open(one: Outgoing): Boolean {
+        var ref = one.ref
+        if (ref != null && one.awaitsFiles) {
+            cores.computers.first { all -> all.any { it.id == one.computer && it.there } }
+            // On restart the library may already have the transfer, including its final name.
+            cores.files.first { it[one.computer]?.known == true }
+        }
+        while (ref == null) {
+            cores.computers.first { all -> all.any { it.id == one.computer && it.there } }
+            val name = one.opening ?: box.value.find { it.id == one.id }?.opening ?: openingName()
+            change(one.id) { copy(opening = name) }
+            if (!saved()) return refused(one.id)
             try {
-                val ref = one.ref
-                if (ref == null) {
-                    val started = cores.startTask(one.computer, one.folder, one.name, one.text)
-                    change(one.id) { copy(session = started.session) }
-                } else {
-                    cores.send(ref, one.name, textWith(one.text, one.files))
-                }
-                Outgoing.State.Arrived
-            } catch (refused: RefusedException) {
+                ref = cores.openTask(one.computer, one.folder, name)
+                change(one.id) { copy(session = ref.session) }
+                if (!saved()) return refused(one.id)
+            } catch (failure: RefusedException) {
+                if (failure.why == Refusal.Refused || failure.why == Refusal.Closed) return refused(one.id)
+                delay(FIRST_PAUSE)
+            }
+        }
+        val current = box.value.find { it.id == one.id } ?: return false
+        if (current.awaitsFiles) porter?.offer(ref, current.files.seen(cores.files.value[one.computer]))
+        return true
+    }
+
+    private fun refused(id: String): Boolean {
+        change(id) { copy(state = Outgoing.State.Refused) }
+        return false
+    }
+
+    private suspend fun deliver(it: Outgoing): Outgoing.State {
+        val one = box.value.find { now -> now.id == it.id } ?: return Outgoing.State.Refused
+        val pictures =
+            one.files.mapNotNull { piece ->
+                piece.inside?.takeIf { it.state == Inside.State.Ready }?.let { PromptFile(it.path, piece.name, it.mime) }
+            }
+        val text = textWith(one.text, one.files)
+        try {
+            val ref = one.ref
+            if (ref == null) {
+                val started = cores.startTask(one.computer, one.folder, one.name, text, pictures)
+                change(one.id) { copy(session = started.session, state = Outgoing.State.Arrived) }
+            } else {
+                cores.send(ref, one.name, text, pictures)
+                change(one.id) { copy(state = Outgoing.State.Arrived) }
+            }
+            return Outgoing.State.Arrived
+        } catch (refused: RefusedException) {
+            val state =
                 when (refused.why) {
                     Refusal.Lost -> Outgoing.State.Waiting
                     Refusal.Unsure -> Outgoing.State.Unsure
                     Refusal.Closed, Refusal.Refused -> Outgoing.State.Refused
                 }
-            }
-        change(one.id) { copy(state = state) }
-        return state
+            change(one.id) { copy(state = state, refusedFile = refused.file) }
+            return state
+        }
     }
 
     private fun read(): List<Outgoing> = try {
@@ -227,13 +350,22 @@ class Outbox(
         emptyList()
     }
 
+    internal suspend fun saved() = withContext(disk) { write() }
+
     @Synchronized
-    private fun write(all: List<Outgoing>) {
-        val kept = all.filter { it.state != Outgoing.State.Arrived }
-        try {
-            if (kept.isEmpty()) file.delete() else file.replaceWith(JSONArray(kept.map { it.json() }).toString())
+    private fun write(): Boolean {
+        val kept = box.value.filter { it.state != Outgoing.State.Arrived } + retiring.values
+        if (written == kept) return true
+        return try {
+            if (kept.isEmpty()) {
+                if (file.exists() && !file.delete()) return false
+            } else {
+                file.replaceWith(JSONArray(kept.map { it.json() }).toString())
+            }
+            written = kept
+            true
         } catch (_: IOException) {
-            // The disk is full. What is in memory still goes out.
+            false
         }
     }
 
@@ -249,6 +381,10 @@ class Outbox(
         .put("waiting", state == Outgoing.State.Waiting)
         .put("refused", state == Outgoing.State.Refused)
         .put("files", files.json())
+        .put("opening", opening)
+        .put("withdrawn", withdrawn)
+        .put("badFile", refusedFile?.name)
+        .put("reason", refusedFile?.why?.name)
 
     private fun JSONObject.outgoing(): Outgoing {
         fun text(name: String) = if (isNull(name)) null else getString(name)
@@ -268,6 +404,9 @@ class Outbox(
                 },
             name = text("name") ?: getString("id"),
             files = optJSONArray("files")?.pieces().orEmpty(),
+            opening = text("opening"),
+            withdrawn = optBoolean("withdrawn"),
+            refusedFile = FileRefusal.entries.find { it.name == text("reason") }?.let { RefusedFile(optString("badFile"), it) },
         )
     }
 

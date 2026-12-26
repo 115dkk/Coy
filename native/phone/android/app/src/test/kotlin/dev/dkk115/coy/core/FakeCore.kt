@@ -10,6 +10,8 @@ class FakeCore {
 
     /** The names of the messages and tasks that came, each time they came. */
     val names = ArrayList<String>()
+    val prompts = ArrayList<List<PromptFile>>()
+    val openings = ArrayList<OpenTask>()
 
     /** What it answers with; a test holds an answer back by leaving it open. */
     var onAnswer: suspend (String) -> Unit = {}
@@ -89,6 +91,7 @@ class FakeCore {
 
         override suspend fun send(session: String, message: Message): String {
             asked += "send $session ${message.text}"
+            prompts += message.files
             names += message.name
             onSend(session, message.text)
             return message.name
@@ -96,11 +99,19 @@ class FakeCore {
 
         override suspend fun startTask(task: NewTask): SessionItem {
             asked += "start ${task.folder} ${task.text}"
+            prompts += task.files
             names += task.name
             return onStart(task.folder, task.text)
         }
 
-        override suspend fun archive(session: String) = Unit
+        override suspend fun openTask(task: OpenTask): SessionItem {
+            openings += task
+            return onStart(task.folder, "")
+        }
+
+        override suspend fun archive(session: String) {
+            asked += "archive $session"
+        }
 
         override suspend fun unarchive(session: String) = Unit
 
