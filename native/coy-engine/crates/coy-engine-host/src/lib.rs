@@ -23,7 +23,7 @@ extern crate self as coy_engine_host;
 use std::io;
 use std::time::Duration;
 
-pub use confine::{Confined, confine};
+pub use confine::{Confined, confine, for_child};
 pub use coy_page_link::{Choice, DialogKind, Edit, Extent, Facts, Files, Menu, Missing, Row, Shows, ToDesktop, Why};
 pub use engine::{Engine, EngineError, Page, Painted, Size, Tell, Waker};
 pub use gaps::Gaps;
@@ -41,6 +41,24 @@ pub fn serve<E: Engine>(build: impl FnOnce(&Start, Waker) -> Result<E, EngineErr
     let start = Start::of(&line)?;
     let confined = confine(&start.profile, start.shows, line.as_bytes()).map_err(|error| format!("the engine's folders: {error}"))?;
     eprintln!("{}", said_of(&confined.fence, start.shows)?);
+    run(start, confined.folders, build)
+}
+
+/// The engine of the web whose child alone sees pages. `build` must put it behind its fence and say what that fence is made of.
+pub fn serve_child<E: Engine>(build: impl FnOnce(&Start, Waker) -> Result<(E, String), EngineError>) -> Result<(), String> {
+    let start = Start::read(io::stdin().lock())?;
+    if start.shows != Shows::Web {
+        return Err("this engine shows only the web".into());
+    }
+    let folders = for_child(&start.profile).map_err(|error| format!("the engine's folders: {error}"))?;
+    run(start, folders, |start, waker| {
+        let (engine, how) = build(start, waker)?;
+        eprintln!("INFO the engine is behind its fence: {how}");
+        Ok(engine)
+    })
+}
+
+fn run<E: Engine>(start: Start, folders: coy_page_link::Folders, build: impl FnOnce(&Start, Waker) -> Result<E, EngineError>) -> Result<(), String> {
     let queue = host::queue();
     let waker = Waker::new(queue.0.clone());
     // The claim says that pages can be opened, so the engine is there before it.
@@ -52,7 +70,7 @@ pub fn serve<E: Engine>(build: impl FnOnce(&Start, Waker) -> Result<E, EngineErr
         eprintln!("the engine did not close in time");
         std::process::exit(1);
     })?;
-    match host::Host::new(start.shows, engine, core, waker, queue, confined.folders.frames(), host::LIMITS).run() {
+    match host::Host::new(start.shows, engine, core, waker, queue, folders.frames(), host::LIMITS).run() {
         core::End::Closed => Ok(()),
         core::End::Refused(why) => Err(why),
     }

@@ -23,14 +23,9 @@ pub struct Confined {
 /// `read` is what the program has read from its standard input, and all that it gets there. On Windows this process starts another one that reads it
 /// again, and comes back from here only if that did not work ([`enter_after`]).
 pub fn confine(profile: &Path, shows: Shows, read: &[u8]) -> io::Result<Confined> {
-    let folders = Folders::beside(profile).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "it is no folder of an engine"))?;
-    // Beside cookies. Fontconfig and Mesa put into the first what they work out once. In the caches of the person's lies what other programs
-    // run, so an engine may not write there.
+    let folders = prepare(profile)?;
     let (cache, temp) = (profile.join("own-cache"), profile.join("own-temp"));
     let (frames, picked) = (folders.frames(), folders.picked());
-    for folder in [profile, &cache, &temp, &frames, &picked] {
-        make_private(folder)?;
-    }
     let kind = if shows == Shows::Web { Kind::Web } else { Kind::Here };
     let others = folders.of_the_other(shows).map_or_else(Vec::new, |other| vec![other.profile(), other.frames(), other.picked()]);
     let grounds = Grounds { kind, read: vec![picked], write: vec![profile.into()], share: vec![frames.clone()], others };
@@ -50,6 +45,21 @@ pub fn confine(profile: &Path, shows: Shows, read: &[u8]) -> io::Result<Confined
         }
     }
     Ok(Confined { folders, fence })
+}
+
+fn prepare(profile: &Path) -> io::Result<Folders> {
+    let folders = Folders::beside(profile).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "it is no folder of an engine"))?;
+    for folder in [profile, &profile.join("own-cache"), &profile.join("own-temp"), &folders.frames(), &folders.picked()] {
+        make_private(folder)?;
+    }
+    Ok(folders)
+}
+
+/// For an engine that shows pages only in a child process. Its own frame channels stay outside the child's fence.
+pub fn for_child(profile: &Path) -> io::Result<Folders> {
+    let folders = prepare(profile)?;
+    empty(&folders.frames());
+    Ok(folders)
 }
 
 /// A fence with a hole is none.
