@@ -38,6 +38,13 @@ fn lock_file(path: &Path) -> io::Result<fs::File> {
     fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path)
 }
 
+fn retire(folder: &Path, remove: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    // An interrupted removal must never leave half an application under its published name.
+    let retired = folder.with_file_name(format!("retired-{}", crate::link::random()?));
+    fs::rename(folder, &retired)?;
+    remove(&retired)
+}
+
 fn install(gecko: &Path) -> io::Result<(PathBuf, fs::File)> {
     let root = gecko.join("coy-gecko-app");
     fs::create_dir_all(&root)?;
@@ -52,16 +59,18 @@ fn install(gecko: &Path) -> io::Result<(PathBuf, fs::File)> {
     for entry in fs::read_dir(&root)? {
         let entry = entry?;
         let name = entry.file_name();
-        if entry.path() != folder
-            && name.to_str().and_then(|s| s.strip_prefix("app-")).is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
+        let named =
+            |prefix: &str| name.to_str().and_then(|s| s.strip_prefix(prefix)).is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+        if named("retired-") && entry.file_type()?.is_dir() {
+            let _ = fs::remove_dir_all(entry.path());
+        } else if entry.path() != folder && named("app-") {
             // The installation lock keeps a new user out while we look. The shared lock covers later reads by new page processes.
             if entry.file_type()?.is_dir()
                 && let Ok(usage) = lock_file(&entry.path().join("use"))
                 && usage.try_lock().is_ok()
             {
                 drop(usage);
-                let _ = fs::remove_dir_all(entry.path());
+                let _ = retire(&entry.path(), |path| fs::remove_dir_all(path));
             }
         }
     }
@@ -362,6 +371,22 @@ mod tests {
         let own = grounds(&profile, &shared);
         assert_eq!(own.kind, Kind::Gecko);
         assert_eq!(own.share, [shared]);
+        fs::remove_dir_all(place).unwrap();
+    }
+
+    #[test]
+    fn a_partial_removal_cannot_pass_for_an_installed_application() {
+        let place = std::env::temp_dir().join(crate::link::random().unwrap());
+        let (app, usage) = install(&place).unwrap();
+        drop(usage);
+        let result = retire(app.parent().unwrap(), |path| {
+            fs::remove_file(path.join("application.ini"))?;
+            Err(io::ErrorKind::PermissionDenied.into())
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        let (again, usage) = install(&place).unwrap();
+        assert!(again.is_file());
+        drop(usage);
         fs::remove_dir_all(place).unwrap();
     }
 
