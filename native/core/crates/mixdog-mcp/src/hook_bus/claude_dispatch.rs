@@ -1,5 +1,7 @@
 //! Select in each source's dialect, but fold decisions against the one original call.
+use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::hash_map::Entry;
 use std::io::Read;
 use std::io::Seek;
 use std::io::SeekFrom;
@@ -128,12 +130,19 @@ const AT_ONCE: usize = 12;
 
 /// A handler that is going to run, and what it is given.
 struct Selected<'h> {
+    /// The strictest word of the handlers that are the same.
+    on_failure: OnFailure,
     group: &'h HookGroup,
     handler: &'h HookHandler,
     kind: &'h str,
     /// Which of the calls in Claude Code's terms it is asked about.
     call: usize,
     payload: Arc<Value>,
+}
+
+/// Whether the answer of `handler` is waited for.
+fn waited_for(handler: &HookHandler) -> bool {
+    handler.raw["type"] != "command" || handler.raw.get("async") != Some(&Value::Bool(true))
 }
 
 impl HookBus {
@@ -172,8 +181,8 @@ impl HookBus {
         question: bool,
     ) -> Vec<Selected<'h>> {
         let transcripts = payload.get("session_id").and_then(Value::as_str).filter(|id| !id.is_empty()).zip(self.transcripts.get());
-        let mut seen = HashSet::new();
-        let mut selected = Vec::new();
+        let mut seen = HashMap::new();
+        let mut selected: Vec<Selected<'h>> = Vec::new();
         let mut original: Option<Arc<Value>> = None;
         // The payload as Claude Code would send it, whole for an event without a tool, and for each of the calls.
         let mut claude_base: Option<Arc<Value>> = None;
@@ -191,9 +200,6 @@ impl HookBus {
                 }
                 let mut adapted = None;
                 for handler in &group.handlers {
-                    if !seen.insert((group.claude, i, rules::dedupe_key(handler))) {
-                        continue;
-                    }
                     let input = if let Some(call) = call
                         && handler.raw.get("if").is_some()
                     {
@@ -202,7 +208,21 @@ impl HookBus {
                     } else {
                         payload
                     };
+                    // First of all: one that may not run neither stands in for another one nor has a say in what follows.
                     let Some(kind) = self.admitted(handler, event, input, group.claude) else { continue };
+                    let on_failure = OnFailure::of(handler, group);
+                    match seen.entry((group.claude, i, rules::dedupe_key(handler))) {
+                        Entry::Vacant(first) => drop(first.insert(selected.len())),
+                        Entry::Occupied(same) => {
+                            let same = &mut selected[*same.get()];
+                            match (waited_for(same.handler), waited_for(handler)) {
+                                (true, false) => {}
+                                (false, true) => (same.group, same.handler, same.on_failure) = (group, handler, on_failure),
+                                _ => same.on_failure = same.on_failure.max(on_failure),
+                            }
+                            continue;
+                        }
+                    }
                     if original.is_none() {
                         original = Some(Arc::new(match transcripts {
                             Some((id, export)) => with_transcript_path(payload, export.transcript_path(id).await),
@@ -234,7 +254,7 @@ impl HookBus {
                             _ => base.clone(),
                         }
                     };
-                    selected.push(Selected { group, handler, kind, call: i, payload: given });
+                    selected.push(Selected { on_failure, group, handler, kind, call: i, payload: given });
                 }
             }
         }
@@ -295,7 +315,7 @@ impl HookBus {
             agg.handlers_run += 1;
             let Some(Some(mut run)) = runs.next().await else { continue };
             let (group, call, i) = (one.group, one.group.claude.then(|| projected.get(one.call)).flatten(), one.call);
-            let on_failure = OnFailure::of(one.handler, group);
+            let on_failure = one.on_failure;
             if on_failure == OnFailure::Continue && failure::answered_in_json(&run) {
                 run.exit_code = 0;
             }
@@ -324,6 +344,8 @@ impl HookBus {
                 if let Some(update) = parsed.updated_input.take()
                     && let Some(call) = call
                 {
+                    // The first change stands. One of Coy's own hooks may have given the call any shape.
+                    let changed = agg.updated_input.is_some() && (rewritten.is_empty() || rewritten.contains(&i));
                     let original = agg.updated_input.as_ref().unwrap_or(&payload["tool_input"]);
                     let ignored = if changed {
                         Some("ignored updatedInput: an earlier hook has changed this call")
@@ -349,8 +371,6 @@ impl HookBus {
                 agg.reason = parsed.reason.clone();
             }
             agg.fold(parsed);
-                    // The first change stands. One of Coy's own hooks may have given the call any shape.
-                    let changed = agg.updated_input.is_some() && (rewritten.is_empty() || rewritten.contains(&i));
             if agg.blocked && short_circuit && (!group.claude || projected.len() <= 1) {
                 return agg;
             }

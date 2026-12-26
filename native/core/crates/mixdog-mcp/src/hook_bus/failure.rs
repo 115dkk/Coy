@@ -23,8 +23,8 @@ const MAX_TOLD: usize = 4096;
 /// The part of a program's own words that is repeated.
 const MAX_DETAIL_CHARS: usize = 300;
 
-/// What a handler's failure does.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// What a handler's failure does, the strictest last.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum OnFailure {
     /// The call goes on.
     Continue,

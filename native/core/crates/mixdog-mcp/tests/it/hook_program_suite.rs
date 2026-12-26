@@ -288,6 +288,53 @@ async fn windows_starts_the_exe_that_lies_beside_a_program_for_another_system() 
     assert_eq!(rig.refusal("s").await.as_deref(), Some("from the exe"));
 }
 
+fn with(mut handler: Value, more: Value) -> Value {
+    handler.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    handler
+}
+
+/// One program runs once for a call, however often it is named, and the strictest word on its failure counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_that_is_named_twice_runs_once_and_the_strictest_word_counts() {
+    let rig = Rig::new();
+    let plain = line("echo x >> ran; exit 0", "Add-Content ran x; exit 0");
+    rig.own("PreToolUse", &[plain.clone(), with(plain.clone(), json!({"timeout": 5, "onFailure": "block"})), with(plain, json!({"if": "shell(*)"}))]);
+    assert_eq!(rig.refusal("s").await, None);
+    assert_eq!(std::fs::read_to_string(rig.dir.path().join("ran")).unwrap().lines().count(), 1);
+
+    let (goes_on, blocks) = (missing(json!({"onFailure": "continue"})), missing(json!({"onFailure": "block"})));
+    for both in [[goes_on.clone(), blocks.clone()], [blocks, goes_on.clone()], [goes_on, missing(json!({}))]] {
+        rig.own("PreToolUse", &both);
+        assert!(rig.refusal("s").await.is_some(), "{both:?}");
+    }
+}
+
+/// A hook that is waited for is the one that runs of two that are the same: nobody hears the answer of the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hook_that_is_not_waited_for_does_not_stand_in_for_one_that_is() {
+    let rig = Rig::new();
+    rig.own("PreToolUse", &[with(refusing("waited for"), json!({"async": true})), refusing("waited for")]);
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("waited for"));
+}
+
+/// The hooks file of a project that is not trusted is read first. Its hook does not run, and so it does not take the place of
+/// the person's own one that is the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hook_that_may_not_run_takes_nobodys_place() {
+    let rig = Rig::new();
+    let guard = refusing("my own guard");
+    let project = mixdog_brand::project::entry_to_read(rig.dir.path(), "hooks.json");
+    std::fs::create_dir_all(project.parent().unwrap()).unwrap();
+    std::fs::write(&project, json!({"hooks": {"PreToolUse": [{"hooks": [with(guard.clone(), json!({"onFailure": "block"}))]}]}}).to_string()).unwrap();
+    assert_eq!(rig.refusal("s").await, None, "the project is not trusted");
+    rig.own("PreToolUse", &[guard]);
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("my own guard"));
+    // And its word on a failure does not count for the other one.
+    std::fs::write(&project, json!({"hooks": {"PreToolUse": [{"hooks": [missing(json!({"onFailure": "block"}))]}]}}).to_string()).unwrap();
+    rig.own("PreToolUse", &[missing(json!({"onFailure": "continue"}))]);
+    assert_eq!(rig.refusal("s").await, None);
+}
+
 /// An earlier hook of Coy's own may give the call any shape. A plugin's change to a part of it that is not there any more is given
 /// up, and the log says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
