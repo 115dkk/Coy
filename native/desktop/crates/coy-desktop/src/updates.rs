@@ -24,7 +24,7 @@ use worker::{Brake, Computer, News, Wish, Worker};
 
 pub use words::page_of;
 
-/// What a restart waits for, the first that there is.
+/// What a restart waits for that need not come at once, the first that there is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaitsFor {
     /// The core cannot be heard, so nobody knows whether it works.
@@ -34,8 +34,6 @@ pub enum WaitsFor {
     Answer,
     /// Commands that an agent has left running in the background.
     Commands,
-    /// Another window, which would go on with the version that runs.
-    Windows,
     /// The person is typing.
     Keys,
 }
@@ -43,9 +41,9 @@ pub enum WaitsFor {
 /// What a page asks of the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdatesEvent {
-    /// To start Coy again, once nothing is in the way.
+    /// To start Coy again now.
     Restart,
-    /// The same, and the person may have gone on writing since they pressed the button.
+    /// The same once nothing is in the way: the person has pressed the button a while ago, and may work or write again.
     RestartLater,
     /// Not to do so after all.
     Stay,
@@ -55,7 +53,7 @@ pub enum UpdatesEvent {
 
 pub struct Updates {
     seen: Seen,
-    /// What a press on "Restart" would have to wait for now, and what the restart waits for that the person wants. The window says both.
+    /// What the restart waits for that the person wants, and whether there is one. The window says it.
     pub in_the_way: Option<WaitsFor>,
     pub waits: bool,
     wishes: Option<Sender<Wish>>,
