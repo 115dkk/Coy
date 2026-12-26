@@ -15,6 +15,8 @@ use ureq::http::StatusCode;
 
 /// Somebody else changes the state in a few milliseconds.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// So long a virus scanner may have the setup. If a person has it open, waiting is no use.
+const SETUP_IN_USE: Duration = Duration::from_secs(5);
 /// A virus scanner reads all of a new version before it lets anybody rename it, and the core alone has 266 MB.
 const SCANNED: Duration = Duration::from_secs(120);
 /// A proof has 11 KB.
@@ -328,6 +330,7 @@ impl Work {
 
     /// Takes away what nobody needs: the version before when the current one has worked for a day, those that did not work, and what was left
     /// when something broke off. Nothing goes that a program still runs from, as the core of an older version does until its turn is over.
+    /// And the program for repairing and removing Coy becomes that of the current version, once that works.
     ///
     /// Gives back what should be gone and is not. That is no error: the next time tries it again. Once when Coy has arrived and then every few
     /// hours is often enough.
@@ -367,6 +370,11 @@ impl Work {
             }
         }
         step("set aside");
+        if state.arrived().is_some()
+            && let Err(error) = self.renew_setup(&state, &current)
+        {
+            log::info!("the setup of {} is not in the home yet: {error}", self.home.version(&current).display());
+        }
         for (path, name) in entries(&self.home.versions()) {
             if !name.starts_with(NOT_YET) && !name.starts_with(GONE) {
                 continue;
@@ -378,6 +386,43 @@ impl Work {
             }
         }
         Ok(left)
+    }
+
+    /// Coy updates itself without the setup, whose copy in the home would stay the one that Coy was first installed with. That one is years old one
+    /// day, and "Installed apps" still has it repair Coy. The setups up to 0.1.0-pre.28 cannot any more: they find no version that follows on
+    /// 0.2.0. In a shared home the setup itself looks after the copy.
+    fn renew_setup(&self, state: &crate::State, current: &Version) -> std::io::Result<()> {
+        let (brought, copy) = (self.home.setup(current), self.home.root().join(SETUP));
+        // One that is newer than Coy itself was put there by a person.
+        if self.home.is_shared() || state.setup().is_some_and(|setup| setup > *current) || !brought.is_file() || !copy.is_file() {
+            return Ok(());
+        }
+        // It is read and written, not copied by the system: a mark of the Internet that somebody's tool gave the one would go along.
+        let bytes = fs::read(&brought)?;
+        if fs::read(&copy)? == bytes {
+            return Ok(());
+        }
+        // The name that the setup knows, which takes it away if this breaks off.
+        let mut beside = copy.clone().into_os_string();
+        beside.push(".new");
+        let beside = PathBuf::from(beside);
+        // What was left over keeps the rights it has, also when it is written anew.
+        let _ = fs::remove_file(&beside);
+        let mut options = File::options();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o755);
+        let mut file = options.open(&beside)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        step("the setup lies beside the old one");
+        // Windows replaces no program that runs. Then the next time does it.
+        if let Err(error) = rename(&beside, &copy, SETUP_IN_USE) {
+            let _ = fs::remove_file(&beside);
+            return Err(error);
+        }
+        sync_folder(self.home.root())
     }
 
     /// Takes every version away with all that Coy knew of them. What a person has put there stays, with the folders that it lies in. As long as

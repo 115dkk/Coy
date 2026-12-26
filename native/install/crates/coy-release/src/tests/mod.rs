@@ -14,7 +14,7 @@ use crate::releases::{self, Asset, Release, System};
 use crate::room::Room;
 use crate::stand_in::server::{Here, Question, Reply, Server, ok, part, redirect, status};
 use crate::stand_in::sigstore::{Run, Sigstore};
-use crate::{Checker, Error, GitHub, Home, PROGRAM, Stop, Version, Work, version};
+use crate::{Checker, Error, GitHub, Home, PROGRAM, SETUP, Stop, Version, Work, version};
 use archives::{Entry, file, folder, program, tar_gz, zip};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
