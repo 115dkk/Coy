@@ -68,6 +68,8 @@ class Picture {
     this.libc = ctypes.open(windows ? 'msvcrt.dll' : 'libc.so.6');
     try {
       this.copy = this.libc.declare('memcpy', ctypes.default_abi, ptr, ptr, ptr, size);
+      this.move = this.libc.declare('memmove', ctypes.default_abi, ptr, ptr, ptr, size);
+      this.compare = this.libc.declare('memcmp', ctypes.default_abi, int, ptr, ptr, size);
       this.fill = this.libc.declare('memset', ctypes.default_abi, ptr, ptr, int, size);
       if (windows) this.kernel = ctypes.open('kernel32.dll');
       this.file = windows ? windowsFile(path, this.kernel) : linuxFile(path, this.libc);
@@ -86,6 +88,48 @@ class Picture {
 
   white(width, height) {
     this.fill(this.file.address, 255, width * height * 4);
+  }
+
+  writeScroll(previous, words, width, height, estimate) {
+    // Use offsets only to find a possible translation. A band is reused ONLY
+    // if every pixel matches this single widget snapshot, including fixed layers.
+    if (!this.compare(previous, words, words.byteLength)) return false;
+    const mid = height >>> 1;
+    const center = mid * width + (width >>> 2);
+    const matches = dy => {
+      if (!dy || Math.abs(dy) >= mid || height < 8) return false;
+      for (let k = 0; k < 48; ++k) {
+        const i = center + (k % 4) * width + ((k * 331) % Math.max(1, width >>> 1));
+        if (previous[i + dy * width] !== words[i]) return false;
+      }
+      return true;
+    };
+    // An extent and the snapshot need not be from the same compositor tick.
+    let dy = matches(estimate) ? estimate : 0;
+    if (!dy) for (let d = 1; d < mid; ++d) {
+      if (matches(d)) { dy = d; break; }
+      if (matches(-d)) { dy = -d; break; }
+    }
+    const from = Math.max(0, dy), to = Math.max(0, -dy), rows = height - Math.abs(dy);
+    if (dy) this.move(this.pixels.addressOfElement(to * width), this.pixels.addressOfElement(from * width), rows * width * 4);
+
+    // Compare against the immutable previous snapshot, not the file we just moved.
+    // Consecutive unmatched bands (including the exposed strip) share one write.
+    let first = -1;
+    const repair = end => {
+      this.write(words.slice(first * width, end * width), width, { x: 0, y: first, w: width, h: end - first });
+      first = -1;
+    };
+    for (let y = 0; y < height;) {
+      const end = y < to ? to : y >= to + rows ? height : Math.min(to + rows, y + 32);
+      const same = y >= to && end <= to + rows && !this.compare(previous.subarray((y + dy) * width),
+        words.subarray(y * width), (end - y) * width * 4);
+      if (!same && first < 0) first = y;
+      if (same && first >= 0) repair(y);
+      y = end;
+    }
+    if (first >= 0) repair(height);
+    return true;
   }
 
   write(words, stride, { x, y, w, h }) {
@@ -163,7 +207,15 @@ export class Frames {
 
   visible(on) {
     this.showing = on;
-    if (on) {
+    if (on && !this.white) {
+      // Reactivating the remote docshell does not restore its compositor layers synchronously.
+      this.activating = true;
+      clearTimeout(this.activationTimer);
+      this.activationTimer = setTimeout(() => {
+        this.activating = false;
+        this.whole();
+      }, 40);
+    } else if (on) {
       this.whole();
     } else {
       this.reset();
@@ -176,6 +228,35 @@ export class Frames {
     this.reset();
     if (!on && !this.picture) this.resize(this);
     else this.whole();
+  }
+
+  // Whatever a person does may change something that Gecko tells nobody of, as in a page of another site. So the compositor is asked soon, and
+  // not when a page at rest would be asked next.
+  input() {
+    if (this.showing && !this.white && this.picture) this.watch(3);
+  }
+
+  keyInput() {
+    if (!this.showing || this.white || !this.picture) return;
+    this.inputUntil = ChromeUtils.now() + 65;
+    // A key often changes the last edited area again. Sample it once before
+    // falling back to the usual full check for damage elsewhere in the view.
+    if (this.hint && !this.needsFullCheck) {
+      this.fullNext = false;
+      this.fullBy = ChromeUtils.now() + 35;
+    }
+    this.movingUntil = this.inputUntil;
+    this.watch(3);
+  }
+
+  scrolled({ x, y }) {
+    if (this.sy !== undefined && (this.sy !== y || this.sx !== x)) {
+      this.scrollUntil = ChromeUtils.now() + 100;
+      this.hint = null;
+      this.painted();
+    }
+    this.sx = x;
+    this.sy = y;
   }
 
   seen(number) {
@@ -211,7 +292,7 @@ export class Frames {
           if (!moving && !composites) this.fullNext = true;
           this.painted();
         }
-        this.watch(moving || composites ? 4 : Math.min(96, delay * 2));
+        this.watch(moving || composites || ChromeUtils.now() < this.inputUntil ? 3 : Math.min(96, delay * 2));
       } catch (error) {
         this.fail(error);
       }
@@ -219,11 +300,11 @@ export class Frames {
   }
 
   schedule() {
-    if (this.closed || !this.picture || !this.showing || !this.pending || this.waiting || this.scheduled) return;
+    if (this.closed || !this.picture || !this.showing || this.activating || !this.pending || this.waiting || this.scheduled) return;
     this.scheduled = true;
     Services.tm.dispatchToMainThread(() => {
       this.scheduled = false;
-      if (this.closed || !this.picture || !this.showing || this.waiting) return;
+      if (this.closed || !this.picture || !this.showing || this.waiting || this.activating) return;
       try {
         this.publish();
       } catch (error) {
@@ -241,7 +322,8 @@ export class Frames {
     } else {
       const win = this.page.win;
       if (!this.context) {
-        const canvas = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+        // No window presents this canvas. Keep its draws in a local software surface.
+        const canvas = win.document.implementation.createHTMLDocument('').createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         this.context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
@@ -268,7 +350,13 @@ export class Frames {
       this.index = utils.startFrameTimeRecording();
       const data = pen.getImageData(0, 0, w, h).data;
       const words = new Uint32Array(data.buffer, data.byteOffset, w * h);
-      if (this.force) {
+      const scroll = !this.force && w === width && h === height && this.scrollUntil > now;
+      if (scroll) {
+        const dy = Math.round((this.sy - this.frameY) * this.page.browser.fullZoom);
+        if (!this.picture.writeScroll(this.previous, words, w, h, dy)) return;
+        this.previous = words;
+        this.hint = null;
+      } else if (this.force) {
         this.previous = words.slice();
       } else {
         dirty = changes(this.previous, words, width, dirty);
@@ -282,7 +370,8 @@ export class Frames {
         const right = Math.min(width, dirty.x + dirty.w + 32), bottom = Math.min(height, dirty.y + dirty.h + 32);
         this.hint = { x: left, y: top, w: right - left, h: bottom - top };
       }
-      this.picture.write(words.subarray(0, dirty.w * dirty.h), width, dirty);
+      this.frameY = this.sy;
+      if (!scroll) this.picture.write(words.subarray(0, dirty.w * dirty.h), width, dirty);
       // Keep sampling briefly after a change: another refresh can fall inside the
       // synchronous readback and be indistinguishable from its own composites.
       this.movingUntil = ChromeUtils.now() + 24;
@@ -306,6 +395,8 @@ export class Frames {
   }
 
   reset() {
+    clearTimeout(this.activationTimer);
+    this.activating = false;
     clearTimeout(this.timer);
     this.timer = null;
     // A window that is gone has nothing to stop, and the file still has to be let go.
@@ -314,6 +405,8 @@ export class Frames {
     this.hint = null;
     this.fullNext = this.needsFullCheck = false;
     this.movingUntil = 0;
+    this.scrollUntil = 0;
+    this.frameY = undefined;
     this.context = null;
     this.previous = null;
   }

@@ -264,11 +264,16 @@ export class Input {
     const { x, y, dx, dy, text } = message;
     switch (message.type) {
       case 'focus': return this.focus(message.on);
-      case 'pointer': return this.pointer(message);
+      case 'pointer':
+        this.page.frames?.input();
+        return this.pointer(message);
       case 'wheel':
+        this.page.frames?.input();
         return win.windowUtils.sendWheelEvent(x * scale, y * scale, dx * scale, dy * scale, 0,
           win.WheelEvent.DOM_DELTA_PIXEL, mouseModifiers(message.modifiers), 0, 0, 0);
-      case 'key': return this.key(message);
+      case 'key':
+        if (message.down) this.page.frames?.keyInput();
+        return this.key(message);
       case 'compose':
         if (this.attach()) compose(this.tip, text, message.selection);
         break;

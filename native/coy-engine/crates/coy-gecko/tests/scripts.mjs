@@ -90,6 +90,15 @@ async function start(t, { setup } = {}) {
       const kind = url.search.slice(1);
       response.setHeader('Content-Type', 'text/html');
       const style = '<style>*{margin:0;border:0}body{background:white}canvas,video,iframe{display:block;width:320px;height:240px}</style>';
+      if (kind === 'stripes') {
+        return response.end(`${style}<style>body{background:#07111f}canvas{width:640px;height:2400px}
+          aside{position:fixed;left:20px;top:22px;width:75px;height:33px;background:#9bf}</style>
+          <canvas width="640" height="2400"></canvas><aside></aside><script>
+          const ctx=document.querySelector('canvas').getContext('2d');
+          for(let y=0;y<2400;y++) {ctx.fillStyle='rgb('+[y&255,y>>8,193].join(',')+')';ctx.fillRect(0,y,640,1)}
+          onkeydown=()=>{let y=0;function step(){scrollTo(0,y+=17);if(y<1300)requestAnimationFrame(step)}step()};
+        </script>`);
+      }
       if (kind === 'wheel') {
         // A scrolled backing canvas repaints after the wheel settles, as a map or document viewer does.
         return response.end(`${style}<canvas width="640" height="1200" style="width:640px;height:1200px"></canvas><script>
@@ -486,6 +495,48 @@ for (const [kind, change] of Object.entries({
     await end();
   });
 }
+
+test('Mid-scroll frames match one offset, including the fixed overlay', options, async t => {
+  const { open, take, seen, keypress, frames, end } = await start(t);
+  const { width, height } = size;
+  await open('/moving?stripes');
+  let frame;
+  for (;;) {
+    frame = await take('frame');
+    if (readFileSync(frames).readUInt32BE(0) === 0xc10000ff) break;
+    seen(frame);
+  }
+  const view = Buffer.alloc(width * height * 4);
+  const expected = Buffer.alloc(view.length);
+  readFileSync(frames).copy(view, 0, 0, view.length);
+  seen(frame);
+  keypress('x');
+  let lastOffset = 0, checked = 0;
+  while (checked < 3) {
+    frame = await take('frame');
+    const file = readFileSync(frames);
+    for (let y = frame.y; y < frame.y + frame.h; y++) {
+      const start = (y * width + frame.x) * 4;
+      file.copy(view, start, start, start + frame.w * 4);
+    }
+    // The page encodes the document row in red and green. Decode one pixel,
+    // then check every delivered pixel against that offset before acknowledging.
+    const offset = view[2] + 256 * view[1];
+    if (offset !== lastOffset) {
+      assert(offset > lastOffset && offset < 1300, `expected an intermediate scroll offset, got ${offset}`);
+      for (let y = 0; y < height; y++) {
+        const color = Buffer.from([193, (offset + y) >> 8, (offset + y) & 255, 255]);
+        expected.fill(color, y * width * 4, (y + 1) * width * 4);
+        if (y >= 22 && y < 55) expected.fill(Buffer.from([255, 187, 153, 255]), (y * width + 20) * 4, (y * width + 95) * 4);
+      }
+      assert(view.equals(expected), `torn or incomplete frame at scroll offset ${offset}`);
+      lastOffset = offset;
+      checked++;
+    }
+    seen(frame);
+  }
+  await end();
+});
 
 test('The wheel, scrolling to the same place twice, and zoom use logical pixels', options, async t => {
   const { open, send, take, end } = await start(t);
