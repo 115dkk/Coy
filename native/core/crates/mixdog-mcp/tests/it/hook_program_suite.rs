@@ -286,6 +286,25 @@ async fn a_hook_that_names_a_pipe_does_not_wait_for_a_writer() {
     assert!(reason.ends_with("the hook guard may not be executed"), "{reason}");
 }
 
+/// A `prompt` hook has nobody to ask yet. That is a failure like any other, and so is a tool of a server where there are none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hook_that_coy_cannot_ask_is_a_failure() {
+    let rig = Rig::new();
+    let kinds = [json!({"type": "prompt", "prompt": "Is this safe?"}), json!({"type": "mcp_tool", "server": "guard", "tool": "check"})];
+    for kind in kinds {
+        let before = rig.heard.0.lock().unwrap().len();
+        rig.own("PreToolUse", &[with(kind.clone(), json!({"onFailure": "block"}))]);
+        assert!(rig.refusal("s").await.is_some(), "{kind}");
+        rig.own("PreToolUse", std::slice::from_ref(&kind));
+        assert!(rig.refusal("s").await.is_some(), "one of the person's own: {kind}");
+        rig.own("PreToolUse", &[]);
+        rig.plugin(".claude-plugin/plugin.json", std::slice::from_ref(&kind));
+        assert_eq!(rig.refusal("s").await, None, "one of a plugin for Claude Code: {kind}");
+        std::fs::remove_dir_all(rig.dir.path().join("plugins")).unwrap();
+        assert_eq!(rig.heard(before + 1).await[before].failure.why, "notSupported");
+    }
+}
+
 /// A call that is several in Claude Code's terms is asked about for each of them, and a refusal of one is not covered by a failure of
 /// the next.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

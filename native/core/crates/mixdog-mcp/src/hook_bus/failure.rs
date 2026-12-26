@@ -60,6 +60,8 @@ pub enum NotStarted {
     OtherSystem,
     NotExecutable,
     NotFound,
+    /// Nobody here can ask a handler of its type.
+    NotSupported,
 }
 
 /// A hook that did not do its work.
@@ -67,11 +69,11 @@ pub enum NotStarted {
 pub struct Failure {
     /// The hook as the person knows it: its program, address or tool.
     pub program: String,
-    /// `otherSystem`, `notExecutable`, `notFound`, `timedOut`, `ended`, `unreadable` or `failed`.
+    /// `otherSystem`, `notExecutable`, `notFound`, `notSupported`, `timedOut`, `ended`, `unreadable` or `failed`.
     pub why: &'static str,
     /// What is wrong, after the program's name.
     pub words: String,
-    /// The numbers and names in `words`, for a client that says it in another language: `system`, `seconds`, `number`.
+    /// The numbers and names in `words`, for a client that says it in another language: `system`, `type`, `seconds`, `number`.
     pub names: Vec<(&'static str, String)>,
     /// What the hook itself said of it.
     pub said: Option<String>,
@@ -186,6 +188,10 @@ pub(super) fn of(run: &HandlerRun, handler: &HookHandler, event: &str, on_failur
             NotStarted::OtherSystem => named("system", system(), failure("otherSystem", format!("is not a program for this system ({})", system()))),
             NotStarted::NotExecutable => Some(failure("notExecutable", "may not be executed".to_owned())),
             NotStarted::NotFound => Some(failure("notFound", "was not found".to_owned())),
+            NotStarted::NotSupported => {
+                let kind = js_trim(handler.raw["type"].as_str().unwrap_or_default());
+                named("type", kind.to_owned(), failure("notSupported", format!("cannot be asked, for Coy does not run hooks of the type {kind} yet")))
+            }
         };
     }
     if run.spawn_error.is_some() || run.exit_code < 0 {
@@ -232,16 +238,16 @@ pub(super) fn for_another_system(program: &Path) -> bool {
             return false;
         }
     }
+    // Nothing but a file is opened: a pipe would wait for a writer, and the hook's time limit has not begun.
+    if !std::fs::metadata(program).is_ok_and(|meta| meta.is_file()) {
+        return false;
+    }
     let mut head = Vec::new();
     let read = std::fs::File::open(program).and_then(|file| file.take(4).read_to_end(&mut head));
     // A Linux can be told to start the programs of others (Wine, Mono): then they are its own.
     read.is_ok() && foreign(&head, platforms::OS) && !(platforms::OS == "linux" && starts_programs_of_others())
 }
 
-    // Nothing but a file is opened: a pipe would wait for a writer, and the hook's time limit has not begun.
-    if !std::fs::metadata(program).is_ok_and(|meta| meta.is_file()) {
-        return false;
-    }
 fn foreign(head: &[u8], os: &str) -> bool {
     let (elf, windows) = (head.starts_with(b"\x7fELF"), head.starts_with(b"MZ"));
     let mac = [[0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]].iter().any(|magic| head.starts_with(magic));

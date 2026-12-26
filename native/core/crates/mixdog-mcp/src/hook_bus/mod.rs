@@ -476,8 +476,8 @@ impl HookBus {
             return None;
         }
         // Executable and network handlers from an untrusted project's hooks file are an RCE and
-        // exfiltration vector without a user-level trust opt-in.
-        if handler.untrusted && matches!(kind, "command" | "http" | "mcp_tool") {
+        // exfiltration vector without a user-level trust opt-in. A question that nobody can put would only refuse every call.
+        if handler.untrusted && (matches!(kind, "command" | "http" | "mcp_tool") || self.prompt.is_none()) {
             self.emit(
                 "hook:error",
                 json!({"name": error_name, "error": format!("blocked {kind} hook from untrusted project (add project to trustedProjects to enable)")}),
@@ -525,17 +525,11 @@ impl HookBus {
                     };
                     Some(run_mcp_tool_handler(hub, scope.as_deref(), handler, payload.clone(), event, &cancel).await)
                 }
-                None => {
-                    self.emit("hook:error", json!({"name": error_name, "error": "handler type mcp_tool not configured"}));
-                    None
-                }
+                None => Some(HandlerRun::not_supported(kind)),
             },
             _ => match &self.prompt {
                 Some(runner) => Some(run_prompt(runner.as_ref(), handler, payload, event, &cancel).await),
-                None => {
-                    self.emit("hook:error", json!({"name": error_name, "error": "handler type prompt not configured"}));
-                    None
-                }
+                None => Some(HandlerRun::not_supported(kind)),
             },
         }
     }

@@ -74,6 +74,11 @@ impl HandlerRun {
         let message = message.into();
         Self { exit_code: -1, stderr: message.clone(), spawn_error: Some(message), ..Self::default() }
     }
+
+    /// There is nobody here who can ask a handler of the type `kind`.
+    pub fn not_supported(kind: &str) -> Self {
+        Self { not_started: Some(super::failure::NotStarted::NotSupported), ..Self::spawn_failed(format!("handler type {kind} not configured")) }
+    }
 }
 
 /// The text cut at 10000 UTF-16 units, with the original length noted.
