@@ -869,3 +869,107 @@ async fn reads_issued_during_a_held_rewrite_wait_off_the_lane() {
         assert!(!text.contains(CODE) && text.contains("[redacted]"), "{text}");
     }
 }
+
+/// The file a hook is told about: rows that come are added to it, also when hooks of parallel calls ask at once, and it is
+/// written anew after a message was changed, a compaction, a rewind and a value taken out of the log.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transcript_is_added_to_until_what_stands_in_it_changes() {
+    use mixdog_mcp::hook_bus::TranscriptExport;
+
+    const THREAD: &str = "exported-thread";
+    /// Put in place of the file's first letters: it is gone once the file was written anew.
+    const MARK: &[u8] = b"ADDED-TO";
+    let tokens = mixdog_rt::testing::tokens();
+    let data = tempfile::tempdir().expect("data dir");
+    let marks = Arc::new(SensitiveStore::default());
+    let threads = store_over(data.path(), index_over(data.path(), tokens).await, tokens, &marks).await;
+    let log = create(&threads, tokens, THREAD, vec![row("a", &format!("the code is {CODE}"))]).await;
+    let lanes = super::SessionLanes { cpu: tokens.cpu_interactive, io: tokens.interactive_io, durability: tokens.durability_io };
+    let files = Arc::new(super::transcript_export::TranscriptFiles::new(data.path(), threads.clone(), lanes, tokens.maintenance_io));
+    let path = super::transcript_export::export_path(data.path(), THREAD);
+    // Asks for the file, says whether it was written anew, and what the person's messages in it are.
+    let ask = || {
+        let (files, path) = (files.clone(), path.clone());
+        async move {
+            let asks = (0..4).map(|_| {
+                let files = files.clone();
+                tokio::spawn(async move { files.transcript_path(THREAD).await })
+            });
+            for shown in futures::future::join_all(asks).await {
+                assert_eq!(shown.expect("asked"), json!(path.to_string_lossy()));
+            }
+            let mut bytes = std::fs::read(&path).expect("the export");
+            let anew = !bytes.starts_with(MARK);
+            let text = String::from_utf8(bytes.clone()).expect("UTF-8");
+            let said: Vec<String> = text
+                .lines()
+                .skip(usize::from(!anew))
+                .map(|line| serde_json::from_str::<Value>(line).expect("a record a line"))
+                .filter_map(|record| record["message"]["content"].as_str().map(str::to_owned))
+                .collect();
+            bytes[..MARK.len()].copy_from_slice(MARK);
+            std::fs::write(&path, bytes).expect("marked");
+            (anew, said.join("|"))
+        }
+    };
+    assert_eq!(ask().await, (true, format!("the code is {CODE}")));
+    assert_eq!(ask().await, (false, String::new()), "nothing came");
+
+    append(&log, tokens, vec![row("b", "two"), row("c", "three")]).await;
+    assert_eq!(ask().await, (false, "two|three".into()));
+    append(&log, tokens, vec![commit(json!({"k":"meta","change":{"inline":{"set":{"title":"u"},"unset":[]}}}))]).await;
+    assert_eq!(ask().await, (false, "two|three".into()), "the header is not in the file");
+
+    append(&log, tokens, vec![commit(json!({"k":"amend","iid":"b","refs":[],"body":{"inline":{"role":"user","content":"zwei"}}}))]).await;
+    assert_eq!(ask().await, (true, format!("the code is {CODE}|zwei|three")));
+
+    append(&log, tokens, vec![commit(json!({"k":"rewind","to_ordinal":3,"reason":"edit"}))]).await;
+    let (anew, said) = ask().await;
+    assert!(anew && !said.contains("three"), "{said}");
+
+    assert!(marks.remember(THREAD, &[fill(CODE)]));
+    redact(&log, tokens).await;
+    let (anew, said) = ask().await;
+    assert!(anew && said.starts_with("the code is [redacted]"), "{said}");
+    assert_eq!(holding(data.path(), &[CODE]), Vec::<String>::new());
+
+    let kept = json!([{"iid":"s","body":{"role":"user","content":"in short","meta":{"source":"compact-summary"}}}]);
+    append(&log, tokens, vec![commit(json!({"k":"compacted","cid":"c","replacement":{"inline":kept}})), row("d", "four")]).await;
+    assert_eq!(ask().await, (true, "in short|four".into()));
+
+    append(&log, tokens, vec![row("e", "five")]).await;
+    std::fs::write(&path, b"cut").expect("cut");
+    assert_eq!(ask().await, (true, "in short|four|five".into()), "a file that somebody changed");
+    std::fs::remove_file(&path).expect("removed");
+    assert_eq!(ask().await, (true, "in short|four|five".into()), "a file that is gone");
+}
+
+/// A hook does not wait for the index, which gathers a turn's writes for 100 ms: what is new is read from the session's log. The
+/// quickest of ten is looked at, for a busy computer delays any of them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transcript_is_added_to_without_waiting_for_the_index() {
+    use mixdog_mcp::hook_bus::TranscriptExport;
+
+    const THREAD: &str = "followed-thread";
+    mixdog_store::sqlite::keep_projection_window();
+    let tokens = mixdog_rt::testing::tokens();
+    let data = tempfile::tempdir().expect("data dir");
+    let marks = Arc::new(SensitiveStore::default());
+    let threads = store_over(data.path(), index_over(data.path(), tokens).await, tokens, &marks).await;
+    let log = create(&threads, tokens, THREAD, vec![row("a", "one")]).await;
+    let lanes = super::SessionLanes { cpu: tokens.cpu_interactive, io: tokens.interactive_io, durability: tokens.durability_io };
+    let files = super::transcript_export::TranscriptFiles::new(data.path(), threads.clone(), lanes, tokens.maintenance_io);
+    files.transcript_path(THREAD).await;
+    let mut quickest = std::time::Duration::MAX;
+    for n in 0..10 {
+        // Two batches: the second one is what the index holds back.
+        append(&log, tokens, vec![row(&format!("b{n}"), "asked")]).await;
+        append(&log, tokens, vec![row(&format!("c{n}"), "answered")]).await;
+        let started = std::time::Instant::now();
+        files.transcript_path(THREAD).await;
+        quickest = quickest.min(started.elapsed());
+        let text = std::fs::read_to_string(super::transcript_export::export_path(data.path(), THREAD)).expect("the export");
+        assert_eq!(text.lines().count(), 1 + 2 * (n + 1));
+    }
+    assert!(quickest < mixdog_store::sqlite::COALESCE / 2, "the quickest took {quickest:?}");
+}

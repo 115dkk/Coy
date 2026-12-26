@@ -1,0 +1,313 @@
+# Hooks in Coy
+
+A hook is a program of yours that Coy asks at certain moments: before a tool runs, after it, when a turn ends. It can refuse, change what a tool is given, or tell the model something.
+
+Coy goes by the [hooks of Claude Code](https://code.claude.com/docs/en/hooks). What is written for Claude Code runs here. This page has the fields and events that Coy knows, and the two places where it goes its own way: [`platforms`](#one-hook-for-several-systems) and what happens [when a hook fails](#when-a-hook-fails).
+
+Hooks run with your permissions. Only use those you trust.
+
+## Where hooks are read from
+
+- `hooks.json` in Coy's data folder: your own, for all projects.
+- `.coy/hooks.json` in a project. Its programs run only when the project is in `trustedProjects`.
+- The `hooks/hooks.json` of a [plugin](plugins.md), and the `hooks` of its Claude manifest.
+
+A change holds from the next call on.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "write|edit",
+        "hooks": [{ "type": "command", "command": "/home/me/bin/guard", "args": [], "onFailure": "block" }]
+      }
+    ]
+  }
+}
+```
+
+`matcher` is a list of names with `|` or `,` between them, or a regular expression. Without it the hook runs each time.
+
+In your own files the tools have Coy's names: `shell`, `read`, `write`, `edit`, `grep`, `glob`. In a plugin with a Claude manifest they have Claude Code's: `Bash`, `Read`, `Write`, `Edit`, `Grep`, `Glob`. The input goes by the same names.
+
+## A hook in Go
+
+This one refuses to write to a `.env` file. It reads the call from standard input. To refuse, it ends with 2 and says why on standard error.
+
+<!-- example: guard.go -->
+```go
+// A hook for PreToolUse: refuses to write to a .env file.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path"
+	"strings"
+)
+
+func main() {
+	var call struct {
+		Input struct {
+			Path string `json:"file_path"`
+		} `json:"tool_input"`
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&call); err != nil {
+		fmt.Fprintln(os.Stderr, "the guard cannot read its input:", err)
+		os.Exit(1)
+	}
+	if path.Base(strings.ReplaceAll(call.Input.Path, `\`, "/")) == ".env" {
+		fmt.Fprintln(os.Stderr, "Secrets stand in .env. Ask the person to change it.")
+		os.Exit(2)
+	}
+}
+```
+
+Build it with `go build -ldflags="-s -w" -o guard guard.go`.
+
+The same in Rust:
+
+<!-- example: guard.rs -->
+```rust
+//! A hook for PreToolUse: refuses to write to a .env file. Needs the crate serde_json.
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let call: serde_json::Value = match serde_json::from_reader(std::io::stdin().lock()) {
+        Ok(call) => call,
+        Err(error) => {
+            eprintln!("the guard cannot read its input: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    let path = call["tool_input"]["file_path"].as_str().unwrap_or_default();
+    if path.rsplit(['/', '\\']).next() == Some(".env") {
+        eprintln!("Secrets stand in .env. Ask the person to change it.");
+        return ExitCode::from(2);
+    }
+    ExitCode::SUCCESS
+}
+```
+
+And in C:
+
+<!-- example: guard.c -->
+```c
+/* A hook for PreToolUse: refuses to write to a .env file. Needs the library cJSON. */
+#include <cjson/cJSON.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The whole input, ended with a zero. */
+static char *read_input(void) {
+    size_t size = 0, room = 1 << 16;
+    char *text = malloc(room);
+    while (text) {
+        size += fread(text + size, 1, room - size - 1, stdin);
+        if (feof(stdin) || ferror(stdin)) {
+            text[size] = 0;
+            return text;
+        }
+        text = realloc(text, room *= 2);
+    }
+    return NULL;
+}
+
+int main(void) {
+    char *input = read_input();
+    cJSON *call = input ? cJSON_Parse(input) : NULL;
+    if (!call) {
+        fputs("the guard cannot read its input\n", stderr);
+        return 1;
+    }
+    const char *path = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetObjectItem(call, "tool_input"), "file_path"));
+    size_t length = path ? strlen(path) : 0;
+    if (length >= 4 && !strcmp(path + length - 4, ".env") && (length == 4 || strchr("/\\", path[length - 5]))) {
+        fputs("Secrets stand in .env. Ask the person to change it.\n", stderr);
+        return 2;
+    }
+    return 0;
+}
+```
+
+[docs/examples/hooks](examples/hooks) has these, and the same hook in C++, JavaScript, TypeScript and Python.
+
+### What the language costs
+
+A hook is started anew for each call. For a compiled program that is hardly to be measured. A script waits for its interpreter each time.
+
+| Language | A call it ignores | A call it refuses |
+| :- | -: | -: |
+| C | 1.2 ms | 1.3 ms |
+| Go | 1.6 ms | 1.7 ms |
+| Rust | 1.6 ms | 1.8 ms |
+| C++ | 2.2 ms | 2.5 ms |
+| JavaScript or TypeScript with Bun | 22 ms | 22 ms |
+| Python | 26 ms | 25 ms |
+| JavaScript with Node | 30 ms | 31 ms |
+| TypeScript with Node | 64 ms | 65 ms |
+
+These are medians of one guard that does the same in each language, on a Linux machine with four processors, on 2026-12-25. They are the program alone. The start of a process in Coy comes to it, in our trials about 7 to 10 ms with a program in C.
+
+## The fields of a handler
+
+| Field | For | What it does |
+| :- | :- | :- |
+| `type` | all | `command`, `http`, `mcp_tool` or `prompt`. |
+| `if` | all | Runs only for calls that fit, such as `edit(src/*)`. Tool events only. |
+| `timeout` | all | Seconds. Without it 600; for `prompt` and `UserPromptSubmit` 30. |
+| `onFailure` | all | `"block"` or `"continue"`. See [below](#when-a-hook-fails). |
+| `statusMessage` | all, in Claude plugins | A line for the log of hook events. |
+| `command` | `command` | The program, or a line for the shell when there is no `args`. |
+| `args` | `command` | The program's arguments. With it no shell runs. For a compiled program write `"args": []`. |
+| `shell` | `command` | `bash` or `powershell`, for a `command` without `args`. |
+| `async` | `command` | `true`: Coy does not wait, and the answer does not count. |
+| `platforms` | `command` | Which program is for which system. See [below](#one-hook-for-several-systems). |
+| `url`, `headers`, `allowedEnvVars`, `allowedHosts`, `allowPrivateHosts` | `http` | The input is sent there with POST, and the answer is read like what a program prints. |
+| `server`, `tool`, `input` | `mcp_tool` | A tool of an MCP server. See [below](#a-hook-that-stays-resident). |
+| `prompt` | `prompt` | A question to a model about the call. |
+
+In `command` and `args`, `${CLAUDE_PROJECT_DIR}` is the project, `${CLAUDE_PLUGIN_ROOT}` the plugin and `${CLAUDE_PLUGIN_DATA}` a folder in which the plugin may write. A program finds them in its environment under the same names.
+
+## What a hook is told
+
+It gets one JSON object on standard input. Every event has these fields:
+
+| Field | |
+| :- | :- |
+| `session_id` | The conversation. |
+| `cwd` | The folder it works in. |
+| `hook_event_name` | The event. |
+| `transcript_path` | [The conversation as a file](#the-transcript). |
+| `permission_mode`, `effort` | As they are set. |
+
+| Event | When | Also has | `matcher` is about |
+| :- | :- | :- | :- |
+| `PreToolUse` | Before a tool runs. | `tool_name`, `tool_input`, `tool_use_id`, `provider`, `model` | the tool |
+| `PostToolUse` | After it. | the same, `tool_response` | the tool |
+| `PostToolUseFailure` | After it failed. | `tool_response`; in Claude plugins `error` | the tool |
+| `PostToolBatch` | After all tools of one answer. | | |
+| `UserPromptSubmit` | Before the model reads a message. | `prompt` | |
+| `Stop` | When the model ends its turn. | `stop_hook_active` | |
+| `StopFailure` | When a turn ends with an error. | `error_type` | the error |
+| `SubagentStart`, `SubagentStop` | When an agent begins or ends. | `agent_type` | the agent |
+| `SessionStart` | When a conversation opens. | `source`, `model` | the source: `startup`, `resume`, `clear` |
+| `SessionEnd` | When it closes. | `reason` | the reason: `clear`, `exit`, `other` |
+| `PreCompact`, `PostCompact` | Around a compaction. | `trigger` | the trigger |
+| `CwdChanged` | When the folder changes. | | |
+
+Coy has no other events. Hooks for others stay in the file and never run.
+
+## What a hook answers
+
+- **It ends with 0** and prints nothing: no objection.
+- **It ends with 2:** the call is refused, and the model reads what stands on standard error. `UserPromptSubmit` refuses the message. `Stop` and `SubagentStop` send the model back to work.
+- **It ends with 0 and prints a JSON object:** the object says it more exactly.
+
+```json
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "Secrets stand in .env."
+  }
+}
+```
+
+`permissionDecision` is `allow`, `ask` or `deny`. `updatedInput` replaces the tool's input. `additionalContext` is read by the model. After a tool, `updatedToolOutput` replaces what it answered. For other events `{"decision": "block", "reason": "…"}` refuses, and `{"continue": false}` ends the turn.
+
+Any other number is a [failure](#when-a-hook-fails).
+
+### Several hooks
+
+The hooks of one event run at the same time, twelve at most. Their answers are counted in the order in which they stand. The first refusal answers for all. The hooks before it have ended by then. Those after it that still run are ended, so a hook that writes a record belongs before one that may refuse.
+
+## When a hook fails
+
+A hook fails when its program is not there, may not be executed, is for another system, takes too long or ends with a number other than 0 and 2.
+
+| | Without `onFailure` | `"continue"` | `"block"` |
+| :- | :- | :- | :- |
+| A hook of a Claude Code or Codex plugin | goes on | goes on | refuses |
+| Your own, a project's, and those of plugins made for Coy | refuses tool calls, goes on elsewhere | goes on | refuses |
+
+`"block"` refuses wherever ending with 2 would refuse. `Stop` and `SubagentStop` are left out, for the model cannot repair a hook. With `"block"` an answer that is not JSON where JSON was meant is a failure too.
+
+Claude Code goes on for every hook without the word. A guard that has to hold everywhere says `"onFailure": "block"`.
+
+Coy tells you once for each hook and conversation which program failed and why. Every failure is in the log of hook events.
+
+## One hook for several systems
+
+A compiled program runs on one system. `platforms` says which one is for which:
+
+```json
+{
+  "type": "command",
+  "command": "${CLAUDE_PLUGIN_ROOT}/bin/guard",
+  "args": [],
+  "platforms": {
+    "linux-arm64": { "command": "${CLAUDE_PLUGIN_ROOT}/bin/guard-linux-arm64" },
+    "macos": { "command": "${CLAUDE_PLUGIN_ROOT}/bin/guard-macos" },
+    "windows-arm64": null
+  }
+}
+```
+
+- The keys are `windows`, `macos` and `linux`, alone or with `-x64` or `-arm64`.
+- A value replaces `command`, `args` and `shell`. What it leaves out stays as in the handler.
+- The most exact key counts, then the one of the system, then the handler itself.
+- `null` says that there is nothing for this system. The hook is left out there. That is no failure, and the page of the plugins can name it.
+- Codex's `commandWindows` is read as `platforms.windows.command`.
+
+This key is Coy's proposal. Claude Code 2.1.356 takes a plugin with it, also with `claude plugin validate --strict`, and runs `command`. So keep `command` in the handler: Claude Code refuses a hook without it. The [schema for `settings.json`](https://json.schemastore.org/claude-code-settings.json) that editors use does not know the key and marks it there.
+
+### Without `platforms`
+
+On Windows `"command": "${CLAUDE_PLUGIN_ROOT}/bin/guard"` with `args` starts `bin/guard.exe`, also when a `bin/guard` for another system lies beside it. Claude Code 2.1.356 does so too. So one handler can serve all systems in both:
+
+- `bin/guard.exe` is the program for Windows.
+- `bin/guard` is a small script that picks the program for the others:
+
+```sh
+#!/bin/sh
+exec "$0-$(uname -s)-$(uname -m)"
+```
+
+- `bin/guard-Linux-x86_64`, `bin/guard-Linux-aarch64` and `bin/guard-Darwin-arm64` are the programs. The script and the programs need the right to be executed.
+
+The script costs a shell for each call, about three milliseconds.
+
+## A hook that stays resident
+
+Some hooks have much to load: a model, a large table, a connection. Make such a hook a tool of an MCP server. Coy starts the server once, and each call only asks it.
+
+```json
+{
+  "type": "mcp_tool",
+  "server": "guard",
+  "tool": "check",
+  "input": { "path": "${tool_input.file_path}" }
+}
+```
+
+- The server has to be connected already. A hook does not start one.
+- `${…}` in the texts of `input` is filled from [what the hook is told](#what-a-hook-is-told). Without `input` the tool gets all of it.
+- The tool answers with one text: nothing, or the JSON object of [above](#what-a-hook-answers).
+- A server of a plugin is called `plugin:<plugin>:<server>`, as in Claude Code.
+
+It saves the start of a process for each call. In a trial with a small guard Coy waited about 2 ms for the tool of such a server, written in Go, and about 10 ms for a program in C that it started.
+
+## The transcript
+
+`transcript_path` names a file with the conversation as the model has it, in the form of Claude Code's own transcripts: one JSON record a line, with `type` (`user`, `assistant`, `system`), `message`, `uuid`, `parentUuid` and `timestamp`. The tools have Claude Code's names. Scripts that read Claude Code's transcripts read this one.
+
+- Coy adds to the file what is new before a hook runs. It writes the file anew after a compaction, a rewind and a start of the core.
+- After a compaction the file begins with a `system` record `compact_boundary` and the summary.
+- `usage`, `gitBranch` and `toolUseResult` are not there.
+- `Stop` hooks of Claude plugins get the answer as `last_assistant_message` and need not read the file.
+
+Until 0.4.0 the file had two lines: the session's header, and one record with all `messages`. A script of your own that reads those has to be changed.

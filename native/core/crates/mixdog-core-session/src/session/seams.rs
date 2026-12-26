@@ -581,6 +581,15 @@ pub fn header_fields<'a>(header: impl IntoIterator<Item = (&'a String, &'a serde
     Some(picked)
 }
 
+/// What the model context of a thread was made of when it was read. A reader that holds the context as it was then reads on with
+/// [`ThreadStore::context_added`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContextStands {
+    pub(super) shapes: Vec<u64>,
+    pub(super) edits: u64,
+    pub(super) added: u64,
+}
+
 /// The thread store's open and create paths (FORMAT.md §6.3, SPEC R28).
 pub trait ThreadStore: Send + Sync + 'static {
     /// J1. `threadNotFound` for an unknown id.
@@ -845,6 +854,25 @@ pub trait ThreadStore: Send + Sync + 'static {
     /// [`context_len`](Self::context_len). `None`: nothing kept answers, and [`context_len`](Self::context_len) counts.
     fn context_len_kept(&self, _id: &ThreadId) -> Option<usize> {
         None
+    }
+
+    /// The thread's context as it stands now ([`ContextStands`]). Two equal answers say that nothing came in between. `None`: the
+    /// store cannot say, or an operation that may take rows out runs now.
+    fn context_stands(&self, _lane: &InLane<InteractiveIo>, _id: &ThreadId) -> Result<Option<ContextStands>, CoreError> {
+        Ok(None)
+    }
+
+    /// The rows that were added at the end of the thread's context since `seen`, and the context as it stands with them. They
+    /// are read from the thread's own log: the index gathers a turn's writes for up to
+    /// [`COALESCE`](mixdog_store::sqlite::COALESCE), and every read through it waits for that. `None`: a compaction, a rewind,
+    /// a message that was changed or a log written anew came in between, or the thread was unloaded; the context is read whole.
+    fn context_added(
+        &self,
+        _lane: &InLane<InteractiveIo>,
+        _id: &ThreadId,
+        _seen: &ContextStands,
+    ) -> Result<Option<(Vec<(mixdog_core_api::ids::ItemId, Value)>, ContextStands)>, CoreError> {
+        Ok(None)
     }
 
     /// [`context_io`](Self::context_io)'s first step for the rows from the `skip`th on only (as

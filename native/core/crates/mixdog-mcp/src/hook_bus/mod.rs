@@ -6,7 +6,9 @@ pub mod after;
 pub(crate) mod claude;
 mod claude_dispatch;
 pub mod config;
+mod failure;
 pub mod output;
+pub mod platforms;
 pub mod rules;
 pub mod runners;
 pub mod session;
@@ -31,15 +33,18 @@ use serde_json::json;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+pub use self::claude::claude_calls;
 use self::config::FastLoad;
 use self::config::HookConfig;
 use self::config::SourceCache;
+pub use self::failure::Failure;
+pub use self::failure::NotStarted;
+pub use self::failure::Told;
 use self::output::Aggregate;
 use self::output::HandlerRun;
 pub use self::output::MAX_BUFFER_BYTES;
 use self::output::handler_timeout;
 use self::output::parse_handler_output;
-use self::output::run_failure;
 use self::rules::Subject;
 use self::rules::if_condition_passes;
 use self::runners::CommandContext;
@@ -91,6 +96,14 @@ pub trait TranscriptExport: Send + Sync {
     /// The payload's `transcript_path` for a session with a non-empty id: the path of its
     /// refreshed transcript file, or `null` for an id that cannot name a session.
     async fn transcript_path(&self, session_id: &str) -> Value;
+}
+
+/// Tells the person that a hook could not do its work, in the conversation it was asked in. The bus asks once for each hook and
+/// conversation.
+#[async_trait]
+pub trait FailureTeller: Send + Sync {
+    /// Whether the person was told.
+    async fn tell(&self, told: Told) -> bool;
 }
 
 /// A tool call as the hooks see it. `cwd` is the call's effective directory
@@ -240,6 +253,8 @@ pub struct HookBus {
     transcripts: std::sync::OnceLock<Arc<dyn TranscriptExport>>,
     /// Bound once by the session service: the MCP scope of the session a hook fires for.
     scopes: std::sync::OnceLock<ScopeOf>,
+    teller: std::sync::OnceLock<Arc<dyn FailureTeller>>,
+    told: Arc<failure::TellOnce>,
 }
 
 /// The MCP scope a session holds (its header's `mcpScopeId`), by session id; `None` for an id the
@@ -331,6 +346,8 @@ impl HookBus {
             state: Arc::new(Mutex::new(CacheState::default())),
             transcripts: std::sync::OnceLock::new(),
             scopes: std::sync::OnceLock::new(),
+            teller: std::sync::OnceLock::new(),
+            told: Arc::default(),
         })
     }
 
@@ -343,6 +360,11 @@ impl HookBus {
     /// holds (`scopeId: rt.mcpScopeId`, `boot/infrastructure.mjs:97`). Err: already bound.
     pub fn bind_scopes(&self, scope_of: ScopeOf) -> Result<(), ScopeOf> {
         self.scopes.set(scope_of)
+    }
+
+    /// Who tells the person that a hook could not do its work. Err: already bound.
+    pub fn bind_teller(&self, teller: Arc<dyn FailureTeller>) -> Result<(), Arc<dyn FailureTeller>> {
+        self.teller.set(teller)
     }
 
     fn emit(&self, event: &str, payload: Value) {

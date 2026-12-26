@@ -57,6 +57,10 @@ pub struct HandlerRun {
     pub spawn_error: Option<String>,
     /// A detached run: nothing was captured.
     pub is_async: bool,
+    /// Why a program did not start, where the system says it.
+    pub not_started: Option<super::failure::NotStarted>,
+    /// An MCP tool that answered, and said that it failed.
+    pub tool_error: bool,
 }
 
 impl HandlerRun {
@@ -292,10 +296,10 @@ pub struct Aggregate {
 }
 
 impl Aggregate {
-    /// A failed PreToolUse handler denies: the policy check could not be made.
-    pub fn fail_closed(&mut self, message: &str) {
+    /// A failed handler refuses where its failure does ([`super::failure::OnFailure`]): the check could not be made.
+    pub fn fail_closed(&mut self, event: &str, message: &str) {
         self.blocked = true;
-        self.reason = Some(format!("PreToolUse policy check failed: {message}"));
+        self.reason = Some(format!("{event} policy check failed: {message}"));
     }
 
     /// First value wins for rewrites; a block or an ask is recorded once.
@@ -325,22 +329,6 @@ impl Aggregate {
             self.reason = parsed.reason;
         }
     }
-}
-
-/// Why a run is a failure, or `None` when it produced usable output. `kind` names the handler
-/// (its shell, `exec`, or its type) and `what` its command or URL.
-pub fn run_failure(run: &HandlerRun, kind: &str, what: &str) -> Option<String> {
-    if run.timed_out {
-        return Some(format!("hook {kind} timed out: {what}"));
-    }
-    if let Some(error) = &run.spawn_error {
-        return Some(format!("hook spawn failed: {error}"));
-    }
-    if run.exit_code != 0 && run.exit_code != 2 {
-        let stderr = js_trim(&run.stderr);
-        return Some(if stderr.is_empty() { format!("hook exited {}", run.exit_code) } else { stderr.to_owned() });
-    }
-    None
 }
 
 #[cfg(test)]
