@@ -26,7 +26,7 @@ runs:
         for attempt in 1 2 3; do
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang-15 libclang-15-dev lld-15 llvm-15 cmake ninja-build \
             pkg-config gperf m4 libfontconfig1-dev libfreetype6-dev libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dri libx11-dev libxkbcommon-dev \
-            libdbus-1-dev libudev-dev libunwind-dev fonts-noto-cjk && break
+            libdbus-1-dev libudev-dev libunwind-dev fonts-noto-cjk fonts-dejavu-core && break
           if [ "$attempt" -eq 3 ]; then exit 1; fi
           sleep $((attempt * 10))
         done
@@ -87,6 +87,10 @@ runs:
           # SpiderMonkey comes built against Microsoft's C and C++ libraries as they lie beside a program, and a fresh Windows has neither.
           # Visual Studio has them in a folder for whoever gives them out.
           for library in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do cp "$VC_RUNTIME/$library" "$STAGE"/; done
+        else
+          # For the letters that no font of a person's Linux has: Korean would be boxes there (coy-engine-fence, linux/fonts.rs). The desktop
+          # has the same two built in, with their licence beside the programs.
+          mkdir -p "$STAGE/fonts" && cp native/desktop/assets/fonts/Pretendard-Medium.otf native/desktop/assets/fonts/Pretendard-Bold.otf "$STAGE/fonts"/
         fi
         ls -l "$STAGE" | tee "$EVIDENCE/sizes.txt"
         du -sk "$built/.." | tee -a "$EVIDENCE/sizes.txt"
@@ -111,6 +115,11 @@ runs:
         EVIDENCE: ${{ inputs.evidence }}
       run: |
         cd "$STAGE"
+        if [[ "$RUNNER_OS" == Linux ]]; then
+          # A system without a Korean font. The self test looks at three Korean letters, and boxes are all alike.
+          printf '<fontconfig><dir>/usr/share/fonts/truetype/dejavu</dir></fontconfig>\n' > "$RUNNER_TEMP/few-fonts.conf"
+          export FONTCONFIG_FILE="$RUNNER_TEMP/few-fonts.conf"
+        fi
         env -u DISPLAY -u WAYLAND_DISPLAY node "$GITHUB_WORKSPACE/scripts/servo/measure.mjs" run "$EVIDENCE" ./coy-engine --self-test "$EVIDENCE"
     - name: Say what it took
       if: always()
