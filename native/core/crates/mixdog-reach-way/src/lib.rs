@@ -10,6 +10,7 @@
 mod igd;
 mod lease;
 mod obligations;
+pub use obligations::MappingObligations;
 mod pcp;
 mod stun;
 
@@ -17,11 +18,11 @@ use mixdog_rt::time::Instant;
 use std::{
     error, fmt, io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, UdpSocket},
-    sync::{Arc, Mutex},
     time::Duration,
 };
 
-use mixdog_rt::DurabilityIo;
+use mixdog_rt::InteractiveIo;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -256,8 +257,8 @@ impl External {
 /// An owner never changes mode: to switch, drain it and start another.
 pub struct DirectGatewayOwner {
     stop: CancellationToken,
-    shared: Arc<Mutex<DirectGatewaySnapshot>>,
-    worker: Option<JoinHandle<()>>,
+    shared: watch::Receiver<DirectGatewaySnapshot>,
+    worker: Option<JoinHandle<MappingObligations>>,
     access: ExternalAccess,
 }
 
@@ -274,10 +275,10 @@ impl DirectGatewayOwner {
     /// Call only while the matching TCP relay listener is alive. `internal`
     /// must be its selected routed address, not wildcard or loopback. IPv6-only
     /// hosts publish a global address candidate without inventing a NAT mapping.
-    pub fn start(io: DurabilityIo, internal: SocketAddr, access: ExternalAccess) -> io::Result<Self> {
+    pub fn start(io: Option<InteractiveIo>, internal: SocketAddr, access: ExternalAccess, owed: &mut MappingObligations) -> io::Result<Self> {
         let mut nonce = [0_u8; 12];
         getrandom::fill(&mut nonce).map_err(|_| io::Error::other("mapping nonce unavailable"))?;
-        Self::start_with_mapping_nonce(io, internal, access, nonce)
+        Self::start_with_mapping_nonce(io, internal, access, nonce, owed)
     }
 
     /// Optional service-owned persistence seam for PCP restart continuity.
@@ -285,7 +286,13 @@ impl DirectGatewayOwner {
     /// password or peer key. The wire nonce is domain-separated per numeric
     /// PCP server and local tuple; a different gateway uses a different nonce.
     /// This seed is used only for router mapping ownership, never authorization.
-    pub fn start_with_mapping_nonce(io: DurabilityIo, internal: SocketAddr, access: ExternalAccess, nonce: [u8; 12]) -> io::Result<Self> {
+    pub fn start_with_mapping_nonce(
+        io: Option<InteractiveIo>,
+        internal: SocketAddr,
+        access: ExternalAccess,
+        nonce: [u8; 12],
+        owed: &mut MappingObligations,
+    ) -> io::Result<Self> {
         let valid = match internal {
             SocketAddr::V4(address) => usable_local(*address.ip()),
             SocketAddr::V6(address) => address.scope_id() == 0 && global((*address.ip()).into()),
@@ -295,14 +302,15 @@ impl DirectGatewayOwner {
             return Err(invalid_input());
         }
         let stop = CancellationToken::new();
-        let shared = Arc::new(Mutex::new(DirectGatewaySnapshot::empty(DirectGatewayState::Discovering)));
+        let (worker_shared, shared) = watch::channel(DirectGatewaySnapshot::empty(DirectGatewayState::Discovering));
         let worker_stop = stop.clone();
-        let worker_shared = shared.clone();
+        let mut mappings = std::mem::take(owed);
         let worker = mixdog_rt::spawn("reach.router", mixdog_rt::TaskClass::Work, async move {
             match internal {
-                SocketAddr::V4(address) => run(io, address, access, nonce, worker_stop, worker_shared).await,
+                SocketAddr::V4(address) => run(io, address, access, nonce, worker_stop, worker_shared, &mut mappings).await,
                 SocketAddr::V6(_) => run_ipv6(internal, access, worker_stop, worker_shared).await,
             }
+            mappings
         });
         Ok(Self { stop, shared, worker: Some(worker), access })
     }
@@ -311,8 +319,13 @@ impl DirectGatewayOwner {
         self.access
     }
 
-    /// Never waits for discovery or a mutex. On contention/staleness publish no
-    /// candidates; the next application poll may use the refreshed snapshot.
+    /// Wake the gateway on a new answer, without a polling loop.
+    pub async fn changed(&mut self) {
+        if self.shared.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+
     pub fn snapshot(&self) -> DirectGatewaySnapshot {
         if self.stop.is_cancelled() {
             return DirectGatewaySnapshot::empty(DirectGatewayState::Stopped);
@@ -320,9 +333,7 @@ impl DirectGatewayOwner {
         if self.worker.as_ref().is_none_or(JoinHandle::is_finished) {
             return DirectGatewaySnapshot::empty(DirectGatewayState::Unavailable);
         }
-        let Ok(value) = self.shared.try_lock() else {
-            return DirectGatewaySnapshot::empty(DirectGatewayState::Discovering);
-        };
+        let value = self.shared.borrow();
         if value.candidates.is_empty() {
             return value.clone();
         }
@@ -348,11 +359,12 @@ impl DirectGatewayOwner {
         true
     }
 
-    pub async fn stop(mut self) {
+    pub async fn stop(mut self) -> MappingObligations {
         self.cancel();
         if let Some(worker) = self.worker.take() {
-            let _ = worker.await;
+            return worker.await.unwrap_or_default();
         }
+        MappingObligations::new()
     }
 
     pub fn remaining_owners(&self) -> usize {
@@ -380,27 +392,21 @@ impl Network {
     }
 }
 
-fn publish(shared: &Mutex<DirectGatewaySnapshot>, snapshot: DirectGatewaySnapshot) {
-    if let Ok(mut value) = shared.lock() {
-        *value = snapshot;
-    }
-}
-
 async fn run(
-    io: DurabilityIo,
+    io: Option<InteractiveIo>,
     internal: SocketAddrV4,
     access: ExternalAccess,
     nonce: [u8; 12],
     stop: CancellationToken,
-    shared: Arc<Mutex<DirectGatewaySnapshot>>,
+    shared: watch::Sender<DirectGatewaySnapshot>,
+    mappings: &mut MappingObligations,
 ) {
-    let mut mappings = obligations::MappingObligations::new();
     let mut public = stun::PublicAddress::new();
     loop {
         if stop.is_cancelled() {
             break;
         }
-        let network = discover(io, internal).await;
+        let network = discover(io, internal, &stop).await;
         // Router mapping is Automatic's alone. The other modes never create a
         // mapping, so they never owe the router a cleanup either.
         if access == ExternalAccess::Automatic {
@@ -409,7 +415,7 @@ async fn run(
         let routed = network.is_some() || local_endpoint(internal.port()).is_ok_and(|address| address.ip() == IpAddr::V4(*internal.ip()));
         let snapshot = if routed {
             let external = match access {
-                ExternalAccess::Automatic => automatic(internal, &mappings, network.is_some()),
+                ExternalAccess::Automatic => automatic(internal, mappings, network.is_some()),
                 ExternalAccess::RouterForward { external_port } => forwarded(internal, external_port, network.as_ref(), &mut public, &stop).await,
                 ExternalAccess::Fixed { address } => Ok(External::new(address, CandidateSource::Fixed)),
             };
@@ -418,15 +424,15 @@ async fn run(
         } else {
             DirectGatewaySnapshot::empty(DirectGatewayState::Unavailable)
         };
-        publish(&shared, snapshot);
+        shared.send_replace(snapshot);
         // Bounded retry backoff, while candidate validity remains short. With
         // no successful mapping this retries at 30, 60, then 120 seconds.
-        if pause(&stop, REFRESH_INTERVAL).await {
+        if pause(&stop, mappings.refresh_after(Instant::now())).await {
             break;
         }
     }
-    publish(&shared, DirectGatewaySnapshot::empty(DirectGatewayState::Stopped));
-    mappings.shutdown(discover(io, internal).await.as_ref()).await;
+    shared.send_replace(DirectGatewaySnapshot::empty(DirectGatewayState::Stopped));
+    mappings.shutdown(discover(io, internal, &CancellationToken::new())).await;
 }
 
 /// A router mapping first, else this PC's own global IPv4. The mapping failure
@@ -484,18 +490,18 @@ fn compose(internal: SocketAddrV4, ipv6: &[IpAddr], external: Result<External, O
     DirectGatewaySnapshot::new(state, candidates, seconds).with_external(external)
 }
 
-async fn run_ipv6(internal: SocketAddr, access: ExternalAccess, stop: CancellationToken, shared: Arc<Mutex<DirectGatewaySnapshot>>) {
+async fn run_ipv6(internal: SocketAddr, access: ExternalAccess, stop: CancellationToken, shared: watch::Sender<DirectGatewaySnapshot>) {
     loop {
         if stop.is_cancelled() {
             break;
         }
         let snapshot = if selected_ipv6(internal) { compose_ipv6(internal, access) } else { DirectGatewaySnapshot::empty(DirectGatewayState::Unavailable) };
-        publish(&shared, snapshot);
+        shared.send_replace(snapshot);
         if pause(&stop, REFRESH_INTERVAL).await {
             break;
         }
     }
-    publish(&shared, DirectGatewaySnapshot::empty(DirectGatewayState::Stopped));
+    shared.send_replace(DirectGatewaySnapshot::empty(DirectGatewayState::Stopped));
 }
 
 /// An IPv6-only host has no NAT to map and no IPv4 to ask STUN about. Its own
@@ -620,7 +626,7 @@ pub fn local_endpoint(port: u16) -> io::Result<SocketAddr> {
 }
 
 #[cfg(windows)]
-async fn discover(_io: DurabilityIo, internal: SocketAddrV4) -> Option<Network> {
+async fn discover(_io: Option<InteractiveIo>, internal: SocketAddrV4, _stop: &CancellationToken) -> Option<Network> {
     // The selected default-route source may be a VPN/tunnel. Do not skip it
     // and map a physical adapter, which would bypass the selected route.
     if local_endpoint(internal.port()).ok()?.ip() != IpAddr::V4(*internal.ip()) {
@@ -664,19 +670,32 @@ async fn discover(_io: DurabilityIo, internal: SocketAddrV4) -> Option<Network> 
 }
 
 #[cfg(target_os = "linux")]
-async fn discover(io: DurabilityIo, internal: SocketAddrV4) -> Option<Network> {
-    use mixdog_rt::LaneToken as _;
+async fn discover(io: Option<InteractiveIo>, internal: SocketAddrV4, stop: &CancellationToken) -> Option<Network> {
     if local_endpoint(internal.port()).ok()?.ip() != IpAddr::V4(*internal.ip()) {
         return None;
     }
-    // Like the Windows adapter, insist on one matching interface and one on-link default gateway.
-    let job = io.submit(&CancellationToken::new(), move |_| linux_path(internal)).ok()?;
-    job.await.ok()?
+    read_route(io?, internal, stop).await
 }
 
 #[cfg(target_os = "linux")]
-#[allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "bounded kernel routing table read on the I/O lane")]
-fn linux_path(internal: SocketAddrV4) -> Option<Network> {
+async fn read_route(io: InteractiveIo, internal: SocketAddrV4, stop: &CancellationToken) -> Option<Network> {
+    use mixdog_rt::LaneToken as _;
+    let cancel = stop.child_token();
+    let _guard = cancel.clone().drop_guard();
+    let read = async {
+        let job = io.submit_wait(&cancel, move |lane| linux_path(lane, internal)).await.ok()?;
+        job.await.ok()?
+    };
+    tokio::select! {
+        biased;
+        () = stop.cancelled() => None,
+        result = mixdog_rt::time::timeout(Duration::from_secs(1), read) => result.ok().flatten(),
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "bounded kernel routing table read on the interactive I/O lane")]
+fn linux_path(_lane: &mixdog_rt::InLane<InteractiveIo>, internal: SocketAddrV4) -> Option<Network> {
     use std::io::Read as _;
     let ipv4 = |addr: nix::sys::socket::SockaddrStorage| addr.as_sockaddr_in().map(|a| a.ip());
     let mut matching = nix::ifaddrs::getifaddrs().ok()?.filter(|a| a.address.and_then(ipv4) == Some(*internal.ip()));
@@ -710,7 +729,7 @@ fn linux_path(internal: SocketAddrV4) -> Option<Network> {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-async fn discover(_io: DurabilityIo, _internal: SocketAddrV4) -> Option<Network> {
+async fn discover(_io: Option<InteractiveIo>, _internal: SocketAddrV4, _stop: &CancellationToken) -> Option<Network> {
     None
 }
 

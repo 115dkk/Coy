@@ -119,7 +119,12 @@ impl mixdog_reach::Core for Host {
     }
 }
 
-pub(crate) async fn open(core: &ComposedCore, running: &Running, lifecycle: &Arc<Lifecycle>) -> Result<Arc<Gateway>, ServingError> {
+pub(crate) async fn open(
+    core: &ComposedCore,
+    running: &Running,
+    lifecycle: &Arc<Lifecycle>,
+    route_io: mixdog_rt::InteractiveIo,
+) -> Result<Arc<Gateway>, ServingError> {
     let reach = core.reach();
     let files = crate::files::open(
         reach.data.clone(),
@@ -156,7 +161,7 @@ pub(crate) async fn open(core: &ComposedCore, running: &Running, lifecycle: &Arc
             secrets,
             io: reach.io,
             screen,
-            options: Default::default(),
+            options: mixdog_reach::Options { route_io: Some(route_io), ..Default::default() },
         })
         .await,
     );

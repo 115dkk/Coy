@@ -1,5 +1,5 @@
 //! One owner at a time. An old route must give its mapping back before a new one can take it.
-use super::{Arc, DurabilityIo, Duration, Gateway, Heard, Inner, Listener, Listening, Live, ReachOutside, ReachOutsideState, ReachState, ReachWays, Way};
+use super::{Arc, Duration, Gateway, Heard, Inner, Listener, Listening, Live, ReachOutside, ReachOutsideState, ReachState, ReachWays, Way};
 use mixdog_app_protocol::v2::reach::{ReachOutsideReason as Reason, ReachWay, ReachWayKind as Kind};
 use mixdog_core_api::ids::ConnectionId;
 use mixdog_reach_way::{DirectFailure, DirectGatewayOwner, DirectGatewayState, global, local_endpoint};
@@ -119,9 +119,10 @@ fn snapshot(owner: &DirectGatewayOwner) -> Status {
     })
 }
 
-pub(super) async fn keep(inner: Arc<Inner>, io: DurabilityIo) {
+pub(super) async fn keep(inner: Arc<Inner>) {
     let mut routes = inner.route.subscribe();
     let mut interfaces = inner.interfaces.subscribe();
+    let mut owed = mixdog_reach_way::MappingObligations::default();
     while !inner.stop.is_cancelled() {
         let selected = routes.borrow_and_update().clone();
         let Some(route) = selected else {
@@ -129,29 +130,32 @@ pub(super) async fn keep(inner: Arc<Inner>, io: DurabilityIo) {
             continue;
         };
         interfaces.borrow_and_update();
-        let mut owner = None;
+        let mut owner: Option<DirectGatewayOwner> = None;
         let mut source = None;
-        let mut changes = mixdog_rt::time::interval(Duration::from_secs(1));
+        let way = Way::parse(&route.way);
+        let mut changes = route_checks();
         loop {
-            tokio::select! {
+            let check_route = tokio::select! {
                 biased;
                 () = inner.stop.cancelled() => break,
                 _ = routes.changed() => break,
-                _ = interfaces.changed() => {},
-                _ = changes.tick() => {},
-            }
-            let status = match Way::parse(&route.way) {
-                Some(Way::Fixed(address)) => Status::Open(address.to_owned()),
+                _ = interfaces.changed() => true,
+                _ = changes.tick() => true,
+                () = async { if let Some(old) = &mut owner { old.changed().await; } }, if owner.is_some() => false,
+            };
+            let status = match &way {
+                Some(Way::Fixed(_)) if inner.invitation_addresses().is_empty() => Status::Closed(Reason::NoNetwork),
+                Some(Way::Fixed(address)) => Status::Open((*address).to_owned()),
                 Some(Way::Discover(access)) => {
-                    let current = local_endpoint(route.port).ok();
+                    let current = if check_route { local_endpoint(route.port).ok() } else { source };
                     if current != source {
                         if let Some(old) = owner.take() {
-                            DirectGatewayOwner::stop(old).await;
+                            owed = DirectGatewayOwner::stop(old).await;
                         }
                         source = current;
                     }
                     if owner.is_none() && !inner.stop.is_cancelled() && !routes.has_changed().unwrap_or(true) {
-                        owner = source.and_then(|addr| DirectGatewayOwner::start(io, addr, access).ok());
+                        owner = source.and_then(|addr| DirectGatewayOwner::start(inner.options.route_io, addr, *access, &mut owed).ok());
                     }
                     owner.as_ref().map_or(Status::Closed(Reason::NoNetwork), snapshot)
                 }
@@ -167,7 +171,25 @@ pub(super) async fn keep(inner: Arc<Inner>, io: DurabilityIo) {
             }
         }
         if let Some(old) = owner {
-            old.stop().await;
+            owed = old.stop().await;
         }
+    }
+}
+
+fn route_checks() -> mixdog_rt::time::Interval {
+    mixdog_rt::time::interval(Duration::from_secs(30))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn quiet_routes_do_not_poll_every_second() {
+        let mut checks = route_checks();
+        checks.tick().await;
+        let start = mixdog_rt::time::Instant::now();
+        checks.tick().await;
+        assert!(start.elapsed() >= Duration::from_secs(30));
     }
 }

@@ -51,6 +51,29 @@ async fn the_state_is_what_a_client_reads() {
     assert_eq!(bench.gateway.read().listener.addresses, [format!("192.168.0.7:{}", bench.port), format!("10.8.0.2:{}", bench.port)]);
 }
 
+#[tokio::test]
+async fn fixed_name_needs_a_network_but_not_a_lookup() {
+    use mixdog_app_protocol::v2::reach::{ReachOutsideReason, ReachOutsideSettings, ReachOutsideState};
+    let phone = Known::new("phone");
+    let bench = Bench::new(Given::knowing(&[&phone])).await;
+    bench.listening().await;
+    *bench.around.addresses.lock().unwrap() = ["127.0.0.1", "::1", "fe80::1", "169.254.2.1"].map(|ip| ip.parse().unwrap()).to_vec();
+    bench.gateway.network_changed();
+    let fixed = ReachOutsideSettings { on: true, way: "fixed home.invalid:22690".into() };
+    bench.gateway.configure(None, None, Some(fixed)).await.unwrap();
+    let state = bench.state(|s| s.outside.state != ReachOutsideState::Opening).await;
+    assert_eq!(state.outside.state, ReachOutsideState::Closed);
+    assert_eq!(state.outside.reason, Some(ReachOutsideReason::NoNetwork));
+    assert!(bench.gateway.watch_ways().borrow().ways.is_empty());
+    bench.around.addresses.lock().unwrap().push("fd00::1".parse().unwrap());
+    bench.gateway.network_changed();
+    let open = bench.state(|s| s.outside.state == ReachOutsideState::Open).await;
+    assert_eq!(open.outside.address.as_deref(), Some("home.invalid:22690"));
+    bench.around.addresses.lock().unwrap().clear();
+    bench.gateway.network_changed();
+    bench.state(|s| s.outside.reason == Some(ReachOutsideReason::NoNetwork)).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ways_follow_the_port_and_network_but_a_local_key_is_not_an_outside_arrival() {
     use mixdog_app_protocol::v2::reach::{ReachOutsideSettings, ReachOutsideState, ReachWayKind};

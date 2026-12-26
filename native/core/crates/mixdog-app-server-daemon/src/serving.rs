@@ -285,6 +285,7 @@ impl crate::lifecycle::CorePort for LateCorePort {
 
 /// What `begin` has started: the control listener, serving, and the one `Lifecycle` in `booting`, with the discovery document naming the control endpoint only.
 pub struct Booting {
+    route_io: mixdog_rt::InteractiveIo,
     pub lifecycle: Arc<Lifecycle>,
     pub release: Arc<ReleaseSlot>,
     pub discovery: Arc<DiscoveryPublication>,
@@ -376,13 +377,13 @@ pub async fn begin(tokens: &LaneTokens, given: StartIn) -> Result<Booting, Servi
     if owner {
         lifecycle.watch_launcher(blocking(tokens, crate::lifecycle::launcher).await.and_then(|launcher| launcher));
     }
-    Ok(Booting { lifecycle, release, discovery, core_port, runtime_root: root, token, control })
+    Ok(Booting { route_io: tokens.interactive_io, lifecycle, release, discovery, core_port, runtime_root: root, token, control })
 }
 
 /// LR §3 step 6: the core is composed, so its lifecycle port is bound, the cells only the server can bind are bound and verified, and the RPC listener opens. The
 /// discovery document names the RPC port from here on; the caller sets the lifecycle `serving`.
 pub async fn attach(booting: Booting, core: Arc<ComposedCore>, outgoing: Arc<mixdog_app_server::Outgoing>) -> Result<Serving, ServingError> {
-    let Booting { lifecycle, release, discovery, core_port, runtime_root, token, control } = booting;
+    let Booting { route_io, lifecycle, release, discovery, core_port, runtime_root, token, control } = booting;
     let running = Running::build(core.clone(), outgoing).map_err(ServingError::Limits)?;
     // The local dialer of a phone served by this core: the connection hub and the hand-off to the server's drive loop exist only now.
     {
@@ -412,7 +413,7 @@ pub async fn attach(booting: Booting, core: Arc<ComposedCore>, outgoing: Arc<mix
     // Before the listener accepts: the cells only `serve` can bind are bound (`compose` verified every other one).
     let cells: [&dyn mixdog_core::run_host::late::Bound; 3] = [&**core.local_dialer(), core.connection_owners(), &**core.late_lifecycle()];
     crate::compose::verify_bound(&cells).map_err(ServingError::Unbound)?;
-    let gateway = crate::reach::open(&core, &running, &lifecycle).await?;
+    let gateway = crate::reach::open(&core, &running, &lifecycle, route_io).await?;
     core_port.gateway.set((tokio::runtime::Handle::current(), Arc::downgrade(&gateway))).map_err(|_| ServingError::Bound("gateway stop"))?;
     mixdog_rt::spawn("server.rpc", TaskClass::Control, async move { running.serve_transports(rpc, ssh_rpc).await });
     // The composed core answers admission from its own state, and the sessions wait out the lifecycle's hold on turn starts (LR §5.1),

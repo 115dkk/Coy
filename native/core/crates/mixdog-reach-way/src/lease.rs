@@ -15,8 +15,6 @@ pub(super) trait RouterAdapter {
     async fn renew(&mut self, lease: &mut Lease, network: &Network, stop: &CancellationToken) -> io::Result<()>;
 
     async fn cleanup(&mut self, lease: &mut Lease, network: &Network) -> bool;
-
-    async fn release(&mut self, lease: Lease, network: &Network);
 }
 
 pub(super) struct ProductionRouter;
@@ -44,10 +42,6 @@ impl RouterAdapter for ProductionRouter {
 
     async fn cleanup(&mut self, lease: &mut Lease, network: &Network) -> bool {
         lease.cleanup(network).await
-    }
-
-    async fn release(&mut self, lease: Lease, network: &Network) {
-        lease.release(network).await;
     }
 }
 
@@ -78,6 +72,14 @@ impl Lease {
         }
     }
 
+    pub(super) fn renew_at(&self) -> Instant {
+        let seconds = match self {
+            Self::Pcp(lease) => lease.lifetime,
+            Self::Igd(_) => super::LEASE_SECONDS,
+        };
+        self.expires() - std::time::Duration::from_secs(seconds.into()) / 2
+    }
+
     pub(super) fn is_candidate(&self) -> bool {
         self.is_candidate_at(Instant::now())
     }
@@ -97,10 +99,7 @@ impl Lease {
     }
 
     pub(super) fn remaining(&self) -> u32 {
-        self.remaining_at(Instant::now())
-    }
-
-    pub(super) fn remaining_at(&self, now: Instant) -> u32 {
+        let now = Instant::now();
         u32::try_from(self.expires().saturating_duration_since(now).as_secs()).unwrap_or(0)
     }
 
@@ -115,13 +114,6 @@ impl Lease {
         match self {
             Self::Pcp(lease) => lease.cleanup(network).await,
             Self::Igd(lease) => lease.cleanup(network).await,
-        }
-    }
-
-    pub(super) async fn release(self, network: &Network) {
-        match self {
-            Self::Pcp(lease) => lease.release(network).await,
-            Self::Igd(lease) => lease.release(network).await,
         }
     }
 }

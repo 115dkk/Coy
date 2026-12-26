@@ -7,13 +7,13 @@ use mixdog_rt::time::Instant;
 use std::{io, net::SocketAddr, time::Duration};
 
 use super::{
-    CancellationToken, CandidateSource, DirectFailure, LEASE_SECONDS, Network, global, igd,
+    CancellationToken, CandidateSource, DirectFailure, Network, global, igd,
     lease::{Lease, ProductionRouter, RouterAdapter},
 };
 
 const MAX_OBLIGATIONS: usize = 4;
 
-pub(super) struct MappingObligations {
+pub struct MappingObligations {
     active: Option<(Network, Lease)>,
     displaced: Vec<(Network, Lease)>,
     failures: u32,
@@ -21,6 +21,32 @@ pub(super) struct MappingObligations {
     /// Why the latest mapping attempt produced no candidate; `None` after a
     /// usable grant or before any attempt.
     failure: Option<DirectFailure>,
+}
+
+fn grant_failure(mapping: &Lease, now: Instant) -> Option<DirectFailure> {
+    if mapping.is_candidate_at(now) {
+        None
+    } else if global(mapping.external().ip()) {
+        Some(DirectFailure::NoMappingProtocol)
+    } else {
+        Some(DirectFailure::PrivateExternalAddress)
+    }
+}
+
+fn mapping_failure(error: &io::Error) -> DirectFailure {
+    if igd::private_external(error) {
+        DirectFailure::PrivateExternalAddress
+    } else if error.kind() == io::ErrorKind::PermissionDenied {
+        DirectFailure::Refused
+    } else {
+        DirectFailure::NoMappingProtocol
+    }
+}
+
+impl Default for MappingObligations {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MappingObligations {
@@ -74,9 +100,16 @@ impl MappingObligations {
         };
         if let Some((_, mapping)) = self.active.as_mut() {
             let now = router.now();
-            if mapping.is_candidate_at(now) && mapping.remaining_at(now) <= LEASE_SECONDS / 2 && router.renew(mapping, network, stop).await.is_err() {
-                // An uncertain renewal never erases the cleanup obligation.
-                mapping.require_cleanup();
+            if mapping.is_candidate_at(now) && now >= mapping.renew_at() {
+                match router.renew(mapping, network, stop).await {
+                    Ok(()) => self.failure = grant_failure(mapping, router.now()),
+                    Err(error) => {
+                        if error.kind() != io::ErrorKind::Interrupted {
+                            self.failure = Some(mapping_failure(&error));
+                        }
+                        mapping.require_cleanup();
+                    }
+                }
             }
         }
         if self.can_map(stop, router.now()) {
@@ -86,7 +119,11 @@ impl MappingObligations {
         if let Some((_, mapping)) = self.active.as_mut()
             && !mapping.is_candidate_at(router.now())
         {
-            let confirmed = router.cleanup(mapping, network).await;
+            let confirmed = tokio::select! {
+                biased;
+                () = stop.cancelled() => return,
+                confirmed = router.cleanup(mapping, network) => confirmed,
+            };
             self.cleanup_finished(confirmed, router.now());
         }
     }
@@ -94,31 +131,24 @@ impl MappingObligations {
     pub(super) fn mapping_finished(&mut self, network: &Network, mapped: io::Result<Lease>, now: Instant) {
         match mapped {
             Ok(mapping) => {
-                // A grant outside candidate policy is still owned for cleanup;
-                // a non-global external address means another NAT sits above.
-                self.failure = if mapping.is_candidate_at(now) {
-                    None
-                } else if global(mapping.external().ip()) {
-                    Some(DirectFailure::NoMappingProtocol)
-                } else {
-                    Some(DirectFailure::PrivateExternalAddress)
-                };
+                self.failure = grant_failure(&mapping, now);
                 self.active = Some((network.clone(), mapping));
                 self.failures = 0;
             }
             Err(error) => {
                 if error.kind() != io::ErrorKind::Interrupted {
-                    self.failure = Some(if igd::private_external(&error) {
-                        DirectFailure::PrivateExternalAddress
-                    } else if error.kind() == io::ErrorKind::PermissionDenied {
-                        DirectFailure::Refused
-                    } else {
-                        DirectFailure::NoMappingProtocol
-                    });
+                    self.failure = Some(mapping_failure(&error));
                 }
                 self.failures = self.failures.saturating_add(1);
                 self.next_probe = now + Duration::from_secs(30_u64 << self.failures.saturating_sub(1).min(2));
             }
+        }
+    }
+
+    pub(super) fn refresh_after(&self, now: Instant) -> Duration {
+        match &self.active {
+            Some((_, lease)) if lease.is_candidate_at(now) => lease.renew_at().saturating_duration_since(now).min(super::REFRESH_INTERVAL),
+            _ => super::REFRESH_INTERVAL,
         }
     }
 
@@ -131,22 +161,29 @@ impl MappingObligations {
         self.failure
     }
 
-    fn take_final(&mut self, network: Option<&Network>, now: Instant) -> Option<(Network, Lease)> {
-        self.select_path(network, now);
-        self.active.take()
+    pub(super) async fn shutdown(&mut self, route: impl Future<Output = Option<Network>>) {
+        self.shutdown_with(route, &mut ProductionRouter).await;
     }
 
-    pub(super) async fn shutdown(self, network: Option<&Network>) {
-        let mut router = ProductionRouter;
-        self.shutdown_with(network, &mut router).await;
-    }
-
-    async fn shutdown_with<A: RouterAdapter>(mut self, network: Option<&Network>, router: &mut A) {
-        if let Some((network, lease)) = self.take_final(network, router.now()) {
-            // Exactly one bounded attempt, including a restored displaced
-            // path. Silence does not establish that the router deleted it.
-            router.release(lease, &network).await;
+    async fn shutdown_with<A: RouterAdapter>(&mut self, route: impl Future<Output = Option<Network>>, router: &mut A) {
+        self.select_path(None, router.now());
+        if !self.displaced.is_empty() {
+            // One deadline includes route selection and every part of the return.
+            let _ = mixdog_rt::time::timeout(Duration::from_secs(2), async {
+                self.select_path(route.await.as_ref(), router.now());
+                if let Some((path, lease)) = &mut self.active
+                    && router.cleanup(lease, path).await
+                {
+                    self.active = None;
+                }
+            })
+            .await;
         }
+        // Only cleanup records travel to a new owner, never a candidate or its backoff.
+        self.select_path(None, router.now());
+        self.next_probe = router.now();
+        self.failures = 0;
+        self.failure = None;
     }
 }
 
@@ -155,7 +192,7 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use super::*;
-    use crate::pcp;
+    use crate::{LEASE_SECONDS, pcp};
 
     fn network(gateway: u8) -> Network {
         Network { internal: "192.168.1.2:7443".parse().unwrap(), gateway: Ipv4Addr::new(192, 168, 1, gateway), ipv6: Vec::new() }
@@ -184,7 +221,8 @@ mod tests {
         owner.poll(Some(&network(3)), &stop, [1; 12]).await;
         assert!(owner.active.is_none());
         assert_eq!(owner.displaced.len(), 1);
-        assert!(owner.take_final(Some(&original), Instant::now()).is_some());
+        owner.select_path(Some(&original), Instant::now());
+        assert!(owner.active.is_some());
     }
 
     #[test]
@@ -274,22 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn shutdown_selects_only_one_owned_obligation_on_exact_restored_path() {
-        let now = Instant::now();
-        let original = network(1);
-        let other = network(3);
-        let mut owner = owner_on(&original, now + Duration::from_secs(600));
-        owner.select_path(Some(&other), now);
-        owner.active = Some((other.clone(), lease(now + Duration::from_secs(600))));
-        let (selected, lease) = owner.take_final(Some(&original), now).unwrap();
-        assert!(selected.same_mapping_path(&original));
-        assert!(!lease.is_candidate());
-        assert_eq!(owner.displaced.len(), 1);
-        assert!(owner.displaced[0].0.same_mapping_path(&other));
-        assert!(owner.take_final(Some(&original), now).is_none());
-    }
-
-    #[test]
     fn mapping_outcome_records_why_no_candidate_is_published() {
         let now = Instant::now();
         let path = network(1);
@@ -326,35 +348,24 @@ mod tests {
         assert_eq!(source, CandidateSource::Pcp);
     }
 
-    #[test]
-    fn shutdown_without_exact_live_path_cannot_select_an_obligation() {
-        let now = Instant::now();
-        let path = network(1);
-        for current in [None, Some(network(4))] {
-            let mut owner = owner_on(&path, now + Duration::from_secs(600));
-            assert!(owner.take_final(current.as_ref(), now).is_none());
-        }
-        let mut owner = owner_on(&path, now);
-        assert!(owner.take_final(Some(&path), now).is_none());
-    }
-
     #[derive(Debug, Eq, PartialEq)]
     enum RouterCall {
         Map(Instant),
         Renew(Instant),
         Cleanup(Instant),
-        Release(Instant),
     }
 
     struct FakeRouter {
         now: Instant,
         grant: bool,
+        silent: bool,
+        renewal: Option<io::Result<SocketAddr>>,
         calls: Vec<RouterCall>,
     }
 
     impl FakeRouter {
         fn new(now: Instant, grant: bool) -> Self {
-            Self { now, grant, calls: Vec::new() }
+            Self { now, grant, silent: false, renewal: None, calls: Vec::new() }
         }
     }
 
@@ -371,6 +382,13 @@ mod tests {
         async fn renew(&mut self, lease: &mut Lease, _network: &Network, _stop: &CancellationToken) -> io::Result<()> {
             self.calls.push(RouterCall::Renew(self.now));
             if let Lease::Pcp(lease) = lease {
+                if let Some(answer) = self.renewal.take() {
+                    lease.external = answer?;
+                    if !global(lease.external.ip()) {
+                        lease.require_cleanup();
+                    }
+                }
+                lease.lifetime = LEASE_SECONDS;
                 lease.expires = self.now + Duration::from_secs(LEASE_SECONDS.into());
             }
             Ok(())
@@ -378,12 +396,50 @@ mod tests {
 
         async fn cleanup(&mut self, _lease: &mut Lease, _network: &Network) -> bool {
             self.calls.push(RouterCall::Cleanup(self.now));
+            if self.silent {
+                mixdog_rt::time::sleep(crate::IO_TIMEOUT).await;
+                return false;
+            }
             true
         }
+    }
 
-        async fn release(&mut self, _lease: Lease, _network: &Network) {
-            self.calls.push(RouterCall::Release(self.now));
+    #[tokio::test(start_paused = true)]
+    async fn renewal_failure_survives_cleanup() {
+        let now = Instant::now();
+        let path = network(1);
+        for (answer, reason) in [
+            (Err(io::ErrorKind::PermissionDenied.into()), DirectFailure::Refused),
+            (Err(io::ErrorKind::TimedOut.into()), DirectFailure::NoMappingProtocol),
+            (Err(igd::private_external_error()), DirectFailure::PrivateExternalAddress),
+            (Ok("100.64.0.1:7443".parse().unwrap()), DirectFailure::PrivateExternalAddress),
+            (Ok("10.1.2.3:7443".parse().unwrap()), DirectFailure::PrivateExternalAddress),
+        ] {
+            let mut router = FakeRouter::new(now, true);
+            router.renewal = Some(answer);
+            let mut owner = owner_on(&path, now + Duration::from_secs(300));
+            owner.poll_with(Some(&path), &CancellationToken::new(), [1; 12], &mut router).await;
+            assert_eq!(router.calls, [RouterCall::Renew(now), RouterCall::Cleanup(now)]);
+            assert_eq!(owner.failure(), Some(reason));
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn short_grant_renews_at_its_midpoint_not_on_the_next_refresh() {
+        let now = Instant::now();
+        let path = network(1);
+        let mut router = FakeRouter::new(now, true);
+        let stop = CancellationToken::new();
+        let mut short = pcp::Lease::ownership_fixture(now + Duration::from_secs(10));
+        short.lifetime = 10;
+        let mut owner = MappingObligations::new();
+        owner.mapping_finished(&path, Ok(Lease::Pcp(short)), now);
+        assert_eq!(owner.refresh_after(now), Duration::from_secs(5));
+        owner.poll_with(Some(&path), &stop, [1; 12], &mut router).await;
+        assert!(router.calls.is_empty());
+        router.now += Duration::from_secs(5);
+        owner.poll_with(Some(&path), &stop, [1; 12], &mut router).await;
+        assert_eq!(router.calls, [RouterCall::Renew(router.now)]);
     }
 
     #[tokio::test]
@@ -404,6 +460,61 @@ mod tests {
         assert!(router.now < expires);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn stopping_during_cleanup_has_one_two_second_budget() {
+        let now = Instant::now();
+        let home = network(1);
+        let mut router = FakeRouter::new(now, true);
+        router.silent = true;
+        let mut owner = owner_on(&home, now + Duration::from_secs(600));
+        owner.select_path(None, now);
+        let stop = CancellationToken::new();
+        let cancel = async {
+            mixdog_rt::time::sleep(Duration::from_secs(1)).await;
+            stop.cancel();
+        };
+        tokio::join!(owner.poll_with(Some(&home), &stop, [1; 12], &mut router), cancel);
+        owner.shutdown_with(async { Some(home.clone()) }, &mut router).await;
+        assert!(now.elapsed() <= Duration::from_millis(3001));
+        router.silent = false;
+        router.calls.clear();
+        owner.poll_with(Some(&home), &CancellationToken::new(), [2; 12], &mut router).await;
+        assert_eq!(router.calls, [RouterCall::Cleanup(now)]);
+    }
+
+    #[tokio::test]
+    async fn handoff_returns_the_old_lease_only_on_its_restored_route() {
+        let now = Instant::now();
+        let home = network(1);
+        let mut away = network(3);
+        away.internal.set_ip(Ipv4Addr::new(192, 168, 1, 8));
+        let mut router = FakeRouter::new(now, true);
+        let mut owner = owner_on(&home, now + Duration::from_secs(600));
+        owner.shutdown_with(async { Some(away.clone()) }, &mut router).await;
+        assert!(router.calls.is_empty());
+        let mut next = owner;
+        next.poll_with(Some(&home), &CancellationToken::new(), [2; 12], &mut router).await;
+        assert_eq!(router.calls, [RouterCall::Cleanup(now)]);
+        assert!(next.candidate().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_returns_only_the_restored_lease_and_prunes_the_expired_one() {
+        let now = Instant::now();
+        let home = network(1);
+        let away = network(3);
+        let mut router = FakeRouter::new(now, true);
+        let mut owner = owner_on(&home, now + Duration::from_secs(600));
+        owner.select_path(Some(&away), now);
+        owner.active = Some((away, lease(now + Duration::from_secs(20))));
+        owner.shutdown_with(async { Some(home) }, &mut router).await;
+        assert_eq!(router.calls, [RouterCall::Cleanup(now)]);
+        assert_eq!(owner.displaced.len(), 1);
+        router.now += Duration::from_secs(20);
+        owner.shutdown_with(async { panic!("expired debt needs no lookup") }, &mut router).await;
+        assert!(owner.displaced.is_empty());
+    }
+
     #[tokio::test]
     async fn shutdown_releases_an_obtained_mapping() {
         let now = Instant::now();
@@ -414,13 +525,13 @@ mod tests {
         owner.next_probe = now;
 
         owner.poll_with(Some(&path), &stop, [2; 12], &mut router).await;
-        owner.shutdown_with(Some(&path), &mut router).await;
+        owner.shutdown_with(async { Some(path.clone()) }, &mut router).await;
 
-        assert_eq!(router.calls, [RouterCall::Map(now), RouterCall::Release(now)]);
+        assert_eq!(router.calls, [RouterCall::Map(now), RouterCall::Cleanup(now)]);
     }
 
     #[tokio::test]
-    async fn shutdown_does_not_release_a_mapping_that_was_never_obtained() {
+    async fn shutdown_without_debt_skips_route_lookup() {
         let now = Instant::now();
         let path = network(1);
         let stop = CancellationToken::new();
@@ -429,7 +540,7 @@ mod tests {
         owner.next_probe = now;
 
         owner.poll_with(Some(&path), &stop, [3; 12], &mut router).await;
-        owner.shutdown_with(Some(&path), &mut router).await;
+        owner.shutdown_with(async { panic!("nothing to return") }, &mut router).await;
 
         assert_eq!(router.calls, [RouterCall::Map(now)]);
     }

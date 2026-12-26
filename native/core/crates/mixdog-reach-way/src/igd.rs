@@ -69,6 +69,7 @@ pub(super) fn private_external(error: &io::Error) -> bool {
 
 enum Entry {
     Ours,
+    Disabled,
     Foreign,
 }
 
@@ -99,36 +100,41 @@ impl Lease {
     }
 
     pub(super) async fn renew(&mut self, network: &Network, stop: &CancellationToken) -> io::Result<()> {
-        let begun = Instant::now();
         let port = self.external.port();
         match entry(&self.control, port, network, stop).await {
-            Ok(Entry::Ours) => {}
-            Ok(Entry::Foreign) => return Err(io::Error::from(io::ErrorKind::AddrInUse)),
+            Ok(Entry::Ours | Entry::Disabled) => {}
+            Ok(Entry::Foreign) => {
+                self.expires = Instant::now();
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
             Err(error) if fault_code(&error) == Some(NO_SUCH_ENTRY) => {}
-            Err(error) => return Err(error),
+            Err(error) => return Err(mapping_error(error)),
         }
-        add(&self.control, port, network, stop).await?;
+        let begun = Instant::now();
+        add(&self.control, port, network, stop).await.map_err(mapping_error)?;
         self.expires = begun + Duration::from_secs(u64::from(LEASE_SECONDS));
-        match external_ip(&self.control, network, stop).await {
-            Ok(ip) => {
-                self.external = SocketAddr::new(IpAddr::V4(ip), port);
-                Ok(())
-            }
+        self.cleanup_only = true;
+        match readback(&self.control, port, network, stop).await {
+            Ok(true) => {}
+            Ok(false) => return Err(invalid_response()),
             Err(error) => {
-                self.cleanup_only = true;
-                Err(error)
+                self.expires = Instant::now(); // The port belongs to another client.
+                return Err(mapping_error(error));
             }
         }
-    }
-
-    pub(super) async fn release(mut self, network: &Network) {
-        let _ = self.cleanup(network).await;
+        let ip = external_ip(&self.control, network, stop).await?;
+        self.external = SocketAddr::new(IpAddr::V4(ip), port);
+        self.cleanup_only = false;
+        Ok(())
     }
 
     pub(super) async fn cleanup(&mut self, network: &Network) -> bool {
         // One bounded attempt with a distinct cleanup cancellation token. Only
         // an entry still naming this client and port is deleted.
         self.cleanup_only = true;
+        if self.expires <= Instant::now() {
+            return true;
+        }
         let cleanup = CancellationToken::new();
         let confirmed =
             bounded(&cleanup, async { Ok::<_, io::Error>(remove(&self.control, self.external.port(), network, &cleanup).await) }).await.unwrap_or(false);
@@ -145,7 +151,7 @@ async fn remove(control: &Control, port: u16, network: &Network, stop: &Cancella
         Ok(Entry::Foreign) => true,
         Err(error) if fault_code(&error) == Some(NO_SUCH_ENTRY) => true,
         // A fault is not evidence that the mapping still belongs to us.
-        Ok(Entry::Ours) => delete(control, port, network, stop).await,
+        Ok(Entry::Ours | Entry::Disabled) => delete(control, port, network, stop).await,
         Err(_) => false,
     }
 }
@@ -158,9 +164,11 @@ async fn map_at(network: &Network, stop: &CancellationToken, ssdp_port: u16) -> 
     let root = search(network, stop, ssdp_port).await?;
     let controls = describe(root, network, stop).await?;
     let (control, external) = connection(controls, network, stop).await?;
-    claim(control, external, network, stop).await.map_err(|error| {
-        if fault_code(&error).is_some() || error.kind() == io::ErrorKind::AddrInUse { io::Error::from(io::ErrorKind::PermissionDenied) } else { error }
-    })
+    claim(control, external, network, stop).await.map_err(mapping_error)
+}
+
+fn mapping_error(error: io::Error) -> io::Error {
+    if fault_code(&error).is_some() || error.kind() == io::ErrorKind::AddrInUse { io::Error::from(io::ErrorKind::PermissionDenied) } else { error }
 }
 
 /// The first of at most three services whose connection has a public address.
@@ -192,15 +200,11 @@ async fn claim(control: Control, external: Ipv4Addr, network: &Network, stop: &C
             }
             Err(error) => return Err(error),
         };
-        // A gateway without readback is trusted, and a cancelled readback keeps
-        // the cleanup obligation; only a visibly different owner is a failure.
-        if matches!(entry(&control, port, network, stop).await, Ok(Entry::Foreign)) {
-            return Err(invalid_response());
-        }
+        let confirmed = readback(&control, port, network, stop).await?;
         return Ok(Lease {
             external: SocketAddr::new(IpAddr::V4(external), port),
             expires: begun + Duration::from_secs(u64::from(LEASE_SECONDS)),
-            cleanup_only: false,
+            cleanup_only: !confirmed,
             control,
         });
     }
@@ -242,6 +246,24 @@ async fn delete(control: &Control, port: u16, network: &Network, stop: &Cancella
     }
 }
 
+/// False keeps the accepted add for cleanup only. A foreign entry is not ours at all.
+/// Some IGDs lag behind Add, omit fields or do not implement readback (readback_retries_missing_entries).
+async fn readback(control: &Control, port: u16, network: &Network, stop: &CancellationToken) -> io::Result<bool> {
+    let mut result = entry(control, port, network, stop).await;
+    if result.as_ref().is_err_and(|e| fault_code(e) == Some(NO_SUCH_ENTRY)) {
+        if super::pause(stop, Duration::from_millis(300)).await {
+            return Ok(false);
+        }
+        result = entry(control, port, network, stop).await;
+    }
+    match result {
+        Ok(Entry::Foreign) => Err(io::Error::from(io::ErrorKind::AddrInUse)),
+        Ok(Entry::Disabled) => Ok(false),
+        Ok(Entry::Ours) => Ok(true),
+        Err(error) => Ok(fault_code(&error) != Some(NO_SUCH_ENTRY) && error.kind() != io::ErrorKind::Interrupted),
+    }
+}
+
 /// Readback of one TCP entry. Faults are returned for the caller to classify.
 async fn entry(control: &Control, port: u16, network: &Network, stop: &CancellationToken) -> io::Result<Entry> {
     let reply = soap(control, "GetSpecificPortMappingEntry", &key(port), network, stop).await?;
@@ -252,7 +274,11 @@ fn owner(reply: &Node, network: &Network) -> io::Result<Entry> {
     let entry = response(reply, "GetSpecificPortMappingEntryResponse")?;
     let client: Ipv4Addr = entry.value("NewInternalClient")?.parse().map_err(|_| invalid_response())?;
     let port: u16 = entry.value("NewInternalPort")?.parse().map_err(|_| invalid_response())?;
-    Ok(if client == *network.internal.ip() && port == network.internal.port() { Entry::Ours } else { Entry::Foreign })
+    if client != *network.internal.ip() || port != network.internal.port() {
+        return Ok(Entry::Foreign);
+    }
+    // NewLeaseDuration may be zero or a countdown even for our finite request.
+    Ok(if matches!(entry.value("NewEnabled"), Ok("0" | "false")) { Entry::Disabled } else { Entry::Ours })
 }
 
 fn key(port: u16) -> String {
@@ -500,11 +526,18 @@ mod tests {
         )
     }
 
+    enum Readback {
+        Fault(u16),
+        Disabled,
+        Foreign,
+    }
+
     /// A consumer gateway's TCP port table.
     struct Router {
         external: &'static str,
         disconnected: &'static str,
         permanent_only: bool,
+        readback: RefCell<Vec<Readback>>,
         conflicts: Vec<u16>,
         foreign: Vec<u16>,
         ours: RefCell<Vec<u16>>,
@@ -512,7 +545,15 @@ mod tests {
 
     impl Router {
         fn new(external: &'static str) -> Self {
-            Self { external, disconnected: "", permanent_only: false, conflicts: Vec::new(), foreign: Vec::new(), ours: RefCell::new(Vec::new()) }
+            Self {
+                external,
+                readback: RefCell::default(),
+                disconnected: "",
+                permanent_only: false,
+                conflicts: Vec::new(),
+                foreign: Vec::new(),
+                ours: RefCell::new(Vec::new()),
+            }
         }
 
         fn answer(&self, path: &str, action: &str, request: &str) -> Result<String, u16> {
@@ -523,16 +564,25 @@ mod tests {
                     Ok(format!("<NewExternalIPAddress>{ip}</NewExternalIPAddress>"))
                 }
                 "GetSpecificPortMappingEntry" => {
-                    let client = if self.foreign.contains(&port()) {
+                    let mut client = if self.foreign.contains(&port()) {
                         STRANGER
                     } else if self.ours.borrow().contains(&port()) {
                         "127.0.0.1"
                     } else {
                         return Err(NO_SUCH_ENTRY);
                     };
+                    let enabled = match self.readback.borrow_mut().pop() {
+                        Some(Readback::Disabled) => 0,
+                        Some(Readback::Foreign) => {
+                            client = STRANGER;
+                            1
+                        }
+                        Some(Readback::Fault(code)) => return Err(code),
+                        None => 1,
+                    };
                     Ok(format!(
                         "<NewInternalPort>7443</NewInternalPort><NewInternalClient>{client}</NewInternalClient>\
-                         <NewEnabled>1</NewEnabled><NewPortMappingDescription>x</NewPortMappingDescription>\
+                         <NewEnabled>{enabled}</NewEnabled><NewPortMappingDescription>x</NewPortMappingDescription>\
                          <NewLeaseDuration>0</NewLeaseDuration>"
                     ))
                 }
@@ -880,6 +930,53 @@ mod tests {
         let requests = fixture.requests("AddPortMapping");
         assert_eq!(requests.len(), 1);
         assert_eq!(field(&requests[0], "NewLeaseDuration"), "600");
+        assert!(fixture.router.ours.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn readback_retries_missing_entries_and_keeps_failed_adds_for_cleanup() {
+        use Readback::{Disabled, Fault};
+        for (answers, candidate, reads) in [
+            (vec![Fault(714), Fault(714)], false, 3),
+            (vec![Fault(714)], true, 3),
+            (vec![Disabled], false, 2),
+            (vec![Fault(401)], true, 2),
+            (vec![Fault(501)], true, 2),
+            (vec![Fault(602)], true, 2),
+        ] {
+            let fixture = Fixture::new(Router::new("8.8.8.8"), &[("/ctl/ip", IP1)]).await;
+            fixture.router.readback.replace(answers);
+            let start = Instant::now();
+            let mut lease = map_with(&fixture).await.unwrap();
+            assert_eq!(lease.is_candidate(), candidate);
+            assert_eq!(fixture.requests("GetSpecificPortMappingEntry").len(), reads);
+            if reads == 3 {
+                assert!(start.elapsed() >= Duration::from_millis(290));
+            }
+            assert!(fixture.run(lease.cleanup(&network())).await);
+            assert!(fixture.router.ours.borrow().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_foreign_readback_after_renewal_ends_ownership() {
+        let fixture = Fixture::new(Router::new("8.8.8.8"), &[("/ctl/ip", IP1)]).await;
+        let mut lease = map_with(&fixture).await.unwrap();
+        fixture.router.readback.replace(vec![Readback::Foreign, Readback::Disabled]);
+        assert!(fixture.run(lease.renew(&network(), &CancellationToken::new())).await.is_err());
+        assert!(!lease.is_candidate());
+        assert!(fixture.run(lease.cleanup(&network())).await);
+        assert!(fixture.requests("DeletePortMapping").is_empty());
+    }
+
+    #[tokio::test]
+    async fn renewal_checks_the_enabled_flag_after_add() {
+        let fixture = Fixture::new(Router::new("8.8.8.8"), &[("/ctl/ip", IP1)]).await;
+        let mut lease = map_with(&fixture).await.unwrap();
+        fixture.router.readback.replace(vec![Readback::Disabled, Readback::Disabled]);
+        assert!(fixture.run(lease.renew(&network(), &CancellationToken::new())).await.is_err());
+        assert!(!lease.is_candidate());
+        assert!(fixture.run(lease.cleanup(&network())).await);
         assert!(fixture.router.ours.borrow().is_empty());
     }
 
