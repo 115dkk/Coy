@@ -108,7 +108,7 @@ impl Launcher for EngineProgram {
         }
         // The pages of this computer are not behind a proxy.
         if line.shows == BrowserSurfaceEngine::Web {
-            for (name, value) in proxies(&self.proxy).await? {
+            for (name, value) in proxies(&self.proxy, line.gecko.is_some()).await? {
                 command = command.env(name, value);
             }
         }
@@ -120,13 +120,16 @@ impl Launcher for EngineProgram {
 /// setting, the variables, the system). Servo knows one proxy for each scheme and hosts to leave out, so where the system answers for each
 /// host by itself, the answer for a host that is nobody's counts for all. What the engine cannot use stops it, for a page that goes out
 /// beside the proxy would tell the network what the person has set the proxy to hide.
-async fn proxies(policy: &NetworkProxy) -> Result<Vec<(&'static str, String)>, String> {
+async fn proxies(policy: &NetworkProxy, gecko: bool) -> Result<Vec<(&'static str, String)>, String> {
     let setting = policy.current().map_err(|error| error.to_string())?;
     let mut given = Vec::new();
     for (name, target) in [("https_proxy", "https://example.com/"), ("http_proxy", "http://example.com/")] {
         let Some(proxy) = policy.route_with(target, &setting).await.map_err(|error| error.to_string())?.proxy else { continue };
         if !["http://", "https://"].iter().any(|scheme| proxy.starts_with(scheme)) {
             return Err("The page tab cannot use a SOCKS proxy.".to_owned());
+        }
+        if gecko && proxy.starts_with("https://") {
+            return Err("The Gecko engine cannot use a proxy that is reached over HTTPS.".to_owned());
         }
         if proxy.contains('@') {
             // It shows pages that it cannot trust, and a password would lie in its memory.
@@ -384,12 +387,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn gecko_can_ask_for_https_pages_but_only_over_a_plain_http_proxy() {
+        let policy = NetworkProxy::new(Arc::new(Variables(&[])), SystemProxy::default());
+        policy.adopt(&json!({ "mode": "manual", "url": "https://proxy.example:3128" }));
+        assert_eq!(proxies(&policy, true).await.unwrap_err(), "The Gecko engine cannot use a proxy that is reached over HTTPS.");
+        assert_eq!(proxies(&policy, false).await.unwrap()[0].1, "https://proxy.example:3128");
+        policy.adopt(&json!({ "mode": "manual", "url": "http://proxy.example:3128" }));
+        assert_eq!(proxies(&policy, true).await.unwrap()[0], ("https_proxy", "http://proxy.example:3128".into()));
+    }
+
+    #[tokio::test]
     async fn the_engine_of_the_web_goes_by_the_proxy_that_the_core_goes_by() {
         let none = json!(null);
         let ask = async |variables, setting: &serde_json::Value| {
             let policy = NetworkProxy::new(Arc::new(Variables(variables)), SystemProxy::default());
             policy.adopt(setting);
-            proxies(&policy).await.map(|given| given.into_iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>())
+            proxies(&policy, false).await.map(|given| given.into_iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>())
         };
         assert_eq!(ask(&[], &none).await, Ok(vec![]));
         let both = &[("HTTPS_PROXY", "http://127.0.0.1:8080"), ("http_proxy", "http://127.0.0.1:8081"), ("NO_PROXY", "example.org")];
