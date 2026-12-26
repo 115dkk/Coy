@@ -170,6 +170,12 @@ impl Queue {
     }
 }
 
+/// For the hunt alone.
+pub fn note(what: std::fmt::Arguments<'_>) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_millis() % 1_000_000);
+    eprintln!("{now:>6} {:?} {what}", thread::current().name().unwrap_or("-"));
+}
+
 /// Makes the stream one of a link. Every message is short and somebody waits for it, so none is held back to fill a packet.
 pub(crate) fn ready(stream: &TcpStream) -> io::Result<()> {
     stream.set_nodelay(true)?;
@@ -181,15 +187,22 @@ pub(crate) fn write_out(name: &str, stream: TcpStream, queue: Arc<Queue>) -> io:
     thread::Builder::new().name(name.into()).spawn(move || {
         let mut written = true;
         while written && let Some(line) = queue.next() {
-            written = (&stream).write_all(&line).is_ok();
+            let wrote = (&stream).write_all(&line);
+            if let Err(error) = &wrote {
+                note(format_args!("{:?} write failed: {error}", stream.local_addr()));
+            }
+            written = wrote.is_ok();
         }
         queue.abandon();
         // The other half waits for the other end. Windows cuts a connection that nobody reads when more arrives, and what was written last
         // is lost with it. Nor does closing wake a thread there that reads.
-        if written && stream.shutdown(Shutdown::Write).is_ok() {
+        let half = stream.shutdown(Shutdown::Write);
+        note(format_args!("{:?} the writing ends, written {written}, half {half:?}", stream.local_addr()));
+        if written && half.is_ok() {
             queue.finished();
         }
-        let _ = stream.shutdown(Shutdown::Both);
+        let both = stream.shutdown(Shutdown::Both);
+        note(format_args!("{:?} closed by the writer {both:?}", stream.local_addr()));
     })?;
     Ok(())
 }
@@ -216,6 +229,7 @@ pub(crate) fn read_in<M: DeserializeOwned>(lines: &mut Lines, queue: &Queue, mut
             Err(_) => break End::NoMessage,
         }
     };
+    note(format_args!("{:?} the reading ends: {end:?}", lines.stream.local_addr()));
     let closed_here = queue.finish();
     let _ = lines.stream.shutdown(Shutdown::Both);
     // Each system has errors of its own for a connection that this end has closed.

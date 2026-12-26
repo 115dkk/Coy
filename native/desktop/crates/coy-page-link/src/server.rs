@@ -139,15 +139,19 @@ impl Shared {
         if let Err(error) = writing {
             return hear(Heard::Ended(End::Io(error.to_string())));
         }
+        link::note(format_args!("{:?} from {:?} is let in", lines.stream.local_addr(), lines.stream.peer_addr()));
         self.attached.store(true, Ordering::Release);
         hear(Heard::Attached);
         let end = link::read_in(&mut lines, &self.queue, |message| {
+            link::note(format_args!("reads {message:?}"));
             if !matches!(message, ToEngine::Unknown | ToEngine::Hello { .. }) {
                 hear(Heard::Said(message));
             }
             true
         });
+        link::note(format_args!("tells that it has ended"));
         hear(Heard::Ended(end));
+        link::note(format_args!("has told"));
     }
 
     /// Gives the port back. Nothing but a connection wakes a thread that waits for one, so this makes it.

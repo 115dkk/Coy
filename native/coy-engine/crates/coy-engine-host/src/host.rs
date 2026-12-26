@@ -177,6 +177,7 @@ impl<E: Engine> Host<E> {
                 held.tend(&self.limits);
             }
             if self.claimed && self.pages.len() != before {
+                coy_page_link::link::note(format_args!("host tells of {} pages", self.pages.len()));
                 self.core.pages(self.pages.len());
             }
         }
@@ -230,6 +231,7 @@ impl<E: Engine> Host<E> {
                 self.core.answer(&id, answer);
             }
             Wake::Link { page, link, heard } => {
+                coy_page_link::link::note(format_args!("host hears of link {link}: {heard:?}"));
                 let Some(held) = self.pages.get_mut(&page).filter(|held| held.number == link) else {
                     return;
                 };
@@ -274,7 +276,9 @@ impl<E: Engine> Host<E> {
         let until = Some(Instant::now() + self.limits.alone);
         if let Some(held) = known.and_then(|id| self.pages.get_mut(&id)) {
             // Whoever comes last has the page. The link before it closes as it is dropped.
+            coy_page_link::link::note(format_args!("host gives the page to link {number}"));
             (held.link, held.number, held.until) = (link, number, until);
+            coy_page_link::link::note(format_args!("and has let the old one go"));
             held.leaves();
             held.show(false);
             return Ok(answer);

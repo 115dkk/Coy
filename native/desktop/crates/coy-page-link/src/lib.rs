@@ -14,7 +14,7 @@
 mod address;
 mod client;
 mod folders;
-mod link;
+pub mod link;
 mod message;
 mod server;
 
