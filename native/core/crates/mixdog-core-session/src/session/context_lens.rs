@@ -158,7 +158,7 @@ impl Growth {
                     growth.rows.push((frame.pos, frame.frame_len));
                 }
                 FrameKind::Compacted { rows, .. } => growth = Self { restart: Some(rows.len()), added: 0, edits: true, rows: Vec::new() },
-                FrameKind::Amend { msg: Some(_), .. } => growth.edits = true,
+                FrameKind::Amend { msg: Some(_), .. } | FrameKind::Rewind { .. } => growth.edits = true,
                 _ => {}
             }
         }
@@ -181,13 +181,14 @@ impl ContextLens {
     }
 
     /// The thread's edits and added rows as they are now: while the first number stays, its writer has only added rows at the
-    /// end of the context. A rewind and a log written anew are not told here, they move the thread's [`LogShape`]. From now on
-    /// it is remembered where the rows lie that are added ([`since`](Self::since)).
-    pub(super) fn follow(&self, thread: &str) -> (u64, u64) {
+    /// end of the context. A log written anew is not told here, it moves the thread's [`LogShape`]. From now on it is remembered
+    /// where the rows lie that are added ([`since`](Self::since)). `None` while the thread's writer is inside a batch: what that
+    /// one does may be in the log already, and nobody has told the index or these numbers.
+    pub(super) fn follow(&self, thread: &str) -> Option<(u64, u64)> {
         let mut threads = self.threads();
         let state = self.entry(&mut threads, thread);
         state.followed.get_or_insert_default();
-        (state.edits, state.added)
+        (!state.writing).then_some((state.edits, state.added))
     }
 
     /// Where the rows lie that were added since [`follow`](Self::follow) answered `edits` and `added`, and how many there are

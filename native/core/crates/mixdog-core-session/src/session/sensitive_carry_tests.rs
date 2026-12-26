@@ -973,3 +973,56 @@ async fn a_transcript_is_added_to_without_waiting_for_the_index() {
     }
     assert!(quickest < mixdog_store::sqlite::COALESCE / 2, "the quickest took {quickest:?}");
 }
+
+/// Stops whoever gets to `point` first, until the sender is used or dropped. The receiver tells that it got there.
+fn stopped_once(point: &'static str) -> (tokio::sync::oneshot::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    let (reached_tx, reached) = tokio::sync::oneshot::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (reached_tx, released) = (Mutex::new(Some(reached_tx)), Mutex::new(released));
+    rewrite_holds::set(point, move || {
+        let Some(tx) = reached_tx.lock().expect("reached").take() else { return };
+        let _ = tx.send(());
+        let _ = released.lock().expect("released").recv();
+    });
+    (reached, release)
+}
+
+/// What the person said, as the exported file of `thread` has it.
+fn exported(data: &std::path::Path, thread: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(super::transcript_export::export_path(data, thread)).expect("the export");
+    let records = text.lines().map(|line| serde_json::from_str::<Value>(line).expect("a record a line"));
+    records.filter_map(|record| record["message"]["content"].as_str().map(str::to_owned)).collect()
+}
+
+/// A rewind is in the log a moment before the index is told of it. A transcript made in between has the rows that it took: it does not
+/// count as the conversation after the rewind, and the next hook does not add to it.
+#[tokio::test]
+async fn a_transcript_made_beside_a_rewind_is_not_added_to() {
+    use mixdog_mcp::hook_bus::TranscriptExport;
+
+    const THREAD: &str = "exported-mid-rewind-thread";
+    let (_executors, tokens) = mixdog_rt::exec::boot(mixdog_rt::exec::RtConfig::for_cores(4)).expect("production lanes");
+    let data = tempfile::tempdir().expect("data dir");
+    let marks = Arc::new(SensitiveStore::default());
+    let threads = store_over(data.path(), index_over(data.path(), tokens).await, tokens, &marks).await;
+    let log = create(&threads, tokens, THREAD, vec![row("a", "one"), row("b", "two"), row("c", "three")]).await;
+    threads.projected().await;
+    let lanes = super::SessionLanes { cpu: tokens.cpu_interactive, io: tokens.interactive_io, durability: tokens.durability_io };
+    let files = super::transcript_export::TranscriptFiles::new(data.path(), threads.clone(), lanes, tokens.maintenance_io);
+
+    let (reached, release) = stopped_once("appended");
+    let rewind = {
+        let log = log.clone();
+        LaneToken::submit(tokens.durability_io, &CancellationToken::new(), move |lane| {
+            log.lock().expect("log").commit(lane, &[commit(json!({"k":"rewind","to_ordinal":2,"reason":"edit"}))]).expect("appended");
+        })
+        .expect("lane")
+    };
+    reached.await.expect("the rewind is in the log");
+    tokio::time::timeout(std::time::Duration::from_secs(20), files.transcript_path(THREAD)).await.expect("a hook does not wait for the writer");
+    release.send(()).expect("the batch is held");
+    rewind.await.expect("the rewind ran");
+    append(&log, tokens, vec![row("d", "four")]).await;
+    files.transcript_path(THREAD).await;
+    assert_eq!(exported(data.path(), THREAD), ["one", "four"]);
+}

@@ -4499,7 +4499,7 @@ impl ThreadStore for StoreThreads {
     fn context_stands(&self, lane: &InLane<InteractiveIo>, id: &ThreadId) -> Result<Option<ContextStands>, CoreError> {
         let _gate = self.read_gate(id)?;
         // Before the shape, and both before the rows: a change that comes in between is seen by the next answer.
-        let (edits, added) = self.context_lens.follow(id.as_str());
+        let Some((edits, added)) = self.context_lens.follow(id.as_str()) else { return Ok(None) };
         let shape = self.shape(lane, id)?;
         Ok((shape.stands() && !shape.shapes.is_empty()).then(|| ContextStands { shapes: shape.shapes.clone(), edits, added }))
     }
