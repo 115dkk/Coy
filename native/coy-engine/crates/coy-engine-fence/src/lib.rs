@@ -113,3 +113,7 @@ pub fn enter_around(grounds: &Grounds, program: &std::path::Path) -> Result<(), 
     system::prepare()?;
     system::enter_around(grounds, program).map(drop)
 }
+
+/// `program` behind the fence, or behind a part of it, until it ends: gives the code that it ends with. It may start others.
+#[cfg(all(windows, feature = "around"))]
+pub use system::{How, around};

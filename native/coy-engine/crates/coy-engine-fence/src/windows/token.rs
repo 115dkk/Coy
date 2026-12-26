@@ -157,6 +157,14 @@ impl Person {
         Ok(unsafe { OwnedHandle::from_raw_handle(token) })
     }
 
+    /// All that the person may, but at the low level and without special rights.
+    #[cfg(feature = "around")]
+    pub fn at_the_low_level(&self) -> io::Result<OwnedHandle> {
+        let token = self.less(DISABLE_MAX_PRIVILEGE, &[], &[])?;
+        set_level(&token, LOW)?;
+        Ok(token)
+    }
+
     /// The tokens for a process of which `own` are the rights to all that it makes, `kind` which engine it is, and `name` the name that was made up
     /// for it.
     pub fn tokens(&self, kind: Kind, name: &str, own: &Rights) -> io::Result<Tokens> {

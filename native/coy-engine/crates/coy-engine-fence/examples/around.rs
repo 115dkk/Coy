@@ -5,7 +5,9 @@
 //! around <program> <arguments>
 //! ```
 //!
-//! With `--serve` it stands in for `coy-engine` (`COY_ENGINE_BIN` names a script that calls it) and takes the profile from the core's line, which
+//! On Windows `around fence|low <profile> <program> <arguments>`: behind all of the fence, or at the low level alone.
+//!
+//! On Linux, with `--serve` it stands in for `coy-engine` (`COY_ENGINE_BIN` names a script that calls it) and takes the profile from the core's line, which
 //! it hands on. With `--guest <channel> <address> <profile>` it is the engine of a self test. What such an engine makes in the temporary folder it
 //! finds in its folder for frames.
 #![allow(clippy::unwrap_used, reason = "a trial stops with a panic")]
@@ -49,5 +51,22 @@ fn main() {
     panic!("the engine did not start: {}", engine.exec());
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn main() {
+    use std::path::PathBuf;
+
+    use coy_engine_fence::{Grounds, How, around};
+
+    let mut args = std::env::args_os().skip(1);
+    let how = if args.next().is_some_and(|how| how == "low") { How::Low } else { How::Fence };
+    let profile = PathBuf::from(args.next().expect("the profile"));
+    let program = PathBuf::from(args.next().expect("the program that the fence is for"));
+    let beside = |name: &str| profile.parent().unwrap().join(name);
+    let grounds = Grounds { read: vec![beside("picked")], write: vec![profile.clone()], share: vec![beside("frames")], ..Grounds::default() };
+    let code = around(&grounds, how, &program, &args.collect::<Vec<_>>()).unwrap();
+    eprintln!("behind the fence it ended with {code:#x}");
+    std::process::exit(code);
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn main() {}

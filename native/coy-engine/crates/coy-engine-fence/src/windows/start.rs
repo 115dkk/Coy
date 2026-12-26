@@ -40,7 +40,7 @@ const PATIENCE: u32 = 10_000;
 
 /// What makes it harder to turn a fault of a program into one that does somebody else's will, of all that a program can live with that makes machine
 /// code as it goes. The bits are Microsoft's, which has them in no list of constants (`UpdateProcThreadAttribute`).
-const MITIGATIONS: u64 = {
+pub const MITIGATIONS: u64 = {
     const ALWAYS_ON: u64 = 1;
     let ends_with_a_broken_heap = ALWAYS_ON << 12;
     let lies_anywhere = ALWAYS_ON << 16;
@@ -71,6 +71,11 @@ pub struct Second {
 }
 
 impl Second {
+    #[cfg(feature = "around")]
+    pub fn new(process: OwnedHandle, job: OwnedHandle, place: Place) -> Self {
+        Self { process, _job: job, _place: place }
+    }
+
     /// Waits for its end and gives the code that it ended with.
     pub fn wait(self) -> io::Result<i32> {
         let mut code = 0;
@@ -140,7 +145,7 @@ pub fn again(person: &Person, kind: Kind, read: &[u8], tell: impl FnOnce(HANDLE)
 }
 
 /// A stream of this process for the second one, if there is one.
-fn duplicate(stream: STD_HANDLE) -> io::Result<Option<OwnedHandle>> {
+pub fn duplicate(stream: STD_HANDLE) -> io::Result<Option<OwnedHandle>> {
     let mut copy = null_mut();
     // SAFETY: both processes are this one, and the place for the answer is there for the length of the call.
     unsafe {
@@ -246,10 +251,10 @@ impl Start<'_> {
 }
 
 /// What a process is started with besides its program.
-struct Attributes(Vec<u64>);
+pub struct Attributes(Vec<u64>);
 
 impl Attributes {
-    fn new(count: u32) -> io::Result<Self> {
+    pub fn new(count: u32) -> io::Result<Self> {
         let mut size = 0;
         // SAFETY: asked with no room, the call says how much there has to be.
         unsafe { InitializeProcThreadAttributeList(null_mut(), count, 0, &raw mut size) };
@@ -259,12 +264,12 @@ impl Attributes {
         Ok(Self(room))
     }
 
-    fn list(&mut self) -> *mut c_void {
+    pub fn list(&mut self) -> *mut c_void {
         self.0.as_mut_ptr().cast()
     }
 
     /// The values are not copied: they have to be there until the process is started.
-    fn add<T>(&mut self, what: u32, values: &[T]) -> io::Result<()> {
+    pub fn add<T>(&mut self, what: u32, values: &[T]) -> io::Result<()> {
         // SAFETY: the list was made for as many as are added, and the values are as long as the call is told.
         worked(unsafe { UpdateProcThreadAttribute(self.list(), 0, what as usize, values.as_ptr().cast(), size_of_val(values), null_mut(), null()) })
     }
@@ -279,15 +284,15 @@ impl Drop for Attributes {
 
 /// A window station and a desktop for the second process alone. The clipboard belongs to a station, and a program can only reach windows, and see
 /// what is on the screen, on its own desktop.
-struct Place {
+pub struct Place {
     station: HWINSTA,
     desktop: HDESK,
     /// As a process is told it.
-    name: OsString,
+    pub name: OsString,
 }
 
 impl Place {
-    fn new(person: &Person, kind: Kind) -> io::Result<Self> {
+    pub fn new(person: &Person, kind: Kind) -> io::Result<Self> {
         /// What this process needs of the station: to look at it, and to put a desktop there. GENERIC_READ and WINSTA_CREATEDESKTOP; the other is
         /// WINSTA_READATTRIBUTES in the place of the first, for a station that is there already.
         const WANTED: [u32; 2] = [0x8000_0000 | 0x8, 0x2 | 0x8];
