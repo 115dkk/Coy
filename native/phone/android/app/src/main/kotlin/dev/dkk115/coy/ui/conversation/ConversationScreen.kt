@@ -76,6 +76,7 @@ import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Waiting
+import dev.dkk115.coy.model.WayOn
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.namedIn
@@ -139,6 +140,7 @@ data class Talk(
     /** One of them could not be opened. */
     val trouble: FilesTrouble? = null,
     val usage: UsageAsked = UsageAsked(),
+    val ways: WaysAsked = WaysAsked(),
 ) {
     val working: Boolean get() = conversation?.about?.working == true
 }
@@ -164,6 +166,7 @@ data class TalkActions(
     /** What can be done with the files that agents have sent. */
     val sent: FilesActions = FilesActions(),
     val usage: UsageActions = UsageActions(),
+    val ways: WaysActions = WaysActions(),
 )
 
 /**
@@ -208,6 +211,8 @@ fun ConversationScreen(
     var step by remember { mutableStateOf<Row?>(null) }
     var uses by remember { mutableStateOf(false) }
     var plans by remember { mutableStateOf(false) }
+    // The turn that is to go on in a model that the person is looking for.
+    var goesOnIn by remember { mutableStateOf<String?>(null) }
     val about = talk.conversation?.about
     val send = {
         following.follows = true
@@ -245,7 +250,10 @@ fun ConversationScreen(
             val state = talk.conversation?.state
             when {
                 talk.cells.isNotEmpty() || talk.outgoing.isNotEmpty() -> {
-                    Cells(talk, following, actions, onStep = { step = it })
+                    Cells(talk, following, actions, onStep = { step = it }, onOtherModel = {
+                        goesOnIn = it
+                        actions.ways.models()
+                    })
                 }
 
                 state == Reading.Refused -> {
@@ -285,6 +293,13 @@ fun ConversationScreen(
     if (uses) UsageSheet(about?.use, about?.plan, talk.usage, actions.usage) { uses = false }
     val progress = about?.progress
     if (plans && progress != null) ProgressSheet(progress, talk.computer?.there == true) { plans = false }
+    goesOnIn?.let { turn ->
+        val pick = { provider: String, model: String ->
+            goesOnIn = null
+            actions.ways.goOnIn(turn, provider, model)
+        }
+        ModelsSheet(talk.ways.models, pick, actions.ways.models) { goesOnIn = null }
+    }
     // With the next request the list may go, and one that comes later is not to open by itself.
     LaunchedEffect(progress == null) { if (progress == null) plans = false }
 }
@@ -298,8 +313,17 @@ private fun List<Cell>.firstRow(id: String): Row? = firstNotNullOfOrNull { cell 
 }
 
 @Composable
-private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep: (Row) -> Unit) {
+private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep: (Row) -> Unit, onOtherModel: (turn: String) -> Unit) {
     val list = following.list
+    val about = talk.conversation?.about
+    val on = about?.ways
+    val ways =
+        on?.let {
+            WaysBelow(timed = about.goesOnAt != null || on.ways.any { it is WayOn.WhenReset }) {
+                val take = { way: WayOn -> if (way == WayOn.OtherModel) onOtherModel(on.turn) else actions.ways.take(on.turn, way) }
+                Ways(on, talk.ways, talk.computer?.there == true, take, Modifier.calmTaps(list))
+            }
+        }
     val cells = talk.cells
     following.ends = cells.size + talk.outgoing.size + 1
     // Runs after the new cells were composed and before they are laid out.
@@ -328,7 +352,7 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
             if (cell is Cell.Sent) {
                 SentCard(cell.sent, talk.sent, talk.computer?.there == true, actions.sent, place.calmTaps(list))
             } else {
-                CellView(cell, onStep, actions.open, place)
+                CellView(cell, onStep, actions.open, place, ways.takeIf { cell.key == on?.row })
             }
         }
         itemsIndexed(talk.outgoing, key = { _, one -> "outgoing/${one.id}" }) { place, one ->
@@ -422,8 +446,13 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val ask = talk.asks.firstOrNull()
-        // A request takes the room that a large text leaves, and comes first.
-        val progress = talk.conversation?.about?.progress?.takeIf { ask == null || !largeText }
+        val there = talk.computer?.there == true
+        // A request takes the room that a large text leaves, and comes first. What a computer that is away was to do by now nobody knows.
+        val now = rememberNow(MINUTES_MS)
+        val plan = talk.conversation?.about?.goesOnAt?.takeIf { (ask == null || !largeText) && (there || it > now) }
+        // While it waits nobody is at the steps. Where there is room for one of the two lines it is the one that says when that changes.
+        val roomForBoth = plan == null || !(typing || largeText)
+        val progress = talk.conversation?.about?.progress?.takeIf { (ask == null || !largeText) && roomForBoth }
         // While the person types there is room for one line, and the ring says that it works.
         if (ask == null && talk.working && !(typing && progress != null)) WorkLine(talk)
         val waiting = talk.conversation?.about?.waiting.orEmpty()
@@ -432,12 +461,14 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
             if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
         }
         talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
-        if (progress != null) ProgressLine(progress, talk.computer?.there == true, typing, onProgress, Modifier.widthIn(max = FOOT))
+        if (progress != null) ProgressLine(progress, there, typing, onProgress, Modifier.widthIn(max = FOOT))
+        // Below the steps, as on the desktop: what the person can do something about lies nearer to the thumb.
+        if (plan != null) WaitLine(plan, talk.ways, there, typing, actions.ways.stopWaiting, Modifier.widthIn(max = FOOT))
         Composer(
             field,
             text(R.string.message_hint),
             onSend,
-            Modifier.padding(top = if (progress == null) 6.dp else 0.dp).widthIn(max = FOOT),
+            Modifier.padding(top = if (progress == null && plan == null) 6.dp else 0.dp).widthIn(max = FOOT),
             onStop = actions.stop.takeIf { talk.working && talk.computer?.there == true },
             files = FieldFiles(talk.pieces, talk.metered, talk.computer?.there == true, actions.pickFiles, actions.dropPiece, actions.files),
         )

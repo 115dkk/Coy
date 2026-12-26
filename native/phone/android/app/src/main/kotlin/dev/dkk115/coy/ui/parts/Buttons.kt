@@ -35,6 +35,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -60,8 +61,17 @@ internal fun Modifier.gives(source: MutableInteractionSource): Modifier {
     }
 }
 
+/** [beside]: a fact that belongs to the words, as a time. It stands apart from them, and goes into the next line whole. */
 @Composable
-fun Act(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look: Look = Look.Plain, icon: ImageVector? = null, enabled: Boolean = true) {
+fun Act(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    look: Look = Look.Plain,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    beside: String? = null,
+) {
     val colors = Coy.colors
     val source = remember { MutableInteractionSource() }
     val (plate, ink) =
@@ -85,7 +95,8 @@ fun Act(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look: 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Glyph(icon, size = 18.dp, tint = ink)
-        Text(text, color = ink, style = Type.button, textAlign = TextAlign.Center)
+        val words = if (beside == null) AnnotatedString(text) else apart(text, beside, Type.button)
+        Text(words, color = ink, style = Type.button, textAlign = TextAlign.Center)
     }
 }
 

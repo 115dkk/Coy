@@ -55,12 +55,15 @@ import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.telling.FileNote
 import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.telling.Stay
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
+import dev.dkk115.coy.ui.conversation.ModelsDetail
+import dev.dkk115.coy.ui.conversation.ModelsToGoOn
 import dev.dkk115.coy.ui.conversation.Plus
 import dev.dkk115.coy.ui.conversation.ProgressDetail
 import dev.dkk115.coy.ui.conversation.StepSheet
@@ -290,6 +293,13 @@ class Pictures(private val name: String, private val held: Held) {
             StepSheet((talk.cells[cell] as Cell.Steps).rows[row]) {}
         }
 
+        /** The models to go on in, over the conversation that a limit has stopped. */
+        private fun models(state: Shown.() -> ModelsToGoOn): Screen = { shown, wide ->
+            val talk = remember { shown.talkLimit() }
+            Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
+            Sheet { ModelsDetail(shown.state(), { _, _ -> }, {}) }
+        }
+
         private fun request(open: Boolean = true, state: Shown.() -> Ask): Screen = { shown, wide ->
             val fields = remember { List(3) { TextFieldState() } }
             val ask = remember { shown.state() }
@@ -340,7 +350,7 @@ class Pictures(private val name: String, private val held: Held) {
         @Suppress("DEPRECATION")
         private fun notes(state: Shown.(Notifications) -> List<Notification>): Screen = { shown, _ ->
             val context = LocalContext.current
-            val drawn = remember { shown.state(Notifications(context, { false }, { false })) }
+            val drawn = remember { shown.state(Notifications(context, { false }, { false }) { Shown.NOW }) }
             Column(
                 Modifier.fillMaxSize().background(if (Coy.colors.dark) Color(0xFF1B1B1F) else Color(0xFFE4E2E6)).padding(12.dp),
                 Arrangement.spacedBy(10.dp),
@@ -398,6 +408,23 @@ class Pictures(private val name: String, private val held: Held) {
                 "steps-sheet-long" to steps { talkStepsLong() },
                 "steps-sheet-finished" to steps { talkStepsDone() },
                 "steps-sheet-stopped" to steps { talkSteps(StepsPace.STOPPED) },
+                "limit" to talk { talkLimit() },
+                "limit-late" to talk { talkLimit(late = true) },
+                "limit-refused" to talk { talkLimit(refused = NoWay.NotPlanned) },
+                "limit-over" to talk { talkLimitOver() },
+                "limit-left" to talk { talkLimitLeft() },
+                "limit-models" to models { ModelsToGoOn.Known(models) },
+                "limit-models-none" to models { ModelsToGoOn.Known(emptyList()) },
+                "limit-models-failed" to models { ModelsToGoOn.Failed },
+                "error-again" to talk { talkBroken() },
+                "waits" to talk { talkWaits() },
+                "waits-late" to talk { talkWaits(late = true) },
+                "waits-typing" to typing("OK") { talkWaits(late = true) },
+                "waits-steps" to talk { talkWaits(steps = true) },
+                "waits-steps-typing" to typing("OK") { talkWaits(steps = true) },
+                "waits-kept" to talk { talkWaits().run { copy(ways = ways.copy(notCancelled = true)) } },
+                "home-waits" to home { waits() },
+                "note-limit" to notes { all -> stops().map(all::drawn) + all.drawn(stops()[0]).publicVersion },
                 "talk-asked" to talk { talkAsked() },
                 "talk-question" to talk { talkAsking() },
                 "talk-away" to talk { talkAway() },

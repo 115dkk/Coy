@@ -47,6 +47,9 @@ have changed. `-PcoyCore=<folder>` takes one that is built already: a folder wit
   `ui/conversation/ProgressLine` is the line over the field that says how far the agent's steps are, and the sheet with all of them
   (docs/adr/0036). The same count stands in the list, and in the notification while one task works alone. Which step is in hand and when
   the work has stopped is decided in Rust, for the desktop too.
+  `ui/conversation/WaysOn` is how a conversation goes on that a limit or an error has stopped: the buttons under the words that say why, the
+  models to go on in, and the line over the field while the computer waits for the limit. Which ways there are is decided in Rust as well
+  (`coy_presentation::ways_on`), and `Routes` knows what has become of the one that was pressed.
 
 ## With a computer, during development
 

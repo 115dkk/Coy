@@ -105,6 +105,7 @@ import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.ago
 import dev.dkk115.coy.words.counted
+import dev.dkk115.coy.words.goesOn
 import dev.dkk115.coy.words.moment
 import dev.dkk115.coy.words.text
 
@@ -435,18 +436,23 @@ private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: 
     val resources = LocalResources.current
     val now = rememberNow(everyMs = 30_000)
     val said = session.said?.let(::plainWords) ?: session.begins
+    // One that a computer which is away was to go on with by now may have gone on.
+    val goesOnAt = session.goesOnAt?.takeIf { home.computer(session.ref.computer)?.there == true || it > now }
+    val waits = goesOnAt?.let { Fact(resources.goesOn(it, now), Coy.colors.text) }
     Entry(
         session.name(),
-        session.place(home),
+        listOfNotNull(waits) + session.place(home),
         onClick,
         modifier,
         chosen,
+        // Beside a large text both times would stand next to each other, and the one to come is what counts.
         time =
             remember(session.activeAt, now, resources) {
                 resources.moment(session.activeAt, now)
-            },
+            }.takeIf { goesOnAt == null || !largeText },
         said = said.replace('\n', ' '),
         lines = 2,
+        mark = goesOnAt?.let { { Glyph(Icons.Clock, size = 17.dp, tint = Coy.colors.muted) } },
     )
 }
 

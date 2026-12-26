@@ -23,10 +23,13 @@ import dev.dkk115.coy.core.PhoneFailure
 import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
+import dev.dkk115.coy.model.Failure
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.HowFar
 import dev.dkk115.coy.model.Parcel
+import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Stage
+import dev.dkk115.coy.model.UsedUp
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,6 +45,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /** The notifications as the phone gets them, from the app as it is. */
 @RunWith(RobolectricTestRunner::class)
@@ -238,6 +243,24 @@ class NotificationsTest {
     }
 
     private fun Notification.says(key: String) = extras.getCharSequence(key)?.toString()
+
+    @Test
+    fun `what a limit has stopped says when it goes on, or that it has stopped`() {
+        fun at(day: Int, hour: Int) = ZonedDateTime.of(2026, 12, day, hour, 10, 0, 0, ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        fun texts(goesOnAt: Long?, limit: UsedUp? = UsedUp("Claude", at(25, 18)), veiled: Boolean = false): List<String?> {
+            val note = Note.Failed(SessionRef("pc", "a"), "Release", null, Failure("Server error.", null, null, limit), goesOnAt)
+            val drawn = Notifications(app, { false }, { veiled }) { at(25, 14) }.drawn(note)
+            return listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT).map { drawn.says(it)?.replace('\u00a0', ' ') }
+        }
+        val reached = "You reached the Claude usage limit."
+        assertEquals(listOf("Release", "Continues at 6:10 PM", "Continues at 6:10 PM\n$reached"), texts(at(25, 18)))
+        // It hangs there still when tomorrow has come.
+        assertEquals("Continues Saturday at 2:10 AM", texts(at(26, 2))[1])
+        assertEquals(listOf("Release", reached, "$reached\nResets at 6:10 PM."), texts(null))
+        assertEquals(listOf("Task stopped at a usage limit", null, null), texts(at(25, 18), veiled = true))
+        assertEquals(listOf("Task failed", null, null), texts(null, limit = null, veiled = true))
+    }
 
     @Test
     fun `what works alone says how far it is, and its words only where they may stand`() {

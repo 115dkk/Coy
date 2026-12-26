@@ -6,11 +6,13 @@ import dev.dkk115.coy.core.Failure
 import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.add
 import dev.dkk115.coy.core.FakeCore.Companion.cut
+import dev.dkk115.coy.core.FakeCore.Companion.person
 import dev.dkk115.coy.core.FakeCore.Companion.reply
 import dev.dkk115.coy.core.FakeCore.Companion.request
 import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
 import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.FakeCore.Companion.state
+import dev.dkk115.coy.core.FakeCore.Companion.stopped
 import dev.dkk115.coy.core.PhoneFailure
 import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.RowContent
@@ -139,6 +141,47 @@ class TellerTest {
             advanceTimeBy(60_000)
             runCurrent()
         }
+    }
+
+    @Test
+    fun `a limit is told with the plan that the computer makes a moment later, and one that goes on makes no sound`() = runTest {
+        val shelf = PlainShelf()
+        teller(shelf)
+        told(works(true, first = true))
+        told(works(false))
+        told(PhoneUpdate.Conversation("a", listOf(rowsAt(0, 0, stopped("e", until = 9_000))), state()))
+        assertTrue("it may still say when it goes on", shelf.notes.isEmpty())
+        told(PhoneUpdate.Conversation("a", emptyList(), state(goesOnAt = 9_000)))
+        val note = shelf.notes.values.single() as Note.Failed
+        assertEquals(9_000L to 9_000L, note.goesOnAt to note.why?.limit?.until)
+        told(works(true))
+        assertTrue("the person has nothing to do about it", shelf.notes.isEmpty())
+        assertEquals(1, shelf.loud.size)
+    }
+
+    @Test
+    fun `the end of the turn before is not taken for the one that comes a moment later`() = runTest {
+        val shelf = PlainShelf()
+        teller(shelf)
+        told(works(true, first = true))
+        told(works(false))
+        val before = arrayOf(reply("1", "Done before"), RowItem("d", null, RowContent.TurnEnd(Ending.DONE, 5u, null, 0u, null)), person("2", "And now?"))
+        told(PhoneUpdate.Conversation("a", listOf(rowsAt(0, 0, *before)), state()))
+        assertTrue(shelf.notes.isEmpty())
+        told(PhoneUpdate.Conversation("a", listOf(rowsAt(3, 0, stopped("e", until = 9_000))), state(goesOnAt = 9_000)))
+        assertEquals(9_000L, (shelf.notes.values.single() as Note.Failed).goesOnAt)
+    }
+
+    @Test
+    fun `a limit without a plan is told all the same`() = runTest {
+        val shelf = PlainShelf()
+        teller(shelf)
+        told(works(true, first = true))
+        told(works(false))
+        told(PhoneUpdate.Conversation("a", listOf(rowsAt(0, 0, stopped("e", until = 9_000))), state()))
+        advanceTimeBy(3_100)
+        runCurrent()
+        assertNull((shelf.notes.values.single() as Note.Failed).goesOnAt)
     }
 
     @Test

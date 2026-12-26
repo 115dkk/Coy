@@ -39,7 +39,9 @@ sealed interface Note {
         override val place get() = Place.Talk(ref)
     }
 
-    data class Failed(val ref: SessionRef, override val session: String, override val computer: String?, val why: Failure?) : Note {
+    /** [goesOnAt]: when the computer goes on by itself, where a limit has stopped it. */
+    data class Failed(val ref: SessionRef, override val session: String, override val computer: String?, val why: Failure?, val goesOnAt: Long? = null) :
+        Note {
         override val tag get() = tagOf(ref)
         override val place get() = Place.Talk(ref)
     }

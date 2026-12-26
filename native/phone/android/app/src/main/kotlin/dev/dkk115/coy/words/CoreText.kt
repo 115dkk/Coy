@@ -241,8 +241,12 @@ class CoreText(private val resources: Resources) {
         "$text."
     }
 
-    /** Why a turn failed, and what the person can do about it. */
-    fun failure(failure: Failure): Pair<String, String?> {
+    /** Why a turn failed, and what the person can do about it. For a limit that is used up the second is [resets], when it starts anew. */
+    fun failure(failure: Failure, resets: String? = null): Pair<String, String?> {
+        failure.limit?.let { limit ->
+            val reached = if (limit.provider == null) word(R.string.limit_reached_any) else word(R.string.limit_reached, limit.provider)
+            return reached to resets?.let { word(R.string.limit_resets, it) }
+        }
         // When several models failed the core says why of each, with its provider before it: `Cursor Opus: no quota; …`. The two are one name.
         fun said(text: String) = (if (english) null else sentence(text)) ?: text.replace(DOT, " ")
         return said(failure.summary) to failure.recovery?.let(::said)
