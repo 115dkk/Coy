@@ -221,6 +221,22 @@ export class Emulator {
   }
 
   /**
+   * Taps what leads to the screen with `next` on it. The app takes no touch where something has moved a moment ago, so that nobody hits what
+   * they did not mean. A person whose touch leads nowhere touches it again.
+   */
+  async tapTo(what, next) {
+    for (let more = 2; ; more -= 1) {
+      await this.tap(what);
+      try {
+        return await this.see(next, { seconds: 10 });
+      } catch (error) {
+        if (this.lost || more === 0) throw error;
+        console.log(`a tap on "${what}" led nowhere, and is made again`);
+      }
+    }
+  }
+
+  /**
    * Types into the field that is on the screen. When the screen changes between the look and the typing, the way to the field leads to something
    * else or to nothing, so it is looked for again.
    */

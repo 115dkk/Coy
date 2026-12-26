@@ -150,7 +150,7 @@ export class AppPhone {
   /** Goes on with files that are paused, on their page. */
   async goesOnWith(names) {
     const { emulator } = this;
-    await emulator.tap(/^파일 \d+개/);
+    await emulator.tapTo(/^파일 \d+개/, word(`재개, ${names[0]}`));
     for (const name of names) await emulator.tap(word(`재개, ${name}`));
     await emulator.picture('files');
   }

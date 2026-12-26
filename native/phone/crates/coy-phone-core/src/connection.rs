@@ -582,12 +582,14 @@ impl Connection {
 
     pub async fn settings_page(&self, id: &str) -> Result<SettingsPage, SettingsRefused> {
         let client = self.inner.client().await.map_err(|_| SettingsRefused::Client(ClientError::ClientClosed))?;
+        told_of_agents(&client, id).await;
         let page = settings::page(client.as_ref(), id).await?;
         lock(&self.inner.pages).insert(id.to_owned(), page.clone());
         Ok(page)
     }
     pub async fn change_setting(&self, page: &str, setting: &str, change: SettingChange) -> Result<SettingsPage, SettingsRefused> {
         let client = self.inner.client().await.map_err(|_| SettingsRefused::Client(ClientError::ClientClosed))?;
+        told_of_agents(&client, page).await;
         let seen = lock(&self.inner.pages).get(page).cloned();
         let now = settings::change(client.as_ref(), page, setting, change, seen.as_ref()).await?;
         lock(&self.inner.pages).insert(now.id.clone(), now.clone());
@@ -1280,6 +1282,18 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
         }
     }
     abandon(reading);
+}
+
+/// The pages of the agents go by what the computer tells by itself, a moment after the connection stands. Without it they would look like those
+/// of a computer that has none.
+async fn told_of_agents(client: &Client, page: &str) {
+    if !page.starts_with("agents") {
+        return;
+    }
+    let store = client.store();
+    let mut changes = store.subscribe();
+    let come = async { while store.section(SectionName::Agents, None).is_none() && !matches!(changes.recv().await, Err(RecvError::Closed)) {} };
+    let _ = tokio::time::timeout(Duration::from_secs(5), come).await;
 }
 
 /// Waits for the next change of what the client keeps, and answers whether the limits at the providers may be others by it.

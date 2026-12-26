@@ -125,6 +125,15 @@ async fn every_page_is_read_from_the_paired_computer() {
     marked(&json!(pages));
 }
 #[tokio::test]
+async fn the_agents_are_waited_for_right_after_the_connection_stands() {
+    let (_net, phone, _app, mut core) = online().await;
+    let (page, ()) = tokio::join!(soon("the agents", phone.settings_page("agents")), async {
+        tokio::task::yield_now().await;
+        core.tell("app", 1, "app/snapshot", json!({"sections":[{"section":"agents","revision":1,"value":[{"id":"worker","label":"Worker"}]}]}));
+    });
+    assert_eq!(page.unwrap().groups[0].items.len(), 1);
+}
+#[tokio::test]
 async fn changes_only_name_what_changed_and_read_the_page_again() {
     let (_net, phone, _app, mut core) = online().await;
     let model = ModelChoice { provider: "p".into(), model: "m".into(), effort: Some("high".into()) };
