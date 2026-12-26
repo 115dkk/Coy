@@ -1,0 +1,173 @@
+use mixdog_ai::netproxy::stack::NetworkStack;
+use mixdog_ai::transport::KeepaliveSchedule;
+use mixdog_testkit as files;
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+use super::*;
+
+#[test]
+fn the_release_names_exactly_the_four_mozilla_builds() {
+    let manifest = manifest();
+    let version = &manifest.version;
+    let numbers = version.strip_suffix("esr").unwrap().split('.').collect::<Vec<_>>();
+    assert!(numbers.len() >= 2 && numbers.iter().all(|n| n.parse::<u32>().is_ok()));
+    assert_eq!(manifest.platforms.len(), 4);
+    for (name, folder) in
+        [("linux-x86_64", "linux-x86_64"), ("linux-aarch64", "linux-aarch64"), ("windows-x86_64", "win64"), ("windows-aarch64", "win64-aarch64")]
+    {
+        let pin = &manifest.platforms[name];
+        let file = if name.starts_with("linux") { format!("firefox-{version}.tar.xz") } else { format!("Firefox%20Setup%20{version}.exe") };
+        assert_eq!(pin.file, format!("{folder}/en-US/{file}"));
+        assert!((1..=400_000_000).contains(&pin.bytes));
+        assert_eq!(pin.sha256.len(), 64);
+        assert!(pin.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+    }
+}
+
+fn clients() -> Arc<RoutedClients> {
+    let net = NetworkStack::new(KeepaliveSchedule::SPEC);
+    net.policy.adopt(&json!({"mode":"off"}));
+    net.clients
+}
+
+fn pin(bytes: &[u8]) -> Release {
+    Release { file: "test".into(), bytes: bytes.len() as u64, sha256: format!("{:x}", Sha256::digest(bytes)) }
+}
+
+async fn serve(replies: Vec<&'static str>) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/engine", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        for reply in replies {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 2048];
+            let n = socket.read(&mut request).await.unwrap();
+            assert!(request[..n].starts_with(b"GET /engine "));
+            socket.write_all(reply.as_bytes()).await.unwrap();
+            socket.shutdown().await.unwrap();
+        }
+    });
+    (url, task)
+}
+
+#[tokio::test]
+async fn a_broken_connection_starts_over_and_only_the_checked_file_passes() {
+    let lane = mixdog_rt::testing::tokens().cpu_bulk;
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("download");
+    let clients = clients();
+    let (url, server) = serve(vec!["HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nx", "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"]).await;
+    fetch(&clients, &url, &pin(b"abc"), lane, &file, |_| {}).await.unwrap();
+    server.await.unwrap();
+    assert_eq!(files::read(&file), b"abc");
+    for (reply, reason) in [
+        ("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nbad", "SHA-256"),
+        ("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nxxxx", "size"),
+        ("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nxxxx\r\n0\r\n\r\n", "exceeds"),
+        ("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/other\r\n\r\n", "302"),
+    ] {
+        let (url, server) = serve(vec![reply]).await;
+        let error = fetch(&clients, &url, &pin(b"abc"), lane, &file, |_| {}).await.unwrap_err();
+        assert!(error.contains(reason), "{error}");
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn only_a_marked_current_folder_is_ready_and_the_profile_outlives_removal() {
+    if release().is_none() {
+        return;
+    }
+    let tokens = mixdog_rt::testing::tokens();
+    let data = tempfile::tempdir().unwrap();
+    let root = data.path().join("engine/gecko-program");
+    let old = root.join("1.0esr");
+    let target = root.join(manifest().version);
+    files::create_dir_all(&old);
+    files::create_dir_all(&target);
+    files::write(target.join(PROGRAM), "program");
+    files::write(target.join(MARKER), "wrong");
+    let stop = CancellationToken::new();
+    let open = || Installer::open(data.path(), clients(), Outgoing::new(), tokens.maintenance_io, tokens.cpu_bulk, &stop);
+    let installer = open().await;
+    assert!(!files::exists(old));
+    assert_eq!(locked(&installer.progress).status.state, GeckoState::Absent);
+    files::write(target.join(MARKER), installer.marker());
+    let installer = open().await;
+    assert_eq!(locked(&installer.progress).status.state, GeckoState::Ready);
+    let profile = data.path().join("engine/gecko/profile");
+    files::create_dir_all(&profile);
+    let rig = super::super::tests::rig_for_download();
+    let status = installer.call(REMOVE, &rig.gecko).await.unwrap();
+    assert_eq!(status.state, GeckoState::Absent);
+    assert!(!files::exists(target));
+    assert!(files::is_dir(profile));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_bad_download_leaves_no_program_and_a_fresh_attempt_publishes_one() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
+    // A tar.xz with two five-byte files, firefox/firefox and firefox/firefox-bin.
+    let bytes = STANDARD
+        .decode(concat!(
+            "/Td6WFoAAATm1rRGAgAhAQwAAACPmEGc4Cf/AHFdADMaSqrnr3bOnFWetx+j96ldqa6vditJ5Pt2NVlLkD1D29JcO1UevlBgWLh6nuwj3IUlEaEB",
+            "I30sn7lqViLw3Se3gwGJ8EA9UhLloaXyMJqkN35CaXKmS2u/pe7plRahyQStQg1Go9yElSQqpYIpGyIAAAAAACrKtnum1m1/AAGNAYBQAADgYv7dscRn+wIAAAAABFla"
+        ))
+        .unwrap();
+    let tokens = mixdog_rt::testing::tokens();
+    let data = tempfile::tempdir().unwrap();
+    let stop = CancellationToken::new();
+    let mut installer = Installer::open(data.path(), clients(), Outgoing::new(), tokens.maintenance_io, tokens.cpu_bulk, &stop).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let setup = Arc::get_mut(&mut installer).unwrap();
+    setup.url = format!("http://{}/engine", listener.local_addr().unwrap());
+    setup.pin = Some(pin(&bytes));
+    locked(&setup.progress).status.bytes = bytes.len() as u32;
+    let rig = super::super::tests::rig_for_download();
+    for (body, state) in [(vec![0; bytes.len()], GeckoState::Failed), (bytes, GeckoState::Ready)] {
+        let status = installer.call(INSTALL, &rig.gecko).await.unwrap();
+        assert_eq!(status.state, GeckoState::Downloading);
+        let finished = locked(&installer.progress).transfer.as_ref().unwrap().finished.clone();
+        let (mut socket, _) = timeout(Duration::from_secs(30), listener.accept()).await.unwrap().unwrap();
+        let mut request = [0; 2048];
+        assert!(socket.read(&mut request).await.unwrap() > 0);
+        let header = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        socket.write_all(header.as_bytes()).await.unwrap();
+        socket.write_all(&body).await.unwrap();
+        timeout(Duration::from_secs(30), finished.cancelled()).await.unwrap();
+        let status = installer.call(READ, &rig.gecko).await.unwrap();
+        assert_eq!(status.state, state, "{status:?}");
+        assert_eq!(installer.ready().await, state == GeckoState::Ready);
+        assert_eq!(files::exists(installer.target()), state == GeckoState::Ready);
+    }
+    assert_eq!(files::read(installer.folder().await.unwrap().join(PROGRAM)), b"gecko");
+}
+
+#[tokio::test]
+async fn a_second_install_joins_and_cancel_waits_for_the_partial_to_go() {
+    let tokens = mixdog_rt::testing::tokens();
+    let data = tempfile::tempdir().unwrap();
+    let stop = CancellationToken::new();
+    let mut installer = Installer::open(data.path(), clients(), Outgoing::new(), tokens.maintenance_io, tokens.cpu_bulk, &stop).await;
+    if installer.pin.is_none() {
+        return;
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    Arc::get_mut(&mut installer).unwrap().url = format!("http://{}/engine", listener.local_addr().unwrap());
+    let rig = super::super::tests::rig_for_download();
+    let call = |method| installer.call(method, &rig.gecko);
+    let first = call(INSTALL).await.unwrap();
+    assert_eq!(first.state, GeckoState::Downloading);
+    let (_socket, _) = timeout(Duration::from_secs(30), listener.accept()).await.unwrap().unwrap();
+    assert_eq!(call(INSTALL).await.unwrap(), first);
+    assert_eq!(files::entry_names(&installer.root).len(), 1);
+    assert_eq!(call(CANCEL).await.unwrap().state, GeckoState::Absent);
+    assert!(files::entry_names(&installer.root).is_empty());
+    assert_eq!(call(INSTALL).await.unwrap().state, GeckoState::Downloading);
+    assert_eq!(call(CANCEL).await.unwrap().state, GeckoState::Absent);
+}
