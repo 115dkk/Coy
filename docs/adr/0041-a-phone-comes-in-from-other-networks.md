@@ -24,6 +24,7 @@ Until now a phone reaches the computer in the same network only: the door turns 
 - Behind a provider that shares one address among its customers (CGNAT) no way leads in. A VPN such as Tailscale does: its addresses are let in and stand among the ways already. A relay that the person runs themselves stays the plan of ADR 0003.
 - The computer has to be awake.
 - To ask the router by PCP to let IPv6 through.
+- Some routers hide where a forwarded connection comes from, and then everybody from outside looks like the router. Such a connection counts as one from home: the page does not learn that a phone came in from outside, and the limit of 16 places does not hold for it. A pairing needs the code on the computer's screen and the comparison of the digits there, from wherever it comes.
 
 ## Considered
 
