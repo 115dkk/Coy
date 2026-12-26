@@ -767,7 +767,7 @@
   "Copy address": "复制地址",
   "Last connected from another network just now": "上次从其他网络连接：刚刚",
   "Last connected from another network {{time}} ago": "上次从其他网络连接：{{time}} 前",
-  "No phone has connected from another network yet. To try it, turn off Wi-Fi on the phone and open Coy.": "还没有手机从其他网络连接过。要测试，请关闭手机的 Wi-Fi，然后打开 Coy。",
+  "No phone has connected from another network yet. First open Coy on the phone in the same Wi-Fi, so that it learns this address. Then turn off Wi-Fi and open Coy again.": "还没有手机从其他网络连接过。手机和电脑连上同一个 Wi-Fi 网络后，先在手机上打开 Coy，让手机获取这个地址。然后关闭手机的 Wi-Fi，重新打开 Coy。",
   "The router did not answer. Turn on UPnP in the router's settings, or forward a port yourself and choose “Port forwarding” below.": "路由器没有响应。请在路由器设置中开启 UPnP，或自行设置端口转发，然后在下方选择“端口转发”。",
   "The router refused to open a port. Forward one yourself in the router's settings, then choose “Port forwarding” below.": "路由器拒绝打开端口。请在路由器设置中自行设置端口转发，然后在下方选择“端口转发”。",
   "Another router or your Internet provider stands in front of this router. If you have two routers, forward the port on both, then choose “Port forwarding” below. Otherwise install a VPN such as Tailscale on this computer and on the phone.": "这台路由器前面还有另一台路由器或运营商的设备。如果您有两台路由器，请在两台上都设置端口转发，然后在下方选择“端口转发”。如果只有一台，请在这台电脑和手机上安装 Tailscale 等 VPN。",

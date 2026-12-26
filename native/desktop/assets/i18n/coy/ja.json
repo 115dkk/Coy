@@ -767,7 +767,7 @@
   "Copy address": "アドレスをコピー",
   "Last connected from another network just now": "ほかのネットワークからの前回の接続：たった今",
   "Last connected from another network {{time}} ago": "ほかのネットワークからの前回の接続：{{time}} 前",
-  "No phone has connected from another network yet. To try it, turn off Wi-Fi on the phone and open Coy.": "ほかのネットワークから接続したスマートフォンはまだありません。試すには、スマートフォンの Wi-Fi をオフにして Coy を開いてください。",
+  "No phone has connected from another network yet. First open Coy on the phone in the same Wi-Fi, so that it learns this address. Then turn off Wi-Fi and open Coy again.": "ほかのネットワークから接続したスマートフォンはまだありません。まず、スマートフォンをこのコンピューターと同じ Wi-Fi に接続して Coy を開くと、このアドレスがスマートフォンに届きます。次に、Wi-Fi をオフにして Coy をもう一度開いてください。",
   "The router did not answer. Turn on UPnP in the router's settings, or forward a port yourself and choose “Port forwarding” below.": "ルーターから応答がありません。ルーターの設定で UPnP を有効にするか、ポート転送を自分で設定してから、下の「ポート転送」を選んでください。",
   "The router refused to open a port. Forward one yourself in the router's settings, then choose “Port forwarding” below.": "ルーターがポートの開放を拒否しました。ルーターの設定でポート転送を自分で設定してから、下の「ポート転送」を選んでください。",
   "Another router or your Internet provider stands in front of this router. If you have two routers, forward the port on both, then choose “Port forwarding” below. Otherwise install a VPN such as Tailscale on this computer and on the phone.": "このルーターの手前に、別のルーターか通信事業者の機器があります。ルーターが 2 台ある場合は、両方でポート転送を設定してから、下の「ポート転送」を選んでください。1 台だけの場合は、このコンピューターとスマートフォンに Tailscale などの VPN をインストールしてください。",

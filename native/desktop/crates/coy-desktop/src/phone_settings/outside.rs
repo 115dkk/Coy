@@ -23,6 +23,10 @@ const WAYS: [(Kind, &str); 3] = [(Kind::Auto, "Automatic"), (Kind::Forward, "Por
 /// What an address looks like, in the empty field and where one is wrong.
 pub(super) const EXAMPLE: &str = "home.iptime.org:22690";
 
+/// A phone hears of the address only while it is connected, so one that was elsewhere when this was turned on has to come home once.
+const NONE_YET: &str = "No phone has connected from another network yet. First open Coy on the phone in the same Wi-Fi, so that it learns this address. \
+    Then turn off Wi-Fi and open Coy again.";
+
 /// As long as an address of IPv4 gets. It keeps the place of the one that is not known yet.
 const LONGEST: &str = "255.255.255.255:65535";
 
@@ -110,8 +114,7 @@ impl PhonePanel {
         let came = match self.page.last_came_at() {
             Some(at) => widgets::muted(last_came(at, now_ms(), &cx.global::<I18n>().0), app),
             // Nobody is asked to try what is not open yet.
-            None => widgets::muted(t(cx, "No phone has connected from another network yet. To try it, turn off Wi-Fi on the phone and open Coy."), app)
-                .when(waits.is_some(), |hint| hint.invisible()),
+            None => widgets::muted(t(cx, NONE_YET), app).when(waits.is_some(), |hint| hint.invisible()),
         };
         v_flex().w_full().gap(px(2.)).child(div().relative().w_full().child(line).children(waiting)).child(came).into_any_element()
     }
@@ -252,7 +255,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use mixdog_app_protocol::v2::reach::ReachOutsideReason;
 
-    use super::{Fault, WAYS, last_came, says};
+    use super::{Fault, NONE_YET, WAYS, last_came, says};
     use crate::phone_settings::state::closed;
     use crate::strings::tests::untranslated;
 
@@ -278,7 +281,7 @@ mod tests {
     fn every_word_is_in_the_catalogs() {
         let waits = ["Asking the router to open a port…", "Looking up the public address…"];
         let faults = [Fault::Form, Fault::NoPort, Fault::Port, Fault::Home].map(says);
-        let keys = WAYS.iter().map(|(_, words)| *words).chain(waits).chain(faults).chain(REASONS.map(|reason| closed(reason).text));
+        let keys = WAYS.iter().map(|(_, words)| *words).chain([NONE_YET]).chain(waits).chain(faults).chain(REASONS.map(|reason| closed(reason).text));
         assert_eq!(untranslated(keys), Vec::<String>::new());
     }
 
