@@ -145,8 +145,8 @@ impl PromptRunner for HookPrompts {
     async fn run(&self, prompt: &str, payload: &Value, model: Option<&str>, cancel: &CancellationToken) -> Result<String, PromptError> {
         tokio::select! {
             biased;
-            ()=cancel.cancelled()=>Err(PromptError::Failed("the request was cancelled")),
-            result=self.evaluate(prompt,payload,model)=>result,
+            () = cancel.cancelled() => Err(PromptError::Failed("the request was cancelled")),
+            result = self.evaluate(prompt, payload, model) => result,
         }
     }
 }

@@ -393,6 +393,9 @@ pub fn text(strings: &Strings, notice: &Notice) -> String {
     }
 }
 
+/// So the core begins what it says of a turn that a hook has refused (`mixdog-core`'s `drive.rs`). The hook's own words follow.
+const REFUSED_BY_HOOK: &str = "prompt blocked by hook: ";
+const MESSAGE_REFUSED: &str = "A hook refused this message: {{reason}}";
 const REFUSED_UNTIL_IT_WORKS: &str = "What it was asked about is refused until it works.";
 const WITHOUT_IT: &str = "Coy went on without it.";
 const ITS_WORDS: &str = "The hook said: {{said}}";
@@ -407,6 +410,9 @@ fn after_a_hook(strings: &Strings, params: &BTreeMap<String, String>) -> impl It
 
 /// Why a turn failed: what happened and what to do about it, in the interface language.
 pub fn failure(strings: &Strings, failure: &Failure) -> String {
+    if let Some(reason) = failure.summary.strip_prefix(REFUSED_BY_HOOK).filter(|reason| !reason.is_empty()) {
+        return strings.t_with(MESSAGE_REFUSED, &[("reason", Arg::Str(reason))]);
+    }
     // The catalogs have some of these sentences without their full stop.
     let known = strings.t(&failure.summary);
     let bare = failure.summary.trim_end_matches('.');
@@ -616,6 +622,13 @@ mod tests {
     }
 
     #[test]
+    fn a_message_that_a_hook_refused_is_told_in_its_words() {
+        let told = |summary: &str| failure(&Strings::new(Locale::En), &Failure { summary: summary.into(), ..Failure::default() });
+        assert_eq!(told("prompt blocked by hook: Name the ticket first."), "A hook refused this message: Name the ticket first.");
+        assert_eq!(told("prompt blocked by hook: "), "prompt blocked by hook: .");
+    }
+
+    #[test]
     fn a_failure_says_what_happened_and_what_to_do() {
         let ko = Strings::new(Locale::Ko);
         let said = |summary: &str, recovery: &str, params: &[(&str, &str)]| {
@@ -674,7 +687,7 @@ mod tests {
         ]
         .concat();
         let reasons = reasons.map(route_reason).into_iter().chain(failures.iter().map(|reason| failure_reason(reason).expect(reason)));
-        for phrase in PHRASES.iter().map(|(.., phrase)| *phrase).chain(reasons).chain([REFUSED_UNTIL_IT_WORKS, WITHOUT_IT, ITS_WORDS]) {
+        for phrase in PHRASES.iter().map(|(.., phrase)| *phrase).chain(reasons).chain([REFUSED_UNTIL_IT_WORKS, WITHOUT_IT, ITS_WORDS, MESSAGE_REFUSED]) {
             assert_ne!(ko.t(phrase), phrase);
         }
         for sentence in PASSING.map(|sentence| format!("{sentence}.")) {
