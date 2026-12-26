@@ -2,6 +2,7 @@
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use coy_engine_fence::{Fenced, Grounds, Kind, enter_after};
 use coy_page_link::{Folders, Shows};
@@ -56,10 +57,29 @@ fn prepare(profile: &Path) -> io::Result<Folders> {
 }
 
 /// For an engine that shows pages only in a child process. Its own frame channels stay outside the child's fence.
-pub fn for_child(profile: &Path) -> io::Result<Folders> {
+/// Keep the file until the child and its pages have gone. A previous owner may still be closing after losing the core.
+pub fn for_child(profile: &Path) -> io::Result<(Folders, fs::File)> {
+    let parent = profile.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(parent)?;
+    let lock = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(parent.join("gecko.lock"))?;
+    let until = Instant::now() + Duration::from_secs(6);
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::Error(error)) => return Err(error),
+            Err(fs::TryLockError::WouldBlock) if Instant::now() >= until => {
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, "another engine still has the profile"));
+            }
+            Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
     let folders = prepare(profile)?;
     empty(&folders.frames());
-    Ok(folders)
+    Ok((folders, lock))
 }
 
 /// A fence with a hole is none.
@@ -93,6 +113,21 @@ fn empty(folder: &Path) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_child_cannot_clear_the_first_ones_frames() {
+        let place = std::env::temp_dir().join(format!("coy-engine-held-{}", std::process::id()));
+        let profile = Folders::of(&place, Shows::Web).profile();
+        let (folders, lock) = for_child(&profile).unwrap();
+        let frame = folders.frames().join("open");
+        fs::write(&frame, "picture").unwrap();
+        assert!(matches!(for_child(&profile), Err(error) if error.kind() == io::ErrorKind::WouldBlock));
+        assert!(frame.is_file());
+        drop(lock);
+        drop(for_child(&profile).unwrap());
+        assert!(!frame.exists());
+        fs::remove_dir_all(place).unwrap();
+    }
 
     #[test]
     fn a_folder_that_leads_elsewhere_is_made_anew() {

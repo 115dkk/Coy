@@ -20,7 +20,7 @@ fn main() -> ExitCode {
             let folder = start.gecko.as_deref().ok_or_else(|| EngineError("the core has not named Gecko's folder".into()))?;
             Gecko::new(folder, &start.profile, None, std::sync::Arc::new(move || waker.wake()))
         }),
-        [mode, folder] if mode == "--self-test" => match self_test::run(Path::new(folder)) {
+        [mode, folder] if mode == "--self-test" => match self_test::run_with_ratio(Path::new(folder), gecko_ratio) {
             Ok(true) => Ok(()),
             // The steps have said what failed.
             Ok(false) => return ExitCode::FAILURE,
@@ -54,4 +54,9 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+// Gecko lays out one CSS pixel in 60 units and needs a whole number of them for one device pixel.
+fn gecko_ratio(milli: u32) -> f64 {
+    60. / (60000. / f64::from(milli)).round()
 }

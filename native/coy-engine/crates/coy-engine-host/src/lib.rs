@@ -50,7 +50,7 @@ pub fn serve_child<E: Engine>(build: impl FnOnce(&Start, Waker) -> Result<(E, St
     if start.shows != Shows::Web {
         return Err("this engine shows only the web".into());
     }
-    let folders = for_child(&start.profile).map_err(|error| format!("the engine's folders: {error}"))?;
+    let (folders, _lock) = for_child(&start.profile).map_err(|error| format!("the engine's folders: {error}"))?;
     run(start, folders, |start, waker| {
         let (engine, how) = build(start, waker)?;
         eprintln!("INFO the engine is behind its fence: {how}");

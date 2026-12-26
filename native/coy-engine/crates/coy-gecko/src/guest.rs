@@ -16,7 +16,7 @@ use crate::engine::Gecko;
 pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), EngineError> {
     let shows = part.shows();
     let failed = |what: &str| EngineError(what.into());
-    let folders = for_child(profile).map_err(|_| failed("folders"))?;
+    let (folders, _lock) = for_child(profile).map_err(|_| failed("folders"))?;
     let folder = std::env::var_os("COY_GECKO_DIR").ok_or_else(|| failed("set COY_GECKO_DIR to Gecko's folder"))?;
     let deadline = Instant::now() + Duration::from_secs(480);
     let (tx, rx) = mpsc::sync_channel(1);

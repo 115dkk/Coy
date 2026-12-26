@@ -13,6 +13,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(UdpSocket::bind("127.0.0.1:0").is_err());
     assert!(fs::read(install.join("../outside")).is_err());
     assert!(process::Command::new("/bin/true").status().is_err());
+    #[cfg(target_os = "linux")]
+    {
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: the call fills in one rlimit.
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) }, 0);
+        assert_eq!(limit.rlim_cur, limit.rlim_max);
+    }
     fs::write(profile.join("pid"), process::id().to_string())?;
     let mut stream = TcpStream::connect(env::var("COY_GECKO_AT")?)?;
     writeln!(stream, "COY {}", env::var("COY_GECKO_KEY")?)?;
@@ -35,9 +42,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some("key") => json!({"type":"copied","page":page,"text":said["text"]}),
             Some("close") => {
                 fs::write(profile.join("closed"), "yes")?;
+                json!({"type":"closed","page":page})
+            }
+            Some("reload") => {
+                writeln!(stream, "{}", json!({"type":"nonsense"}))?;
+                writeln!(stream, "{}", json!({"type":"frame","page":page,"number":1,"width":1280,"height":900,"x":0,"y":0,"w":1,"h":1}))?;
+                for id in 1..=65 {
+                    writeln!(stream, "{}", json!({"type":"dialog","kind":"alert","id":id,"page":page,"message":"question"}))?;
+                }
                 continue;
             }
-            Some("reload") => json!({"type":"nonsense"}),
+            Some("leave") if said["id"] == 65 => json!({"type":"copied","page":page,"text":"left"}),
+            Some("stop") => json!({"type":"caret","page":2}),
             Some("end") => break,
             _ => continue,
         };

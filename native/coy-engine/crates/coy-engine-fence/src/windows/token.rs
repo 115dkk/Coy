@@ -9,7 +9,7 @@
 //! - The name of this session at the computer counts in both. By it the engine opens its folders, its program and the person's own fonts, and what
 //!   Direct3D shares within the session.
 //! - The list has a name in it that was made up for this start. Whatever the process makes is open to that name, and no other process has it.
-//! - It has the name of the kind of engine too, which what is the other engine's denies.
+//! - It has the name of the kind of engine too, which the other engines deny.
 //! - The mark `RESTRICTED` is left out, though the tokens of other browsers have it. What is denied to that mark is denied to their processes behind
 //!   a fence, which would else have the names that open the engine's folders.
 use std::io;
@@ -82,7 +82,6 @@ pub fn is_fenced() -> bool {
 }
 
 /// Its level, and whether it is restricted.
-#[cfg(feature = "around")]
 pub fn seen(token: &OwnedHandle) -> io::Result<(u32, bool)> {
     // SAFETY: the token is open.
     Ok((level(token)?, unsafe { IsTokenRestricted(token.as_raw_handle()) } != 0))
@@ -196,7 +195,10 @@ impl Person {
         // Of all special rights it keeps the one to go through folders that it may not list, which every program has.
         let kept = self.less(DISABLE_MAX_PRIVILEGE, &denied, &list)?;
         // Windows takes this one for a thread of the other only if it has a list too, and here everything is on it.
-        let first = self.less(0, &[], &everything)?;
+        // The first thread must be shut out of the other engines even before it gives up this token.
+        let mut first_names = everything;
+        first_names.push(kind.as_ptr());
+        let first = self.less(0, &[], &first_names)?;
         for token in [&kept, &first] {
             set(token, TokenDefaultDacl, &TOKEN_DEFAULT_DACL { DefaultDacl: own.list()? })?;
             set_level(token, LOW)?;

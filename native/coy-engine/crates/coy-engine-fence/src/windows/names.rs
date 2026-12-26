@@ -24,21 +24,21 @@ pub const EVERYBODY: &str = "S-1-1-0";
 pub const USERS: &str = "S-1-5-32-545";
 pub const INTERACTIVE: &str = "S-1-5-4";
 
-/// The name of a kind of engine, the same at every start. It is in the list of that engine's token and opens nothing: it is there to be denied by what is
-/// the other engine's. `S-1-9` is where programs make up their own, and the three numbers behind it are the letters of "Coy". One that is made up
+/// The name of a kind of engine, the same at every start. It is in the list of that engine's token and opens nothing: the other engines deny it.
+/// `S-1-9` is where programs make up their own, and the three numbers behind it are the letters of "Coy". One that is made up
 /// for a start has four numbers that nobody can guess (`token.rs`).
 pub fn of_kind(kind: Kind) -> &'static str {
     match kind {
         Kind::Here => "S-1-9-67-111-121-1",
         Kind::Web => "S-1-9-67-111-121-2",
+        Kind::Gecko => "S-1-9-67-111-121-3",
     }
 }
 
-/// An entry that denies everything to the engine that `kind` is not, to stand before those that allow: for a folder and all that is in it
+/// Deny both other engines before allowing anyone: for a folder and all that is in it
 /// (`"OICI;FA"`), or for a thing of another kind (`";GA"`).
-pub fn denies_the_other(kind: Kind, everything: &str) -> String {
-    let other = if kind == Kind::Here { Kind::Web } else { Kind::Here };
-    format!("(D;{everything};;;{})", of_kind(other))
+pub fn denies_the_others(kind: Kind, everything: &str) -> String {
+    [Kind::Here, Kind::Web, Kind::Gecko].into_iter().filter(|&other| other != kind).map(|other| format!("(D;{everything};;;{})", of_kind(other))).collect()
 }
 
 /// The level at which a process can change nothing that has none.
@@ -236,13 +236,16 @@ mod tests {
 
     #[test]
     fn each_kind_of_engine_is_denied_by_what_is_the_others() {
-        let [here, web] = [Kind::Here, Kind::Web].map(of_kind);
-        for (kind, other) in [(Kind::Here, web), (Kind::Web, here)] {
-            let folder = format!("D:P{}(A;OICI;FA;;;SY)", denies_the_other(kind, "OICI;FA"));
-            let rights = Rights::parse(&folder).unwrap();
-            // As the system gives it back: that is how a folder is known to have its rights already.
-            assert_eq!(entries(&Rights::written(rights.given.0, rights.parts).unwrap()), [format!("(D;OICI;FA;;;{other})").as_str(), "(A;OICI;FA;;;SY)"]);
-            assert!(Rights::parse(&format!("D:{}(A;;GA;;;SY)", denies_the_other(kind, ";GA"))).is_ok());
+        let [here, web, gecko] = [Kind::Here, Kind::Web, Kind::Gecko].map(of_kind);
+        assert!(here != web && here != gecko && web != gecko);
+        for (kind, a, b) in [(Kind::Here, web, gecko), (Kind::Web, here, gecko), (Kind::Gecko, here, web)] {
+            for all in ["OICI;FA", ";GA"] {
+                let text = format!("D:P{}(A;OICI;FA;;;SY)", denies_the_others(kind, all));
+                let rights = Rights::parse(&text).unwrap();
+                // As the system gives it back: that is how a folder is known to have its rights already.
+                let written = Rights::written(rights.given.0, rights.parts).unwrap();
+                assert_eq!(entries(&written), [format!("(D;{all};;;{a})"), format!("(D;{all};;;{b})"), "(A;OICI;FA;;;SY)".into()]);
+            }
         }
     }
 

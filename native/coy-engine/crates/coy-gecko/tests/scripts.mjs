@@ -1,10 +1,11 @@
 // Run with COY_GECKO_DIR pointing at an unpacked ESR. Nothing here needs a network outside this computer.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as http } from 'node:http';
+import { createServer as https } from 'node:https';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -31,14 +32,22 @@ const html = `<!doctype html><meta charset="utf-8"><title>loaded</title><link re
 <a href="mailto:test@example.invalid">mail</a>
 <button onclick="document.title='armed';onbeforeunload=()=>true">arm</button>`;
 
-async function start(t) {
+function chromeScript(app, source) {
+  const page = join(app, 'content', 'page.xhtml');
+  writeFileSync(page, readFileSync(page, 'utf8').replace('</window>', '<script src="chrome://coy/content/test.js"/></window>'));
+  writeFileSync(join(app, 'content', 'test.js'), source);
+}
+
+async function start(t, { setup } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'coy-scripts-'));
   const profile = join(home, 'profile');
   const frames = join(home, 'frames');
   const parent = join(resolve(gecko), 'coy-gecko-app');
-  let own, app;
+  let own, app, secure;
   const key = randomBytes(32).toString('hex');
   const hosts = [];
+  const requests = [];
+  const stopped = Promise.withResolvers();
   const messages = [];
   const sockets = new Set();
   let child, closed, link, log = '';
@@ -46,6 +55,55 @@ async function start(t) {
   const proxy = http((request, response) => {
     hosts.push(request.headers.host);
     const url = new URL(request.url);
+    requests.push({ url, headers: request.headers });
+    if (url.pathname === '/insecure.js') return response.writeHead(200, { 'Content-Type': 'text/javascript' }).end('window.insecure = true');
+    if (url.pathname === '/badge.png') {
+      const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      return response.writeHead(200, { 'Content-Type': 'image/png' }).end(Buffer.from(png, 'base64'));
+    }
+    if (url.pathname === '/badge.svg') {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64">
+        <script>fetch('/script')</script><rect width="128" height="64" fill="red"/></svg>`;
+      response.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      response.write(svg);
+      if (url.search) {
+        // Withhold the last chunk. An over-budget reader must cancel without waiting for EOF.
+        response.on('close', () => stopped.resolve());
+        response.write(' '.repeat(512 * 1024));
+        return;
+      }
+      return response.end();
+    }
+    if (url.pathname === '/restricted') {
+      response.setHeader('Content-Security-Policy', "img-src 'self'");
+      return response.end(`<title>restricted</title><script>onsecuritypolicyviolation=e=>document.title='blocked '+e.blockedURI</script>
+        <link rel="icon" href="/badge.svg">`);
+    }
+    if (url.pathname === '/icon') {
+      const href = {
+        bad: 'http://', port: 'http://127.0.0.1:99999/', large: '/badge.svg?large', svg: 'http://127.0.0.2:8123/badge.svg',
+        data: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'),
+      }[url.search.slice(1)];
+      return response.end(`<title>icon</title><link rel="icon" href="${href}"><body onkeydown="document.querySelector('link').href='/badge.png'">`);
+    }
+    if (url.pathname === '/quick') {
+      return response.end(`<title>quick</title><script>onkeydown=async event=>{
+        if (event.key==='a') await navigator.clipboard.writeText('first');
+        document.title=event.key;
+      }</script>`);
+    }
+    if (url.pathname === '/copy') {
+      return response.end(`<title>copy</title><style>button{display:block;height:40px;width:200px}</style>
+        <button onclick="navigator.clipboard.writeText('button')">write</button>
+        <button onclick="document.execCommand('copy')">copy</button>
+        <button onclick="document.title='waiting';onblur=()=>{document.execCommand('copy');document.title='blurred'}">blur</button>
+        <script>oncopy=e=>{e.preventDefault();e.clipboardData.setData('text/plain','command')};
+        onkeydown=e=>navigator.clipboard.writeText(e.key)</script>`);
+    }
+    if (url.pathname === '/popups') {
+      return response.end(`<title>popups</title><body style="margin:0">${Array.from({ length: 33 }, (_, i) =>
+        `<a style="display:block;height:12px" href="/new?n=${i}">${i}</a>`).join('')}`);
+    }
     if (url.pathname === '/files') {
       return response.end(`<title>files</title><style>input{width:300px;height:45px;display:block}</style>
         <input type=file multiple onchange="document.title='many'+this.files.length">
@@ -59,6 +117,12 @@ async function start(t) {
     if (url.pathname === '/reset') return response.socket.destroy();
     if (url.pathname === '/auth') return response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="test"' }).end('<title>denied</title>');
     if (url.pathname === '/download') return response.writeHead(200, { 'Content-Disposition': 'attachment; filename=never.txt' }).end('no');
+    if (url.pathname === '/scale') {
+      return response.end(`<!doctype html><title>scale</title><style>body{margin:0;height:1800px;background:#123456}
+        iframe{position:absolute;border:none;left:100px;top:100px}button{position:fixed;right:0;bottom:0;width:4px;height:4px;padding:0;border:none}
+        </style><iframe src="http://127.0.0.2:8123/"></iframe><button onclick="document.title='corner'+innerWidth"></button>
+        <script>onwheel=e=>{e.preventDefault();document.title='wheel'+Math.round(e.deltaY) + ':' + e.clientX}</script>`);
+    }
     if (url.pathname === '/cross') {
       return response.end(`<title>cross</title><body style="margin:0">
         <iframe style="position:absolute;left:100px;top:100px;border:none" src="http://127.0.0.2:8123/"></iframe>`);
@@ -84,6 +148,12 @@ async function start(t) {
   });
   proxy.on('connect', (request, socket) => {
     hosts.push(request.url);
+    if (secure && request.url === 'secure.test:443') {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      secure.emit('connection', socket);
+      return;
+    }
+    if (request.url === '192.168.0.1:443') return socket.end('HTTP/1.1 421 Misdirected Request\r\nCoy-Why: home\r\nCoy-Elsewhere: 1\r\n\r\n');
     if (request.url === '127.0.0.1:8831') {
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       socket.once('data', data => {
@@ -149,6 +219,7 @@ async function start(t) {
   app = mkdtempSync(join(parent, 'test-'));
   cpSync(new URL('../app/', import.meta.url), app, { recursive: true });
   mkdirSync(profile);
+  secure = setup?.({ app, profile });
   writeFileSync(frames, Buffer.alloc(16 * 1024 * 1024));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -201,7 +272,7 @@ async function start(t) {
     assert(Date.now() - start < 4000);
     assert(existsSync(join(profile, 'prefs.js')));
   }
-  return { send, take, click, keypress, hosts, messages, frames, profile, child, home, open, title, seen, end };
+  return { send, take, click, keypress, hosts, requests, stopped: stopped.promise, messages, frames, profile, child, home, open, title, seen, end };
 }
 
 const options = { skip: !gecko && 'Set COY_GECKO_DIR to an unpacked Firefox ESR', timeout: 55000 };
@@ -239,6 +310,30 @@ test('The browser identifies as ESR, speaks the requested languages and withhold
   assert.doesNotMatch(ua, /coy/i);
   send('navigate', { url: site + '/policy' });
   await title('false,false,false,false,false');
+  await end();
+});
+
+test('A trusted HTTPS document cannot run an HTTP script', options, async t => {
+  const { send, take, frames, requests, end } = await start(t, { setup({ app, profile }) {
+    const key = join(profile, 'key.pem'), cert = join(profile, 'cert.pem');
+    const issuer = join(profile, 'issuer.pem'), signing = join(profile, 'issuer-key.pem');
+    const openssl = (...args) => execFileSync('openssl', args, { stdio: 'pipe', timeout: 5000 });
+    const fresh = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1'];
+    openssl('req', '-x509', ...fresh, '-subj', '/CN=Test issuer', '-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', signing, '-out', issuer);
+    openssl('req', '-x509', ...fresh, '-subj', '/CN=secure.test', '-addext', 'subjectAltName=DNS:secure.test', '-addext', 'basicConstraints=CA:FALSE',
+      '-CA', issuer, '-CAkey', signing, '-keyout', key, '-out', cert);
+    const body = readFileSync(issuer, 'utf8').split('-----')[2].replace(/\s/g, '');
+    chromeScript(app, `Cc['@mozilla.org/security/x509certdb;1'].getService(Ci.nsIX509CertDB).addCertFromBase64('${body}', 'C,,');`);
+    return https({ key: readFileSync(key), cert: readFileSync(cert) }, (request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><script src="http://insecure.test/insecure.js"></script>
+        <script>document.title = window.insecure ? 'ran' : 'blocked'</script>`);
+    });
+  } });
+  send('open', { url: 'https://secure.test/', frames, ...size });
+  const result = await take('facts', m => !m.loading && (m.title || m.missing));
+  assert.equal(result.missing, null);
+  assert.equal(result.title, 'blocked');
+  assert(!requests.some(r => r.url.pathname === '/insecure.js'));
   await end();
 });
 
@@ -297,6 +392,112 @@ test('The wheel, scrolling to the same place twice, and zoom use logical pixels'
     send('scrollTo', { x: 0, y: 600 });
     await take('extent', m => m.y === 600 && m.percent === 125);
   }
+  await end();
+});
+
+test('The chrome widget and the page agree on coordinates at five screen scales', options, async t => {
+  const { open, send, take, click, seen, frames, messages, end } = await start(t);
+  await open('/scale');
+  let frame = await take('frame');
+  const near = (n, expected, tolerance = 1) => assert(Math.abs(n - expected) <= tolerance, `${n} is not near ${expected}`);
+  for (const scale of [1, 1.25, 1.5, 1.75, 2]) {
+    messages.length = 0;
+    const width = 800 * scale, height = 480 * scale;
+    const ratio = 60 / Math.round(60 / scale);
+    send('resize', { width, height, scale });
+    const extent = await take('extent', m => m.percent === 100 && m.viewWidth === Math.round(width / ratio) && m.height === 1800);
+    near(extent.viewHeight, height / ratio);
+    seen(frame);
+    frame = await take('frame', m => m.width === width && m.height === height);
+    // Wait for the field in the other site, not just the window's first snapshot after resize.
+    const pixel = () => readFileSync(frames).readUInt32BE(4 * (Math.round(120 * ratio) * width + Math.round(290 * ratio)));
+    for (let i = 0; i < 8 && pixel() !== 0xffffffff; i++) {
+      seen(frame);
+      frame = await take('frame');
+    }
+    assert.equal(pixel(), 0xffffffff);
+    click(120, 0, 120);
+    const caret = await take('caret', m => m.height > 0);
+    near(caret.x, 104 * ratio / scale, 3);
+    near(caret.y + caret.height / 2, 120 * ratio / scale, 2);
+    click(200, 0, 120);
+    const list = await take('choice');
+    near(list.x, 100 * ratio / scale);
+    near(list.y, 180 * ratio / scale);
+    near(list.width, 200 * ratio / scale);
+    near(list.height, 40 * ratio / scale);
+    send('leave', { id: list.id });
+    click(160, 2, 120);
+    const menu = await take('menu');
+    near(menu.x, 120);
+    near(menu.y, 160);
+    assert(menu.link.endsWith('/next'));
+    send('leave', { id: menu.id });
+    click(478, 0, 798);
+    await take('facts', m => m.title === `corner${extent.viewWidth}`);
+    send('wheel', { x: 720, y: 360, dx: 0, dy: 100, modifiers: 0 });
+    const event = await take('facts', m => m.title.startsWith('wheel'));
+    const [delta, x] = event.title.slice(5).split(':').map(Number);
+    near(delta, 100 * scale / ratio);
+    near(x, 720 * scale / ratio);
+    send('scrollTo', { x: 0, y: 600 });
+    const at = await take('extent', m => m.y > 500 && m.viewWidth === extent.viewWidth);
+    near(at.y, 600);
+    send('scrollTo', { x: 0, y: 0 });
+    await take('extent', m => m.y === 0 && m.viewWidth === extent.viewWidth);
+  }
+  await end();
+});
+
+test('A second window keeps its own scale when the first zooms or moves screens', options, async t => {
+  const { open, send, take, home, end } = await start(t);
+  await open('/still');
+  const frames = join(home, 'second');
+  writeFileSync(frames, Buffer.alloc(1000 * 750 * 4));
+  send('open', { page: 2, url: site + '/still', frames, width: 1000, height: 750, scale: 1.25 });
+  send('visible', { page: 2, on: true });
+  await take('extent', m => m.page === 2 && m.viewWidth === 800 && m.percent === 100);
+  send('resize', { width: 1200, height: 900, scale: 1.5 });
+  send('zoom', { percent: 200 });
+  await take('extent', m => m.page === 1 && m.viewWidth === 400 && m.percent === 200);
+  send('scrollTo', { page: 2, x: 0, y: 240 });
+  const other = await take('extent', m => m.page === 2 && m.y === 240);
+  assert.deepEqual([other.viewWidth, other.viewHeight, other.percent], [800, 600, 100]);
+  await end();
+});
+
+test('A key before the next clipboard check does not discard a completed copy', options, async t => {
+  const { open, keypress, title, take, end } = await start(t, { setup({ app }) {
+    // Hold the first clipboard poll until both key events have arrived.
+    chromeScript(app, `const later = window.setTimeout.bind(window);
+      window.setTimeout = (fn, delay, ...args) => later(fn, delay === 4 ? 10000 : delay, ...args);`);
+  } });
+  await open('/quick');
+  keypress('a');
+  await title('a');
+  keypress('b');
+  await title('b');
+  assert.equal((await take('copied')).text, 'first');
+  await end();
+});
+
+test('Copy buttons and keyboard handlers copy only during a focused gesture', options, async t => {
+  const { open, send, take, click, keypress, messages, end } = await start(t);
+  await open('/copy');
+  for (const [y, text] of [[25, 'button'], [65, 'command'], [25, 'button']]) {
+    click(y);
+    assert.equal((await take('copied')).text, text);
+  }
+  keypress('k');
+  assert.equal((await take('copied')).text, 'k');
+  click(105);
+  await take('facts', m => m.title === 'waiting');
+  send('focus', { on: false });
+  await take('facts', m => m.title === 'blurred');
+  send('focus', { on: true });
+  keypress('z');
+  assert.equal((await take('copied')).text, 'z');
+  assert(!messages.some(m => m.type === 'copied'));
   await end();
 });
 
@@ -413,21 +614,222 @@ test('A right click, a middle click, a new window and an external scheme', optio
   await end();
 });
 
-test('An address counts as asked for by the page that wanted it, once, and otherwise as typed by the person', options, async t => {
+test('Each request for the same address keeps its principal and a later typed address has none', options, async t => {
   const { open, click, take, title, send, end } = await start(t);
   await open();
   click(220);
   const { url } = await take('opens');
-  for (const from of ['same-origin', 'none']) {
+  click(220);
+  assert.equal((await take('opens')).url, url);
+  for (const from of ['same-origin', 'same-origin', 'none']) {
     send('navigate', { url });
     await title(`from ${from}`);
   }
   await end();
 });
 
+test('A full page keeps its first principal but cannot take the share of another page', options, async t => {
+  const { open, click, take, title, send, messages, home, end } = await start(t);
+  await open('/popups');
+  for (let i = 0; i < 32; i++) {
+    click(i * 12 + 6, 1);
+    assert.equal((await take('opens')).url, `${site}/new?n=${i}`);
+  }
+  click(390, 1);
+  click(390, 2);
+  send('leave', { id: (await take('menu')).id });
+  assert(!messages.some(m => m.type === 'opens'));
+  const frames = join(home, 'second');
+  writeFileSync(frames, Buffer.alloc(size.width * size.height * 4));
+  send('open', { page: 2, url: site + '/', frames, ...size });
+  send('visible', { page: 2, on: true });
+  await title('loaded');
+  await take('frame', m => m.page === 2);
+  for (const kind of ['move', 'down', 'up']) send('pointer', { page: 2, x: 25, y: 220, button: 0, kind, clicks: 1, modifiers: 0 });
+  assert.equal((await take('opens', m => m.page === 2)).url, site + '/new');
+  send('close', { page: 2 });
+  await take('closed');
+  send('navigate', { url: site + '/new' });
+  await title('from none');
+  send('navigate', { url: site + '/new?n=0' });
+  await title('from same-origin');
+  await end();
+});
+
+test('An unused window request expires after one minute, independently of later requests', async () => {
+  const { Askers } = await import('../app/modules/Askers.sys.mjs');
+  let now = 0;
+  const pending = new Askers({ performance: { now: () => now }, setTimeout, clearTimeout });
+  try {
+    pending.add(1, site, 'first');
+    now = 1;
+    for (let i = 1; i < 32; i++) pending.add(1, site, 'second');
+    now = 59999;
+    assert(!pending.add(1, site, 'too early'));
+    now = 60000;
+    assert(pending.add(1, site, 'last'));
+    assert.equal(pending.take(site), 'second');
+    now++;
+    assert.equal(pending.take(site), 'last');
+    now += 60000;
+    assert.equal(pending.take(site), undefined);
+  } finally {
+    pending.clear();
+  }
+});
+
+test('Only the top document can announce a navigation', async t => {
+  // Honest child actors already withhold leads. Exercise the receiving side independently.
+  globalThis.JSWindowActorParent = class {};
+  globalThis.ChromeUtils = { registerWindowActor() {} };
+  t.after(() => {
+    delete globalThis.JSWindowActorParent;
+    delete globalThis.ChromeUtils;
+  });
+  const { register, CoyPageParent } = await import('../app/actors/CoyPageParent.sys.mjs');
+  const sent = [];
+  register(() => ({ send: name => sent.push(name) }));
+  const actor = new CoyPageParent();
+  actor.manager = { isCurrentGlobal: true };
+  const top = {};
+  top.top = top;
+  for (const context of [{ top }, top]) {
+    actor.browsingContext = context;
+    actor.receiveMessage({ name: 'leads', data: { url: site } });
+  }
+  assert.deepEqual(sent, ['leads']);
+});
+
+test('An extent in flight keeps the zoom at which it was measured', async t => {
+  globalThis.JSWindowActorParent = class {};
+  globalThis.ChromeUtils = { registerWindowActor() {} };
+  t.after(() => {
+    delete globalThis.JSWindowActorParent;
+    delete globalThis.ChromeUtils;
+  });
+  const { register, CoyPageParent } = await import('../app/actors/CoyPageParent.sys.mjs');
+  const sent = [];
+  register(() => ({ scale: 1.5, zoom: 80, send: (name, data) => sent.push(data) }));
+  const actor = new CoyPageParent();
+  actor.manager = { isCurrentGlobal: true };
+  actor.browsingContext = {};
+  actor.browsingContext.top = actor.browsingContext;
+  actor.receiveMessage({ name: 'extent', data: { fullZoom: 1.5, viewWidth: 800 } });
+  assert.deepEqual(sent, [{ percent: 100, viewWidth: 800 }]);
+});
+
+test('Drawing an allowed SVG icon needs no data permission from the document', options, async t => {
+  const { open, take, requests, end } = await start(t);
+  const first = await open('/restricted');
+  const result = first.icon || first.title.startsWith('blocked') ? first : await take('facts', m => m.icon || m.title.startsWith('blocked'));
+  assert.equal(result.title, 'restricted');
+  assert.match(result.icon, /^data:image\/png;base64,/);
+  assert.equal(requests.filter(r => r.url.pathname === '/badge.svg').length, 1);
+  assert(!requests.some(r => r.url.pathname === '/script'));
+  await end();
+});
+
+test('Icons use image requests, stay within budget and arrive once as small PNGs', options, async t => {
+  const { open, send, take, keypress, requests, stopped, messages, end } = await start(t);
+  const first = await open('/icon?svg');
+  const png = first.icon || (await take('facts', m => !!m.icon)).icon;
+  assert.match(png, /^data:image\/png;base64,/);
+  const bytes = Buffer.from(png.split(',')[1], 'base64');
+  assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
+  assert.equal(bytes.readUInt32BE(16), 32);
+  assert.equal(bytes.readUInt32BE(20), 16);
+  const icons = requests.filter(r => r.url.pathname === '/badge.svg');
+  assert.equal(icons.length, 1);
+  assert.equal(icons[0].headers.referer, site + '/');
+  assert(!requests.some(r => r.url.pathname === '/script'));
+  send('navigate', { url: site + '/icon?data' });
+  const inline = await take('facts', m => m.url.endsWith('/icon?data') && m.icon);
+  assert.equal(Buffer.from(inline.icon.split(',')[1], 'base64').readUInt32BE(16), 10);
+  for (const kind of ['bad', 'port', 'large']) {
+    const url = `${site}/icon?${kind}`;
+    send('navigate', { url });
+    const facts = await take('facts', m => m.url === url && !m.loading && m.title === 'icon');
+    assert.equal(facts.icon, null);
+    if (kind === 'large') {
+      const limit = AbortSignal.timeout(4500);
+      await Promise.race([stopped, once(limit, 'abort').then(() => assert.fail('Gecko kept reading a large icon'))]);
+    }
+    keypress('x');
+    const next = await take('facts', m => m.url === url && !!m.icon);
+    assert.match(next.icon, /^data:image\/png;base64,/);
+    assert.equal(Buffer.from(next.icon.split(',')[1], 'base64').readUInt32BE(16), 1);
+  }
+  assert(!messages.some(m => m.type === 'failed'));
+  await end();
+});
+
+test('Reload opens a missing frame file again and navigation recovers from a failed picture', options, async t => {
+  const { send, take, frames, title, end } = await start(t, { setup({ app }) {
+    chromeScript(app, `
+      const draw = CanvasRenderingContext2D.prototype.drawWindow;
+      CanvasRenderingContext2D.prototype.drawWindow = function(...args) {
+        if (this.canvas.width === 600) throw new Error('Cannot draw this picture');
+        return draw.apply(this, args);
+      };`);
+  } });
+  rmSync(frames);
+  send('open', { url: site + '/still', frames, ...size });
+  send('visible', { on: true });
+  assert.match((await take('failed')).why, /open the frame file/);
+  writeFileSync(frames, Buffer.alloc(size.width * size.height * 4));
+  send('reload');
+  await title('still');
+  const first = await take('frame');
+  send('resize', { ...size, width: 600 });
+  send('seen', { number: first.number });
+  assert.match((await take('failed')).why, /Cannot draw this picture/);
+  rmSync(frames);
+  send('resize', size);
+  send('navigate', { url: site + '/next' });
+  assert.match((await take('failed')).why, /open the frame file/);
+  writeFileSync(frames, Buffer.alloc(size.width * size.height * 4));
+  send('navigate', { url: site + '/next' });
+  await title('next');
+  const next = await take('frame');
+  assert(next.number > first.number);
+  assert.equal(next.w * next.h, size.width * size.height);
+  await end();
+});
+
+test('A page command that throws does not end another page or the link', options, async t => {
+  const { open, send, take, title, home, end } = await start(t);
+  await open('/still');
+  const frames = join(home, 'second');
+  writeFileSync(frames, Buffer.alloc(size.width * size.height * 4));
+  send('open', { page: 2, url: site + '/next', frames, ...size });
+  await take('facts', m => m.page === 2 && !m.loading);
+  send('key', { key: null, down: true });
+  await take('failed', m => m.page === 1);
+  send('navigate', { page: 2, url: site + '/links' });
+  await take('facts', m => m.page === 2 && m.title === 'links');
+  send('reload');
+  await title('still');
+  await end();
+});
+
+test('A refused CONNECT for another engine keeps the current document without stop', options, async t => {
+  const { open, send, take, keypress, hosts, end } = await start(t);
+  await open('/copy');
+  send('navigate', { url: 'https://192.168.0.1/' });
+  await take('facts', m => m.loading && m.title === 'copy');
+  const after = await take('facts', m => !m.loading);
+  assert(hosts.includes('192.168.0.1:443'));
+  assert.equal(after.missing, null);
+  assert.equal(after.url, site + '/copy');
+  keypress('a');
+  assert.equal((await take('copied')).text, 'a');
+  await end();
+});
+
 test('History, redirects, icons, proxy refusals, broken connections and recovery', options, async t => {
   const { open, take, title, send, messages, end } = await start(t);
-  assert.equal((await open()).icon, site + '/badge.png');
+  const first = await open();
+  if (!first.icon) await take('facts', m => m.icon?.startsWith('data:image/png;base64,'));
   send('navigate', { url: site + '/redirect' });
   for (const path of ['/redirect', '/next']) await take('leads', m => m.url === site + path);
   assert((await title('next')).back);
@@ -474,15 +876,17 @@ function contents(parent) {
   return below(parent).filter(pid => names.get(pid).startsWith('Isolated Web Co'));
 }
 
-test('A new navigation replaces a dead page process', { ...options, skip: options.skip || windows && 'Needs procfs' }, async t => {
+test('Reload and navigation each replace a dead page process', { ...options, skip: options.skip || windows && 'Needs procfs' }, async t => {
   const { open, send, take, title, child, end } = await start(t);
-  await open();
-  const pages = contents(child.pid);
-  assert.equal(pages.length, 1);
-  process.kill(pages[0], 'SIGKILL');
-  await take('failed');
-  send('navigate', { url: site + '/next' });
-  await title('next');
+  await open('/still');
+  for (const type of ['reload', 'navigate']) {
+    const pages = contents(child.pid);
+    assert.equal(pages.length, 1);
+    process.kill(pages[0], 'SIGKILL');
+    await take('failed');
+    send(type, type === 'reload' ? {} : { url: site + '/next' });
+    await title(type === 'reload' ? 'still' : 'next');
+  }
   await end();
 });
 
@@ -527,6 +931,8 @@ test('Two windows have separate frames, navigation and questions', options, asyn
   await take('facts', m => m.page === 2 && m.title === 'next' && !m.loading);
   await take('frame', m => m.page === 2 && m.w === 320 && m.h === 240);
   send('close', { page: 2 });
+  await take('closed', m => m.page === 2);
+  rmSync(frames);
   send('leave', { id });
   await title('left');
   await end();

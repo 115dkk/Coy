@@ -940,6 +940,7 @@ dependencies = [
  "sha2 0.10.9",
  "tungstenite",
  "url",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

@@ -90,7 +90,11 @@ export function start(win) {
         if (message.type === 'connect') {
           connect(win, message.url).then(ok => send({ type: 'connected', id: message.id, ok }));
         } else {
-          pages.handle(message);
+          try {
+            pages.handle(message);
+          } catch (error) {
+            pages.fail(message.page, error);
+          }
         }
       }
     } catch (error) {

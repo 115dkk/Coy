@@ -143,14 +143,16 @@ export class Frames {
 
   resize({ frames, width, height }) {
     if (this.closed) return;
+    this.path ??= frames;
+    this.width = width;
+    this.height = height;
+    if (this.page.dead && !this.picture) return;
     try {
-      this.picture ??= new Picture(frames);
+      this.picture ??= new Picture(this.path);
       const capacity = this.picture.file.bytes / 4;
       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || width * height > capacity) {
         throw new Error('Invalid frame dimensions');
       }
-      this.width = width;
-      this.height = height;
       this.context = null;
       this.previous = null;
       this.whole();
@@ -173,7 +175,8 @@ export class Frames {
   blank(on) {
     if (on === this.white) return;
     this.white = on;
-    this.whole();
+    if (!on && !this.picture) this.resize(this);
+    else this.whole();
   }
 
   seen(number) {
@@ -215,7 +218,7 @@ export class Frames {
     this.scheduled = true;
     Services.tm.dispatchToMainThread(() => {
       this.scheduled = false;
-      if (this.closed || !this.showing || this.waiting) return;
+      if (this.closed || !this.picture || !this.showing || this.waiting) return;
       try {
         this.publish();
       } catch (error) {
@@ -261,14 +264,18 @@ export class Frames {
   }
 
   fail(error) {
-    this.close();
-    this.page.send('failed', { why: String(error) });
+    this.release();
+    this.page.fail(String(error));
   }
 
   close() {
     if (this.closed) return;
     this.closed = true;
     this.page.win.removeEventListener('MozAfterPaint', this.afterPaint);
+    this.release();
+  }
+
+  release() {
     this.context = null;
     this.previous = null;
     this.picture?.close();

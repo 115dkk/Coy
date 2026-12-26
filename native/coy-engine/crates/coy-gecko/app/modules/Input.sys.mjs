@@ -27,34 +27,55 @@ function clipboard() {
 
 // There is one headless clipboard for the entire process. A later paste must not look like the result of a copy.
 let pendingCopy = null;
+let copySession = 0;
 
 function stopCopy() {
+  copySession++;
   if (!pendingCopy) return;
   pendingCopy.page.win.clearTimeout(pendingCopy.timer);
   pendingCopy = null;
 }
 
-function watchCopy(page) {
-  stopCopy();
+function watchCopy(page, command = false) {
+  if (!page.input.focused || !page.visible) return;
+  if (pendingCopy?.page === page) pendingCopy.finish?.();
+  else if (pendingCopy) stopCopy();
+  const session = copySession;
   const source = clipboard();
   const before = source.getDataSnapshotSync([plain], globalClipboard);
+  const document = page.browser.browsingContext.currentWindowGlobal;
   // Copy and cut finish asynchronously in content. A snapshot becomes invalid even if the new text equals the old text.
-  const request = { page, timer: null };
+  const request = { page, timer: null, finish };
   pendingCopy = request;
+  const until = Date.now() + (command ? 1024 : Services.prefs.getIntPref('dom.user_activation.transient.timeout', 5000));
   function check(delay) {
     if (pendingCopy !== request) return;
-    if (before.valid && delay <= 512) {
-      request.timer = page.win.setTimeout(() => check(delay * 2), delay);
+    if (before.valid && Date.now() < until) {
+      request.timer = page.win.setTimeout(() => check(Math.min(256, delay * 2)), delay);
       return;
     }
-    pendingCopy = null;
-    if (before.valid || !source.hasDataMatchingFlavors([plain], globalClipboard)) return;
-    const data = transferable();
-    source.getData(data, globalClipboard);
-    const result = {};
-    data.getTransferData(plain, result);
-    const text = result.value.QueryInterface(Ci.nsISupportsString).data;
-    if (text.length <= 900 * 1024 && new TextEncoder().encode(text).length <= 900 * 1024) page.send('copied', { text: text.toWellFormed() });
+    finish();
+  }
+  async function finish() {
+    page.win.clearTimeout(request.timer);
+    request.finish = null;
+    try {
+      if (before.valid || !source.hasDataMatchingFlavors([plain], globalClipboard)) return;
+      // Take the text before the next key can replace it, but do not send it until Gecko confirms the gesture.
+      const data = transferable();
+      source.getData(data, globalClipboard);
+      const result = {};
+      data.getTransferData(plain, result);
+      const text = result.value.QueryInterface(Ci.nsISupportsString).data;
+      if (!command && !await document.getActor('CoyPage').sendQuery('gesture')) return;
+      if (session !== copySession || !page.input.focused || !page.visible || !document.isCurrentGlobal) return;
+      if (Services.focus.activeWindow !== page.win) return;
+      if (text.length <= 900 * 1024 && new TextEncoder().encode(text).length <= 900 * 1024) page.send('copied', { text: text.toWellFormed() });
+    } catch {
+      // The document or the clipboard may have changed while the query was in flight.
+    } finally {
+      if (pendingCopy === request) pendingCopy = null;
+    }
   }
   check(4);
 }
@@ -116,15 +137,21 @@ export class Input {
     return this.attached;
   }
 
+  stopCopy() {
+    if (pendingCopy?.page === this.page) stopCopy();
+  }
+
   focus(on) {
     const { win, browser } = this.page;
     this.focused = on;
     if (on) {
+      if (pendingCopy && pendingCopy.page !== this.page) stopCopy();
       this.attach();
       win.focus();
       browser.focus();
       this.queueCaret();
     } else {
+      this.stopCopy();
       this.buttons = 0;
       this.held.clear();
       if (this.tip.hasComposition) this.tip.commitComposition();
@@ -136,13 +163,16 @@ export class Input {
   pointer({ kind, x, y, button = 0, clicks, modifiers: bits }) {
     if (kind === 'down') {
       if (!this.focused) this.focus(true);
+      watchCopy(this.page);
       this.buttons |= buttons[button];
     } else if (kind === 'up') {
       this.buttons &= ~buttons[button];
     }
     const clickCount = kind === 'move' ? 0 : Math.max(1, Math.min(3, clicks || 1));
     const event = { button: kind === 'move' ? 0 : button, buttons: this.buttons, clickCount, modifiers: mouseModifiers(bits) };
-    const { win } = this.page;
+    const { win, scale } = this.page;
+    x *= scale;
+    y *= scale;
     // APZ hits the surface of an out-of-process frame. Synchronous dispatch
     // would send the event to the iframe element in its parent instead.
     const options = { isAsyncEnabled: true };
@@ -181,7 +211,7 @@ export class Input {
     const flags = character || typed ? tip.KEY_FORCE_PRINTABLE_KEY : tip.KEY_NON_PRINTABLE_KEY;
     if (down) {
       this.held.set(key, { init, flags });
-      if ((bits === control && ['c', 'x', 'insert'].includes(letter)) || (bits === shift && key === 'Delete')) watchCopy(this.page);
+      watchCopy(this.page, (bits === control && ['c', 'x', 'insert'].includes(letter)) || (bits === shift && key === 'Delete'));
       tip.keydown(new win.KeyboardEvent('', init), flags);
     } else {
       const held = this.held.get(key) ?? { init, flags };
@@ -197,7 +227,7 @@ export class Input {
     if (edit === 'selectAll') {
       win.document.commandDispatcher.getControllerForCommand('cmd_selectAll')?.doCommand('cmd_selectAll');
     } else if (edit === 'cut' || edit === 'copy') {
-      watchCopy(this.page);
+      watchCopy(this.page, true);
       win.windowUtils.sendContentCommandEvent(edit);
     }
   }
@@ -217,7 +247,7 @@ export class Input {
       const offset = selection.offset + (selection.reversed ? 0 : selection.text.length);
       const rect = utils.sendQueryContentEvent(utils.QUERY_CARET_RECT, offset, 0, 0, 0);
       if (!rect.succeeded) return this.reportCaret(null);
-      const scale = win.devicePixelRatio;
+      const scale = this.page.scale;
       this.reportCaret({ x: rect.left / scale, y: rect.top / scale, width: rect.width / scale, height: rect.height / scale });
     });
   }
@@ -230,12 +260,14 @@ export class Input {
 
   handle(message) {
     if (!this.page) return;
-    const { win } = this.page;
+    const { win, scale } = this.page;
     const { x, y, dx, dy, text } = message;
     switch (message.type) {
       case 'focus': return this.focus(message.on);
       case 'pointer': return this.pointer(message);
-      case 'wheel': return win.windowUtils.sendWheelEvent(x, y, dx, dy, 0, win.WheelEvent.DOM_DELTA_PIXEL, mouseModifiers(message.modifiers), 0, 0, 0);
+      case 'wheel':
+        return win.windowUtils.sendWheelEvent(x * scale, y * scale, dx * scale, dy * scale, 0,
+          win.WheelEvent.DOM_DELTA_PIXEL, mouseModifiers(message.modifiers), 0, 0, 0);
       case 'key': return this.key(message);
       case 'compose':
         if (this.attach()) compose(this.tip, text, message.selection);
@@ -259,7 +291,7 @@ export class Input {
 
   close() {
     if (!this.page) return;
-    if (pendingCopy?.page === this.page) stopCopy();
+    this.stopCopy();
     this.focused = false;
     this.page = null;
     if (this.tip.hasComposition) this.tip.cancelComposition();

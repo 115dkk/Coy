@@ -32,6 +32,11 @@ pub trait Engine {
 
     /// Works off what has come in. It is called after each wait of the main loop, whatever ended it.
     fn turn(&mut self);
+
+    /// A permanent loss, after telling each page. Only the core may start the program again.
+    fn ended(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// One page. Dropping it closes it. What it has to say it says to the [`Tell`] it was opened with.
