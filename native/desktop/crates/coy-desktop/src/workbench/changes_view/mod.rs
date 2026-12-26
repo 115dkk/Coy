@@ -161,6 +161,7 @@ impl ChangesView {
         });
         let branches = cx.new(|cx| BranchList::new(folder.clone(), core.clone(), window, cx));
         let focus = cx.focus_handle().tab_stop(true);
+        let pulls = super::pulls::known::requests(&folder, cx);
         let hears = vec![
             cx.subscribe_in(&message, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
@@ -179,6 +180,8 @@ impl ChangesView {
                 BranchEvent::Closed => this.focus.focus(window, cx),
             }),
             cx.observe(&branches, |_, _, cx| cx.notify()),
+            // The button at the top leads to the pull request of the branch, or opens a new one.
+            cx.observe(&pulls, |_, _, cx| cx.notify()),
             // What was typed in the last moment before the window or the program ends.
             cx.on_release(Self::keep_message),
             cx.on_app_quit(|this, cx| {
@@ -257,6 +260,9 @@ impl ChangesView {
                 }
             }
             _ => {}
+        }
+        if let Some(status) = self.status().filter(|_| self.held.is_some()).cloned() {
+            super::pulls::look_beside_changes(&self.folder, &status, cx);
         }
         if moved || self.stashes.is_none() {
             self.read_stashes(cx);
@@ -1523,7 +1529,8 @@ impl Render for ChangesView {
             .on_action(cx.listener(|this, _: &DiscardMarked, window, cx| this.discard_marked(window, cx)))
             .on_action(cx.listener(|this, _: &ShowMenu, window, cx| this.menu_by_key(window, cx)))
             .child(list.track_scroll(&self.scroll));
-        frame.child(band(t(cx, "Changes"), [more.into_any_element()], &app)).child(top).child(list)
+        let pull = super::pulls::beside_changes(&self.folder, &status, &app, cx);
+        frame.child(band(t(cx, "Changes"), pull.into_iter().chain([more.into_any_element()]), &app)).child(top).child(list)
     }
 }
 

@@ -35,8 +35,8 @@ Full license texts live in `LICENSES/`:
   (`coy-engine`), with Servo, SpiderMonkey and ANGLE, and for `coy-gecko`, which
   starts the Gecko engine. No archive of Coy holds anything of that engine: Coy
   downloads Mozilla's own build of it, unchanged, when somebody first wants it.
-  Gecko is made by Mozilla, which has nothing to do with Coy, and is under the
-  Mozilla Public License 2.0. Its source is at
+  Gecko is made by Mozilla and is under the Mozilla Public License 2.0. Its
+  source is at
   <https://github.com/mozilla-firefox/firefox>. Two crates of Servo's are
   changed (see servo-fonts and servo-net below). The text of the Mozilla Public License is in it.
 - On Windows `vcruntime140.dll` lies beside the core's programs and its helpers,

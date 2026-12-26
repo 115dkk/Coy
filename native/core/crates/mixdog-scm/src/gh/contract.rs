@@ -152,8 +152,8 @@ pub fn github_repository(value: &str) -> Result<(), ScmFailure> {
         let mut parts = value.splitn(2, '/');
         let (owner, name) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
         let owner_ok = owner.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-        let name_ok = name.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+        // Coy: `.github` is a repository that many have, and its owner stands before it, so no name can be taken for a switch.
+        let name_ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
         owner_ok && name_ok && owner != "." && owner != ".." && name != "." && name != ".."
     };
     if valid { Ok(()) } else { Err(type_error("repo must be an explicit owner/name, not a URL or command.")) }
@@ -367,6 +367,11 @@ mod tests {
         assert!(github_repository("owner/name").is_ok());
         assert!(github_repository("https://github.com/o/n").is_err());
         assert!(github_repository("o/..").is_err());
+        assert!(github_repository("o/").is_err());
+        // Coy: names that GitHub takes.
+        for name in ["o/.github", "o/-n", "o/_n"] {
+            assert!(github_repository(name).is_ok(), "{name}");
+        }
     }
 
     #[test]

@@ -27,6 +27,9 @@ pub struct BenchPrefs {
     /// Messages for a commit that was not made yet, by the folder.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub commit_messages: std::collections::BTreeMap<String, String>,
+    /// The way that a pull request was merged last, by the repository with its host.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub merge_ways: std::collections::BTreeMap<String, super::pulls::Way>,
     /// Whether the last task of a project had a folder of its own, by the project's folder.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub task_folders: std::collections::BTreeMap<String, bool>,

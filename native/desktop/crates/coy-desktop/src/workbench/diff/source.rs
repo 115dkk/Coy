@@ -117,6 +117,7 @@ impl Source {
             DiffOf::Commit { hash } => self.commit(hash).await,
             DiffOf::Stash { stash } => self.stash(stash).await,
             DiffOf::Turn { thread, checkpoint } => self.turn(thread, checkpoint).await,
+            DiffOf::Pull { file } => super::super::pulls::source::read(&self.disk, self.folder.path(), file).await,
         }
     }
 
@@ -418,7 +419,7 @@ pub async fn new_text(disk: &Disk, of: &DiffOf, name: &str, old_name: Option<&st
             }
         }
         DiffOf::Commit { hash } => committed(disk.committed(hash, name).await?),
-        DiffOf::Stash { .. } => Err(Trouble::Missing),
+        DiffOf::Stash { .. } | DiffOf::Pull { .. } => Err(Trouble::Missing),
         // What a turn left may be another text by now. Then it does not fit, and the gap stays closed.
         _ => on_disk(disk.read(path).await?),
     }

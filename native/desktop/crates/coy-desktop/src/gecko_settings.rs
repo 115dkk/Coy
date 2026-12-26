@@ -18,7 +18,7 @@ use crate::workbench::side::{reachable, small_button};
 const TITLE: &str = "Gecko engine";
 const HELP: &str = "For sites that the standard engine cannot show";
 const SITES: &str = "Sites that open with it";
-const WHOSE: &str = "The Gecko engine is made by Mozilla. Coy is not associated with Mozilla.";
+const WHOSE: &str = "The Gecko engine is made by Mozilla.";
 /// The licence by its short name, which is the same in every language.
 const LICENCE: &str = "MPL-2.0";
 

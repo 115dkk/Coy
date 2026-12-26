@@ -89,11 +89,10 @@ impl UpdatesPanel {
             return loads.then(|| button("Cancel", Look::Plain, Updates::stop, cx)).flatten();
         }
         if seen.ready.is_some() {
-            let (waits, in_the_way) = (self.updates.read(cx).waits, self.updates.read(cx).in_the_way);
-            if waits {
+            if self.updates.read(cx).waits {
                 return button("Cancel", Look::Plain, |_, cx| cx.emit(UpdatesEvent::Stay), cx);
             }
-            return button(words::restart(in_the_way), Look::Primary, |_, cx| cx.emit(UpdatesEvent::Restart), cx);
+            return button("Restart", Look::Primary, |_, cx| cx.emit(UpdatesEvent::Restart), cx);
         }
         if seen.putting_in {
             return Some(act(cx, "Installing…", Look::Primary, false).into_any_element());
@@ -164,7 +163,7 @@ impl UpdatesPanel {
     fn ask_to_go_back(&mut self, to: &Version, window: &mut Window, cx: &mut Context<Self>) {
         let (to, from, kind) = (to.to_string(), self.updates.read(cx).seen().running.to_string(), self.updates.read(cx).seen().kind);
         let versions = [("to", coy_i18n::Arg::Str(&to)), ("from", coy_i18n::Arg::Str(&from))];
-        let restarts = t(cx, if self.updates.read(cx).in_the_way.is_some() { "Coy restarts when the work is done." } else { "Coy restarts." });
+        let restarts = t(cx, "Coy restarts.");
         let after = t_with(cx, words::after_going_back(kind), &versions);
         let question = Question {
             title: t_with(cx, "Go back to {{to}}?", &versions),

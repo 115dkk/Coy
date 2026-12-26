@@ -40,6 +40,7 @@ mod makers;
 pub mod page;
 mod pane;
 mod prefs;
+mod pulls;
 pub mod search_view;
 pub mod side;
 pub mod terminal;
@@ -56,6 +57,8 @@ pub use side::{AnySideView, Side, SideView};
 #[derive(Clone, Default)]
 struct Here {
     folder: Option<Folder>,
+    /// The message field of the session, or of the new task.
+    field: Option<EntityId>,
     shown: Option<DocumentKey>,
     open: Vec<DocumentKey>,
 }
@@ -63,7 +66,7 @@ struct Here {
 impl Here {
     fn is(&self, other: &Here) -> bool {
         let of = |here: &Here| here.folder.as_ref().map(|folder| (folder.id(), folder.thread().map(str::to_owned)));
-        of(self) == of(other) && self.shown == other.shown && self.open == other.open
+        of(self) == of(other) && self.field == other.field && self.shown == other.shown && self.open == other.open
     }
 }
 
@@ -128,6 +131,28 @@ pub enum ForPrompt {
     Files(Vec<FilePath>),
     /// Lines that stand by themselves: a quotation, a piece of a diff.
     Lines(String),
+}
+
+/// The message field that a person had before them, of which session and folder. Something that is written into it later goes there or nowhere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    window: WindowId,
+    folder: FolderId,
+    session: Option<String>,
+    field: Option<EntityId>,
+}
+
+impl Here {
+    fn place(&self, window: WindowId) -> Option<Place> {
+        let folder = self.folder.as_ref()?;
+        Some(Place { window, folder: folder.id(), session: folder.thread().map(str::to_owned), field: self.field })
+    }
+}
+
+/// Where a text would go now.
+pub fn place(window: &Window, cx: &App) -> Option<Place> {
+    let id = window.window_handle().window_id();
+    cx.try_global::<Benches>()?.0.get(&id)?.1.place(id)
 }
 
 pub fn to_prompt(words: ForPrompt, window: &mut Window, cx: &mut App) {
@@ -273,6 +298,8 @@ pub struct Workbench {
     window: WindowId,
     core: Option<Core>,
     here: Option<Folder>,
+    /// The message field that is shown.
+    field: Option<EntityId>,
     panes: HashMap<FolderId, Entity<Pane>>,
     views: HashMap<(FolderId, Side), AnySideView>,
     /// What the side panel shows, and what it shows over the conversation in a narrow window, where it is closed at first.
@@ -364,6 +391,7 @@ impl Workbench {
             window: id,
             core: None,
             here: None,
+            field: None,
             panes: HashMap::new(),
             views: HashMap::new(),
             side: Some(Side::Sessions),
@@ -446,6 +474,7 @@ impl Workbench {
         self.core = core;
         watch::set_core(self.core.clone(), cx);
         page::set_core(self.core.as_ref(), cx);
+        pulls::known::set_core(self.core.clone(), cx);
         for pane in self.panes.values().cloned().collect::<Vec<_>>() {
             pane.update(cx, |pane, cx| pane.set_core(self.core.clone(), window, cx));
         }
@@ -454,19 +483,20 @@ impl Workbench {
         }
     }
 
-    /// The folder of the session that is shown now, with that session.
-    pub fn set_folder(&mut self, folder: Option<Folder>, window: &mut Window, cx: &mut Context<Self>) {
+    /// The folder of the session that is shown now, with that session and its message field.
+    pub fn set_folder(&mut self, folder: Option<Folder>, field: Option<EntityId>, window: &mut Window, cx: &mut Context<Self>) {
         let of = |folder: &Option<Folder>| folder.as_ref().map(|folder| (folder.id(), folder.thread().map(str::to_owned)));
         let (before, now) = (of(&self.here), of(&folder));
         let moved = before.as_ref().map(|(id, _)| id) != now.as_ref().map(|(id, _)| id);
         self.here = folder;
+        let other_field = std::mem::replace(&mut self.field, field) != field;
         if moved {
             self.repository = self.here.as_ref().map(|folder| watch::repository(folder, cx));
             self._changes = self.repository.as_ref().map(|repository| cx.observe(repository, |_, _, cx| cx.notify()));
         }
         if std::mem::take(&mut self.comes_back) {
             self.reveal_conversation(window, cx);
-        } else if before != now {
+        } else if before != now || other_field {
             self.settle(window, cx);
         }
     }
@@ -521,6 +551,11 @@ impl Workbench {
         self.set_side(Some(side));
         self.settle(window, cx);
         self.focus_side(window, cx);
+    }
+
+    /// Whether the rail has a view. The pull requests are those of a repository; while they are shown their icon stays, to take them away.
+    pub fn has(&self, side: Side, cx: &App) -> bool {
+        side != Side::Pulls || self.side() == Some(side) || self.repository.as_ref().is_some_and(|repository| repository.read(cx).status().is_some())
     }
 
     /// The number on the icon of a view.
@@ -608,7 +643,7 @@ impl Workbench {
         let pane = self.pane_here();
         let shown = pane.as_ref().and_then(|pane| pane.read(cx).shown(cx));
         let open = pane.map(|pane| pane.read(cx).keys(cx)).unwrap_or_default();
-        let here = Here { folder: self.here.clone(), shown, open };
+        let here = Here { folder: self.here.clone(), field: self.field, shown, open };
         // Whoever observes them hears of a change, and of nothing else.
         if cx.global::<Benches>().0.get(&self.window).is_some_and(|(_, before)| !before.is(&here))
             && let Some((_, before)) = cx.global_mut::<Benches>().0.get_mut(&self.window)
@@ -837,6 +872,7 @@ impl Workbench {
         let title = match side {
             Side::Files => t(cx, "Files"),
             Side::Search => t(cx, "Search"),
+            Side::Pulls => t(cx, "Pull requests"),
             _ => t(cx, "Changes"),
         };
         let pick = crate::widgets::button("pick-folder", t(cx, "Choose a folder…"), crate::widgets::Look::Plain, true, app);
@@ -883,5 +919,20 @@ mod tests {
         // An answer was given in the conversation, or a session was closed.
         assert_eq!(heir(KeysIn::Elsewhere, true, true, true), Heir::Message);
         assert_eq!(heir(KeysIn::Elsewhere, false, true, false), Heir::Pane, "it lies over the conversation");
+    }
+
+    /// While a log is read, the person goes to another session: what is made of it is not for that one.
+    #[test]
+    fn a_text_that_comes_later_is_for_the_field_it_was_asked_for_in() {
+        let at = |window: u64, folder: &str, session: Option<&str>, field: u64| {
+            Here { folder: Some(Folder::new(folder.to_owned(), session)), field: Some(EntityId::from(field)), ..Here::default() }.place(WindowId::from(window))
+        };
+        let asked = at(1, "/w/demo", Some("a"), 1);
+        assert_eq!(asked, at(1, "/w/demo/", Some("a"), 1));
+        assert_ne!(asked, at(1, "/w/demo", Some("b"), 1), "another session of the folder");
+        assert_ne!(asked, at(1, "/w/other", Some("a"), 1));
+        assert_ne!(asked, at(2, "/w/demo", Some("a"), 1), "another window");
+        assert_ne!(at(1, "/w/demo", None, 1), at(1, "/w/demo", None, 2), "two new tasks of a folder");
+        assert_eq!(Here::default().place(WindowId::from(1)), None);
     }
 }

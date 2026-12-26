@@ -9,7 +9,6 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::popover::Popover;
 
 use super::*;
-use crate::leaving;
 use crate::updates::state::Mark;
 use crate::updates::{Updates, UpdatesEvent, WaitsFor, page_of, start, words};
 use crate::widgets::{self, Look};
@@ -58,7 +57,6 @@ impl Shell {
             self.update.open &= mark.is_some();
             self.update.asked &= mark.is_some();
             self.update.shown = mark;
-            cx.defer(leaving::note_what_is_in_the_way);
         }
     }
 
@@ -66,7 +64,6 @@ impl Shell {
     fn open_beside_the_mark(&mut self, open: bool, cx: &mut Context<Self>) {
         (self.update.open, self.update.asked) = (open, false);
         self.look_at_the_mark(cx);
-        cx.defer(leaving::note_what_is_in_the_way);
         cx.notify();
     }
 
@@ -129,7 +126,7 @@ impl Shell {
             Mark::Ready(_) => {
                 let (label, look, wish) = match waits {
                     true => ("Cancel", Look::Plain, UpdatesEvent::Stay),
-                    false => (words::restart(in_the_way), Look::Primary, UpdatesEvent::Restart),
+                    false => ("Restart", Look::Primary, UpdatesEvent::Restart),
                 };
                 button(cx, label, look).on_click(cx.listener(move |this, _, _, cx| {
                     this.update.open &= wish == UpdatesEvent::Stay;

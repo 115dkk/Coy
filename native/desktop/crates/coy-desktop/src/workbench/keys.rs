@@ -124,6 +124,12 @@ pub const TABLE: &[Shortcut] = &[
         holds: Holds::Everywhere,
         does: Does::Run(|window, cx| super::show_side(Side::Changes, window, cx)),
     },
+    Shortcut {
+        label: "Show pull requests",
+        keys: "ctrl-shift-y",
+        holds: Holds::Everywhere,
+        does: Does::Run(|window, cx| super::show_side(Side::Pulls, window, cx)),
+    },
     Shortcut { label: "Show the terminal", keys: "ctrl-`", holds: Holds::Everywhere, does: Does::Run(super::show_terminal) },
     Shortcut { label: "Hide or show the work pane", keys: "ctrl-\\", holds: Holds::NotInTerminal, does: Does::Run(super::toggle_pane) },
     Shortcut { label: "Widen the work pane", keys: "ctrl-shift-m", holds: Holds::Everywhere, does: Does::Run(super::widen_pane) },

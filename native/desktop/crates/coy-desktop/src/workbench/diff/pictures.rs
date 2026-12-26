@@ -53,7 +53,7 @@ impl At {
     }
 }
 
-/// Where the two pictures of a change are; `None` for one that there is not. Of a stash and of a turn there is neither.
+/// Where the two pictures of a change are; `None` for one that there is not. Of a stash, a turn and a pull request there is neither.
 fn places(of: &DiffOf, change: &Change, path: &FilePath) -> Option<[Option<At>; 2]> {
     let old = change.old_name.as_ref().unwrap_or(&change.name).clone();
     let commit = |rev: &str, name: String| At::Commit { rev: rev.to_owned(), name };
@@ -61,7 +61,7 @@ fn places(of: &DiffOf, change: &Change, path: &FilePath) -> Option<[Option<At>; 
         DiffOf::File { staged: false, .. } | DiffOf::All { staged: false } => (commit(":0", old), At::Disk(path.clone())),
         DiffOf::File { staged: true, .. } | DiffOf::All { staged: true } => (commit("HEAD", old), commit(":0", change.name.clone())),
         DiffOf::Commit { hash } => (commit(&format!("{hash}^"), old), commit(hash, change.name.clone())),
-        DiffOf::Stash { .. } | DiffOf::Turn { .. } => return None,
+        DiffOf::Stash { .. } | DiffOf::Turn { .. } | DiffOf::Pull { .. } => return None,
     };
     let is_new = matches!(change.became, Became::New | Became::Added);
     Some([(!is_new).then_some(before), (change.became != Became::Deleted).then_some(after)])

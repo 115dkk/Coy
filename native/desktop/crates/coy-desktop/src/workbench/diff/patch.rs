@@ -679,6 +679,24 @@ pub fn as_new(path: &str, text: &str) -> Section {
     section
 }
 
+/// The hunks of a file that come without a head, as GitHub gives them: Git's own head is put before them. `None` when there is no hunk.
+pub fn named(old: Option<&str>, new: Option<&str>, hunks: &str) -> Option<Section> {
+    let known = new.or(old)?;
+    let (a, b) = (on_disk(old.unwrap_or(known), 'a'), on_disk(new.unwrap_or(known), 'b'));
+    let side = |path: Option<&str>, name: &str| path.map_or_else(|| "/dev/null".to_owned(), |_| format!("{name}{}", file_label(name)));
+    let became = match (old, new) {
+        (None, _) => "new file mode 100644\n".to_owned(),
+        (_, None) => "deleted file mode 100644\n".to_owned(),
+        (Some(old), Some(new)) if old != new => {
+            let bare = |path: &str, side: char| on_disk(path, side).replacen(&format!("{side}/"), "", 1);
+            format!("rename from {}\nrename to {}\n", bare(old, 'a'), bare(new, 'b'))
+        }
+        _ => String::new(),
+    };
+    let patch = format!("diff --git {a} {b}\n{became}--- {}\n+++ {}\n{}\n", side(old, &a), side(new, &b), hunks.trim_end_matches('\n'));
+    sections(&patch).into_iter().next().filter(|section| !section.hunks.is_empty())
+}
+
 /// What leads from one text to another, each change with some of the lines around it. Two texts that say the same have no hunks.
 pub fn between(path: &str, old: &str, new: &str, around: usize) -> Section {
     let [a, b] = ['a', 'b'].map(|side| on_disk(path, side));
@@ -994,6 +1012,17 @@ mod tests {
         assert_eq!(one("diff --git plain name plain name\n").path(), "plain name");
         assert_eq!(one("diff --git a/f a/f\ndeleted file mode 100644\n--- a/f\n+++ /dev/null\n").path(), "a/f");
         assert_eq!(one("--- x\tdate\n+++ y\tdate\n").path(), "y");
+    }
+
+    #[test]
+    fn hunks_without_a_head_get_the_names_of_the_file() {
+        let hunks = "@@ -1,2 +1,2 @@ fn a()\n same\n-old\n+new\n\\ No newline at end of file";
+        for (old, new) in [(Some("a b.md"), Some("새 \"이름\".md")), (Some("same.rs"), Some("same.rs")), (None, Some("x")), (Some("x"), None)] {
+            let section = named(old, new, hunks).unwrap();
+            assert_eq!((section.old_path.as_deref(), section.new_path.as_deref(), section.counts()), (old, new, (1, 1)), "{}", section.head);
+            assert_eq!(one(&section.text()), section, "it is a patch as Git writes it");
+        }
+        assert_eq!(named(Some("x"), Some("x"), ""), None);
     }
 
     #[test]
