@@ -645,7 +645,7 @@
     <string name="no_project">Kein Projekt</string>
     <string name="no_way_model">Die Unterhaltung kann mit diesem Modell nicht fortgesetzt werden. Wählen Sie ein anderes.</string>
     <string name="no_way_nothing">Diese Antwort kann nicht fortgesetzt werden. Prüfen Sie den Status oder senden Sie eine neue Nachricht.</string>
-    <string name="no_way_planned">Dieser Zug kann nicht automatisch fortgesetzt werden. Sende eine neue Nachricht, um fortzufahren.</string>
+    <string name="no_way_planned">Dieser Zug kann nicht automatisch fortgesetzt werden. Senden Sie eine neue Nachricht, um fortzufahren.</string>
     <string name="not_now">Nicht jetzt</string>
     <string name="note_ended">Aufgabe abgeschlossen</string>
     <string name="note_failed">Aufgabe fehlgeschlagen</string>
