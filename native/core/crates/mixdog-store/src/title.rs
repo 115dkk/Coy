@@ -97,11 +97,40 @@ pub fn clean_session_preview(text: &str, max: usize) -> String {
     session_preview_cut(&clean_session_text(text), max)
 }
 
+/// The name in a line that names a file as the phone's app does (`textWith`): the way from the folder of the work, in backticks.
+fn sent_file(line: &str) -> Option<&str> {
+    let line = line.trim();
+    let mark = if line.starts_with("``") { "``" } else { "`" };
+    line.strip_prefix(mark)?.strip_suffix(mark)?.strip_prefix("./").filter(|name| !name.is_empty())
+}
+
+/// A message from a phone names the files that were sent ahead of it at its end, a line for each. A title is about the words before them;
+/// where there are none it is the first file.
+fn without_sent_files(text: &str) -> &str {
+    let mut words = text.trim_end();
+    let mut first = None;
+    loop {
+        let (before, line) = words.rsplit_once('\n').unwrap_or(("", words));
+        match sent_file(line) {
+            Some(name) => first = Some(name),
+            // After twenty the rest is counted.
+            None if first.is_none() && line.starts_with("… +") && sent_file(before.lines().last().unwrap_or("")).is_some() => {}
+            None => break,
+        }
+        words = before.trim_end();
+    }
+    match first {
+        Some(name) if words.is_empty() => name,
+        Some(_) => words,
+        None => text,
+    }
+}
+
 /// The whole text `cleanSessionPreview` cuts its preview from. Every preview of one text is a cut of it: the cleaning reads
 /// the whole text, however short the preview.
 pub fn clean_session_text(text: &str) -> String {
     let p = &*P;
-    let text = strip_injected_blocks(strip_session_envelope(text), true);
+    let text = strip_injected_blocks(strip_session_envelope(without_sent_files(text)), true);
     let text = replace(&PREVIEW_CHIP, text, " ", true);
     let text = replace(&p.reference_files, text, "", false);
     let text = replace(&p.spaces, text, " ", true);
@@ -180,7 +209,7 @@ fn strip_session_reference(source: Cow<'_, str>) -> Cow<'_, str> {
 
 fn clean(source: &str) -> String {
     let p = &*P;
-    let text = strip_session_reference(strip_injected_blocks(strip_session_envelope(source), true));
+    let text = strip_session_reference(strip_injected_blocks(strip_session_envelope(without_sent_files(source)), true));
     let text = replace(&p.file_block, text, " ", true);
     let text = replace(&p.pasted, text, " ", true);
     let text = replace(&p.media, text, " ", true);
@@ -419,6 +448,18 @@ mod tests {
         let (shown, kind) =
             session_display_title(None, Some("[Video #1]"), &PlaceholderLabels { image: "이미지".into(), video: "영상".into(), file: "파일".into() });
         assert_eq!((shown.as_str(), kind), ("영상", Some(TitleKind::Video)));
+    }
+
+    #[test]
+    fn the_files_that_a_phone_sent_ahead_are_not_in_the_title() {
+        let title = |text: &str| generated_session_title(text, "", 100);
+        assert_eq!(title("Look at this\n\n`./plan.txt`"), "Look at this");
+        assert_eq!(title("Look at these\nand say which\n\n`./a b.txt`\n``./odd`name.txt``\n… +3"), "Look at these and say which");
+        assert_eq!(title("`./plan.txt`\n`./other.txt`"), "plan.txt", "without a word it is the first of them");
+        assert_eq!(clean_session_preview("Look at this\n\n`./plan.txt`", 100), "Look at this");
+        assert_eq!(title("What does `./run.sh` do?"), "What does `./run.sh` do?");
+        assert_eq!(title("Is it 3\n… +3"), "Is it 3 … +3");
+        assert_eq!(title("`` and `"), title("`` and `"), "marks without a name are words");
     }
 
     #[test]
