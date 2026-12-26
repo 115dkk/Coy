@@ -1436,7 +1436,7 @@
       "type": "object"
     },
     "BrowserSurfaceEngine": {
-      "description": "Which of the two engines a page comes from (ADR 0030). Each is a process with a profile of its own, and judges every address by it.",
+      "description": "Which engine a page comes from (ADRs 0030 and 0040). Each is a process with a profile of its own, and judges every address by it.",
       "oneOf": [
         {
           "description": "Shows the pages that this computer serves.",
@@ -1449,6 +1449,13 @@
           "description": "Shows the web, and reaches neither this computer nor the network it is in.",
           "enum": [
             "web"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shows the web with Gecko, with a profile of its own.",
+          "enum": [
+            "gecko"
           ],
           "type": "string"
         }
@@ -31351,7 +31358,7 @@
       "type": "object"
     },
     {
-      "description": "A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. `engine` names the one that shows the web. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).",
+      "description": "A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. `engine` selects here, web or gecko. A missing Gecko download gives `geckoNotInstalled`. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"
@@ -31397,7 +31404,7 @@
       "type": "object"
     },
     {
-      "description": "Throws away what pages in a desktop's pane have stored: cookies, sign-ins, storage and caches, of both engines. Their programs end for it, and the pages with them; a page that is asked for meanwhile comes afterwards. Fails with `domainError{browserEngine, failed}` when a file cannot be deleted.",
+      "description": "Throws away what pages in a desktop's pane have stored: cookies, sign-ins, storage and caches, of all engines. Their programs end for it, and the pages with them; a page that is asked for meanwhile comes afterwards. Fails with `domainError{browserEngine, failed}` when a file cannot be deleted.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"
@@ -31405,6 +31412,98 @@
         "method": {
           "enum": [
             "browser/surface/clear"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConnectionsNoParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The pinned Gecko download and its size. Does not start a download.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/gecko/read"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConnectionsNoParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Start or join the download after consent. Follow browser/gecko/updated for progress.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/gecko/install"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConnectionsNoParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Cancel the download.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/gecko/cancel"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConnectionsNoParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "End Gecko and remove the program, keeping the profile.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/gecko/remove"
           ],
           "type": "string"
         },

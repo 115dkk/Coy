@@ -6,7 +6,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 
-/// Which of the two engines a page comes from (ADR 0030). Each is a process with a profile of its own, and judges every address by it.
+/// Which engine a page comes from (ADRs 0030 and 0040). Each is a process with a profile of its own, and judges every address by it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +16,8 @@ pub enum BrowserSurfaceEngine {
     Here,
     /// Shows the web, and reaches neither this computer nor the network it is in.
     Web,
+    /// Shows the web with Gecko, with a profile of its own.
+    Gecko,
 }
 
 impl BrowserSurfaceEngine {
@@ -111,4 +113,32 @@ mod tests {
         let printed = format!("{answer:?}");
         assert!(printed.contains("p1") && printed.contains("<redacted>") && !printed.contains("one-time"), "{printed}");
     }
+}
+
+/// The program is separate from what its pages have stored. Removing one leaves the other alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum GeckoState {
+    Absent,
+    Downloading,
+    Unpacking,
+    Ready,
+    Failed,
+    Unsupported,
+}
+
+/// What the desktop can tell the person before asking, and while they wait.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct GeckoStatus {
+    pub state: GeckoState,
+    pub version: String,
+    pub bytes: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub received: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }

@@ -409,6 +409,18 @@
           },
           "description": "Whether this connection gets a page of the engine host (`browser/surface/attach`): the engine is installed beside the core, and the connection is a desktop of this computer. `browser` above says nothing of it. Absent from a core that predates it."
         },
+        "browserGecko": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CapabilityState"
+            }
+          ],
+          "default": {
+            "detail": "notInstalled",
+            "state": "unavailable"
+          },
+          "description": "Whether this desktop can use Gecko. The download itself may still be absent."
+        },
         "computer": {
           "$ref": "#/definitions/CapabilityState"
         },

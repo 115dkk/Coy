@@ -5629,7 +5629,7 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
-    /// A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. `engine` names the one that shows the web. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).
+    /// A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. `engine` selects here, web or gecko. A missing Gecko download gives `geckoNotInstalled`. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).
     BrowserSurfaceAttach => "browser/surface/attach" {
         params: v2::browser_surface::BrowserSurfaceAttachParams,
         result: v2::browser_surface::BrowserSurfaceAttachResult,
@@ -5647,10 +5647,46 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
-    /// Throws away what pages in a desktop's pane have stored: cookies, sign-ins, storage and caches, of both engines. Their programs end for it, and the pages with them; a page that is asked for meanwhile comes afterwards. Fails with `domainError{browserEngine, failed}` when a file cannot be deleted.
+    /// Throws away what pages in a desktop's pane have stored: cookies, sign-ins, storage and caches, of all engines. Their programs end for it, and the pages with them; a page that is asked for meanwhile comes afterwards. Fails with `domainError{browserEngine, failed}` when a file cannot be deleted.
     BrowserSurfaceClear => "browser/surface/clear" {
         params: ConnectionsNoParams,
         result: v2::feed::EmptyResult,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
+    /// The pinned Gecko download and its size. Does not start a download.
+    BrowserGeckoRead => "browser/gecko/read" {
+        params: ConnectionsNoParams,
+        result: v2::browser_surface::GeckoStatus,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
+    /// Start or join the download after consent. Follow browser/gecko/updated for progress.
+    BrowserGeckoInstall => "browser/gecko/install" {
+        params: ConnectionsNoParams,
+        result: v2::browser_surface::GeckoStatus,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
+    /// Cancel the download.
+    BrowserGeckoCancel => "browser/gecko/cancel" {
+        params: ConnectionsNoParams,
+        result: v2::browser_surface::GeckoStatus,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
+    /// End Gecko and remove the program, keeping the profile.
+    BrowserGeckoRemove => "browser/gecko/remove" {
+        params: ConnectionsNoParams,
+        result: v2::browser_surface::GeckoStatus,
         scope: none,
         class: C2,
         mutation: none,
