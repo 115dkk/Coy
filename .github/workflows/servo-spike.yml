@@ -144,9 +144,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  labels:
+  before-and-after:
     if: inputs.core_run != ''
-    name: Gecko below folders that it may not read (windows)
+    name: Gecko before and after a run without the fence (windows)
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -160,51 +160,44 @@ jobs:
         shell: bash
         run: |
           node scripts/gecko.mjs unpack "$RUNNER_TEMP/gecko"
-          cd native/coy-engine
-          cargo build --locked -p coy-gecko --features the-web --target-dir "$RUNNER_TEMP/ct"
-      - name: Try each label
+          curl -sSfL -o procmon.zip https://download.sysinternals.com/files/ProcessMonitor.zip
+          mkdir procmon evidence && cd procmon && 7z x -y ../procmon.zip > /dev/null
+          cd ../native/coy-engine
+          cargo build --locked -p coy-gecko --features the-web,trace --target-dir "$RUNNER_TEMP/ct"
+      - name: Before, without the fence, and after
         shell: pwsh
         run: |
-          Add-Type -TypeDefinition @'
-          using System; using System.Runtime.InteropServices; using System.ComponentModel;
-          public static class Label {
-            [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr found, IntPtr size);
-            [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertSecurityDescriptorToStringSecurityDescriptorW(byte[] descriptor, uint revision, uint parts, out IntPtr text, IntPtr size);
-            [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetFileSecurityW(string path, uint parts, IntPtr descriptor);
-            [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetFileSecurityW(string path, uint parts, byte[] room, uint size, out uint needed);
-            public static void Set(string path, string text) {
-              IntPtr found; if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(text, 1, out found, IntPtr.Zero) || !SetFileSecurityW(path, 0x10, found)) throw new Win32Exception(Marshal.GetLastWin32Error(), path);
-            }
-            public static string Get(string path) {
-              var room = new byte[4096]; uint needed; IntPtr text;
-              if (!GetFileSecurityW(path, 0x10, room, 4096, out needed) || !ConvertSecurityDescriptorToStringSecurityDescriptorW(room, 1, 0x10, out text, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error(), path);
-              return Marshal.PtrToStringUni(text);
-            }
-          }
-          '@
-          $ways = [ordered]@{
-            'as it is' = 'S:(ML;OICI;NRNWNX;;;ME)'
-            'names may be read' = 'S:(ML;;NW;;;ME)(ML;OICIIO;NRNWNX;;;ME)'
-          }
-          $n = 0
-          foreach ($way in $ways.GetEnumerator()) {
-            $n += 1
-            $data = Join-Path $env:LOCALAPPDATA "Temp\way-$n\data"
-            $engine = "$data\engine"; $program = "$engine\gecko-program\153"
-            foreach ($folder in $data, $engine, "$engine\gecko-program", "$engine\gecko") {
-              New-Item -ItemType Directory -Force $folder | Out-Null
-              [Label]::Set($folder, $way.Value)
-            }
-            New-Item -ItemType Directory $program | Out-Null
-            [Label]::Set($program, 'S:(ML;OICI;NW;;;ME)')
-            Copy-Item -Recurse "$env:RUNNER_TEMP\gecko\*" $program
-            Set-Content "$data\secret" 'secret'
-            New-Item -ItemType Directory "$data\sessions" | Out-Null
-            Set-Content "$data\sessions\one" 'secret'
-            Write-Host "== $($way.Key)"
-            foreach ($path in $data, "$data\secret", "$data\sessions", "$data\sessions\one", "$engine\gecko-program", $program, "$program\firefox.exe") { Write-Host "$([Label]::Get($path)) $path" }
-            $env:COY_GECKO_DIR = $program
-            & "$env:RUNNER_TEMP\ct\debug\coy-gecko.exe" --trial "$engine\gecko" '[["go","https://example.com/"],["wait",8000],["shot","page"]]' 2>&1 | ForEach-Object { "$_" }
+          $monitor = Resolve-Path procmon\Procmon64.exe
+          $env:COY_GECKO_DIR = "$env:RUNNER_TEMP\gecko"
+          $exe = "$env:RUNNER_TEMP\ct\debug\coy-gecko.exe"
+          function Record($name, [scriptblock]$work) {
+            Write-Host "== $name"
+            Start-Process $monitor -ArgumentList '/AcceptEula', '/Quiet', '/Minimized', '/BackingFile', "$env:RUNNER_TEMP\$name.pml"
+            Start-Process -Wait $monitor -ArgumentList '/AcceptEula', '/WaitForIdle'
+            & $work 2>&1 | ForEach-Object { "$_" } | Tee-Object "evidence\$name.txt" | Select-String 'coy-probe|did not|could not|passed in|failed in|^. (pass|fail)' | ForEach-Object { Write-Host $_ }
             Write-Host "ended with $LASTEXITCODE"
+            Start-Process -Wait $monitor -ArgumentList '/AcceptEula', '/Terminate'
+            foreach ($place in "$env:APPDATA\Coy", "$env:LOCALAPPDATA\Coy", "$env:LOCALAPPDATA\Mozilla", "$env:APPDATA\Mozilla", "$env:USERPROFILE\AppData\LocalLow\Mozilla") {
+              Write-Host "$place"; Get-ChildItem -Recurse -Force $place -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
+            }
+            reg query HKCU\Software\Mozilla /s 2>$null | Write-Host
           }
+          $steps = '[["go","https://example.com/"],["wait",6000],["shot","page"]]'
+          Record 'before' { & $exe --trial "$env:LOCALAPPDATA\Temp\one\engine" $steps }
+          Record 'without' { node --test --test-name-pattern='An empty profile at rest' native/coy-engine/crates/coy-gecko/tests/scripts.mjs }
+          Record 'after' { & $exe --trial "$env:LOCALAPPDATA\Temp\two\engine" $steps }
+          $env:COY_SELF_TEST_STEPS = 'reach'
+          Record 'self' { & $exe --self-test "$env:RUNNER_TEMP\self" }
+          foreach ($name in 'before', 'without', 'after') {
+            Start-Process -Wait $monitor -ArgumentList '/AcceptEula', '/Quiet', '/OpenLog', "$env:RUNNER_TEMP\$name.pml", '/SaveAs', "$env:RUNNER_TEMP\$name.csv"
+            Select-String -Path "$env:RUNNER_TEMP\$name.csv" -Pattern '"(firefox|coy-gecko)\.exe"' -Raw | Set-Content "evidence\$name.csv"
+          }
+          Compress-Archive evidence\* evidence.zip
           exit 0
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gecko-before-and-after
+          path: evidence.zip
+          if-no-files-found: ignore
+          retention-days: 7
