@@ -28,6 +28,7 @@ import dev.dkk115.coy.ui.Places
 import dev.dkk115.coy.ui.parts.linkWords
 import dev.dkk115.coy.ui.parts.rememberLeave
 import dev.dkk115.coy.ui.parts.rememberNow
+import dev.dkk115.coy.ui.parts.words
 import dev.dkk115.coy.words.ago
 import dev.dkk115.coy.words.moment
 import dev.dkk115.coy.words.text
@@ -60,7 +61,7 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
         remember(computers, now, resources) {
             computers.map { computer ->
                 val words = resources.linkWords(computer, now)
-                ComputerLine(computer.id, computer.name, words?.what ?: resources.text(R.string.connected), words?.last)
+                ComputerLine(computer.id, computer.name, words?.what ?: resources.text(computer.from.words), words?.last)
             }
         },
         look,
@@ -117,6 +118,7 @@ internal fun ComputerRoute(app: CoyApp, places: Places, id: String) {
             lastThere = computer.lastThere?.let { resources.ago(it, now) },
             firstConnected = paired[id]?.let { resources.moment(it.pairedAt, now) },
             mustPair = link == Link.Ended(End.Removed) || link == Link.Ended(End.KeyGone),
+            from = computer.from,
         ),
         name,
         ComputerActions(

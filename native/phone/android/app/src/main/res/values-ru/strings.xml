@@ -62,6 +62,8 @@
     <string name="connect_again">Подключиться снова</string>
     <string name="connect_computer">Подключить компьютер</string>
     <string name="connected">Подключено</string>
+    <string name="connected_outside">Подключено из другой сети</string>
+    <string name="connected_vpn">Подключено через VPN</string>
     <string name="connecting">Подключение…</string>
     <string name="connection_failed">Не удаётся подключиться к «%1$s»</string>
     <string name="connection_failed_why">Убедитесь, что на компьютере запущен Coy, и подключитесь снова.</string>
@@ -936,7 +938,7 @@
     <string name="turn_complete">Завершить</string>
     <string name="turn_worked">Работа заняла %1$s</string>
     <string name="unlock">Разблокировать</string>
-    <string name="unreachable_why">Убедитесь, что компьютер включён и подключён к той же сети, что и телефон.</string>
+    <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей».</string>
     <string name="use_of_computer">Использование экрана, мыши и клавиатуры</string>
     <string name="version">Версия</string>
     <string name="version_there">Версия Coy</string>

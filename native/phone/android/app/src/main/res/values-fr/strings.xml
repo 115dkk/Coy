@@ -61,6 +61,8 @@
     <string name="connect_again">Se reconnecter</string>
     <string name="connect_computer">Connecter un ordinateur</string>
     <string name="connected">Connecté</string>
+    <string name="connected_outside">Connecté depuis un autre réseau</string>
+    <string name="connected_vpn">Connecté par VPN</string>
     <string name="connecting">Connexion…</string>
     <string name="connection_failed">Connexion impossible à %1$s</string>
     <string name="connection_failed_why">Vérifiez que Coy fonctionne sur l’ordinateur, puis reconnectez-vous.</string>
@@ -896,7 +898,7 @@
     <string name="turn_complete">Terminer</string>
     <string name="turn_worked">A travaillé pendant %1$s</string>
     <string name="unlock">Déverrouiller</string>
-    <string name="unreachable_why">Vérifiez que l’ordinateur est allumé et connecté au même réseau que le téléphone.</string>
+    <string name="unreachable_why">Vérifiez que l’ordinateur est allumé. Pour vous connecter depuis un autre réseau, ouvrez Réglages › Téléphone dans Coy sur l’ordinateur et activez « Connexion depuis d’autres réseaux ».</string>
     <string name="use_of_computer">Utilisation de l’écran, de la souris et du clavier</string>
     <string name="version">Version</string>
     <string name="version_there">Version de Coy</string>

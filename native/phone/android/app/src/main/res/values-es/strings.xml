@@ -61,6 +61,8 @@
     <string name="connect_again">Volver a conectar</string>
     <string name="connect_computer">Conectar un equipo</string>
     <string name="connected">Conectado</string>
+    <string name="connected_outside">Conectado desde otra red</string>
+    <string name="connected_vpn">Conectado por VPN</string>
     <string name="connecting">Conectando…</string>
     <string name="connection_failed">No se puede conectar a %1$s</string>
     <string name="connection_failed_why">Comprueba que Coy esté en marcha en el equipo y vuelve a conectarte.</string>
@@ -896,7 +898,7 @@
     <string name="turn_complete">Completar</string>
     <string name="turn_worked">Trabajó durante %1$s</string>
     <string name="unlock">Desbloquear</string>
-    <string name="unreachable_why">Comprueba que el equipo esté encendido y conectado a la misma red que el teléfono.</string>
+    <string name="unreachable_why">Comprueba que el equipo esté encendido. Para conectarte desde otra red, abre Configuración › Teléfono en Coy en el equipo y activa «Conectar desde otras redes».</string>
     <string name="use_of_computer">Uso de la pantalla, el ratón y el teclado</string>
     <string name="version">Versión</string>
     <string name="version_there">Versión de Coy</string>

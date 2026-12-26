@@ -61,6 +61,8 @@
     <string name="connect_again">Reconectar</string>
     <string name="connect_computer">Conectar um computador</string>
     <string name="connected">Conectado</string>
+    <string name="connected_outside">Conectado de outra rede</string>
+    <string name="connected_vpn">Conectado por VPN</string>
     <string name="connecting">Conectando…</string>
     <string name="connection_failed">Não foi possível conectar a %1$s</string>
     <string name="connection_failed_why">Confira se o Coy está em execução no computador e tente se conectar novamente.</string>
@@ -896,7 +898,7 @@
     <string name="turn_complete">Concluir</string>
     <string name="turn_worked">Trabalhou por %1$s</string>
     <string name="unlock">Desbloquear</string>
-    <string name="unreachable_why">Confira se o computador está ligado e conectado à mesma rede que o celular.</string>
+    <string name="unreachable_why">Confira se o computador está ligado. Para conectar de outra rede, abra Configurações › Celular no Coy do computador e ative “Conectar de outras redes”.</string>
     <string name="use_of_computer">Uso da tela, do mouse e do teclado</string>
     <string name="version">Versão</string>
     <string name="version_there">Versão do Coy</string>

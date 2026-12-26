@@ -59,6 +59,8 @@
     <string name="connect_again">重新连接</string>
     <string name="connect_computer">连接电脑</string>
     <string name="connected">已连接</string>
+    <string name="connected_outside">已从其他网络连接</string>
+    <string name="connected_vpn">已通过 VPN 连接</string>
     <string name="connecting">正在连接…</string>
     <string name="connection_failed">无法连接到 %1$s</string>
     <string name="connection_failed_why">请确认电脑上的 Coy 正在运行，然后重新连接。</string>
@@ -816,7 +818,7 @@
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
     <string name="unlock">解锁</string>
-    <string name="unreachable_why">请确认电脑已开机，并且和手机连在同一个网络上。</string>
+    <string name="unreachable_why">请确认电脑已开机。要从其他网络连接，请在电脑的 Coy 中打开“设置”›“手机”，然后开启“允许从其他网络连接”。</string>
     <string name="use_of_computer">使用屏幕、鼠标和键盘</string>
     <string name="version">版本</string>
     <string name="version_there">Coy 版本</string>

@@ -59,6 +59,8 @@
     <string name="connect_again">Kết nối lại</string>
     <string name="connect_computer">Kết nối máy tính</string>
     <string name="connected">Đã kết nối</string>
+    <string name="connected_outside">Đã kết nối từ mạng khác</string>
+    <string name="connected_vpn">Đã kết nối qua VPN</string>
     <string name="connecting">Đang kết nối…</string>
     <string name="connection_failed">Không thể kết nối với %1$s</string>
     <string name="connection_failed_why">Kiểm tra xem Coy có đang chạy trên máy tính không, rồi kết nối lại.</string>
@@ -816,7 +818,7 @@
     <string name="turn_complete">Hoàn tất</string>
     <string name="turn_worked">Đã làm việc trong %1$s</string>
     <string name="unlock">Mở khóa</string>
-    <string name="unreachable_why">Kiểm tra xem máy tính có đang bật và dùng chung mạng với điện thoại không.</string>
+    <string name="unreachable_why">Kiểm tra xem máy tính có đang bật không. Để kết nối từ mạng khác, hãy mở Cài đặt › Điện thoại trong Coy trên máy tính rồi bật “Kết nối từ mạng khác”.</string>
     <string name="use_of_computer">Sử dụng màn hình, chuột và bàn phím</string>
     <string name="version">Phiên bản</string>
     <string name="version_there">Phiên bản Coy</string>

@@ -10,6 +10,7 @@ import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Given
 import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Hitch
@@ -58,9 +59,15 @@ import dev.dkk115.coy.model.WaysOn as ModelWaysOn
 
 internal fun LinkState.toModel(): Link = when (this) {
     is LinkState.Connecting -> if (problem.isKeyGone()) Link.Ended(End.KeyGone) else Link.Connecting(attempt.place(), problem?.toModel())
-    is LinkState.Online -> Link.Online(core.version)
+    is LinkState.Online -> Link.Online(core.version, core.connectedFrom.toModel())
     is LinkState.Reconnecting -> if (problem.isKeyGone()) Link.Ended(End.KeyGone) else Link.Reconnecting(attempt.place(), problem?.toModel())
     is LinkState.Closed -> Link.Ended(why.toModel())
+}
+
+private fun ConnectedFrom.toModel(): From = when (this) {
+    ConnectedFrom.HOME -> From.Home
+    ConnectedFrom.OUTSIDE -> From.Outside
+    ConnectedFrom.VPN -> From.Vpn
 }
 
 /** No try that follows can go better. */

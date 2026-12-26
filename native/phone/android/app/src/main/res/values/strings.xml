@@ -60,6 +60,8 @@
     <string name="connect_again">Connect again</string>
     <string name="connect_computer">Connect a computer</string>
     <string name="connected">Connected</string>
+    <string name="connected_outside">Connected from another network</string>
+    <string name="connected_vpn">Connected through a VPN</string>
     <string name="connecting">Connecting…</string>
     <string name="connection_failed">Can’t connect to %1$s</string>
     <string name="connection_failed_why">Check that Coy is running on the computer, then connect again.</string>
@@ -856,7 +858,7 @@
     <string name="turn_complete">Complete</string>
     <string name="turn_worked">Worked for %1$s</string>
     <string name="unlock">Unlock</string>
-    <string name="unreachable_why">Check that the computer is on and in the same network.</string>
+    <string name="unreachable_why">Check that the computer is on. To connect from another network, open Settings › Phone in Coy on the computer and turn on “Connect from other networks”.</string>
     <string name="use_of_computer">Use of the screen, mouse and keyboard</string>
     <string name="version">Version</string>
     <string name="version_there">Coy version</string>

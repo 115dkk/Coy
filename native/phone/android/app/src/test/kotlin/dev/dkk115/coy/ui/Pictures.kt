@@ -45,6 +45,7 @@ import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.store.Passing
@@ -488,6 +489,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "settings-many" to settings(locked = true, several = true),
                 "settings-no-lock" to settings(lockable = false),
                 "computer" to computer { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
+                "computer-outside" to computer { ComputerFacts(name, null, "0.8.0", null, firstConnected, from = From.Outside) },
                 "computer-away" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected) },
                 "computer-removed" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected, mustPair = true) },
                 "computer-removing" to computer(asks = true) { ComputerFacts(name, null, "0.3.21", null, firstConnected) },

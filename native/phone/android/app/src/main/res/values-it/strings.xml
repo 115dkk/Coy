@@ -61,6 +61,8 @@
     <string name="connect_again">Riconnetti</string>
     <string name="connect_computer">Collega un computer</string>
     <string name="connected">Connesso</string>
+    <string name="connected_outside">Connesso da un’altra rete</string>
+    <string name="connected_vpn">Connesso tramite VPN</string>
     <string name="connecting">Connessione…</string>
     <string name="connection_failed">Impossibile connettersi a %1$s</string>
     <string name="connection_failed_why">Verifica che Coy sia in esecuzione sul computer e riprova a connetterti.</string>
@@ -896,7 +898,7 @@
     <string name="turn_complete">Completa</string>
     <string name="turn_worked">Ha lavorato per %1$s</string>
     <string name="unlock">Sblocca</string>
-    <string name="unreachable_why">Verifica che il computer sia acceso e connesso alla stessa rete del telefono.</string>
+    <string name="unreachable_why">Verifica che il computer sia acceso. Per connetterti da un’altra rete, apri Impostazioni › Telefono in Coy sul computer e attiva «Connessione da altre reti».</string>
     <string name="use_of_computer">Uso di schermo, mouse e tastiera</string>
     <string name="version">Versione</string>
     <string name="version_there">Versione di Coy</string>

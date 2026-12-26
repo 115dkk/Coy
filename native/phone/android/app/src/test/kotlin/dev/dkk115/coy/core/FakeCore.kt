@@ -42,7 +42,7 @@ class FakeCore {
 
     fun tell(update: PhoneUpdate) = told.last().updated(update)
 
-    fun online() = tell(PhoneUpdate.Link(LinkState.Online(INFO)))
+    fun online(from: ConnectedFrom = ConnectedFrom.HOME) = tell(PhoneUpdate.Link(LinkState.Online(INFO.copy(connectedFrom = from))))
 
     fun away(attempt: Int = 1, problem: LinkProblem? = LinkProblem.Unreachable) = tell(PhoneUpdate.Link(LinkState.Reconnecting(attempt.toUInt(), problem)))
 
@@ -181,7 +181,18 @@ class FakeCore {
     }
 
     companion object {
-        val INFO = CoreInfo("1.0.0", "linux", browser = false, computer = false, voice = false, office = false, folders = false, downloads = false)
+        val INFO =
+            CoreInfo(
+                ConnectedFrom.HOME,
+                "1.0.0",
+                "linux",
+                browser = false,
+                computer = false,
+                voice = false,
+                office = false,
+                folders = false,
+                downloads = false,
+            )
 
         /** A call that never ends. */
         suspend fun forever(): Nothing = CompletableDeferred<Nothing>().await()
