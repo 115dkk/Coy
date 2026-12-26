@@ -235,8 +235,8 @@ async function start(t, { setup } = {}) {
     if (process.env.COY_TEST_LOG) process.stderr.write(chunk);
   });
   const send = (type, fields = {}) => link.write(JSON.stringify({ ...(!['connect', 'end'].includes(type) && { page: 1 }), type, ...fields }) + '\n');
-  const take = async (type, matches = () => true) => {
-    const end = Date.now() + 4500;
+  const take = async (type, matches = () => true, within = 4500) => {
+    const end = Date.now() + within;
     while (Date.now() < end && child.exitCode === null && !child.signalCode) {
       const index = messages.findIndex(message => message.type === type && matches(message));
       if (index >= 0) return messages.splice(index, 1)[0];
@@ -250,7 +250,8 @@ async function start(t, { setup } = {}) {
   const keypress = (key, modifiers = 0) => {
     for (const down of [true, false]) send('key', { key, down, modifiers, text: !modifiers && key.length === 1 ? key : '' });
   };
-  assert.match((await take('ready')).gecko, /^153\./);
+  // A Windows that sees these files for the first time looks through each of them. The core waits a minute, too.
+  assert.match((await take('ready', undefined, windows ? 60_000 : 4500)).gecko, /^153\./);
   const seen = ({ number }) => send('seen', { number });
   const title = text => take('facts', m => m.title === text && !m.loading);
   const open = async (path = '/') => {

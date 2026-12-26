@@ -286,8 +286,8 @@
     <string name="core_goal">목표</string>
     <string name="core_hand_off">사용자에게 넘기기</string>
     <string name="core_hook_passed_over">이 훅 없이 계속 진행했습니다.</string>
-    <string name="core_hook_refuses">훅이 정상적으로 동작할 때까지 해당 작업이 차단됩니다.</string>
-    <string name="core_hook_said">훅에서 출력한 내용: %1$s</string>
+    <string name="core_hook_refuses">이 훅이 정상적으로 동작할 때까지 해당 작업을 차단합니다.</string>
+    <string name="core_hook_said">훅의 출력: %1$s</string>
     <string name="core_image_viewing">이미지 확인</string>
     <string name="core_in_files">%2$s에서 %1$s</string>
     <string name="core_interrupted">중단됨</string>
@@ -397,7 +397,7 @@
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">저장되기 전에 이어가기 프롬프트가 취소되었습니다.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">이 모델에서 처리하기에는 대화가 너무 깁니다.</string>
     <string name="core_the_event_hook_program_ended_with_the_exit_code">%1$s 훅 %2$s: 종료 코드 %3$s로 끝났습니다.</string>
-    <string name="core_the_event_hook_program_failed">%1$s 훅 %2$s: 실행에 실패했습니다.</string>
+    <string name="core_the_event_hook_program_failed">%1$s 훅 %2$s: 실행하지 못했습니다.</string>
     <string name="core_the_event_hook_program_gave_an_answer_that_is">%1$s 훅 %2$s: 응답이 JSON 형식이 아닙니다.</string>
     <string name="core_the_event_hook_program_has_no_field_in_its">%1$s 훅 %2$s: 설정에 %3$s 항목이 없습니다.</string>
     <string name="core_the_event_hook_program_is_not_a_program_for">%1$s 훅 %2$s: 이 시스템(%3$s)용 프로그램이 아닙니다.</string>

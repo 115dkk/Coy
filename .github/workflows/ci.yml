@@ -1117,6 +1117,14 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           node-version: "22"
+      - name: Install the libraries that Gecko needs (Linux)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libgtk-3-0 libasound2 libdbus-1-3 && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 10))
+          done
       - name: Download Gecko
         id: gecko
         if: ${{ !cancelled() }}

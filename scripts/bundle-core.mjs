@@ -33,6 +33,7 @@ export function caller(socket, signal) {
   let id = 0;
   const waiting = new Map();
   socket.addEventListener('message', ({ data }) => {
+    if (typeof data !== 'string') return;
     const reply = JSON.parse(data);
     if (!reply.method) waiting.get(reply.id)?.(reply);
   });

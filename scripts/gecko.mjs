@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -91,7 +91,11 @@ async function unpack(folder) {
   if (windows) {
     // Mozilla's setup unpacks itself into a folder and installs nothing.
     execFileSync(archive, [`/ExtractDir=${join(beside, 'out')}`], { stdio: 'inherit', timeout: 120_000 });
-    renameSync(join(beside, 'out', 'core'), folder);
+    const inside = [join(beside, 'out', 'core'), join(beside, 'out')].find((one) =>
+      existsSync(join(one, 'firefox.exe'))
+    );
+    assert(inside, 'the setup has left no program');
+    renameSync(inside, folder);
   } else {
     execFileSync('tar', ['-xJf', archive, '-C', beside], { stdio: 'inherit', timeout: 120_000 });
     renameSync(join(beside, 'firefox'), folder);
