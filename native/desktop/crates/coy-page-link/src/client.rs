@@ -95,7 +95,8 @@ impl Stream for Incoming {
 }
 
 fn talk(address: SocketAddr, queue: &Arc<Queue>, tell: &mut Sender<ToDesktop>) -> End {
-    let Ok(stream) = TcpStream::connect_timeout(&address, CONNECT) else {
+    let plain = std::env::var_os("COY_HUNT_PLAIN").is_some();
+    let Ok(stream) = (if plain { TcpStream::connect(address) } else { TcpStream::connect_timeout(&address, CONNECT) }) else {
         return End::NotLet;
     };
     if let Err(error) = link::ready(&stream).and_then(|()| link::write_out("page-link-write", stream.try_clone()?, queue.clone())) {

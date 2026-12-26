@@ -198,6 +198,16 @@ pub(crate) fn write_out(name: &str, stream: TcpStream, queue: Arc<Queue>) -> io:
         // is lost with it. Nor does closing wake a thread there that reads.
         let half = stream.shutdown(Shutdown::Write);
         note(format_args!("{:?} the writing ends, written {written}, half {half:?}", stream.local_addr()));
+        if half.is_err() {
+            for wait in [1, 10, 100, 1000] {
+                thread::sleep(std::time::Duration::from_millis(wait));
+                let (peer, again) = (stream.peer_addr(), stream.shutdown(Shutdown::Write));
+                note(format_args!("AGAIN after {wait}: peer {peer:?}, half {again:?}"));
+                if again.is_ok() {
+                    break;
+                }
+            }
+        }
         if written && half.is_ok() {
             queue.finished();
         }
