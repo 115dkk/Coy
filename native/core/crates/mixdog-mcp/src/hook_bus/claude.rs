@@ -95,7 +95,7 @@ impl Call {
                 if expected != update {
                     return None;
                 }
-                out["edits"][i]["text"] = update["new_string"].clone();
+                *out.get_mut("edits")?.get_mut(i)?.get_mut("text")? = update["new_string"].clone();
             }
             Inverse::Questions => {
                 let before = original.get("questions")?.as_array()?;

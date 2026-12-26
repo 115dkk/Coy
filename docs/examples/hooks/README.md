@@ -12,5 +12,5 @@ Each of these refuses to write to a `.env` file. [docs/hooks.md](../../hooks.md)
 | `guard.ts`  | none: `"command": "bun", "args": ["…/guard.ts"]`     | Bun, or Node from 22.18                           |
 | `guard.py`  | none: `"command": "python3", "args": ["…/guard.py"]` | Python 3                                          |
 
-`node --test scripts/hook-examples.test.mjs` tries the scripts. With `COY_HOOK_EXAMPLES=all` it builds and tries Go, C and C++ as well, where
-their compilers and libraries are.
+`node --test scripts/hook-examples.test.mjs` tries the scripts. With `COY_HOOK_EXAMPLES=all` it builds and tries Go, Rust, C and C++ as
+well, where their compilers are. It fetches nothing, so the libraries have to be there.

@@ -14,6 +14,7 @@ use mixdog_core_api::ids::ItemId;
 use mixdog_core_api::ids::ThreadId;
 use mixdog_core_base::support::io_failure;
 use mixdog_core_base::support::on_lane_wait;
+use mixdog_core_base::support::remove_file_forced;
 use mixdog_core_base::support::write_atomic;
 use mixdog_mcp::hook_bus::TranscriptExport;
 use mixdog_rt::CancellationToken;
@@ -45,7 +46,9 @@ pub fn export_path(data_dir: &Path, id: &str) -> PathBuf {
 pub type LiveHeaders = Arc<dyn Fn(&str) -> Option<Arc<Header>> + Send + Sync>;
 
 /// The exports of the sessions the thread store holds.
-pub struct TranscriptFiles {
+pub struct TranscriptFiles(Arc<Exports>);
+
+struct Exports {
     data_dir: PathBuf,
     store: Arc<dyn ThreadStore>,
     lanes: SessionLanes,
@@ -71,15 +74,30 @@ type Rows = Vec<(ItemId, Value)>;
 
 impl TranscriptFiles {
     pub fn new(data_dir: &Path, store: Arc<dyn ThreadStore>, lanes: SessionLanes, writes: MaintenanceIo) -> Self {
-        Self { data_dir: data_dir.to_owned(), store, lanes, writes, headers: None, files: Mutex::default() }
+        Self(Arc::new(Exports { data_dir: data_dir.to_owned(), store, lanes, writes, headers: None, files: Mutex::default() }))
     }
 
     /// Takes the folder of a loaded session from memory: its record is the whole log to read.
     pub fn with_headers(mut self, headers: LiveHeaders) -> Self {
-        self.headers = Some(headers);
+        Arc::get_mut(&mut self.0).expect("nobody has asked for a file yet").headers = Some(headers);
         self
     }
+}
 
+#[cfg(test)]
+impl TranscriptFiles {
+    /// Counts as one who asks for the file of `id`, while it is held.
+    pub(super) fn waiter(&self, id: &str) -> impl Sized + use<> {
+        self.0.files().entry(id.to_owned()).or_default().clone()
+    }
+
+    /// How many ask for the file of `id` now. `None`: nobody, and nothing is kept of it.
+    pub(super) fn askers(&self, id: &str) -> Option<usize> {
+        self.0.files().get(id).map(|file| Arc::strong_count(file) - 1)
+    }
+}
+
+impl Exports {
     fn files(&self) -> std::sync::MutexGuard<'_, HashMap<String, SessionFile>> {
         self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -116,10 +134,12 @@ impl TranscriptFiles {
             for (iid, row) in &rows {
                 standing.records.write(&mut text, &cwd, iid.as_str(), row);
             }
+            super::store::rewrite_holds::at("exported");
             if !text.is_empty() {
                 // Not synced: after a crash the file is written anew in any case.
                 mixdog_statefile::append_file(lane, &path, text.as_bytes()).ok()?;
             }
+            super::store::rewrite_holds::at("written");
             standing.len += text.len() as u64;
             Some(standing)
         })
@@ -133,7 +153,9 @@ impl TranscriptFiles {
             for (iid, row) in &rows {
                 records.write(&mut text, &cwd, iid.as_str(), row);
             }
+            super::store::rewrite_holds::at("exported");
             write_atomic(lane, &path, text.as_bytes(), false)?;
+            super::store::rewrite_holds::at("written");
             Ok(Standing { stands: None, len: text.len() as u64, records })
         })
         .await?
@@ -151,21 +173,41 @@ impl TranscriptFiles {
         Some(Standing { stands: Some(now), ..self.add(path, cwd.to_owned(), held, rows).await.ok()?? })
     }
 
+    /// The context after a write to the session's file. A deletion marks the conversation and removes the file after that: what was
+    /// written later still is found here, and removed.
+    async fn stands_after_write(&self, thread: &ThreadId, path: &Path) -> Result<Option<ContextStands>, CoreError> {
+        let stands = self.stands(thread).await;
+        if matches!(stands, Err(CoreError::ThreadNotFound { .. })) {
+            let path = path.to_owned();
+            on_lane_wait(self.writes, &CancellationToken::new(), move |_lane| remove_file_forced(&path))
+                .await?
+                .map_err(|failure| io_failure("session", &failure))?;
+        }
+        stands
+    }
+
     /// Brings the session's file up to the context as stored; false when the session has none to export.
     async fn refresh(&self, id: &str) -> Result<bool, CoreError> {
         let file = self.files().entry(id.to_owned()).or_default().clone();
-        let mut file = file.lock().await;
+        let refreshed = self.refresh_locked(id, &mut *file.lock().await).await;
+        if !matches!(refreshed, Err(CoreError::ThreadNotFound { .. })) {
+            return refreshed;
+        }
+        let mut files = self.files();
+        // This one's and the map's: whoever else holds it waits for it, and the next to come has to wait for the same.
+        if Arc::strong_count(&file) == 2 {
+            files.remove(id);
+        }
+        Ok(false)
+    }
+
+    async fn refresh_locked(&self, id: &str, file: &mut Option<Standing>) -> Result<bool, CoreError> {
         let (thread, path) = (ThreadId::from(id), export_path(&self.data_dir, id));
-        let header = match self.header(&thread).await {
-            Err(CoreError::ThreadNotFound { .. }) => {
-                self.files().remove(id);
-                return Ok(false);
-            }
-            header => header?,
-        };
+        let header = self.header(&thread).await?;
         let cwd = PathBuf::from(header.get("cwd").and_then(Value::as_str).unwrap_or_default());
         // Taken: whatever fails below leaves nothing, and the next hook writes the file anew.
         if let Some(standing) = self.follow(&thread, &path, &cwd, file.take()).await {
+            self.stands_after_write(&thread, &path).await?;
             *file = Some(standing);
             return Ok(true);
         }
@@ -179,7 +221,7 @@ impl TranscriptFiles {
             let records = Records::new(id, header.get("createdAt").and_then(Value::as_i64).unwrap_or_default());
             let written = self.write(&path, cwd.clone(), records, rows).await?;
             // The rows were read in between: only when nothing came meanwhile are they the ones it stands for.
-            let after = self.stands(&thread).await?;
+            let after = self.stands_after_write(&thread, &path).await?;
             let same = after == before;
             *file = Some(Standing { stands: after.filter(|_| same), ..written });
             if same {
@@ -196,11 +238,17 @@ impl TranscriptExport for TranscriptFiles {
         if !is_session_id(session_id) {
             return Value::Null;
         }
-        let exported = self.refresh(session_id).await.unwrap_or_else(|error| {
+        // A task of its own, which ends also when the caller leaves: a write that has begun is not called back, and the session's
+        // lock is held until it is done.
+        let (exports, id) = (self.0.clone(), session_id.to_owned());
+        let refreshed = mixdog_rt::spawn("hook-transcript", mixdog_rt::TaskClass::Work, async move { exports.refresh(&id).await }).await;
+        let ended = refreshed.unwrap_or_else(|error| Err(CoreError::Internal { incident_id: format!("hook-transcript: {error}").into() }));
+        let exported = ended.unwrap_or_else(|error| {
             tracing::warn!(?error, session_id, "hook transcript export failed");
             false
         });
-        let shown = if exported { export_path(&self.data_dir, session_id) } else { self.data_dir.join("sessions").join(format!("{session_id}.json")) };
+        let data_dir = &self.0.data_dir;
+        let shown = if exported { export_path(data_dir, session_id) } else { data_dir.join("sessions").join(format!("{session_id}.json")) };
         json!(shown.to_string_lossy())
     }
 }

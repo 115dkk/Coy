@@ -521,7 +521,8 @@ fn writer_lost() -> BarrierError {
 
 /// A test build's hold at a named point of a log's barrier, run on the barrier's own lane thread: of its sensitive rewrite,
 /// `planned` once the plan has read the log and `held` while the rewrite holds the reads; `appended` once the batch is in
-/// the log and before its projection is sent. Compiled only into a build that asks for `crash-gates`.
+/// the log and before its projection is sent. `exported`: what a session's transcript is to have more is made and not written yet, on
+/// the lane of that write; `written`: it is. Compiled only into a build that asks for `crash-gates`.
 #[cfg(feature = "crash-gates")]
 pub mod rewrite_holds {
     type Hold = std::sync::Arc<dyn Fn() + Send + Sync>;
@@ -532,7 +533,7 @@ pub mod rewrite_holds {
         HOLDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((point, std::sync::Arc::new(hold)));
     }
 
-    pub(super) fn at(point: &str) {
+    pub(in crate::session) fn at(point: &str) {
         let holds: Vec<Hold> =
             HOLDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().filter(|(p, _)| *p == point).map(|(_, h)| h.clone()).collect();
         for hold in holds {
@@ -542,8 +543,8 @@ pub mod rewrite_holds {
 }
 
 #[cfg(not(feature = "crash-gates"))]
-mod rewrite_holds {
-    pub(super) fn at(_point: &str) {}
+pub(super) mod rewrite_holds {
+    pub(in crate::session) fn at(_point: &str) {}
 }
 
 /// What the row reads of a thread take from its opened log, and the logs it was folded from at their versions.
@@ -4499,7 +4500,7 @@ impl ThreadStore for StoreThreads {
     fn context_stands(&self, lane: &InLane<InteractiveIo>, id: &ThreadId) -> Result<Option<ContextStands>, CoreError> {
         let _gate = self.read_gate(id)?;
         // Before the shape, and both before the rows: a change that comes in between is seen by the next answer.
-        let (edits, added) = self.context_lens.follow(id.as_str());
+        let Some((edits, added)) = self.context_lens.follow(id.as_str()) else { return Ok(None) };
         let shape = self.shape(lane, id)?;
         Ok((shape.stands() && !shape.shapes.is_empty()).then(|| ContextStands { shapes: shape.shapes.clone(), edits, added }))
     }

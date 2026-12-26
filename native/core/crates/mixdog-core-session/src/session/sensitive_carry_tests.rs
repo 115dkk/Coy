@@ -973,3 +973,172 @@ async fn a_transcript_is_added_to_without_waiting_for_the_index() {
     }
     assert!(quickest < mixdog_store::sqlite::COALESCE / 2, "the quickest took {quickest:?}");
 }
+
+/// Stops whoever gets to `point` first, until the sender is used or dropped. The receiver tells that it got there.
+fn stopped_once(point: &'static str) -> (tokio::sync::oneshot::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    let (reached_tx, reached) = tokio::sync::oneshot::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (reached_tx, released) = (Mutex::new(Some(reached_tx)), Mutex::new(released));
+    rewrite_holds::set(point, move || {
+        let Some(tx) = reached_tx.lock().expect("reached").take() else { return };
+        let _ = tx.send(());
+        let _ = released.lock().expect("released").recv();
+    });
+    (reached, release)
+}
+
+/// `wait`, which a failed test must not do for ever.
+async fn soon<T>(wait: impl Future<Output = T>) -> T {
+    tokio::time::timeout(std::time::Duration::from_secs(20), wait).await.expect("waited in vain")
+}
+
+/// What the person said, as the exported file of `thread` has it.
+fn exported(data: &std::path::Path, thread: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(super::transcript_export::export_path(data, thread)).expect("the export");
+    let records = text.lines().map(|line| serde_json::from_str::<Value>(line).expect("a record a line"));
+    records.filter_map(|record| record["message"]["content"].as_str().map(str::to_owned)).collect()
+}
+
+/// A rewind is in the log a moment before the index is told of it. A transcript made in between has the rows that it took: it does not
+/// count as the conversation after the rewind, and the next hook does not add to it.
+#[tokio::test]
+async fn a_transcript_made_beside_a_rewind_is_not_added_to() {
+    use mixdog_mcp::hook_bus::TranscriptExport;
+
+    const THREAD: &str = "exported-mid-rewind-thread";
+    let (_executors, tokens) = mixdog_rt::exec::boot(mixdog_rt::exec::RtConfig::for_cores(4)).expect("production lanes");
+    let data = tempfile::tempdir().expect("data dir");
+    let marks = Arc::new(SensitiveStore::default());
+    let threads = store_over(data.path(), index_over(data.path(), tokens).await, tokens, &marks).await;
+    let log = create(&threads, tokens, THREAD, vec![row("a", "one"), row("b", "two"), row("c", "three")]).await;
+    threads.projected().await;
+    let lanes = super::SessionLanes { cpu: tokens.cpu_interactive, io: tokens.interactive_io, durability: tokens.durability_io };
+    let files = super::transcript_export::TranscriptFiles::new(data.path(), threads.clone(), lanes, tokens.maintenance_io);
+
+    let (reached, release) = stopped_once("appended");
+    let rewind = {
+        let log = log.clone();
+        LaneToken::submit(tokens.durability_io, &CancellationToken::new(), move |lane| {
+            log.lock().expect("log").commit(lane, &[commit(json!({"k":"rewind","to_ordinal":2,"reason":"edit"}))]).expect("appended");
+        })
+        .expect("lane")
+    };
+    soon(reached).await.expect("the rewind is in the log");
+    soon(files.transcript_path(THREAD)).await;
+    release.send(()).expect("the batch is held");
+    rewind.await.expect("the rewind ran");
+    append(&log, tokens, vec![row("d", "four")]).await;
+    files.transcript_path(THREAD).await;
+    assert_eq!(exported(data.path(), THREAD), ["one", "four"]);
+}
+
+/// Whoever asked for a transcript may go away while it is written. The next one waits for that writing, which would otherwise come
+/// after its own and put the older conversation in its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_transcript_whose_reader_left_is_written_before_the_next_one() {
+    use mixdog_mcp::hook_bus::TranscriptExport;
+
+    const THREAD: &str = "exported-for-nobody-thread";
+    let (_executors, tokens) = mixdog_rt::exec::boot(mixdog_rt::exec::RtConfig::for_cores(4)).expect("production lanes");
+    let data = tempfile::tempdir().expect("data dir");
+    let marks = Arc::new(SensitiveStore::default());
+    let threads = store_over(data.path(), index_over(data.path(), tokens).await, tokens, &marks).await;
+    let log = create(&threads, tokens, THREAD, vec![row("a", "one")]).await;
+    let lanes = super::SessionLanes { cpu: tokens.cpu_interactive, io: tokens.interactive_io, durability: tokens.durability_io };
+    let files = Arc::new(super::transcript_export::TranscriptFiles::new(data.path(), threads.clone(), lanes, tokens.maintenance_io));
+    let ask = || {
+        let files = files.clone();
+        tokio::spawn(async move { files.transcript_path(THREAD).await })
+    };
+
+    let writes = Arc::new(Mutex::new(Vec::new()));
+    for point in ["exported", "written"] {
+        let writes = writes.clone();
+        rewrite_holds::set(point, move || writes.lock().expect("writes").push(point));
+    }
+    let (reached, release) = stopped_once("exported");
+    let gone = ask();
+    soon(reached).await.expect("the first transcript is about to be written");
+    gone.abort();
+    assert!(soon(gone).await.is_err_and(|error| error.is_cancelled()));
+    append(&log, tokens, vec![row("b", "two")]).await;
+    let next = ask();
+    // Until the next one waits for the first, or writes beside it.
+    soon(async {
+        while files.askers(THREAD) < Some(2) && writes.lock().expect("writes").len() < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    release.send(()).expect("the first one is held");
+    soon(next).await.expect("asked");
+    soon(async {
+        while writes.lock().expect("writes").iter().filter(|point| **point == "written").count() < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    // The first one may write twice, for the conversation went on meanwhile.
+    let writes = writes.lock().expect("writes").clone();
+    assert!(writes.chunks(2).all(|one| one == ["exported", "written"]), "one began before the other had ended: {writes:?}");
+    assert_eq!(exported(data.path(), THREAD), ["one", "two"]);
+}
+
+/// A conversation is marked as deleted, and then its files go. A transcript that is made meanwhile, whole or in part, is not left behind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_transcript_of_a_conversation_that_is_deleted_meanwhile_is_not_left_behind() {
+    use mixdog_mcp::hook_bus::TranscriptExport;
+
+    let (_executors, tokens) = mixdog_rt::exec::boot(mixdog_rt::exec::RtConfig::for_cores(4)).expect("production lanes");
+    let data = tempfile::tempdir().expect("data dir");
+    let marks = Arc::new(SensitiveStore::default());
+    let threads = store_over(data.path(), index_over(data.path(), tokens).await, tokens, &marks).await;
+    let lanes = super::SessionLanes { cpu: tokens.cpu_interactive, io: tokens.interactive_io, durability: tokens.durability_io };
+    let files = Arc::new(super::transcript_export::TranscriptFiles::new(data.path(), threads.clone(), lanes, tokens.maintenance_io));
+    for (thread, added_to) in [("deleted-before-its-first-file", false), ("deleted-before-an-addition", true)] {
+        let log = create(&threads, tokens, thread, vec![row("a", "one")]).await;
+        if added_to {
+            files.transcript_path(thread).await;
+            append(&log, tokens, vec![row("b", "two")]).await;
+        }
+        let (reached, release) = stopped_once("exported");
+        let asked = {
+            let files = files.clone();
+            tokio::spawn(async move { files.transcript_path(thread).await })
+        };
+        soon(reached).await.expect("about to be written");
+        append(&log, tokens, vec![commit(json!({"k":"meta","change":{"inline":{"set":{"deleted":true},"unset":[]}}}))]).await;
+        let path = super::transcript_export::export_path(data.path(), thread);
+        mixdog_core_base::support::remove_file_forced(&path).expect("the deletion's own removal");
+        release.send(()).expect("the write is held");
+        let shown = soon(asked).await.expect("asked");
+        assert!(!path.exists(), "{thread} left its file behind");
+        assert_ne!(shown, json!(path.to_string_lossy()), "nobody is sent to a file that is not there");
+        assert_eq!(files.askers(thread), None, "nothing is kept of it");
+    }
+}
+
+/// What the hooks of a conversation wait for one another with is the same for all of them, also when there is no such conversation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lock_that_somebody_waits_for_is_not_put_away() {
+    use mixdog_mcp::hook_bus::TranscriptExport;
+
+    const THREAD: &str = "not-there-thread";
+    let tokens = mixdog_rt::testing::tokens();
+    let data = tempfile::tempdir().expect("data dir");
+    let marks = Arc::new(SensitiveStore::default());
+    let threads = store_over(data.path(), index_over(data.path(), tokens).await, tokens, &marks).await;
+    let lanes = super::SessionLanes { cpu: tokens.cpu_interactive, io: tokens.interactive_io, durability: tokens.durability_io };
+    let files = super::transcript_export::TranscriptFiles::new(data.path(), threads, lanes, tokens.maintenance_io);
+    // A file of that name is the record of an older version, and not this one's to remove.
+    let older = super::transcript_export::export_path(data.path(), THREAD);
+    std::fs::create_dir_all(older.parent().expect("a folder")).expect("made");
+    std::fs::write(&older, "{}").expect("written");
+    let waiter = files.waiter(THREAD);
+    files.transcript_path(THREAD).await;
+    assert_eq!(files.askers(THREAD), Some(1), "who waits and who comes next would hold two locks");
+    drop(waiter);
+    files.transcript_path(THREAD).await;
+    assert_eq!(files.askers(THREAD), None);
+    assert!(older.exists());
+}

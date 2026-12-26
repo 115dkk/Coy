@@ -61,6 +61,8 @@ pub struct HandlerRun {
     pub not_started: Option<super::failure::NotStarted>,
     /// An MCP tool that answered, and said that it failed.
     pub tool_error: bool,
+    /// It printed more than is kept: `stdout` is not the whole answer.
+    pub cut: bool,
 }
 
 impl HandlerRun {
@@ -71,6 +73,11 @@ impl HandlerRun {
     pub fn spawn_failed(message: impl Into<String>) -> Self {
         let message = message.into();
         Self { exit_code: -1, stderr: message.clone(), spawn_error: Some(message), ..Self::default() }
+    }
+
+    /// There is nobody here who can ask a handler of the type `kind`.
+    pub fn not_supported(kind: &str) -> Self {
+        Self { not_started: Some(super::failure::NotStarted::NotSupported), ..Self::spawn_failed(format!("handler type {kind} not configured")) }
     }
 }
 

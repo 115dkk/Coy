@@ -23,8 +23,8 @@ const MAX_TOLD: usize = 4096;
 /// The part of a program's own words that is repeated.
 const MAX_DETAIL_CHARS: usize = 300;
 
-/// What a handler's failure does.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// What a handler's failure does, the strictest last.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum OnFailure {
     /// The call goes on.
     Continue,
@@ -60,6 +60,8 @@ pub enum NotStarted {
     OtherSystem,
     NotExecutable,
     NotFound,
+    /// Nobody here can ask a handler of its type.
+    NotSupported,
 }
 
 /// A hook that did not do its work.
@@ -67,11 +69,11 @@ pub enum NotStarted {
 pub struct Failure {
     /// The hook as the person knows it: its program, address or tool.
     pub program: String,
-    /// `otherSystem`, `notExecutable`, `notFound`, `timedOut`, `ended`, `unreadable` or `failed`.
+    /// `otherSystem`, `notExecutable`, `notFound`, `notSupported`, `timedOut`, `ended`, `unreadable` or `failed`.
     pub why: &'static str,
     /// What is wrong, after the program's name.
     pub words: String,
-    /// The numbers and names in `words`, for a client that says it in another language: `system`, `seconds`, `number`.
+    /// The numbers and names in `words`, for a client that says it in another language: `system`, `type`, `seconds`, `number`.
     pub names: Vec<(&'static str, String)>,
     /// What the hook itself said of it.
     pub said: Option<String>,
@@ -186,6 +188,10 @@ pub(super) fn of(run: &HandlerRun, handler: &HookHandler, event: &str, on_failur
             NotStarted::OtherSystem => named("system", system(), failure("otherSystem", format!("is not a program for this system ({})", system()))),
             NotStarted::NotExecutable => Some(failure("notExecutable", "may not be executed".to_owned())),
             NotStarted::NotFound => Some(failure("notFound", "was not found".to_owned())),
+            NotStarted::NotSupported => {
+                let kind = js_trim(handler.raw["type"].as_str().unwrap_or_default());
+                named("type", kind.to_owned(), failure("notSupported", format!("cannot be asked, for Coy does not run hooks of the type {kind} yet")))
+            }
         };
     }
     if run.spawn_error.is_some() || run.exit_code < 0 {
@@ -203,10 +209,13 @@ pub(super) fn of(run: &HandlerRun, handler: &HookHandler, event: &str, on_failur
         return saying(said, Failure { answered: true, ..failure("failed", "failed".to_owned()) });
     }
     let object = serde_json::from_str::<Value>(said).is_ok_and(|answer| answer.is_object());
-    let meant_as_json = said.starts_with('{') && said.ends_with('}');
+    let block = on_failure == OnFailure::Block;
+    // One that is to refuse when it fails may have been ended in the middle of its answer.
+    let meant_as_json = said.starts_with('{') && (said.ends_with('}') || run.cut || block);
     // A program may print words. A tool that is to refuse when it fails has to answer in JSON, or with nothing.
-    let words_do_not_count = on_failure == OnFailure::Block && handler.raw["type"] == "mcp_tool" && !said.is_empty();
-    (!object && (meant_as_json || words_do_not_count))
+    let words_do_not_count = block && handler.raw["type"] == "mcp_tool" && !said.is_empty();
+    // Also when what is left can be read: nobody knows what stood behind it.
+    ((block && run.cut) || (!object && (meant_as_json || words_do_not_count)))
         .then(|| Failure { answered: true, ..failure("unreadable", "gave an answer that is not JSON".to_owned()) })
 }
 
@@ -229,6 +238,10 @@ pub(super) fn for_another_system(program: &Path) -> bool {
         if Path::new(&beside).is_file() {
             return false;
         }
+    }
+    // Nothing but a file is opened: a pipe would wait for a writer, and the hook's time limit has not begun.
+    if !std::fs::metadata(program).is_ok_and(|meta| meta.is_file()) {
+        return false;
     }
     let mut head = Vec::new();
     let read = std::fs::File::open(program).and_then(|file| file.take(4).read_to_end(&mut head));
@@ -280,7 +293,12 @@ mod tests {
         assert_eq!(said(&ended(3, "", " no rules \n"), &guard), Some(("ended", "the hook guard.exe ended with 3: no rules".into())));
         let failure = of(&ended(3, "", "no rules"), &guard, "PreToolUse", OnFailure::Unsaid).unwrap();
         assert_eq!((failure.names, failure.said.as_deref()), (vec![("number", "3".to_owned())], Some("no rules")));
-        assert_eq!(said(&ended(0, "{\"a\":", ""), &guard), None, "words, not an answer in JSON");
+        let half = ended(0, "{\"a\":", "");
+        assert_eq!(said(&half, &guard), None, "words, not an answer in JSON");
+        assert_eq!(of(&half, &guard, "PreToolUse", OnFailure::Block).unwrap().why, "unreadable", "it may have been a refusal");
+        assert_eq!(said(&HandlerRun { cut: true, ..half }, &guard).unwrap().0, "unreadable");
+        let words = HandlerRun { cut: true, ..ended(0, "fine", "") };
+        assert!(said(&words, &guard).is_none() && of(&words, &guard, "PreToolUse", OnFailure::Block).is_some(), "what was cut off may have been anything");
         assert_eq!(said(&ended(0, "{a}", ""), &guard).unwrap().0, "unreadable");
         for fine in [ended(0, "", ""), ended(0, "{}", ""), ended(2, "", "no")] {
             assert_eq!(said(&fine, &guard), None);

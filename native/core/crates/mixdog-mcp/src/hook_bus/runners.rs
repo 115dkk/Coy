@@ -503,6 +503,7 @@ impl CommandRunner {
         let mut write = std::pin::pin!(write);
         let mut written = false;
         let (mut stdout, mut stderr): (Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new());
+        let mut cut = false;
         let exit = loop {
             let event = tokio::select! {
                 result = &mut write, if !written => {
@@ -518,10 +519,9 @@ impl CommandRunner {
             match event {
                 Some(ProcessEvent::Output { stream, bytes, .. }) => {
                     let target = if stream == OutputStream::Stderr { &mut stderr } else { &mut stdout };
-                    if target.len() < MAX_BUFFER_BYTES {
-                        let room = MAX_BUFFER_BYTES - target.len();
-                        target.extend_from_slice(&bytes[..bytes.len().min(room)]);
-                    }
+                    let room = MAX_BUFFER_BYTES - target.len();
+                    target.extend_from_slice(&bytes[..bytes.len().min(room)]);
+                    cut |= stream != OutputStream::Stderr && bytes.len() > room;
                 }
                 Some(ProcessEvent::Exited { exit, .. }) => break Some(exit),
                 None => break None,
@@ -545,7 +545,7 @@ impl CommandRunner {
             };
         }
         match exit.status {
-            ExitStatus::Code(code) => HandlerRun { exit_code: code, stdout, stderr: stderr_text, ..HandlerRun::default() },
+            ExitStatus::Code(code) => HandlerRun { exit_code: code, stdout, stderr: stderr_text, cut, ..HandlerRun::default() },
             // `hook command terminated by ${terminationSignal}` (`command-handler.mjs`): the signal's name.
             ExitStatus::Signal(signal) => HandlerRun {
                 exit_code: -1,

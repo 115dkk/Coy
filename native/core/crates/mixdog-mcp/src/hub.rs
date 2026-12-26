@@ -763,6 +763,22 @@ impl McpHub {
         })
     }
 
+    /// The server of `scope` that `plugin` declares under `key`, whatever name it was given here. `plugin` is a whole registry id, or
+    /// a registered name: that of the plugin in the folder `root`, from which the asking hook came, or for a hook that came with none
+    /// the name of a single plugin.
+    pub(crate) fn plugin_server_in(&self, scope: &str, plugin: &str, key: &str, root: Option<&std::path::Path>) -> Option<Arc<McpServer>> {
+        let servers = self.in_scope(scope);
+        let declared = servers.iter().filter_map(|server| Some((server, server.config().declared.as_ref().filter(|by| by.key == key)?)));
+        let named: Vec<_> = declared.filter(|(_, by)| by.id == plugin || by.name == plugin).collect();
+        let whole = named.iter().find(|(_, by)| by.id == plugin);
+        let meant = whole.or_else(|| match (root, named.as_slice()) {
+            (Some(root), _) => named.iter().find(|(_, by)| std::path::Path::new(&by.root) == root),
+            (None, [only]) => Some(only),
+            (None, _) => None,
+        });
+        meant.map(|(server, _)| Arc::clone(server))
+    }
+
     /// The scope's current generation: what an operation captures when it is requested
     /// (`currentConnectAbortGeneration`, `mcp/client.mjs:138-140`).
     pub fn generation(&self, scope: &str) -> u64 {

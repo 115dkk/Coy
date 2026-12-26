@@ -47,21 +47,17 @@ fn on(handler: &Value, os: &str, arch: &str) -> Option<Value> {
     for key in [KEY, CODEX[0], CODEX[1]] {
         fields.shift_remove(key);
     }
-    match named.and_then(|named| named.get(&format!("{os}-{arch}")).or_else(|| named.get(os))) {
-        Some(Value::Null) => return None,
-        Some(own) => {
-            for key in REPLACED {
-                match own.get(key) {
-                    Some(Value::Null) => drop(fields.shift_remove(key)),
-                    Some(value) => drop(fields.insert(key.to_owned(), value.clone())),
-                    None => {}
-                }
-            }
-        }
-        None => {
-            if let Some(command) = codex.filter(|_| os == "windows") {
-                fields.insert("command".to_owned(), command.clone());
-            }
+    let own = named.and_then(|named| named.get(&format!("{os}-{arch}")).or_else(|| named.get(os)));
+    if own.is_some_and(Value::is_null) {
+        return None;
+    }
+    for key in REPLACED {
+        // Codex's key is the command for Windows wherever `platforms` leaves that out.
+        let codex = codex.filter(|_| os == "windows" && key == "command");
+        match own.and_then(|own| own.get(key)).or(codex) {
+            Some(Value::Null) => drop(fields.shift_remove(key)),
+            Some(value) => drop(fields.insert(key.to_owned(), value.clone())),
+            None => {}
         }
     }
     fields.get("command").is_some_and(|command| command.as_str().is_some_and(|text| !text.is_empty())).then_some(out)
@@ -69,9 +65,10 @@ fn on(handler: &Value, os: &str, arch: &str) -> Option<Value> {
 
 /// The systems that `handler` names a program for, as it names them.
 fn systems(handler: &Value) -> Vec<String> {
-    let named = handler.get(KEY).and_then(Value::as_object).into_iter().flatten().filter(|(_, own)| !own.is_null()).map(|(key, _)| key.clone());
-    let mut systems: Vec<String> = named.collect();
-    if CODEX.iter().any(|key| handler.get(*key).is_some()) && !systems.iter().any(|key| key.starts_with("windows")) {
+    let named = handler.get(KEY).and_then(Value::as_object);
+    let mut systems: Vec<String> = named.into_iter().flatten().filter(|(_, own)| !own.is_null()).map(|(key, _)| key.clone()).collect();
+    let nothing_there = named.and_then(|named| named.get("windows")).is_some_and(Value::is_null);
+    if CODEX.iter().any(|key| handler.get(*key).is_some()) && !nothing_there && !systems.iter().any(|key| key.starts_with("windows")) {
         systems.push("windows".to_owned());
     }
     systems
@@ -143,6 +140,14 @@ mod tests {
             assert_eq!(systems(&alone), ["windows"]);
             let both = json!({ "type": "command", key: "guard.ps1", "platforms": { "windows": { "command": "guard.exe" } } });
             assert_eq!(on(&both, "windows", "x64").unwrap()["command"], "guard.exe");
+            // Beside other fields of the system it is the command that they leave out.
+            for name in ["windows", "windows-x64"] {
+                let beside = json!({ "type": "command", "command": "guard.sh", key: "guard.ps1", "platforms": { name: { "args": ["-Fast"] } } });
+                let made = on(&beside, "windows", "x64").unwrap();
+                assert_eq!((&made["command"], &made["args"]), (&json!("guard.ps1"), &json!(["-Fast"])));
+            }
+            let nothing = json!({ "type": "command", "command": "guard.sh", key: "guard.ps1", "platforms": { "windows": null, "linux": null } });
+            assert_eq!((on(&nothing, "windows", "x64"), systems(&nothing).len()), (None, 0));
         }
     }
 }

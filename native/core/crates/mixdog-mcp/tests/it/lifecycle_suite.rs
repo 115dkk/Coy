@@ -97,6 +97,27 @@ pub(super) async fn wired(dir: &Path, event: &str, matcher: Option<&str>, output
     (bus, hub)
 }
 
+/// The entry of a server whose tool `fixture_0` answers `answer`.
+pub(super) fn answering(answer: &str) -> Value {
+    json!({"command": mock_bin(), "env": {"MOCK_FIXTURES": json!([answer]).to_string()}})
+}
+
+/// A hub of connected servers, by the name of each.
+pub(super) async fn hub_of(dir: &Path, servers: &serde_json::Map<String, Value>) -> Arc<McpHub> {
+    let tokens = mixdog_rt::testing::tokens();
+    let io = McpIo { spawn: tokens.spawn_io, durability: tokens.durability_io, cpu: tokens.cpu_bulk };
+    let hub = McpHub::new(io, dir.join("artifacts"), OutputPolicy::default());
+    let env = std::env::vars().collect();
+    let mut configs: Vec<_> = servers.iter().map(|(name, entry)| McpServerConfig::from_entry(name, entry, &env).unwrap()).collect();
+    configs.retain(|config| config.enabled);
+    let names: Vec<String> = configs.iter().map(|config| config.name.clone()).collect();
+    hub.apply(configs);
+    for name in names {
+        hub.server(&name).unwrap().connect().await.unwrap();
+    }
+    hub
+}
+
 /// The payloads the handlers received, in order.
 pub(super) async fn received(hub: &McpHub) -> Value {
     let seen = hub.server("mock").unwrap().call_tool_unlisted("t", "fixture_args", json!({}), &tokio_util::sync::CancellationToken::new(), None).await.unwrap();

@@ -102,6 +102,22 @@ pub struct McpAccountConfig {
     pub server: McpServerConfig,
 }
 
+/// A server as its plugin has it (`_mixdogPlugin`): the plugin's registry id, registered name and folder, and the server's key.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PluginServer {
+    pub id: String,
+    pub name: String,
+    pub root: String,
+    pub key: String,
+}
+
+impl PluginServer {
+    fn of(marker: &Value) -> Option<Self> {
+        let text = |key: &str| marker.get(key).and_then(Value::as_str).map(str::to_owned);
+        Some(Self { id: text("id")?, name: text("name").unwrap_or_default(), root: text("root")?, key: text("key")? })
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct McpServerConfig {
     pub name: String,
@@ -128,6 +144,8 @@ pub struct McpServerConfig {
     pub oauth: Option<OAuthBinding>,
     /// The plugin that declared the server (`_mixdogPlugin.id`, Node's `mcpPluginId`): its scope limits the server too.
     pub plugin_id: Option<String>,
+    /// What declares it, when a plugin does so now. A copy of it in the person's settings has a `plugin_id` alone.
+    pub declared: Option<PluginServer>,
     /// `_mixdogRootsFollowScope`: the root the client advertises is its scope's current folder, and the server is told
     /// when that changes (`createMcpClient`, mcp/client.mjs:1569).
     pub roots_follow_scope: bool,
@@ -855,6 +873,7 @@ impl McpServerConfig {
             connector,
             oauth,
             plugin_id: entry.pointer("/_mixdogPlugin/id").and_then(Value::as_str).map(js_trim).filter(|id| !id.is_empty()).map(str::to_owned),
+            declared: entry.get("_mixdogPlugin").filter(|marker| marker["source"] != "config").and_then(PluginServer::of),
         })
     }
 

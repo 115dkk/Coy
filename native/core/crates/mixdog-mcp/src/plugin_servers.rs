@@ -729,7 +729,7 @@ fn resolve_server_config(plugin: &Value, format: &str, server: &DeclaredServer, 
         "_mixdogPlugin".to_owned(),
         json!({
             "id": field(plugin, "id"), "key": server.key, "format": format, "root": root,
-            "source": server.source.to_string_lossy(), "data": data, "cwdDependent": cwd_dependent,
+            "source": server.source.to_string_lossy(), "data": data, "cwdDependent": cwd_dependent, "name": clean(field(plugin, "name")),
         }),
     );
     cfg
