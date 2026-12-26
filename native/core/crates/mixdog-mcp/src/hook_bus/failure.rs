@@ -203,9 +203,11 @@ pub(super) fn of(run: &HandlerRun, handler: &HookHandler, event: &str, on_failur
         return saying(said, Failure { answered: true, ..failure("failed", "failed".to_owned()) });
     }
     let object = serde_json::from_str::<Value>(said).is_ok_and(|answer| answer.is_object());
-    let meant_as_json = said.starts_with('{') && said.ends_with('}');
+    let block = on_failure == OnFailure::Block;
+    // One that is to refuse when it fails may have been ended in the middle of its answer.
+    let meant_as_json = said.starts_with('{') && (said.ends_with('}') || run.cut || block);
     // A program may print words. A tool that is to refuse when it fails has to answer in JSON, or with nothing.
-    let words_do_not_count = on_failure == OnFailure::Block && handler.raw["type"] == "mcp_tool" && !said.is_empty();
+    let words_do_not_count = block && (run.cut || (handler.raw["type"] == "mcp_tool" && !said.is_empty()));
     (!object && (meant_as_json || words_do_not_count))
         .then(|| Failure { answered: true, ..failure("unreadable", "gave an answer that is not JSON".to_owned()) })
 }
@@ -280,7 +282,12 @@ mod tests {
         assert_eq!(said(&ended(3, "", " no rules \n"), &guard), Some(("ended", "the hook guard.exe ended with 3: no rules".into())));
         let failure = of(&ended(3, "", "no rules"), &guard, "PreToolUse", OnFailure::Unsaid).unwrap();
         assert_eq!((failure.names, failure.said.as_deref()), (vec![("number", "3".to_owned())], Some("no rules")));
-        assert_eq!(said(&ended(0, "{\"a\":", ""), &guard), None, "words, not an answer in JSON");
+        let half = ended(0, "{\"a\":", "");
+        assert_eq!(said(&half, &guard), None, "words, not an answer in JSON");
+        assert_eq!(of(&half, &guard, "PreToolUse", OnFailure::Block).unwrap().why, "unreadable", "it may have been a refusal");
+        assert_eq!(said(&HandlerRun { cut: true, ..half }, &guard).unwrap().0, "unreadable");
+        let words = HandlerRun { cut: true, ..ended(0, "fine", "") };
+        assert!(said(&words, &guard).is_none() && of(&words, &guard, "PreToolUse", OnFailure::Block).is_some(), "what was cut off may have been anything");
         assert_eq!(said(&ended(0, "{a}", ""), &guard).unwrap().0, "unreadable");
         for fine in [ended(0, "", ""), ended(0, "{}", ""), ended(2, "", "no")] {
             assert_eq!(said(&fine, &guard), None);

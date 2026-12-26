@@ -335,6 +335,25 @@ async fn a_hook_that_may_not_run_takes_nobodys_place() {
     assert_eq!(rig.refusal("s").await, None);
 }
 
+/// With `"block"` an answer that began as JSON and cannot be read refuses. One that was longer than what is kept of it is never
+/// taken for words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_that_was_cut_is_no_answer() {
+    let rig = Rig::new();
+    let cut = rig.printing("cut", r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"de"#);
+    rig.own("PreToolUse", &[with(cut.clone(), json!({"onFailure": "block"}))]);
+    let reason = rig.refusal("s").await.expect("a guard whose answer was cut stands open");
+    assert!(reason.ends_with("gave an answer that is not JSON"), "{reason}");
+    rig.own("PreToolUse", &[cut]);
+    assert_eq!(rig.refusal("s").await, None, "without the word a program may print what it likes");
+
+    let long = format!(r#"{{"decision":"block","reason":"{}"}}"#, "x".repeat(mixdog_mcp::hook_bus::MAX_BUFFER_BYTES));
+    rig.own("PreToolUse", &[rig.printing("long", &long)]);
+    let told = rig.heard.0.lock().unwrap().len();
+    assert_eq!(rig.refusal("s2").await, None);
+    assert_eq!(rig.heard(told + 1).await[told].failure.why, "unreadable");
+}
+
 /// An earlier hook of Coy's own may give the call any shape. A plugin's change to a part of it that is not there any more is given
 /// up, and the log says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

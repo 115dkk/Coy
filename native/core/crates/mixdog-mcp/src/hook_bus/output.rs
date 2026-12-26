@@ -61,6 +61,8 @@ pub struct HandlerRun {
     pub not_started: Option<super::failure::NotStarted>,
     /// An MCP tool that answered, and said that it failed.
     pub tool_error: bool,
+    /// It printed more than is kept: `stdout` is not the whole answer.
+    pub cut: bool,
 }
 
 impl HandlerRun {
