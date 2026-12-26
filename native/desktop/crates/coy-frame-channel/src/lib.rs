@@ -225,17 +225,33 @@ pub struct FrameReader {
     last: u64,
     // The exclusive file lock enforces one reader (and one input producer),
     // including across processes. The writer operates only on mapped memory.
-    _lock: File,
+    _lock: Lock,
+}
+
+/// The lock of a file, given back when this goes. To close the file is not enough: a program that is being started has a copy of the handle until
+/// it runs, and the lock would stay with that copy.
+struct Lock(File);
+
+impl Lock {
+    fn of(file: File) -> io::Result<Self> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 impl FrameReader {
     pub fn open(folder: &Path, name: &str) -> Result<Self, ChannelError> {
-        let file = open(&path(folder, name)?)?;
-        file.try_lock().map_err(io::Error::from)?;
-        let region = Region::open(&file)?;
+        let lock = Lock::of(open(&path(folder, name)?)?)?;
+        let region = Region::open(&lock.0)?;
         // No previous reader is alive. Discard any pin left by a crashed peer.
         region.control().holding.store(NONE, SeqCst);
-        Ok(Self { region, last: 0, _lock: file })
+        Ok(Self { region, last: 0, _lock: lock })
     }
 
     /// Return the newest publication once, skipping superseded frames.
@@ -289,5 +305,23 @@ impl FrameReader {
 impl Drop for FrameReader {
     fn drop(&mut self) {
         self.region.control().holding.store(NONE, SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reader_that_is_gone_makes_room_for_the_next_even_while_a_copy_of_its_handle_lives() {
+        let folder = std::env::temp_dir();
+        let name = format!("gone-{}", std::process::id());
+        let _writer = FrameWriter::create(&folder, &name, 1, 1).unwrap();
+        let reader = FrameReader::open(&folder, &name).unwrap();
+        let copy = reader._lock.0.try_clone().unwrap();
+        assert!(FrameReader::open(&folder, &name).is_err());
+        drop(reader);
+        FrameReader::open(&folder, &name).unwrap();
+        drop(copy);
     }
 }
