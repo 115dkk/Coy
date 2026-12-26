@@ -49,7 +49,7 @@ fn apply(target: &mut Value, patch: &Value) {
     let Some(fields) = target.as_object_mut() else { return };
     for (name, change) in changes {
         if change.is_null() {
-            fields.remove(name);
+            fields.shift_remove(name);
         } else {
             apply(fields.entry(name.clone()).or_insert(Value::Null), change);
         }

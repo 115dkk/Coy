@@ -181,7 +181,7 @@ impl mixdog_reach::Core for Around {
         self.files.lock().unwrap().push((association.to_owned(), stream));
     }
 
-    fn is_over_cable(&self, _: IpAddr, _: IpAddr) -> bool {
+    fn is_over_cable(&self, _: &mixdog_rt::InLane<mixdog_rt::InteractiveIo>, _: IpAddr, _: IpAddr) -> bool {
         *self.cable.lock().unwrap()
     }
     fn interfaces(&self) -> Vec<(IpAddr, u8)> {
