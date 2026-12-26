@@ -440,7 +440,7 @@ mod tests {
         client.write_all(b"CONNECT localhost:8001 HTTP/1.1\r\nHost: localhost:8001\r\n\r\n").unwrap();
         let mut reply = String::new();
         client.read_to_string(&mut reply).unwrap();
-        assert!(reply.starts_with("HTTP/1.1 403 Forbidden\r\nCoy-Why: home\r\n"));
+        assert!(reply.starts_with("HTTP/1.1 421 Misdirected Request\r\nCoy-Why: home\r\n"));
         assert!(reply.contains("\r\nCoy-Elsewhere: 1\r\n"));
         assert_eq!(link.proxy.reason(&Url::parse("https://localhost:8002").unwrap()), None);
         let url = Url::parse("https://localhost:8001").unwrap();
