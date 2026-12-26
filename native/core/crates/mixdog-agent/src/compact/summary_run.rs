@@ -14,7 +14,7 @@ use mixdog_core_api::domain::provider::Content;
 use mixdog_core_api::domain::provider::Usage;
 
 use super::conversation::SummaryTrimPlan;
-use super::conversation::trim_summary_history_to_target;
+use super::conversation::trim_summary_history;
 use super::estimate::MessageMeter;
 use super::execution_tail::MessageRows;
 use super::fresh::FreshContext;
@@ -25,11 +25,11 @@ use super::summary::EnforcedSummary;
 use super::summary::HandoffMeta;
 use super::summary::bound_summary_tokens;
 use super::summary::build_compaction_prompt_with_budget;
-use super::summary::enforce_compact_summary_schema;
 use super::summary::enforce_compact_summary_update;
 use super::summary::extract_response_text;
 use super::summary::fit_compaction_prompt_with_budget;
 use super::summary::fit_generated_handoff_message;
+use super::summary_schema::complete_when_cut;
 use crate::env::CompactError;
 use crate::env::CompactRoute;
 use crate::env::SummaryRouteUsed;
@@ -286,12 +286,6 @@ fn natural_summary_stop(stop: Option<&StopReason>) -> bool {
     matches!(stop, None | Some(StopReason::EndTurn | StopReason::StopSequence)) || matches!(stop, Some(StopReason::Other(value)) if value == "stop")
 }
 
-/// On the warm-fork path, a length-limited answer can still supply a handoff (repaired if it has text,
-/// or falling back to an isolated request as `"empty"` when it has none).
-fn usable_fork_stop(stop: Option<&StopReason>) -> bool {
-    natural_summary_stop(stop) || is_output_limit(stop)
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum RejectionKind {
     ToolCall,
@@ -487,17 +481,11 @@ fn accept_isolated_summary(
     Ok(enforce_compact_summary_update(&raw, previous, source, &tail))
 }
 
-/// A fork answer that is a tool call, or empty after a usable stop, has already fallen back to the isolated request.
-fn accept_fork_summary(
-    response: &SummaryResponse,
-    source: &[AgentMessage],
-    active_request: Option<&str>,
-) -> Result<EnforcedSummary, (RejectionKind, SummaryFailure)> {
-    if !usable_fork_stop(response.stop.as_ref()) {
-        return Err((RejectionKind::UnnaturalStop, SummaryFailure::Failed(rejected(response, "the answer did not end naturally"))));
-    }
+/// A fork answer that is a tool call, empty, or cut off by the output limit has already fallen back.
+fn accept_fork_summary(text: &str, source: &[AgentMessage], active_request: Option<&str>) -> EnforcedSummary {
+    let previous = source.iter().find(|m| crate::project::is_summary_message(m)).map(AgentMessage::text);
     let tail: Vec<AgentMessage> = active_request.into_iter().map(AgentMessage::user).collect();
-    Ok(enforce_compact_summary_schema(&extract_response_text(&response.text), source, &tail))
+    enforce_compact_summary_update(text, previous.as_deref(), source, &tail)
 }
 
 fn add_usage(total: Option<Usage>, add: Option<&Usage>) -> Option<Usage> {
@@ -545,6 +533,8 @@ pub struct HandoffInput<'a> {
     pub input_budget_tokens: u64,
     /// `None`: the model's own output limit.
     pub max_output_tokens: Option<u64>,
+    /// The length the summary is asked for ([`super::sizes::CompactSizes::summary`]).
+    pub summary_tokens: u64,
     pub fast: bool,
     /// Active user request passed as orientation, and to schema repair.
     pub active_request: Option<&'a str>,
@@ -593,7 +583,8 @@ struct CallBudgets {
     output_budget: u64,
 }
 
-fn call_budgets(base_input_budget: u64, budget: u64, window_bound: Option<WindowBound>, max_output_tokens: Option<u64>, previous: Option<&str>) -> CallBudgets {
+fn call_budgets(base_input_budget: u64, budget: u64, window_bound: Option<WindowBound>, input: &HandoffInput<'_>, previous: Option<&str>) -> CallBudgets {
+    let max_output_tokens = input.max_output_tokens;
     let prev_tokens = previous.map_or(0, mixdog_js::token_estimate::estimate_tokens);
     let (input_budget, reserved_output) = match window_bound {
         Some(wb) => {
@@ -610,7 +601,7 @@ fn call_budgets(base_input_budget: u64, budget: u64, window_bound: Option<Window
         }
     };
     let call_budget = ((input_budget as f64) * COMPACTION_PROMPT_HEADROOM).floor() as u64;
-    let mut output_budget = reserved_output.min(budget);
+    let mut output_budget = reserved_output.min(budget).min(input.summary_tokens);
     if let Some(cap) = max_output_tokens {
         output_budget = output_budget.min(cap);
     }
@@ -1109,7 +1100,7 @@ async fn generate_antigravity_folded_summary(
                 run.input.active_request,
             )
         } else {
-            let wb = call_budgets(run.base, run.budget, run.window_bound, run.input.max_output_tokens, carried.as_deref());
+            let wb = call_budgets(run.base, run.budget, run.window_bound, run.input, carried.as_deref());
             let full_scaffold = scaffold_metrics(run.meter, carried.as_deref(), run.input.active_request, wb.output_budget);
             let limits_for = |ceilings: Option<RetryCeilings>| FoldLimits {
                 token_limit: ceilings.map_or(wb.call_budget, |rc| wb.call_budget.min(rc.token_limit)),
@@ -1235,8 +1226,9 @@ pub async fn generate_fresh_handoff_summary(ctx: &FreshContext<'_>, messages: &[
 }
 
 /// Isolated summary on a route: one request by default, or sequential window folding on Antigravity CLI when the
-/// prompt exceeds its single-block byte cap. A history that does not fit the route's token window fails before
-/// anything is sent, unless `trim_oldest` trims older records.
+/// prompt exceeds its single-block byte cap. It reads no cached prefix, so the old tool results in
+/// `trim_plan` go to it cut. A history that does not fit the route's token window fails before anything is sent, unless
+/// `trim_oldest` cuts more recent ones too and then leaves out the oldest records.
 #[allow(clippy::too_many_arguments, reason = "internal isolated summary call wiring")]
 async fn generate_fresh_handoff_summary_inner(
     ctx: &FreshContext<'_>,
@@ -1268,21 +1260,20 @@ async fn generate_fresh_handoff_summary_inner(
             unsent: true,
         });
     }
-    let b = call_budgets(base, budget, window_bound, input.max_output_tokens, previous.as_deref());
+    let b = call_budgets(base, budget, window_bound, input, previous.as_deref());
     let live_trim_plan = trim_plan.and_then(|plan| plan.remap_for_live(messages.len(), source.live_input_indices.as_deref()));
-    let trim_target = b.call_budget;
-    let trimmed =
-        trim_summary_history_to_target(meter, &head, previous.as_deref(), input.active_request, trim_target, Some(b.output_budget), live_trim_plan.as_ref());
+    let trim_target = trim_oldest.then_some(b.call_budget);
+    let trimmed = trim_summary_history(meter, &head, previous.as_deref(), input.active_request, trim_target, Some(b.output_budget), live_trim_plan.as_ref());
     let active_head = trimmed.messages.as_ref();
     if trimmed.trimmed_records > 0 {
         mixdog_rt::turn_trace!(
-            "[compact] summary-input-trimmed session={} route={} trimmed_records={} before_est_tokens={} after_est_tokens={} target_est_tokens={}",
+            "[compact] summary-input-trimmed session={} route={} trimmed_records={} before_est_tokens={} after_est_tokens={} call_budget={}",
             session_label(log.session),
             route_label(log.step, input.provider_name, input.model),
             trimmed.trimmed_records,
             trimmed.before_tokens,
             trimmed.after_tokens,
-            trim_target,
+            b.call_budget,
         );
     }
     if let Some(prompt_byte_limit) = antigravity_prompt_byte_limit(input.provider_name) {
@@ -1386,6 +1377,10 @@ pub trait ForkSource: Send + Sync {
     fn request(&self) -> Option<ForkRequest>;
     /// Sends the forked request on `route`. Cancel-safe.
     async fn send(&self, route: &SummaryRoute) -> Result<SummaryResponse, SummaryFailure>;
+    /// The same fork asking for a shorter summary ([`SHORTER_SUMMARY_REQUEST`]), after an answer the output limit cut off.
+    async fn send_shorter(&self, _route: &SummaryRoute) -> Result<SummaryResponse, SummaryFailure> {
+        Err(SummaryFailure::NotSent)
+    }
 }
 
 pub enum Forked {
@@ -1432,7 +1427,8 @@ pub fn restated_usage(mut usage: Usage, from_excludes_cache: bool, to_excludes_c
 
 /// Summarizes through a fork of the session's cached request. A fork that
 /// cannot run, errors, answers with a tool call or yields no summary text falls back, and one that reached the
-/// route says so: the route has had its request. A terminal refusal does not fall back.
+/// route says so: the route has had its request. A terminal refusal does not fall back. An answer cut off by the output
+/// limit with a section missing is asked for once more, shorter, on the same cached request.
 pub async fn summarize_on_shared_prefix(fork: &dyn ForkSource, route: &SummaryRoute, conversation_input: &[AgentMessage]) -> Result<Forked, SummaryFailure> {
     summarize_on_shared_prefix_inner(fork, route, conversation_input, None, None, None).await
 }
@@ -1489,34 +1485,72 @@ async fn summarize_on_shared_prefix_inner(
             return Ok(Forked::Fallback { reason: "error", spent: None, sent, message });
         }
     };
-    log_spend(spent, &response, (route.step.name(), &route.provider_name, &route.model, true), route.fast, None, request.cache_strategy.clone(), started);
-    let fall_back = |kind: RejectionKind, reason: &'static str| -> Result<Forked, SummaryFailure> {
-        log_summary_rejected(session, route.step.name(), Some(&route.provider_name), &route.model, RequestKind::Fork, kind, &response);
-        log_route_fallback(session, route.step.name(), Some(&route.provider_name), &route.model, RequestKind::Fork, FailureReason::Rejected(kind).as_str());
-        Ok(Forked::Fallback { reason, spent: ForkSpend::of(&response), sent: true, message: None })
+    let log_answer = |response: &SummaryResponse| {
+        log_spend(spent, response, (route.step.name(), &route.provider_name, &route.model, true), route.fast, None, request.cache_strategy.clone(), started);
     };
-    if response.tool_call {
-        return fall_back(RejectionKind::ToolCall, "tool_call");
+    let log_rejected = |kind: RejectionKind, response: &SummaryResponse| {
+        log_summary_rejected(session, route.step.name(), Some(&route.provider_name), &route.model, RequestKind::Fork, kind, response);
+    };
+    log_answer(&response);
+    let mut response = response;
+    let mut calls = 1;
+    let mut text = extract_response_text(&response.text);
+    if is_output_limit(response.stop.as_ref()) && !response.tool_call {
+        text = match complete_when_cut(&text) {
+            Some(complete) => complete,
+            None => {
+                log_rejected(RejectionKind::OutputLimit, &response);
+                let shorter = match fork.send_shorter(route).await {
+                    Ok(shorter) => shorter,
+                    Err(SummaryFailure::Aborted) => return Err(SummaryFailure::Aborted),
+                    Err(_) => return Ok(fork_fallback(session, route, RejectionKind::OutputLimit, "output_limit", &response)),
+                };
+                log_answer(&shorter);
+                calls = 2;
+                let usage = add_usage(add_usage(None, response.usage.as_ref()), shorter.usage.as_ref());
+                response = SummaryResponse { usage, ..shorter };
+                let text = extract_response_text(&response.text);
+                if is_output_limit(response.stop.as_ref()) {
+                    let Some(complete) = complete_when_cut(&text) else {
+                        log_rejected(RejectionKind::OutputLimit, &response);
+                        return Ok(fork_fallback(session, route, RejectionKind::OutputLimit, "output_limit", &response));
+                    };
+                    complete
+                } else {
+                    text
+                }
+            }
+        };
     }
-    if usable_fork_stop(response.stop.as_ref()) && extract_response_text(&response.text).is_empty() {
-        return fall_back(RejectionKind::EmptyOutput, "empty");
+    if !response.tool_call && !is_output_limit(response.stop.as_ref()) && !natural_summary_stop(response.stop.as_ref()) {
+        log_rejected(RejectionKind::UnnaturalStop, &response);
+        return Err(SummaryFailure::Failed(rejected(&response, "the answer did not end naturally")));
     }
-    let accepted = accept_fork_summary(&response, conversation_input, active_request).map_err(|(kind, failure)| {
-        log_summary_rejected(session, route.step.name(), Some(&route.provider_name), &route.model, RequestKind::Fork, kind, &response);
-        failure
-    })?;
+    for (rejected, kind, reason) in [(response.tool_call, RejectionKind::ToolCall, "tool_call"), (text.is_empty(), RejectionKind::EmptyOutput, "empty")] {
+        if rejected {
+            log_rejected(kind, &response);
+            return Ok(fork_fallback(session, route, kind, reason, &response));
+        }
+    }
+    let accepted = accept_fork_summary(&text, conversation_input, active_request);
     Ok(Forked::Generated(Generated {
         summary: accepted.summary,
         repaired: accepted.repaired,
         stop: response.stop,
         usage: response.usage,
         input_excludes_cache: response.input_excludes_cache,
-        calls: 1,
+        calls,
         mode: "shared-prefix",
         shared_prefix_fallback: None,
         duration_ms: elapsed_ms(started),
         ..Generated::default()
     }))
+}
+
+/// The route had its request in a fork that wrote no summary to accept.
+fn fork_fallback(session: Option<&str>, route: &SummaryRoute, kind: RejectionKind, reason: &'static str, response: &SummaryResponse) -> Forked {
+    log_route_fallback(session, route.step.name(), Some(&route.provider_name), &route.model, RequestKind::Fork, FailureReason::Rejected(kind).as_str());
+    Forked::Fallback { reason, spent: ForkSpend::of(response), sent: true, message: None }
 }
 
 pub struct SummarizeContext<'a> {
@@ -1529,6 +1563,8 @@ pub struct SummarizeContext<'a> {
     pub hard_budget_tokens: u64,
     /// The session's window, bounding the summary's output.
     pub context_window: u64,
+    /// The length the summary is asked for ([`super::sizes::CompactSizes::summary`]).
+    pub summary_tokens: u64,
     /// What the summary is written from (`conversation_summary_input`).
     pub conversation_input: &'a [AgentMessage],
     /// The active user request passed as orientation in the isolated request.
@@ -1627,6 +1663,7 @@ async fn isolated_on_route(
             reserve_tokens: cx.reserve_tokens,
             input_budget_tokens: input_budget,
             max_output_tokens: None,
+            summary_tokens: cx.summary_tokens,
             fast: route.fast,
             active_request: cx.active_request,
             call_timeout: Some(deadline(cx)),
@@ -1651,8 +1688,8 @@ fn written(route: SummaryRoute, mut done: Generated, prior_spend: Vec<ForkSpend>
 /// quota, unavailable, timed out, overflowing, or returns a refused/empty/truncated
 /// isolated answer fails that route and falls to the next distinct route;
 /// cancellation and non-route failures end the compaction immediately. When no route writes a
-/// summary from the whole history, each untouched route whose window was too small is tried in
-/// order with older read/grep bodies trimmed to its budget and then its oldest records omitted.
+/// summary from every record, each untouched route whose window was too small is tried in
+/// order with more recent read/grep bodies trimmed to its budget and then its oldest records omitted.
 pub async fn summarize_on_plan(cx: &SummarizeContext<'_>, plan: &Plan) -> Result<(RouteStep, Generated), CompactError> {
     summarize_on_plan_with_trim_plan(cx, plan, None).await
 }
@@ -1754,7 +1791,7 @@ pub(crate) async fn summarize_on_plan_with_trim_plan(
         } else {
             "cold_cache"
         };
-        match isolated_on_route(cx, &route, reason, false, None, &mut route_spend, session).await {
+        match isolated_on_route(cx, &route, reason, false, trim_plan, &mut route_spend, session).await {
             Ok(done) => return Ok(written(route, done, prior_spend)),
             Err(err) if matches!(err.failure, SummaryFailure::NextRoute(_) | SummaryFailure::Overflow(_)) => {
                 prior_spend.extend(route_spend);
@@ -2171,6 +2208,7 @@ mod tests {
                 compact_budget_tokens: 4_000,
                 hard_budget_tokens: 20_000,
                 context_window: 20_000,
+                summary_tokens: 6_000,
                 conversation_input: &messages,
                 active_request: None,
                 timeout_ms: None,
@@ -2267,6 +2305,7 @@ mod tests {
             compact_budget_tokens: 100_000,
             hard_budget_tokens: 714_285,
             context_window: 1_000_000,
+            summary_tokens: 6_000,
             conversation_input: &messages,
             active_request: None,
             timeout_ms: None,
@@ -2308,6 +2347,7 @@ mod tests {
             compact_budget_tokens: 2_000,
             hard_budget_tokens: 20_000,
             context_window: 20_000,
+            summary_tokens: 6_000,
             conversation_input: messages,
             active_request: None,
             timeout_ms: None,
@@ -2683,6 +2723,7 @@ mod tests {
             compact_budget_tokens: 100_000,
             hard_budget_tokens: 500_000,
             context_window: 500_000,
+            summary_tokens: 6_000,
             conversation_input: messages,
             active_request: None,
             timeout_ms: None,
@@ -2939,7 +2980,7 @@ mod tests {
             tail: TailContext { meter: &meter, rows: &RawRows, archive: &NoArchive, redactor: &NoRedaction, preview: true },
             attachments: &NoAttachments,
         };
-        let korean_carry = format!("KOREAN_CARRY_START {} KOREAN_CARRY_END", "한글지시사항".repeat(300));
+        let korean_carry = format!("KOREAN_CARRY_START {} KOREAN_CARRY_END", "한글지시사항".repeat(280));
         let prior = format!(
             "## Goal\n- korean carry\n\n## Constraints & Preferences\n- (none)\n\n## User Messages\n- {korean_carry}\n\n## Progress\n### Done\n- (none)\n\n### In Progress\n- (none)\n\n### Blocked\n- (none)\n\n## Key Decisions\n- (none)\n\n## Next Steps\n- (none)\n\n## Critical Context\n- (none)\n\n## Relevant Files\n- (none)"
         );
@@ -3113,6 +3154,80 @@ mod tests {
         async fn send(&self, _: &SummaryRoute) -> Result<SummaryResponse, SummaryFailure> {
             self.sends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Err((self.failure)())
+        }
+    }
+
+    /// A warm fork whose answers the output limit cuts off (`true`) or lets end; counts the requests for a shorter one.
+    struct CutFork {
+        answers: Mutex<VecDeque<(String, bool)>>,
+        shorter: std::sync::atomic::AtomicUsize,
+    }
+
+    impl CutFork {
+        fn new(answers: Vec<(String, bool)>) -> Self {
+            Self { answers: Mutex::new(answers.into()), shorter: Default::default() }
+        }
+
+        fn answer(&self) -> SummaryResponse {
+            let (text, cut) = self.answers.lock().unwrap().pop_front().expect("an answer");
+            let StepReply::Ok(response) = ok_response(text, 1_000, 500) else { unreachable!() };
+            SummaryResponse { stop: Some(if cut { StopReason::MaxTokens } else { StopReason::EndTurn }), ..response }
+        }
+    }
+
+    #[async_trait]
+    impl ForkSource for CutFork {
+        fn warm(&self) -> bool {
+            true
+        }
+        fn request(&self) -> Option<ForkRequest> {
+            Some(ForkRequest { provider_name: "p-main".into(), model: "main-m".into(), prompt_tokens: 1_000, shared_prefix_messages: 1, cache_strategy: None })
+        }
+        async fn send(&self, _: &SummaryRoute) -> Result<SummaryResponse, SummaryFailure> {
+            Ok(self.answer())
+        }
+        async fn send_shorter(&self, _: &SummaryRoute) -> Result<SummaryResponse, SummaryFailure> {
+            self.shorter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(self.answer())
+        }
+    }
+
+    /// The end of a summary is its open work and next steps: an answer cut before them is asked for once more, shorter, and
+    /// never accepted with a section missing.
+    #[tokio::test]
+    async fn a_fork_answer_cut_by_the_output_limit_is_kept_only_when_every_section_is_there() {
+        let input = [AgentMessage::user("go")];
+        let route = main_route(Arc::new(QueueSender::new(vec![]))).route();
+        let whole = valid_summary("ALL");
+        let missing = whole.split("## Next Steps").next().expect("a head").to_owned();
+        let in_last_line = format!("{whole}\n- src/half");
+        let short = || (valid_summary("SHORT"), false);
+        let files_first = |end: &str| {
+            let (before, rest) = whole.split_once("## Next Steps").expect("next steps");
+            format!("{before}## Relevant Files\n- src/a.rs\n\n## Next Steps{}{end}", rest.split("## Relevant Files").next().expect("the rest"))
+        };
+        let swapped =
+            files_first("").replace("## Next Steps\n- (none)\n\n## Critical Context\n- (none)", "## Critical Context\n- (none)\n\n## Next Steps\n- (none)");
+
+        for (answers, shorter, summary) in [
+            (vec![(in_last_line, true)], 0, Some(whole.clone())),
+            (vec![(missing.clone(), true), short()], 1, Some(valid_summary("SHORT"))),
+            (vec![(missing.clone(), true), (missing, true)], 1, None),
+            (vec![(files_first("- the core ru"), true), short()], 1, Some(valid_summary("SHORT"))),
+            (vec![(format!("{swapped}\n- then push the br"), true), short()], 1, Some(valid_summary("SHORT"))),
+            (vec![(format!("{whole}\n```\nsrc/a.rs\nsrc/half"), true), short()], 1, Some(valid_summary("SHORT"))),
+            (vec![(format!("{whole}\n\n## Permissions\n- user: never pu"), true), short()], 1, Some(valid_summary("SHORT"))),
+        ] {
+            let fork = CutFork::new(answers);
+            match summarize_on_shared_prefix(&fork, &route, &input).await.expect("no abort") {
+                Forked::Generated(got) => {
+                    assert_eq!(Some(got.summary), summary);
+                    assert_eq!(got.calls as usize, 1 + shorter);
+                    assert_eq!(got.usage.expect("usage").output_tokens as usize, 500 * (1 + shorter), "both answers are paid for");
+                }
+                Forked::Fallback { reason, sent, .. } => assert_eq!((reason, sent, summary), ("output_limit", true, None)),
+            }
+            assert_eq!(fork.shorter.load(std::sync::atomic::Ordering::SeqCst), shorter);
         }
     }
 

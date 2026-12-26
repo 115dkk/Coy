@@ -18,6 +18,7 @@ use mixdog_agent::limits::CompactionGuard;
 use mixdog_agent::limits::STOP_CONTINUATION_LIMIT;
 use mixdog_agent::limits::TurnLimits;
 use mixdog_agent::message::Source;
+use mixdog_agent::response::Termination;
 use mixdog_core_run::run_host::progress::RunProgress;
 use mixdog_core_session::session::goal_reminder::GoalReminder;
 use mixdog_core_session::session::prompt_notice::CarriedNotice;
@@ -47,6 +48,7 @@ fn final_reply_save_failed(err: &RunError) -> RunOutcome {
     let (cause, message) = match err {
         RunError::Closed => ("closed", "The turn's final reply could not be saved because the session closed."),
         RunError::NotApplied => ("not_applied", "The turn's final reply could not be saved."),
+        RunError::DiskFull => return super::drive::disk_full_stopped(json!({})),
         RunError::Cancelled => ("cancelled", "The turn's final reply was cancelled before it could be saved."),
     };
     let payload = mixdog_agent::env::NoticePayload::new("acp-save-failed").param("subject", "final_reply").param("cause", cause);
@@ -246,7 +248,7 @@ pub(super) fn input_from_steers(steers: &[SteerInput], extras: &[String]) -> Val
             (None, Some(label)) => Some(label.to_owned()),
             (None, None) => None,
         };
-        let content = if is_typed_prompt(steer) { mixdog_agent::project::with_steering_note_value(&steer.content) } else { steer.content.clone() };
+        let content = mixdog_agent::project::steer_value(&steer.content, is_typed_prompt(steer), steer.mode);
         match &content {
             Value::String(text) => {
                 if !text.is_empty() {
@@ -737,6 +739,8 @@ struct PreparedOutside {
     total_iterations: u32,
     completed_rounds: u32,
     took_model_notice_this_round: bool,
+    /// Set while nothing but the runtime's notices asked anything of the turn, and no round of it said anything.
+    notice_turn: Option<mixdog_agent::notice_turn::NoticeTurn>,
 }
 
 enum OutsideRoundStep {
@@ -1151,6 +1155,8 @@ async fn prepare_outside(outside: Outside) -> Result<Box<PreparedOutside>, Outsi
     );
     let held = Arc::new(std::sync::atomic::AtomicUsize::new(stored_ids.len()));
     let (stopped_item, ended_input) = (input_item.clone(), input_body.clone());
+    let input_rows = std::iter::once(&input_body).chain(committed_after_input.iter().map(|(_, row)| row));
+    let notice_turn = mixdog_agent::notice_turn::NoticeTurn::started_by(input_rows, mixdog_agent::notice_turn::owes_report(&header));
     let tail_reminder = tail.unwrap_or_else(|| super::super::tail::session_tail_reminder(super::super::tail::tail_context(&header, || None)));
     let system = system_messages(&header);
     let asked_at = clock.now_ms();
@@ -1260,6 +1266,7 @@ async fn prepare_outside(outside: Outside) -> Result<Box<PreparedOutside>, Outsi
         total_iterations: 0,
         completed_rounds: 0,
         took_model_notice_this_round: false,
+        notice_turn,
     }))
 }
 
@@ -1438,6 +1445,9 @@ impl PreparedOutside {
         self.completed_rounds += 1;
         self.total_tool_calls += result.tool_calls_total;
         self.total_iterations += result.iterations.max(1);
+        if !result.content.trim().is_empty() {
+            self.notice_turn = None;
+        }
         if !result.content.trim().is_empty() && result.tool_calls_total == 0 && result.stop_reason.as_deref() != Some("refusal") {
             self.compaction_guard.record_progress();
         }
@@ -1524,6 +1534,7 @@ impl PreparedOutside {
                 }
             }
         }
+        self.notice_turn = None;
         self.current_input = input_from_steers(permit.inputs(), &extras);
         self.pending_terminal = Some(PendingTerminalSteers { permit, skill_rows: pending_skill_rows });
         Err(OutsideRoundStep::Continue(self))
@@ -1757,6 +1768,9 @@ impl PreparedOutside {
     fn finish_completed(self: Box<Self>, mut result: Box<mixdog_agent::agent_tool::flow::seams::TurnResult>) -> OutsideRoundStep {
         result.tool_calls_total = self.total_tool_calls;
         result.iterations = self.total_iterations;
+        if self.notice_turn.is_some() && result.termination.is_none() && result.stop_reason.as_deref() == Some("end_turn") {
+            result.termination = Some(Termination::Quiet);
+        }
         OutsideRoundStep::Finish(self, RunOutcome::Completed(result))
     }
 
@@ -1904,10 +1918,12 @@ async fn finish_outside_turn(completion: OutsideCompletion, outcome: RunOutcome)
     hints.finish().await;
     // The guard state that outlives one turn lives on the session record, as the loop leaves it, and so does the turn's
     // result as its owner gets it: the last text the turn committed, empty when it committed none, so an earlier turn's
-    // rows are not read in its place. A turn that did not finish leaves none, so the stored readers fall back to the rows.
+    // rows are not read in its place. A turn that did not finish leaves none, so the stored readers fall back to the rows. One
+    // that ended quietly leaves the result before it.
     let mut set = outliving(&calls, guards.as_ref());
     let mut unset = Vec::new();
     match &outcome {
+        RunOutcome::Completed(result) if result.termination == Some(Termination::Quiet) => {}
         RunOutcome::Completed(result) => {
             let said = result.report_content.as_deref().unwrap_or(&result.content);
             set.insert("lastHandoff".to_owned(), Value::String(redactor.redact_text(said)));

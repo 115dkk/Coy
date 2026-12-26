@@ -145,6 +145,15 @@ pub struct Worktrees {
     activity: Option<Arc<crate::worktree::activity::Activity>>,
     cleanups: Vec<Arc<dyn crate::worktree::removal::RootCleanup>>,
     sizes: Arc<crate::worktree::disk::SizeCache>,
+    freed: Arc<std::sync::atomic::AtomicU64>,
+    folder_users: std::sync::Mutex<Option<Arc<dyn crate::worktree::idle::FolderUsers>>>,
+    looked: crate::worktree::looked::Looked,
+    /// How many checkouts the idle limits had git and the files asked of.
+    #[cfg(test)]
+    pub(crate) looks: std::sync::atomic::AtomicUsize,
+    /// How many were searched for reproducible folders.
+    #[cfg(test)]
+    pub(crate) searches: std::sync::atomic::AtomicUsize,
 }
 
 /// The public shape of a record.
@@ -256,6 +265,11 @@ pub(crate) fn is_snapshot(record: &WorktreeRecord) -> bool {
     record.extra.get("kind").and_then(Value::as_str) == Some("snapshot")
 }
 
+/// The user asked to keep it: no automatic removal takes it.
+pub(crate) fn is_pinned(record: &WorktreeRecord) -> bool {
+    record.extra.get("pinned") == Some(&Value::Bool(true))
+}
+
 /// The snapshot `holder` made in transaction `tx`.
 fn is_snapshot_of(record: &WorktreeRecord, holder: &str, tx: &str) -> bool {
     is_snapshot(record)
@@ -327,13 +341,51 @@ impl Worktrees {
             activity: None,
             cleanups: Vec::new(),
             sizes: Arc::default(),
+            freed: Arc::default(),
+            folder_users: std::sync::Mutex::new(None),
+            looked: Default::default(),
+            #[cfg(test)]
+            looks: Default::default(),
+            #[cfg(test)]
+            searches: Default::default(),
             scm,
             data_dir,
         }
     }
 
+    pub(crate) fn looked(&self) -> &crate::worktree::looked::Looked {
+        &self.looked
+    }
+
     pub(crate) fn sizes(&self) -> &Arc<crate::worktree::disk::SizeCache> {
         &self.sizes
+    }
+
+    /// The bytes every deletion of this process freed so far.
+    pub fn freed_bytes(&self) -> u64 {
+        self.freed.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub(crate) fn freed(&self) -> &std::sync::atomic::AtomicU64 {
+        &self.freed
+    }
+
+    /// Who is asked for a checkout's folder before a cleanup takes it.
+    pub fn set_folder_users(&self, users: Arc<dyn crate::worktree::idle::FolderUsers>) {
+        *self.folder_users.lock().expect("folder users") = Some(users);
+    }
+
+    pub(crate) fn folder_users(&self) -> Option<Arc<dyn crate::worktree::idle::FolderUsers>> {
+        self.folder_users.lock().expect("folder users").clone()
+    }
+
+    /// Every id in use, lowercase, those of retired worktrees included: their folder and branch come back under it.
+    async fn taken_ids(&self, cancel: &CancellationToken) -> Result<HashSet<String>, ScmFailure> {
+        self.with_registry(cancel, |r| {
+            let retired = r.retired()?.into_iter().map(|entry| entry.record.id.to_lowercase());
+            Ok(r.read()?.into_keys().map(|id| id.to_lowercase()).chain(retired).collect())
+        })
+        .await
     }
 
     /// A host cleanup that runs when a folder is removed (desktop terminals, caches keyed by it).
@@ -531,7 +583,7 @@ impl Worktrees {
                 let key = format!("{prefix}{name}").to_lowercase();
                 branches.contains(&key) || branches.iter().any(|b| b.starts_with(&format!("{key}/")))
             };
-            let ids: HashSet<String> = self.all(cancel).await?.into_iter().map(|r| r.id.to_lowercase()).collect();
+            let ids = self.taken_ids(cancel).await?;
             let slug = names::unique_slug(&names::slug_from_hint(&request.name_hint), |candidate| {
                 ids.contains(&candidate.to_lowercase()) || taken(candidate) || root.join(candidate).exists()
             });
@@ -696,7 +748,15 @@ impl Worktrees {
             }
             // An earlier attempt of this session never finished (or its removal was interrupted): complete that first.
             let (removed, remaining) = if record.state == "deleting" {
-                let deletion = self.finish_deletion(&mut record, cancel).await?;
+                // An interrupted automatic removal whose checkout is still there leaves this session its worktree.
+                let settled = if Self::is_automatic(&record) { self.settle_automatic(&mut record, cancel).await? } else { None };
+                if record.state == "ready" {
+                    return self.settled(record, request, cancel).await.map(Some);
+                }
+                let deletion = match settled {
+                    Some(deletion) => deletion,
+                    None => self.finish_deletion(&mut record, cancel).await?,
+                };
                 (deletion.removed, deletion.remaining)
             } else {
                 self.rollback_record(&mut record, None, cancel).await?
@@ -843,7 +903,7 @@ impl Worktrees {
         if let Some(found) = self.all(cancel).await?.into_iter().find(|r| r.repo_common_dir == common && is_snapshot_of(r, holder_id, tx_id)) {
             return Ok(found);
         }
-        let ids: HashSet<String> = self.all(cancel).await?.into_iter().map(|r| r.id.to_lowercase()).collect();
+        let ids = self.taken_ids(cancel).await?;
         let root = names::managed_root(&self.data_dir, &facts.common_dir);
         // The same size preflight as a branch worktree, before anything is made.
         let settings = self.current_settings().await;
@@ -929,7 +989,16 @@ impl Worktrees {
         if !dirty.is_empty() {
             return Err(errors::dirty_files(record.id.clone(), dirty));
         }
-        let unmerged = self.checkout_unmerged_count(record, cancel).await?;
+        // An include item this checkout has the last one of: replaced here, or changed or gone in the project.
+        let items = self.include_roots(record);
+        if !items.is_empty() {
+            let mut last = self.automatic_keep_paths(record, false, cancel).await?.work();
+            last.retain(|path| items.iter().any(|item| crate::worktree::measure::covered_by(item, path)));
+            if !last.is_empty() {
+                return Err(errors::dirty_files(record.id.clone(), last));
+            }
+        }
+        let unmerged = self.checkout_unmerged(record, cancel).await?.1.len() as u64;
         if unmerged > 0 {
             return Err(errors::unmerged_commits(record.id.clone(), record.branch.clone(), record.merge_target.clone(), unmerged));
         }

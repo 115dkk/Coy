@@ -53,6 +53,7 @@ fn pushing_names_keeps_each_once_in_arrival_order() {
 }
 
 mod unloading {
+    mod held_list;
     mod plugins;
 
     use std::sync::Mutex;
@@ -364,6 +365,7 @@ mod unloading {
             plugins: Arc::new(crate::run_host::session_plugins::tests::Everybody),
             tool_host,
             clock: Arc::new(Now),
+            sent_prefix: Arc::new(crate::run_host::sent_list::ByLastSend(Arc::new(Now))),
             threads,
             messages: Arc::new(NoMessages),
             live: Arc::new(NoneLive),
@@ -1111,6 +1113,7 @@ mod unloading {
             plugins: Arc::new(crate::run_host::session_plugins::tests::Everybody),
             tool_host: Arc::new(NoHost),
             clock: Arc::new(Now),
+            sent_prefix: Arc::new(crate::run_host::sent_list::ByLastSend(Arc::new(Now))),
             threads: store,
             messages: Arc::new(NoMessages),
             live: Arc::new(NoneLive),
@@ -1294,11 +1297,33 @@ mod unloading {
         assert!(header_tool_names(&after, "tools").iter().any(|n| n == "memory"), "{:?}", after["tools"]);
     }
 
+    /// A fork's prompt and tools are composed before anything of it is stored. The reasoning of the rows it continues was made
+    /// on its source's prefix: it is rebound at the first turn only when that prefix moved.
     #[tokio::test]
-    async fn warm_turn_harness_toggle_updates_tools_and_prompt_while_unchanged_skips_rebuild() {
+    async fn a_fork_composed_before_it_is_stored_owes_a_rebind_only_when_its_prefix_moved() {
+        let store = Arc::new(Store(Mutex::new(Header::new())));
+        let gates = ScriptedGates::new(GateSnapshot::default());
+        let pool = vec![stub_tool("read"), stub_tool("grep"), stub_tool("memory")];
+        let host = host_with_harness(store.clone(), RecordingPrompt::new(), gates.clone(), pool);
+        let lead_header: Header = json!({ "toolMode": "lead", "callerDisallowedTools": [] }).as_object().cloned().unwrap();
+        let source = host.seed_imported(&ThreadId::from("t-source"), &lead_header).await.unwrap();
+        let fork = ThreadId::from("t-fork");
+        let same = host.compose_unstored(&fork, source.clone()).await.unwrap();
+        assert_eq!(prefix(&same), prefix(&source));
+        assert!(same.get("thinkingRebindPending").is_none());
+        gates.set(GateSnapshot { loading: [("memory".to_owned(), ToolLoading::Eager)].into(), ..GateSnapshot::default() });
+        let moved = host.compose_unstored(&fork, source).await.unwrap();
+        assert!(header_tool_names(&moved, "tools").iter().any(|n| n == "memory"), "{:?}", moved["tools"]);
+        assert_eq!(moved["thinkingRebindPending"], json!(true));
+        assert!(store.0.lock().unwrap().is_empty(), "nothing of it is written");
+    }
+
+    #[tokio::test]
+    async fn an_unsent_harness_toggle_updates_tools_and_prompt_while_unchanged_skips_rebuild() {
         let schema = json!({ "type": "object", "properties": {} });
         let doc = |name: &str| json!({ "name": name, "description": format!("{name}."), "inputSchema": schema });
         let initial = compacted(json!({
+            "lastProviderSendAt": 0,
             "toolMode": "lead",
             "callerDisallowedTools": [],
             "disallowedTools": [],
@@ -1343,24 +1368,6 @@ mod unloading {
         let restored = store.0.lock().unwrap().clone();
         assert!(header_tool_names(&restored, "tools").iter().any(|n| n == "grep"), "{:?}", restored["tools"]);
         assert!(restored.get("harnessDisabledTools").is_none());
-
-        // `snapshot_tools` also filters `harnessDisabledTools` and maps fetch transports under `web_fetch`.
-        let def = |name: &str| mixdog_core_api::domain::provider::ToolDefinition {
-            name: name.into(),
-            description: String::new(),
-            input_schema: Value::Null,
-            defer_loading: false,
-            freeform: None,
-        };
-        let hdr: Header = json!({ "harnessDisabledTools": ["grep", "web_fetch", "load_tool"] }).as_object().cloned().unwrap();
-        let snap = crate::run_host::context_world::snapshot_tools(
-            &hdr,
-            vec![def("read"), def("grep"), def("web_fetch"), def("local_fetch"), def("image_fetch"), def("load_tool")],
-            Vec::new(),
-            "anthropic",
-        );
-        let kept: Vec<&str> = snap.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(kept, ["read", "load_tool"]);
     }
 
     /// The gate a session's own switch is.
@@ -1456,10 +1463,11 @@ mod unloading {
     }
 
     #[tokio::test]
-    async fn warm_turn_harness_fold_preserves_independent_denials_and_retries_after_failure() {
+    async fn an_unsent_harness_fold_preserves_independent_denials_and_retries_after_failure() {
         let schema = json!({ "type": "object", "properties": {} });
         let doc = |name: &str| json!({ "name": name, "description": format!("{name}."), "inputSchema": schema });
         let initial = compacted(json!({
+            "lastProviderSendAt": 0,
             "toolMode": "lead",
             "callerDisallowedTools": [],
             "disallowedTools": ["git"],
@@ -1534,6 +1542,7 @@ mod unloading {
         let doc = |name: &str| json!({ "name": name, "description": format!("{name}."), "inputSchema": schema });
         for identity in [true, false] {
             let mut initial = compacted(json!({
+                "lastProviderSendAt": 0,
                 "owner": "agent",
                 "provider": "openai-oauth",
                 "model": "m",
@@ -1768,6 +1777,7 @@ mod unloading {
             plugins: Arc::new(crate::run_host::session_plugins::tests::Everybody),
             tool_host: Arc::new(NoHost),
             clock: Arc::new(Now),
+            sent_prefix: Arc::new(crate::run_host::sent_list::ByLastSend(Arc::new(Now))),
             threads: store.clone(),
             messages: Arc::new(NoMessages),
             live: Arc::new(NoneLive),
@@ -1907,6 +1917,7 @@ mod unloading {
             plugins: Arc::new(crate::run_host::session_plugins::tests::Everybody),
             tool_host: Arc::new(NoHost),
             clock: Arc::new(Now),
+            sent_prefix: Arc::new(crate::run_host::sent_list::ByLastSend(Arc::new(Now))),
             threads: store.clone(),
             messages: Arc::new(NoMessages),
             live: Arc::new(NoneLive),
@@ -2152,6 +2163,7 @@ mod unloading {
             plugins: Arc::new(crate::run_host::session_plugins::tests::Everybody),
             tool_host: Arc::new(NoHost),
             clock: Arc::new(Now),
+            sent_prefix: Arc::new(crate::run_host::sent_list::ByLastSend(Arc::new(Now))),
             threads: Arc::new(Store(Mutex::new(Header::new()))),
             messages: Arc::new(NoMessages),
             live: Arc::new(NoneLive),
@@ -2792,6 +2804,7 @@ mod mcp_startup {
             plugins: Arc::new(crate::run_host::session_plugins::tests::Everybody),
             tool_host: Arc::new(PlainSurfaceHost),
             clock: Arc::new(Now),
+            sent_prefix: Arc::new(crate::run_host::sent_list::ByLastSend(Arc::new(Now))),
             threads: late_threads.clone(),
             messages: Arc::new(NoMessages),
             live: Arc::new(NoneLive),

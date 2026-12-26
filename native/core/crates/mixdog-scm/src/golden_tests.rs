@@ -198,7 +198,7 @@ pub(crate) fn engine_scratch() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("mixdog-scm-test-{}-{nanos}", std::process::id()))
 }
 
-fn scm() -> std::sync::Arc<Scm> {
+pub(crate) fn scm() -> std::sync::Arc<Scm> {
     Scm::new(TestProcesses::shared(), mixdog_rt::testing::tokens().maintenance_io, engine_scratch())
 }
 
@@ -993,7 +993,7 @@ async fn a_managed_worktree_is_created_refused_while_unmerged_then_merged_and_re
 }
 
 /// A store over a clean repository, holding one ready worktree for each `(session, name)`.
-async fn managed_worktrees<const N: usize>(
+pub(crate) async fn managed_worktrees<const N: usize>(
     owners: [(&str, &str); N],
 ) -> (
     tempfile::TempDir,
@@ -1023,8 +1023,8 @@ async fn managed_worktrees<const N: usize>(
     (guard, data, repo, worktrees, made.try_into().unwrap(), cancel)
 }
 
-const FIRST: (&str, &str) = ("s1", "first");
-const SECOND: (&str, &str) = ("s2", "second");
+pub(crate) const FIRST: (&str, &str) = ("s1", "first");
+pub(crate) const SECOND: (&str, &str) = ("s2", "second");
 
 #[tokio::test]
 async fn a_removal_is_decided_then_finished_and_keeps_work_reachable() {
@@ -1184,7 +1184,9 @@ async fn the_cleanup_pass_removes_unretained_work_but_not_what_a_job_or_a_stored
     use crate::worktree::maintenance::SessionSource;
     use crate::worktree::maintenance::ShellJob;
     use crate::worktree::settings::WorktreeSettings;
-    let (_guard, _data, _repo, worktrees, [first, second], cancel) = managed_worktrees([FIRST, SECOND]).await;
+    let (_guard, data, _repo, worktrees, [first, second], cancel) = managed_worktrees([FIRST, SECOND]).await;
+    // The notice before the first removal was given long ago.
+    std::fs::write(data.path().join("worktrees-v1/first-cleanup.json"), r#"{"noticedAt":0}"#).unwrap();
     let off = CleanupOptions { settings: Some(WorktreeSettings { auto_cleanup: false, ..WorktreeSettings::default() }), ..CleanupOptions::default() };
     // The final status check is bounded and a check that runs out is `busy`; the bound is lifted
     // so a slow `git status` on a loaded machine cannot turn the removal below into a `busy` keep.
@@ -1246,7 +1248,7 @@ async fn a_registered_recovery_store_keeps_its_worktree_through_a_restart_until_
     // The restart pass finds no stored session for it, but the retained record stops the removal.
     let sessions: std::sync::Arc<dyn SessionSource> = std::sync::Arc::new(Sessions { stored: Default::default(), jobs: Vec::new() });
     let options = CleanupOptions { settings: Some(crate::worktree::settings::WorktreeSettings::default()), ..CleanupOptions::default() };
-    let report = worktrees.reconcile_at_startup(&sessions, &options, &cancel).await.unwrap();
+    let report = worktrees.run_worktree_cleanup(&sessions, &options, &cancel).await.unwrap();
     assert!(
         report["errors"].as_array().unwrap().iter().any(|e| e["id"] == entry.id.as_str() && e["error"].as_str().unwrap().contains("Retained file recovery")),
         "{report}"
@@ -1274,7 +1276,7 @@ async fn a_registered_recovery_store_keeps_its_worktree_through_a_restart_until_
     worktrees.with_recovery_store(data.path(), &directory, RecoveryAction::Write, || async { Ok(()) }, &cancel).await.unwrap();
 }
 
-fn link_dir(target: &std::path::Path, link: &std::path::Path) {
+pub(crate) fn link_dir(target: &std::path::Path, link: &std::path::Path) {
     #[cfg(windows)]
     let made = std::os::windows::fs::symlink_dir(target, link).is_ok()
         || std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().is_ok_and(|o| o.status.success());
@@ -1343,20 +1345,35 @@ async fn a_snapshot_owned_by_another_session_is_refused_without_a_live_lease() {
     assert!(!path.exists());
 }
 
+/// A checkout someone linked shared folders into by hand goes, and what the links lead to keeps every file.
 #[tokio::test]
-async fn an_unrecorded_link_still_refuses_the_removal_and_nothing_is_deleted() {
+async fn a_checkout_linked_by_hand_goes_without_what_its_links_lead_to() {
+    let (_guard, data, _repo, worktrees, [entry], cancel) = managed_worktrees([FIRST]).await;
+    let (shared, checkout) = (data.path().join("main-node_modules"), std::path::PathBuf::from(&entry.path));
+    std::fs::create_dir_all(shared.join("pkg")).unwrap();
+    std::fs::write(shared.join("pkg/index.js"), "kept\n").unwrap();
+    let nested = checkout.join("apps").join("desktop");
+    std::fs::create_dir_all(&nested).unwrap();
+    for parent in [&checkout, &nested] {
+        link_dir(&shared, &parent.join("node_modules"));
+    }
+    let removed = worktrees.remove(&entry.id, true, Some("s1"), &cancel).await.unwrap();
+    assert_eq!(removed["removed"], true, "{removed}");
+    assert!(!checkout.exists());
+    assert_eq!(std::fs::read_to_string(shared.join("pkg/index.js")).unwrap(), "kept\n");
+}
+
+#[tokio::test]
+async fn an_unrecorded_link_is_unlinked_itself_and_the_removal_finishes() {
     let (_guard, data, _repo, worktrees, [entry], cancel) = managed_worktrees([FIRST]).await;
     let shared = data.path().join("elsewhere");
     std::fs::create_dir_all(&shared).unwrap();
     std::fs::write(shared.join("pkg.txt"), "kept\n").unwrap();
     link_dir(&shared, &std::path::Path::new(&entry.path).join("deps"));
-    let refused = worktrees.remove(&entry.id, true, Some("s1"), &cancel).await;
-    let remaining = match refused {
-        Ok(result) => result["remaining"].to_string(),
-        Err(failure) => failure.to_string(),
-    };
-    assert!(remaining.contains("linked folders it did not create") || remaining.contains("unrecorded-links") || remaining.contains("deps"), "{remaining}");
-    assert!(std::path::Path::new(&entry.path).join("deps").exists());
+    let removed = worktrees.remove(&entry.id, true, Some("s1"), &cancel).await.unwrap();
+    assert_eq!(removed["removed"], true, "{removed}");
+    assert!(!std::path::Path::new(&entry.path).exists());
+    assert!(worktrees.record(&cancel, &entry.id).await.unwrap().is_none(), "nothing is left deleting");
     assert_eq!(std::fs::read_to_string(shared.join("pkg.txt")).unwrap(), "kept\n");
 }
 
@@ -1455,11 +1472,12 @@ async fn the_list_carries_sizes_until_the_worktree_is_removed_and_measured_again
 async fn an_automatic_removal_that_finds_the_checkout_changed_keeps_it() {
     use crate::worktree::removal::Auto;
     use crate::worktree::removal::AutoOptions;
+    use crate::worktree::removal::KeepReason;
     let (_guard, _data, _repo, worktrees, [entry], cancel) = managed_worktrees([FIRST]).await;
     let mut record = worktrees.record(&cancel, &entry.id).await.unwrap().unwrap();
     std::fs::write(std::path::Path::new(&record.path).join("late.txt"), "x\n").unwrap();
     match worktrees.remove_automatically(&mut record, &AutoOptions::default(), &cancel).await.unwrap() {
-        Auto::Kept(verdict) => assert_eq!(verdict["reason"], "dirty"),
+        Auto::Kept(kept) => assert_eq!(kept.reason, KeepReason::Dirty),
         Auto::Removed(_) => panic!("dirty work was removed"),
     }
     assert!(std::path::Path::new(&record.path).exists());
@@ -1471,6 +1489,7 @@ async fn an_automatic_removal_that_finds_the_checkout_changed_keeps_it() {
 async fn an_automatic_removal_keeps_a_worktree_whose_record_changed_meanwhile() {
     use crate::worktree::removal::Auto;
     use crate::worktree::removal::AutoOptions;
+    use crate::worktree::removal::KeepReason;
     let (_guard, _data, _repo, worktrees, [entry], cancel) = managed_worktrees([FIRST]).await;
     // A final check that runs out is `busy` by design (its own test below); this test is about the
     // record check, so the bound is lifted and a slow `git status` on a loaded machine cannot turn
@@ -1480,7 +1499,7 @@ async fn an_automatic_removal_keeps_a_worktree_whose_record_changed_meanwhile() 
     let mut stale = worktrees.record(&cancel, &entry.id).await.unwrap().unwrap();
     worktrees.mark_disposable(&entry.id, true, &cancel).await.unwrap();
     match worktrees.remove_automatically(&mut stale, &options, &cancel).await.unwrap() {
-        Auto::Kept(verdict) => assert_eq!(verdict["reason"], "changed", "{verdict}"),
+        Auto::Kept(kept) => assert_eq!(kept.reason, KeepReason::Changed, "{kept:?}"),
         Auto::Removed(_) => panic!("a worktree whose record changed was removed"),
     }
     assert!(std::path::Path::new(&stale.path).exists());
@@ -1489,7 +1508,7 @@ async fn an_automatic_removal_keeps_a_worktree_whose_record_changed_meanwhile() 
     let mut current = worktrees.record(&cancel, &entry.id).await.unwrap().unwrap();
     match worktrees.remove_automatically(&mut current, &options, &cancel).await.unwrap() {
         Auto::Removed(_) => {}
-        Auto::Kept(verdict) => panic!("the current record was kept: {verdict}"),
+        Auto::Kept(kept) => panic!("the current record was kept: {kept:?}"),
     }
     assert!(!std::path::Path::new(&stale.path).exists());
 }
@@ -1500,6 +1519,7 @@ async fn an_automatic_removal_keeps_a_worktree_whose_record_changed_meanwhile() 
 async fn an_automatic_removal_runs_its_checks_outside_the_repository_lock() {
     use crate::worktree::removal::Auto;
     use crate::worktree::removal::AutoOptions;
+    use crate::worktree::removal::KeepReason;
     let (_guard, _data, _repo, worktrees, [first, second], cancel) = managed_worktrees([FIRST, SECOND]).await;
     let mut dirty = worktrees.record(&cancel, &first.id).await.unwrap().unwrap();
     let mut clean = worktrees.record(&cancel, &second.id).await.unwrap().unwrap();
@@ -1517,7 +1537,7 @@ async fn an_automatic_removal_runs_its_checks_outside_the_repository_lock() {
         .await
         .expect("the checks do not wait for the lock")
         .unwrap();
-    assert!(matches!(&kept, Auto::Kept(verdict) if verdict["reason"] == "dirty"));
+    assert!(matches!(&kept, Auto::Kept(kept) if kept.reason == KeepReason::Dirty));
     // Clean and merged: the removal waits for the lock, and runs once it is free.
     let removal = worktrees.remove_automatically(&mut clean, &options, &cancel);
     tokio::pin!(removal);
@@ -1538,12 +1558,13 @@ async fn an_automatic_removal_runs_its_checks_outside_the_repository_lock() {
 async fn an_automatic_removal_whose_final_check_runs_out_of_time_is_kept_busy() {
     use crate::worktree::removal::Auto;
     use crate::worktree::removal::AutoOptions;
+    use crate::worktree::removal::KeepReason;
     let (_guard, _data, _repo, worktrees, [entry], cancel) = managed_worktrees([FIRST]).await;
     let mut record = worktrees.record(&cancel, &entry.id).await.unwrap().unwrap();
     // A zero bound is spent before `git status` can answer: never read as clean.
     let options = AutoOptions { final_check_timeout: std::time::Duration::ZERO, ..AutoOptions::default() };
     match worktrees.remove_automatically(&mut record, &options, &cancel).await.unwrap() {
-        Auto::Kept(verdict) => assert_eq!(verdict["reason"], "busy"),
+        Auto::Kept(kept) => assert_eq!(kept.reason, KeepReason::Busy),
         Auto::Removed(_) => panic!("a check that timed out was read as clean"),
     }
     assert!(std::path::Path::new(&record.path).exists());
@@ -2117,6 +2138,35 @@ async fn a_new_transaction_of_a_session_that_retains_a_worktree_returns_it() {
     assert_eq!(worktrees.list(None, &NoRetention, &cancel).await.unwrap().len(), 2);
 }
 
+/// A disk without room for the checkout and its margin gets no worktree, one that is only low gets it; the refusal says how much is
+/// needed.
+#[tokio::test]
+async fn a_disk_without_room_for_the_checkout_refuses_it_before_anything_is_made() {
+    use crate::worktree::manager::CreateRequest;
+    use crate::worktree::manager::Worktrees;
+    use mixdog_fsio::space::GIB;
+    use mixdog_fsio::space::Space;
+    use mixdog_fsio::space::testing::set_space;
+    let (_guard, repo, _head) = clean_fixture_repo();
+    let data = real_tempdir();
+    let worktrees = Worktrees::new(scm(), data.path().to_path_buf());
+    let cancel = CancellationToken::new();
+    let request = CreateRequest { project_path: repo.clone(), session_id: "s1".into(), tx_id: "t1".into(), name_hint: "x".into(), ..CreateRequest::default() };
+    set_space(data.path(), Some(Space { free: 10 * 1024 * 1024, total: 1000 * GIB }));
+    let refused = worktrees.create(request.clone(), &cancel).await.unwrap_err();
+    assert_eq!(refused.code(), Some(crate::worktree::errors::WORKTREE_DISK_INSUFFICIENT));
+    let mixdog_core_api::CoreError::DomainError { code, detail, .. } = mixdog_core_api::CoreError::from(refused) else { panic!("not a domain error") };
+    let detail = serde_json::to_value(detail).unwrap();
+    let needed = detail["requiredBytes"].as_u64().unwrap();
+    assert!((64 * 1024 * 1024..65 * 1024 * 1024).contains(&needed) && detail["freeBytes"] == 10 * 1024 * 1024, "{detail}");
+    let detail = serde_json::from_value(detail).unwrap();
+    let text = crate::worktree::texts::failure_text(code.as_deref().unwrap(), Some(&detail));
+    assert!(text.starts_with("Not enough free disk space to create the worktree (64"), "{text}");
+    assert!(worktrees.list(None, &NoRetention, &cancel).await.unwrap().is_empty());
+    set_space(data.path(), Some(Space { free: 2 * GIB, total: 1000 * GIB }));
+    worktrees.create(request, &cancel).await.unwrap();
+}
+
 /// `resolveStartPoint`: a base branch that does not exist is an unsupported repository, a start commit is stored resolved.
 #[tokio::test]
 async fn a_missing_base_branch_is_refused_and_a_start_commit_is_resolved() {
@@ -2320,6 +2370,55 @@ async fn staging_unstaging_reverting_and_tagging_change_the_repository_as_asked(
 
     open.revert_file("a.txt", false, "worktree").await.unwrap();
     assert_eq!(rows(scm.git_status(&repo, &cancel).await.unwrap()), [row("src/b.mjs", "M", " "), row("new.txt", "?", "?")]);
+}
+
+/// A file whose name reads as a pattern (`a[1].txt` also matches `a1.txt`) is the only one its own request touches or shows.
+#[tokio::test]
+async fn a_name_with_glob_characters_acts_on_that_file_alone() {
+    let (_guard, repo, _) = clean_fixture_repo();
+    let scm = scm();
+    let cancel = CancellationToken::new();
+    let (odd, plain) = ("n[1].txt", "n1.txt");
+    let write = |odd_text: &str, plain_text: &str| {
+        std::fs::write(repo.join(odd), odd_text).unwrap();
+        std::fs::write(repo.join(plain), plain_text).unwrap();
+    };
+    let status = || git(&repo, &["status", "--porcelain"]).replace('\r', "");
+    write("odd\n", "plain\n");
+    let open = scm.open(&repo, &cancel).await.unwrap();
+
+    open.stage(&[odd.into()]).await.unwrap();
+    assert_eq!(status(), "A  n[1].txt\n?? n1.txt");
+    git(&repo, &["add", "-A"]);
+    open.unstage(&[odd.into()]).await.unwrap();
+    assert_eq!(status(), "A  n1.txt\n?? n[1].txt");
+    git(&repo, &["reset", "-q"]);
+    open.revert_file(odd, true, "all").await.unwrap();
+    assert!(!repo.join(odd).exists() && repo.join(plain).exists(), "only the named untracked file is removed");
+
+    write("odd\n", "plain\n");
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "names"]);
+    write("odd two\n", "plain two\n");
+    let shows_odd_alone = |what: &str, patch: &str| {
+        assert!(patch.contains("+odd") && !patch.contains("+plain"), "{what}: {patch}");
+    };
+    shows_odd_alone("diff", &scm.git_diff(&repo, &cancel, odd, false, false, false).await.unwrap().to_string());
+    shows_odd_alone("show", &scm.git_show_diff(&repo, &cancel, "HEAD", odd).await.unwrap().to_string());
+    shows_odd_alone("review", &crate::phone_review::git_review_diff(&scm.git, &cancel, &repo, odd, false, "uncommitted").await.unwrap());
+    let context = scm.git_request_context(&repo, &cancel, &[odd.into()], "").await.unwrap();
+    shows_odd_alone("request", context["files"][0]["patch"].as_str().unwrap());
+
+    let patch = git(&repo, &["diff", "--", ":(literal)n[1].txt"]) + "\n";
+    open.apply_patch(odd, &patch, false).await.unwrap();
+    assert_eq!(status(), "M n1.txt\nM  n[1].txt", "a hunk of it is staged");
+    git(&repo, &["reset", "-q"]);
+
+    open.revert_file(odd, false, "worktree").await.unwrap();
+    assert_eq!(status(), "M n1.txt");
+    write("odd two\n", "plain two\n");
+    open.revert_file(odd, false, "all").await.unwrap();
+    assert_eq!(status(), "M n1.txt");
 }
 
 /// A snapshot worktree is a ready, disposable, existing-branch record whose worktree, lock and owner were all created; git lists

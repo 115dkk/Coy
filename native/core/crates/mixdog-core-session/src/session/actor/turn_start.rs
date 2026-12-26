@@ -241,8 +241,11 @@ impl SessionActor {
             self.check_idle_clear(gate);
             return;
         }
-        // Past the auto-clear, which swapped in any summary written for it: one still held is of no use to this turn.
-        self.deps.compaction.drop_idle_prep(&self.id);
+        // Past the auto-clear, which swapped in any summary written for it: one still held is of no use to this turn. A bot's
+        // chat keeps it: its schedules run turns that clear nothing, and the summary still serves the clear after them.
+        if !self.is_bot_home() {
+            self.deps.compaction.drop_idle_prep(&self.id);
+        }
         if self.retry_provenance.is_none()
             && let Some(options) = input.options.as_ref()
             && (options.retry_failed_turn == Some(true) || options.retry_turn_id.is_some())
@@ -356,7 +359,10 @@ impl SessionActor {
         }
         let submission = input.options.as_ref().and_then(|options| options.client_submission_id.clone()).unwrap_or_default();
         let routine = self.cell.routine_starts.lock().unwrap_or_else(|p| p.into_inner()).remove(&submission)?;
-        body["content"] = routine.content.clone();
+        // Parts the start took in are the same content with its files stored and placed; the fire's own still holds their bytes.
+        if !(routine.content.is_array() && body["content"].is_array()) {
+            body["content"] = routine.content.clone();
+        }
         body["meta"]["transcript"]["submissionIds"] = json!([submission]);
         if let Some(trigger) = &routine.trigger {
             body["meta"]["transcript"]["routineTrigger"] = trigger.clone();
@@ -451,6 +457,28 @@ impl SessionActor {
         let mut set = serde_json::Map::new();
         set.insert(super::super::reads::TURN_REQUESTER.into(), json!({ "turnId": turn, "requester": requester }));
         self.accept_header(Some(HeaderChange { set, ..Default::default() }));
+    }
+
+    /// The input row of a turn only notices started is nobody's words: whoever had read the session up to it has read it too.
+    fn read_notice(&mut self, input: &Value) {
+        use mixdog_agent::notice_turn::{NoticeTurn, owes_report};
+        if NoticeTurn::started_by([input], owes_report(&self.projected.header)).is_some()
+            && let Some(cursor) = self.read_past(1)
+        {
+            let set = serde_json::Map::from_iter([(super::super::thread_settings::READ_STATE.to_owned(), cursor)]);
+            self.accept_header(Some(HeaderChange { set, ..Default::default() }));
+        }
+    }
+
+    /// The session's read cursor moved over `rows` counted messages that hold nothing to read: what was read stays read, and
+    /// what was unread stays so by as many. Nobody read anything, so its revision stays. `None` for a session nobody has read, and
+    /// for one whose row lists the messages that arrived, which such rows are not.
+    pub(super) fn read_past(&self, rows: u64) -> Option<Value> {
+        use super::super::thread_settings;
+        if mixdog_store::agent_mode::wants_incoming_tail(self.id.as_str()) {
+            return None;
+        }
+        thread_settings::read_past(self.projected.header.get(thread_settings::READ_STATE)?.as_object()?, rows).map(Value::Object)
     }
 
     /// A person took part in the work of the newest admitted turn, `turn` (a typed steer it took): from now on that work, and
@@ -592,17 +620,17 @@ impl SessionActor {
         // submission id uses it; any other turn (including a wake) uses its input item id.
         // Wake turns do not pre-stamp `meta.transcript.checkpointId` before `review.start`, so a
         // wake blocked before its review begins leaves no orphan `checkpointId` on its end row.
-        let checkpoint = super::super::window::derive_turn_checkpoint_id(submission_id(&input), input_iid.as_str()).unwrap_or("");
+        let checkpoint = super::super::window::derive_turn_checkpoint_id(submission_id(&input), input_iid.as_str()).unwrap_or("").to_owned();
         if !wake
             && !checkpoint.is_empty()
             && let Some(meta) = body.pointer_mut("/meta/transcript").and_then(Value::as_object_mut)
         {
-            meta.insert("checkpointId".into(), Value::String(checkpoint.to_owned()));
+            meta.insert("checkpointId".into(), Value::String(checkpoint.clone()));
         }
         self.stamp_input_meta(&mut body, &input, submitter.as_ref());
         self.sync_turn_chain();
         self.mint_transcript_epoch();
-        let review = super::super::turn_snapshot::TurnSnapshot::new(self.deps.turn_review.clone(), self.id.as_str(), checkpoint);
+        let review = super::super::turn_snapshot::TurnSnapshot::new(self.deps.turn_review.clone(), self.id.as_str(), &checkpoint);
         self.stamp_retry(&mut body);
         let input_body = body.clone();
         // A generated retry has no prompt row, but publishes busy immediately like any new attempt.
@@ -644,6 +672,7 @@ impl SessionActor {
         // admitted after it inherits it.
         let requester = requester_of(&input_body, wake, super::super::reads::turn_requester(&self.projected.header).1);
         self.store_requester(turn.as_str(), requester);
+        self.read_notice(&input_body);
         self.goal_retried_by_user = false;
         let started = Record::Run(RunRecord {
             rid: id(turn.as_str()),
@@ -691,6 +720,7 @@ impl SessionActor {
         #[cfg(any(test, feature = "test-support"))]
         self.ledger(format!("run:admitted:{}", work.id));
         self.reset_wake_state();
+        self.deps.builtin_skills.refresh();
         self.agent_idle_at = None;
         let started_at = self.deps.clock.now_ms();
         let opening = self.turn_loop.is_none();
@@ -740,6 +770,7 @@ impl SessionActor {
             shown: shown.clone(),
             _core_abort: core_abort,
         });
+        mixdog_rt::uses::task_started(turn.as_str(), &checkpoint);
         self.sync_wake_pending();
         // `onGoalTurnStarted`: the turn takes the Goal's open clock segment.
         let (goals, thread) = (self.deps.goals.clone(), self.id.clone());
@@ -873,6 +904,7 @@ impl SessionActor {
             ctl: self.cell.ctl_tx.clone(),
             provider: self.acked.header.get(PROVIDER_STATE).and_then(|state| serde_json::from_value(state.clone()).ok()),
             call_epoch: self.call_epoch.clone(),
+            disk_full: self.disk_full.clone(),
             meters: self.deps.compaction.clone(),
             meters_provider: {
                 let cell = self.cell.clone();

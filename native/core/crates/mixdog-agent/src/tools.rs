@@ -803,6 +803,8 @@ mod tests {
             background: None,
             artifacts: None,
             live_cwd: None,
+            sink: Arc::new(crate::one_shot::DiscardSink),
+            disk_stop: Default::default(),
             clock: Arc::new(NoClock),
             tool_env: ToolEnv {
                 thread_id: ThreadId::from("t"),
@@ -1093,6 +1095,10 @@ pub(crate) struct CallEnv {
     pub(crate) background: Option<CallBackground>,
     /// Where the run offloads a large result; a call moved to the background offloads its result here too.
     pub(crate) artifacts: Option<Arc<dyn crate::offload::ArtifactStore>>,
+    /// Tells whether a full disk keeps the session's rows from being stored: no tool starts then.
+    pub(crate) sink: Arc<dyn crate::env::TranscriptSink>,
+    /// A full disk kept a call of this step from running.
+    pub(crate) disk_stop: Arc<std::sync::atomic::AtomicBool>,
 }
 /// When an agent outside the loop must have the answer to the call it waits on ([`CallOptions::answer_by`]), shared by a run
 /// and its calls: cleared for a call that agent no longer waits on, which a tool that has not started yet then never sees.
@@ -1491,6 +1497,10 @@ async fn execute_gated(
     let name = call.name.clone();
     // A call the turn's abort ends settles with the abort's text.
     let cancelled = || Executed::error(&call.id, cancelled_text(&env.signal));
+    // Asked again where the tool starts: an approval may take long.
+    if let Some(refused) = kept_by_full_disk(env, &call.id).await {
+        return refused;
+    }
     let mut refreshed_mcp = env.prepared;
     if !refreshed_mcp
         && needs_mcp_refresh(&name)
@@ -1584,6 +1594,9 @@ async fn execute_gated(
     let execution_cwd = ctx.cwd.clone();
     if env.cancel.is_cancelled() {
         return cancelled();
+    }
+    if let Some(refused) = kept_by_full_disk(env, &call.id).await {
+        return refused;
     }
     let mutation_guard = mutation.and_then(|reuse| reuse.mutation_guard());
     let execution_started_at = env.clock.now_ms();
@@ -1696,6 +1709,7 @@ async fn execute_gated(
         Err(error) => {
             // A tool that fails gives the model `Error: <message>` (`execute-call.mjs:69`), once.
             let mut executed = Executed::error(&call.id, crate::agent_tool::dispatch::error_line(&error.message_for_model));
+            executed.message.tool_meta = error.partial.as_deref().and_then(tool_meta_of);
             // Fetch transports already include the failure in their ordered partial output. Keep
             // its image/text parts without changing the result's error classification.
             if matches!(execution_name.as_str(), "local_fetch" | "image_fetch")
@@ -1913,6 +1927,11 @@ fn settle_told_task(env: &CallEnv, meta: Option<&JsonValue>) {
     }
 }
 
+/// A meta that names a `code` is the result's `toolMeta`; the other metas (`uiDiff`, telemetry) are not.
+fn tool_meta_of(output: &ToolOutput) -> Option<JsonValue> {
+    output.meta.as_ref().filter(|m| m.get("code").and_then(|c| c.as_str()).is_some_and(|c| !c.is_empty())).cloned()
+}
+
 /// A tool's returned output as the call's answer.
 async fn completed(
     env: &CallEnv,
@@ -1943,10 +1962,10 @@ async fn completed(
     let failed = result_text_failed(&content, name, output.explicit_success);
     let kind = if failed { ToolKind::Error } else { ToolKind::Normal };
     let mut message = AgentMessage::tool_result(call_id, content, kind);
+    crate::native_search::adopt(name, &mut message);
     message.tool_timing = Some(timing(postprocess_started_at));
     message.ui_diff = output.meta.as_ref().and_then(|m| m.get("uiDiff")).and_then(|d| d.as_str()).map(str::to_owned);
-    // A meta that names a `code` is the result's `toolMeta`; the other metas (`uiDiff`, telemetry) are not.
-    message.tool_meta = output.meta.as_ref().filter(|m| m.get("code").and_then(|c| c.as_str()).is_some_and(|c| !c.is_empty())).cloned();
+    message.tool_meta = tool_meta_of(&output);
     settle_told_task(env, message.tool_meta.as_ref());
     Executed {
         message,
@@ -1991,6 +2010,32 @@ async fn wait_for_tool(
             (waited, true)
         }
         ended => (ended, false),
+    }
+}
+
+/// The result of a call the full disk kept from running.
+const DISK_FULL_REFUSAL: &str = "[disk-full] The disk is full and the conversation cannot be saved; this call was not run.";
+
+/// The answer of a call the full disk keeps from running, asked where the call would start: a call that started keeps the
+/// outcome it had. Once one call of a batch is refused none after it starts, since they were asked for in that order.
+async fn kept_by_full_disk(env: &CallEnv, call_id: &str) -> Option<Executed> {
+    let refused = || Some(Executed::error(call_id, DISK_FULL_REFUSAL.to_owned()));
+    if env.disk_stop.load(std::sync::atomic::Ordering::Acquire) {
+        return refused();
+    }
+    if !env.sink.disk_full() {
+        return None;
+    }
+    match or_cancelled(&env.cancel, env.sink.still_full()).await {
+        None => Some(Executed::error(call_id, cancelled_text(&env.signal))),
+        Some(false) => None,
+        Some(true) => {
+            // An outside agent's calls come one by one with no batch to end.
+            if !env.outside {
+                env.disk_stop.store(true, std::sync::atomic::Ordering::Release);
+            }
+            refused()
+        }
     }
 }
 

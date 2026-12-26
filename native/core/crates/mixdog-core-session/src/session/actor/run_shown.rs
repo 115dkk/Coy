@@ -1,3 +1,4 @@
+use super::super::run::ShownPart;
 use super::*;
 
 impl SessionActor {
@@ -16,8 +17,20 @@ impl SessionActor {
             // snapshot, in any window and after a reload, and the model's context holds none of it.
             RunShown::Reasoning(item) => {
                 if let ThreadItem::Reasoning { id, content, .. } = item.as_ref() {
-                    self.show_reasoning(&turn, id.as_str(), content);
+                    // Thinking the run took back (a turn that ended quietly) is no row: its live one ends.
+                    if content.iter().all(|text| text.trim().is_empty()) {
+                        self.end_unshown(&turn, id.clone(), Some(item.as_ref().clone()));
+                    } else {
+                        self.show_reasoning(&turn, id.as_str(), content);
+                    }
                 }
+            }
+            RunShown::ThoughtDone(thought) if thought.shows() => {
+                self.show_stored(Some(&turn), thought.id.as_str(), thought.row());
+            }
+            RunShown::ThoughtDone(thought) => {
+                let item = ThreadItem::Reasoning { id: thought.id.clone(), summary: Vec::new(), content: Vec::new(), meta: Default::default() };
+                self.end_unshown(&turn, thought.id, Some(item));
             }
             RunShown::TextSettled(item) => {
                 self.settled_texts.push(item.clone());
@@ -38,7 +51,16 @@ impl SessionActor {
                     self.accept_view(Change::Settled { turn, item: text }, Vec::new());
                 }
             }
-            RunShown::DisplaySettled { segments, reasoning, ack } => {
+            RunShown::ThoughtSettled(thought) => {
+                self.settled_texts.push(thought.id.clone());
+                let shown = Self::display_record(Some(&turn), thought.id.as_str(), thought.row()).map(|(_, shown)| shown);
+                for shown in shown.into_iter().flatten() {
+                    if let Shown::Item(item) = shown {
+                        self.accept_view(Change::Settled { turn: turn.clone(), item }, Vec::new());
+                    }
+                }
+            }
+            RunShown::DisplaySettled { parts, ack } => {
                 // The draft's message ends first, as at an assistant commit (`mark_committing`), written whole without it: the
                 // rows after it wait for that write (`Effect::Draft` with its ack), so a recovery never takes the attempt's
                 // text into the model's history; a process that dies between them loses the display rows instead. None of it is
@@ -56,29 +78,20 @@ impl SessionActor {
                     None => drop(ack.send(Ok(()))),
                 }
                 self.hold_cut_cards(&turn);
-                for (id, text) in segments {
+                for part in parts {
+                    let (id, said, row) = match part {
+                        ShownPart::Text(id, text) => (id.clone(), !text.trim().is_empty(), json!({ "kind": "assistant", "id": id.as_str(), "text": text })),
+                        ShownPart::Thought(thought) => (thought.id.clone(), thought.shows(), thought.row()),
+                    };
                     // Blank text is no row, as at a settle before a tool call: its item ends with nothing stored, and a client's
                     // live row of it ends on its completion, which folds to no row.
-                    if text.trim().is_empty() {
+                    if !said {
                         let ended = self.projected.live.iter().find(|live| live.item.id() == &id).map(|live| live.item.clone());
-                        let notes = ended
-                            .map(|item| {
-                                Note::new(
-                                    "item/completed",
-                                    &ItemNotificationParams { thread_id: self.id.clone(), turn_id: turn.clone(), item, room_view: None, texts: Vec::new() },
-                                )
-                            })
-                            .into_iter()
-                            .collect();
-                        self.accept_view(Change::LiveEnded(id), notes);
+                        self.end_unshown(&turn, id, ended);
                         continue;
                     }
                     self.committed_texts.push(id.clone());
-                    self.show_stored(Some(&turn), id.as_str(), json!({ "kind": "assistant", "id": id.as_str(), "text": text }));
-                }
-                // The thinking it was still showing came after all its text.
-                if let Some((id, text)) = reasoning {
-                    self.show_reasoning(&turn, id.as_str(), &[text]);
+                    self.show_stored(Some(&turn), id.as_str(), row);
                 }
             }
             RunShown::Usage(report) => self.shown_usage(turn, report),
@@ -202,6 +215,15 @@ impl SessionActor {
         }
     }
 
+    /// The live row `id` ends with nothing stored; `item` is what a client is told it completed as.
+    fn end_unshown(&mut self, turn: &TurnId, id: mixdog_protocol::ItemId, item: Option<ThreadItem>) {
+        let note = |item| {
+            Note::new("item/completed", &ItemNotificationParams { thread_id: self.id.clone(), turn_id: turn.clone(), item, room_view: None, texts: Vec::new() })
+        };
+        let notes = item.map(note).into_iter().collect();
+        self.accept_view(Change::LiveEnded(id), notes);
+    }
+
     /// An agent's report of its context between model calls: the context's reading follows it, and no usage figure moves.
     fn shown_context(&mut self, turn: TurnId, used: u64) {
         let now = self.deps.clock.now_ms();
@@ -225,7 +247,7 @@ impl SessionActor {
         let now = self.deps.clock.now_ms();
         let output = self.run.as_mut().and_then(|run| {
             run.live.usage(report.usage.output_tokens, now);
-            run.live_output.call_ended(now)
+            run.live_output.call_ended(report.usage.output_tokens, now)
         });
         self.publish_live(output);
         let usage = super::super::live_rows::usage_delta(self.id.as_str(), &report, now);
@@ -365,6 +387,11 @@ impl SessionActor {
                     run.live.output(now);
                     run.live_output.streamed(units, now)
                 });
+                self.publish_live(output);
+            }
+            super::super::run::CallMark::ThinkingTokens(tokens) => {
+                let now = self.deps.clock.now_ms();
+                let output = self.run.as_mut().and_then(|run| run.live_output.hidden_thinking(tokens, now));
                 self.publish_live(output);
             }
             super::super::run::CallMark::Attempt => {

@@ -201,7 +201,7 @@ impl super::turn_ops::ManualCompaction for TestCompaction {
         rows: &[Value],
         budget_tokens: u64,
         summarize: bool,
-        _: Option<&str>,
+        _: Option<(&ThreadId, &str)>,
     ) -> Result<Option<Vec<Value>>, mixdog_core_api::CoreError> {
         lock(&self.heir_asked).push((budget_tokens, summarize));
         lock(&self.heir_seen).push(rows.to_vec());
@@ -295,7 +295,7 @@ impl super::turn_ops::ManualCompaction for TestCompaction {
         let offloads = lock(&self.offloads).clone();
         let listed: Vec<std::path::PathBuf> = candidates.iter().filter(|path| path.exists()).cloned().collect();
         if let Some((data, now)) = offloads {
-            offload_store(&data, thread).prune(candidates, transcripts.clone(), copies, now).await;
+            offload_store(&data, thread).prune_guarded(candidates, transcripts.clone(), copies.read, copies.delete, now).await;
         }
         lock(&self.pruned_deleted).push(listed.iter().filter(|path| !path.exists()).count());
         lock(&self.pruned).push((thread.as_str().to_owned(), transcripts));
@@ -2349,6 +2349,37 @@ impl super::DraftSettings for NoDraftSettings {
     }
 }
 
+/// An intake that takes a file only on the model it names.
+pub struct TakesFilesOn(pub &'static str);
+
+#[async_trait::async_trait]
+impl super::PromptIntake for TakesFilesOn {
+    async fn admit(&self, _: &ThreadId, _: &str, model: &str, params: &Value) -> Result<(), super::IntakeRefusal> {
+        let mut parts = params["input"]["prompt"].as_array().into_iter().flatten();
+        if model == self.0 || !parts.any(|part| part["type"] == "file") {
+            return Ok(());
+        }
+        Err(super::IntakeRefusal { code: Some("media-model"), message: format!("a.wav was not sent to {model}: {model} takes no audio.") })
+    }
+}
+
+/// An intake that sends every stored file by a path.
+pub struct PlacesFiles;
+
+#[async_trait::async_trait]
+impl super::PromptIntake for PlacesFiles {
+    async fn admit(&self, _: &ThreadId, _: &str, _: &str, _: &Value) -> Result<(), super::IntakeRefusal> {
+        Ok(())
+    }
+
+    async fn place(&self, _: &ThreadId, mut prompt: Value) -> Value {
+        for part in prompt.as_array_mut().into_iter().flatten().filter(|part| part["attachmentRef"].is_string()) {
+            part["reference"] = json!("[kept on disk]");
+        }
+        prompt
+    }
+}
+
 /// A task workspace that is a fixed path (no folder is made).
 pub struct FixedTaskWorkspace(pub &'static str);
 
@@ -2679,7 +2710,12 @@ impl mixdog_core_run::run_host::guards::RunningWork for TestWork {
     fn running(&self, _: &str, surface: &str, _: bool) -> Vec<mixdog_agent::agent_tool::flow::seams::RunningTask> {
         let running = self.runs(surface);
         running
-            .then(|| mixdog_agent::agent_tool::flow::seams::RunningTask { task_id: "task_agent".into(), surface: surface.into(), label: "agent".into() })
+            .then(|| mixdog_agent::agent_tool::flow::seams::RunningTask {
+                task_id: "task_agent".into(),
+                surface: surface.into(),
+                label: "agent".into(),
+                running_ms: None,
+            })
             .into_iter()
             .collect()
     }
@@ -2828,6 +2864,8 @@ pub struct Deletes(
     pub Mutex<std::collections::HashSet<String>>,
     /// When set, the process tree of an agent let go of exits only once it fires; unset, at once.
     pub Mutex<Option<tokio_util::sync::CancellationToken>>,
+    /// Why the purge of a retired bot fails, when it does.
+    pub Mutex<Option<String>>,
 );
 
 impl Deletes {
@@ -2935,7 +2973,7 @@ impl super::delete::DeleteSeams for Deletes {
     }
     async fn purge_retired_agent(&self, agent_id: &str) -> Result<(), String> {
         self.note(format!("purgeAgentDefinition:{agent_id}"));
-        Ok(())
+        lock(&self.10).clone().map_or(Ok(()), Err)
     }
     fn thread_deleted(&self, thread: &ThreadId) {
         self.note(format!("thread/deleted:{thread}"));
@@ -3023,13 +3061,19 @@ impl Drop for Ended {
     }
 }
 
-/// The built-in skills the rig reports.
+/// The built-in skills the rig reports, and the ones it reports from the next turn's start on.
 #[derive(Default)]
-pub struct TestBuiltinSkills(pub Mutex<Option<std::collections::HashSet<String>>>);
+pub struct TestBuiltinSkills(pub Mutex<Option<std::collections::HashSet<String>>>, pub Mutex<Option<std::collections::HashSet<String>>>);
 
 impl super::BuiltinSkills for TestBuiltinSkills {
-    fn names(&self) -> Option<std::collections::HashSet<String>> {
+    fn names(&self, _: &std::path::Path) -> Option<std::collections::HashSet<String>> {
         lock(&self.0).clone()
+    }
+
+    fn refresh(&self) {
+        if let Some(read) = lock(&self.1).take() {
+            *lock(&self.0) = Some(read);
+        }
     }
 }
 

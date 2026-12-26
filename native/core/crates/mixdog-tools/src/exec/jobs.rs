@@ -48,21 +48,28 @@ use tokio_util::sync::CancellationToken;
 
 use super::admission::LocalShellAdmission;
 use super::admission::ShellAdmission;
+use super::benign::split_outputs_as;
+use super::benign::split_statements_as;
 use super::codepage::Label;
 use super::codepage::ShellStreamDecoder;
 use super::codepage::Sniffer;
 use super::codepage::WINDOW_CAP;
 use super::codepage::aligned_offset;
 use super::codepage::decode_shell_bytes;
-use super::delivery::Omitted;
+use super::delivery::Candidate;
+use super::delivery::Edges;
+use super::delivery::LineRest;
 use super::delivery::Piece;
 use super::delivery::collapse_line_ending_warnings;
-use super::delivery::delivery_full_chars;
+use super::delivery::earlier_output;
 use super::delivery::edges_piece;
 use super::delivery::fit_pieces;
-use super::delivery::omission_marker;
 use super::delivery::prepare_shell_text;
 use super::delivery::text_piece;
+use super::outcome::OutcomeScan;
+use super::outcome::failures_in;
+use super::scan::JsRegex;
+use super::scan::ci;
 use super::spill;
 use super::text::CarriageReturnFolder;
 use super::text::count_newlines;
@@ -73,21 +80,38 @@ use super::text::strip_ansi;
 use super::wake::WakeHub;
 use crate::policy::CommandPolicy;
 
+mod activity;
+mod ask;
 mod checkin;
+mod prompt;
 mod registry;
 mod state;
 mod stream;
 mod viewer;
 
+pub use activity::TreeUse;
+pub use ask::EndedPrompt;
+pub(super) use ask::InputNote;
+pub use ask::PromptEnd;
+pub use ask::PromptKind;
+pub use ask::PromptOutcome;
+pub use ask::PromptRefusal;
+pub use ask::PromptReply;
+pub(super) use ask::Rerun;
+pub use ask::ShellPrompt;
+pub use ask::TypedSecret;
 pub use checkin::CHECK_IN_FIRST_MS;
 pub use checkin::CHECK_IN_LONGEST_MS;
 pub use checkin::CHECK_IN_STATUS;
 use checkin::CheckIns;
 pub use checkin::check_in_interval_ms;
 pub use checkin::checked_in_job;
+pub use registry::CommandMask;
 pub use registry::ExecRuntime;
+pub(crate) use registry::KeptJob;
 pub use registry::StartError;
 pub use state::Job;
+pub use state::ended_by_lead;
 use state::*;
 pub(super) use stream::ForegroundStream;
 use stream::*;
@@ -159,8 +183,9 @@ pub trait TaskNotifier: Send + Sync {
 
     /// [`Self::finished_tracked`] with the report's hold on the turn loops waiting on the job: a notifier that hands the report on
     /// asynchronously carries `hold` with it until the owner's queue has the report; one that delivers before it returns (the
-    /// default) lets it go then.
-    #[allow(clippy::too_many_arguments, reason = "finished_tracked's arguments and the report's hold")]
+    /// default) lets it go then. `card`: what the user's card shows beyond the notification (`completion_card_text`), never sent
+    /// to the model; a notifier that shows no card drops it.
+    #[allow(clippy::too_many_arguments, reason = "finished_tracked's arguments, the card's facts and the report's hold")]
     async fn finished_held(
         &self,
         owner: &ThreadId,
@@ -169,8 +194,10 @@ pub trait TaskNotifier: Send + Sync {
         incarnation: Option<TaskIncarnation>,
         status: &str,
         notification: String,
+        card: Option<serde_json::Value>,
         hold: Option<mixdog_core_api::work_provenance::WorkLease>,
     ) -> bool {
+        drop(card);
         let delivered = self.finished_tracked(owner, surface, task_id, incarnation, status, notification).await;
         drop(hold);
         delivered
@@ -218,6 +245,11 @@ pub trait SurvivorWatch: Send + Sync {
     async fn wait_gone(&self, handle: &ProcessHandle, abort: &CancellationToken) -> bool;
     /// Terminates them; `true` when a re-observation found every one gone.
     async fn kill(&self, handle: &ProcessHandle) -> bool;
+    /// What the processes of each of the running commands `handles` used since it started; `None` where it cannot be told.
+    /// Blocking.
+    fn used(&self, handles: &[ProcessHandle]) -> Vec<Option<TreeUse>> {
+        vec![None; handles.len()]
+    }
 }
 
 /// The process layer's own observation (`mixdog_spawn::survivors`), which lists a command's
@@ -235,6 +267,11 @@ impl SurvivorWatch for mixdog_spawn::survivors::ProcessSurvivors {
 
     async fn kill(&self, handle: &ProcessHandle) -> bool {
         mixdog_spawn::survivors::ProcessSurvivors::kill(self, handle).await
+    }
+
+    fn used(&self, handles: &[ProcessHandle]) -> Vec<Option<TreeUse>> {
+        let used = mixdog_spawn::survivors::ProcessSurvivors::used(self, handles);
+        used.into_iter().map(|used| used.map(|used| TreeUse { cpu_us: used.cpu_us, io_bytes: used.io_bytes })).collect()
     }
 }
 
@@ -534,6 +571,30 @@ pub fn label_of(command: &str) -> String {
     mixdog_js::slice_utf16(&mixdog_js::js_words(command).collect::<Vec<_>>().join(" "), 120)
 }
 
+/// A statement that only waits or prepares the ones after it: a sleep, a change of folder, shell options, or a variable set to a
+/// literal (a substitution, or a PowerShell value that is a bare word, runs a command).
+static SETUP: LazyLock<JsRegex> = LazyLock::new(|| {
+    ci(concat!(
+        r#"^(?:(?:start-sleep|sleep|cd|chdir|pushd|set-location|push-location|set-strictmode|set|export)(?:\s(?:'[^']*'|"[^"`(]*"|[^'"`(])*)?"#,
+        r#"|\$(?:env:\w+|\w+preference)\s*=\s*(?:'[^']*'|"[^"`(]*"|-?\d[\w.]*|\$(?:true|false|null|env:\w+)))$"#
+    ))
+});
+
+/// The title of `command`'s row in a session's list of shells: the first statement that does its work (the set-up before it is
+/// passed over), without what it is piped or redirected into.
+pub fn row_label(command: &str, powershell: bool) -> String {
+    let mut shown = None;
+    for statement in split_statements_as(command, powershell) {
+        let parts = split_outputs_as(&statement, powershell);
+        let sets_up = parts.len() == 1 && SETUP.is_match(&statement);
+        shown = parts.into_iter().next();
+        if !sets_up {
+            break;
+        }
+    }
+    label_of(shown.as_deref().unwrap_or(command))
+}
+
 /// How the task view and the cursors see one read.
 #[derive(Clone, Default)]
 pub struct ReadOptions {
@@ -567,6 +628,9 @@ pub fn most_significant_duration(ms: u64) -> String {
         format!("{minutes}m")
     }
 }
+
+/// The run time from which a completion says how long the task took.
+const NOTICE_DURATION_MS: u64 = 60_000;
 
 /// One waited task's silence (`{ taskId, silentMs, hung }`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -672,7 +736,9 @@ impl TailDigest {
         if let Some(eta) = &self.eta {
             parts.push(format!("ETA {}", eta.as_str(body)));
         }
-        format!("[progress] {} — still running, not an error", parts.join(" · "))
+        let progress = parts.join(" · ");
+        // The start notice says the status itself.
+        if initial { format!("[progress] {progress}") } else { format!("[progress] {progress} — still running, not an error") }
     }
 
     #[cfg(test)]
@@ -785,6 +851,7 @@ mod tests {
         Job {
             id: id.into(),
             command: "echo hi".into(),
+            written: None,
             cwd: dir.to_string_lossy().into_owned(),
             owner: ThreadId::from("t1"),
             handle: ProcessHandle(id.into()),
@@ -803,7 +870,18 @@ mod tests {
             settled: watch::channel(settled).0,
             output_changed: watch::channel(0).0,
             delivered_changed: Some(runtime.delivered_changed.clone()),
+            mask: runtime.mask.clone(),
+            pty: ask::PtySlot::new(),
+            rerun: ask::RerunSlot::new(),
         }
+    }
+
+    fn finished_state(status: ExitStatus, killed: Option<KillReason>, finished_ms: u64) -> JobState {
+        let mut state = JobState::new(None);
+        state.exit = Some(ProcessExit { status, killed });
+        state.finished = true;
+        state.finished_ms = Some(finished_ms);
+        state
     }
 
     fn test_task(id: &str, dir: &Path, started_at_ms: u64) -> TaskSpec {
@@ -814,10 +892,147 @@ mod tests {
             command: "echo hi".into(),
             cwd: dir.to_string_lossy().into_owned(),
             owner: Some("t1".into()),
+            powershell: false,
             foreground: false,
             process: None,
             started_at_ms,
         }
+    }
+
+    #[test]
+    fn a_shell_row_is_titled_by_the_first_statement_that_does_its_work() {
+        for (command, title) in [
+            ("npm test -- --changed 2>&1 | Select-String fail", "npm test -- --changed"),
+            ("npm run build; npm test", "npm run build"),
+            ("cargo check && cargo test", "cargo check"),
+            ("node run.mjs \"a | b; c\" 9407 > out.txt", "node run.mjs \"a | b; c\" 9407"),
+            ("npm run dev", "npm run dev"),
+            ("  npm   run dev ", "npm run dev"),
+            ("Start-Sleep -Milliseconds 100; node \"C:/t/a;b.cjs\"; Get-Content C:/t/task-*.log -Tail 14 | Select-Object -Last 14", "node \"C:/t/a;b.cjs\""),
+            ("sleep 5 && cd \"/w/my app\" && npm run dev", "npm run dev"),
+            ("$env:CI = '1'; $ErrorActionPreference = 'Stop'; cargo test", "cargo test"),
+            ("Start-Sleep 30", "Start-Sleep 30"),
+            ("cd app; sleep 100;", "sleep 100"),
+            ("export TOKEN=$(slow-login); run", "export TOKEN=$(slow-login)"),
+            ("$env:TOKEN = gh auth token; cargo test", "$env:TOKEN = gh auth token"),
+            ("$env:TOKEN = \"$(gh auth token)\"; cargo test", "$env:TOKEN = \"$(gh auth token)\""),
+            ("sleepwalk --all; run", "sleepwalk --all"),
+            ("$env:A = 'x (y)'; $env:B = \"$env:A/bin\"; $env:C = 1; $env:D = $null; cargo test", "cargo test"),
+        ] {
+            assert_eq!([row_label(command, false), row_label(command, true)], [title, title], "{command}");
+        }
+        for (command, title) in [
+            ("set -e\nexport CI=1 B=\"two words\"\n./build.sh", "./build.sh"),
+            ("export TOKEN=`gh auth token`; cargo test", "export TOKEN=`gh auth token`"),
+            ("cd `git rev-parse --show-toplevel`; cargo test", "cd `git rev-parse --show-toplevel`"),
+        ] {
+            assert_eq!(row_label(command, false), title);
+        }
+        assert_eq!(row_label("node C:\\t\\; npm test", true), "node C:\\t\\", "a backslash is no escape there");
+    }
+
+    /// A completion says each fact once: a clean one its id, status and command, a failed one its exit and error too; the
+    /// log is named where the output is not here, and the time only of a long run.
+    #[test]
+    fn a_completion_says_each_fact_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = ExecRuntime::new(test_config(dir.path(), Arc::new(SpawnTasks::new(Arc::new(NoopPublisher), || 20_000)), Arc::new(|| 20_000)));
+        let note = |status: ExitStatus, killed: Option<KillReason>, finished_ms: u64, output: &str| {
+            let state = finished_state(status, killed, finished_ms);
+            let job = Job { command: format!("npm test {}", "a".repeat(80)), ..test_job(&runtime, "task-n", dir.path(), state, true) };
+            job.notification(output).replace(&shown_path(&job.stdout_log), "LOG")
+        };
+        let label = format!("npm test {}…", "a".repeat(51));
+        assert_eq!(
+            note(ExitStatus::Code(0), None, 12_000, "[stdout]\nok\n"),
+            format!(
+                "<task-notification>\n<task-id>task-n</task-id>\n<status>completed</status>\n<summary>Shell task \"{label}\"</summary>\n<result>\n[stdout]\nok\n\n</result>\n</task-notification>"
+            )
+        );
+        assert_eq!(
+            note(ExitStatus::Code(2), None, 135_000, "(no new output)"),
+            format!(
+                "<task-notification>\n<task-id>task-n</task-id>\n<status>completed</status>\n<exit-code>2</exit-code>\n<summary>Shell task \"{label}\"</summary>\n<output-file>LOG</output-file>\n<result>\nduration: 2m 5s\n(no new output)\n</result>\n</task-notification>"
+            )
+        );
+        let empty = note(ExitStatus::Code(0), None, 12_000, "");
+        assert!(empty.contains("<output-file>LOG</output-file>\n</task-notification>"), "{empty}");
+        let timed_out = note(ExitStatus::Code(1), Some(KillReason::TimeLimit), 12_000, "[stdout]\nhalf\n");
+        assert!(
+            timed_out.contains("<status>failed</status>\n<exit-code>124</exit-code>\n") && timed_out.contains("<error>timed out before completing"),
+            "{timed_out}"
+        );
+    }
+
+    /// A remembered password that a cut crosses is masked before the cut, in the note, the card and every label.
+    #[test]
+    fn a_password_that_a_cut_crosses_leaves_no_part_of_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = ExecRuntime::new(test_config(dir.path(), Arc::new(SpawnTasks::new(Arc::new(NoopPublisher), || 20_000)), Arc::new(|| 20_000)));
+        runtime.set_mask(Box::new(|owner, text| {
+            assert_eq!(owner.as_str(), "t1");
+            text.replace("hunter2  swordfish-battery-staple", "[redacted]")
+        }));
+        // One lead for each cut: the note's 60, a label's 120, the card's 160.
+        for lead in [45, 105, 145] {
+            let state = finished_state(ExitStatus::Code(0), None, 12_000);
+            let command = format!("{} hunter2  swordfish-battery-staple --rest {}", "a".repeat(lead), "b".repeat(100));
+            let job = Job { command, ..test_job(&runtime, "task-n", dir.path(), state, true) };
+            for (what, text) in [
+                ("note", job.notification("[stdout]\nok\n")),
+                ("survivors", job.survivors_notification()),
+                ("card", job.notice_card("completed").to_string()),
+                ("check-in", job.check_in_notification(60_000, false, &[], 60_000)),
+                ("task read", job.render(false, None)),
+            ] {
+                assert!(!text.contains("hunter2") && !text.contains("swordfish"), "{lead} {what}: {text}");
+            }
+        }
+    }
+
+    /// The card's text, put together from the note and the facts beside it, is the envelope a card always showed.
+    #[test]
+    fn the_card_of_a_completion_shows_the_whole_command_the_exit_and_the_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = ExecRuntime::new(test_config(dir.path(), Arc::new(SpawnTasks::new(Arc::new(NoopPublisher), || 20_000)), Arc::new(|| 20_000)));
+        let command = format!("npm test <{}>", "a".repeat(200));
+        let shown = format!("npm test &lt;{}…", "a".repeat(150));
+        for (status, killed, finished_ms, output, task, exit, outcome, time, error) in [
+            (ExitStatus::Code(0), None, 12_000, "[stdout]\nok\n", "completed", "0", "completed", "2.0s", ""),
+            (ExitStatus::Code(2), None, 135_000, "(no new output)", "completed", "2", "completed", "2m 5s", ""),
+            (ExitStatus::Code(0), None, 135_000, "", "completed", "0", "completed", "2m 5s", ""),
+            (ExitStatus::Code(0), None, 12_000, "", "completed", "0", "completed", "2.0s", ""),
+            (
+                ExitStatus::Code(1),
+                Some(KillReason::TimeLimit),
+                12_000,
+                "",
+                "failed",
+                "124",
+                "failed",
+                "2.0s",
+                "<error>timed out before completing (exit 124)</error>\n",
+            ),
+        ] {
+            let state = finished_state(status, killed, finished_ms);
+            let job = Job { command: command.clone(), ..test_job(&runtime, "task-n", dir.path(), state, true) };
+            let note = job.notification(output);
+            let card = job.notice_card(task);
+            let text = mixdog_protocol::text_class::completion_card_text(&note, &card).expect("a card");
+            assert_eq!(mixdog_protocol::text_class::completion_note(&text), Some(note), "the note comes back from its card's text");
+            let text = text.replace(&shown_path(&job.stdout_log), "LOG");
+            let body = if output.is_empty() { String::new() } else { format!("{output}\n") };
+            assert_eq!(
+                text,
+                format!(
+                    "<task-notification>\n<task-id>task-n</task-id>\n<status>{task}</status>\n<exit-code>{exit}</exit-code>\n<summary>Shell task {outcome} (exit {exit}): {shown}</summary>\n<output-file>LOG</output-file>\n<result>\nexit code: {exit}, duration: {time}\n{body}</result>\n{error}</task-notification>"
+                )
+            );
+        }
+        let job = Job { command, survivors: true, ..test_job(&runtime, "task-n", dir.path(), JobState::new(None), true) };
+        let note = job.survivors_notification();
+        let text = mixdog_protocol::text_class::completion_card_text(&note, &job.notice_card("completed")).expect("a card");
+        assert_eq!(mixdog_protocol::text_class::completion_note(&text), Some(note));
     }
 
     #[test]
@@ -927,10 +1142,55 @@ mod tests {
         let mut cursor = std::mem::replace(&mut stream.cursor, Cursor::new(None));
         let after = read_range(&stream, &mut cursor, 0, end, true, Some("utf-8"), "log", false);
         assert_eq!((after.bytes, after.lines, &after.text), (before.bytes, before.lines, &before.text));
-        let budget = delivery_full_chars();
-        assert_eq!(fit_pieces(&[after.piece], budget), fit_pieces(&[before.piece], budget));
+        assert_eq!(fit_pieces(&[after.piece], 0), fit_pieces(&[before.piece], 0));
         let tail = stream.slice(end - FULL_READ_BYTES as u64, end);
         assert_eq!(tail.len(), FULL_READ_BYTES);
+    }
+
+    /// The failure passed long before the part memory keeps, in the console's code page and in colour: a finished
+    /// command, a background read and a tail replay all deliver it with its line.
+    #[test]
+    fn a_failure_memory_dropped_is_still_delivered_with_its_line() {
+        let filler = |from: usize, to: usize| (from..=to).map(|i| format!("compile unit-{} {i}\n", "x".repeat(40))).collect::<String>().into_bytes();
+        // "error: 한글" and "  at 한글.c" in CP949.
+        let failure = b"\x1b[31merror\x1b[0m: \xc7\xd1\xb1\xdb\r\n  at \xc7\xd1\xb1\xdb.c\r\n";
+        let output = [filler(1, 4_999), failure.to_vec(), filler(5_002, 20_000)].concat();
+        assert!(output.len() > 4 * FINISHED_KEEP);
+        let mut stream = Stream::new(Some("euc-kr"));
+        output.chunks(4_093).for_each(|chunk| stream.push(chunk));
+        stream.trim_finished();
+        let log = PathBuf::from("out.log");
+        let shown = "[… lines 11-4999 omitted]\nerror: 한글\n  at 한글.c\ncompile unit-";
+        let finished = fit_pieces(&[ForegroundStream { stream: &stream, log: &log }.spilled_piece(false).unwrap()], 1).remove(0);
+        assert!(finished.contains(shown) && finished.contains(" in all; here lines 5003-"), "{finished}");
+        assert!(finished.len() < 6_000);
+
+        let (tail, _) = read_stream("stdout", &mut stream, &log, &ReadOptions { tail: true, terminal: true, ..ReadOptions::default() });
+        let earlier = tail.unwrap().0;
+        assert!(earlier.starts_with("[stdout]\n[… lines 1-4999 omitted]\nerror: 한글\n  at 한글.c\ncompile unit-"), "{earlier}");
+        let (section, _) = read_stream("stdout", &mut stream, &log, &ReadOptions { terminal: true, ..ReadOptions::default() });
+        assert_eq!(fit_pieces(&[section.unwrap().1], 1).remove(0), finished);
+    }
+
+    /// Far more failures than memory keeps, over two reads: each read counts all of its own.
+    #[test]
+    fn failures_memory_evicted_are_counted() {
+        let part = |from: usize, to: usize| (from..to).map(|i| format!("error: case-{i} {}\n", "f".repeat(80))).collect::<String>();
+        let missed = |text: &str| text.split_once(" more failure lines among them").unwrap().0.rsplit("; ").next().unwrap().parse::<usize>().unwrap();
+        let shown = |text: &str| text.lines().filter(|line| line.contains("case-") && !line.starts_with("[…")).count();
+        let mut stream = Stream::new(None);
+        let log = PathBuf::from("out.log");
+        for (from, to) in [(0, 5_000), (5_000, 9_000)] {
+            part(from, to).as_bytes().chunks(4_093).for_each(|chunk| stream.push(chunk));
+            let (section, _) = read_stream("stdout", &mut stream, &log, &ReadOptions { terminal: true, ..ReadOptions::default() });
+            let text = fit_pieces(&[section.unwrap().1], 1).remove(0);
+            assert_eq!(missed(&text) + shown(&text), to - from, "{text}");
+        }
+        let (tail, _) = read_stream("stdout", &mut stream, &log, &ReadOptions { tail: true, terminal: true, ..ReadOptions::default() });
+        let (earlier, inner) = tail.unwrap();
+        let inner = fit_pieces(&[inner], 1).remove(0);
+        let total = missed(&earlier) + shown(&earlier) + missed(&inner) + shown(&inner);
+        assert!((8_999..=9_001).contains(&total), "only the line the replay starts in may miss or count twice: {total}");
     }
 
     #[test]
@@ -2301,7 +2561,7 @@ mod tests {
 
         let sent = notices.0.lock().unwrap();
         assert_eq!(sent.len(), 1);
-        assert!(sent[0].1.contains("duration: 12.5s"), "{}", sent[0].1);
+        assert!(!sent[0].1.contains("duration:"), "12.5s is not long: {}", sent[0].1);
         assert!(sent[0].1.contains("[log incomplete]"), "{}", sent[0].1);
         drop(sent);
 
@@ -2439,11 +2699,21 @@ mod tests {
         let job4 = Arc::new(Job { stdout_log: out4, stderr_log: err4, logs: Some(writer4.clone()), ..test_job(&runtime, id4, dir.path(), state4, false) });
         finish_job(&job4, Some(ProcessExit { status: ExitStatus::Code(0), killed: None }), &runtime, writer4).await;
         assert_eq!(job4.state().retained_output_bytes(), 0);
-        assert_eq!(job4.pending_completion_output().as_deref(), Some("(no new output)"));
+        assert_eq!(job4.pending_completion_output().as_deref(), Some("(no output)"), "it never wrote anything");
+        let told = mixdog_protocol::short_note::short_note(&job4.notification("(no output)")).expect("a completion");
+        assert!(told.contains(" output=\"none\" log=\""), "{told}");
         assert_eq!(job4.read_output(ReadOptions { tail: true, terminal: true, ..ReadOptions::default() }), "(no output)");
 
-        let (queued_job, _cancel, _qlogs) =
-            runtime.start_queued("task-queued-empty".into(), "sleep 1".into(), dir.path().to_string_lossy().into_owned(), ThreadId::from("t1"), 0, None, None);
+        let (queued_job, _cancel, _qlogs) = runtime.start_queued(
+            "task-queued-empty".into(),
+            "sleep 1".into(),
+            None,
+            dir.path().to_string_lossy().into_owned(),
+            ThreadId::from("t1"),
+            0,
+            None,
+            None,
+        );
         runtime.finish_queued_unstarted(&queued_job, ExitFacts::cancelled()).await;
         assert_eq!(queued_job.state().retained_output_bytes(), 0);
         assert_eq!(queued_job.pending_completion_output().as_deref(), Some("(no output)"));

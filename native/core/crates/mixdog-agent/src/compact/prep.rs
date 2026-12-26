@@ -13,19 +13,66 @@ use crate::compact::compactor::Handoff;
 use crate::env::{CompactError, SummaryRouteUsed, SummarySpend, SummarySpendLog};
 use crate::message::AgentMessage;
 
-/// The most tokens before the trigger a summary starts at: writing one takes 30-60 s.
-pub const PREP_MAX_LEAD_TOKENS: u64 = 60_000;
-/// How many requests of the session's own growth ahead of the trigger a summary starts.
+/// The share of the verbatim messages' allowance a summary starts ahead of the trigger: the rest is for the step that
+/// passes it. At a 500,000 limit that is 6,750 tokens, and three requests' growth where that is more. Writing a summary took
+/// 42-129 s, 80 s at the median (82 live ones, 12-19 to 12-24), in which a session grew by 9,600 at the median: more than
+/// half the compactions wait for the rest of it, and starting further ahead only gives the messages since to a second summary.
+pub const PREP_LEAD_SHARE: f64 = 0.75;
+/// How many requests of the session's own growth ahead of the trigger a summary starts, where that is further.
 pub const PREP_LEAD_REQUESTS: u64 = 3;
+/// The most tokens before the trigger a summary starts at.
+pub const PREP_MAX_LEAD_TOKENS: u64 = 60_000;
 /// Per-request prompt growth until the session has measured its own: the 30-day ledger means (Lead 2,843, agents 3,686).
 pub const DEFAULT_LEAD_GROWTH_TOKENS: u64 = 3_000;
 pub const DEFAULT_AGENT_GROWTH_TOKENS: u64 = 4_000;
 /// Growth samples the moving average holds.
 const GROWTH_SAMPLES: usize = 8;
-/// The share of the compaction target the verbatim messages after a held summary may take.
-pub const PREP_TAIL_SHARE: f64 = 0.4;
+/// The share of the compaction target the verbatim messages after a held summary may take, and the share of the trigger
+/// that bounds it where the target is large beside the trigger (a limit set far below the window, many tools).
+pub const PREP_TAIL_SHARE: f64 = 0.8;
+pub const PREP_TAIL_TRIGGER_SHARE: f64 = 0.15;
+/// The share of the compaction target they may take whatever the trigger.
+pub const PREP_TAIL_LEAST_SHARE: f64 = 0.4;
 /// Failed summaries after which the session prepares none.
 pub const PREP_MAX_FAILURES: u32 = 2;
+
+/// The session's sizes a summary ahead is timed by and its verbatim messages are held to.
+#[derive(Clone, Copy, Debug)]
+pub struct PrepLimits {
+    /// The compaction trigger, in the provider's tokens.
+    pub trigger_tokens: u64,
+    /// The compaction target, in estimated tokens as the transcript is metered.
+    pub budget_tokens: u64,
+    /// What a compaction keeps word for word, in estimated tokens: the messages after a held summary take their room there.
+    pub verbatim_tokens: u64,
+    /// The provider's tokens to one estimated token.
+    pub token_calibration: f64,
+}
+
+impl PrepLimits {
+    /// What the verbatim messages after a held summary are planned to take and the most they may, in the provider's tokens.
+    fn tail(&self) -> (f64, f64) {
+        let budget = self.budget_tokens as f64 * self.token_calibration;
+        let verbatim = self.verbatim_tokens as f64 * self.token_calibration;
+        let planned = (budget * PREP_TAIL_SHARE).min(self.trigger_tokens as f64 * PREP_TAIL_TRIGGER_SHARE).min(verbatim);
+        (planned, planned.max(budget * PREP_TAIL_LEAST_SHARE).min(verbatim))
+    }
+
+    /// The most the verbatim messages after a held summary may take, in estimated tokens.
+    fn tail_tokens(&self) -> u64 {
+        (self.tail().1 / self.token_calibration) as u64
+    }
+
+    /// How far before the trigger a summary of a session that grows by `growth` a request starts, in the provider's tokens.
+    /// Only as many whole requests ahead as the verbatim messages may take, and at least one: the newest step stands outside
+    /// their room, so a summary followed by a single request fits whatever that request's size.
+    fn lead_tokens(&self, growth: u64) -> u64 {
+        let (planned, most) = self.tail();
+        let growth = growth.max(1);
+        let fitting = ((most / growth as f64) as u64).max(1) * growth;
+        ((planned * PREP_LEAD_SHARE) as u64).max(growth * PREP_LEAD_REQUESTS).min(fitting).min(PREP_MAX_LEAD_TOKENS)
+    }
+}
 
 /// A held summary taken for the swap.
 #[derive(Clone, Debug)]
@@ -55,21 +102,20 @@ pub struct PrepPoint<'a> {
     pub model: &'a str,
     /// The prompt the provider just measured.
     pub prompt_tokens: u64,
-    pub trigger_tokens: u64,
-    pub budget_tokens: u64,
+    pub limits: PrepLimits,
     pub agent_owner: bool,
     /// `Ok` when the fork reads a warm cache of the session's own route in a mode that forks; else the skip reason.
     pub can_prepare: &'a (dyn Fn() -> Result<(), &'static str> + Sync),
     pub tail_tokens: &'a (dyn Fn(&[AgentMessage]) -> u64 + Sync),
 }
 
-/// The request at the trigger, as the swap reads it.
+/// The request at the trigger, as the swap reads it; for [`SummaryPrep::idle`], the conversation at rest.
 pub struct SwapPoint<'a> {
     pub session: &'a str,
     pub messages: &'a [AgentMessage],
     pub provider: &'a str,
     pub model: &'a str,
-    pub budget_tokens: u64,
+    pub limits: PrepLimits,
     pub tail_tokens: &'a (dyn Fn(&[AgentMessage]) -> u64 + Sync),
 }
 
@@ -159,6 +205,10 @@ struct Job {
     reprepared: bool,
     /// Written while the session sat idle, for its auto-clear.
     idle: bool,
+    /// It stands for the idle session's summary: written as one, or held for the trigger when that one was due.
+    resting: bool,
+    /// Its session unloaded while at rest: the summary waits for the session's next load ([`SummaryPrep::unload`]).
+    kept: bool,
     outcome: Outcome,
     done: tokio::sync::watch::Receiver<bool>,
     task: tokio::task::AbortHandle,
@@ -200,6 +250,10 @@ impl BillSink {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner).0.is_empty()
     }
 
+    fn closed(&self) -> bool {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner).1.is_some()
+    }
+
     /// The session closed: what waits is recorded now, and what a job still ending spends is recorded when it ends.
     fn close(&self, record: SpendRecorder) {
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
@@ -207,6 +261,11 @@ impl BillSink {
             record(bill.spends);
         }
         pending.1 = Some(record);
+    }
+
+    /// The session is loaded and writes summaries again: its runs bill them.
+    fn reopen(&self) {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner).1 = None;
     }
 }
 
@@ -305,7 +364,7 @@ impl State {
         let job = self.job.as_ref()?;
         let refused = match job.key.anchor_in(point.messages, point.provider, point.model) {
             Err(reason) => Err(reason),
-            Ok(anchor) if (point.tail_tokens)(&point.messages[anchor..]) as f64 > point.budget_tokens as f64 * PREP_TAIL_SHARE => Err("tail_outgrown"),
+            Ok(anchor) if (point.tail_tokens)(&point.messages[anchor..]) > point.limits.tail_tokens() => Err("tail_outgrown"),
             Ok(anchor) if splits_tool_pair(point.messages, anchor) => Err("splits_tool_pair"),
             Ok(anchor) => Ok(anchor),
         };
@@ -322,6 +381,7 @@ impl State {
         bills: Bills,
         start: impl FnOnce(Arc<SummarySpendLog>) -> BoxFuture<'static, Result<Handoff, CompactError>>,
     ) {
+        bills.reopen();
         let spent = Arc::new(SummarySpendLog::default());
         let outcome: Outcome = Arc::default();
         let (done_tx, done) = tokio::sync::watch::channel(false);
@@ -338,7 +398,7 @@ impl State {
             let _ = done_tx.send(true);
         })
         .abort_handle();
-        self.job = Some(Job { key, reprepared, idle, outcome, done, task, ready: None });
+        self.job = Some(Job { key, reprepared, idle, resting: idle, kept: false, outcome, done, task, ready: None });
         trace(
             session,
             "started",
@@ -381,15 +441,11 @@ impl SummaryPrep {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// How far before the trigger a summary starts: three requests of the session's measured growth, at most 60,000.
-    pub fn lead_tokens(&self, agent_owner: bool) -> u64 {
-        (self.state().growth_tokens(agent_owner) * PREP_LEAD_REQUESTS).min(PREP_MAX_LEAD_TOKENS)
-    }
-
     /// Right after a settled response: records the growth, takes in a finished summary, discards a held one the
-    /// conversation no longer matches, and starts one when the room left to the trigger is within the lead. A held summary
-    /// whose verbatim messages outgrew their share is written once more from this newer anchor. `start` writes the summary
-    /// of `point.messages` into the log it is given. `true` when a summary started.
+    /// conversation no longer matches, and starts one when the room left to the trigger is within the lead. A summary held for
+    /// the trigger whose verbatim messages outgrew their share is written once more from this newer anchor; one written for a
+    /// rest is only let go. `start` writes the summary of `point.messages` into the log it is given. `true` when a summary
+    /// started.
     pub fn settled(&self, point: &PrepPoint<'_>, start: impl FnOnce(Arc<SummarySpendLog>) -> BoxFuture<'static, Result<Handoff, CompactError>>) -> bool {
         let mut state = self.state();
         state.poll(point.session);
@@ -399,11 +455,11 @@ impl SummaryPrep {
             match job.key.anchor_in(point.messages, point.provider, point.model) {
                 Err(reason) => state.discard(point.session, reason),
                 Ok(anchor) => {
-                    let outgrown = job.ready.is_some() && (point.tail_tokens)(&point.messages[anchor..]) as f64 > point.budget_tokens as f64 * PREP_TAIL_SHARE;
+                    let outgrown = job.ready.is_some() && (point.tail_tokens)(&point.messages[anchor..]) > point.limits.tail_tokens();
                     if !outgrown || job.reprepared {
                         return false;
                     }
-                    reprepared = true;
+                    reprepared = !job.idle;
                     state.discard(point.session, "tail_outgrown");
                 }
             }
@@ -411,8 +467,8 @@ impl SummaryPrep {
         if state.failures >= PREP_MAX_FAILURES {
             return false;
         }
-        let room = point.trigger_tokens.saturating_sub(point.prompt_tokens);
-        let lead = (state.growth_tokens(point.agent_owner) * PREP_LEAD_REQUESTS).min(PREP_MAX_LEAD_TOKENS);
+        let room = point.limits.trigger_tokens.saturating_sub(point.prompt_tokens);
+        let lead = point.limits.lead_tokens(state.growth_tokens(point.agent_owner));
         if !reprepared && (room == 0 || room > lead) {
             return false;
         }
@@ -426,39 +482,48 @@ impl SummaryPrep {
     }
 
     /// The session sits idle and its cache is about to expire: the summary of its whole conversation is written on the
-    /// still-warm cache and held for the idle auto-clear to swap in at the next send. Nothing starts while one is written
-    /// or held, after the failure cap, or when `can_prepare` gives a skip reason. `still_idle` is asked under the lock a
-    /// turn start's [`Self::drop_idle`] takes: a turn that began first gets no fork. `true` when a summary started.
-    #[allow(clippy::too_many_arguments, reason = "the idle point's own facts, each checked here")]
+    /// still-warm cache and held for the idle auto-clear to swap in at the next send. One already written or held that still
+    /// fits there stands for it, and nothing starts; nor does it after the failure cap, or when `can_prepare` gives a skip
+    /// reason. `still_idle` is asked under the lock a turn start's [`Self::drop_idle`] takes: a turn that began first gets
+    /// no fork. `true` when a summary started.
     pub fn idle(
         &self,
-        session: &str,
-        messages: &[AgentMessage],
-        provider: &str,
-        model: &str,
+        point: &SwapPoint<'_>,
         can_prepare: Result<(), &'static str>,
         still_idle: &dyn Fn() -> bool,
         start: impl FnOnce(Arc<SummarySpendLog>) -> BoxFuture<'static, Result<Handoff, CompactError>>,
     ) -> bool {
         let mut state = self.state();
-        state.poll(session);
-        if state.job.is_some() || state.failures >= PREP_MAX_FAILURES || !still_idle() {
+        state.poll(point.session);
+        if !still_idle() {
+            return false;
+        }
+        if state.fitting(point).is_some() {
+            if let Some(job) = state.job.as_mut() {
+                job.resting = true;
+            }
+            return false;
+        }
+        if state.failures >= PREP_MAX_FAILURES {
             return false;
         }
         if let Err(reason) = can_prepare {
-            trace(session, "skipped", reason);
+            trace(point.session, "skipped", reason);
             return false;
         }
-        state.start(session, PrepKey::of(messages, provider, model), false, true, self.bills.clone(), start);
+        let key = PrepKey::of(point.messages, point.provider, point.model);
+        state.start(point.session, key, false, true, self.bills.clone(), start);
         true
     }
 
-    /// The user came back before the idle session's cache expired: a summary written for the idle auto-clear is let go,
-    /// since no auto-clear will swap it in. One started for the trigger stays.
+    /// The rest is over, or no summary is to be held for it any more: one written for the idle auto-clear is let go, as is
+    /// one an unload kept for it. Any other started for the trigger stays, and stands for no rest.
     pub fn drop_idle(&self, session: &str) {
         let mut state = self.state();
-        if state.job.as_ref().is_some_and(|job| job.idle) {
+        if state.job.as_ref().is_some_and(|job| job.idle || job.kept) {
             state.discard(session, "returned");
+        } else if let Some(job) = state.job.as_mut() {
+            job.resting = false;
         }
     }
 
@@ -491,11 +556,32 @@ impl SummaryPrep {
         self.bills.take()
     }
 
+    /// The session unloads while it rests: the summary that stands for its idle auto-clear, or is still being written,
+    /// outlives the unload for the next message to swap in; any other is stopped.
+    pub fn unload(&self, session: &str) {
+        let mut state = self.state();
+        state.poll(session);
+        match state.job.as_mut().filter(|job| job.resting) {
+            Some(job) => job.kept = true,
+            None => state.discard(session, "closed"),
+        }
+    }
+
     /// The session closed or was deleted: its summary is stopped, and what its jobs spent, now or as a stopped one ends,
-    /// goes to `record` instead of waiting for a run that may never come.
-    pub fn close(&self, session: &str, record: SpendRecorder) {
-        self.state().discard(session, "closed");
+    /// goes to `record` instead of waiting for a run that may never come. `true` when a summary [`Self::unload`] kept is
+    /// still held.
+    pub fn close(&self, session: &str, record: SpendRecorder) -> bool {
+        let kept = {
+            let mut state = self.state();
+            state.poll(session);
+            let kept = state.job.as_ref().is_some_and(|job| job.kept);
+            if !kept {
+                state.discard(session, "closed");
+            }
+            kept
+        };
         self.bills.close(record);
+        kept
     }
 
     /// The session closed, its transcript was rewritten (undo, rewind, compaction) or its route moved: any summary in
@@ -504,9 +590,23 @@ impl SummaryPrep {
         self.state().discard(session, reason);
     }
 
+    /// Summaries ahead of the trigger are switched off: any held or being written is let go, except one that stands for the
+    /// session's rest, which has a switch of its own.
+    pub fn cancel_for_trigger(&self, session: &str, reason: &str) {
+        let mut state = self.state();
+        if state.job.as_ref().is_some_and(|job| !job.resting) {
+            state.discard(session, reason);
+        }
+    }
+
     /// A summary is being written or held.
     pub fn holds(&self) -> bool {
         self.state().job.is_some()
+    }
+
+    /// The session closed and no summary started since: its spend goes to the recorder it closed with.
+    pub fn closed(&self) -> bool {
+        self.bills.closed()
     }
 
     /// Spend no run has billed yet: the session keeps it for its next run.
@@ -539,6 +639,8 @@ mod tests {
         }
     }
 
+    const LIMITS: PrepLimits = PrepLimits { trigger_tokens: 170_000, budget_tokens: 25_000, verbatim_tokens: 25_000, token_calibration: 1.0 };
+
     fn point<'a>(
         messages: &'a [AgentMessage],
         prompt: u64,
@@ -551,8 +653,7 @@ mod tests {
             provider: "p",
             model: "m",
             prompt_tokens: prompt,
-            trigger_tokens: 170_000,
-            budget_tokens: 25_000,
+            limits: LIMITS,
             agent_owner: false,
             can_prepare: can,
             tail_tokens: tail,
@@ -560,7 +661,7 @@ mod tests {
     }
 
     fn swap<'a>(messages: &'a [AgentMessage], provider: &'a str, tail: &'a (dyn Fn(&[AgentMessage]) -> u64 + Sync)) -> SwapPoint<'a> {
-        SwapPoint { session: "s", messages, provider, model: "m", budget_tokens: 25_000, tail_tokens: tail }
+        SwapPoint { session: "s", messages, provider, model: "m", limits: LIMITS, tail_tokens: tail }
     }
 
     fn written(text: &'static str) -> impl FnOnce(Arc<SummarySpendLog>) -> BoxFuture<'static, Result<Handoff, CompactError>> {
@@ -722,15 +823,16 @@ mod tests {
         let messages = conversation(3);
         let prep = SummaryPrep::new();
         let idle = &|| true;
-        assert!(!prep.idle("s", &messages, "p", "m", Err("cold_cache"), idle, written("s")));
-        assert!(!prep.idle("s", &messages, "p", "m", Ok(()), &|| false, written("s")), "a turn began first");
+        let here = swap(&messages, "p", SMALL);
+        assert!(!prep.idle(&here, Err("cold_cache"), idle, written("s")));
+        assert!(!prep.idle(&here, Ok(()), &|| false, written("s")), "a turn began first");
         assert!(!prep.holds());
-        assert!(prep.idle("s", &messages, "p", "m", Ok(()), idle, written("idle")));
-        assert!(!prep.idle("s", &messages, "p", "m", Ok(()), idle, written("again")), "one at a time");
-        let taken = prep.take(&swap(&messages, "p", SMALL)).await.expect("swapped at the next send");
+        assert!(prep.idle(&here, Ok(()), idle, written("idle")));
+        assert!(!prep.idle(&here, Ok(()), idle, written("again")), "one at a time");
+        let taken = prep.take(&here).await.expect("swapped at the next send");
         assert_eq!((taken.text.as_str(), taken.anchor), ("idle", messages.len()), "the whole conversation, no tail");
 
-        assert!(prep.idle("s", &messages, "p", "m", Ok(()), idle, written("idle")));
+        assert!(prep.idle(&here, Ok(()), idle, written("idle")));
         prep.drop_idle("s");
         assert!(!prep.holds(), "the user came back before expiry");
         assert!(prep.settled(&point(&messages, 165_000, WARM, SMALL), written("trigger")));
@@ -738,22 +840,180 @@ mod tests {
         assert!(prep.holds(), "a summary for the trigger stays");
     }
 
-    /// The default Lead lead is three requests of 3,000: nothing starts 9,001 tokens before the trigger, a summary starts
-    /// at 9,000; a measured growth moves the lead, capped at 60,000.
+    /// The summary held for the trigger when the idle one was due stands for it across an unload, and is swapped in after
+    /// it; one no rest asked for, or whose rest was called off, stays for the trigger and is stopped there.
+    #[tokio::test]
+    async fn a_resting_sessions_summary_outlives_its_unload() {
+        let messages = conversation(3);
+        let here = swap(&messages, "p", SMALL);
+        for (rested, called_off) in [(true, false), (true, true), (false, false)] {
+            let prep = SummaryPrep::new();
+            assert!(prep.settled(&point(&messages, 165_000, WARM, SMALL), written("trigger")));
+            if rested {
+                assert!(!prep.idle(&here, Ok(()), &|| true, written("idle")), "one is enough");
+            }
+            if called_off {
+                prep.drop_idle("s");
+                assert!(prep.holds(), "still the trigger's");
+            }
+            prep.unload("s");
+            let kept = rested && !called_off;
+            assert_eq!(prep.close("s", Box::new(|_| {})), kept, "rested {rested}, called off {called_off}");
+            assert_eq!(prep.take(&here).await.map(|taken| taken.text).as_deref(), kept.then_some("trigger"));
+        }
+    }
+
+    /// A held summary the rest could not swap in (what follows it outgrew its share) is not kept for it: the whole
+    /// conversation is summarized instead.
+    #[tokio::test]
+    async fn a_held_summary_that_no_longer_fits_is_not_kept_for_the_rest() {
+        let messages = conversation(3);
+        let later = conversation(6);
+        let big: &(dyn Fn(&[AgentMessage]) -> u64 + Sync) = &|m: &[AgentMessage]| m.len() as u64 * 6_000;
+        let prep = SummaryPrep::new();
+        assert!(prep.settled(&point(&messages, 165_000, WARM, SMALL), written("trigger")));
+        assert!(prep.idle(&swap(&later, "p", big), Ok(()), &|| true, written("idle")));
+        let taken = prep.take(&swap(&later, "p", big)).await.expect("the rest's own");
+        assert_eq!((taken.text.as_str(), taken.anchor), ("idle", later.len()));
+    }
+
+    /// A rest's summary held over later turns that outgrow it is let go, and nothing is written in its place until the trigger
+    /// is near: only a summary started for the trigger is written once more from a newer anchor.
+    #[tokio::test]
+    async fn an_outgrown_rest_summary_is_not_written_again_far_from_the_trigger() {
+        let messages = conversation(3);
+        let later = conversation(8);
+        let big: &(dyn Fn(&[AgentMessage]) -> u64 + Sync) = &|m: &[AgentMessage]| m.len() as u64 * 6_000;
+        for (prompt, starts) in [(50_000, false), (165_000, true)] {
+            let prep = SummaryPrep::new();
+            assert!(prep.idle(&swap(&messages, "p", big), Ok(()), &|| true, written("idle")));
+            while !prep.unbilled() {
+                tokio::task::yield_now().await;
+            }
+            assert!(!prep.settled(&point(&messages, prompt, WARM, big), written("none")), "it still fits");
+            assert_eq!(prep.settled(&point(&later, prompt, WARM, big), written("trigger")), starts, "at {prompt}");
+            assert_eq!(prep.holds(), starts, "at {prompt}");
+        }
+    }
+
+    /// The limits of a session on a `window` of a model of `model` tokens, compacted at `limit` when it set one.
+    fn limits(window: u64, model: u64, limit: Option<u64>, request_reserve_tokens: u64, token_calibration: f64) -> PrepLimits {
+        crate::boundary::CompactPolicy::resolve(&crate::boundary::CompactSettings {
+            auto: true,
+            context_window: Some(window),
+            model_window: Some(model),
+            auto_limit: limit,
+            request_reserve_tokens,
+            token_calibration,
+            ..Default::default()
+        })
+        .expect("a window")
+        .prep_limits()
+    }
+
+    /// A slowly growing session starts its summary three quarters of the verbatim messages' allowance before the trigger, and
+    /// not a token earlier.
     #[tokio::test]
     async fn a_summary_starts_at_the_computed_lead_and_not_earlier() {
-        let prep = SummaryPrep::new();
         let messages = conversation(3);
-        assert!(!prep.settled(&point(&messages, 170_000 - 9_001, WARM, SMALL), written("s")), "too early");
+        let at = |prompt| point(&messages, prompt, WARM, SMALL);
+        assert!(!SummaryPrep::new().settled(&at(170_000 - 15_001), written("s")), "too early");
+        assert!(SummaryPrep::new().settled(&at(170_000 - 15_000), written("s")));
         let prep = SummaryPrep::new();
-        assert!(prep.settled(&point(&messages, 170_000 - 9_000, WARM, SMALL), written("s")));
-        let grown = SummaryPrep::new();
-        for prompt in [100_000, 130_000, 160_000] {
-            grown.state().observe(prompt);
+        assert!(prep.settled(&at(165_000), written("s")));
+        assert!(!prep.settled(&at(165_000), written("again")), "one job at a time");
+        assert!(!SummaryPrep::new().settled(&at(170_000), written("s")), "past the trigger the blocking pass runs");
+    }
+
+    /// Whatever the limit, the calibration and the growth: a summary that starts still fits when the session goes on growing
+    /// as it did, one starts at least a request ahead, and none starts later than three requests ahead where one started there still fitted 40% of the target and the
+    /// allowance.
+    #[test]
+    fn a_steadily_growing_session_keeps_its_summary_at_every_limit() {
+        let sizes = [
+            (32_000, 32_000, None),
+            (64_000, 64_000, None),
+            (128_000, 128_000, None),
+            (200_000, 200_000, None),
+            (500_000, 1_000_000, None),
+            (1_000_000, 1_000_000, None),
+            (1_000_000, 1_000_000, Some(100_000)),
+            (1_000_000, 1_000_000, Some(200_000)),
+        ];
+        for (window, model, limit) in sizes {
+            for calibration in [1.0, 1.15, 1.4] {
+                for reserve in [0, 8_000] {
+                    let limits = limits(window, model, limit, reserve, calibration);
+                    for growth in (500..=60_000).step_by(500) {
+                        let at = format!("{window} {limit:?} x{calibration} reserve {reserve} growth {growth}");
+                        let kept = |lead: u64| (lead.div_ceil(growth) * growth) as f64 / calibration;
+                        let lead = limits.lead_tokens(growth);
+                        assert!(lead <= growth || kept(lead) <= limits.tail_tokens() as f64 + 1.0, "{at}: {lead} is thrown away");
+                        assert!(lead >= growth, "{at}: {lead} starts none");
+                        let three = (growth * 3).min(60_000);
+                        if kept(three) <= (limits.budget_tokens as f64 * 0.4).min(limits.verbatim_tokens as f64) {
+                            assert!(lead >= three, "{at}: {lead} is later than {three}");
+                        }
+                    }
+                }
+            }
         }
-        assert_eq!(grown.lead_tokens(false), 60_000, "30,000 a request leads by the 60,000 cap");
-        assert!(!prep.settled(&point(&messages, 0, WARM, SMALL), written("again")), "one job at a time");
-        assert!(!SummaryPrep::new().settled(&point(&messages, 170_000, WARM, SMALL), written("s")), "past the trigger the blocking pass runs");
+    }
+
+    /// The prompts among `prompts` a summary started at, each swapped in by a compaction before the next prompt.
+    async fn starts(prompts: &[u64], limits: PrepLimits) -> Vec<u64> {
+        let messages = conversation(3);
+        let prep = SummaryPrep::new();
+        let mut started = Vec::new();
+        for (i, prompt) in prompts.iter().enumerate() {
+            if prep.settled(&PrepPoint { limits, ..point(&messages, *prompt, WARM, SMALL) }, written("s")) {
+                started.push(*prompt);
+            }
+            if prompts.get(i + 1).is_some_and(|next| next < prompt) {
+                prep.take(&swap(&messages, "p", SMALL)).await.expect("held for the compaction");
+            }
+        }
+        started
+    }
+
+    /// The session grows by 1,000-3,000 a request: its summary starts where the messages after it still fit their room.
+    #[tokio::test]
+    async fn a_slowly_growing_session_starts_its_summary_well_before_the_trigger() {
+        let prompts = [458_454, 458_754, 461_156, 467_304, 474_447, 477_824, 479_616, 481_310, 482_510, 484_169, 485_180, 486_623, 492_054, 496_712];
+        assert_eq!(starts(&prompts, limits(500_000, 1_000_000, None, 0, 1.4)).await, [496_712], "the first request within 6,750 of the trigger");
+    }
+
+    /// On a small limit the lead shrinks with it: a compacted session starts nothing until it nears the trigger again, and
+    /// each compaction gets one summary. One whose every request outgrows the allowance starts its own a request ahead.
+    #[tokio::test]
+    async fn a_small_limit_starts_one_summary_near_each_trigger() {
+        let small = limits(64_000, 64_000, None, 0, 1.4);
+        assert_eq!(small.trigger_tokens, 34_000);
+        let cycle: Vec<u64> = (12..34).map(|k| k * 1_000).collect();
+        assert_eq!(starts(&[&cycle[..], &cycle[..]].concat(), small).await, [32_000, 32_000]);
+        assert_eq!(starts(&[10_000, 18_000, 26_000, 33_000], small).await, [26_000]);
+    }
+
+    /// The allowance and what it is held against are one unit: a bound taken from the provider-counted trigger was 40% too
+    /// wide for estimated messages. It is the allowance of any compaction, however early the summary started.
+    #[tokio::test]
+    async fn the_messages_after_a_summary_get_the_allowance_of_any_compaction() {
+        for (limits, most) in [
+            (limits(500_000, 1_000_000, None, 0, 1.4), 6_428),
+            (limits(200_000, 200_000, None, 0, 1.0), 9_000),
+            (limits(1_000_000, 1_000_000, Some(200_000), 0, 1.4), 6_428),
+            (limits(64_000, 64_000, None, 15_000, 1.4), 2_057),
+        ] {
+            for (tail, fits) in [(most, true), (most + 2, false)] {
+                let messages = conversation(3);
+                let prep = SummaryPrep::new();
+                let tokens = move |_: &[AgentMessage]| tail;
+                let here = SwapPoint { limits, ..swap(&messages, "p", &tokens) };
+                assert!(prep.idle(&here, Ok(()), &|| true, written("held")));
+                let taken = prep.take(&here).await;
+                assert_eq!(taken.is_some(), fits, "{tail} after a summary under {limits:?}");
+            }
+        }
     }
 
     /// A cold cache (or a mode that does not fork) starts nothing; two failures stop the session's summaries.

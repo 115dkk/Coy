@@ -115,7 +115,7 @@ fn format_tokens(value: Option<f64>) -> String {
     if n <= 0.0 {
         return "0".to_owned();
     }
-    if n >= 1_000_000.0 {
+    if n >= mixdog_js::math::ROUNDS_TO_A_MILLION {
         return format!("{}m", to_fixed(n / 1_000_000.0, if n >= 10_000_000.0 { 0 } else { 1 }));
     }
     if n >= 10_000.0 {
@@ -327,7 +327,7 @@ fn api_line(last_api: Option<&Value>, cache: Option<&Value>) -> String {
     ])
 }
 
-/// The categories of the grid, ending in the free space, and the window their bars are measured against.
+/// The categories of the grid that hold something, ending in the free space, and the window their bars are measured against.
 fn usage_categories(semantic: Option<&Value>, schema: Option<&Value>, window_tokens: f64, raw_window_tokens: f64) -> (Vec<Category>, f64) {
     let mut categories = vec![
         Category { label: "System prompt", tokens: bucket_tokens(semantic, &["system", "workflow", "workspace", "environment", "other"]) },
@@ -341,6 +341,7 @@ fn usage_categories(semantic: Option<&Value>, schema: Option<&Value>, window_tok
     ];
     let categorized_tokens: f64 = categories.iter().map(|category| category.tokens).sum();
     categories.push(Category { label: "Free space", tokens: (window_tokens - categorized_tokens).max(0.0) });
+    categories.retain(|category| category.tokens > 0.0);
     (categories, raw_window_tokens.max(categorized_tokens))
 }
 
@@ -480,6 +481,7 @@ mod tests {
         assert_eq!(format_tokens(Some(999.4)), "999");
         assert_eq!(format_tokens(Some(1500.0)), "1.5k");
         assert_eq!(format_tokens(Some(12_400.0)), "12k");
+        assert_eq!([999_499.0, 999_500.0, 999_950.0].map(|n| format_tokens(Some(n))), ["999k", "1.0m", "1.0m"]);
         assert_eq!(format_tokens(Some(1_250_000.0)), "1.3m");
         assert_eq!(format_tokens(Some(12_000_000.0)), "12m");
     }
@@ -530,6 +532,9 @@ mod tests {
         assert!(text.contains("last ctx 500 \u{b7} uncached/out 40/9 \u{b7} cache 75%"), "{text}");
         assert!(text.contains("Live context window usage by category."), "{text}");
         assert!(text.contains("System pro\u{2026}") && text.contains("MCP tools") && text.contains("Free space"), "{text}");
+        for empty in ["System too", "Custom age", "Memory fil", "Skills", "Reasoning"] {
+            assert!(!text.contains(empty), "a row of nothing: {empty}\n{text}");
+        }
         // 100 of 1200 for the system prompt, the raw window being the scale.
         assert!(text.contains("8.3%"), "{text}");
     }

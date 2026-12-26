@@ -411,6 +411,11 @@ impl Attachments for Stored {
         mixdog_core::run_host::attachment_store::stored_path(&self.blobs, reference).map(|path| path.to_string_lossy().into_owned())
     }
 
+    async fn file_at(&self, path: &str) -> Option<String> {
+        let (blobs, named) = (self.blobs.clone(), path.to_owned());
+        on_lane_wait(self.interactive, &CancellationToken::new(), move |lane| blobs.own_file(lane, &named)).await.ok()?
+    }
+
     async fn keep_image(&self, image: mixdog_acp::runs::ShownImage) -> Option<mixdog_acp::runs::KeptImage> {
         if image.bytes.is_empty() || image.bytes.len() as u64 > mixdog_acp::turn::PICTURE_MAX_BYTES {
             return None;
@@ -1058,6 +1063,8 @@ impl mixdog_services::media::AcpImageBackend for AcpImageAdapter {
                 resets_at: None,
                 refusal: None,
                 wait: None,
+                definite: false,
+                free_bytes: None,
             }
         })?;
         Ok(mixdog_services::media::AcpImageReply { images: vec![(reply.bytes, reply.mime)], revised_prompt: reply.revised_prompt, usage: reply.usage })
@@ -1324,7 +1331,16 @@ fn map_agy_image_error(error: mixdog_ai::providers::antigravity_cli::ephemeral::
         mixdog_ai::providers::antigravity_cli::ephemeral::AgyEphemeralError::Unavailable(m)
         | mixdog_ai::providers::antigravity_cli::ephemeral::AgyEphemeralError::Failed(m) => ("MEDIA_PROVIDER_ERROR", m),
     };
-    mixdog_services::media::MediaFailure { message, code: Some(code.to_owned()), usage: None, resets_at: None, refusal: None, wait: None }
+    mixdog_services::media::MediaFailure {
+        message,
+        code: Some(code.to_owned()),
+        usage: None,
+        resets_at: None,
+        refusal: None,
+        wait: None,
+        definite: false,
+        free_bytes: None,
+    }
 }
 
 fn map_agy_search_error(error: mixdog_ai::providers::antigravity_cli::ephemeral::AgyEphemeralError) -> mixdog_tools::web::AcpSearchError {

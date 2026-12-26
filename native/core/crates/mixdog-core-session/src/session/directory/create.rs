@@ -4,6 +4,11 @@ use mixdog_core_api::call::Caller;
 
 use super::*;
 
+/// Whether a `turn/start` was refused for the message itself (empty, or an attachment its model does not take).
+pub(in crate::session) fn refused_prompt(error: &CoreError) -> bool {
+    matches!(error, CoreError::DomainError { code: Some(code), .. } if code.as_ref() == super::super::actor::SUBMIT_REFUSED || code.starts_with("media-"))
+}
+
 impl DirInner {
     /// Joined to its tree before the count moves: a preparation that reads the count after this finds the link, until the
     /// session's catalog row holds it ([`Self::unlink_created`]). Whether the session was linked.
@@ -61,6 +66,7 @@ impl DirInner {
             let held = mixdog_store::offload_sources::sources(&header);
             mixdog_store::offload_sources::set_sources(&mut header, held);
         }
+        let based = spec.base.is_some();
         let log_id = uuid::Uuid::new_v4().simple().to_string()[..24].to_owned();
         let op = op_ref(spec.op.as_ref(), &spec.method, &spec.params, spec.op_audience)?;
         // Only a control start holds its id before the create.
@@ -75,6 +81,9 @@ impl DirInner {
             control,
             header: Slot::Inline(header.clone()),
         });
+        if based {
+            return self.create_on_base(&id, session).await;
+        }
         let mut state = SessionState::new(self.deps.limits.view_items);
         state.header = Arc::new(header.clone());
         let lineage = self.lineage_of(&id, &header);
@@ -134,6 +143,28 @@ impl DirInner {
             _ => Err(CoreError::ThreadClosing { thread_id: id }),
         }
     }
+
+    /// A thread that shows rows its own log does not hold: its first record is written before any runtime of it exists, then it is
+    /// opened from the store as every stored thread is.
+    async fn create_on_base(&self, id: &ThreadId, session: Record) -> Result<Arc<SessionHandle>, CoreError> {
+        use super::super::seams::BarrierError;
+        use mixdog_core_base::support::on_lane_wait;
+        let (token, record) = (CancellationToken::new(), Arc::new(session));
+        let (codec, encoding) = (self.deps.codec.clone(), record.clone());
+        let encoded = on_lane_wait(self.deps.lanes.cpu, &token, move |lane| codec.encode(lane, &encoding)).await??;
+        let (store, thread) = (self.deps.store.clone(), id.clone());
+        let first = super::super::seams::CommitRecord { record, encoded };
+        let written = on_lane_wait(self.deps.lanes.durability, &token, move |lane| store.create_log(lane, &thread, &first).map(|(log, _)| log.retire(lane)));
+        let retired = written.await?.map_err(|error| match error {
+            BarrierError::Failed { io_kind, .. } => CoreError::BarrierFailed { scope: "thread".into(), io_kind },
+            BarrierError::Indeterminate { .. } => CoreError::StorageIndeterminate { scope: "thread".into() },
+        })?;
+        if let Err(error) = retired.await {
+            tracing::warn!("session {}: its first writer did not settle: {error}", id.as_str());
+        }
+        self.deps.store.indexed(id).await?;
+        self.open(id, &CallContext::internal("thread/fork")).await
+    }
 }
 
 impl SessionDirectory {
@@ -178,6 +209,13 @@ impl SessionDirectory {
             self.inner.deps.new_route.adopt(&id, pick.as_ref()).await
         }
         .map_err(|message| mixdog_core_base::support::failed("route", message))?;
+        // A first prompt the route does not take is refused while nothing of the thread exists.
+        if !control && let Some(input) = &params.initial_input {
+            let named = |key: &str| route.get(key).and_then(Value::as_str).unwrap_or_default();
+            let sent = json!({ "input": input });
+            let admitted = super::super::handle::admit_prompt(&*self.inner.deps.prompt_intake, &id, named("provider"), named("model"), &sent);
+            super::super::handle::cancellable(&req.ctx.cancel, admitted).await??;
+        }
         // The route keys only a created record carries (`presetName`, the wire id, the preset's chain …);
         // the route's own fields are seated once the thread exists.
         let created = super::super::new_route::create_keys(&route).map_err(|message| mixdog_core_base::support::failed("route", message))?;
@@ -384,7 +422,7 @@ impl SessionDirectory {
                 ctx: req.ctx.clone(),
             })
             .await;
-        if matches!(&started, Err(CoreError::DomainError { code: Some(code), .. }) if code.as_ref() == super::super::actor::SUBMIT_REFUSED) {
+        if started.as_ref().is_err_and(refused_prompt) {
             let _ = super::super::delete::delete_session(&self.inner, handle.id.as_str(), None).await;
         }
         Ok(match started? {

@@ -21,6 +21,7 @@ use mixdog_store::schema::bounded::Digest;
 use super::media::{MAX_PDF_BYTES, pdf_intake_facts};
 use mixdog_core_base::rooms::ids::room_member_of_session;
 use mixdog_core_rooms::rooms::live::{LogLine, RoomFiles};
+use mixdog_core_rooms::rooms::member_turn::SubmitRefusal;
 use mixdog_core_session::session::SessionDirectory;
 use mixdog_js::to_number_of;
 use mixdog_rt::{CancellationToken, DurabilityIo, LaneToken};
@@ -59,6 +60,10 @@ impl SessionFiles {
         let held = self.directory.model_context(&ThreadId::from(session_id)).read().await.map_err(|error| error.to_string())?;
         let messages = Value::Array(held.into_iter().map(|(_, message)| message).collect());
         let found = collect_from(self.lane, &self.data_dir, &self.scopes, &folders, &messages, "", since).await?;
+        let omitted = found.get("omitted").and_then(Value::as_u64).unwrap_or(0);
+        if omitted > 0 {
+            (self.log)(&format!("{omitted} more files of {session_id}'s turn were left out: at most 8 go with one message"));
+        }
         Ok(found.get("files").and_then(Value::as_array).cloned().unwrap_or_default())
     }
 }
@@ -256,11 +261,17 @@ fn attachment_record(kind: &str, name: String, mime: String, size: Value) -> Map
     info
 }
 
-/// `attachmentsForIntake(prompt, options)`: one record per stored image, file and pasted or attached text.
+/// Whether a materialized part is a file of the message: a stored one, a plain long text aside.
+fn is_file_part(part: &Value) -> bool {
+    reference_of(part).is_some() && (part.get("type").and_then(Value::as_str) != Some("text") || truthy(part.get("textKind")))
+}
+
+/// `attachmentsForIntake(prompt, options)`: one record per stored image, file and pasted or attached text; more than
+/// [`MAX_MESSAGE_ATTACHMENTS`] are refused.
 fn intake_attachments<L: WriteLane + IoLane>(store: &Store<'_, L>, prompt: &[Value], images: &[&Value], texts: &[&Value]) -> Result<Vec<Value>, String> {
     let mut found: Vec<(String, Map<String, Value>)> = Vec::new();
     let mut add = |reference: &str, info: Map<String, Value>| {
-        if !found.iter().any(|(r, _)| r == reference) && found.len() < MAX_MESSAGE_ATTACHMENTS {
+        if !found.iter().any(|(r, _)| r == reference) {
             found.push((reference.to_owned(), info));
         }
     };
@@ -300,6 +311,11 @@ fn intake_attachments<L: WriteLane + IoLane>(store: &Store<'_, L>, prompt: &[Val
         let fallback = if raw.get("source").and_then(Value::as_str) == Some("file") { "attachment.txt" } else { "pasted-text.txt" };
         let size = blob_size(store, reference, raw.get("sizeBytes"))?;
         add(reference, attachment_record("text", named(raw, fallback), first_text(&[raw.get("mimeType")], "text/plain", 100), size));
+    }
+    let parts = prompt.iter().filter(|part| is_file_part(part)).count();
+    let count = found.len().max(parts);
+    if count > MAX_MESSAGE_ATTACHMENTS {
+        return Err(format!("a message can carry at most {MAX_MESSAGE_ATTACHMENTS} files, and this one has {count}"));
     }
     Ok(found
         .into_iter()
@@ -346,7 +362,7 @@ fn take_upload<L: WriteLane + IoLane>(store: &Store<'_, L>, text: &str, upload: 
 
 impl SessionFiles {
     /// `preparePromptSubmissionForProvider(.., { nativePdf: false })`: each PDF checked, its page counts kept on the part.
-    async fn check_pdfs(&self, room_id: &str, prompt: &mut [Value], staged: &[(String, Vec<u8>)]) -> Result<(), String> {
+    async fn check_pdfs(&self, room_id: &str, prompt: &mut [Value], staged: &[(String, Vec<u8>)]) -> Result<(), SubmitRefusal> {
         let thread = ThreadId::from(format!("sess_room_{room_id}"));
         for part in prompt.iter_mut() {
             let mime = first_text(&[part.get("mimeType"), part.get("mediaType")], "", usize::MAX).to_lowercase();
@@ -356,7 +372,9 @@ impl SessionFiles {
                 continue;
             };
             let (bytes, size) = self.pdf_bytes(part, reference, staged).await?;
-            let facts = pdf_intake_facts(self.docs.as_ref(), &thread, &base64::engine::general_purpose::STANDARD.encode(&bytes), size, false).await?;
+            let facts = pdf_intake_facts(self.docs.as_ref(), &thread, &base64::engine::general_purpose::STANDARD.encode(&bytes), size)
+                .await
+                .map_err(|refused| SubmitRefusal { code: refused.code.unwrap_or_default().into(), reason: refused.message })?;
             part["pageCount"] = json!(facts.page_count.unwrap_or(0));
             part["textPages"] = json!(facts.text_pages.unwrap_or(0));
             part["textChars"] = json!(facts.text_chars.unwrap_or(0));
@@ -397,7 +415,7 @@ impl SessionFiles {
 
     /// `storedRow(row)`: a user row's `upload` taken in as a chat prompt's files are; the row keeps the stored
     /// references (`parts`), their attachment records and the bubble's image chips, never the bytes.
-    async fn stored_row(&self, room_id: &str, row: Value) -> Result<Value, String> {
+    async fn stored_row(&self, room_id: &str, row: Value) -> Result<Value, SubmitRefusal> {
         let Value::Object(mut rest) = row else { return Ok(row) };
         let upload = rest.shift_remove("upload").unwrap_or(Value::Null);
         // `String(row.text ?? '')`.
@@ -415,11 +433,7 @@ impl SessionFiles {
         .await??;
         self.check_pdfs(room_id, &mut intake.prompt, &staged).await?;
         self.commit_staged(staged).await?;
-        let parts: Vec<Value> = intake
-            .prompt
-            .into_iter()
-            .filter(|part| reference_of(part).is_some() && (part.get("type").and_then(Value::as_str) != Some("text") || truthy(part.get("textKind"))))
-            .collect();
+        let parts: Vec<Value> = intake.prompt.into_iter().filter(is_file_part).collect();
         rest.insert("parts".into(), Value::Array(parts));
         rest.insert("attachments".into(), Value::Array(intake.attachments));
         rest.insert("images".into(), Value::Array(intake.images));
@@ -429,7 +443,7 @@ impl SessionFiles {
 
 #[async_trait]
 impl RoomFiles for SessionFiles {
-    async fn take_in(&self, room_id: &str, row: Value) -> Result<Value, String> {
+    async fn take_in(&self, room_id: &str, row: Value) -> Result<Value, SubmitRefusal> {
         let kind = row.get("kind").and_then(Value::as_str);
         // `row.upload && typeof row.upload === 'object'`.
         if kind == Some("user") && row.get("upload").is_some_and(|upload| upload.is_object() || upload.is_array()) {
@@ -611,24 +625,27 @@ pub(crate) mod tests {
     async fn a_refused_upload_stores_nothing_and_says_why_as_node_does() {
         let over_text = "x".repeat(MAX_PROMPT_TEXT_BYTES as usize + 1);
         let refusals = [
-            ("text over 1 MiB", upload_row(over_text, vec![], None), "prompt text exceeds the 1 MiB input limit"),
+            ("text over 1 MiB", upload_row(over_text, vec![], None), "", "prompt text exceeds the 1 MiB input limit"),
             (
                 "a file over 64 MiB",
                 upload_row("t".into(), vec![json!({ "type": "file", "data": b64(&vec![7u8; MAX_BLOB_BYTES + 1]), "filename": "big.bin" })], None),
+                "",
                 "prompt attachment exceeds the 64 MiB input limit",
             ),
             (
                 "an empty file",
                 upload_row("[File #1]".into(), vec![], Some(json!({ "1": { "text": "", "source": "file", "filename": "empty.txt" } }))),
+                "",
                 "prompt attachment is empty",
             ),
             (
                 "a PDF the parser refuses",
                 upload_row("t".into(), vec![json!({ "type": "file", "data": b64(b"%PDF-1.7 not a document"), "filename": "bad.pdf" })], None),
+                "media-pdf-unreadable",
                 "Invalid PDF structure.",
             ),
         ];
-        for (what, row, message) in refusals {
+        for (what, row, code, message) in refusals {
             let dir = tempfile::tempdir().unwrap();
             let rig = Rig::new();
             let lane = mixdog_rt::testing::tokens().durability_io;
@@ -640,7 +657,7 @@ pub(crate) mod tests {
                 Arc::new(BadPdf),
                 Arc::new(|_: &str| {}),
             );
-            assert_eq!(files.take_in("room01", row).await, Err(message.to_owned()), "{what}");
+            assert_eq!(files.take_in("room01", row).await, Err(SubmitRefusal { code: code.into(), reason: message.into() }), "{what}");
             let held: Vec<String> = mixdog_testkit::tree(dir.path()).into_iter().map(|(path, _)| path).collect();
             // A refusal found before the image is reached stores nothing at all, as Node's.
             assert!(
@@ -649,10 +666,9 @@ pub(crate) mod tests {
             );
         }
     }
-    /// A 65th file is no refusal: Node lists the first 64 attachments of a message (`store.mjs:638,664`) and keeps every
-    /// file it stored on the row's parts.
+    /// A message of more files than a turn's prompt takes is refused whole, not cut.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_message_lists_its_first_64_attachments_and_keeps_every_file() {
+    async fn a_message_of_65_files_is_refused_and_one_of_64_keeps_them_all() {
         let dir = tempfile::tempdir().unwrap();
         let rig = Rig::new();
         let lane = mixdog_rt::testing::tokens().durability_io;
@@ -665,13 +681,25 @@ pub(crate) mod tests {
             Arc::new(|_: &str| {}),
         );
         let more: Vec<Value> = (0..64u32).map(|n| json!({ "type": "file", "data": b64(&n.to_be_bytes()), "filename": format!("f{n}.bin") })).collect();
-        let row = files.take_in("room01", upload_row("t".into(), more, None)).await.unwrap();
-        assert_eq!(row["parts"].as_array().unwrap().len(), 65);
-        assert_eq!(row["attachments"].as_array().unwrap().len(), MAX_MESSAGE_ATTACHMENTS);
+        let row = files.take_in("room01", upload_row("t".into(), more.clone(), None)).await;
+        assert_eq!(row, Err("a message can carry at most 64 files, and this one has 65".to_owned().into()));
         let held: Vec<String> = mixdog_testkit::tree(dir.path()).into_iter().map(|(path, _)| path).collect();
-        let image = vault_import_of(bytes(PNG)).await;
-        assert!(image.iter().all(|path| held.contains(path)), "the image is the vault's import: {held:?}");
-        assert_eq!(held.len(), 64 + image.len(), "every file of the accepted message is stored");
+        assert_eq!(held, vault_import_of(bytes(PNG)).await, "nothing of the refused message is stored but its image's import");
+        let row = files.take_in("room01", upload_row("t".into(), more[..63].to_vec(), None)).await.unwrap();
+        assert_eq!((row["parts"].as_array().unwrap().len(), row["attachments"].as_array().unwrap().len()), (64, 64));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_uploaded_audio_file_goes_to_the_members_as_a_file_of_its_canonical_type() {
+        let dir = tempfile::tempdir().unwrap();
+        let rig = Rig::new();
+        let lane = mixdog_rt::testing::tokens().durability_io;
+        let directory = Arc::new(SessionDirectory::new(rig.deps()));
+        let files = SessionFiles::new(directory, lane, dir.path().to_path_buf(), Vec::new(), Arc::new(NoDocuments), Arc::new(|_: &str| {}));
+        let memo = json!({ "type": "file", "data": b64(b"RIFF\x04\0\0\0WAVE"), "mimeType": "audio/x-wav", "filename": "memo.wav" });
+        let row = files.take_in("room01", upload_row("t".into(), vec![memo], None)).await.unwrap();
+        let part = &row["parts"][1];
+        assert_eq!((&part["type"], &part["mimeType"], &part["filename"]), (&json!("file"), &json!("audio/wav"), &json!("memo.wav")));
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_uploaded_file_and_image_become_attachment_records_by_their_stored_reference() {

@@ -3,8 +3,19 @@
 
 use mixdog_js::js_to_lowercase;
 
+/// What the name of an edit's working copy has before its extension; a further copy has `-2`, `-3` and so on after it.
+pub const EDIT_SUFFIX: &str = ".mixdog-edit";
+
+/// `stem`, a file name without its extension, without the [`EDIT_SUFFIX`] and number it ends with; none when it has no such ending.
+pub fn without_edit_suffix(stem: &str) -> Option<&str> {
+    let digitless = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+    let name = digitless.strip_suffix('-').filter(|_| digitless.len() < stem.len()).unwrap_or(stem);
+    let (document, suffix) = name.split_at_checked(name.len().checked_sub(EDIT_SUFFIX.len())?)?;
+    suffix.eq_ignore_ascii_case(EDIT_SUFFIX).then_some(document)
+}
+
 /// `FILE_KIND_TO_FORMAT`, in the order Node lists it.
-pub const FILE_KIND_TO_FORMAT: [(&str, &str); 15] = [
+pub const FILE_KIND_TO_FORMAT: [(&str, &str); 17] = [
     ("docx", "docx"),
     ("dotx", "docx"),
     ("docm", "docx"),
@@ -20,10 +31,12 @@ pub const FILE_KIND_TO_FORMAT: [(&str, &str); 15] = [
     ("csv", "csv"),
     ("tsv", "tsv"),
     ("pdf", "pdf"),
+    ("hwp", "hwp"),
+    ("hwpx", "hwp"),
 ];
 
 /// `FORMATS`: the distinct values of [`FILE_KIND_TO_FORMAT`].
-pub const FORMATS: [&str; 6] = ["docx", "xlsx", "pptx", "csv", "tsv", "pdf"];
+pub const FORMATS: [&str; 7] = ["docx", "xlsx", "pptx", "csv", "tsv", "pdf", "hwp"];
 
 /// `TABULAR_FORMATS`.
 pub const TABULAR_FORMATS: [&str; 2] = ["csv", "tsv"];
@@ -37,6 +50,11 @@ pub fn is_tabular_format(format: &str) -> bool {
 
 pub fn is_ooxml_format(format: &str) -> bool {
     OOXML_FORMATS.contains(&format)
+}
+
+/// The formats no page image can be made of here: their review reads the document's structure.
+pub fn is_unpaged_format(format: &str) -> bool {
+    is_tabular_format(format) || format == "hwp"
 }
 
 /// The binary formats of Office 97-2003 are not packages: nothing here reads them directly. `open` converts one to its
@@ -143,6 +161,16 @@ mod tests {
         assert_eq!(distinct, FORMATS);
         assert!(is_tabular_format("csv") && !is_tabular_format("pdf"));
         assert!(is_ooxml_format("pptx") && !is_ooxml_format("pdf"));
+        assert!(is_unpaged_format("hwp") && is_unpaged_format("tsv") && !is_unpaged_format("docx"));
+    }
+
+    #[test]
+    fn an_edit_copys_name_is_read_with_or_without_its_number() {
+        assert_eq!(without_edit_suffix("sales.mixdog-edit"), Some("sales"));
+        assert_eq!(without_edit_suffix("Sales.MIXDOG-EDIT-12"), Some("Sales"));
+        for other in ["sales", "sales-12", "sales.mixdog-edit-", "sales.mixdog-edit2", "sales.mixdog-edits", "\u{b9e4}\u{cd9c}"] {
+            assert_eq!(without_edit_suffix(other), None, "{other}");
+        }
     }
 
     #[test]
@@ -150,6 +178,7 @@ mod tests {
         assert_eq!(document_format("a/b/report.DOCX"), Ok("docx"));
         assert_eq!(document_format("sheet.xltm"), Ok("xlsx"));
         assert_eq!(document_file_kind("deck.potm").as_deref(), Ok("potm"));
+        assert_eq!((document_format("form.HWPX"), document_format("form.hwp")), (Ok("hwp"), Ok("hwp")));
         assert_eq!(normalize_office_format("TSV"), Ok("tsv"));
     }
 

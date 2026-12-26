@@ -249,7 +249,8 @@ export function compareCrates(a, b) {
 
 /** The third-party packages of `metadata` the trees name: registry crates and the workspace's vendored copies. */
 export function shippedPackages(metadata, names) {
-  const vendor = join(metadata.workspace_root, 'vendor') + sep;
+  // Standalone workspaces also link patched crates from native/core, including through the workspace hack.
+  const vendors = [join(metadata.workspace_root, 'vendor') + sep, resolve(metadata.workspace_root, '../core/vendor') + sep];
   const byKey = new Map();
   for (const pkg of metadata.packages) {
     const key = `${pkg.name} ${pkg.version}`;
@@ -260,7 +261,7 @@ export function shippedPackages(metadata, names) {
   const missing = [...names].filter((key) => !byKey.has(key));
   if (missing.length) throw new Error(`cargo metadata lacks ${missing.join(', ')}`);
   return [...byKey.values()]
-    .filter((pkg) => pkg.source || resolve(pkg.manifest_path).startsWith(vendor))
+    .filter((pkg) => pkg.source || vendors.some((vendor) => resolve(pkg.manifest_path).startsWith(vendor)))
     .sort(compareCrates);
 }
 
@@ -275,6 +276,7 @@ const LICENCE_IDS = new Set([
   'CC0-1.0',
   'CDLA-Permissive-2.0',
   'GPL-2.0-only',
+  'IJG',
   'ISC',
   'MIT',
   'MIT-0',
@@ -282,6 +284,7 @@ const LICENCE_IDS = new Set([
   'Unicode-3.0',
   'Unicode-DFS-2016',
   'Unlicense',
+  'WTFPL',
   'Zlib',
 ]);
 const EXCEPTIONS = new Set(['LLVM-exception']);
@@ -372,6 +375,7 @@ const FAMILIES = [
   ['CC0-1.0', /Creative Commons Legal Code|CC0 1\.0 Universal/i],
   ['Unlicense', /This is free and unencumbered software released into the public domain/i],
   ['BSL-1.0', /Boost Software License/i],
+  ['IJG', /based in part on the work of the Independent JPEG Group/i],
   ['MIT-0', /MIT No Attribution/i],
   // Sun's fdlibm notice, which libm-derived code carries in its comments.
   [

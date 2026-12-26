@@ -300,6 +300,7 @@ async fn manual_compaction_on_outside_route_consumes_intent_and_later_settings_e
                 plugins: Arc::new(crate::run_host::session_plugins::tests::Everybody),
                 tool_host: Arc::new(EmptyToolHost),
                 clock: Arc::new(OneClock),
+                sent_prefix: Arc::new(crate::run_host::sent_list::ByLastSend(Arc::new(OneClock))),
                 threads: threads.clone(),
                 messages: threads,
                 live: Arc::new(EmptyLive),

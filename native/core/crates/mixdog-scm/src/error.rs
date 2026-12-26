@@ -204,6 +204,11 @@ pub enum ScmFailure {
 }
 
 impl ScmFailure {
+    /// A write found no room left on the volume, or in the user's quota.
+    pub fn out_of_space(&self) -> bool {
+        matches!(self, Self::Io { os_code: Some(code), .. } if mixdog_fsio::space::is_disk_full(&std::io::Error::from_raw_os_error(*code)))
+    }
+
     pub fn invalid(path: impl Into<String>, expected: impl Into<String>) -> Self {
         Self::Invalid { path: path.into(), expected: expected.into() }
     }

@@ -609,6 +609,11 @@ pub(super) fn summary_of_list_row(id: &ThreadId, list: &Value, archived: bool) -
         out["readMessageCount"] = json!(cursor.get("messageCount").and_then(Value::as_f64).unwrap_or(0.0) as i64);
         out["readRevision"] = json!(cursor.get("revision").and_then(Value::as_f64).unwrap_or(0.0) as i64);
     }
+    for key in ["quietEndedAt", "newsEndedAt"] {
+        if let Some(at) = list[key].as_f64().filter(|at| *at > 0.0) {
+            out[key] = json!(at as i64);
+        }
+    }
     let mut row: ThreadSummary = serde_json::from_value(out).expect("summary shape");
     row.todo = list.get("todo").and_then(|todo| serde_json::from_value(todo.clone()).ok());
     row

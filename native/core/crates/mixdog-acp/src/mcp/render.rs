@@ -672,7 +672,7 @@ fn non_image_file_text(filename: Option<&str>, mime_type: &str, base64_data: &st
             }
             None => file_text::file_fallback_text(filename, &mime, base64_data),
         },
-        file_text::FileKind::Binary => NON_IMAGE_KEPT_PLACEHOLDER.to_owned(),
+        file_text::FileKind::Binary | file_text::FileKind::Audio | file_text::FileKind::Video => NON_IMAGE_KEPT_PLACEHOLDER.to_owned(),
     }
 }
 
@@ -724,7 +724,7 @@ async fn content(
     artifacts: Option<&dyn ArtifactStore>,
 ) -> Vec<Value> {
     let mut content = Vec::new();
-    match &handed.message.message.content {
+    match &*mixdog_agent::project::model_content(&handed.message) {
         Content::Text(text) => content.push(json!({ "type": "text", "text": text.to_string() })),
         Content::Parts(parts) => {
             for part in parts {

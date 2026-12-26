@@ -1,25 +1,12 @@
 //! The wording of a worktree refusal for the `git` tool: the desktop's English source strings
 //! (`worktree-branch-model.ts` `worktreeFailureText`) and what the caller does next.
 
+pub use mixdog_fsio::space::format_byte_size;
 use mixdog_protocol::DomainErrorDetail;
 use serde_json::Value;
 use serde_json::json;
 
 use crate::error::ScmFailure;
-
-/// The desktop's byte size text.
-pub fn format_byte_size(bytes: u64) -> String {
-    if bytes == 0 {
-        return String::new();
-    }
-    let units = ["B", "KB", "MB", "GB", "TB"];
-    let (mut value, mut unit) = (bytes as f64, 0);
-    while value >= 1024.0 && unit < units.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if value >= 10.0 || unit == 0 { format!("{} {}", value.round() as u64, units[unit]) } else { format!("{value:.1} {}", units[unit]) }
-}
 
 fn refusal_reason_text(reason: &str) -> Option<&'static str> {
     Some(match reason {

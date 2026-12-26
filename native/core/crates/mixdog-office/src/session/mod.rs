@@ -26,6 +26,7 @@ use mixdog_rt::CancellationToken;
 use serde_json::{Map, Value};
 
 use crate::digest::ResultSession;
+use crate::hwp::KnownFiles;
 
 pub use design::{DesignContext, EnsureOptions, ensure_office_session_design, merge_office_design_request, resolve_office_design_context};
 pub use registry::{Registry, SessionHandle, ThreadPins, document_session_key};
@@ -36,6 +37,7 @@ pub enum Backend {
     MixdogOoxml,
     MixdogPdf,
     MixdogTabular,
+    MixdogHwp,
     MicrosoftOfficeCom,
 }
 
@@ -45,12 +47,15 @@ impl Backend {
             Backend::MixdogOoxml => "mixdog-ooxml",
             Backend::MixdogPdf => "mixdog-pdf",
             Backend::MixdogTabular => "mixdog-tabular",
+            Backend::MixdogHwp => "mixdog-hwp",
             Backend::MicrosoftOfficeCom => "microsoft-office-com",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        [Backend::MixdogOoxml, Backend::MixdogPdf, Backend::MixdogTabular, Backend::MicrosoftOfficeCom].into_iter().find(|backend| backend.as_str() == text)
+        [Backend::MixdogOoxml, Backend::MixdogPdf, Backend::MixdogTabular, Backend::MixdogHwp, Backend::MicrosoftOfficeCom]
+            .into_iter()
+            .find(|backend| backend.as_str() == text)
     }
 }
 
@@ -376,10 +381,15 @@ pub struct Session {
     pub owner_thread: Option<String>,
     /// The session reads the source itself; the first edit makes the working copy.
     pub reads_source: bool,
-    /// This session created its working copy on disk (copied from `source`), so an unmodified copy can be removed on close.
+    /// This session created its working copy on disk (copied from `source`, where no file was), so an unmodified copy can be
+    /// removed on close.
     pub working_copy_created: bool,
+    /// The session's document was written since its record was last brought up to date.
+    pub wrote_document: bool,
     /// The legacy binary file this package was converted from.
     pub converted_from: String,
+    /// Hangul only: what the session's files held when it last read or wrote them.
+    pub known_files: KnownFiles,
     pub create_receipt: Option<Value>,
     pub authored: AuthoredFields,
     pub caches: SessionCaches,
@@ -427,7 +437,9 @@ impl Session {
             owner_thread: None,
             reads_source: false,
             working_copy_created: false,
+            wrote_document: false,
             converted_from: String::new(),
+            known_files: KnownFiles::default(),
             create_receipt: None,
             authored: AuthoredFields::default(),
             caches: SessionCaches::default(),
@@ -528,7 +540,7 @@ mod tests {
         assert_eq!(Mode::parse("live"), Some(Mode::Attach));
         assert!(Mode::Visible.is_interactive() && Mode::Attach.is_interactive());
         assert!(!Mode::Background.is_interactive() && !Mode::Portable.is_interactive());
-        for backend in [Backend::MixdogOoxml, Backend::MixdogPdf, Backend::MixdogTabular, Backend::MicrosoftOfficeCom] {
+        for backend in [Backend::MixdogOoxml, Backend::MixdogPdf, Backend::MixdogTabular, Backend::MixdogHwp, Backend::MicrosoftOfficeCom] {
             assert_eq!(Backend::parse(backend.as_str()), Some(backend));
         }
     }

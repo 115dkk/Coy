@@ -87,6 +87,7 @@ fn world(agents: bool) -> World {
         plugins: settings.clone(),
         tool_host: Arc::new(NoHost),
         clock: Arc::new(Now),
+        sent_prefix: Arc::new(crate::run_host::sent_list::ByLastSend(Arc::new(Now))),
         threads: store.clone(),
         messages: Arc::new(NoMessages),
         live: Arc::new(NoneLive),

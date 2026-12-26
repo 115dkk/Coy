@@ -103,22 +103,6 @@ fn body(codec: &dyn WireCodec, model: &str, rows: &[(ItemId, Value)]) -> String 
     String::from_utf8(codec.encode(&request).expect("the wire takes it").body.to_vec()).expect("json")
 }
 
-/// Every string under a key of `keys`, wherever it is.
-fn named(value: &Value, keys: &[&str], out: &mut Vec<String>) {
-    match value {
-        Value::Object(map) => {
-            for (key, value) in map {
-                if let Some(text) = value.as_str().filter(|_| keys.contains(&key.as_str())) {
-                    out.push(text.to_owned());
-                }
-                named(value, keys, out);
-            }
-        }
-        Value::Array(list) => list.iter().for_each(|value| named(value, keys, out)),
-        _ => {}
-    }
-}
-
 /// On every wire each call has its result, the lines that stand in are sent, nothing of what was taken out is, and the request
 /// is the same as before once the edit is undone, what a provider replays word for word among it.
 #[test]

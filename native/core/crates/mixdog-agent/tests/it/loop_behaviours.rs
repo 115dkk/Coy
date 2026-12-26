@@ -1170,7 +1170,7 @@ async fn a_streamed_read_the_batch_answers_unrun_keeps_the_batch_s_answer() {
                 current_user_text: "go".into(),
                 response_started: true,
                 partial_assistant: String::new(),
-                partial_reasoning: String::new(),
+                thought: false,
                 observed_tool_calls: Vec::new(),
                 observed_tool_results: h.observer.kept.lock().unwrap().clone(),
                 phase: mixdog_agent::interrupt::Phase::Tools,
@@ -1369,7 +1369,7 @@ impl mixdog_ai::providers::openai::config::WireContext for FixedWire {
 }
 
 /// The product's codec of each wire family, with the provider and the model a session of it runs under.
-fn wire_families() -> Vec<(&'static str, &'static str, Arc<dyn WireCodec>)> {
+pub(crate) fn wire_families() -> Vec<(&'static str, &'static str, Arc<dyn WireCodec>)> {
     use mixdog_ai::providers::anthropic::{AnthropicCodec, AnthropicConfig, Flavor};
     use mixdog_ai::providers::google::codec::GoogleCodec;
     use mixdog_ai::providers::google::traits::CatalogGoogleTraits;
@@ -1527,7 +1527,12 @@ impl MediaText for Files {
         Ok(messages)
     }
     fn text_form(&self, part: &ContentPart) -> Result<Option<String>, Box<ProviderError>> {
-        Ok(matches!(part, ContentPart::File { .. }).then(|| "file text".to_owned()))
+        Ok(match part {
+            ContentPart::File { filename: Some(name), .. } if name == "gone.mp3" => Some("[attachment unavailable: gone.mp3]".to_owned()),
+            ContentPart::File { mime_type, .. } if mime_type.starts_with("audio/") => Some("[file not sent inline: a.mp3]".to_owned()),
+            ContentPart::File { .. } => Some("file text".to_owned()),
+            _ => None,
+        })
     }
 }
 
@@ -1571,6 +1576,21 @@ fn a_stored_image_reference_is_left_for_the_route_and_a_file_with_a_text_form_is
     assert_eq!(sent[0].content, Content::Parts(vec![stored]));
     let sent = assert_text_only_input(&model(None), &Files, parts(vec![file()]), false, false).unwrap();
     assert_eq!(sent[0].content, Content::Parts(vec![ContentPart::Text("file text".into(), None)]));
+}
+
+#[test]
+fn an_audio_file_reaches_the_provider_boundary_as_itself_and_a_gone_one_as_unavailable() {
+    let audio = |name: &str| ContentPart::File {
+        source: mixdog_core_api::domain::provider::BinarySource::AttachmentRef("b".repeat(64)),
+        mime_type: "audio/mpeg".into(),
+        filename: Some(name.into()),
+        text: None,
+    };
+    let sent = assert_text_only_input(&model(None), &Files, parts(vec![audio("a.mp3")]), false, false).unwrap();
+    assert_eq!(sent[0].content, Content::Parts(vec![audio("a.mp3")]), "the boundary refuses it, naming the file and the model");
+    let sent = assert_text_only_input(&model(None), &Files, parts(vec![ContentPart::Text("hi".into(), None), audio("gone.mp3")]), false, false).unwrap();
+    let Content::Parts(sent) = &sent[0].content else { panic!("parts") };
+    assert_eq!(sent[1], ContentPart::Text("[attachment unavailable: gone.mp3]".into(), None));
 }
 
 #[test]
@@ -1759,7 +1779,7 @@ async fn a_send_that_reads_far_less_of_the_cache_than_the_last_one_held_is_trace
 
 /// The provider's own record of a turn that made `ids`' calls, as each wire's decoder stores it (`providerReplay`), with a
 /// mark only that record carries; `None` for a wire that records none.
-fn recorded_turn(provider: &str, ids: &[&str]) -> Option<(JsonValue, &'static str)> {
+pub(crate) fn recorded_turn(provider: &str, ids: &[&str]) -> Option<(JsonValue, &'static str)> {
     let items = match provider {
         "anthropic" => {
             let mut blocks = vec![json!({ "type": "thinking", "thinking": "hm", "signature": "sig-1" })];
@@ -1858,7 +1878,7 @@ fn cut_after_batch(skill: bool, reason: mixdog_agent::interrupt::AbortReason) ->
         current_user_text: "go".into(),
         response_started: true,
         partial_assistant: String::new(),
-        partial_reasoning: String::new(),
+        thought: false,
         observed_tool_calls: Vec::new(),
         observed_tool_results: Vec::new(),
         phase: Phase::Streaming,
@@ -2012,7 +2032,7 @@ fn messages_sent_while_a_batch_was_on_the_wire_reach_each_wire_as_the_users_own_
                 current_user_text: "?".into(),
                 response_started: false,
                 partial_assistant: String::new(),
-                partial_reasoning: String::new(),
+                thought: false,
                 observed_tool_calls: Vec::new(),
                 observed_tool_results: Vec::new(),
                 phase: Phase::Streaming,
@@ -2079,10 +2099,7 @@ fn text_a_person_typed_is_their_words_whatever_it_looks_like() {
                     assert!(outputs.iter().all(|output| !output.contains(text)), "{provider}: {outputs:?}");
                     let last = users.last().map(String::as_str).unwrap_or_default();
                     if mid_turn {
-                        assert!(
-                            last.starts_with("<mixdog-runtime kind=\"steering\">") && last.ends_with(&format!("</mixdog-runtime>\n\n{text}")),
-                            "{provider}: {last}"
-                        );
+                        assert_eq!(last, format!("{}\n{text}", mixdog_agent::project::STEERING_NOTE), "{provider}");
                     } else {
                         assert_eq!(last, text, "{provider}");
                     }

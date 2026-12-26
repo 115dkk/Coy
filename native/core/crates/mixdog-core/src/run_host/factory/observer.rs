@@ -88,6 +88,27 @@ impl ChunkReporting {
 #[cfg(any(test, feature = "test-support"))]
 pub(super) static SETTLED_HOOKS: std::sync::Mutex<Vec<(String, Arc<tokio::sync::Notify>)>> = std::sync::Mutex::new(Vec::new());
 
+/// The thought the model is at.
+pub(super) struct OpenThought {
+    thought: Thought,
+    /// Its response shows other output already and its words are still to come (`RunEvent::ReasoningHeld`): it ended thinking
+    /// as that output began, and stands ahead of it.
+    held: bool,
+}
+
+impl OpenThought {
+    /// Its words go on with `text`: the thought as far as `text` tells of it.
+    fn says(&mut self, text: &str, now: i64) -> Thought {
+        let Self { thought, held } = self;
+        thought.text.push_str(text);
+        thought.redacted &= text.trim().is_empty();
+        if !*held {
+            thought.at = now;
+        }
+        Thought { id: thought.id.clone(), text: text.to_owned(), started_at: thought.started_at, at: thought.at, redacted: thought.redacted }
+    }
+}
+
 /// `RunObserver` over progress and the port: stage and stream marks feed the progress cell, shown
 /// assistant text becomes `item/started` + `item/agentMessage/delta`.
 pub(super) struct PortObserver {
@@ -99,7 +120,9 @@ pub(super) struct PortObserver {
     pub(super) streaming: Arc<Mutex<Segments>>,
     /// The Reasoning item the thinking text streams into, until the model moves on to text,
     /// tool calls or its usage report.
-    pub(super) reasoning: Mutex<Option<(ItemId, String)>>,
+    pub(super) reasoning: Mutex<Option<OpenThought>>,
+    /// When the model's last output ended or its request started: a thought told of only once it is over began here.
+    pub(super) output_at: std::sync::atomic::AtomicI64,
     /// The tools of the latest request (`result.lastSendTools`).
     pub(super) last_send_tools: Mutex<Arc<[mixdog_core_api::domain::provider::ToolDefinition]>>,
     pub(super) chunked: ChunkReporting,
@@ -126,6 +149,8 @@ pub(super) struct PortObserver {
     /// The thread's model context, whose sensitive marks a tool batch's execution calls set.
     pub(super) context: mixdog_core_session::session::run::ModelContext,
     pub(super) agent_route: Option<(Arc<mixdog_services::task_reports::runtime_state::RuntimeLiveness>, ThreadId)>,
+    /// The turn may end quietly: the thinking of a finished response stays open until the turn goes on or ends.
+    pub(super) holds_thinking: bool,
 }
 
 impl PortObserver {
@@ -237,34 +262,110 @@ impl PortObserver {
         }
     }
 
+    /// A thought begins. The text shown before it is final now, and text after it is a segment of its own.
+    fn begin_thought<'o>(&self, open: &'o mut Option<OpenThought>, started_at: i64, redacted: bool) -> &'o mut OpenThought {
+        self.settle_text();
+        let thought = Thought { id: new_item_id(), text: String::new(), started_at, at: self.clock.now_ms(), redacted };
+        let _ = self.out.send(Shown::Started(thought.begun()));
+        lock(&self.observed).thinks(thought.clone());
+        open.insert(OpenThought { thought, held: false })
+    }
+
+    /// The thought open now says `text`, or one that begins with it.
     pub(super) fn reasoning(&self, text: String) {
-        let id = {
-            let mut open = lock(&self.reasoning);
-            match open.as_mut() {
-                Some((id, all)) => {
-                    all.push_str(&text);
-                    id.clone()
-                }
-                None => {
-                    let id = new_item_id();
-                    *open = Some((id.clone(), text.clone()));
-                    let item = ThreadItem::Reasoning { id: id.clone(), summary: Vec::new(), content: Vec::new(), meta: ItemMeta::default() };
-                    let _ = self.out.send(Shown::Started(item));
-                    id
-                }
+        let mut open = lock(&self.reasoning);
+        let now = self.clock.now_ms();
+        let open = match open.as_mut() {
+            Some(open) => open,
+            // No word yet: the model thinks, and no thought is shown that could cut the text around it.
+            None if text.trim().is_empty() => {
+                let mut observed = lock(&self.observed);
+                observed.started |= !text.is_empty();
+                observed.thought |= !text.is_empty();
+                let _ = self.out.send(Shown::Call(mixdog_core_session::session::run::CallMark::Thinking));
+                return;
             }
+            None => self.begin_thought(&mut open, now, false),
         };
+        let told = open.says(&text, now);
+        let id = told.id.clone();
+        lock(&self.observed).thinks(told);
         let _ = self.out.send(Shown::ReasoningDelta(id, text));
     }
 
-    /// The model moved on (text, tool calls, usage) or the run ended: the open Reasoning item is
-    /// complete, with all its thinking text.
-    pub(super) fn end_reasoning(&self) {
-        let done = lock(&self.reasoning).take();
-        if let Some((id, text)) = done {
-            let _ = self.out.send(Shown::ReasoningDone(id, text));
+    /// The text of the response begins while words of the thought before it may still come: the thought keeps its place ahead of it.
+    fn hold_thought(&self) {
+        let mut open = lock(&self.reasoning);
+        let open = match open.as_mut() {
+            Some(open) => open,
+            None => self.begin_thought(&mut open, self.output_at.load(Ordering::Relaxed), false),
+        };
+        if !std::mem::replace(&mut open.held, true) {
+            open.thought.at = self.clock.now_ms();
+            lock(&self.streaming).thought(open.thought.clone());
         }
     }
+
+    /// A thought came whose words its provider keeps to itself: a line of its own, unless it is part of one open now.
+    fn redacted_thought(&self) {
+        let mut open = lock(&self.reasoning);
+        if open.is_none() {
+            self.begin_thought(&mut open, self.output_at.load(Ordering::Relaxed), true);
+        }
+    }
+
+    /// The model shows output that is no thought: the open thought is over, unless it is held.
+    fn moved_on(&self) {
+        if !self.thought_held() {
+            self.end_reasoning();
+        }
+        self.output_at.store(self.clock.now_ms(), Ordering::Relaxed);
+    }
+
+    fn thought_held(&self) -> bool {
+        lock(&self.reasoning).as_ref().is_some_and(|open| open.held)
+    }
+
+    /// The open thought as it ended.
+    fn take_thought(&self) -> Option<Thought> {
+        let OpenThought { mut thought, held } = lock(&self.reasoning).take()?;
+        let now = self.clock.now_ms();
+        self.output_at.store(now, Ordering::Relaxed);
+        if !held {
+            thought.at = now;
+        }
+        Some(thought)
+    }
+
+    /// The model moved on (text, tool calls, usage) or the run ended: the open Reasoning item is
+    /// complete, with all its thinking text. One that came after something its response showed is stored with the response's
+    /// message, where it stood; any other is a row ahead of it.
+    pub(super) fn end_reasoning(&self) {
+        if let Some(thought) = self.take_thought() {
+            self.thought_over(thought);
+        }
+    }
+
+    /// The run ended quietly: the thinking it held shows no row.
+    pub(super) fn withdraw_reasoning(&self) {
+        if let Some(thought) = self.take_thought() {
+            self.thought_over(Thought { text: String::new(), redacted: false, ..thought });
+        }
+    }
+
+    fn thought_over(&self, thought: Thought) {
+        let mut streaming = lock(&self.streaming);
+        let _ = self.out.send(if !thought.shows() {
+            streaming.withdraw(&thought.id);
+            Shown::ThoughtDone(thought)
+        } else if streaming.shows() {
+            streaming.thought(thought.clone());
+            Shown::ThoughtSettled(thought)
+        } else {
+            Shown::ThoughtDone(thought)
+        });
+    }
+
     /// `text` is shown: the reply's own, or an `update`.
     pub(super) fn text(&self, text: String, update: bool) {
         // An empty delta opens no segment: a segment is text shown.
@@ -347,7 +448,7 @@ impl RunObserver for PortObserver {
             RunEvent::ToolCallObserved { call, provisional, replaces } => {
                 // A stream that reports no tool progress settles the text at the call's start/end; text after the call shows
                 // after its card.
-                self.end_reasoning();
+                self.moved_on();
                 self.thinking_updates.store(false, std::sync::atomic::Ordering::Relaxed);
                 self.settle_text();
                 let item = observe_tool_call(&mut lock(&self.streamed_calls), &mut lock(&self.streaming), &call, provisional, replaces.as_deref());
@@ -365,6 +466,9 @@ impl RunObserver for PortObserver {
             RunEvent::ToolArgsStreamed(units) => {
                 self.thinking_updates.store(false, std::sync::atomic::Ordering::Relaxed);
                 let _ = self.out.send(Shown::Call(mixdog_core_session::session::run::CallMark::ToolArgs(units)));
+            }
+            RunEvent::ThinkingTokens(tokens) => {
+                let _ = self.out.send(Shown::Call(mixdog_core_session::session::run::CallMark::ThinkingTokens(tokens)));
             }
             RunEvent::AttemptCallsCut => {
                 let _ = self.out.send(Shown::Call(mixdog_core_session::session::run::CallMark::AttemptCallsCut));
@@ -396,7 +500,7 @@ impl RunObserver for PortObserver {
                 self.progress.approval_wait(waiting);
             }
             RunEvent::TextDelta(text) => {
-                self.end_reasoning();
+                self.moved_on();
                 if self.thinking_updates.swap(false, std::sync::atomic::Ordering::Relaxed) {
                     let _ = self.out.send(Shown::Call(mixdog_core_session::session::run::CallMark::ThinkingUpdates(false)));
                     // The reply's own text is a row of its own after its updates: the last row of a turn is its answer.
@@ -415,7 +519,7 @@ impl RunObserver for PortObserver {
             // An interrupted request keeps it as text it had shown (Node relays it through the callback its interruption
             // snapshot records).
             RunEvent::ProgressDelta(text) => {
-                self.end_reasoning();
+                self.moved_on();
                 // Updates are the model's thinking shown as it goes: their time is thinking time until other output follows.
                 if !self.thinking_updates.swap(true, std::sync::atomic::Ordering::Relaxed) {
                     let _ = self.out.send(Shown::Call(mixdog_core_session::session::run::CallMark::ThinkingUpdates(true)));
@@ -431,19 +535,30 @@ impl RunObserver for PortObserver {
             }
             RunEvent::ReasoningDelta(text) => {
                 self.chunked.delta_quiet(&self.progress_tx, self.clock.as_ref(), StreamKind::Reasoning);
-                if !text.is_empty() {
-                    let mut observed = lock(&self.observed);
-                    observed.started = true;
-                    observed.reasoning.push_str(&text);
-                }
-                self.sink.draft(false);
                 self.reasoning(text);
+                self.sink.draft(false);
+            }
+            RunEvent::ReasoningHeld(true) => self.hold_thought(),
+            RunEvent::ReasoningHeld(false) => {
+                if self.thought_held() {
+                    self.end_reasoning();
+                }
+            }
+            RunEvent::ReasoningRedacted => {
+                self.redacted_thought();
+                self.sink.draft(false);
             }
             RunEvent::AttemptDisplaySettled => {
                 // The reasoning still open goes with the settle, stored behind the end of the draft's message as its text is.
-                let reasoning = lock(&self.reasoning).take();
-                let segments = lock(&self.streaming).drain_display();
-                self.sink.jobs.settle(segments, reasoning);
+                let open = self.take_thought();
+                let parts = {
+                    let mut streaming = lock(&self.streaming);
+                    if let Some(thought) = open {
+                        streaming.thought(thought);
+                    }
+                    streaming.drain_display()
+                };
+                self.sink.jobs.settle(parts);
                 *lock(&self.attempt) = uuid::Uuid::new_v4();
             }
             RunEvent::Stage(Stage::Notice { message, tone }) => {
@@ -453,7 +568,9 @@ impl RunObserver for PortObserver {
                 let _ = self.out.send(Shown::Notice(message, tone, Some(notice)));
             }
             RunEvent::Usage { iteration, usage, delta } => {
-                self.end_reasoning();
+                if !self.holds_thinking || self.thought_held() {
+                    self.end_reasoning();
+                }
                 self.thinking_updates.store(false, std::sync::atomic::Ordering::Relaxed);
                 // The request's completion, with the calls its response streamed, before its usage (Node observes each call as
                 // it streams, then the usage that completes the request).
@@ -491,6 +608,7 @@ impl RunObserver for PortObserver {
                 // No thinking row spans two attempts: a replay's reasoning is an item of its own, and its thinking time counts
                 // from the attempt's start.
                 self.end_reasoning();
+                self.output_at.store(self.clock.now_ms(), Ordering::Relaxed);
                 self.thinking_updates.store(false, std::sync::atomic::Ordering::Relaxed);
                 let _ = self.out.send(Shown::Call(mixdog_core_session::session::run::CallMark::Attempt));
                 self.chunked.submission_started();
@@ -665,9 +783,9 @@ fn says(args: Option<&Value>, key: &str) -> bool {
     args.and_then(|args| args.get(key)).and_then(Value::as_str).is_some_and(|text| !mixdog_js::js_trim(text).is_empty())
 }
 
-/// Whether a task call's arguments name what it does.
-fn names_task_action(args: Option<&Value>) -> bool {
-    says(args, "action") || says(args, "type")
+/// Whether a call of `tool` whose card is named by its action (`task`, `agent`) does not say it.
+fn lacks_action(tool: &str, args: Option<&Value>) -> bool {
+    matches!(tool, "task" | "agent") && !says(args, "action") && !says(args, "type")
 }
 
 fn observe_tool_call(
@@ -687,8 +805,8 @@ fn observe_tool_call(
 }
 
 /// Builds a provisional live `ThreadItem::ToolCall` for a streamed call (`ToolCallStart` or `ToolCallDone`).
-/// Hidden control tools, skills, and `task wait` calls (including `mcp__*__` and `call_tool` envelopes)
-/// are excluded so they never flash a card that disappears.
+/// Hidden control tools and `task wait` calls (including `mcp__*__` and `call_tool` envelopes), a skill call that names no
+/// skill yet and a task or agent call that names no action yet are excluded so they never flash a card that disappears.
 fn provisional_tool_item(call: &mixdog_core_api::domain::provider::ToolCall, provisional_start: bool, replaces: Option<&str>) -> Option<ThreadItem> {
     let call_id = call.id.as_str();
     let name = call.name.trim();
@@ -696,20 +814,25 @@ fn provisional_tool_item(call: &mixdog_core_api::domain::provider::ToolCall, pro
         return None;
     }
     let bare = normalized_bare_tool_name(name);
-    if mixdog_protocol::tool_visibility::is_hidden_control_tool_name(&bare) || mixdog_protocol::tool_visibility::is_skill_tool_name(&bare) {
+    // A skill call names its skill only with its arguments: the session then tells the card of a user's skill from a built-in
+    // one's load, which has none (`skill_card`).
+    let skill = mixdog_protocol::tool_visibility::is_skill_tool_name(&bare);
+    if mixdog_protocol::tool_visibility::is_hidden_control_tool_name(&bare)
+        || (skill && (provisional_start || !mixdog_protocol::tool_visibility::is_skill_tool_name(name)))
+    {
         return None;
     }
-    if provisional_start && matches!(bare.as_str(), "task" | "call_tool") {
+    if provisional_start && matches!(bare.as_str(), "task" | "agent" | "call_tool") {
         return None;
     }
     if !provisional_start {
         if mixdog_protocol::tool_visibility::is_task_wait(&bare, Some(&call.arguments)) {
             return None;
         }
-        // A task or bridge envelope whose arguments do not say what it does (a decoder's invalid-arguments stand-in), at
+        // A task, agent or bridge envelope whose arguments do not say what it does (a decoder's invalid-arguments stand-in), at
         // its own level or as a bridged call's target, is never resolved into a call to show.
         let parsed = parsed_tool_args_object(&call.arguments);
-        if (bare == "task" && !names_task_action(parsed.as_ref())) || (bare == "call_tool" && !says(parsed.as_ref(), "name")) {
+        if lacks_action(&bare, parsed.as_ref()) || (bare == "call_tool" && !says(parsed.as_ref(), "name")) {
             return None;
         }
         if bare == "call_tool"
@@ -723,9 +846,9 @@ fn provisional_tool_item(call: &mixdog_core_api::domain::provider::ToolCall, pro
                 _ => None,
             };
             if mixdog_protocol::tool_visibility::is_hidden_control_tool_name(&target_bare)
-                || mixdog_protocol::tool_visibility::is_skill_tool_name(&target_bare)
+                || (mixdog_protocol::tool_visibility::is_skill_tool_name(&target_bare) && !mixdog_protocol::tool_visibility::is_skill_tool_name(target))
                 || mixdog_protocol::tool_visibility::is_task_wait(&target_bare, inner.as_ref())
-                || (target_bare == "task" && !names_task_action(inner.as_ref()))
+                || lacks_action(&target_bare, inner.as_ref())
             {
                 return None;
             }
@@ -775,6 +898,75 @@ fn record_observed_call(calls: &mut Vec<Value>, call: &mixdog_core_api::domain::
     } else {
         calls.push(entry);
         false
+    }
+}
+
+// The probe of that feature brings an allocator of its own.
+#[cfg(all(test, not(feature = "live-bytes-probe")))]
+mod thought_tests {
+    #![allow(unsafe_code, reason = "the counting allocator wraps the system allocator")]
+
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    use super::*;
+
+    thread_local! {
+        static BYTES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn add(bytes: usize) {
+        let _ = BYTES.try_with(|sum| sum.set(sum.get() + bytes));
+    }
+
+    struct Counting;
+
+    // SAFETY: every request goes to `System` with the caller's layout and its answer is returned unchanged; the counter only observes.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            add(layout.size());
+            // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract, which `System` shares.
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            add(layout.size());
+            // SAFETY: the caller upholds `GlobalAlloc::alloc_zeroed`'s contract, which `System` shares.
+            unsafe { System.alloc_zeroed(layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            add(new_size);
+            // SAFETY: the caller upholds `GlobalAlloc::realloc`'s contract, which `System` shares.
+            unsafe { System.realloc(ptr, layout, new_size) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: the caller upholds `GlobalAlloc::dealloc`'s contract, which `System` shares.
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    #[test]
+    fn a_delta_costs_its_own_length_however_long_the_thought_is() {
+        const LONG: usize = 1024 * 1024;
+        let mut text = String::with_capacity(LONG + 1024);
+        text.push_str(&"w".repeat(LONG));
+        let thought = Thought { id: ItemId::from("thought"), text, started_at: 1, at: 2, redacted: false };
+        let mut open = OpenThought { thought, held: false };
+        let before = BYTES.with(Cell::get);
+        let told = open.says(" more", 3);
+        let took = BYTES.with(Cell::get) - before;
+        assert!(took < 1024, "a delta of five bytes allocated {took}");
+        assert_eq!(told, Thought { id: ItemId::from("thought"), text: " more".into(), started_at: 1, at: 3, redacted: false });
+        assert_eq!((open.thought.text.len(), open.thought.at), (LONG + 5, 3));
+
+        open.held = true;
+        assert_eq!(open.says("", 9).at, 3, "a held thought ended where it was held");
+        let mut kept = OpenThought { thought: Thought { text: String::new(), redacted: true, ..told }, held: false };
+        assert!(kept.says(" ", 4).redacted);
+        assert!(!kept.says("words", 5).redacted);
+        assert!(!kept.says(" ", 6).redacted);
     }
 }
 
@@ -836,6 +1028,26 @@ mod provisional_tool_tests {
     }
 
     #[test]
+    fn an_agent_call_shows_no_card_before_its_action_is_known_and_then_says_it() {
+        let call = |name: &str, arguments: Value| ToolCall { id: "c1".into(), name: name.into(), arguments, native_type: None };
+        for name in ["agent", "functions.agent", "mcp__mixdog__agent"] {
+            assert!(provisional_tool_item(&call(name, Value::Null), true, None).is_none(), "{name}");
+        }
+        assert!(provisional_tool_item(&call("agent", json!({ "tag": "rev", "prompt": "p" })), false, None).is_none());
+        assert!(provisional_tool_item(&call("call_tool", json!({ "name": "agent", "arguments": { "tag": "rev" } })), false, None).is_none());
+        for (arguments, shown) in [
+            (json!({ "action": "cancel", "tag": "rev" }), json!({ "action": "cancel" })),
+            (json!({ "action": "", "type": "read", "tag": "rev" }), json!({ "type": "read" })),
+        ] {
+            let Some(ThreadItem::ToolCall { input, .. }) = provisional_tool_item(&call("agent", arguments.clone()), false, None) else { panic!("told") };
+            assert_eq!(input, shown);
+            let bridged = call("call_tool", json!({ "name": "agent", "arguments": arguments }));
+            let Some(ThreadItem::ToolCall { input, .. }) = provisional_tool_item(&bridged, false, None) else { panic!("told") };
+            assert_eq!(input, json!({ "name": "agent", "arguments": shown }));
+        }
+    }
+
+    #[test]
     fn a_bridged_task_that_names_no_action_shows_no_card() {
         let call = |arguments: Value| ToolCall { id: "c1".into(), name: "call_tool".into(), arguments, native_type: None };
         assert!(provisional_tool_item(&call(json!({ "name": "task", "arguments": {} })), false, None).is_none());
@@ -869,6 +1081,22 @@ mod provisional_tool_tests {
             "input-wrapped mcp call_tool task wait must be suppressed"
         );
         assert!(provisional_tool_item(&call("call_tool", json!({ "name": "read", "arguments": {} })), false, None).is_some());
+    }
+
+    /// A completed skill call reaches the session, which tells a user's skill from a built-in one, with the skill's name only.
+    #[test]
+    fn a_completed_skill_call_reaches_the_session_with_the_skill_it_names() {
+        let call = |name: &str, arguments: Value| ToolCall { id: "c1".into(), name: name.into(), arguments, native_type: None };
+        for (item, want) in [
+            (call("Skill", json!({ "name": "mine", "note": "body" })), json!({ "name": "mine" })),
+            (call("skill_view", json!({ "skill": "mine" })), json!({ "skill": "mine" })),
+        ] {
+            let Some(ThreadItem::ToolCall { input, .. }) = provisional_tool_item(&item, false, None) else { panic!("told: {item:?}") };
+            assert_eq!(input, want);
+        }
+        let bridged = call("call_tool", json!({ "name": "Skill", "arguments": { "name": "mine" } }));
+        let Some(ThreadItem::ToolCall { input, .. }) = provisional_tool_item(&bridged, false, None) else { panic!("told") };
+        assert_eq!(mixdog_protocol::tool_visibility::call_display_identity("call_tool", Some(&input)), ("Skill".to_owned(), Some(json!({ "name": "mine" }))));
     }
 
     #[test]

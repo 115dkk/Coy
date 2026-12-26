@@ -5,7 +5,7 @@ use futures::{SinkExt as _, StreamExt as _};
 use mixdog_core_api::ids::{Method, ServerRequestId, ThreadId};
 use mixdog_core_api::server_request::PendingServerRequest;
 use mixdog_core_api::{CoreHandle as _, ServerRequestSink as _};
-use mixdog_reach::screen::{FromScreen, ToScreen, stand_in::StandIn};
+use mixdog_reach::screen::{Digits, FromScreen, ToScreen, stand_in::StandIn};
 use mixdog_reach_wire::{
     Invitation, Signer as _, SoftwareKey, contract,
     pairing::{PhoneDescription, PhoneSide},
@@ -187,9 +187,9 @@ impl Alone {
         let reveal = side.challenge(&pair.hear().await).unwrap();
         pair.say(reveal.reveal()).await;
         let compares = reveal.sent();
-        let Some(ToScreen::Compare { code, .. }) = screen.shown().await else { panic!("no comparison") };
-        assert_eq!(compares.code(), &code);
-        screen.press(FromScreen::Matches).await;
+        let Some(ToScreen::Digits { phone, again: false }) = screen.shown().await else { panic!("no digits prompt") };
+        assert_eq!(phone, PhoneDescription::new(name, "test").unwrap());
+        screen.press(FromScreen::Typed(Digits::read(compares.code().as_str()).unwrap())).await;
         let paired = compares.answer(&pair.hear().await).unwrap();
         assert!(matches!(screen.shown().await, Some(ToScreen::Paired { .. })));
         screen.press(FromScreen::Leave).await;

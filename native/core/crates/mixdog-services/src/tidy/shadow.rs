@@ -181,7 +181,8 @@ mod tests {
     fn a_same_named_binary_that_tidy_does_not_run_is_a_shadow() {
         let path_dir = tempfile::tempdir().unwrap();
         std::fs::write(path_dir.path().join(bin("biome")), "x").unwrap();
-        let env = HashMap::from([("PATH".to_owned(), path_dir.path().to_string_lossy().into_owned())]);
+        let path = path_dir.path().to_string_lossy().into_owned();
+        let env = HashMap::from([("PATH".to_owned(), path.clone()), ("npm_config_cache".to_owned(), path)]);
         let managed = engine("biome", "managed", "/tools/biome/2.5.13/biome");
         let probe: fn(&str) -> String = |p| if p.contains("biome") { "9.9.9".to_owned() } else { String::new() };
         let rows = detect_engine_shadows(&[managed], &env, probe);

@@ -159,7 +159,7 @@ async fn host(agent: Value, cells: HashMap<ThreadId, Route>) -> (tempfile::TempD
     let registry = Arc::new(ProviderRegistry::new(Arc::new(Builds)));
     let readiness = ProviderReadiness::new(registry.clone(), catalog.clone());
     let facts = Arc::new(AgentFacts(Arc::new(CatalogFacts { catalog: catalog.clone(), readiness, registry, config: config.clone() })));
-    (dir, Arc::new(RegistrySearchHost { cells: Arc::new(Cells(cells)), config, catalog, facts }))
+    (dir, Arc::new(RegistrySearchHost { cells: Arc::new(Cells(cells)), config, catalog, facts, spend_owner: Arc::new(str::to_owned) }))
 }
 
 /// The default web-search route follows Main. A Main route an agent serves cannot search hosted, and is answered as a
@@ -342,7 +342,7 @@ async fn host_with_snapshot(agent: Value, cells: HashMap<ThreadId, Route>, snaps
     let registry = Arc::new(ProviderRegistry::new(Arc::new(Builds)));
     let readiness = ProviderReadiness::new(registry.clone(), catalog.clone());
     let facts = Arc::new(AgentFacts(Arc::new(CatalogFacts { catalog: catalog.clone(), readiness, registry, config: config.clone() })));
-    (dir, Arc::new(RegistrySearchHost { cells: Arc::new(Cells(cells)), config, catalog, facts }))
+    (dir, Arc::new(RegistrySearchHost { cells: Arc::new(Cells(cells)), config, catalog, facts, spend_owner: Arc::new(str::to_owned) }))
 }
 
 #[tokio::test]
@@ -504,6 +504,7 @@ async fn default_web_search_adds_no_readiness_calls_for_other_providers() {
             config: base.config.clone(),
             catalog: base.catalog.clone(),
             facts: Arc::new(CountingFacts { inner: base.facts.clone(), ready_calls: ready_calls.clone() }),
+            spend_owner: base.spend_owner.clone(),
         });
         (ConfiguredSearchRoutes::new(counted), ready_calls)
     };

@@ -253,6 +253,19 @@ async fn refused_progress_updates_fall_back_to_the_reasoning_summary_for_this_ro
     assert!(claude_floors::enabled(Feature::ProgressUpdates, "anthropic", model));
 }
 
+#[tokio::test]
+async fn a_refused_thinking_count_is_replayed_once_without_its_beta_on_the_subscription_route() {
+    let model = "claude-sonnet-5-23";
+    let refused = refusal_body("invalid_request_error", "Unexpected value(s) `thinking-token-count-2026-05-13` for the `anthropic-beta` header");
+    let (adapter, http, _store) =
+        subscription(caps_config(display_caps()), vec![Scripted::body(400, &refused), Scripted::body(200, OK), Scripted::body(200, OK)]);
+    for _ in 0..2 {
+        assert_eq!(text_of(&adapter, ask(model, RequestOptions::default())).await.expect("the turn is served"), "fine");
+    }
+    let asked: Vec<bool> = http.sent().iter().map(|sent| find(&sent.headers, "anthropic-beta").unwrap().contains("thinking-token-count")).collect();
+    assert_eq!(asked, [true, false, false]);
+}
+
 /// The updates, the summary and no display are each asked for once; the refusal of the last one surfaces.
 #[tokio::test]
 async fn a_floor_refusal_after_its_replays_surfaces_on_the_subscription_route() {
@@ -392,4 +405,51 @@ async fn a_listing_that_fails_leaves_the_catalog_with_its_own_rows() {
     let adapter = AnthropicAdapter::api_key(config("https://api.anthropic.com"), http, Arc::new(FixedKey), cpu_bulk());
     let source = crate::catalog::ModelSource::of_adapter(mixdog_protocol::ProviderId::from("anthropic"), Arc::new(adapter)).unwrap();
     assert!(!source.list().await.expect("the failure is swallowed into the floor").is_empty());
+}
+
+/// The free count goes to its own endpoint with only what it counts, on the route's credential, and never to a redirect.
+#[tokio::test]
+async fn a_count_asks_the_count_endpoint_for_the_input_alone() {
+    let answer = || vec![Scripted::body(200, r#"{"input_tokens":2095}"#)];
+    let key_http = ScriptedHttp::new(answer());
+    let by_key = AnthropicAdapter::api_key(config("https://api.anthropic.com"), key_http.clone(), Arc::new(FixedKey), cpu_bulk());
+    let (subscribed, http, _store) = subscription(config("https://api.anthropic.com"), answer());
+    for (adapter, http) in [(&by_key, &key_http), (&subscribed, &http)] {
+        let count = adapter.input_count().expect("a count");
+        assert_eq!(count.count_input(&ask("claude-sonnet-4-6", RequestOptions::default())).await.unwrap(), 2095);
+        let sent = http.sent();
+        assert_eq!((sent.len(), sent[0].url.as_str()), (1, "https://api.anthropic.com/v1/messages/count_tokens"));
+        assert_eq!(http.redirects(), [crate::transport::Redirect::Error]);
+        let body = body_of(&sent[0]);
+        assert_eq!(body.as_object().unwrap().keys().collect::<Vec<_>>(), ["model", "messages", "system", "tools"]);
+        assert!(body["system"].to_string().contains("You are a fixture assistant."));
+        assert_eq!(body["tools"][0]["name"], "lookup");
+    }
+    assert_eq!(find(&http.sent()[0].headers, "authorization"), Some(format!("Bearer {TOKEN}").as_str()));
+    assert!(find(&key_http.sent()[0].headers, "x-api-key").is_some());
+}
+
+/// A count thinks nothing: it carries the betas its input is written under, and never the one for the live thinking count.
+#[tokio::test]
+async fn a_count_does_not_ask_for_the_live_thinking_count() {
+    let answer = || vec![Scripted::body(200, r#"{"input_tokens":2095}"#)];
+    let key_http = ScriptedHttp::new(answer());
+    let by_key = AnthropicAdapter::api_key(caps_config(display_caps()), key_http.clone(), Arc::new(FixedKey), cpu_bulk());
+    let (subscribed, http, _store) = subscription(caps_config(display_caps()), answer());
+    for (adapter, http) in [(&by_key, &key_http), (&subscribed, &http)] {
+        let asked = ask("claude-sonnet-5-25", RequestOptions::default());
+        let turn = adapter.codec().encode(&asked).unwrap();
+        let turn_betas = find(&turn.headers, "anthropic-beta").unwrap();
+        assert!(turn_betas.contains("thinking-token-count"), "the turn asks for it");
+        adapter.input_count().expect("a count").count_input(&asked).await.unwrap();
+        let others: Vec<&str> = turn_betas.split(',').filter(|beta| !beta.starts_with("thinking-token-count")).collect();
+        assert_eq!(find(&http.sent()[0].headers, "anthropic-beta"), Some(others.join(",").as_str()));
+    }
+}
+
+/// An endpoint that is not Anthropic's own is not known to count for free.
+#[test]
+fn another_endpoint_is_never_asked_to_count() {
+    let adapter = AnthropicAdapter::api_key(config("https://proxy.example"), ScriptedHttp::new(Vec::new()), Arc::new(FixedKey), cpu_bulk());
+    assert!(adapter.input_count().is_none());
 }

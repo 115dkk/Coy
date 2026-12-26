@@ -1,6 +1,9 @@
 //! Isolated summary projection, bounds, routing, and incremental update.
 
 use super::*;
+use mixdog_core_api::domain::provider::BinarySource;
+use mixdog_core_api::domain::provider::ContentPart;
+use mixdog_core_api::domain::provider::ImageSource;
 
 #[tokio::test]
 async fn empty_assistant_text_delivers_decisive_outcome_past_300_and_tail_failure_with_args_and_task() {
@@ -257,12 +260,9 @@ async fn isolated_summary_respects_each_input_bound_alone_and_uses_summary_route
             sender: sender.clone(),
         }]));
         let handoff = planned_handoff(SummaryMode::Session, 2_000_000, 1, resolver);
-        let mut messages = vec![AgentMessage::user("summarize all 32 files")];
+        let mut messages = vec![AgentMessage::user("summarize all 32 runs")];
         for i in 0..32 {
-            let id = format!("f{i:02}");
-            let body = format!("REC-{i:02} {}", "word ".repeat(3_500));
-            messages.push(AgentMessage::assistant(String::new(), vec![call(&id, "read", json!({ "path": format!("{id}.rs") }))]));
-            messages.push(AgentMessage::tool_text(&id, &body, ToolKind::Normal));
+            messages.push(AgentMessage::assistant(format!("REC-{i:02} {}", "word ".repeat(3_500)), Vec::new()));
         }
         let (_, got) = handoff.summarize(&messages, 500_000).await.expect("fits large-window route in one call");
         let prompts = sender.prompts();
@@ -279,7 +279,7 @@ async fn isolated_summary_respects_each_input_bound_alone_and_uses_summary_route
             assert!(pos >= last_pos, "{needle} out of order");
             last_pos = pos;
         }
-        assert!(!prompts[0].contains("chars omitted"), "a history the route holds whole reaches it with every read uncut");
+        assert!(!prompts[0].contains("chars omitted"), "what the assistant wrote reaches the route uncut");
     }
 
     // B. Calibrated route token bound alone: the only route (12,000 window, cal 1.25) is MUCH smaller than the
@@ -305,10 +305,7 @@ async fn isolated_summary_respects_each_input_bound_alone_and_uses_summary_route
         let handoff = planned_handoff(SummaryMode::Maintainer, 200_000, 1, resolver);
         let mut messages = vec![AgentMessage::user("audit small route")];
         for i in 0..10 {
-            let id = format!("k{i:02}");
-            let body = format!("SMALL-{i:02} {}", "tokenword ".repeat(480));
-            messages.push(AgentMessage::assistant(String::new(), vec![call(&id, "read", json!({ "path": format!("{id}.rs") }))]));
-            messages.push(AgentMessage::tool_text(&id, &body, ToolKind::Normal));
+            messages.push(AgentMessage::assistant(format!("SMALL-{i:02} {}", "tokenword ".repeat(480)), Vec::new()));
         }
         let (step, got) = handoff.summarize(&messages, compact_budget).await.expect("summarizes what fits the smaller route window");
         assert_eq!((step, got.calls), (RouteStep::Maintainer, 1));
@@ -692,6 +689,7 @@ async fn usage_from_rejected_routes_and_fallen_back_forks_is_accumulated_into_ge
             compact_budget_tokens: 100_000,
             hard_budget_tokens: 100_000,
             context_window: 200_000,
+            summary_tokens: 6_000,
             conversation_input: &messages,
             active_request: None,
             timeout_ms: None,
@@ -734,6 +732,7 @@ async fn usage_from_rejected_routes_and_fallen_back_forks_is_accumulated_into_ge
             compact_budget_tokens: 100_000,
             hard_budget_tokens: 100_000,
             context_window: 200_000,
+            summary_tokens: 6_000,
             conversation_input: &messages,
             active_request: None,
             timeout_ms: None,
@@ -1038,7 +1037,8 @@ async fn isolated_summary_narrows_provider_limit_to_remaining_window_room() {
         AgentMessage::assistant(String::new(), vec![call("r1", "read", json!({ "file_path": "src/lib.rs" }))]),
         AgentMessage::tool_text("r1", "pub fn main_logic() {}", ToolKind::Normal),
     ];
-    let long_summary = format!("{}\n{}", valid_summary("long-anthropic"), "- fact alpha beta gamma delta\n".repeat(3_500));
+    let long_summary =
+        valid_summary("long-anthropic").replace("## Next Steps\n- (none)", &format!("## Next Steps\n{}", "- step alpha beta gamma delta\n".repeat(3_500)));
     let long_summary_tokens = meter.messages(&[AgentMessage::user(&long_summary)]);
     assert!(long_summary_tokens > ISOLATED_SUMMARY_MAX_OUTPUT_TOKENS, "summary must exceed 16,384 tokens (got {long_summary_tokens})");
     assert!(long_summary_tokens < 64_000, "summary must fit 64,000 model limit (got {long_summary_tokens})");
@@ -1062,7 +1062,7 @@ async fn isolated_summary_narrows_provider_limit_to_remaining_window_room() {
         .await
         .expect("large-window Anthropic summary >16,384 tokens must be accepted whole");
     assert_eq!(large_anthropic.calls.lock().unwrap()[0].2["max_tokens"], 64_000);
-    assert_eq!(generated.summary.trim(), long_summary.trim());
+    assert_eq!(generated.summary.matches("- step alpha").count(), 3_500);
 
     // 3. Low model limit is never raised, and a route that sent no limit at HEAD still sends none.
     let low_chat = Arc::new(WireCapture {
@@ -1136,11 +1136,11 @@ async fn a_history_the_next_route_holds_whole_is_not_sent_cut_to_a_smaller_route
     let small = Arc::new(Scripted::answering(vec![valid_summary("small")]));
     let large = Arc::new(Scripted::answering(vec![valid_summary("large")]));
     let resolver = Arc::new(MapResolver(vec![
-        RouteSpec { step: RouteStep::Maintainer, provider: "p", model: "small-maintainer", context_window: 64_000, calibration: 1.0, sender: small.clone() },
+        RouteSpec { step: RouteStep::Maintainer, provider: "p", model: "small-maintainer", context_window: 32_000, calibration: 1.0, sender: small.clone() },
         RouteSpec { step: RouteStep::Session, provider: "anthropic", model: "huge", context_window: 2_000_000, calibration: 1.0, sender: large.clone() },
     ]));
     let mut messages = vec![AgentMessage::user("find why the retry is unsafe")];
-    for i in 0..10 {
+    for i in 0..5 {
         let id = format!("r{i:02}");
         let body = format!("{}\nMIDDLE-FINDING-{i:02}\n{}", "alpha beta gamma delta epsilon\n".repeat(600), "alpha beta gamma delta epsilon\n".repeat(600));
         messages.push(AgentMessage::assistant(String::new(), vec![call(&id, "read", json!({ "path": format!("{id}.rs") }))]));
@@ -1152,10 +1152,367 @@ async fn a_history_the_next_route_holds_whole_is_not_sent_cut_to_a_smaller_route
     assert_eq!(small.prompts().len(), 0, "the route it does not fit is sent nothing");
     let prompts = large.prompts();
     assert_eq!(prompts.len(), 1);
-    for i in 0..10 {
+    for i in 0..5 {
         assert!(prompts[0].contains(&format!("MIDDLE-FINDING-{i:02}")), "read {i} reaches the summary whole");
     }
     assert!(!prompts[0].contains("chars omitted"));
+}
+
+/// A tool body whose middle is lost when it is cut.
+fn long_body(tag: &str) -> String {
+    let filler = "alpha beta gamma delta epsilon\n".repeat(300);
+    format!("{tag}_HEAD\n{filler}{tag}_MIDDLE\n{filler}{tag}_TAIL")
+}
+
+/// Tool groups an isolated summary reads whole.
+const WHOLE_GROUPS: usize = 5;
+
+/// A conversation with an earlier summary, one long result of each kind before the newest tool groups, and those.
+fn long_history() -> Vec<AgentMessage> {
+    let mut messages = vec![
+        AgentMessage::sourced(Source::CompactSummary, valid_summary("EARLIER_SUMMARY")),
+        AgentMessage::user(long_body("USER")),
+        AgentMessage::assistant(long_body("PROSE"), Vec::new()),
+    ];
+    let mut push = |id: &str, name: &str, args: Value, body: String, kind: ToolKind| {
+        messages.push(AgentMessage::assistant(String::new(), vec![call(id, name, args)]));
+        messages.push(AgentMessage::tool_text(id, body, kind));
+    };
+    let batch = format!("read 2 (1 failed)\n\nsrc/batch.rs [ok]\n{}\n\nsrc/gone.rs [error]\nError: cannot read src/gone.rs (ENOENT)", long_body("BATCH"));
+    push("answer", "ask_user", json!({ "question": "Which way?" }), long_body("ANSWER"), ToolKind::Normal);
+    push("old_read", "read", json!({ "file_path": "src/old_read.rs", "offset": 40 }), long_body("OLD_READ"), ToolKind::Normal);
+    push("old_batch", "read", json!({ "file_path": ["src/batch.rs", "src/gone.rs"] }), batch, ToolKind::Normal);
+    push("old_grep", "grep", json!({ "pattern": "OLD_PATTERN" }), long_body("OLD_GREP"), ToolKind::Normal);
+    push("failed_read", "read", json!({ "file_path": "src/denied.rs" }), long_body("FAILED_READ"), ToolKind::Error);
+    push("old_shell", "shell", json!({ "command": "cargo nextest run" }), long_body("SHELL"), ToolKind::Normal);
+    push("old_edit", "edit", json!({ "file_path": "src/changed.rs", "new_string": long_body("EDIT_ARGS") }), long_body("EDIT"), ToolKind::Normal);
+    push("korean", "shell", json!({ "command": "type report.txt" }), format!("KOREAN_HEAD{}KOREAN_TAIL", "빌드 기록 ".repeat(1_000)), ToolKind::Normal);
+    for i in 0..WHOLE_GROUPS {
+        push(&format!("new_{i}"), "read", json!({ "file_path": format!("src/new_{i}.rs") }), long_body(&format!("NEW_{i}")), ToolKind::Normal);
+    }
+    messages.push(AgentMessage::user("carry on"));
+    messages
+}
+
+fn own_route(sender: &Arc<Scripted>) -> RouteSpec {
+    RouteSpec { step: summary_run::RouteStep::Session, provider: "p", model: "m", context_window: 2_000_000, calibration: 1.0, sender: sender.clone() }
+}
+
+fn assert_old_bodies_cut_and_the_rest_whole(prompt: &str) {
+    for cut in ["OLD_READ", "BATCH", "OLD_GREP", "FAILED_READ", "SHELL", "EDIT"] {
+        assert!(prompt.contains(&format!("{cut}_HEAD")) && prompt.contains(&format!("{cut}_TAIL")), "{cut} keeps its start and end");
+        assert!(!prompt.contains(&format!("{cut}_MIDDLE")), "{cut} is cut");
+    }
+    assert_eq!(prompt.matches("chars omitted]").count(), 7, "each cut says so, and nothing else is cut");
+    for id in ["old_read", "old_batch", "old_grep", "failed_read", "old_shell", "old_edit", "korean"] {
+        let result = result_of(prompt, id);
+        assert!(mixdog_js::utf16_len(result) <= 2_000, "{id} has {} characters", mixdog_js::utf16_len(result));
+    }
+    assert!(prompt.contains("KOREAN_HEAD") && prompt.contains("KOREAN_TAIL"));
+    for named in
+        ["{\"file_path\":\"src/old_read.rs\",\"offset\":40}", "[\"src/batch.rs\",\"src/gone.rs\"]", "OLD_PATTERN", "Error: cannot read src/gone.rs (ENOENT)"]
+    {
+        assert!(prompt.contains(named), "{named} missing");
+    }
+    assert!(prompt.contains("- EARLIER_SUMMARY") && prompt.contains("- parsed EARLIER_SUMMARY"), "the previous summary");
+    let newest = (0..WHOLE_GROUPS).map(|i| format!("NEW_{i}"));
+    for whole in ["USER", "PROSE", "ANSWER"].into_iter().map(str::to_owned).chain(newest) {
+        assert!(prompt.contains(&long_body(&whole)), "{whole} is whole");
+    }
+    assert!(prompt.contains("EDIT_ARGS_MIDDLE"), "an edit's arguments are whole");
+}
+
+/// What the summary reads of the result of call `id`.
+fn result_of<'a>(prompt: &'a str, id: &str) -> &'a str {
+    let call = &prompt[prompt.find(&format!(" id={id}]\narguments:")).unwrap_or_else(|| panic!("{id} missing"))..];
+    let label = call.find("\n[tool result").expect("a result") + 1;
+    let body = &call[label + call[label..].find('\n').expect("a body") + 1..];
+    let end = body.match_indices('\n').find(|(at, _)| {
+        let next = &body[at + 1..];
+        let digits = next.bytes().take_while(u8::is_ascii_digit).count();
+        next.starts_with("</conversation-history>") || (digits > 0 && (next[digits..].starts_with(". assistant:\n") || next[digits..].starts_with(". user:\n")))
+    });
+    &body[..end.expect("an end").0]
+}
+
+/// Defect caught: a summary written on a route that reads no cache was sent every old read and search in full, though its
+/// window had room.
+#[tokio::test]
+async fn a_cold_summary_cuts_every_old_tool_result_and_nothing_else() {
+    let sender = Arc::new(Scripted::answering(vec![valid_summary("cold")]));
+    let resolver = Arc::new(MapResolver(vec![own_route(&sender)]));
+    let (_, done) = planned_handoff(summary_run::SummaryMode::Session, 2_000_000, 1, resolver).summarize(&long_history(), 500_000).await.expect("summarizes");
+    assert_eq!((done.mode, done.shared_prefix_fallback), ("isolated", Some("cold_cache")));
+    let prompts = sender.prompts();
+    assert_eq!(prompts.len(), 1);
+    assert_old_bodies_cut_and_the_rest_whole(&prompts[0]);
+}
+
+/// Defect caught: an old search that answered as a whole lost the error of a path, item or folder inside it when its middle
+/// was cut.
+#[tokio::test]
+async fn a_cold_summary_keeps_the_errors_inside_an_old_result_that_succeeded() {
+    let gone = "Error: path does not exist: src/gone (ENOENT)\nLocate with find on the basename before retrying.";
+    let unindexed = "Error: code_graph: file not found: src/lost.rs";
+    let grep = format!("# grep src/a\n{}\n\n# grep src/gone\n{gone}\n\n# grep src/b\n{}", long_body("GREP_A"), long_body("GREP_B"));
+    let graph = format!(
+        "# outline src/x.rs\n# project core [D:/core]\n{}\n\n# outline src/lost.rs\n# project core [D:/core]\n{unindexed}\n\n# outline src/y.rs\n# project core [D:/core]\n{}",
+        long_body("GRAPH_X"),
+        long_body("GRAPH_Y")
+    );
+    let denied: String = (0..80).map(|i| format!("\n[warning] readdir failed (EACCES): D:/locked/folder_{i:02}/with/a/long/enough/name")).collect();
+    let list = format!("{}{denied}", long_body("LIST"));
+    let missing = (0..80).map(|i| format!("directory does not exist: D:/absent/folder_{i:02}")).collect::<Vec<_>>().join(" | ");
+    let glob = format!("{}\n... [warning] {missing}", long_body("GLOB"));
+
+    let mut messages = vec![AgentMessage::user("search")];
+    let old = [
+        ("g", "grep", json!({ "pattern": "x", "path": ["src/a", "src/gone", "src/b"] }), grep),
+        ("c", "code_graph", json!({ "mode": "outline", "files": ["src/x.rs", "src/lost.rs", "src/y.rs"] }), graph),
+        ("l", "list", json!({ "path": "D:/locked" }), list.clone()),
+        ("b", "glob", json!({ "pattern": ["a/**", "b/**"] }), glob.clone()),
+    ];
+    let newer = (0..WHOLE_GROUPS).map(|i| (format!("n{i}"), "read".to_owned(), json!({ "file_path": "src/new.rs" }), "1\tnew".to_owned()));
+    for (id, name, args, body) in old.map(|(id, name, args, body)| (id.to_owned(), name.to_owned(), args, body)).into_iter().chain(newer) {
+        messages.push(AgentMessage::assistant(String::new(), vec![call(&id, &name, args)]));
+        messages.push(AgentMessage::tool_text(&id, body, ToolKind::Normal));
+    }
+    messages.push(AgentMessage::user("carry on"));
+
+    let sender = Arc::new(Scripted::answering(vec![valid_summary("cold")]));
+    let resolver = Arc::new(MapResolver(vec![own_route(&sender)]));
+    planned_handoff(summary_run::SummaryMode::Session, 2_000_000, 1, resolver).summarize(&messages, 500_000).await.expect("summarizes");
+    let prompt = &sender.prompts()[0];
+    assert!(prompt.contains(&format!("# grep src/gone\n{gone}\n\n# grep src/b\nGREP_B_HEAD")), "the missing path's section is whole");
+    assert!(
+        prompt.contains(&format!("# outline src/lost.rs\n# project core [D:/core]\n{unindexed}\n\n# outline src/y.rs")),
+        "the failed item's section is whole"
+    );
+    for cut in ["GREP_A", "GREP_B", "GRAPH_X", "GRAPH_Y"] {
+        assert!(prompt.contains(&format!("{cut}_HEAD")) && prompt.contains(&format!("{cut}_TAIL")), "{cut} keeps its start and end");
+        assert!(!prompt.contains(&format!("{cut}_MIDDLE")), "{cut} is cut");
+    }
+    assert!(!prompt.contains(&list) && denied.lines().all(|line| prompt.contains(line)), "the folders that could not be read are all named");
+    assert!(!prompt.contains(&glob) && prompt.contains(&format!("... [warning] {missing}")), "the folders that do not exist are all named");
+}
+
+/// Defect caught: a cut result lost the line that says what failed, or its exit code, where they stood in its middle; and a
+/// batch of many files the names of those in it.
+#[tokio::test]
+async fn a_cut_result_keeps_what_failed_and_the_files_it_was_of() {
+    let filler = "\n   Compiling some-crate v0.1.0\n".repeat(150);
+    let failures = [
+        "error[E0308]: mismatched types",
+        "thread 'rules::keeps' panicked at src/rules.rs:41:9:\nassertion `left == right` failed: the tail\n  left: 3\n right: 4",
+        "        FAIL [   0.2s] mixdog-agent rules::keeps",
+        "TypeError: x is not a function",
+        "오류: 파일을 찾을 수 없습니다",
+        "process exited with code 101",
+        "test result: ok. 41 passed; 0 failed",
+    ];
+    let log = format!("[exit code: 1]\n\n{filler}{}\n{filler}", failures.join(&format!("\n{filler}")));
+    let one_line = format!("{}\nError: disk full{}{}", "a ".repeat(4_000), " b".repeat(4_000), "\nc".repeat(800));
+    let rows = "1\tlet error: Failed = failed();\n".repeat(100);
+    let many: String = (0..12).map(|i| format!("\n\nsrc/part_{i:02}.rs [ok]\n{rows}")).collect();
+    let batch = format!("read 13 (1 failed){many}\n\nsrc/gone.rs [error]\nError: cannot read src/gone.rs (ENOENT)");
+    let old = [
+        ("log", "shell", json!({ "command": "cargo nextest run" }), log.clone(), ToolKind::Error),
+        ("line", "call_tool", json!({ "name": "disk" }), one_line, ToolKind::Normal),
+        ("batch", "read", json!({ "file_path": ["src/part_*.rs", "src/gone.rs"] }), batch, ToolKind::Normal),
+    ];
+    let newer = (0..WHOLE_GROUPS).map(|_| ("n", "read", json!({ "file_path": "src/new.rs" }), "1\tnew".to_owned(), ToolKind::Normal));
+    let mut messages = vec![AgentMessage::user("build it")];
+    for (id, name, args, body, kind) in old.into_iter().chain(newer) {
+        messages.push(AgentMessage::assistant(String::new(), vec![call(id, name, args)]));
+        messages.push(AgentMessage::tool_text(id, body, kind));
+    }
+    messages.push(AgentMessage::user("carry on"));
+
+    let sender = Arc::new(Scripted::answering(vec![valid_summary("cold")]));
+    let resolver = Arc::new(MapResolver(vec![own_route(&sender)]));
+    planned_handoff(summary_run::SummaryMode::Session, 2_000_000, 1, resolver).summarize(&messages, 500_000).await.expect("summarizes");
+    let prompt = &sender.prompts()[0];
+
+    let kept = result_of(prompt, "log");
+    assert!(kept.starts_with("[exit code: 1]\n"));
+    for failure in failures {
+        assert!(kept.contains(failure), "{failure} missing:\n{kept}");
+    }
+    let shown: usize = failures.iter().flat_map(|failure| failure.lines()).map(|line| line.chars().count()).sum();
+    let omitted: usize = kept.split_once("… [").and_then(|(_, rest)| rest.split_once(" chars omitted]")).expect("a mark").0.parse().expect("a count");
+    let head_and_tail = kept.split_once("\n… [").unwrap().0.chars().count() + kept.rsplit_once("\n…\n").unwrap().1.chars().count();
+    assert_eq!(omitted + head_and_tail + shown, log.trim_end().chars().count(), "the mark counts what is missing");
+
+    let line = result_of(prompt, "line");
+    assert!(line.contains("Error: disk full") && line.len() < 2_500, "the start of the line that reports the failure, not all of it");
+
+    let files = result_of(prompt, "batch");
+    assert!((0..12).all(|i| files.contains(&format!("src/part_{i:02}.rs [ok]"))), "every file read is named");
+    assert!(files.contains("src/gone.rs [error]\nError: cannot read src/gone.rs (ENOENT)"));
+    assert!(files.len() < 3_000, "code that speaks of errors is not a failure");
+}
+
+/// What an isolated summary reads of `old` results, each `(id, tool, arguments, result)`, with newer ones after them.
+async fn cold_prompt(old: Vec<(&str, &str, Value, AgentMessage)>) -> String {
+    let mut messages = vec![AgentMessage::user("go")];
+    for (id, name, args, result) in old {
+        messages.push(AgentMessage::assistant(String::new(), vec![call(id, name, args)]));
+        messages.push(result);
+    }
+    for i in 0..WHOLE_GROUPS {
+        messages.extend(group(&format!("newer_{i}"), "1\tnew"));
+    }
+    messages.push(AgentMessage::user("carry on"));
+    let sender = Arc::new(Scripted::answering(vec![valid_summary("cold")]));
+    let resolver = Arc::new(MapResolver(vec![own_route(&sender)]));
+    planned_handoff(summary_run::SummaryMode::Session, 2_000_000, 1, resolver).summarize(&messages, 500_000).await.expect("summarizes");
+    sender.prompts().remove(0)
+}
+
+fn answered(id: &str, body: impl AsRef<str>) -> AgentMessage {
+    AgentMessage::tool_text(id, body.as_ref(), ToolKind::Normal)
+}
+
+/// Defect caught: a header split by the end of the head, with less room left for it than the head already shows, ended the
+/// compaction in a panic.
+#[tokio::test]
+async fn a_header_split_by_the_head_never_ends_the_compaction() {
+    let mut old = Vec::new();
+    let ids: Vec<String> = (0..60).map(|room| format!("grep_{room}")).collect();
+    for (room, id) in ids.iter().enumerate() {
+        let header = format!("# grep src/{}", "h".repeat(100));
+        let lead = format!("# grep src/first\n{}\n\n", "a".repeat(1_120 - 17));
+        let failure = format!("Error: {}", "e".repeat(6_000 - room - 1 - 7));
+        let body = format!("{lead}{header}\n{failure}\n{}", "row\n".repeat(400));
+        old.push((id.as_str(), "grep", json!({ "pattern": "x" }), answered(id, body)));
+    }
+    let prompt = cold_prompt(old).await;
+    for id in &ids {
+        assert!(result_of(&prompt, id).contains("Error: eee"));
+    }
+}
+
+/// Defect caught: the note naming the file that holds the whole of a cut output was itself cut out.
+#[tokio::test]
+async fn a_cut_result_still_names_the_file_with_the_whole_output() {
+    let rows = "a row of output\n".repeat(130);
+    let marker = "[… 696 lines, 21.8 KB omitted: lines 11-706 — read with offset/limit or grep, full log: C:/data/jobs/task-1.stdout.log]";
+    let notes = [
+        marker,
+        "[full stdout: C:/data/tool-results/ab.txt (90000 bytes) — use read to recover]",
+        "[preview of 8000 chars; full output: C:/data/tool-results/cd.txt]",
+        "[full output saved at C:/data/tool-results/ef.txt; this agent's inline text limit is 16 KB.]",
+        "[tool output offloaded: grep → C:/data/tool-results/gh.txt (90 KB, 1200 lines)]",
+        "log: C:/data/scratch/jobs/task-2.{stdout,stderr}.log",
+    ];
+    let noisy = format!("[exit code: 1]\n\n{rows}{marker}\n{}\n{rows}", (0..400).map(|i| format!("error: case {i} went wrong\n")).collect::<String>());
+    let mut old = vec![("noisy", "shell", json!({ "command": "cargo test" }), answered("noisy", noisy))];
+    let ids: Vec<String> = (0..notes.len()).map(|i| format!("note_{i}")).collect();
+    for (id, note) in ids.iter().zip(notes) {
+        let tool = if note.starts_with("[tool output") { "grep" } else { "shell" };
+        old.push((id.as_str(), tool, json!({ "command": "run" }), answered(id, format!("{rows}{note}\n{rows}"))));
+    }
+    let prompt = cold_prompt(old).await;
+    assert!(result_of(&prompt, "noisy").contains(marker), "failures do not push it out");
+    for (id, note) in ids.iter().zip(notes) {
+        let kept = result_of(&prompt, id);
+        assert!(kept.contains(note) && kept.contains("chars omitted]"), "{note} missing:\n{kept}");
+    }
+}
+
+/// Defect caught: counts of no failure, a zero exit code, prose and printed source were kept as failures, and filled the room
+/// before the failure the command ended on.
+#[tokio::test]
+async fn a_cut_result_keeps_the_failures_a_command_ended_on_and_no_noise() {
+    let filler = "   Compiling some-crate v0.1.0\n".repeat(80);
+    let noise = [
+        "0 failed, 0 errors",
+        "exit code: 0",
+        "the retry failed once and then it went on",
+        "    Err(error) => return Err(format!(\"failed: {error}\")),",
+        "실패한 요청은 다시 보낸다",
+    ];
+    let quiet = format!("[exit code: 0]\n\n{filler}{}\n{filler}", noise.join("\n"));
+    let late = "error[E0425]: cannot find value `tail` in this scope";
+    let crowded: String = (0..600).map(|i| format!("error: expected by case {i}\n")).collect();
+    let crowded = format!("[exit code: 101]\n\n{filler}{crowded}{late}\n{filler}");
+    let diff = format!("[exit code: 0]\n\n{filler}+    error: None,\n-FAILED = 1\nsrc/a.rs:12: panicked at x\n40\terror: text\n{filler}");
+    let shell = |command: &str| json!({ "command": command });
+    let prompt = cold_prompt(vec![
+        ("quiet", "shell", shell("cargo test"), answered("quiet", quiet)),
+        ("crowded", "shell", shell("cargo build"), answered("crowded", &crowded)),
+        ("diff", "shell", shell("git --no-pager diff HEAD~1; rg -n error src"), answered("diff", diff)),
+    ])
+    .await;
+    for id in ["quiet", "diff"] {
+        assert!(!result_of(&prompt, id).contains("lines kept from there"), "{id}:\n{}", result_of(&prompt, id));
+    }
+    let kept = result_of(&prompt, "crowded");
+    assert!(kept.contains(late) && kept.contains("by case 599\n") && !kept.contains("by case 0\n"), "{kept}");
+    assert!(mixdog_js::utf16_len(kept) <= 8_100);
+}
+
+/// Defect caught: an answer of the user that came over the tool bridge was cut, a report lost most of an agent's work, and a
+/// result with parts the marks of its files.
+#[tokio::test]
+async fn answers_reports_and_the_marks_of_media_stay() {
+    let report = |tag: &str, rows: usize| format!("{tag}_HEAD\n{}{tag}_MIDDLE\n{}{tag}_TAIL", "found it here\n".repeat(rows), "found it here\n".repeat(rows));
+    let bridged = |name: &str| json!({ "name": name, "arguments": { "question": "Which?", "query": "where" } });
+    let text = |text: String| ContentPart::Text(text, None);
+    let mut parts = answered("parts", "");
+    let pdf = ContentPart::File {
+        source: BinarySource::Base64("JVBERi0=".into()),
+        mime_type: "application/pdf".into(),
+        filename: Some("plan.pdf".into()),
+        text: None,
+    };
+    let image = ContentPart::Image(ImageSource::Url("https://example.com/a.png".into()));
+    parts.message.content = Content::Parts(vec![text("row\n".repeat(700)), image, pdf, text("row\n".repeat(700))]);
+    let prompt = cold_prompt(vec![
+        ("asked", "call_tool", bridged("ask_user"), answered("asked", report("ASKED", 400))),
+        ("handed", "mcp__plugin_mixdog_mixdog__handoff_user", json!({}), answered("handed", report("HANDED", 400))),
+        ("explored", "call_tool", bridged("explore"), answered("explored", report("EXPLORED", 200))),
+        ("agent", "agent", json!({ "type": "read" }), answered("agent", report("AGENT", 200))),
+        ("long", "explore", json!({ "query": "where" }), answered("long", report("LONG", 600))),
+        ("parts", "browser", json!({}), parts),
+    ])
+    .await;
+    for (id, tag, rows) in [("asked", "ASKED", 400), ("handed", "HANDED", 400), ("explored", "EXPLORED", 200), ("agent", "AGENT", 200)] {
+        assert_eq!(result_of(&prompt, id), report(tag, rows), "{id} is whole");
+    }
+    let long = result_of(&prompt, "long");
+    assert!(long.contains("LONG_HEAD") && long.contains("LONG_TAIL") && (5_800..=6_000).contains(&long.len()), "{}", long.len());
+    let kept = result_of(&prompt, "parts");
+    assert!(kept.contains("chars omitted]") && kept.contains("[image]") && kept.contains("[PDF: plan.pdf]"), "{kept}");
+
+    let note = |body: &str| AgentMessage::sourced(Source::TaskNotification, format!("<agent tag=\"rev\" status=\"completed\">\n{body}\n</agent>"));
+    let sender = Arc::new(Scripted::answering(vec![valid_summary("cold")]));
+    let resolver = Arc::new(MapResolver(vec![own_route(&sender)]));
+    let messages = [AgentMessage::user("go"), note(&report("NOTE", 200)), AgentMessage::assistant("read it", Vec::new()), AgentMessage::user("carry on")];
+    planned_handoff(summary_run::SummaryMode::Session, 2_000_000, 1, resolver).summarize(&messages, 500_000).await.expect("summarizes");
+    assert!(sender.prompts()[0].contains(&report("NOTE", 200)), "a report that came as a notification is whole");
+}
+
+/// Defect caught: a warm conversation whose summary goes to another model sent that model everything, because its cache was
+/// warm for the model it could not use. On the conversation's own model the fork is the only request.
+#[tokio::test]
+async fn a_warm_cache_spares_the_cut_only_on_the_route_that_can_reuse_it() {
+    use mixdog_agent::compact::compactor::PlannedHandoff;
+    use summary_run::{RouteStep, SummaryMode};
+    let fork = || Arc::new(WarmFork { text: valid_summary("forked"), stop: StopReason::EndTurn });
+
+    let own = Arc::new(Scripted::answering(vec![valid_summary("isolated")]));
+    let base = planned_handoff(SummaryMode::Session, 2_000_000, 1, Arc::new(MapResolver(vec![own_route(&own)])));
+    let (_, done) = PlannedHandoff { fork: fork(), ..base }.summarize(&long_history(), 500_000).await.expect("forks");
+    assert_eq!((done.mode, done.summary.contains("forked")), ("shared-prefix", true));
+    assert_eq!(own.prompts().len(), 0, "no request is built beside the fork");
+
+    let other = Arc::new(Scripted::answering(vec![valid_summary("other model")]));
+    let routes = MapResolver(vec![RouteSpec { step: RouteStep::Maintainer, model: "light", ..own_route(&other) }, own_route(&own)]);
+    let base = planned_handoff(SummaryMode::Maintainer, 2_000_000, 1, Arc::new(routes));
+    let (step, done) = PlannedHandoff { fork: fork(), ..base }.summarize(&long_history(), 500_000).await.expect("summarizes");
+    assert_eq!((step, done.shared_prefix_fallback), (RouteStep::Maintainer, Some("different_route")));
+    assert_old_bodies_cut_and_the_rest_whole(&other.prompts()[0]);
 }
 
 /// Defect caught: a history no route's window holds whole, composed of large older `read`/`grep` results,

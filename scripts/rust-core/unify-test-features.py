@@ -101,6 +101,9 @@ for name in sorted(patched & set(packages)):
             if d['name'] != name:
                 continue
             if d['kind'] == 'dev':
+                # Cargo does not build the tests of dependencies outside the workspace (e.g. their tokio/full).
+                if other['id'] not in meta['workspace_members']:
+                    continue
                 dev |= set(d['features'])
                 dev_default |= d['uses_default_features']
             else:

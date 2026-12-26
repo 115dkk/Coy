@@ -144,6 +144,8 @@ test('registry crates and vendored copies ship; workspace and other path crates 
     ['rtc', 'serde']
   );
   assert.throws(() => shippedPackages(metadata, new Set(['gone 1.0.0'])), /lacks gone 1\.0\.0/);
+  const desktop = { ...metadata, workspace_root: join(tmpdir(), 'desktop') };
+  assert.deepEqual(shippedPackages(desktop, names).map((p) => p.name), ['rtc', 'serde']);
 });
 
 test('a choice takes MIT, else Apache-2.0, and keeps every AND term', () => {
@@ -206,6 +208,10 @@ test('texts are classified by their terms; a pointer notice is no licence', () =
   assert.deepEqual(classify(BSD), ['BSD-3-Clause']);
   assert.deepEqual(classify(BSD2_COMMENT), ['BSD-2-Clause']);
   assert.deepEqual(classify('Redistribution and use in source and binary forms are permitted.'), ['BSD-1-Clause']);
+  assert.deepEqual(
+    classify('state that "this software is based in part on the work of\nthe Independent JPEG Group".'),
+    ['IJG']
+  );
   assert.deepEqual(classify('This project is dual-licensed under the Unlicense and MIT licenses.'), ['pointer']);
   assert.deepEqual(classify('All files in the tz code and data are in the public domain.'), []);
 });

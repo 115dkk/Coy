@@ -10,7 +10,7 @@ use mixdog_core_api::domain::tool::StoredTool;
 use mixdog_js::{JsRegex, js_trim, locale_compare};
 use serde_json::{Map, Value, json};
 
-use super::deferred_manifest::{apply_initial_manifest, listed_deferred_tool_names};
+use super::deferred_manifest::{apply_initial_manifest, guidance_misplaced, listed_deferred_tool_names};
 use super::tool_exposure::{
     LoadToolDef, TOOL_EXPOSURE_BRIDGE, TOOL_EXPOSURE_NATIVE, bridge_surface_outdated, deferred_provider_mode, is_bridge_tool_definition,
     is_tool_bridge_enabled, native_provider_family, session_tool_exposure, tool_exposure_mode_for_provider,
@@ -365,10 +365,18 @@ pub fn bind_edit_dialect(description: &str, model: &str, held: bool) -> Option<S
 
 /// Whether `session` holds the edit tool `model` calls (in its tools or a deferred catalog), not denied.
 pub fn holds_edit_tool(session: &Map<String, Value>, model: &str) -> bool {
+    !names_edit_tool(session, "disallowedTools", model) && lists_edit_tool(session, model)
+}
+
+fn names_edit_tool(session: &Map<String, Value>, key: &str, model: &str) -> bool {
     let selected = model_edit_tool_name(model);
     let named = |item: &Value| item.as_str().or_else(|| item.get("name").and_then(Value::as_str)).is_some_and(|name| name.eq_ignore_ascii_case(selected));
-    let in_list = |key: &str| session.get(key).and_then(Value::as_array).is_some_and(|items| items.iter().any(named));
-    !in_list("disallowedTools") && ["tools", "deferredToolCatalog", "deferredLateToolCatalog"].into_iter().any(in_list)
+    session.get(key).and_then(Value::as_array).is_some_and(|items| items.iter().any(named))
+}
+
+/// [`holds_edit_tool`] by the lists alone: what the stored descriptions were bound to, a denial since aside.
+pub(super) fn lists_edit_tool(session: &Map<String, Value>, model: &str) -> bool {
+    ENTRY_KEYS.into_iter().any(|key| names_edit_tool(session, key, model))
 }
 
 /// `filterModelEditTools`: every non-edit tool and only the edit dialect the model can call, the
@@ -403,6 +411,10 @@ const ENTRY_KEYS: [&str; 3] = ["tools", "deferredToolCatalog", "deferredLateTool
 /// allowlist that named it allows the successor in its place. Only that tool: `git`'s plain commands run in the shell, which an
 /// allowlist without `shell` never gains.
 const RETIRED_SUCCESSORS: [(&str, &str); 1] = [("git", mixdog_tools::git::WORKTREE_TOOL)];
+
+pub(super) fn successor(retired: &str) -> Option<&'static str> {
+    RETIRED_SUCCESSORS.iter().find(|(name, _)| *name == retired).map(|(_, successor)| *successor)
+}
 
 /// A retired built-in no tool took over (`gh` runs in the shell): a stored session loses it at once, as one owed a successor
 /// does, and an allowlist that named it loses that entry and gains nothing; one left empty allows nothing.
@@ -577,8 +589,7 @@ impl ToolSurface<'_> {
         if !changed {
             return false;
         }
-        let empty = |key: &str| delta.get(key).and_then(Value::as_array).is_none_or(Vec::is_empty);
-        if empty("added") && empty("removed") {
+        if ["added", "removed", "changed"].into_iter().all(|key| delta.get(key).and_then(Value::as_array).is_none_or(Vec::is_empty)) {
             map.shift_remove("pendingDeferredToolDelta");
         }
         true
@@ -869,7 +880,8 @@ impl ToolSurface<'_> {
         let has_system =
             |s: &Value| s.get("messages").and_then(Value::as_array).is_some_and(|m| m.iter().any(|m| m.get("role").and_then(Value::as_str) == Some("system")));
         let scope = session.get("mcpScopeId").and_then(Value::as_str).map(str::to_owned);
-        if exposure_changed && has_system(session) {
+        let applied = |s: &Value| s.get("deferredToolBp2Applied").and_then(Value::as_bool) == Some(true);
+        if has_system(session) && (exposure_changed || (applied(session) && guidance_misplaced(session))) {
             // Replace the previous exposure's fixed block once: the native deferred manifest, or
             // the bridge roster and guidance. History stays as is.
             session["mcpServerInstructions"] = self.host.mcp_server_instructions(scope.as_deref());
@@ -880,13 +892,13 @@ impl ToolSurface<'_> {
             let announced = listed_deferred_tool_names(session, &pool, &rendered);
             session["deferredAnnouncedTools"] = names_value(&announced);
         }
-        let applied = |s: &Value| s.get("deferredToolBp2Applied").and_then(Value::as_bool) == Some(true);
         if !applied(session) && has_system(session) {
             if !session.get("mcpServerInstructions").is_some_and(Value::is_object) {
                 session["mcpServerInstructions"] = self.host.mcp_server_instructions(scope.as_deref());
             }
             let pool = self.pool_tool_names(session);
-            apply_initial_manifest(session, &pool, false, self.clock);
+            let rebuild = guidance_misplaced(session);
+            apply_initial_manifest(session, &pool, rebuild, self.clock);
         }
         if !session.get("deferredAnnouncedTools").is_some_and(Value::is_array) && applied(session) {
             // Seed the announced set with everything the manifest already advertises, so the
@@ -1196,7 +1208,7 @@ mod tests {
         // A refresh while warm rewrites neither the catalog nor the roster: the stale accounts leave at the cold fold or an explicit
         // rebuild, which repair first and then regenerate the manifest.
         let warm = session.clone();
-        surface.reconcile_mcp_catalog(&mut session, &[tool("mcp__gmail__search")]);
+        surface.reconcile_mcp_catalog(&mut session, &[tool("mcp__gmail__search")], false);
         assert_eq!(session["deferredToolCatalog"], warm["deferredToolCatalog"]);
         assert_eq!(session["messages"], warm["messages"], "the prompt's roster is not regenerated by a refresh");
         assert!(surface.repair(&mut session));

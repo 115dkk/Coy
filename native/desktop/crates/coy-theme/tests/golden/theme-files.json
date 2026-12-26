@@ -72,7 +72,6 @@
         "mode": "light",
         "painted": [
           ["--mx-text-muted","#585858"],
-          ["--mx-md-code","#0a5bc7"],
           ["--mx-danger","#b61d1c"],
           ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
           ["--mx-success","#066b25"],
@@ -102,21 +101,6 @@
               "inline-code-in-bubble",
               "user-bubble",
               "sent-bubble"
-            ]
-          },
-          {
-            "role": "link",
-            "from": "#0a5fd1",
-            "to": "#0a5bc7",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
             ]
           },
           {
@@ -197,7 +181,6 @@
         "mode": "light",
         "painted": [
           ["--mx-text-muted","#585858"],
-          ["--mx-md-code","#0a5bc7"],
           ["--mx-danger","#b61d1c"],
           ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
           ["--mx-success","#066b25"],
@@ -227,21 +210,6 @@
               "inline-code-in-bubble",
               "user-bubble",
               "sent-bubble"
-            ]
-          },
-          {
-            "role": "link",
-            "from": "#0a5fd1",
-            "to": "#0a5bc7",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
             ]
           },
           {
@@ -328,7 +296,6 @@
         "mode": "light",
         "painted": [
           ["--mx-text-muted","#585858"],
-          ["--mx-md-code","#0a5bc7"],
           ["--mx-danger","#b61d1c"],
           ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
           ["--mx-success","#066b25"],
@@ -358,21 +325,6 @@
               "inline-code-in-bubble",
               "user-bubble",
               "sent-bubble"
-            ]
-          },
-          {
-            "role": "link",
-            "from": "#0a5fd1",
-            "to": "#0a5bc7",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
             ]
           },
           {
@@ -454,7 +406,6 @@
         "mode": "light",
         "painted": [
           ["--mx-text-muted","#585858"],
-          ["--mx-md-code","#0a5bc7"],
           ["--mx-danger","#b61d1c"],
           ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
           ["--mx-success","#066b25"],
@@ -484,21 +435,6 @@
               "inline-code-in-bubble",
               "user-bubble",
               "sent-bubble"
-            ]
-          },
-          {
-            "role": "link",
-            "from": "#0a5fd1",
-            "to": "#0a5bc7",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
             ]
           },
           {
@@ -638,7 +574,6 @@
         "mode": "light",
         "painted": [
           ["--mx-text-muted","#585858"],
-          ["--mx-md-code","#0a5bc7"],
           ["--mx-danger","#b61d1c"],
           ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
           ["--mx-success","#066b25"],
@@ -668,21 +603,6 @@
               "inline-code-in-bubble",
               "user-bubble",
               "sent-bubble"
-            ]
-          },
-          {
-            "role": "link",
-            "from": "#0a5fd1",
-            "to": "#0a5bc7",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
             ]
           },
           {
@@ -781,7 +701,7 @@
           ["--mx-border-muted","color-mix(in srgb, #112233 72%, transparent)"],
           ["--mx-text-accent","#0a5fd1"],
           ["--mx-accent-bg","#0a5fd1"],
-          ["--mx-md-code","#0a5dcc"],
+          ["--mx-md-code","#0a5fd1"],
           ["--mx-code-ink","#516c87"],
           ["--mx-text-muted","#5b5b5b"],
           ["--mx-danger","#b61d1c"],
@@ -818,10 +738,6 @@
               "tool-row",
               "inline-code",
               "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble",
               "user-bubble",
               "sent-bubble"
             ]
@@ -844,21 +760,6 @@
               "inline-code-in-bubble",
               "user-bubble",
               "sent-bubble"
-            ]
-          },
-          {
-            "role": "link",
-            "from": "#0a5fd1",
-            "to": "#0a5dcc",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
             ]
           },
           {"role":"code-text","from":"#aabbcc","to":"#516c87","against":["code","code-in-bubble"]},
@@ -907,7 +808,7 @@
         "painted": [
           ["--mx-text-accent","#9f9f9f"],
           ["--mx-accent-bg","#888888"],
-          ["--mx-md-code","#a9a9a9"],
+          ["--mx-md-code","#9f9f9f"],
           ["--mx-accent-fg","#1f1f1f"],
           ["--mx-danger","#ff7d78"],
           ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
@@ -925,17 +826,8 @@
           {
             "role": "link",
             "from": "#888888",
-            "to": "#a9a9a9",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "to": "#9f9f9f",
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"accent-text","from":"#ffffff","to":"#1f1f1f","against":["accent-fill"]},
           {
@@ -963,7 +855,7 @@
         "painted": [
           ["--mx-text-accent","#6c6c6c"],
           ["--mx-accent-bg","#888888"],
-          ["--mx-md-code","#5f5f5f"],
+          ["--mx-md-code","#646464"],
           ["--mx-text-muted","#5b5b5b"],
           ["--mx-accent-fg","#1f1f1f"],
           ["--mx-danger","#b61d1c"],
@@ -1006,17 +898,8 @@
           {
             "role": "link",
             "from": "#888888",
-            "to": "#5f5f5f",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "to": "#646464",
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"accent-text","from":"#ffffff","to":"#1f1f1f","against":["accent-fill"]},
           {
@@ -1114,16 +997,7 @@
             "role": "link",
             "from": "#5bb0ffcc",
             "to": "#5bb0ff",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"accent-text","from":"#ffffff","to":"#212121","against":["accent-fill"]},
           {
@@ -1154,7 +1028,7 @@
           ["--mx-text-muted","#595959"],
           ["--mx-text-accent","#0069cb"],
           ["--mx-accent-bg","#5bb0ffcc"],
-          ["--mx-md-code","#005eb7"],
+          ["--mx-md-code","#0067c6"],
           ["--mx-code-ink","#696969"],
           ["--mx-accent-fg","#474747"],
           ["--mx-danger","#b61d1c"],
@@ -1198,17 +1072,8 @@
           {
             "role": "link",
             "from": "#5bb0ffcc",
-            "to": "#005eb7",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "to": "#0067c6",
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"accent-text","from":"#ffffff","to":"#474747","against":["accent-fill"]},
           {"role":"code-text","from":"#ffffff99","to":"#696969","against":["code","code-in-bubble"]},
@@ -1265,10 +1130,10 @@
         "painted": [
           ["--mx-bg-deep","#ffffff"],
           ["--mx-workspace-sheet","#ffffff"],
-          ["--mx-reply-bold","#5e5e5e"],
+          ["--mx-reply-bold","#656565"],
           ["--mx-text-accent","#856a00"],
           ["--mx-accent-bg","#ffcc00"],
-          ["--mx-md-code","#705a00"],
+          ["--mx-md-code","#7a6200"],
           ["--mx-text-muted","#5d5d5d"],
           ["--mx-accent-fg","#595959"],
           ["--mx-danger","#b61d1c"],
@@ -1311,33 +1176,14 @@
           {
             "role": "reply-bold",
             "from": "#dddddd",
-            "to": "#5e5e5e",
-            "against": [
-              "canvas",
-              "surface",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "to": "#656565",
+            "against": ["canvas","surface","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {
             "role": "link",
             "from": "#ffcc00",
-            "to": "#705a00",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "to": "#7a6200",
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"accent-text","from":"#ffffff","to":"#595959","against":["accent-fill"]},
           {
@@ -1377,10 +1223,10 @@
         "painted": [
           ["--mx-bg-deep","#ffffff"],
           ["--mx-workspace-sheet","#ffffff"],
-          ["--mx-reply-bold","#5e5e5e"],
+          ["--mx-reply-bold","#656565"],
           ["--mx-text-accent","#856a00"],
           ["--mx-accent-bg","#ffcc00"],
-          ["--mx-md-code","#705a00"],
+          ["--mx-md-code","#7a6200"],
           ["--mx-text-muted","#5d5d5d"],
           ["--mx-accent-fg","#595959"],
           ["--mx-danger","#b61d1c"],
@@ -1423,33 +1269,14 @@
           {
             "role": "reply-bold",
             "from": "#dddddd",
-            "to": "#5e5e5e",
-            "against": [
-              "canvas",
-              "surface",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "to": "#656565",
+            "against": ["canvas","surface","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {
             "role": "link",
             "from": "#ffcc00",
-            "to": "#705a00",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "to": "#7a6200",
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"accent-text","from":"#ffffff","to":"#595959","against":["accent-fill"]},
           {
@@ -1507,7 +1334,7 @@
           ["--mx-border-strong","#ffffff40"],
           ["--mx-text-accent","#ff52ff"],
           ["--mx-accent-bg","#ff00ff"],
-          ["--mx-md-code","#ff6bff"],
+          ["--mx-md-code","#ff52ff"],
           ["--mx-code-ink","#cccccc"],
           ["--mx-focus","#ffffff40"],
           ["--mx-accent-fg","#292929"],
@@ -1527,17 +1354,8 @@
           {
             "role": "link",
             "from": "#ff00ff",
-            "to": "#ff6bff",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "to": "#ff52ff",
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"accent-text","from":"#ffffff","to":"#292929","against":["accent-fill"]},
           {
@@ -1567,7 +1385,7 @@
           ["--mx-border-strong","#ffffff40"],
           ["--mx-text-accent","#bd00bd"],
           ["--mx-accent-bg","#ff00ff"],
-          ["--mx-md-code","#ad00ad"],
+          ["--mx-md-code","#b800b8"],
           ["--mx-code-ink","#696969"],
           ["--mx-focus","#ffffff40"],
           ["--mx-text-muted","#565656"],
@@ -1612,10 +1430,6 @@
               "tool-row",
               "inline-code",
               "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble",
               "user-bubble",
               "sent-bubble"
             ]
@@ -1643,17 +1457,8 @@
           {
             "role": "link",
             "from": "#ff00ff",
-            "to": "#ad00ad",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "to": "#b800b8",
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"accent-text","from":"#ffffff","to":"#292929","against":["accent-fill"]},
           {"role":"code-text","from":"#cccccc","to":"#696969","against":["code","code-in-bubble"]},
@@ -1772,10 +1577,6 @@
               "tool-row",
               "inline-code",
               "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble",
               "user-bubble",
               "sent-bubble"
             ]
@@ -1804,16 +1605,7 @@
             "role": "link",
             "from": "#ffffff",
             "to": "#ffffff",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"code-text","from":"#7f7f7f","to":"#ffffff","against":["code","code-in-bubble"]},
           {
@@ -1946,10 +1738,6 @@
               "tool-row",
               "inline-code",
               "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble",
               "user-bubble",
               "sent-bubble"
             ]
@@ -1978,16 +1766,7 @@
             "role": "link",
             "from": "#02142c",
             "to": "#00040a",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"code-text","from":"#7f7f7f","to":"#0c0c0c","against":["code","code-in-bubble"]},
           {
@@ -2174,10 +1953,6 @@
               "tool-row",
               "inline-code",
               "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble",
               "user-bubble",
               "sent-bubble"
             ]
@@ -2206,16 +1981,7 @@
             "role": "link",
             "from": "#ffffff",
             "to": "#ffffff",
-            "against": [
-              "canvas",
-              "agent-bubble",
-              "inline-code",
-              "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble"
-            ]
+            "against": ["canvas","agent-bubble","inline-code","inline-code-in-bubble"]
           },
           {"role":"code-text","from":"#ffffff","to":"#ffffff","against":["code","code-in-bubble"]},
           {
@@ -2361,10 +2127,6 @@
               "tool-row",
               "inline-code",
               "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble",
               "user-bubble",
               "sent-bubble"
             ]
@@ -2634,10 +2396,6 @@
               "tool-row",
               "inline-code",
               "inline-code-in-bubble",
-              "table-head",
-              "table-head-in-bubble",
-              "table-head-code",
-              "table-head-code-in-bubble",
               "user-bubble",
               "sent-bubble"
             ]

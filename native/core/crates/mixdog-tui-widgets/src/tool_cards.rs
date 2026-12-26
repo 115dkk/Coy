@@ -253,6 +253,42 @@ mod tests {
     }
 
     #[test]
+    fn a_collapsed_task_card_shows_no_id_and_an_expanded_one_may() {
+        let result = "background task\ntask_id: task-call_11\nsurface: shell\nstatus: running\n\n[stdout]\nhi";
+        let read = json!({ "name": "task", "args": { "action": "read", "task_id": "bf8cjx5" }, "result": result, "rawResult": result, "startedTask": { "kind": "command", "label": "npm test" } });
+        let collapsed = text(&show(read.clone(), 160));
+        assert!(collapsed.contains("Check result (npm test)") && collapsed.contains("Running"), "{collapsed}");
+        assert!(!collapsed.contains("task_id") && !collapsed.contains("call_11") && !collapsed.contains("bf8cjx5"), "{collapsed}");
+        assert!(text(&show(merged(&read, json!({ "expanded": true })), 160)).contains("task_id: task-call_11"));
+    }
+
+    #[test]
+    fn an_agent_card_names_its_agent_only_once_expanded() {
+        for (args, result, label) in [
+            (json!({ "type": "result", "tag": "rev", "status": "completed" }), "Done.\nMore.", "Agent reply"),
+            (json!({ "type": "spawn", "agent": "worker" }), "agent task: task_agent_1\nstatus: running\ntype: spawn\ntarget: rev sess_1", "Agent call"),
+        ] {
+            let card = json!({ "name": "agent", "args": args, "result": result, "rawResult": result });
+            let row = text(&show(card.clone(), 160));
+            assert!(row.contains(label) && !row.contains("rev") && !row.contains(&format!("{label} (")), "{row}");
+            let expanded = text(&show(merged(&card, json!({ "expanded": true })), 160));
+            assert!(expanded.contains(if label == "Agent reply" { "tag: rev" } else { "target: rev" }), "{expanded}");
+        }
+    }
+
+    #[test]
+    fn an_agent_card_without_a_body_still_opens_to_its_tag() {
+        let stop = json!({ "name": "agent", "args": { "type": "cancel", "tag": "rev" }, "count": 1, "completedCount": 1 });
+        let aborted = json!({ "result": "[status: cancelled]", "rawResult": "[status: cancelled]" });
+        for card in [stop.clone(), merged(&stop, json!({ "result": "" })), merged(&stop, aborted)] {
+            let row = text(&show(card.clone(), 160));
+            assert!(row.contains("Stop agent") && row.contains("ctrl+o expand") && !row.contains("rev"), "{row}");
+            let expanded = text(&show(merged(&card, json!({ "expanded": true })), 160));
+            assert!(expanded.contains("tag: rev"), "{expanded}");
+        }
+    }
+
+    #[test]
     fn normal_cards_preserve_shell_agent_and_generic_body_selection_and_expansion_hints() {
         let shell = json!({ "name": "shell", "args": { "command": "echo output" }, "result": "first\nsecond" });
         let collapsed = text(&show(shell.clone(), 160));

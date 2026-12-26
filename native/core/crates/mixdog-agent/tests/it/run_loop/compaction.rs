@@ -189,6 +189,18 @@ async fn compaction_runs_at_the_request_boundary_and_resets_the_epoch() {
     assert_eq!(compact_events, [(true, 11, 2)]);
 }
 
+/// `messages` as a session at rest has them summarized.
+fn at_rest<'a>(messages: &'a [AgentMessage], provider: &'a str) -> mixdog_agent::compact::prep::SwapPoint<'a> {
+    mixdog_agent::compact::prep::SwapPoint {
+        session: "t",
+        messages,
+        provider,
+        model: "m",
+        limits: mixdog_agent::compact::prep::PrepLimits { trigger_tokens: 100_000, budget_tokens: 10_000, verbatim_tokens: 10_000, token_calibration: 1.0 },
+        tail_tokens: &|_| 0,
+    }
+}
+
 /// A summary written in the background is swapped in at the trigger with no summary pass of its own; the compaction shows
 /// its record only, no notice of where the summary came from.
 #[tokio::test]
@@ -199,7 +211,7 @@ async fn a_swapped_in_background_summary_compacts_without_a_notice() {
     let held =
         mixdog_agent::compact::compactor::Handoff { text: "HELD SUMMARY".into(), usage: None, input_excludes_cache: false, summary_ms: 1.0, route: None };
     let provider = h.provider.id().as_str().to_owned();
-    assert!(prep.idle("t", &messages[..10], &provider, "m", Ok(()), &|| true, move |_| Box::pin(async move { Ok(held) })));
+    assert!(prep.idle(&at_rest(&messages[..10], &provider), Ok(()), &|| true, move |_| Box::pin(async move { Ok(held) })));
     h.compactor = Some(Arc::new(Compactor100 { prep: Some(prep), ..Default::default() }));
     let mut cfg = config();
     cfg.compact = Some(CompactSettings { precompute: true, ..compact_settings() });
@@ -221,7 +233,7 @@ async fn the_compacting_stage_shows_while_the_pass_waits_on_a_background_summary
     let held =
         mixdog_agent::compact::compactor::Handoff { text: "HELD SUMMARY".into(), usage: None, input_excludes_cache: false, summary_ms: 1.0, route: None };
     let provider = h.provider.id().as_str().to_owned();
-    assert!(prep.idle("t", &messages[..10], &provider, "m", Ok(()), &|| true, move |_| {
+    assert!(prep.idle(&at_rest(&messages[..10], &provider), Ok(()), &|| true, move |_| {
         Box::pin(async move {
             let _ = released.await;
             Ok(held)
@@ -669,8 +681,49 @@ async fn the_attachment_preflight_rewrites_the_transcript_with_compaction_off() 
     assert_eq!(replaced[0].1, Rewrite::default());
 }
 
-/// An attachment a settled send carried inline that the preflight moves to a reference later (a newer attachment passed the
-/// inline share) is a rewrite the prefix guard is told of: the turn is sent with the reference.
+fn too_large(code: &str, message: &str) -> Attempt {
+    let mut error = ProviderError::new(ErrorKind::RequestTooLarge, DeliveryState::Accepted);
+    (error.code, error.message) = (Some(code.into()), message.into());
+    Attempt::Reject(error)
+}
+
+/// A gateway that takes less than the provider behind it: the request goes again without the old media, once.
+#[tokio::test]
+async fn a_request_refused_for_its_size_is_sent_again_smaller_once() {
+    let refusal = || too_large("request_too_large", "Request exceeds the maximum size");
+    let ok = || turn(vec![text("ok"), done(StopReason::EndTurn)]);
+    let mut h = Harness::new(vec![refusal(), ok()]);
+    h.compactor = Some(Arc::new(Compactor100 { shrinks: true, ..Default::default() }));
+    let output = finish(h.run(config(), vec![], vec![AgentMessage::user("attached")])).await;
+    assert_eq!(output.response.content, "ok");
+    assert_eq!(h.provider.requests().iter().map(|request| wire_dump(request)).collect::<Vec<_>>(), [["User:attached"], ["User:referenced"]]);
+
+    let mut h = Harness::new(vec![refusal(), refusal(), ok()]);
+    h.compactor = Some(Arc::new(Compactor100 { shrinks: true, ..Default::default() }));
+    let failure = h.run(config(), vec![], vec![AgentMessage::user("attached")]).run().await.expect_err("refused twice");
+    assert!(matches!(&failure.error, AgentError::Provider(error) if error.kind == ErrorKind::RequestTooLarge), "{}", failure.error);
+    assert_eq!(h.provider.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn a_size_refusal_nothing_can_be_taken_out_for_is_told_at_once() {
+    let cases = [
+        (too_large("request_too_large", "Request exceeds the maximum size"), false),
+        (too_large("image_too_large", "Payload too large"), true),
+        (too_large("413", "messages.3: image exceeds 5 MB maximum"), true),
+        (too_large("request_too_large", "Cursor resource_exhausted: tool catalog exceeds the size limit"), true),
+        (too_large("string_above_max_length", "too long"), true),
+    ];
+    for (refusal, shrinks) in cases {
+        let mut h = Harness::new(vec![refusal, turn(vec![text("ok"), done(StopReason::EndTurn)])]);
+        h.compactor = Some(Arc::new(Compactor100 { shrinks, ..Default::default() }));
+        h.run(config(), vec![], vec![AgentMessage::user("attached")]).run().await.expect_err("refused");
+        assert_eq!(h.provider.requests().len(), 1);
+    }
+}
+
+/// An attachment a settled send carried inline that the preflight moves to a reference later (a newer attachment passed a
+/// request limit) is a rewrite the prefix guard is told of: the turn is sent with the reference.
 #[tokio::test]
 async fn an_attachment_referenced_after_it_was_sent_inline_is_sent() {
     let first = Harness::new(vec![turn(vec![text("seen"), done(StopReason::EndTurn)])]);

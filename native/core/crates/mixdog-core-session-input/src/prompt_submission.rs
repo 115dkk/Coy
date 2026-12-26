@@ -11,6 +11,9 @@
 type MaterializedPastes = (Map<String, Value>, Option<Map<String, Value>>);
 
 use mixdog_app_protocol::boundary::validate::prompt::canonical_prompt_file_mime;
+use mixdog_protocol::media::identify_media;
+use mixdog_protocol::media::media_format;
+use mixdog_protocol::media::media_format_of_name;
 use mixdog_rt::InLane;
 use mixdog_rt::InteractiveIo;
 use serde_json::Map;
@@ -145,13 +148,15 @@ fn js_entries(value: &Value) -> Vec<(String, &Value)> {
 }
 
 /// `materializeText(text, metadata)` (`store.mjs:465-476`): `text` stored, as the text part that names it with the metadata's
-/// `textKind`, `filename` (200 UTF-16 units) and `mimeType` (100).
+/// `textKind`, `sourcePath`, `filename` (200 UTF-16 units) and `mimeType` (100).
 fn materialize_text(store: &dyn PromptStore, text: &str, meta: &Value) -> Result<Value, String> {
     let mut part = Map::new();
     part.insert("type".into(), json!("text"));
     part.extend(store.save(text.as_bytes())?);
-    if truthy(meta.get("textKind")) {
-        part.insert("textKind".into(), meta["textKind"].clone());
+    for key in ["textKind", "sourcePath"] {
+        if truthy(meta.get(key)) {
+            part.insert(key.into(), meta[key].clone());
+        }
     }
     for (key, limit) in [("filename", 200), ("mimeType", 100)] {
         if truthy(meta.get(key)) {
@@ -181,14 +186,14 @@ pub fn pasted_text(store: &dyn PromptStore, raw: &Value) -> Result<Option<(Value
         part.insert("attachmentRef".into(), json!(reference));
         part.insert("sizeBytes".into(), blob_size(store, reference, raw.get("sizeBytes"))?);
         part.insert("textKind".into(), json!(text_kind));
-        for key in ["filename", "mimeType"] {
+        for key in ["filename", "mimeType", "sourcePath"] {
             if truthy(raw.get(key)) {
                 part.insert(key.into(), raw[key].clone());
             }
         }
         Value::Object(part)
     } else if let Some(text) = text {
-        let meta = json!({ "textKind": text_kind, "filename": raw.get("filename"), "mimeType": raw.get("mimeType") });
+        let meta = json!({ "textKind": text_kind, "filename": raw.get("filename"), "mimeType": raw.get("mimeType"), "sourcePath": raw.get("sourcePath") });
         materialize_text(store, text, &meta)?
     } else {
         return Ok(None);
@@ -268,10 +273,20 @@ fn expand_text_tokens(text: &str, refs: &Map<String, Value>) -> Option<Vec<Value
     Some(out)
 }
 
+/// What a file labelled `mime` and called `name` is by its `bytes`, where they outrank the label: a PDF (`isPdfBuffer`), or the
+/// audio or video a file called one really is.
+pub fn mime_of_bytes(mime: &str, name: &str, bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"%PDF-") {
+        return Some("application/pdf");
+    }
+    // Only a file called audio or video is looked into: its bytes tell a WebM of sound from one of film.
+    (media_format(mime).is_some() || media_format_of_name(name).is_some()).then(|| identify_media(mime, name, bytes)).flatten().map(|format| format.mime)
+}
+
 /// `materializeInlinePart(part)` (`store.mjs:531-551`): an image or file part's inline bytes stored and the part naming them
-/// instead (a file whose bytes are a PDF labelled `application/pdf`), and with [`LongText::Stored`] a text part of
-/// [`TEXT_REFERENCE_THRESHOLD_BYTES`] or more stored as a text reference; a part that names a stored attachment, and anything
-/// else, as it is.
+/// instead (a file whose bytes are a PDF labelled `application/pdf`, an audio or video file labelled as its bytes are), and
+/// with [`LongText::Stored`] a text part of [`TEXT_REFERENCE_THRESHOLD_BYTES`] or more stored as a text reference; a part that
+/// names a stored attachment, and anything else, as it is.
 fn materialize_inline_part(store: &dyn PromptStore, part: &Value, long_text: LongText) -> Result<Value, String> {
     let Value::Object(fields) = part else { return Ok(part.clone()) };
     if reference_of(part).is_some() {
@@ -293,9 +308,11 @@ fn materialize_inline_part(store: &dyn PromptStore, part: &Value, long_text: Lon
             stored.extend(store.import_image(&bytes, name)?);
             return Ok(Value::Object(stored));
         }
-        // The magic header outranks the transport label (`isPdfBuffer`).
-        if kind == Some("file") && bytes.starts_with(b"%PDF-") {
-            stored.insert("mimeType".into(), json!("application/pdf"));
+        let text = |key: &str| part.get(key).and_then(Value::as_str).unwrap_or_default();
+        if kind == Some("file")
+            && let Some(mime) = mime_of_bytes(text("mimeType"), text("filename"), &bytes)
+        {
+            stored.insert("mimeType".into(), json!(mime));
         }
         stored.extend(store.save(&bytes)?);
         return Ok(Value::Object(stored));
@@ -472,7 +489,7 @@ pub struct Submission {
 /// The longest file name a prompt part keeps (`requiredPromptContent`: `filename.slice(0, 160)`), in UTF-16 units.
 const MAX_PROMPT_FILENAME_UNITS: usize = 160;
 
-/// `canonicalPromptFileMimeType` (`shared/prompt-limits.ts`): the canonical-case type of a PDF or office type, its
+/// `canonicalPromptFileMimeType` (`shared/prompt-limits.ts`): the canonical type of a PDF, office, audio or video type, its
 /// parameters ignored. Any other type (a phone sends `text/plain`) is not refused here; it is the trimmed text.
 fn canonical_file_mime(mime: &str) -> String {
     match canonical_prompt_file_mime(mime) {
@@ -560,6 +577,13 @@ pub fn materialize_prompt_submission(store: &dyn PromptStore, prompt: &Value, op
         for (part, name) in names {
             if !prompt[positions[part]].get("filename").and_then(Value::as_str).is_some_and(|own| !own.is_empty()) {
                 prompt[positions[part]]["filename"] = json!(name);
+            }
+        }
+        // Where a picture was picked is checked by the bytes there, which are the original's when a smaller copy is sent.
+        for (key, at) in sent_image_positions(&prompt, pasted) {
+            let part = &mut prompt[positions[at]];
+            if let (Some(_), Some(original)) = (part.get("sourcePath"), pasted[&key].get("originalRef").and_then(Value::as_str)) {
+                part["originalRef"] = json!(original);
             }
         }
         out.insert("pastedImages".into(), images.map_or(Value::Null, Value::Object));
@@ -718,7 +742,7 @@ mod tests {
         let store = Memory::default();
         let options = json!({
             "clientSubmissionId": "s1",
-            "pastedTexts": { "2": { "id": 2, "text": "notes", "source": "file", "filename": "n.md", "mimeType": "text/markdown" }, "1": { "id": 1, "text": body }, "9": { "id": 9 } },
+            "pastedTexts": { "2": { "id": 2, "text": "notes", "source": "file", "filename": "n.md", "mimeType": "text/markdown", "sourcePath": "/p/n.md" }, "1": { "id": 1, "text": body }, "9": { "id": 9 } },
         });
         let got = materialize_prompt_submission(
             &store,
@@ -733,7 +757,7 @@ mod tests {
                 { "type": "text", "text": "see " },
                 { "type": "text", "attachmentRef": sha(body.as_bytes()), "sizeBytes": body.len(), "textKind": "paste" },
                 { "type": "text", "text": " and " },
-                { "type": "text", "attachmentRef": sha(b"notes"), "sizeBytes": 5, "textKind": "file", "filename": "n.md", "mimeType": "text/markdown" },
+                { "type": "text", "attachmentRef": sha(b"notes"), "sizeBytes": 5, "textKind": "file", "filename": "n.md", "mimeType": "text/markdown", "sourcePath": "/p/n.md" },
                 { "type": "text", "text": " but not [Pasted text #3]" },
             ])
         );
@@ -751,6 +775,19 @@ mod tests {
         // No table, nothing to expand: the prompt and the options as they came.
         let plain = materialize_prompt_submission(&NoStore, &json!("see [Pasted text #1]"), &json!({ "displayText": "x" }), LongText::Inline).unwrap();
         assert_eq!(plain, Submission { prompt: json!("see [Pasted text #1]"), options: json!({ "displayText": "x" }).as_object().cloned().unwrap() });
+    }
+
+    /// An audio or video file is labelled as its bytes are, whatever it was called; a file called neither keeps its label.
+    #[test]
+    fn an_inline_audio_file_takes_the_canonical_type_of_its_bytes() {
+        let wav = [&b"RIFF"[..], &4_u32.to_le_bytes(), b"WAVE"].concat();
+        let file = |mime: &str, name: &str| json!({ "type": "file", "data": STANDARD.encode(&wav), "mimeType": mime, "filename": name });
+        let prompt = json!([file("audio/x-wav", "a.wav"), file("application/octet-stream", "b.mp3"), file("application/x-unknown", "c.bin")]);
+        let out = materialize_prompt_submission(&Memory::default(), &prompt, &json!({}), LongText::Stored).unwrap().prompt;
+        assert_eq!(
+            (&out[0]["mimeType"], &out[1]["mimeType"], &out[2]["mimeType"]),
+            (&json!("audio/wav"), &json!("audio/wav"), &json!("application/x-unknown"))
+        );
     }
 
     /// `materializeInlinePart`: an inline image and file are stored and named by reference (a PDF by its bytes), a part that
@@ -909,6 +946,24 @@ mod tests {
         assert_eq!(images["4"]["attachmentRef"], tagged.prompt[1]["attachmentRef"], "its paste id");
         let none = materialize_prompt_submission(&NoStore, &json!("p"), &json!({ "pastedImages": {}, "pastedTexts": {} }), LongText::Inline).unwrap();
         assert_eq!(none.options, json!({ "pastedImages": null, "pastedTexts": null }).as_object().cloned().unwrap());
+    }
+
+    /// A picture sent smaller names the original it was made of, which is what is at the path it was picked at.
+    #[test]
+    fn a_picked_image_names_the_original_it_was_made_of() {
+        let smaller = STANDARD.encode(picture_as(mixdog_imaging::Format::Png));
+        let original = "e".repeat(64);
+        let image = |id: u32| json!({ "type": "image", "data": smaller, "mimeType": "image/png", "pasteId": id });
+        let mut picked = image(1);
+        picked["sourcePath"] = json!("/p/a.png");
+        let got = materialize_prompt_submission(
+            &Memory::default(),
+            &json!([image(2), picked]),
+            &json!({ "pastedImages": { "1": { "id": 1, "type": "image", "originalRef": original }, "2": { "id": 2, "type": "image", "originalRef": original } } }),
+            LongText::Inline,
+        )
+        .unwrap();
+        assert_eq!((got.prompt[0].get("originalRef"), got.prompt[1].get("originalRef")), (None, Some(&json!(original))));
     }
 
     /// [`touches_store`] clears only a submission the intake asks nothing of the store for.

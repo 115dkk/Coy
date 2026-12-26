@@ -22,7 +22,7 @@ pub struct TurnResult {
     pub content: String,
     /// The whole report when the ask carried earlier answers (`reportContent`).
     pub report_content: Option<String>,
-    /// `terminationReason`: set for an abnormal finish only.
+    /// `terminationReason`: set for a finish without an answer only.
     pub termination: Option<Termination>,
     /// What the safeguard took a refused turn for, where the provider says it (`cyber`).
     pub refusal: Option<String>,
@@ -160,12 +160,13 @@ pub struct AssistantText {
 }
 
 /// A task a session started that still runs and whose end wakes it (`awaitingBackgroundWork` counts it): the id `task`
-/// takes, its surface (`agent`, `tool`, `shell`) and what it runs.
+/// takes, its surface (`agent`, `tool`, `shell`), what it runs and, of a shell command, for how long.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct RunningTask {
     pub task_id: String,
     pub surface: String,
     pub label: String,
+    pub running_ms: Option<u64>,
 }
 
 /// The background shell jobs a timeout reap stopped (`takeStoppedShellJobs`): `stopped` are

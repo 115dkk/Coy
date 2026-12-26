@@ -6,6 +6,7 @@
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -65,11 +66,28 @@ pub struct MediaFailure {
     pub refusal: Option<Box<mixdog_image_egress::NotSent>>,
     /// The provider refused for a limit that clears: when the same request can be sent again.
     pub wait: Option<ProviderWait>,
+    /// The provider's last word on a charged run whose result is not saved: asking about it on brings nothing.
+    pub definite: bool,
+    /// `MEDIA_DISK_CRITICAL`: what the disk still has.
+    pub free_bytes: Option<Box<u64>>,
 }
 
 impl MediaFailure {
     pub fn new(message: impl Into<String>, code: &str) -> Self {
-        Self { message: message.into(), code: Some(code.to_owned()), usage: None, resets_at: None, refusal: None, wait: None }
+        Self {
+            message: message.into(),
+            code: Some(code.to_owned()),
+            usage: None,
+            resets_at: None,
+            refusal: None,
+            wait: None,
+            definite: false,
+            free_bytes: None,
+        }
+    }
+
+    pub(super) fn definite(self) -> Self {
+        Self { definite: true, ..self }
     }
 }
 
@@ -216,11 +234,24 @@ struct Who {
 struct JobSubmissionHook {
     jobs: Arc<MediaJobs>,
     id: String,
+    /// When its run is asked about for the last time.
+    follow_until: Instant,
+    /// The job has ended as timed out and its run is asked about once.
+    late: bool,
+    /// Set once a run of the job gave no result in the time it had.
+    timed_out: Arc<AtomicBool>,
+    /// Set once asking on brings nothing of the runs a batch left open.
+    settled: Arc<AtomicBool>,
 }
 
 impl dreamina::SubmissionHook for JobSubmissionHook {
     fn try_mark_submitted(&self) -> bool {
-        self.jobs.try_mark_submitted(&self.id)
+        let submitted = self.jobs.try_mark_submitted(&self.id);
+        if submitted {
+            // Its time runs from the charge, not from the steps before it.
+            self.moved();
+        }
+        submitted
     }
 
     fn clear_submitted(&self) {
@@ -228,11 +259,34 @@ impl dreamina::SubmissionHook for JobSubmissionHook {
     }
 
     fn released(&self) -> bool {
-        self.jobs.jobs.lock().unwrap().get(&self.id).is_some_and(|job| job.released)
+        self.late || self.jobs.jobs.lock().unwrap().get(&self.id).is_some_and(|job| job.released)
     }
 
     fn follow_until(&self) -> Option<Instant> {
-        self.jobs.jobs.lock().unwrap().get(&self.id).and_then(|job| job.follow_until)
+        Some(self.follow_until)
+    }
+
+    fn overdue_at(&self) -> Option<Instant> {
+        self.jobs.jobs.lock().unwrap().get(&self.id).and_then(|job| job.overdue_at)
+    }
+
+    fn moved(&self) {
+        if let Some(job) = self.jobs.jobs.lock().unwrap().get_mut(&self.id) {
+            let limit = dreamina::run_limit(job.snapshot["kind"].as_str().unwrap_or_default());
+            job.overdue_at = job.overdue_at.map(|at| at.max(Instant::now() + limit));
+        }
+    }
+
+    fn timed_out(&self) {
+        self.timed_out.store(true, Ordering::Relaxed);
+    }
+
+    fn settled(&self) {
+        self.settled.store(true, Ordering::Relaxed);
+    }
+
+    fn asked_late(&self) -> bool {
+        self.late
     }
 
     fn waits_for_sign_in(&self, reason: Option<&str>) {
@@ -264,6 +318,10 @@ fn with_earlier(assets: &mut Vec<Value>, earlier: Vec<Value>) {
         assets.push(asset);
     }
     assets.sort_by_key(|asset| (asset["sourceIndex"].as_u64(), asset["outputIndex"].as_u64()));
+}
+
+fn first_warning(assets: &[Value]) -> Option<String> {
+    assets.iter().filter_map(|asset| asset["warning"].as_str()).find(|warning| !warning.is_empty()).map(str::to_owned)
 }
 
 fn strip_internal_options(options: &mut Value) {
@@ -410,15 +468,17 @@ struct Job {
     launch: Option<Launch>,
     /// Past its slot time, or a charged run collected after a restart: it goes on without one of its lane's slots.
     released: bool,
-    /// When its charged run is asked about for the last time; none where it runs on no Dreamina run.
-    follow_until: Option<Instant>,
+    /// When it ends as timed out; none where it runs on no Dreamina run.
+    overdue_at: Option<Instant>,
+    /// It has ended with a charged run still open, which is asked about late.
+    collecting: bool,
     /// The held record a cancel is closing: a restored job that starts meanwhile takes it as its own.
     closing: Option<Arc<Mutex<HeldRecord>>>,
 }
 
 impl Job {
     fn new(snapshot: Value, cancel: CancellationToken, launch: Option<Launch>) -> Self {
-        Self { snapshot, cancel, launch, released: false, follow_until: None, closing: None }
+        Self { snapshot, cancel, launch, released: false, overdue_at: None, collecting: false, closing: None }
     }
 }
 
@@ -525,6 +585,7 @@ impl MediaJobs {
         let journal = if persisted.is_empty() { Ok(std::collections::HashMap::new()) } else { dreamina::read_journal(&dir) };
         let mut initial_jobs = IndexMap::new();
         let mut to_resume = Vec::new();
+        let mut overdue = Vec::new();
         let mut stale_jobs = Vec::new();
         let mut saved_submissions = Vec::new();
         for record in persisted {
@@ -553,23 +614,30 @@ impl MediaJobs {
                 continue;
             };
             let cancel = CancellationToken::new();
-            let mut snapshot = json!({
-                "id": record.id, "status": "running", "kind": record.kind, "lane": record.lane, "model": record.model,
-                "prompt": record.prompt, "options": record.options, "boardId": record.board_id, "progress": 0,
-                "assetId": null, "error": null, "errorCode": null, "startedAt": record.started_at, "endedAt": null,
-                "recovered": true, "submitted": true,
-            });
-            if let Some(edit_name) = &record.edit_name {
-                snapshot["edit"] = json!(edit_name);
-            }
+            let mut snapshot = record.snapshot("running");
             match run {
                 // Collected at once, never in line and without a lane slot: a charged run is only followed, a cancel cannot
                 // take it back, and its queries take their turn among the other runs followed so.
                 Ok(submission) => {
+                    let ran_for = Duration::from_millis(u64::try_from(now - record.started_at).unwrap_or(0));
+                    // One handed over has its answer: only its pictures are left to fetch.
+                    let late = submission.handover.is_none() && ran_for >= dreamina::run_limit(&record.kind);
+                    if late {
+                        let failure = dreamina::post_submit_failure(&submission, dreamina::timed_out());
+                        snapshot["status"] = json!("failed");
+                        snapshot["error"] = json!(failure.message);
+                        snapshot["errorCode"] = json!(failure.code);
+                        snapshot["endedAt"] = json!(now);
+                    }
                     let mut job = Job::new(snapshot, cancel.clone(), None);
                     job.released = true;
+                    job.collecting = late;
                     initial_jobs.insert(record.id.clone(), job);
-                    to_resume.push((record, submission, cancel));
+                    if late {
+                        overdue.push((record.id, cancel));
+                    } else {
+                        to_resume.push((record, submission, cancel));
+                    }
                 }
                 // Neither resumed nor taken for a run never charged: the job and its record stay for the next start.
                 Err(why) => {
@@ -633,8 +701,14 @@ impl MediaJobs {
             for (record, submission, cancel) in to_resume {
                 let jobs = this.clone();
                 handle.spawn(async move {
-                    jobs.resume(record, submission, cancel).await;
+                    let id = record.id.clone();
+                    if jobs.clone().resume(record, submission, cancel.clone(), false).await {
+                        jobs.collect_late(id, cancel, dreamina::FOLLOW_PAUSE_MOST).await;
+                    }
                 });
+            }
+            for (id, cancel) in overdue {
+                handle.spawn(this.clone().collect_late(id, cancel, Duration::ZERO));
             }
         }
         this
@@ -722,6 +796,16 @@ impl MediaJobs {
         }
         if mixdog_js::utf16_len(&prompt) > MAX_PROMPT_CHARS {
             return Err(MediaFailure::new(format!("prompt is too long (maximum {MAX_PROMPT_CHARS} characters)"), "MEDIA_PROMPT_TOO_LONG"));
+        }
+        // A restored job was already sent, or paid for: its result is still taken in.
+        if restored.is_none()
+            && let Some(free) = self
+                .store
+                .run(|store| mixdog_fsio::space::critically_low(&mixdog_fsio::Unlaned, &media_dir_of(store)))
+                .await
+                .map_err(|e| MediaFailure::new(e.to_string(), "MEDIA_STORAGE_ERROR"))?
+        {
+            return Err(MediaFailure { free_bytes: Some(Box::new(free)), ..MediaFailure::new(mixdog_fsio::space::critical_text(free), "MEDIA_DISK_CRITICAL") });
         }
         let account = mixdog_js::js_trim(text("account")).to_owned();
         let (session_id, source_type) = (text("sessionId").to_owned(), text("sourceType").to_owned());
@@ -1017,8 +1101,10 @@ impl MediaJobs {
         self.store.run(move |_| edits::prepare(&edit, &controls, max_pictures, &bytes)).await.ok().and_then(Result::ok).map(|prepared| prepared.finish)
     }
 
-    /// Picks up a persisted Dreamina submission after restart and finishes it through the normal save/settle path.
-    async fn resume(self: Arc<Self>, mut record: PersistedJob, submission: dreamina::DreaminaSubmission, cancel: CancellationToken) {
+    /// Picks up a persisted Dreamina submission after restart and finishes it through the normal save/settle path; `late`,
+    /// a run whose job has ended as timed out is only asked about once. Whether it is still to be asked about late.
+    async fn resume(self: Arc<Self>, mut record: PersistedJob, submission: dreamina::DreaminaSubmission, cancel: CancellationToken, late: bool) -> bool {
+        let late = late.then(|| record.snapshot("failed"));
         let resolved = ResolvedMedia {
             kind: record.kind,
             lane: record.lane,
@@ -1063,9 +1149,10 @@ impl MediaJobs {
             record_last_used,
             Some(submission),
             ran_for,
+            late,
             cancel,
         )
-        .await;
+        .await
     }
 
     #[allow(clippy::too_many_arguments, reason = "one job's whole input")]
@@ -1123,9 +1210,30 @@ impl MediaJobs {
                 return;
             }
         }
-        self.run_inner(id, resolved, prompt, (work, clips), (reference_count, clip_count), board_id, who, record_last_used, None, Duration::ZERO, cancel).await;
+        let owed = self
+            .clone()
+            .run_inner(
+                id.clone(),
+                resolved,
+                prompt,
+                (work, clips),
+                (reference_count, clip_count),
+                board_id,
+                who,
+                record_last_used,
+                None,
+                Duration::ZERO,
+                None,
+                cancel.clone(),
+            )
+            .await;
+        if owed {
+            self.collect_late(id, cancel, dreamina::FOLLOW_PAUSE_MOST).await;
+        }
     }
 
+    /// `late`: the job ended as timed out and its run is asked about once more, the row to bring back if its result came.
+    /// Whether a charged run of the job is still to be asked about late.
     #[allow(clippy::too_many_arguments, reason = "one job's whole input")]
     async fn run_inner(
         self: Arc<Self>,
@@ -1139,15 +1247,22 @@ impl MediaJobs {
         record_last_used: bool,
         resume: Option<dreamina::DreaminaSubmission>,
         ran_for: Duration,
+        late: Option<Value>,
         cancel: CancellationToken,
-    ) {
+    ) -> bool {
         let Work { ask, options, references, finish, meta: edit_meta } = work;
         let tracked = resolved.lane == dreamina::DREAMINA_LANE || resume.is_some();
-        // Time fails no job: past its slot time the job only gives up its slot. A lane's own limits end its work that is
-        // not charged, and a charged run is followed until it is asked about for the last time.
+        // Time fails no job of another lane: past its slot time the job only gives up its slot. A lane's own limits end its
+        // work that is not charged. A charged run that gives no result in the time its job has ends the job as timed out;
+        // the run is asked about on until it is asked about for the last time.
         let release_at = Instant::now() + slot_time(&resolved.kind).saturating_sub(ran_for);
-        if tracked && let Some(job) = self.jobs.lock().unwrap().get_mut(&id) {
-            job.follow_until = Some(Instant::now() + dreamina::RUN_RETENTION.saturating_sub(ran_for));
+        let now = Instant::now();
+        let follow_until = now + dreamina::RUN_RETENTION.saturating_sub(ran_for);
+        if tracked
+            && late.is_none()
+            && let Some(job) = self.jobs.lock().unwrap().get_mut(&id)
+        {
+            job.overdue_at = Some(now + dreamina::run_limit(&resolved.kind).saturating_sub(ran_for));
         }
         let mut gen_options = options.clone();
         if tracked && let Some(map) = gen_options.as_object_mut() {
@@ -1162,11 +1277,22 @@ impl MediaJobs {
                 None => {}
             }
         }
-        let _submitted_guard = tracked.then(|| dreamina::register_submitted_hook(&id, Arc::new(JobSubmissionHook { jobs: self.clone(), id: id.clone() })));
+        let (timed_out, settled) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let _submitted_guard = tracked.then(|| {
+            let hook = JobSubmissionHook {
+                jobs: self.clone(),
+                id: id.clone(),
+                follow_until,
+                late: late.is_some(),
+                timed_out: timed_out.clone(),
+                settled: settled.clone(),
+            };
+            dreamina::register_submitted_hook(&id, Arc::new(hook))
+        });
         let progress = {
-            let (this, id) = (self.clone(), id.clone());
+            let (this, id, late) = (self.clone(), id.clone(), late.is_some());
             Arc::new(move |value: f64| {
-                if !value.is_finite() {
+                if late || !value.is_finite() {
                     return;
                 }
                 // Lanes report a 0-1 fraction or a percentage; the rail never walks backwards.
@@ -1333,12 +1459,16 @@ impl MediaJobs {
         }
         // Its nodes come off the canvas once the job has settled: a deletion keeps neither its slot nor its answer.
         let mut discard_saved = false;
+        // A charged run of the job is not saved yet, or may not be.
+        let mut open = false;
         if tracked {
             match &mut outcome {
                 RunOutcome::Saved(_) => {
                     // A batch with runs still open keeps its job, so a restart collects them.
                     if dreamina::finalize_saved(&id).await {
                         self.clear_persisted_job_record(&id).await;
+                    } else {
+                        open = true;
                     }
                     discard_saved = true;
                 }
@@ -1353,22 +1483,58 @@ impl MediaJobs {
                             } else if existing_sub.as_ref().is_some_and(dreamina::unresolved) {
                                 // Charged and not saved: a cancel stops only the waiting, and a recovery that could not
                                 // reach the result, found it unfinished or left it to the user asks again at the next start.
+                                open = true;
                             } else {
                                 self.clear_persisted_job(&id).await;
                             }
                         }
                         Err(_) => {
                             // Journal read failed transiently: keep persisted recovery records intact rather than clearing a paid job.
+                            open = !save_stage_failed;
                         }
                     }
                 }
             }
         }
-        if record_last_used && matches!(outcome, RunOutcome::Saved(_)) {
+        let settled = settled.load(Ordering::Relaxed) || matches!(&outcome, RunOutcome::Failed { failure, .. } if failure.definite);
+        let owed = open && !settled && !cancel.is_cancelled() && Instant::now() < follow_until && (late.is_some() || timed_out.load(Ordering::Relaxed));
+        if let (Some(_), true, RunOutcome::Failed { failure, .. }) = (&late, owed, &outcome) {
+            // Still open: the job's row stays as it ended, saying what the run waits for.
+            if matches!(failure.code.as_deref(), Some(dreamina::MEDIA_TIMEOUT | "MEDIA_LANE_UNAUTHENTICATED")) {
+                self.say_failed(&id, failure);
+            }
+            return true;
+        }
+        if let Some(batch) = resume.as_ref().filter(|sub| sub.kind == "batch") {
+            // What a batch handed over stays its result when nothing comes of a run collected later: the job says why.
+            if batch.items.iter().any(|item| item.collected)
+                && let RunOutcome::Failed { failure, saved } = &mut outcome
+                && !saved.is_empty()
+            {
+                whole_warning = Some(mixdog_js::slice_utf16(&dreamina::redact_cli_text(&failure.message), dreamina::MAX_ERROR_CHARS));
+                outcome = RunOutcome::Saved(std::mem::take(saved));
+            }
+            if let RunOutcome::Saved(assets) = &outcome {
+                let warning = whole_warning.clone().or_else(|| first_warning(assets));
+                let (job, bearer) = (id.clone(), assets[0]["id"].as_str().unwrap_or_default().to_owned());
+                let _ = self.store.run(move |store| store.set_job_warning(&job, &bearer, warning.as_deref())).await;
+            }
+        }
+        if record_last_used && late.is_none() && matches!(outcome, RunOutcome::Saved(_)) {
             let selection = json!({"kind": resolved.kind, "lane": resolved.lane, "model": resolved.model, "account": who.account});
             let _ = self.store.run(move |store| store.set_default(&selection)).await;
         }
-        self.finish(&id, |s| {
+        if let Some(row) = late.filter(|_| matches!(outcome, RunOutcome::Saved(_)) || !cancel.is_cancelled()) {
+            // Its row may have left the table since it ended.
+            self.jobs.lock().unwrap().entry(id.clone()).or_insert_with(|| Job::new(row, cancel.clone(), None));
+        }
+        self.finish_job(&id, |job| {
+            job.collecting = owed;
+            let s = job.snapshot.as_object_mut().expect("snapshot is an object");
+            if owed {
+                // The core brings it back: a pane opened meanwhile shows it and takes its late result.
+                s.insert("recovered".into(), json!(true));
+            }
             s.insert("endedAt".into(), json!((self.store.marks().now)()));
             let record_saved = |s: &mut Map<String, Value>, assets: &[Value]| {
                 s.insert("assetId".into(), assets[0]["id"].clone());
@@ -1376,16 +1542,19 @@ impl MediaJobs {
                 if let Some(revised) = &revised_if_changed {
                     s.insert("revisedPrompt".into(), json!(revised));
                 }
-                let first = || assets.iter().filter_map(|asset| asset.get("warning").and_then(Value::as_str)).find(|w| !w.is_empty()).map(str::to_owned);
-                if let Some(warning) = whole_warning.clone().or_else(first) {
-                    s.insert("warning".into(), json!(warning));
-                }
+                match whole_warning.clone().or_else(|| first_warning(assets)) {
+                    Some(warning) => s.insert("warning".into(), json!(warning)),
+                    None => s.shift_remove("warning"),
+                };
             };
             match outcome {
                 RunOutcome::Saved(assets) => {
                     record_saved(s, &assets);
                     s.insert("progress".into(), json!(100));
                     s.insert("status".into(), json!("done"));
+                    // A result that came late replaces the failure.
+                    s.insert("error".into(), Value::Null);
+                    s.insert("errorCode".into(), Value::Null);
                 }
                 RunOutcome::Failed { failure, saved } => {
                     if !saved.is_empty() {
@@ -1414,6 +1583,47 @@ impl MediaJobs {
         if discard_saved {
             dreamina::discard_saved(&id).await;
         }
+        owed
+    }
+
+    /// Asks about the run of a job that ended as timed out, after `pause` and then at the low rate of every charged run,
+    /// until it is saved, has failed, is let go of or is past the time Dreamina keeps it.
+    async fn collect_late(self: Arc<Self>, id: String, cancel: CancellationToken, mut pause: Duration) {
+        loop {
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => {
+                    self.say_failed(&id, &dreamina::already_submitted());
+                    break;
+                }
+                () = mixdog_rt::time::sleep(pause) => {}
+            }
+            pause = dreamina::FOLLOW_PAUSE_MOST;
+            match self.read_open_run(&id).await {
+                Ok(Some((record, submission))) => {
+                    if !self.clone().resume(record, submission, cancel.clone(), true).await {
+                        break;
+                    }
+                }
+                Ok(None) => break,
+                // Unread for now: the run stays recorded and is asked about next time.
+                Err(_) => {}
+            }
+        }
+        if let Some(job) = self.jobs.lock().unwrap().get_mut(&id) {
+            job.collecting = false;
+        }
+    }
+
+    /// Gives a job that ended failed another reason for it.
+    fn say_failed(&self, id: &str, failure: &MediaFailure) {
+        self.update(id, |s| {
+            if s["status"] == "failed" {
+                let redacted = dreamina::redact_cli_text(&failure.message);
+                s.insert("error".into(), json!(mixdog_js::slice_utf16(&redacted, dreamina::MAX_ERROR_CHARS)));
+                s.insert("errorCode".into(), json!(failure.code));
+            }
+        });
     }
 
     /// Sends a generation through its lane and account's gate. A refusal naming a wait that ends by the job's last
@@ -1722,6 +1932,11 @@ impl MediaJobs {
             let _ = self.updates.send(JobEvent::Changed(job.snapshot.clone()));
             self.restartable.lock().unwrap().remove(id);
             return json!({"id": id, "canceled": true});
+        }
+        // Its run is asked about late: the cancel ends that, and the run goes on as any charged one.
+        if job.collecting {
+            job.cancel.cancel();
+            return json!({"id": id, "canceled": false, "alreadySubmitted": true});
         }
         // A job held for its provider's limit is queued but already has its worker: the cancel reaches it there.
         let running = job.snapshot["status"] == "running" || (job.snapshot["status"] == "queued" && job.snapshot.get("waitingFor").is_some());

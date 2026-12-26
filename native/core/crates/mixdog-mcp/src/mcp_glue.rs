@@ -128,6 +128,8 @@ pub trait McpSurface: Send + Sync {
     fn open_browser(&self, url: &str);
     /// Tells the other processes the plugin registry changed.
     fn announce_plugins(&self);
+    /// Tells the clients the skills changed: a skill is a file, so no saved setting says it.
+    fn announce_skills(&self) {}
     /// Writes the debounced skill-state save now.
     async fn flush_skills_save(&self);
 }
@@ -1724,6 +1726,9 @@ impl GlueHost {
         self.glue.surface.refresh_surface().await;
         if kind == "plugins" {
             self.glue.surface.announce_plugins();
+        }
+        if kind == "skills" {
+            self.glue.surface.announce_skills();
         }
     }
 }

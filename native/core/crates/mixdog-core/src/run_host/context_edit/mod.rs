@@ -86,7 +86,13 @@ impl Ask for HeadAsk {
             max_output_tokens: None,
             max_output_tokens_at_most: Some(8_000),
             fast: self.fast,
-            shape: CallShape { request_kind: Some(KIND.to_owned()), effort: "low".to_owned(), retry_529: false, prompt_cache: PromptCache::Off },
+            shape: CallShape {
+                request_kind: Some(KIND.to_owned()),
+                effort: "low".to_owned(),
+                retry_529: false,
+                prompt_cache: PromptCache::Off,
+                single_attempt: false,
+            },
         };
         let answer = self.one_shot.call(&call, messages).await.map_err(|error| error.to_string())?;
         if answer.cut {

@@ -279,6 +279,77 @@ async fn a_rejected_replay_is_dropped_from_the_newest_assistant_turn() {
     assert_eq!(replaced[0].1, Rewrite::default(), "a repair drops nothing");
 }
 
+fn reasoned(served: Option<(&str, &str)>) -> AgentMessage {
+    let mut assistant = AgentMessage::assistant("t", Vec::new());
+    assistant.message.push_replay(mixdog_core_api::domain::provider::ProviderReplay {
+        owner: "openai".into(),
+        items: json!([{"type": "reasoning", "encrypted_content": "e"}, {"type": "message", "content": []}]),
+    });
+    assistant.provider_metadata = served.map(|(provider, model)| json!({"servedBy": {"provider": provider, "model": model}}));
+    assistant
+}
+
+/// Encrypted reasoning another key made is refused: first the turns that do not say who served them lose theirs, and only a
+/// second refusal costs the reasoning this provider gave. What another provider gave is not touched.
+#[tokio::test]
+async fn refused_encrypted_reasoning_is_dropped_and_the_conversation_goes_on() {
+    let refused = || rejection(ErrorKind::ReplayRejected, Some("invalid_encrypted_content"));
+    let own = Harness::new(Vec::new()).provider.id().as_str().to_owned();
+    let encrypted =
+        |message: &AgentMessage| message.message.provider_replay().iter().filter_map(|r| r.items.as_array()).flatten().any(|item| item["type"] == "reasoning");
+    for (refusals, kept) in [(1, [false, true, true]), (2, [false, false, true])] {
+        let mut attempts: Vec<Attempt> = (0..refusals).map(|_| refused()).collect();
+        attempts.push(turn(vec![text("ok"), done(StopReason::EndTurn)]));
+        let h = Harness::new(attempts);
+        let turns = [None, Some((own.as_str(), "m")), Some(("elsewhere", "m"))].map(reasoned);
+        let mut messages = Vec::new();
+        for assistant in turns {
+            messages.extend([AgentMessage::user("a"), assistant]);
+        }
+        messages.push(AgentMessage::user("b"));
+        let output = finish(h.run(config(), vec![], messages)).await;
+        assert_eq!(output.response.content, "ok");
+        assert_eq!(h.provider.requests().len(), refusals + 1);
+        assert_eq!([1, 3, 5].map(|at| encrypted(&output.transcript[at])), kept, "{refusals} refusals");
+        assert_eq!(output.transcript[1].message.provider_replay()[0].items, json!([{"type": "message", "content": []}]), "the rest is still replayed");
+    }
+}
+
+/// What the refused request left out as another side's is not the cause and stays stored: a turn whose account names another
+/// provider, and one another model family of this provider served.
+#[tokio::test]
+async fn refused_reasoning_costs_no_turn_that_was_not_sent() {
+    let refused = || rejection(ErrorKind::ReplayRejected, Some("invalid_encrypted_content"));
+    let h = Harness::new(vec![refused(), refused(), turn(vec![text("ok"), done(StopReason::EndTurn)])]);
+    let own = h.provider.id().as_str().to_owned();
+    let mut signed_in = reasoned(None);
+    signed_in.provider_metadata = Some(json!({"accountRouting": {"provider": "openai-oauth", "accountId": "a"}}));
+    let mut messages = Vec::new();
+    for assistant in [signed_in, reasoned(Some((&own, "elsewise-1"))), reasoned(None), reasoned(Some((&own, "m")))] {
+        messages.extend([AgentMessage::user("a"), assistant]);
+    }
+    messages.push(AgentMessage::user("b"));
+    let output = finish(h.run(config(), vec![], messages)).await;
+    assert_eq!(output.response.content, "ok");
+    assert_eq!(h.provider.requests().len(), 3, "each refusal costs one repair");
+    let kept = [1, 3, 5, 7].map(|at| output.transcript[at].message.provider_replay()[0].items.to_string().contains("encrypted_content"));
+    assert_eq!(kept, [true, true, false, false]);
+}
+
+/// A turn that recorded reasoning says which provider and model it is the reasoning of.
+#[tokio::test]
+async fn a_turn_with_recorded_reasoning_says_who_served_it() {
+    let replay = Step::Event(mixdog_core_api::domain::provider::StreamEvent::ReasoningReplay(mixdog_core_api::domain::provider::ProviderReplay {
+        owner: "openai".into(),
+        items: json!([{"type": "reasoning", "encrypted_content": "e"}]),
+    }));
+    let h = Harness::new(vec![turn(vec![replay, text("ok"), done(StopReason::EndTurn)])]);
+    let output = finish(h.run(config(), vec![], vec![AgentMessage::user("a")])).await;
+    let answer = mixdog_agent::response::intermediate_message(&output.response).expect("the row the turn is stored as");
+    let served = answer.wire().served_by.expect("the stamp");
+    assert_eq!((served.provider.as_str(), served.model.as_str()), (h.provider.id().as_str(), h.provider.requests()[0].model.as_str()));
+}
+
 /// The thinking a rejection strips from a turn an earlier send of this run carried is a rewrite the prefix guard is told
 /// of: the repaired request is sent, not refused as a mutated history.
 #[tokio::test]
@@ -313,6 +384,31 @@ async fn a_rejected_tool_schema_drops_the_tool_and_refuses_later_calls() {
     assert!(dump(&output.transcript)[2].starts_with(
         "tool#c1(Error):Error: tool \"echo\" is unavailable with the current model: the provider rejected its input schema at / (the provider rejected it with HTTP 400: bad request)"
     ));
+}
+
+/// Where a send does not say which wire it went out on, a refused tool is told with the wire pinned for the run's route, and with
+/// none where the pin is another route's.
+#[tokio::test]
+async fn a_refused_tool_is_told_with_the_wire_its_own_route_is_pinned_to() {
+    let mut told = Vec::new();
+    for (provider, model) in [(None, None), (Some("left"), None), (None, Some("left"))] {
+        let Attempt::Reject(mut schema) = rejection(ErrorKind::ToolSchemaRejected, None) else { unreachable!() };
+        schema.rejected_tool = Some("echo".into());
+        let h = Harness::new(vec![Attempt::Reject(schema), turn(vec![text("ok"), done(StopReason::EndTurn)])]);
+        let wires = Arc::new(Mutex::new(Vec::new()));
+        let heard = wires.clone();
+        let mut cfg = config();
+        cfg.options.wire_pin = Some(mixdog_core_api::domain::provider::WirePin {
+            provider: provider.unwrap_or("scripted").into(),
+            model: model.unwrap_or(&cfg.model).into(),
+            wire: "chat".into(),
+            reroute: None,
+        });
+        cfg.tool_dropped = Some(Arc::new(move |dropped| heard.lock().unwrap().push(dropped.wire.clone())));
+        finish(h.run(cfg, vec![Echo::tool()], vec![AgentMessage::user("go")])).await;
+        told.extend(wires.lock().unwrap().drain(..));
+    }
+    assert_eq!(told, [Some("chat".to_owned()), None, None]);
 }
 
 #[tokio::test]

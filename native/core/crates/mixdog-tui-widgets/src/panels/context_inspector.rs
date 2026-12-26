@@ -129,9 +129,10 @@ impl InspectorState {
         *self = Self { request: self.request + 1, ..Self::default() };
     }
 
+    /// What the list shows: the categories that hold something, or the entries of the open one.
     fn choices<'a>(&self, props: &InspectorProps<'a>) -> Vec<&'a Value> {
         if self.category.is_empty() {
-            items(field(Some(props.inspection), "categories")).iter().collect()
+            items(field(Some(props.inspection), "categories")).iter().filter(|category| to_number_of(field(Some(*category), "tokens")) > 0.0).collect()
         } else {
             items(field(Some(props.inspection), "entries"))
                 .iter()
@@ -296,7 +297,7 @@ fn choice_line(row: &Value, selected: bool, width: usize) -> (String, Style) {
     } else {
         themed(Key::Text)
     };
-    let size = if deferred { "deferred".to_owned() } else { format!("\u{2248}{}", locale_number(to_number_of(field(Some(row), "tokens")))) };
+    let size = if deferred { "deferred".to_owned() } else { locale_number(to_number_of(field(Some(row), "tokens"))) };
     let state_note = match state {
         Some(state) if truthy(Some(state)) && state.as_str() != Some("deferred") && state.as_str() != Some("active") => {
             format!(" \u{b7} {}", template_text(Some(state)))
@@ -331,7 +332,7 @@ fn calibration_label(calibration: Option<&Value>) -> String {
             if truthy(value) { to_number_of(value) } else { fallback }
         };
         format!(
-            "Scaled to measured {} (\u{d7}{}) \u{b7} raw \u{2248}{}",
+            "Scaled to measured {} (\u{d7}{}) \u{b7} raw {}",
             locale_number(number("measuredTokens", 0.0)),
             to_fixed(number("ratio", 1.0), 2),
             locale_number(number("estimatedTokens", 0.0)),
@@ -484,6 +485,24 @@ mod tests {
     }
 
     #[test]
+    fn a_category_that_holds_nothing_is_no_row_and_none_can_be_selected() {
+        let value = json!({ "revision": "r1", "entries": [], "categories": [
+            { "key": "mcp", "label": "MCP tools", "tokens": 0, "count": 117 },
+            { "key": "memory", "label": "Memory files", "tokens": 35, "count": 1 },
+            { "key": "reasoning", "label": "Reasoning tokens", "tokens": 0, "count": 0 },
+        ] });
+        let props = props(&value);
+        let mut state = InspectorState::new();
+        let mut grid = mixdog_term::frame::Grid::new(40, 12);
+        paint_context_inspector(&mut Painter::new(&mut grid), 0, 0, &props, &state);
+        let text = (0..12).map(|row| grid.row_text(row)).collect::<Vec<_>>().join("\n");
+        assert!(text.contains("Memory files") && !text.contains("MCP tools") && !text.contains("Reasoning tokens"), "{text}");
+        press(&mut state, "\x1b[B", &props);
+        press(&mut state, "\r", &props);
+        assert_eq!(state.category(), "memory");
+    }
+
+    #[test]
     fn an_answer_of_a_preview_that_was_left_is_dropped() {
         let value = inspection();
         let props = props(&value);
@@ -563,7 +582,7 @@ mod tests {
     fn a_choice_row_says_size_state_tools_and_count() {
         let row = json!({ "label": "Tool results", "tokens": 1500, "state": "stale", "toolResults": [{ "name": "Bash" }, { "name": "Read" }], "count": 3 });
         let (text, _) = choice_line(&row, true, 100);
-        assert_eq!(text, "\u{203a} Tool results \u{b7} \u{2248}1,500 \u{b7} stale \u{b7} Bash, Read \u{b7} 3 items");
+        assert_eq!(text, "\u{203a} Tool results \u{b7} 1,500 \u{b7} stale \u{b7} Bash, Read \u{b7} 3 items");
         let deferred = json!({ "label": "Bash", "tokens": 5, "state": "deferred" });
         assert_eq!(choice_line(&deferred, false, 100).0, "  Bash \u{b7} deferred");
     }

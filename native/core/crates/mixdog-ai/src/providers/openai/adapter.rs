@@ -3,6 +3,7 @@
 // Private names for existing callback/result shapes; representations are unchanged.
 type SettingLookup = dyn Fn(&str) -> Option<String> + Send + Sync;
 
+use crate::transport::deadlines::INPUT_COUNT;
 use crate::transport::deadlines::openai_http_response;
 use crate::transport::link::Surface;
 use crate::transport::link::deadline_error;
@@ -30,6 +31,7 @@ use std::time::UNIX_EPOCH;
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use mixdog_core_api::domain::input_count::InputCount;
 use mixdog_core_api::domain::keepalive::KeepaliveSchedule;
 use mixdog_core_api::domain::keepalive::TransportKind;
 use mixdog_core_api::domain::provider::Boundary;
@@ -67,7 +69,7 @@ use super::decoder::ResponsesDecoder;
 use super::delta;
 use super::delta::Chain;
 use super::effort::EffortProjection;
-use super::effort_retry::{EffortUpdateSupport, SentUpdates};
+use super::effort_retry::{RefusingModels, SentUpdates, rejects_reasoning_context};
 use super::error::program_refusal;
 use super::hedge;
 use super::models::OpenAiModels;
@@ -219,12 +221,13 @@ impl Default for Sources {
 }
 
 /// The values no request carries: clock, request ids, live turn-state tokens,
-/// and route/model effort rejections. Shared across adapters in a process.
+/// and route/model refusals. Shared across adapters in a process.
 #[derive(Default)]
 pub struct SessionContext {
     states: Mutex<TurnStates>,
     sources: Sources,
-    effort_updates: EffortUpdateSupport,
+    effort_updates: RefusingModels,
+    reasoning_context: RefusingModels,
 }
 
 impl SessionContext {
@@ -366,6 +369,10 @@ impl WireContext for SessionContext {
         let anchor = budget.anchor(current.persistent_start.unwrap_or(start), now);
         current.persistent_start = Some(anchor);
         anchor
+    }
+
+    fn reasoning_context_refused(&self, route: Route, model: &str) -> bool {
+        self.reasoning_context.is_rejected(route.id(), model)
     }
 
     fn request_id(&self) -> String {
@@ -510,8 +517,10 @@ impl OpenAiAdapter {
     fn starts_on_http(&self, request: &ModelRequest) -> bool {
         self.codec.transport() != TransportKind::WebSocket
             || (self.mode.http_fallback() && self.codec.route() == Route::Codex && self.context.flag("COY_OPENAI_OAUTH_FORCE_HTTP_FALLBACK"))
+            // Plain HTTP has no reconnect ladder of its own.
             || (self.http_fallback_enabled()
-                && self.pool.http_active(&request_scope(request).into_iter().chain(request.options.session_id.as_deref()).collect::<Vec<_>>()))
+                && (request.options.single_attempt
+                    || self.pool.http_active(&request_scope(request).into_iter().chain(request.options.session_id.as_deref()).collect::<Vec<_>>())))
     }
 
     fn encode(&self, wire: Wire, request: &ModelRequest) -> Result<EncodedWire, ProviderError> {
@@ -640,6 +649,7 @@ impl OpenAiAdapter {
         mut wire: WireRequest,
         speed: &'static str,
         known_tools: std::collections::HashSet<String>,
+        sent_context: Option<&str>,
     ) -> Result<Opened, ProviderError> {
         let packed = self.compressed(&mut wire).await;
         let exchange = openai_http_response(codec.route() != Route::ApiKey, self.http_response_ms);
@@ -671,9 +681,8 @@ impl OpenAiAdapter {
         if response.is_success() {
             let token = header(&response.headers, TURN_STATE_HEADER).map(str::to_owned);
             self.remember_turn_state(request, token.as_deref());
-            return Ok(Opened::Stream(
-                ResponsesStream::new(Source::Http(response.body), codec.responses_decoder_with_tools(known_tools)).with_attempt(identity.clone(), attempt),
-            ));
+            let decoder = codec.responses_decoder_with_tools(known_tools).traced(self.id.as_str(), request, sent_context);
+            return Ok(Opened::Stream(ResponsesStream::new(Source::Http(response.body), decoder).with_attempt(identity.clone(), attempt)));
         }
         Ok(Opened::Rejected(read_failure(response).await?))
     }
@@ -723,7 +732,11 @@ impl OpenAiAdapter {
         let authenticated = checkout.auth.clone();
         let mut stream = ResponsesStream::socket_anchored(
             checkout,
-            self.codec.responses_decoder_with_tools(ws.known_tools.clone()),
+            self.codec.responses_decoder_with_tools(ws.known_tools.clone()).traced(
+                self.id.as_str(),
+                request,
+                ws.asks_all_turns.then_some(super::profile::ALL_TURNS),
+            ),
             request.options.send_identity.clone(),
             attempt,
             anchor,
@@ -931,7 +944,26 @@ fn ws_request(wire: &WireRequest) -> Result<Request, ProviderError> {
 }
 
 #[async_trait]
+impl InputCount for OpenAiAdapter {
+    async fn count_input(&self, request: &ModelRequest) -> Result<u64, ProviderError> {
+        let wire = self.codec.count_wire(request);
+        let credential = self.credentials.current().await?;
+        let response = self.http.send(self.authorize(wire, &credential), INPUT_COUNT).await?;
+        let success = response.is_success();
+        let read = response.read_all().await?;
+        if !success {
+            return Err(self.codec.classify(&read));
+        }
+        crate::input_count::counted_tokens(&read.body, "input_tokens")
+    }
+}
+
+#[async_trait]
 impl ProviderAdapter for OpenAiAdapter {
+    fn input_count(&self) -> Option<&dyn InputCount> {
+        (self.codec.route() == Route::ApiKey).then_some(self as &dyn InputCount)
+    }
+
     fn release_send(&self, _group: &str) {}
     fn id(&self) -> &ProviderId {
         &self.id
@@ -1031,7 +1063,9 @@ impl OpenAiAdapter {
             wire_kind,
             auth: std::mem::take(auth),
             effort_reissued: false,
+            summary_reissued: false,
             refresh: Arc::clone(refresh),
+            sent_all_turns: false,
             closing: std::collections::VecDeque::new(),
             deadline_renewed: false,
             calls_exposed: false,
@@ -1063,6 +1097,15 @@ enum EncodedWire {
     Ws(super::codec::WsEncoded),
 }
 
+impl EncodedWire {
+    fn asks_all_turns(&self) -> bool {
+        match self {
+            Self::Http(http) => http.asks_all_turns,
+            Self::Ws(ws) => ws.asks_all_turns,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Wire {
     Ws,
@@ -1073,13 +1116,17 @@ struct Failed {
     error: ProviderError,
     bare_compact_upgrade: bool,
     effort_rejected: bool,
+    /// The endpoint refused the reasoning summary the request asked for.
+    summary_refused: bool,
+    /// The endpoint refused the `reasoning.context` the request carried.
+    context_refused: bool,
     /// The refusal names a part of the request other than a tool result it sent.
     names_other: bool,
 }
 
 impl From<ProviderError> for Failed {
     fn from(error: ProviderError) -> Self {
-        Self { error, bare_compact_upgrade: false, effort_rejected: false, names_other: false }
+        Self { error, bare_compact_upgrade: false, effort_rejected: false, summary_refused: false, context_refused: false, names_other: false }
     }
 }
 
@@ -1130,6 +1177,10 @@ struct ResponsesSend {
     visible_progress: bool,
     auth: AuthRetry,
     effort_reissued: bool,
+    /// The send went again without the reasoning summary the endpoint refused.
+    summary_reissued: bool,
+    /// The request that opened the stream carried `reasoning.context`.
+    sent_all_turns: bool,
     /// The send's one catalog refresh, spent by a refusal before the stream opened or by one inside it.
     refresh: Arc<RefreshOnce>,
     /// The events that end the turn in place of a stream: a persistent deadline that ran out.
@@ -1167,13 +1218,8 @@ impl ResponsesSend {
 
     /// A failure inside the stream: the credential renewal, the catalog refresh or the reconnect ladder takes it; `Err` is
     /// the send's answer.
-    async fn recover_from(
-        &mut self,
-        mut error: ProviderError,
-        effort_rejected: bool,
-        names_other: bool,
-        rejected_key: Option<Attempt>,
-    ) -> Result<(), ProviderError> {
+    async fn recover_from(&mut self, failed: Failed, rejected_key: Option<Attempt>) -> Result<(), ProviderError> {
+        let Failed { mut error, .. } = failed;
         error.unsafe_to_retry |= self.output_exposed;
         if persistent::ends_turn(&error) {
             self.end_at_deadline(error);
@@ -1219,12 +1265,12 @@ impl ResponsesSend {
             self.adapter.trace_compact_refresh(&self.request, &error);
             return self.resend_after_refresh().await;
         }
-        self.resume(Some(Failed { error, bare_compact_upgrade: false, effort_rejected, names_other }), false).await
+        self.resume(Some(Failed { error, ..failed }), false).await
     }
 
     async fn resume(&mut self, mut failed: Option<Failed>, mut fresh: bool) -> Result<(), ProviderError> {
         loop {
-            if let Some(Failed { mut error, bare_compact_upgrade, effort_rejected, names_other }) = failed.take() {
+            if let Some(Failed { mut error, bare_compact_upgrade, effort_rejected, summary_refused, context_refused, names_other }) = failed.take() {
                 self.may_have_submitted |= error.delivery != DeliveryState::NotSent;
                 error.unsafe_to_retry |= self.output_exposed;
                 if program_refusal(&error) {
@@ -1239,8 +1285,16 @@ impl ResponsesSend {
                     // would send the request again without its renewal.
                     return Err(error);
                 }
-                if effort_rejected {
+                if context_refused {
+                    mixdog_rt::turn_trace!("{} refused", super::decoder::reasoning_context_trace(self.adapter.id.as_str(), &self.request));
+                    self.adapter.context.reasoning_context.mark_rejected(self.adapter.codec.route().id(), &self.request.model);
+                    self.begin_anew(error)?;
+                    fresh = true;
+                } else if effort_rejected {
                     self.reissue_without_effort_updates(error)?;
+                    fresh = true;
+                } else if summary_refused && !std::mem::replace(&mut self.summary_reissued, true) {
+                    self.begin_anew(error)?;
                     fresh = true;
                 } else if self.renew_late_results(&error, names_other) {
                     self.deadline_renewed = true;
@@ -1259,6 +1313,7 @@ impl ResponsesSend {
             match self.adapter.exchange(self.wire_kind, &self.request, wire, fresh, &mut self.auth).await {
                 Ok(stream) => {
                     self.may_have_submitted = true;
+                    self.sent_all_turns = self.wire.as_ref().is_some_and(EncodedWire::asks_all_turns);
                     self.stream = Some(stream);
                     return Ok(());
                 }
@@ -1269,12 +1324,21 @@ impl ResponsesSend {
 
     /// The endpoint refused the request's effort updates: the send is encoded and begun anew without them, once, and only
     /// while nothing of the response was shown.
-    fn reissue_without_effort_updates(&mut self, mut error: ProviderError) -> Result<(), ProviderError> {
+    fn reissue_without_effort_updates(&mut self, error: ProviderError) -> Result<(), ProviderError> {
         if !replay_safe(&error) || self.visible_progress {
             return Err(error);
         }
         self.adapter.context.effort_updates.mark_rejected(self.adapter.id.as_str(), &self.request.model);
-        if self.effort_reissued {
+        if std::mem::replace(&mut self.effort_reissued, true) {
+            return Err(error);
+        }
+        self.begin_anew(error)
+    }
+
+    /// Encodes and begins the send again after a refusal of something the encoder leaves out from now on, while nothing of
+    /// the response was shown.
+    fn begin_anew(&mut self, mut error: ProviderError) -> Result<(), ProviderError> {
+        if !replay_safe(&error) || self.visible_progress {
             return Err(error);
         }
         let sent = &self.request.options.send_identity;
@@ -1284,7 +1348,6 @@ impl ResponsesSend {
             }
             sent.note_dispatched_speed_tier("");
         }
-        self.effort_reissued = true;
         self.retry = mixdog_core_api::domain::retry::RetryState::new(mixdog_core_api::domain::retry::RetryClass::Midstream, self.request.model.clone());
         self.first_failure = None;
         sent.restart_attempts();
@@ -1339,6 +1402,9 @@ impl ResponsesSend {
     async fn reconnect_after(&mut self, mut error: ProviderError, bare_compact_upgrade: bool) -> Result<bool, ProviderError> {
         use mixdog_core_api::domain::retry::{RetryDecider, Verdict};
 
+        if self.request.options.single_attempt {
+            return Err(error);
+        }
         let handshake = error.ws_phase == Some(WsPhase::Handshake);
         // The upgrade precedes response.create. Only a still-unsent summary can spend the WS ladder on a bare refusal.
         let retry_upgrade = bare_compact_upgrade && !self.may_have_submitted;
@@ -1457,9 +1523,12 @@ impl ModelStream for ResponsesSend {
                     let param = stream.decoder.failure_param();
                     let effort_rejected = stream.updates.rejected(&error, param);
                     let names_other = stream.updates.names_other(param);
+                    let summary_refused = self.adapter.codec.summary_refusals().note(&error, param, &self.request.model);
+                    let context_refused = self.sent_all_turns && rejects_reasoning_context(&error, param);
                     let rejected_key = stream.credential.take();
                     self.stream = None;
-                    if let Err(error) = self.recover_from(error, effort_rejected, names_other, rejected_key).await {
+                    let failed = Failed { error, bare_compact_upgrade: false, effort_rejected, summary_refused, context_refused, names_other };
+                    if let Err(error) = self.recover_from(failed, rejected_key).await {
                         self.wire = None;
                         return Some(Err(error));
                     }
@@ -2056,6 +2125,25 @@ mod idle_tests {
         )
     }
 
+    #[tokio::test]
+    async fn a_count_asks_the_input_tokens_endpoint_for_the_input_alone() {
+        use mixdog_core_api::domain::provider::{Content, Message, Role};
+        let http = super::super::scripted::ScriptedHttp::with(vec![(200, r#"{"object":"response.input_tokens","input_tokens":42}"#.to_owned()); 2]);
+        let mut adapter = adapter();
+        adapter.http = http.clone();
+        let count = adapter.input_count().expect("the public API counts");
+        let user = || Message::new(Role::User, Content::Text(".".into()));
+        let mut request = ModelRequest { model: "gpt-6".into(), messages: vec![user()], tools: Vec::new(), options: RequestOptions::default() };
+        assert_eq!(count.count_input(&request).await.unwrap(), 42);
+        request.messages.insert(0, Message::new(Role::System, Content::Text("be brief".into())));
+        count.count_input(&request).await.unwrap();
+        let sent = http.requests();
+        assert_eq!(sent[0].as_object().unwrap().keys().collect::<Vec<_>>(), ["model", "input"], "no stand-in instructions are counted");
+        assert_eq!(sent[1]["instructions"], "be brief");
+        let wire = adapter.codec.count_wire(&request);
+        assert_eq!(wire.url, "https://api.openai.com/v1/responses/input_tokens");
+    }
+
     fn wire() -> WireRequest {
         WireRequest { transport: TransportKind::Http1, method: "POST".into(), url: "http://x.test/".into(), headers: Vec::new(), body: Vec::new() }
     }
@@ -2224,7 +2312,7 @@ mod idle_tests {
             let identity = SendIdentity::default();
             let began = tokio::time::Instant::now();
             let opened = adapter
-                .open_http(&adapter.codec, &request(&identity), wire, "", std::collections::HashSet::new())
+                .open_http(&adapter.codec, &request(&identity), wire, "", std::collections::HashSet::new(), None)
                 .await
                 .expect("the plain request is answered");
             assert!(matches!(opened, Opened::Stream(_)), "{label}: the plain request succeeded");
@@ -2527,6 +2615,8 @@ impl OpenAiAdapter {
         let body = (rejected.status == Some(400)).then(|| serde_json::from_slice::<Value>(&rejected.body).ok()).flatten();
         let param = body.as_ref().and_then(|b| b.get("error").unwrap_or(b).get("param")).and_then(Value::as_str);
         let effort_rejected = !handshake && request.options.effort_projection.is_some() && rejected.status == Some(400) && http_updates.rejected(&err, param);
+        let summary_refused = !handshake && rejected.status == Some(400) && self.codec.summary_refusals().note(&err, param, &request.model);
+        let context_refused = !handshake && rejected.status == Some(400) && wire.asks_all_turns() && rejects_reasoning_context(&err, param);
         // A refused upgrade refuses no tool results.
         let names_other = match wire {
             EncodedWire::Http(_) => http_updates.names_other(param),
@@ -2557,7 +2647,7 @@ impl OpenAiAdapter {
             err.delivery = DeliveryState::NotSent;
         }
         let bare_compact_upgrade = compact && err.status == Some(403) && super::error::classify_compact_403(rejected, &mut err) && handshake;
-        Failed { error: err, bare_compact_upgrade, effort_rejected, names_other }
+        Failed { error: err, bare_compact_upgrade, effort_rejected, summary_refused, context_refused, names_other }
     }
 
     async fn exchange(
@@ -2593,7 +2683,8 @@ impl OpenAiAdapter {
                 }
                 EncodedWire::Http(http) => {
                     let authorized = self.authorize(http.wire.clone(), &credential);
-                    self.open_http(codec, request, authorized, speed_tier(http.service_tier), http.known_tools.clone()).await?
+                    let sent_context = http.asks_all_turns.then_some(super::profile::ALL_TURNS);
+                    self.open_http(codec, request, authorized, speed_tier(http.service_tier), http.known_tools.clone(), sent_context).await?
                 }
             };
             let rejected = match opened {

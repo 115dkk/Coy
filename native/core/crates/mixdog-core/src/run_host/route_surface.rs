@@ -19,6 +19,7 @@ use super::deferred_manifest::apply_initial_manifest;
 use super::prewarm::PromptFacts;
 use super::route_change::{RouteFacts, SurfaceLookup};
 use super::rules::{ConfigRulesPolicy, RulesPolicy, refresh_rule_variants};
+use super::sent_list;
 use super::session_cache_opts::route_cache_opts;
 use super::session_tools::header_scope;
 use super::surface_host::thread_mode;
@@ -101,22 +102,19 @@ fn apply_agent_tool_exposure(surface: &ToolSurface, session: &mut Value, hidden_
     }
     let bridged = before.as_deref() == Some(TOOL_EXPOSURE_BRIDGE);
     if bridge {
-        // A surface that leaves another exposure for the bridge is written with its prompt: the surface rewrites the
-        // roster and the bridge guidance in the session's system messages, which a header holds as its blocks.
-        let entering = before.is_some() && !bridged;
-        if entering || owed {
-            session["messages"] = Value::Array(blocks.node_messages());
-        }
+        // Written with its prompt: the surface keeps the roster and the bridge guidance in the session's system messages, which
+        // a header holds as its blocks.
+        session["messages"] = Value::Array(blocks.node_messages());
         let opts = options(session);
         surface.apply(session, resume_mode.unwrap_or("full"), &[], &opts);
         if owed && bridged {
             // The catalog that held the retired tool is gone before the surface could see it leave: the roster is rewritten here.
             surface.refresh_manifest(session, true);
         }
-        if entering {
-            land_bridge_prompt(session, blocks);
-        } else if owed {
+        if bridged {
             land_prompt_blocks(session, blocks);
+        } else {
+            land_bridge_prompt(session, blocks);
         }
     } else {
         for field in AGENT_BRIDGE_FIELDS {
@@ -469,6 +467,8 @@ pub struct AiRouteFacts {
     pub prompt_facts: Arc<PromptFacts>,
     /// The same lane that reads a new thread's prompt sources.
     pub interactive_io: InteractiveIo,
+    /// What the header does not tell of the cache a resumed thread's last request left.
+    pub sent_prefix: Arc<dyn sent_list::SentPrefix>,
 }
 
 /// Whether `thread` holds `scope` for its resume. An agent's exposure is built again from the connected servers'
@@ -662,9 +662,15 @@ impl mixdog_core_session::session::ResumedTools for AiRouteFacts {
         let carried = carried_allowance(&surface, header);
         let (scoped, mut minted_guard) = scoped_header(self.scopes.as_ref(), thread.as_str(), &carried).await;
         let agent = header.get("agent").and_then(Value::as_str);
-        let prepared = self.prepare_tools.prepare(&resume_header(&scoped)).await;
-        let skills_off = mixdog_mcp::skill_catalog::skills_disabled_by_env();
-        let resumed = resumed_change(&surface, self.resumed_surface.as_ref(), header, &scoped, prepared, (self.hidden_agent)(agent), skills_off).await;
+        let held = sent_list::alive(&scoped, self.sent_prefix.as_ref()) && !sent_list::unservable(&scoped, self.surface_host.as_ref());
+        let resumed = if held {
+            // What moved since is told and refused from the next turn's start on (`LeadSurfaceHost::stage_list`).
+            Err(header_diff(header, &scoped))
+        } else {
+            let prepared = self.prepare_tools.prepare(&resume_header(&scoped)).await;
+            let skills_off = mixdog_mcp::skill_catalog::skills_disabled_by_env();
+            resumed_change(&surface, self.resumed_surface.as_ref(), header, &scoped, prepared, (self.hidden_agent)(agent), skills_off).await
+        };
         let failed = resumed.is_err();
         let mut change = resumed.unwrap_or_else(|kept| kept);
         if header.get("provider").and_then(Value::as_str).is_some_and(|p| p.starts_with("acp-")) {

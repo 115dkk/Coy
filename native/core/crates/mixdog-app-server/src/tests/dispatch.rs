@@ -247,6 +247,39 @@ async fn origin_rules_come_from_the_table() {
     assert!(phone.response(2).await.get("result").is_some());
 }
 
+/// A phone or another PC names a path of its own, or guesses one of this PC's: only a window of this PC says where a file
+/// was picked.
+#[tokio::test(start_paused = true)]
+async fn only_a_window_of_this_pc_says_where_a_file_was_picked() {
+    let rig = Rig::new();
+    rig.core.mock.directory().insert(ThreadId::from("x"));
+    let samples = Samples::new();
+    let file = |path: bool| {
+        let mut file = json!({ "type": "file", "data": "QUJD", "mimeType": "application/pdf", "filename": "a.pdf" });
+        let mut text = json!({ "id": 1, "text": "a", "source": "file" });
+        for named in [&mut file, &mut text] {
+            if path {
+                named["sourcePath"] = json!("C:/Users/me/.ssh/config");
+            }
+        }
+        json!({ "prompt": [{ "type": "text", "text": "see" }, file], "options": { "pastedTexts": { "1": text } } })
+    };
+    for (id, origin) in [(1, Origin::Local), (2, Origin::Ssh), (3, Origin::Relay)] {
+        let client = rig.connect(id, origin);
+        client.initialize(super::VERSION, json!({}));
+        client.response(0).await;
+        for (n, (method, input)) in [("turn/start", "input"), ("thread/start", "initialInput"), ("room/send", "input")].into_iter().enumerate() {
+            let mut params = samples.params(method);
+            params["opId"] = json!(format!("op-{id}-{n}"));
+            let mut expected = params.clone();
+            params[input] = file(true);
+            expected[input] = file(origin == Origin::Local);
+            client.request(n as i64 + 1, method, params);
+            assert_eq!(client.response(n as i64 + 1).await["result"]["params"], expected, "{method} from {origin:?}");
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn handoff_secrets_accept_local_and_ssh_desktops_but_refuse_relay() {
     let rig = Rig::new();
@@ -406,6 +439,28 @@ async fn requests_of_one_key_run_one_at_a_time_and_other_keys_run_beside_them() 
     let a_starts = log.iter().enumerate().filter(|(_, l)| *l == "start terminal/focus:a").map(|(i, _)| i).collect::<Vec<_>>();
     assert_eq!((a_starts.len(), a_ends.len()), (2, 2));
     assert!(a_ends[0] < a_starts[1], "second `a` started before the first ended: {log:?}");
+}
+
+/// A phone sends its input to a page without waiting for answers: each control is applied after the one before it has been, another
+/// page's and every other browser action beside them.
+#[tokio::test(start_paused = true)]
+async fn input_of_one_page_is_applied_in_the_order_it_arrived() {
+    let rig = Rig::gated(&["browser"]);
+    let client = rig.ready(1, json!({}));
+    let gate = rig.gate("browser");
+    let input = |id: i64, page: &str| client.request(id, "browser/command", json!({ "action": "input", "input": { "type": "reload", "session_id": page } }));
+    for id in 1..=4 {
+        input(id, "a");
+    }
+    input(5, "b");
+    client.request(6, "browser/command", json!({ "action": "history", "input": { "query": "q" } }));
+    client.request(7, "browser/command", json!({ "action": "history", "input": { "query": "r" } }));
+    settle().await;
+    assert_eq!(gate.log().iter().filter(|line| line.starts_with("start")).count(), 4, "one of page a, one of b, both others: {:?}", gate.log());
+    gate.permits.add_permits(7);
+    let answers = client.frames(7).await;
+    let page_a: Vec<i64> = answers.iter().filter_map(|frame| frame.body["id"].as_i64()).filter(|id| *id <= 4).collect();
+    assert_eq!(page_a, [1, 2, 3, 4]);
 }
 
 #[tokio::test(start_paused = true)]

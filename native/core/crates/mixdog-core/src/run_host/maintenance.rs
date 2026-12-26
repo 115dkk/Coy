@@ -43,25 +43,7 @@ pub(super) fn configured_routes(config: &Map<String, Value>, include_default: bo
         });
         let Some(route) = route else { continue };
         let fallbacks = execution_fallbacks(&route).unwrap_or_default();
-        let routes = std::iter::once(route)
-            .chain(fallbacks)
-            .filter_map(|entry| {
-                let provider = trimmed(entry.get("provider"));
-                let model = trimmed(entry.get("model"));
-                if provider.is_empty() || model.is_empty() || provider_switched_off(config, &provider) {
-                    return None;
-                }
-                Some(MaintainerRoute {
-                    provider,
-                    model,
-                    effort: maintainer_effort(entry.get("effort")),
-                    fast: entry.get("fast") == Some(&Value::Bool(true)),
-                    account: route_account(&entry),
-                    model_parameters: entry.get("modelParameters").cloned(),
-                })
-            })
-            .collect();
-        return Ok(routes);
+        return Ok(std::iter::once(route).chain(fallbacks).filter_map(|entry| usable_route(config, &entry)).collect());
     }
     Ok(Vec::new())
 }
@@ -72,6 +54,23 @@ pub(super) fn routes_even_if_off(config: &Map<String, Value>) -> Result<Vec<Main
         ["agents", "default", "presets", "providers"].iter().filter_map(|key| Some(((*key).to_owned(), config.get(*key)?.clone()))).collect();
     on.insert("enabledAgents".to_owned(), json!([MAINTAINER_ROLE]));
     configured_routes(&on, true)
+}
+
+/// The route of one stored entry; `None` when it names no provider and model, or its provider is switched off.
+pub(super) fn usable_route(config: &Map<String, Value>, entry: &Value) -> Option<MaintainerRoute> {
+    let provider = trimmed(entry.get("provider"));
+    let model = trimmed(entry.get("model"));
+    if provider.is_empty() || model.is_empty() || provider_switched_off(config, &provider) {
+        return None;
+    }
+    Some(MaintainerRoute {
+        provider,
+        model,
+        effort: maintainer_effort(entry.get("effort")),
+        fast: entry.get("fast") == Some(&Value::Bool(true)),
+        account: route_account(entry),
+        model_parameters: entry.get("modelParameters").cloned(),
+    })
 }
 
 pub(super) fn agent_can_fallback(error: &AgentAskError) -> bool {
@@ -196,7 +195,7 @@ impl MaintenanceCall<'_> {
                 max_output_tokens: Some(max_output_tokens),
                 max_output_tokens_at_most: None,
                 fast: route.fast,
-                shape: CallShape { request_kind: None, effort: effort.to_owned(), retry_529: false, prompt_cache },
+                shape: CallShape { request_kind: None, effort: effort.to_owned(), retry_529: false, prompt_cache, single_attempt: false },
             };
             match one_shot.call_prompt(&call, system, user).await {
                 Ok(out) => match self.unusable(&out.text, out.cut, out.stop.as_ref(), label) {

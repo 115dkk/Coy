@@ -108,6 +108,7 @@ mod tests {
                         "browser/surface/clear",
                         "browser/surface/close",
                         "remoteHosts/touch",
+                        "stats/lookIn",
                         "transfer/serverDownload/begin",
                         "transfer/serverDownload/step",
                         "transfer/serverDownload/finish",
