@@ -245,8 +245,9 @@ pub(super) fn for_another_system(program: &Path) -> bool {
     }
     let mut head = Vec::new();
     let read = std::fs::File::open(program).and_then(|file| file.take(4).read_to_end(&mut head));
-    // A Linux can be told to start the programs of others (Wine, Mono): then they are its own.
-    read.is_ok() && foreign(&head, platforms::OS) && !(platforms::OS == "linux" && starts_programs_of_others())
+    // A Linux can be told to start the programs of Windows (Wine, Mono, WSL): then they are its own.
+    let its_own = || platforms::OS == "linux" && head.starts_with(b"MZ") && starts_those_of_windows(Path::new("/proc/sys/fs/binfmt_misc"));
+    read.is_ok() && foreign(&head, platforms::OS) && !its_own()
 }
 
 fn foreign(head: &[u8], os: &str) -> bool {
@@ -260,9 +261,11 @@ fn foreign(head: &[u8], os: &str) -> bool {
 }
 
 #[allow(clippy::disallowed_methods, reason = "runs on the dedicated hooks I/O pool")]
-fn starts_programs_of_others() -> bool {
-    let Ok(entries) = std::fs::read_dir("/proc/sys/fs/binfmt_misc") else { return false };
-    entries.flatten().any(|entry| !matches!(entry.file_name().to_str(), Some("register" | "status")))
+fn starts_those_of_windows(known: &Path) -> bool {
+    // Most systems know others there, such as Python's, and they are none of these.
+    let by_their_first_bytes = |told: String| told.starts_with("enabled") && told.lines().any(|line| line.starts_with("magic 4d5a"));
+    let Ok(entries) = std::fs::read_dir(known) else { return false };
+    entries.flatten().any(|entry| std::fs::read_to_string(entry.path()).is_ok_and(by_their_first_bytes))
 }
 
 #[cfg(test)]
@@ -341,6 +344,20 @@ mod tests {
             assert_eq!([elf, exe, mac].map(|head| foreign(head, os)), foreigners, "{os}");
             assert!(!foreign(script, os) && !foreign(b"", os), "{os}");
         }
+    }
+
+    /// Python's entry is on most systems. It says nothing of the programs of Windows or of a Mac.
+    #[test]
+    fn a_linux_starts_programs_of_windows_when_it_has_been_told_how() {
+        let known = tempfile::tempdir().unwrap();
+        let know = |name: &str, told: &str| std::fs::write(known.path().join(name), told).unwrap();
+        know("status", "enabled");
+        know("python3.12", "enabled\ninterpreter /usr/bin/python3.12\nflags: \noffset 0\nmagic cb0d0d0a\n");
+        know("wine", "disabled\ninterpreter /usr/bin/wine\nflags: \noffset 0\nmagic 4d5a\n");
+        assert!(!starts_those_of_windows(known.path()));
+        know("WSLInterop", "enabled\ninterpreter /init\nflags: PF\noffset 0\nmagic 4d5a\n");
+        assert!(starts_those_of_windows(known.path()));
+        assert!(!starts_those_of_windows(&known.path().join("nothing")));
     }
 
     #[test]
