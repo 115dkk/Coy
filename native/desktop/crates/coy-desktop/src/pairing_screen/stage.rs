@@ -112,9 +112,11 @@ impl Stage {
     fn press(&mut self, press: Press, cx: &mut Context<Self>) {
         // Before the card can be seen, a click is meant for the desktop that seems to be there.
         let seen = if self.fade == Fade::Waiting { Duration::ZERO } else { self.since.elapsed() };
-        let Some(said) = self.talk.press(press, seen) else { return };
-        self.out.say(said);
+        let said = self.talk.press(press, seen);
+        // A digit is said to nobody and still seen.
         cx.notify();
+        let Some(said) = said else { return };
+        self.out.say(said);
         if self.talk.is_over() {
             self.end(cx);
         }
@@ -555,7 +557,7 @@ struct Front {
 
 impl Front {
     fn new(stage: Entity<Stage>, monitor: u64, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let handles = [Press::Start, Press::NewCode, Press::Matches, Press::Differs, Press::Leave];
+        let handles = [Press::Start, Press::NewCode, Press::Cable, Press::Erase, Press::Connect, Press::Leave].into_iter().chain((0..=9).map(Press::Digit));
         // Closed by the window manager or the system: that is a wish to leave as well.
         window.on_window_should_close(cx, |_, cx| {
             leave(cx);
@@ -576,9 +578,12 @@ impl Front {
                     .detach();
                 }
             }),
-            cx.observe_keystrokes(|front, event, _, cx| front.scrolled(&event.keystroke.key, cx)),
+            cx.observe_keystrokes(|front, event, window, cx| {
+                front.typed(&event.keystroke, window, cx);
+                front.scrolled(&event.keystroke.key, cx);
+            }),
         ];
-        let focus = handles.into_iter().map(|press| (press, cx.focus_handle().tab_stop(true))).collect();
+        let focus = handles.map(|press| (press, cx.focus_handle().tab_stop(true))).collect();
         let mut front = Front { stage, monitor, focus, scroll: ScrollHandle::default(), turn: None, laid: None, code: None, _subscriptions: subscriptions };
         front.turned(window, cx);
         front
@@ -600,6 +605,23 @@ impl Front {
             None => window.blur(cx),
         }
         self.scroll.set_offset(point(px(0.), px(0.)));
+    }
+
+    /// The digits by the keyboard, with or without its number pad, whatever has the focus. Enter is the way on once there are six; where a
+    /// button has the focus, that one gets it.
+    fn typed(&mut self, stroke: &Keystroke, window: &Window, cx: &mut Context<Self>) {
+        if stroke.modifiers.modified() || !matches!(self.stage.read(cx).talk.step(), Some(Step::Digits { .. })) {
+            return;
+        }
+        let press = match stroke.key.as_str() {
+            "backspace" => Press::Erase,
+            "enter" if window.focused(cx).is_none() => Press::Connect,
+            key => match key.as_bytes() {
+                [digit @ b'0'..=b'9'] => Press::Digit(digit - b'0'),
+                _ => return,
+            },
+        };
+        self.stage.update(cx, |stage, cx| stage.press(press, cx));
     }
 
     /// The keys that scroll, on a screen too low for the whole text.
@@ -654,7 +676,7 @@ impl Front {
         if stage.card != Some(self.monitor) {
             return None;
         }
-        let (step, pressed) = (stage.talk.step()?.clone(), stage.talk.pressed());
+        let (step, pressed, typed) = (stage.talk.step()?.clone(), stage.talk.pressed(), stage.talk.typed().to_owned());
         let laid = self.lay(window, cx)?;
         let code = self.code(&step);
         let app = AppTheme::global(cx).clone();
@@ -662,7 +684,7 @@ impl Front {
         let on_press: OnPress = Rc::new(move |press, _, cx| stage.update(cx, |stage, cx| stage.press(press, cx)));
         let focus = |press: Press| self.focus[&press].clone();
         let Laid { page, layout, sizes } = &*laid;
-        Some(Card { layout, sizes, page, step: &step, code, pressed, focus: &focus, on_press, scroll: &self.scroll }.draw(&app))
+        Some(Card { layout, sizes, page, step: &step, code, pressed, typed: &typed, focus: &focus, on_press, scroll: &self.scroll }.draw(&app))
     }
 }
 

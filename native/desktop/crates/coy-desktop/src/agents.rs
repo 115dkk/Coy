@@ -4,6 +4,7 @@
 //! own it may have a fallback, to which the core goes when that one is not available; the list does not say so, because it is no part of
 //! how the agent works on a usual day. Above them stands the head, for its plugins alone: its model is chosen where one writes.
 
+use coy_presentation::settings::words as settings_words;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -38,112 +39,26 @@ use crate::theme::AppTheme;
 use crate::when_stopped::{self, StoppedGroup};
 use crate::widgets::{self, Look, fact};
 
-/// Searches the project for the conversation. The core runs it only with a model of its own, and its text is a rule file.
-const EXPLORE: &str = "explore";
-/// Works in the background. The text that the core keeps for it reaches nothing that Coy shows, so the page offers none.
-const MAINTAINER: &str = "maintainer";
-/// So begin the ids of the providers that are agents themselves and bring their own tools.
-pub const AGENT_PROVIDER: &str = "acp-";
-/// The most characters a name may have; Mixdog's limit.
-const LONGEST_NAME: usize = 64;
+pub use coy_presentation::settings::agents::*;
 /// The ids that the core keeps for itself: its head's, and those of its own jobs (`src/defaults/agents.json`). It writes a new agent
 /// under one of them and never lists it, so what the person typed would be out of reach.
 const KEPT: [&str; 4] = ["lead", "explore-agent", "cycle1-agent", "title-agent"];
-const TAKEN: &str = "That name is already in use. Choose another name.";
-/// Reads `None`.
-const NO_FALLBACK: &str = "Fallback model: None";
-/// What the sub-agents are, below their heading.
-const ABOUT: &str = "A sub-agent is a helper that takes on part of a task, works on it separately and reports back. Coy uses only those that are on.";
-/// What an agent works with that has no model of its own.
-const CONVERSATION: &str = "The model of the conversation";
+const TAKEN: &str = settings_words::THAT_NAME_IS_ALREADY_IN_USE_CHOOSE;
 /// To take a plugin from one agent that everybody has makes a list of the others, which a new agent is not on.
 const ALL_BUT_ONE: &str = "If you turn off a plugin that all agents have, the others there are now keep it. Agents that you add later do not get it.";
 /// The core lists an agent that was just made within moments, or never.
 const LISTED_WITHIN: Duration = Duration::from_secs(3);
 
-/// The agent that runs what it suspects. What it does is what the safeguards of some models stop.
-const SECURITY_TESTER: &str = "security-tester";
-const STOPPED_LESS: &str =
-    "Safeguards of some models stop security work. Accounts that their provider has verified for it are blocked less often, and so are local models.";
-
-/// An agent that comes with Coy: its id, its name and what it is for. The core's own description is written for the model.
-type Shipped = (&'static str, &'static str, &'static str);
-
-const SHIPPED: [Shipped; 10] = [
-    ("worker", "Worker", "Makes changes: features, fixes and tests."),
-    ("heavy-worker", "Heavy Worker", "Takes on changes and bugs that need a lot of thought."),
-    ("reviewer", "Reviewer", "Reads code and changes, and reports what is wrong. It does not edit files."),
-    ("advisor", "Advisor", "Gives advice on hard decisions and on bugs nobody can explain. It does not edit files."),
-    ("security", "Security", "Looks for security problems. It does not edit files."),
-    (SECURITY_TESTER, "Security Tester", "Runs the project in a copy of its own to find out whether a security problem is real."),
-    ("front-worker", "Front Worker", "Builds what people see: screens, styles and graphics."),
-    ("writer", "Writer", "Translates, edits and polishes text."),
-    (EXPLORE, "Explore", "Searches the project and says where things are."),
-    (MAINTAINER, "Maintainer", "Works in the background: it names sessions and keeps memory tidy."),
-];
-
-/// An agent of the core's list.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Agent {
-    pub id: String,
-    pub name: String,
-    /// What it is for, as the core has it.
-    about: String,
-    pub on: bool,
-    /// The model of its own.
-    route: Option<RouteLabel>,
-    /// What the core goes to when that one is not available, in this order and as the core has it. The page changes the first.
-    fallbacks: Vec<Value>,
-    /// While it has no model of its own, it works with that of the conversation.
-    follows: bool,
-    /// The person changed one that comes with Coy.
-    changed: bool,
-    /// The plugin that brings it, and with which it goes: it has no switch and no text of its own to change here.
-    pub plugin: Option<String>,
+pub trait AgentWords {
+    fn about(&self, strings: &Strings) -> String;
+    fn model(&self, strings: &Strings, models: &Models, names: &Names) -> Option<(Option<String>, String, Option<String>)>;
+    fn without_one(&self, strings: &Strings) -> String;
+    fn takes(&self, model: &ModelChoice) -> bool;
+    fn takes_as_fallback(&self, model: &ModelChoice) -> bool;
 }
-
-impl Agent {
-    fn read(row: &Value) -> Option<Agent> {
-        // A bot is someone to talk to: no conversation hands work to it.
-        if row["kind"] == "bot" {
-            return None;
-        }
-        let id = row["id"].as_str()?.to_owned();
-        let name = row["label"].as_str().filter(|name| !name.trim().is_empty()).unwrap_or(&id).to_owned();
-        // Without one of its own, the core names its main model there.
-        let route = RouteLabel::from_value(&row["route"]).filter(|_| row["routeConfigured"] == true);
-        let fallbacks = route.as_ref().map(|own| in_force(own, row["route"]["fallbacks"].as_array().into_iter().flatten().cloned())).unwrap_or_default();
-        // Switched on without a model, Explore still does nothing.
-        let on = row["disabled"] != true && (id != EXPLORE || route.is_some());
-        let about = row["description"].as_str().unwrap_or_default().trim().to_owned();
-        let follows = row["routeFollows"] == "conversation";
-        let plugin = row["plugin"].as_str().map(str::to_owned);
-        Some(Agent { name, about, on, route, fallbacks, follows, changed: row["userOverride"] == true, plugin, id })
-    }
-
-    /// The person's own come first: one that was just made shall be seen. Those of plugins come last.
-    pub fn list(section: &Value) -> Option<Vec<Agent>> {
-        let mut agents: Vec<Agent> = section.as_array()?.iter().filter_map(Agent::read).collect();
-        agents.sort_by_key(|agent| (agent.plugin.is_some(), agent.shipped().is_some()));
-        Some(agents)
-    }
-
-    fn shipped(&self) -> Option<&'static Shipped> {
-        SHIPPED.iter().find(|(id, ..)| *id == self.id)
-    }
-
-    /// Coy calls it by itself; a conversation does not hand it work.
-    pub fn built_in(&self) -> bool {
-        [EXPLORE, MAINTAINER].contains(&self.id.as_str())
-    }
-
-    /// It cannot be switched on before it has a model.
-    fn wants_model(&self) -> bool {
-        self.id == EXPLORE && self.route.is_none()
-    }
-
+impl AgentWords for Agent {
     /// What it is for. One that comes with Coy and has another name now does something else.
-    pub fn about(&self, strings: &Strings) -> String {
+    fn about(&self, strings: &Strings) -> String {
         match self.shipped().filter(|(_, name, _)| *name == self.name) {
             Some((_, _, about)) => strings.t(about).into_owned(),
             None => self.about.clone(),
@@ -165,36 +80,11 @@ impl Agent {
     /// What it works with while it has none, as far as the core says.
     fn without_one(&self, strings: &Strings) -> String {
         match () {
-            () if self.wants_model() => strings.t("Pick a model to turn this agent on."),
+            () if self.wants_model() => strings.t(settings_words::PICK_A_MODEL_TO_TURN_THIS_AGENT),
             () if self.follows => strings.t("No model set, so it works with the model of the conversation."),
             () => strings.t("No model set."),
         }
         .into_owned()
-    }
-
-    /// How it stands with `pick` as its model. A model is what Explore waited for, so it goes on with it. A model that was a fallback until
-    /// now is none any more.
-    fn with_model(&self, pick: &RoutePick) -> Agent {
-        let route = pick.label();
-        let fallbacks = in_force(&route, self.fallbacks.iter().cloned());
-        Agent { route: Some(route), fallbacks, on: self.on || self.wants_model(), ..self.clone() }
-    }
-
-    /// How it stands without a model of its own. The fallbacks went with the model.
-    fn without_model(&self) -> Agent {
-        Agent { route: None, fallbacks: Vec::new(), follows: !self.built_in(), ..self.clone() }
-    }
-
-    /// The first fallback.
-    fn fallback(&self) -> Option<RouteLabel> {
-        RouteLabel::from_value(self.fallbacks.first()?)
-    }
-
-    /// How it stands with `pick` as its first fallback, or without the one it has: the next one, if there is one, is the first then.
-    fn with_fallback(&self, pick: Option<&RoutePick>) -> Agent {
-        let others = self.fallbacks.iter().skip(1).cloned();
-        let fallbacks = self.route.as_ref().map(|own| in_force(own, pick.map(RoutePick::value).into_iter().chain(others)));
-        Agent { fallbacks: fallbacks.unwrap_or_default(), ..self.clone() }
     }
 
     /// Whether the core takes `model` for it. Explore searches with the core's own tools, which another agent does not run.
@@ -205,71 +95,6 @@ impl Agent {
     /// Whether `model` can stand in for its own. The same model at another provider can.
     fn takes_as_fallback(&self, model: &ModelChoice) -> bool {
         self.takes(model) && !self.route.as_ref().is_some_and(|own| matches_route(model, own))
-    }
-}
-
-/// The fallbacks that the core goes to from `own`. One that names the same model of the same provider as `own`, or as one before it, is
-/// passed over there, and the core refuses to save it.
-fn in_force(own: &RouteLabel, fallbacks: impl Iterator<Item = Value>) -> Vec<Value> {
-    let mut before = vec![(own.provider.clone(), own.model.clone())];
-    let mut is_new = |fallback: &Value| {
-        let named = RouteLabel::from_value(fallback).map(|route| (route.provider, route.model));
-        named.filter(|named| !before.contains(named)).map(|named| before.push(named)).is_some()
-    };
-    fallbacks.filter(|fallback| is_new(fallback)).collect()
-}
-
-/// What an agent is told, as the core keeps it.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Told {
-    id: String,
-    name: String,
-    about: String,
-    text: String,
-    /// It is not Coy's own text.
-    changed: bool,
-    revision: Value,
-}
-
-impl Told {
-    /// An answer of `agent/getAgentDefinition`, or of `instructions/getInstructionFile`, which names neither itself nor its use.
-    fn read(answer: &Value) -> Told {
-        let word = |key: &str| answer[key].as_str().unwrap_or_default().to_owned();
-        Told {
-            id: word("id"),
-            name: word("name"),
-            about: word("description"),
-            text: word("body"),
-            changed: answer["userOverride"] == true,
-            revision: answer["revision"].clone(),
-        }
-    }
-
-    /// Whether both say the same. The core trims a text and puts a name and a use on one line, so that is no change.
-    fn says(&self, other: &Told) -> bool {
-        one_line(&self.name) == one_line(&other.name)
-            && one_line(&self.about) == one_line(&other.about)
-            && self.text.trim().lines().eq(other.text.trim().lines())
-    }
-
-    /// `agent/saveAgentDefinition` for agent `id`, or for a new one. Without the revision the last to write would win.
-    fn payload(&self, id: Option<&str>) -> Value {
-        let mut payload = json!({ "name": one_line(&self.name), "description": one_line(&self.about), "body": self.text.trim() });
-        match id {
-            Some(id) => (payload["id"], payload["expectedRevision"]) = (json!(id), self.revision.clone()),
-            // Without the mark the core may take it for a bot later, and it would leave this list.
-            None => payload["kind"] = json!("agent"),
-        }
-        payload
-    }
-
-    /// Whether it can be saved; one that comes with Coy keeps its name.
-    fn complete(&self) -> bool {
-        !one_line(&self.name).is_empty() && !self.name_too_long() && !self.text.trim().is_empty()
-    }
-
-    fn name_too_long(&self) -> bool {
-        one_line(&self.name).chars().count() > LONGEST_NAME
     }
 }
 
@@ -286,10 +111,6 @@ fn is_kept(name: &str) -> bool {
 fn is_listed(id: &str, agents: Option<&[Agent]>, late: bool) -> Option<bool> {
     let listed = agents.is_some_and(|agents| agents.iter().any(|agent| agent.id == id));
     (listed || late).then_some(listed)
-}
-
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Numbers what is asked of the text of the open agent: only the answer to the last question is taken.
@@ -593,7 +414,7 @@ impl AgentsPanel {
         log::warn!("the agents: {error}");
         let text = error_text(error);
         self.error = Some(if ["AGENT_DEFINITION_CONFLICT", "INSTRUCTION_FILE_CONFLICT"].iter().any(|code| text.contains(code)) {
-            (t(cx, "The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file."), None)
+            (t(cx, settings_words::THE_FILE_CHANGED_ELSEWHERE_WHILE_THIS_EDIT), None)
         } else if text.contains("is internal and cannot be edited") {
             (t(cx, TAKEN), None)
         } else {
@@ -626,7 +447,7 @@ impl AgentsPanel {
                             *row = next;
                         }
                     }
-                    Some(Err(error)) => panel.failed(&error, "The setting could not be saved.", cx),
+                    Some(Err(error)) => panel.failed(&error, settings_words::THE_SETTING_COULD_NOT_BE_SAVED, cx),
                     None => {}
                 }
                 panel.show_model(cx);
@@ -778,7 +599,7 @@ impl AgentsPanel {
                     // The person may have gone on typing.
                     Some(Ok(Some(told))) => editor.held = Some(told),
                     Some(Ok(None)) => panel.leave(),
-                    Some(Err(error)) => panel.failed(&error, "The setting could not be saved.", cx),
+                    Some(Err(error)) => panel.failed(&error, settings_words::THE_SETTING_COULD_NOT_BE_SAVED, cx),
                     None => {}
                 }
                 cx.notify();
@@ -855,15 +676,15 @@ impl AgentsPanel {
     }
 
     fn ask_delete(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let about = t_with(cx, "Coy can no longer hand work to {{name}}, and you cannot bring it back here.", &[("name", Arg::Str(name))]);
-        self.ask_and_act(Act::Delete, t(cx, "Delete agent?"), about, t(cx, "Delete"), window, cx);
+        let about = t_with(cx, settings_words::COY_CAN_NO_LONGER_HAND_WORK_TO, &[("name", Arg::Str(name))]);
+        self.ask_and_act(Act::Delete, t(cx, settings_words::DELETE_AGENT), about, t(cx, settings_words::DELETE), window, cx);
     }
 
     fn ask_reset(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.editor.as_ref().and_then(|editor| editor.held.as_ref()) else { return };
         let act = Act::Reset(held.revision.clone());
-        let about = t_with(cx, "{{name}} instructions return to the built-in text. Your edits are removed.", &[("name", Arg::Str(name))]);
-        self.ask_and_act(act, t(cx, "Reset to default?"), about, t(cx, "Reset"), window, cx);
+        let about = t_with(cx, settings_words::NAME_INSTRUCTIONS_RETURN_TO_THE_BUILT_IN, &[("name", Arg::Str(name))]);
+        self.ask_and_act(act, t(cx, settings_words::RESET_TO_DEFAULT), about, t(cx, settings_words::RESET), window, cx);
     }
 
     fn ask_and_act(&mut self, act: Act, title: SharedString, about: SharedString, confirm: SharedString, window: &mut Window, cx: &mut Context<Self>) {
@@ -895,7 +716,7 @@ impl AgentsPanel {
 
     fn list(&self, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(agents) = &self.agents else {
-            let waiting = t(cx, if self.core.is_some() { "Loading…" } else { "Not connected" });
+            let waiting = t(cx, if self.core.is_some() { "Loading…" } else { settings_words::NOT_CONNECTED });
             return vec![widgets::card(vec![div().py(px(20.)).child(widgets::muted(waiting, app)).into_any_element()], app).into_any_element()];
         };
         let connected = self.core.is_some();
@@ -906,16 +727,19 @@ impl AgentsPanel {
         let mut groups: Vec<AnyElement> = self.head_group(app, cx).into_iter().chain(stopped).collect();
         type Belongs = fn(&Agent) -> bool;
         let own: Belongs = |agent| !agent.built_in() && agent.plugin.is_none();
-        let parts: [(&str, Option<AnyElement>, Belongs); 3] =
-            [("Sub-agents", Some(add.into_any_element()), own), ("Built-in agents", None, Agent::built_in), ("Plugins", None, |agent| agent.plugin.is_some())];
+        let parts: [(&str, Option<AnyElement>, Belongs); 3] = [
+            (settings_words::SUB_AGENTS, Some(add.into_any_element()), own),
+            (settings_words::BUILT_IN_AGENTS, None, Agent::built_in),
+            (settings_words::PLUGINS, None, |agent| agent.plugin.is_some()),
+        ];
         for (title, action, belongs) in parts {
             let agents: Vec<&Agent> = agents.iter().map(|agent| self.changing.get(&agent.id).unwrap_or(agent)).filter(|it| belongs(it)).collect();
-            if agents.is_empty() && title == "Plugins" {
+            if agents.is_empty() && title == settings_words::PLUGINS {
                 continue;
             }
             let rows = agents.iter().enumerate().map(|(at, agent)| self.row(agent, at + 1 == agents.len(), app, cx)).collect();
             let group = match title {
-                "Sub-agents" => told_group(t(cx, title), t(cx, ABOUT), action, rows, app),
+                settings_words::SUB_AGENTS => told_group(t(cx, title), t(cx, ABOUT), action, rows, app),
                 _ => widgets::group(t(cx, title), action, rows, app),
             };
             groups.push(group.into_any_element());
@@ -933,7 +757,7 @@ impl AgentsPanel {
         let strings = cx.global::<I18n>().0;
         let name = SharedString::from(agent.name.clone());
         let changed = if agent.id == EXPLORE { self.explore_changed } else { agent.changed && agent.shipped().is_some() };
-        let changed = changed.then(|| widgets::pill(t(cx, "Modified"), Tone::Neutral, app));
+        let changed = changed.then(|| widgets::pill(t(cx, settings_words::MODIFIED), Tone::Neutral, app));
         let title = div()
             .id(SharedString::from(format!("agent-name-{}", agent.id)))
             .min_w_0()
@@ -993,7 +817,7 @@ impl AgentsPanel {
         let own = self.opened().filter(|agent| agent.shipped().is_none()).map(|agent| agent.name.clone());
         let delete = own.map(|name| {
             let ready = idle && self.core.is_some();
-            self.button("delete-agent", t(cx, "Delete"), Look::Danger, ready, app)
+            self.button("delete-agent", t(cx, settings_words::DELETE), Look::Danger, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(move |this, _, window, cx| this.ask_delete(&name, window, cx))))
         });
         let create = editor.id.is_none().then(|| self.save_button("Create", "Creating…", editor, app, cx));
@@ -1023,7 +847,7 @@ impl AgentsPanel {
     /// Whether it is on, its model and what stands in for it: they count at once.
     fn settings(&self, agent: &Agent, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let strings = cx.global::<I18n>().0;
-        let on = t_with(cx, "Turn on {{name}}", &[("name", Arg::Str(&agent.name))]);
+        let on = t_with(cx, settings_words::TURN_ON_NAME, &[("name", Arg::Str(&agent.name))]);
         let on = widgets::setting(on, None, self.on_switch(agent, cx), false, app);
         let help = agent.route.is_none().then(|| match agent.id.as_str() {
             // Only the titles make do with the main model.
@@ -1039,10 +863,16 @@ impl AgentsPanel {
         let ready = self.idle(&agent.id) && !editor.saving;
         // For the others that is a line of the list. Explore would stop without its model, and the switch does that.
         let none = (agent.route.is_some() && agent.id == MAINTAINER).then(|| {
-            self.button("agent-no-model", t(cx, "Set no model"), Look::Plain, ready, app)
+            self.button("agent-no-model", t(cx, settings_words::SET_NO_MODEL), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.set_no_model(cx))))
         });
-        let model = choice(t(cx, "Model"), help.into_iter().chain(stopped_less), h_flex().gap(px(6.)).children(none).child(self.picker.clone()), false, app);
+        let model = choice(
+            t(cx, settings_words::MODEL),
+            help.into_iter().chain(stopped_less),
+            h_flex().gap(px(6.)).children(none).child(self.picker.clone()),
+            false,
+            app,
+        );
         let plugins = (!agent.built_in()).then(|| self.plugins(&agent.id, app, cx)).flatten();
         let fallback = self.fallback_choice(agent, ready, plugins.is_none(), app, cx);
         widgets::card([on, model, fallback].into_iter().chain(plugins).collect(), app)
@@ -1093,7 +923,7 @@ impl AgentsPanel {
             cx.notify();
         }));
         let fold = Fold {
-            title: t(cx, "Plugins"),
+            title: t(cx, settings_words::PLUGINS),
             beside: None,
             now: vec![widgets::muted(now, app).when(open, |now| now.truncate()).into_any_element()],
             buttons: vec![change.into_any_element()],
@@ -1125,13 +955,13 @@ impl AgentsPanel {
 
     /// The core keeps a fallback only behind a model of the agent's own, so without one there is nothing to pick yet.
     fn fallback_choice(&self, agent: &Agent, ready: bool, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let help = t(cx, "Used in place of the model when that one is not available.");
+        let help = t(cx, settings_words::USED_IN_PLACE_OF_THE_MODEL_WHEN);
         // Only other ways of changing the settings make more than one.
         let more = agent.fallbacks.len().saturating_sub(1);
         let more = (more > 0).then(|| t_with(cx, "Further fallback models after it: {{total}}", &[("total", Arg::Int(more as i64))]));
         let help = [help].into_iter().chain(more).map(|help| widgets::muted(help, app));
         let control = if agent.route.is_none() {
-            h_flex().min_h(px(28.)).child(widgets::muted(t(cx, "Pick a model for this agent first."), app))
+            h_flex().min_h(px(28.)).child(widgets::muted(t(cx, settings_words::PICK_A_MODEL_FOR_THIS_AGENT_FIRST), app))
         } else {
             let none = (!agent.fallbacks.is_empty()).then(|| {
                 self.button("agent-no-fallback", t(cx, "Set no fallback model"), Look::Plain, ready, app)
@@ -1139,7 +969,7 @@ impl AgentsPanel {
             });
             h_flex().gap(px(6.)).children(none).child(self.fallback.clone())
         };
-        choice(t(cx, "Fallback model"), help, control, last, app)
+        choice(t(cx, settings_words::FALLBACK_MODEL), help, control, last, app)
     }
 
     /// What it is told: for one that comes with Coy its text alone, for the person's own its name and its use too.
@@ -1148,7 +978,7 @@ impl AgentsPanel {
             if self.error.is_some() {
                 return div().into_any_element();
             }
-            let waiting = t(cx, if self.core.is_some() { "Loading…" } else { "Not connected" });
+            let waiting = t(cx, if self.core.is_some() { "Loading…" } else { settings_words::NOT_CONNECTED });
             return widgets::card(vec![div().py(px(20.)).child(widgets::muted(waiting, app)).into_any_element()], app).into_any_element();
         }
         let shipped = editor.id.as_ref().is_some_and(|id| SHIPPED.iter().any(|(shipped, ..)| shipped == id));
@@ -1169,22 +999,23 @@ impl AgentsPanel {
             .cursor_text()
             .on_click(move |_, window, cx| state.update(cx, |state, cx| state.focus(window, cx)))
             .child(Textarea::new(&editor.text).appearance(false).bordered(false).text_size(app.font_ui).line_height(app.line_ui));
-        let about_text = t(cx, "Instructions that define how this agent works.");
+        let about_text = t(cx, settings_words::INSTRUCTIONS_THAT_DEFINE_HOW_THIS_AGENT_WORKS);
         let card = if shipped {
             plate.bg(app.bg_layer_1).rounded(app.radius_lg).border_color(app.border_muted).px(px(10.)).py(px(10.)).into_any_element()
         } else {
             let long = editor.draft(cx).name_too_long().then(|| t_with(cx, "At most {{max}} characters.", &[("max", Arg::Int(LONGEST_NAME as i64))]));
-            let name = section("Name", None, false, cx).child(widgets::field(&editor.name, app));
+            let name = section(settings_words::NAME, None, false, cx).child(widgets::field(&editor.name, app));
             let name = name.children(long.map(|long| widgets::muted(long, app).text_color(app.danger)));
-            let about = section("When to use", Some(t(cx, "When to delegate to this agent.")), false, cx).child(widgets::field(&editor.about, app));
-            let text = section("Instructions", Some(about_text.clone()), true, cx).child(plate);
+            let about = section(settings_words::WHEN_TO_USE, Some(t(cx, settings_words::WHEN_TO_DELEGATE_TO_THIS_AGENT)), false, cx)
+                .child(widgets::field(&editor.about, app));
+            let text = section(settings_words::INSTRUCTIONS, Some(about_text.clone()), true, cx).child(plate);
             widgets::card(vec![name.into_any_element(), about.into_any_element(), text.into_any_element()], app).into_any_element()
         };
         if editor.id.is_none() {
             return card;
         }
         let title = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text);
-        let title = title.child(t(cx, if shipped { "Instructions" } else { "Edit agent" }));
+        let title = title.child(t(cx, if shipped { settings_words::INSTRUCTIONS } else { "Edit agent" }));
         let heading = v_flex().flex_1().min_w_0().gap(px(4.)).child(title).children(shipped.then(|| widgets::muted(about_text, app)));
         let buttons = editor.typed(cx).then(|| {
             let discard = self
@@ -1197,7 +1028,7 @@ impl AgentsPanel {
         let ready = self.core.is_some() && !editor.saving;
         let reset = name.map(|name| {
             let reset = self
-                .button("reset-agent", t(cx, "Reset to defaults"), Look::Plain, ready, app)
+                .button("reset-agent", t(cx, settings_words::RESET_TO_DEFAULTS), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(move |this, _, window, cx| this.ask_reset(&name, window, cx))));
             h_flex().child(reset)
         });
@@ -1234,21 +1065,6 @@ fn choice(title: SharedString, help: impl IntoIterator<Item = Div>, control: Div
         .child(v_flex().flex_1().min_w(px(180.)).gap(px(4.)).child(title).children(help))
         .child(control.max_w_full().min_w_0().flex_wrap_reverse())
         .into_any_element()
-}
-
-/// What `route/set` takes for other fallbacks: which model they stand in for, of which the core keeps the rest as it is, and all of them.
-/// Without the model it would only read the word about the switch. `None` for an agent without a model of its own: the core would give it
-/// the main one.
-fn fallbacks_of(agent: &Agent) -> Option<Value> {
-    let own = agent.route.as_ref()?;
-    Some(json!({ "provider": own.provider, "model": own.model, "fallbacks": agent.fallbacks, "disabled": !agent.on }))
-}
-
-/// What `route/set` takes for a pick. A model alone would switch the agent on.
-fn route_of(pick: &RoutePick, on: bool) -> Value {
-    let mut route = pick.value();
-    route["disabled"] = json!(!on);
-    route
 }
 
 impl Render for AgentsPanel {
@@ -1294,8 +1110,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Agent, CONVERSATION, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, NO_FALLBACK, SHIPPED, STOPPED_LESS, TAKEN, Told, Turn, fallbacks_of, is_kept, is_listed,
-        route_of,
+        Agent, AgentWords, CONVERSATION, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, NO_FALLBACK, SHIPPED, STOPPED_LESS, TAKEN, Told, Turn, fallbacks_of, is_kept,
+        is_listed, route_of,
     };
     use crate::model_picker::{ModelChoice, Models, Names, RoutePick};
     use crate::settings::Category;

@@ -2,6 +2,7 @@
 //! the agent reads when one is forbidden, and a field that says what the lists make of a line. The core judges: the page sends it the
 //! lists as they stand here, with the rule that is being written. What a change does to the lists is in `lists.rs`.
 
+use coy_presentation::settings::words as settings_words;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,7 +25,7 @@ mod lists;
 mod trial;
 
 const UNREAD: &str = "Couldn't load settings.";
-const UNSAVED: &str = "The setting could not be saved.";
+const UNSAVED: &str = settings_words::THE_SETTING_COULD_NOT_BE_SAVED;
 
 /// How long a rule stays tinted that somebody was led to.
 const TINT: Duration = Duration::from_millis(1600);

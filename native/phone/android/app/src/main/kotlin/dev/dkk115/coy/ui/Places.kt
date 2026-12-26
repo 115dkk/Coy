@@ -25,6 +25,9 @@ sealed interface Place {
     /** One computer in the settings. */
     data class AComputer(val id: String) : Place
 
+    /** A page of what is set on a computer itself: "" is the first one. */
+    data class Config(val computer: String, val page: String) : Place
+
     data object About : Place
 
     data class License(val which: Licence) : Place
@@ -78,6 +81,13 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
         if (place != Place.Home) stack.remove(place)
     }
 
+    /** What [from] was about is gone, and the person is at [to] instead, unless they have left it already. */
+    fun moved(from: Place, to: Place) {
+        if (from !in stack) return
+        drop(from)
+        if (to !in stack) go(to)
+    }
+
     companion object {
         /** Kept as words, so that an app that was ended opens where it was left. */
         val Saver =
@@ -94,6 +104,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             Place.Settings -> listOf("settings")
             Place.Pairing -> listOf("pairing")
             is Place.AComputer -> listOf("computer", place.id)
+            is Place.Config -> listOf("config", place.computer, place.page)
             Place.About -> listOf("about")
             is Place.Files -> listOf("files", place.computer)
             Place.Receiving -> listOf("receiving")
@@ -108,6 +119,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             "settings" -> Place.Settings
             "pairing" -> Place.Pairing
             "computer" -> Place.AComputer(words[1])
+            "config" -> Place.Config(words[1], words[2])
             "about" -> Place.About
             "files" -> Place.Files(words[1])
             "receiving" -> Place.Receiving

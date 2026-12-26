@@ -97,25 +97,25 @@ crate::client_request_definitions! {
     },
     /// The decision models of the connected providers (`DecisionModels`: `models` and the providers that `failed`), which
     /// `model/list` leaves out: they answer yes or no with a probability and can only be auto mode's first judge. Asks the
-    /// providers, so a client calls it when a person looks for one. For the Settings page of this machine, never a phone.
+    /// providers, so a client calls it when a person looks for one. For the Settings page, on the computer and on a phone.
     AutoModeModels => "autoMode/models" {
         params: Option<AutoModeModelsParams>,
         result: JsonValue,
         scope: none,
         class: C1,
         mutation: none,
-        origins: [Local],
+        origins: [Local, Ssh, Relay],
     },
     /// What the person's lists of commands, saved or not, make of a command line on this computer (ADR 0031): the verdict, each
     /// command in the line, and what an agent would read if it is forbidden. Runs nothing and reads no file. For the Settings
-    /// page of this machine.
+    /// page, on the computer and on a phone.
     CommandRulesCheck => "commandRules/check" {
         params: CommandRulesCheckParams,
         result: mixdog_protocol::command_rules::CommandCheck,
         scope: none,
         class: C1,
         mutation: none,
-        origins: [Local],
+        origins: [Local, Ssh, Relay],
     },
     /// The ways to this PC, for a paired phone. Its pinned key, not an address, identifies it.
     ReachWays => "reach/ways" {
@@ -1800,7 +1800,7 @@ crate::client_request_definitions! {
         scope: thread_or_shared_read(thread_id, "config"),
         class: C1,
         mutation: none,
-        origins: [Local],
+        origins: [Local, Ssh, Relay],
     },
     /// Who goes on when a safeguard of a provider has stopped an answer (ADR 0037).
     ConfigGetWhenStopped => "config/getWhenStopped" {
@@ -1809,7 +1809,7 @@ crate::client_request_definitions! {
         scope: thread_or_shared_read(thread_id, "config"),
         class: C1,
         mutation: none,
-        origins: [Local],
+        origins: [Local, Ssh, Relay],
     },
     /// Today's session read action `getCompactionSettings`.
     ConfigGetCompactionSettings => "config/getCompactionSettings" {
@@ -2016,7 +2016,7 @@ crate::client_request_definitions! {
         scope: thread_or_global(thread_id, "config"),
         class: C2,
         mutation: op(Config),
-        origins: [Local],
+        origins: [Local, Ssh, Relay],
     },
     /// Changes who goes on when a safeguard has stopped an answer; answers the choice as it is then. The picked model is asked for at its
     /// provider, so a model that nobody can ask is refused here.
@@ -2026,7 +2026,7 @@ crate::client_request_definitions! {
         scope: thread_or_global(thread_id, "config"),
         class: C2,
         mutation: op(Config),
-        origins: [Local],
+        origins: [Local, Ssh, Relay],
     },
     /// Today's session configure action `setRecapEnabled`.
     ConfigSetRecapEnabled => "config/setRecapEnabled" {
@@ -2296,7 +2296,7 @@ crate::client_request_definitions! {
         scope: shared_read("config"),
         class: C1,
         mutation: none,
-        origins: [Local, Ssh],
+        origins: [Local, Ssh, Relay],
     },
     /// One typed key write.
     ConfigValueWrite => "config/value/write" {

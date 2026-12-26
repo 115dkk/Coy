@@ -9,6 +9,7 @@ use mixdog_reach::Look;
 use mixdog_reach::Options;
 use mixdog_reach::ReachError;
 use mixdog_reach::Settings;
+use mixdog_reach::screen::Digits;
 use mixdog_reach::screen::Ended;
 use mixdog_reach::screen::FromScreen;
 use mixdog_reach::screen::ToScreen;
@@ -82,11 +83,23 @@ async fn code(screen: &mut StandInScreen, press: FromScreen) -> Invitation {
     }
 }
 
-async fn compared(screen: &mut StandInScreen) -> (String, PhoneDescription) {
+/// The screen asks for the digits, and says of which phone.
+async fn asked(screen: &mut StandInScreen) -> PhoneDescription {
     match next(screen).await {
-        ToScreen::Compare { code, phone } => (code.as_str().to_owned(), phone),
-        other => panic!("the digits, not {other:?}"),
+        ToScreen::Digits { phone, again: false } => phone,
+        other => panic!("the question for the digits, not {other:?}"),
     }
+}
+
+/// What a person types who reads it off the phone.
+fn read_off(compares: &PhoneCompares) -> FromScreen {
+    FromScreen::Typed(Digits::read(compares.code().as_str()).unwrap())
+}
+
+/// Six digits that the phone does not show.
+fn others(compares: &PhoneCompares) -> FromScreen {
+    let code: u32 = compares.code().as_str().parse().unwrap();
+    FromScreen::Typed(Digits::read(&format!("{:06}", (code + 1) % 1_000_000)).unwrap())
 }
 
 /// A phone's connection for a pairing.
@@ -175,8 +188,8 @@ async fn a_failed_removal_takes_precedence_over_a_settings_failure() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
-    compared(&mut screen).await;
-    screen.press(FromScreen::Matches).await;
+    asked(&mut screen).await;
+    screen.press(read_off(&compares)).await;
     let id = phone.answer(compares).await.unwrap().association_id.to_string();
     assert!(matches!(next(&mut screen).await, ToScreen::Paired { .. }));
     screen.press(FromScreen::Leave).await;
@@ -208,12 +221,11 @@ async fn a_phone_is_paired_and_connects() {
 
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
-    let (digits, described) = compared(&mut screen).await;
-    assert_eq!(digits, compares.code().as_str());
+    let described = asked(&mut screen).await;
     assert_eq!((described.name(), described.model()), ("내 휴대폰", "SM-F966N"));
     assert!(bench.gateway.read().phones.is_empty() && !bench.gateway.read().enabled, "nothing before the person has said so");
 
-    screen.press(FromScreen::Matches).await;
+    screen.press(read_off(&compares)).await;
     let paired = phone.answer(compares).await.unwrap();
     assert_eq!(paired.host_name.as_deref(), Some("서재 PC"));
     assert_eq!(next(&mut screen).await, ToScreen::Paired { phone: described });
@@ -251,8 +263,9 @@ async fn no_client_hears_the_code_or_the_digits() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
-    let (digits, _) = compared(&mut screen).await;
-    screen.press(FromScreen::Matches).await;
+    asked(&mut screen).await;
+    let digits = compares.code().as_str().to_owned();
+    screen.press(read_off(&compares)).await;
     phone.answer(compares).await.unwrap();
     next(&mut screen).await;
     let mut told = vec![format!("{:?}", *states.borrow()), serde_json::to_string(&*states.borrow()).unwrap(), id.clone()];
@@ -276,12 +289,18 @@ async fn digits_that_differ_store_nothing_and_end_it() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
-    compared(&mut screen).await;
-    screen.press(FromScreen::Differs).await;
+    asked(&mut screen).await;
+    // A slip of the fingers: they may be typed again, twice.
+    for _ in 0..2 {
+        screen.press(others(&compares)).await;
+        assert!(matches!(next(&mut screen).await, ToScreen::Digits { again: true, .. }));
+    }
+    let (right, wrong) = (read_off(&compares), others(&compares));
+    screen.press(wrong).await;
     assert_eq!(phone.answer(compares).await, Err(PairingError::Refused(RefusedReason::Different)));
     assert_eq!(next(&mut screen).await, ToScreen::Ended(Ended::Different));
     // Neither a second thought nor a new code: the pairing is over, and the person can only go.
-    screen.press(FromScreen::Matches).await;
+    screen.press(right).await;
     screen.press(FromScreen::NewCode).await;
     screen.press(FromScreen::Leave).await;
     assert_eq!(next(&mut screen).await, ToScreen::Bye);
@@ -290,26 +309,27 @@ async fn digits_that_differ_store_nothing_and_end_it() {
     nothing_changed(&bench).await;
 }
 
-/// "They match" is an answer to six digits that are shown. Before them and after the phone has gone it means nothing, and a
-/// new phone needs a new answer.
+/// Digits answer the question for those of one phone. Before it and after the phone has gone they mean nothing, and a new phone needs
+/// new ones.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_match_counts_only_for_the_phone_that_is_shown() {
+async fn digits_count_only_for_the_phone_that_is_asked_about() {
     let mut bench = fresh(quick()).await;
     let (id, mut screen) = start(&mut bench).await;
-    screen.press(FromScreen::Matches).await;
+    let early = FromScreen::Typed(Digits::read("000000").unwrap());
+    screen.press(early).await;
     let invitation = code(&mut screen, FromScreen::Start).await;
-    screen.press(FromScreen::Matches).await;
+    screen.press(early).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
-    phone.reveal(&invitation).await;
-    compared(&mut screen).await;
+    let old = read_off(&phone.reveal(&invitation).await);
+    asked(&mut screen).await;
     drop(phone);
     assert_eq!(next(&mut screen).await, ToScreen::Ended(Ended::Left));
-    screen.press(FromScreen::Matches).await;
+    screen.press(old).await;
 
     let invitation = code(&mut screen, FromScreen::NewCode).await;
     let mut other = Dialled::new(&bench, &invitation).await;
     let compares = other.reveal(&invitation).await;
-    compared(&mut screen).await;
+    asked(&mut screen).await;
     mixdog_rt::time::sleep(Duration::from_millis(200)).await;
     assert!(bench.gateway.read().phones.is_empty(), "no earlier answer was taken for this phone's");
     screen.press(FromScreen::Leave).await;
@@ -329,10 +349,10 @@ async fn a_phone_that_speaks_while_the_person_compares_is_out() {
     let reveals = phone.challenged(&invitation).await.unwrap();
     let reveal = reveals.reveal();
     phone.say(reveal.clone()).await;
-    compared(&mut screen).await;
+    asked(&mut screen).await;
     phone.say(reveal).await;
     assert_eq!(next(&mut screen).await, ToScreen::Ended(Ended::Failed));
-    screen.press(FromScreen::Matches).await;
+    screen.press(FromScreen::Typed(Digits::read("000000").unwrap())).await;
     assert_eq!(phone.hear().await, None);
     screen.press(FromScreen::Leave).await;
     assert_eq!(next(&mut screen).await, ToScreen::Bye);
@@ -348,7 +368,7 @@ async fn a_phone_that_floods_does_not_hold_the_person() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
     phone.reveal(&invitation).await;
-    compared(&mut screen).await;
+    asked(&mut screen).await;
     let flood = tokio::spawn(async move {
         let mut sent = 0u32;
         while phone.socket.feed(Message::Ping(Default::default())).await.is_ok() {
@@ -376,17 +396,21 @@ async fn empty_fragments_cannot_hold_up_a_press_or_keep_a_pairing_open() {
         let (_, mut screen) = start(&mut bench).await;
         let invitation = code(&mut screen, FromScreen::Start).await;
         let mut phone = Dialled::new(&bench, &invitation).await;
-        phone.reveal(&invitation).await;
-        compared(&mut screen).await;
+        let compares = phone.reveal(&invitation).await;
+        asked(&mut screen).await;
         let stream = phone.socket.get_mut();
         stream.write_all(&[1, 128, 0, 0, 0, 0]).await.unwrap();
         let fragments = [0, 128, 0, 0, 0, 0].repeat(12_000);
         stream.write_all(&fragments).await.unwrap();
         if press {
-            screen.press(FromScreen::Differs).await;
+            screen.press(others(&compares)).await;
         }
         let ended = mixdog_rt::time::timeout(Duration::from_millis(500), next(&mut screen)).await.expect("the screen answers at once");
-        assert_eq!(ended, ToScreen::Ended(if press { Ended::Different } else { Ended::Left }));
+        if press {
+            assert!(matches!(ended, ToScreen::Digits { again: true, .. }), "{ended:?}");
+        } else {
+            assert_eq!(ended, ToScreen::Ended(Ended::Left));
+        }
         assert!(bench.gateway.read().phones.is_empty());
     }
 }
@@ -399,14 +423,14 @@ async fn a_phone_may_ping_while_the_person_compares() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
-    compared(&mut screen).await;
+    asked(&mut screen).await;
     // As many as in the ten minutes a person may take, one every fifteen seconds. Each is answered.
     for n in 0..40u8 {
         phone.socket.send(Message::Ping(vec![n].into())).await.unwrap();
         let answer = soon("the host's answer to a ping", phone.socket.next()).await.unwrap().unwrap();
         assert_eq!(answer, Message::Pong(vec![n].into()));
     }
-    screen.press(FromScreen::Matches).await;
+    screen.press(read_off(&compares)).await;
     assert!(phone.answer(compares).await.is_ok());
 }
 
@@ -429,7 +453,7 @@ async fn a_code_has_an_end_and_a_new_one_a_new_secret() {
     assert_eq!(late.challenged(&old).await.err(), Some(PairingError::Refused(RefusedReason::Expired)));
     let mut phone = Dialled::new(&bench, &new).await;
     phone.reveal(&new).await;
-    compared(&mut screen).await;
+    asked(&mut screen).await;
 }
 
 /// "A new code" while the old one is still good takes the old one back.
@@ -443,7 +467,7 @@ async fn a_code_that_was_replaced_is_no_code() {
     assert_eq!(phone.challenged(&old).await.err(), Some(PairingError::Refused(RefusedReason::Expired)));
     let mut phone = Dialled::new(&bench, &new).await;
     phone.reveal(&new).await;
-    compared(&mut screen).await;
+    asked(&mut screen).await;
 }
 
 /// Somebody who guesses changes nothing. The first phone that knows the secret has the one try, and when it fails, whether by
@@ -539,7 +563,7 @@ async fn there_is_one_pairing_at_a_time_and_a_client_can_end_it() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
-    compared(&mut screen).await;
+    asked(&mut screen).await;
     bench.gateway.cancel_pairing(&id).unwrap();
     assert_eq!(phone.answer(compares).await, Err(PairingError::Refused(RefusedReason::Cancelled)));
     assert_eq!(next(&mut screen).await, ToScreen::Bye);
@@ -563,7 +587,7 @@ async fn a_screen_that_fails_ends_the_pairing() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
-    compared(&mut screen).await;
+    asked(&mut screen).await;
     screen.end();
     assert_eq!(phone.answer(compares).await, Err(PairingError::Refused(RefusedReason::Cancelled)));
     assert_eq!(ended(&mut bench, &id).await, PairingEnd::Screen);
@@ -617,13 +641,74 @@ async fn a_pairing_nobody_touches_ends() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pairing_needs_an_address_and_a_plain_look() {
+async fn a_pairing_needs_a_plain_look() {
     let bench = fresh(quick()).await;
     let strange = Look { theme: "Your PC is locked".to_owned(), ..look() };
     assert_eq!(bench.gateway.start_pairing(strange).await, Err(ReachError::Look));
-    *bench.around.addresses.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
-    assert_eq!(bench.gateway.start_pairing(look()).await, Err(ReachError::NoAddress));
     nothing_changed(&bench).await;
+}
+
+/// A computer in no network says how to connect the phone by cable. The network that this makes brings the code (ADR 0043).
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_network_the_code_comes_with_the_cable() {
+    let mut bench = fresh(quick()).await;
+    let addresses = |bench: &Bench, now: &[&str]| {
+        *bench.around.addresses.lock().unwrap() = now.iter().map(|address| address.parse().unwrap()).collect();
+        bench.gateway.network_changed();
+    };
+    addresses(&bench, &["127.0.0.1"]);
+    let (_, mut screen) = start(&mut bench).await;
+    screen.press(FromScreen::Start).await;
+    assert_eq!(next(&mut screen).await, ToScreen::Cable { code: false });
+    addresses(&bench, &["127.0.0.1", "192.168.42.37"]);
+    let ToScreen::Code { invitation } = next(&mut screen).await else { panic!("expected the code") };
+    let invitation = Invitation::from_text(invitation.as_str()).unwrap();
+    assert_eq!(invitation.endpoints().map(|at| at.ip().to_string()).collect::<Vec<_>>(), ["192.168.42.37"]);
+    // The cable is out again before a phone has come.
+    addresses(&bench, &["127.0.0.1"]);
+    assert_eq!(next(&mut screen).await, ToScreen::Cable { code: false });
+}
+
+/// Over the cable nobody else can come in: the phone is paired without digits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_at_the_cable_needs_no_digits() {
+    let route_io = Some(mixdog_rt::testing::tokens().interactive_io);
+    let mut bench = fresh(Options { route_io, ..quick() }).await;
+    *bench.around.cable.lock().unwrap() = true;
+    let (id, mut screen) = start(&mut bench).await;
+    let invitation = code(&mut screen, FromScreen::Start).await;
+    let mut phone = Dialled::new(&bench, &invitation).await;
+    let compares = phone.reveal(&invitation).await;
+    assert!(matches!(next(&mut screen).await, ToScreen::Paired { .. }));
+    let paired = phone.answer(compares).await.unwrap();
+    assert_eq!(bench.gateway.read().phones[0].id, paired.association_id.as_str());
+    screen.press(FromScreen::Leave).await;
+    assert_eq!(next(&mut screen).await, ToScreen::Bye);
+    screen.end();
+    until("the pairing's end", || !bench.gateway.is_pairing()).await;
+    let mut updates = std::iter::from_fn(|| bench.updates.try_recv().ok());
+    assert!(updates.all(|update| update.pairing_id == id && update.reason.is_none()), "it did not end without a phone");
+}
+
+/// With a network the person can ask for the cable. The code shown before is none then, and they can go back to one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_may_ask_for_the_cable_and_go_back() {
+    let mut bench = fresh(quick()).await;
+    let (_, mut screen) = start(&mut bench).await;
+    let old = code(&mut screen, FromScreen::Start).await;
+    screen.press(FromScreen::Cable).await;
+    assert_eq!(next(&mut screen).await, ToScreen::Cable { code: true });
+    let stranger = SoftwareKey::generate().unwrap();
+    assert!(secure(bench.address(), config(&Arc::new(stranger), bench.host, Alpn::Pairing)).await.is_err(), "nobody is waited for");
+    let again = code(&mut screen, FromScreen::NewCode).await;
+    assert_ne!(again.to_text().as_str(), old.to_text().as_str());
+    screen.press(FromScreen::Cable).await;
+    assert_eq!(next(&mut screen).await, ToScreen::Cable { code: true });
+    bench.around.addresses.lock().unwrap().push("192.168.42.37".parse().unwrap());
+    bench.gateway.network_changed();
+    let ToScreen::Code { invitation } = next(&mut screen).await else { panic!("expected the code") };
+    let invitation = Invitation::from_text(invitation.as_str()).unwrap();
+    assert!(invitation.endpoints().any(|at| at.ip().to_string() == "192.168.42.37"));
 }
 
 /// The list cannot be written: the phone hears that it is not paired, and it is not known until the next start either.
@@ -634,10 +719,10 @@ async fn a_phone_that_cannot_be_stored_is_not_paired() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
-    compared(&mut screen).await;
+    asked(&mut screen).await;
     // A file where the list's folder has to be.
     crate::bench::write(bench.file().parent().unwrap(), "");
-    screen.press(FromScreen::Matches).await;
+    screen.press(read_off(&compares)).await;
     assert_eq!(phone.answer(compares).await, Err(PairingError::Refused(RefusedReason::Failed)));
     assert_eq!(next(&mut screen).await, ToScreen::Ended(Ended::Failed));
     assert!(bench.gateway.read().phones.is_empty() && !bench.gateway.read().enabled);
@@ -654,8 +739,8 @@ async fn a_phone_is_in_the_list_once() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut dialled = Dialled::with(&bench, &invitation, phone.key.clone()).await;
     let compares = dialled.reveal(&invitation).await;
-    compared(&mut screen).await;
-    screen.press(FromScreen::Matches).await;
+    asked(&mut screen).await;
+    screen.press(read_off(&compares)).await;
     let paired = dialled.answer(compares).await.unwrap();
     assert_eq!(before.end().await, Some(1008));
     assert_eq!(bench.around.ended.lock().unwrap().as_slice(), std::slice::from_ref(&phone.id));
@@ -671,8 +756,8 @@ async fn a_pairing_keeps_a_damaged_list_aside() {
     let invitation = code(&mut screen, FromScreen::Start).await;
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
-    compared(&mut screen).await;
-    screen.press(FromScreen::Matches).await;
+    asked(&mut screen).await;
+    screen.press(read_off(&compares)).await;
     phone.answer(compares).await.unwrap();
     let state = bench.gateway.read();
     assert!(state.problem.is_none() && state.phones.len() == 1);
@@ -726,12 +811,12 @@ async fn an_address_change_replaces_only_an_unused_code() {
     let mut phone = Dialled::new(&bench, &old).await;
     assert_eq!(phone.challenged(&old).await.err(), Some(PairingError::Refused(RefusedReason::Expired)));
     let mut phone = Dialled::new(&bench, &new).await;
-    phone.reveal(&new).await;
-    compared(&mut screen).await;
+    let compares = phone.reveal(&new).await;
+    asked(&mut screen).await;
     *bench.around.addresses.lock().unwrap() = vec!["10.0.0.6".parse().unwrap()];
     bench.gateway.network_changed();
-    screen.press(FromScreen::Differs).await;
-    assert_eq!(next(&mut screen).await, ToScreen::Ended(Ended::Different));
+    screen.press(others(&compares)).await;
+    assert!(matches!(next(&mut screen).await, ToScreen::Digits { again: true, .. }), "the phone is still there");
 }
 
 #[tokio::test]

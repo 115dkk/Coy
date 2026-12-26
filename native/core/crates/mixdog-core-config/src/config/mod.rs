@@ -59,6 +59,7 @@ mod notifications;
 pub mod output_style;
 pub mod own_rules;
 pub mod patch;
+mod phone;
 pub mod prompt_layers;
 pub mod quota;
 mod schema;
@@ -1172,6 +1173,12 @@ impl Shared {
         }
         let wants = |kind: schema::Kind| std::mem::discriminant(&kind) == std::mem::discriminant(&key.kind);
         let parts = parts_of(path);
+        // Coy: a part of one of its own sections (ADR 0042).
+        if edit.mode == ConfigWriteMode::MergePatch && phone::is_section(path) {
+            let merged = phone::merge(get_in(doc, &parts), &edit.value).map_err(invalid)?;
+            set_in(doc, &parts, merged);
+            return Ok(());
+        }
         if matches!(edit.mode, ConfigWriteMode::MergePatch | ConfigWriteMode::MergePatchBots) {
             if !wants(schema::Kind::NotificationDevice) {
                 return Err(invalid("a notifications.devices.<id> path".into()));

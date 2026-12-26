@@ -1,5 +1,5 @@
 // What a person at the PC sees and presses, for the phone lab. Everything is read from pictures of the screen, as eyes would, and
-// pressed as fingers would: the pairing screen gives its code and its digits to nobody else.
+// pressed as fingers would: the pairing screen gives its code to nobody else.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -42,24 +42,15 @@ class PcScreen {
       .trim();
   }
 
-  /** What a camera sees that is held at the square on the right of the card: the QR code, and later the digits. */
+  /** What a camera sees that is held at the square on the right of the card, where the QR code stands. */
   square(picture) {
     return picture.replace(/\.png$/, '-square.png');
   }
 
-  look(what, picture) {
-    const python = process.env.COY_LAB_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
-    return this.read(python, [READER, what, picture, this.square(picture)]);
-  }
-
   /** The words of the QR code on the picture, or nothing. */
   code(picture) {
-    return this.look('code', picture);
-  }
-
-  /** The six digits on the picture, or nothing. */
-  digits(picture) {
-    return this.look('digits', picture);
+    const python = process.env.COY_LAB_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
+    return this.read(python, [READER, picture, this.square(picture)]);
   }
 }
 

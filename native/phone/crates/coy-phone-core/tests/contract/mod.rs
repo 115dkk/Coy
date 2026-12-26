@@ -25,7 +25,9 @@ pub(super) fn check_sent(frame: &Value) {
                 let key = if number && key.parse::<usize>().is_ok() || prefix.ends_with(".modelParameters.") { "*" } else { key };
                 let path = format!("{prefix}{key}");
                 assert!(SENDS["fields"][method].as_array().unwrap().contains(&json!(path)), "unrecorded phone field {method} {path}");
-                if path != "draft.route" {
+                // Config values are arbitrary JSON, and the fallback list can include opaque entries read from the host.
+                let opaque = matches!((method, path.as_str()), ("config/value/write", "value") | ("route/set", "route.fallbacks"));
+                if path != "draft.route" && !opaque {
                     check(method, &format!("{path}."), child);
                 }
             }

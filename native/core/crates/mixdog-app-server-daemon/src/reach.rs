@@ -213,7 +213,6 @@ fn refused(error: ReachError) -> CoreError {
         ReachError::TooManyPhones => "tooManyPhones",
         ReachError::Phones(_) => "phones",
         ReachError::Listener(_) => "listener",
-        ReachError::NoAddress => "noAddress",
         ReachError::Screen(_) => "screen",
         ReachError::Storage(_) => "storage",
         ReachError::Stopping => "stopping",

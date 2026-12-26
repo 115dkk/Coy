@@ -103,7 +103,7 @@ import dev.dkk115.coy.model.UsedUp as ModelUsedUp
  * What the pictures show. Each state is told by a made-up core and taken in by the real [Cores], so that no picture shows what the app could
  * not know.
  */
-class Shown(private val korean: Boolean) {
+class Shown(internal val korean: Boolean) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val pc = FakeCore()
     private val laptop = FakeCore()

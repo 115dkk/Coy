@@ -9,7 +9,9 @@
 mod files;
 mod reach;
 mod rows;
+mod settings;
 mod types;
+pub use settings::{Confirms, Entry, Say, Setting, SettingChange, SettingKind, SettingOption, SettingsGroup, SettingsPage, SettingsRefused};
 
 use std::future::Future;
 use std::sync::{Arc, LazyLock};
@@ -27,9 +29,9 @@ pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, 
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
     AmountKind, Answer, Change, ChangeLine, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal,
-    Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, PhoneFailure, PhoneUpdate, Plan, PlanAmount,
-    PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage,
-    WayOn, WaysOn,
+    Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork, PhoneFailure, PhoneUpdate, Plan,
+    PlanAmount, PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem,
+    WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -197,6 +199,12 @@ impl CoreConnection {
         self.connection.network_changed();
     }
 
+    /// The networks that this phone makes, all of them, each time one comes or goes. The computer is looked for in them.
+    pub fn set_own_networks(&self, networks: Vec<OwnNetwork>) {
+        let read = |own: OwnNetwork| Some(coy_phone_core::reach::OwnNetwork { address: own.address.parse().ok()?, prefix: own.prefix, cable: own.cable });
+        self.connection.set_own_networks(networks.into_iter().filter_map(read).collect());
+    }
+
     /// The files between this phone and the core. There is one of these at a time for a core: the one before has to be stopped. Refused
     /// for a connection over a port of the phone itself.
     pub fn files(&self, desk: Arc<FileDesk>, observer: Arc<dyn FilesObserver>) -> Result<Arc<CoreFiles>, PhoneFailure> {
@@ -303,6 +311,14 @@ impl CoreConnection {
         run(async move { connection.stop(&session).await }).await
     }
 
+    pub async fn settings_page(&self, id: String) -> Result<SettingsPage, SettingsRefused> {
+        let connection = self.connection.clone();
+        settings::run(async move { connection.settings_page(&id).await }).await
+    }
+    pub async fn change_setting(&self, page: String, setting: String, change: SettingChange) -> Result<SettingsPage, SettingsRefused> {
+        let connection = self.connection.clone();
+        settings::run(async move { connection.change_setting(&page, &setting, change.into()).await }).await
+    }
     /// Providers and their models in picker order.
     pub async fn models(&self) -> Result<Vec<Provider>, PhoneFailure> {
         let connection = self.connection.clone();

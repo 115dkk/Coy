@@ -80,7 +80,7 @@ benchmarks/     reproducible benchmark harnesses, results, and raw artifacts
 
 ### The phone lab
 
-`scripts/phone/lab.mjs` goes the whole way of a person with a phone: it reads the QR code and the six digits off the pairing screen, starts a task from the phone, takes its network away, answers an approval, restarts the core, removes the phone, and kills the core under the pairing screen. The model is played by the script. CI runs it three times:
+`scripts/phone/lab.mjs` goes the whole way of a person with a phone: it reads the QR code off the pairing screen, types the six digits of the phone there, starts a task from the phone, takes its network away, answers an approval, restarts the core, removes the phone, and kills the core under the pairing screen. The model is played by the script. CI runs it three times:
 
 - on Linux with `coy-soft-phone`, the phone's core in a console, which shows that the PC's side is right;
 - on Linux with the app as it is released, in an emulator whose camera sees the pairing screen (`.github/actions/phone-lab-app`). The emulator runs Android 16, because the camera driver of Android 17's images waits for ever for an answer of the emulator. When Android has just started and says that a part of its own does not respond, the lab taps "Wait" and notes it in its output;

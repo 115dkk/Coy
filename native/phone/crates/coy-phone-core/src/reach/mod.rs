@@ -2,11 +2,13 @@
 
 mod dial;
 pub(crate) mod hosts;
+mod own;
 mod pairing;
 mod pinned;
 mod transport;
 
 pub use mixdog_app_server_client::DialFailure;
+pub use own::OwnNetwork;
 pub use pairing::{Pairing, PairingError};
 pub use pinned::PinnedConnector;
 

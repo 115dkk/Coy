@@ -238,11 +238,11 @@ async fn origin_rules_come_from_the_table() {
     let phone = rig.connect(1, Origin::Relay);
     phone.initialize(super::VERSION, json!({}));
     phone.response(0).await;
-    // `config/read` is offered to local and ssh connections only.
-    phone.request(1, "config/read", json!({}));
+    // `config/getSettingsSnapshot` is offered to local and ssh connections only.
+    phone.request(1, "config/getSettingsSnapshot", json!({}));
     let denied = phone.response(1).await;
     assert_eq!(reason(&denied), "permissionDenied");
-    assert_eq!(denied["error"]["data"], json!({ "reason": "permissionDenied", "method": "config/read", "origin": "relay" }));
+    assert_eq!(denied["error"]["data"], json!({ "reason": "permissionDenied", "method": "config/getSettingsSnapshot", "origin": "relay" }));
     phone.request(2, "thread/list", json!({}));
     assert!(phone.response(2).await.get("result").is_some());
 }

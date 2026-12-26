@@ -17,6 +17,7 @@ import dev.dkk115.coy.core.FileDesk
 import dev.dkk115.coy.core.Handed
 import dev.dkk115.coy.core.LocalNetwork
 import dev.dkk115.coy.core.NetworkNews
+import dev.dkk115.coy.core.OwnNetworks
 import dev.dkk115.coy.core.Pairer
 import dev.dkk115.coy.core.Pairing
 import dev.dkk115.coy.core.PhoneFailure
@@ -27,6 +28,8 @@ import dev.dkk115.coy.core.Sources
 import dev.dkk115.coy.core.netOf
 import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.dev.DevDoor
+import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.store.Attaching
 import dev.dkk115.coy.store.Attachments
@@ -56,6 +59,7 @@ import dev.dkk115.coy.telling.stayFor
 import dev.dkk115.coy.telling.veil
 import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.parts.Shots
+import dev.dkk115.coy.ui.settings.Configs
 import dev.dkk115.coy.ui.smallPicture
 import dev.dkk115.coy.words.in24Hours
 import kotlinx.coroutines.CoroutineDispatcher
@@ -92,12 +96,22 @@ open class CoyApp : Application() {
     /** Where files are looked for that the library has to read first. A test has it read them at once. */
     protected open val disk: CoroutineDispatcher get() = Dispatchers.IO
     private val net by lazy { MutableStateFlow(netNow()) }
+    val ownNetworks by lazy { OwnNetworks(this, scope) }
+
+    /** What the way to the computers costs. Over a cable or the phone's hotspot it is nothing, also while the phone itself is on mobile data. */
+    private val toComputers by lazy {
+        combine(net, cores.computers) { net, all ->
+            val there = all.map { it.link }.filterIsInstance<Link.Online>()
+            if (there.isNotEmpty() && there.all { it.from.near }) Net.Free else net
+        }.stateIn(scope, SharingStarted.Eagerly, net.value)
+    }
     val porter: Porter by lazy {
-        Porter(cores, sources, passed, net, scope, { computers.started() }, onLost = { computer, files -> fileTeller.lost(computer, files) })
+        Porter(cores, sources, passed, toComputers, scope, { computers.started() }, onLost = { computer, files -> fileTeller.lost(computer, files) })
     }
     private val connections by lazy { book() }
     val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note) }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
+    val configs by lazy { Configs(scope, cores) }
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
     val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope, porter = porter) }
     private val attachments by lazy { Attachments(filesDir, contentResolver, cores, porter, outbox, scope) }
@@ -235,6 +249,7 @@ open class CoyApp : Application() {
     fun remove(computer: String) {
         porter.forget(computer)
         computers.remove(computer)
+        configs.forget(computer)
         drafts.forget(computer)
         outbox.forget(computer)
         attachments.forget(computer)
@@ -278,9 +293,15 @@ open class CoyApp : Application() {
                     net.value = it
                     porter.heed()
                 },
-                changed = cores::networkChanged,
+                changed = {
+                    cores.networkChanged()
+                    ownNetworks.lookSoon()
+                },
                 reaches = cores::wake,
             )
+        scope.launch { ownNetworks.all.collect(cores::ownNetworks) }
+        scope.launch { toComputers.collect { porter.heed() } }
+        ownNetworks.follow()
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(news, Handler(Looper.getMainLooper()))
     }
 

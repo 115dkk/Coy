@@ -133,8 +133,6 @@ async fn a_relay_write_outside_nodes_relay_methods_changes_nothing() {
         json!({ "path": "desktop.browserPermissions", "value": { "defaults": { "camera": "allow" }, "sites": [] } }),
         json!({ "path": "desktop.browserCookieAutoImport", "value": { "enabled": false, "profileId": "" } }),
         json!({ "path": "desktop.notificationVolume", "value": 10 }),
-        json!({ "path": "desktop.sessionAutoDeleteDays", "value": 0 }),
-        json!({ "path": "desktop.sessionAutoDeleteCheckpoints", "value": false }),
         json!({ "path": "desktop.sessionAutoDeleteCheckpoints", "value": true, "announce": "desktop" }),
         json!({ "path": "desktop.activityRailPins", "value": ["sessions"], "mode": "initializeIfMissing" }),
         json!({ "path": "quotaAutoResume", "value": { "enabled": true } }),
@@ -156,6 +154,10 @@ async fn a_relay_write_outside_nodes_relay_methods_changes_nothing() {
     }
     for edit in [
         json!({ "path": "desktop.keepAwake", "value": true }),
+        // Coy: ADR 0042.
+        json!({ "path": "desktop.sessionAutoDeleteDays", "value": 0 }),
+        json!({ "path": "desktop.sessionAutoDeleteCheckpoints", "value": false }),
+        json!({ "path": "autoMode", "value": { "enabled": true }, "mode": "mergePatch" }),
         json!({ "path": "agent.autoClear.enabled", "value": false }),
         json!({ "path": "desktop.activityRailPins", "value": ["sessions", "agents"] }),
         json!({ "path": "quotaAutoResume", "value": false }),
@@ -207,7 +209,6 @@ async fn session_auto_delete_checkpoints_writes_through_desktop_settings_path() 
         other => panic!("expected invalidParams, got {other:?}"),
     }
     for relay_params in [
-        json!({ "opId": "op-r1", "path": path, "value": true }),
         json!({ "opId": "op-r2", "path": path, "value": true, "announce": "desktop" }),
         json!({ "opId": "op-r3", "path": path, "value": true, "mode": "initializeIfMissing" }),
     ] {

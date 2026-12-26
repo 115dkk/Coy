@@ -2,7 +2,7 @@
 // Runs the Android app's screens on this machine against a core that really runs, with a model that a script plays: starts a task, allows
 // what it asks for, reads the answer and writes again (native/phone/android, RealCoreTest). There is no device in it.
 // Usage: node scripts/phone/app-with-core.mjs --core <coyd> --library <folder of the host's libcoy_phone.so> [--pair] [--pictures <folder>] [-- <gradle options>]
-//   --pair: over the gateway in place of the loopback port. The app reads the code that the core shows, both show the digits, a file goes
+//   --pair: over the gateway in place of the loopback port. The app reads the code that the core shows, the digits that it shows are typed, a file goes
 //   each way and one comes from the agent, and at the end the core throws the phone out. The script plays the pairing screen, as the program
 //   that the core starts for it.
 //   The library: cargo build -p coy-phone --lib in native/phone. ANDROID_HOME as for every build of the app.
@@ -77,7 +77,7 @@ async function model(request, response) {
 
 /**
  * The pairing screen as the core knows it (`screen.rs` of mixdog-reach): lines of JSON in and out. It goes on by itself, writes down what a
- * person would read, and says that the numbers match once the test has compared them.
+ * person would read, and types the digits that the test reads off the app.
  */
 function screen(meeting) {
   return `#!${process.execPath}
@@ -85,17 +85,19 @@ const { existsSync, readFileSync, renameSync, writeFileSync } = require('node:fs
 const at = (name) => ${JSON.stringify(meeting)} + '/' + name;
 const say = (type) => process.stdout.write(JSON.stringify({ type }) + '\\n');
 const leave = (name, text) => { writeFileSync(at(name + '.new'), text); renameSync(at(name + '.new'), at(name)); };
-let compares = false;
+let asked = false;
 setInterval(() => say('alive'), 1000);
 setInterval(() => {
-  if (compares && existsSync(at('verdict'))) { compares = false; say(readFileSync(at('verdict'), 'utf8').trim()); }
+  if (!asked || !existsSync(at('typed'))) return;
+  asked = false;
+  process.stdout.write(JSON.stringify({ type: 'typed', code: readFileSync(at('typed'), 'utf8').trim() }) + '\\n');
 }, 50);
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const told = JSON.parse(line);
   if (told.type === 'look') say('ready');
   if (told.type === 'intro') say('start');
   if (told.type === 'code') leave('invitation', told.invitation);
-  if (told.type === 'compare') { leave('digits', told.code); compares = true; }
+  if (told.type === 'digits') { leave('asked', told.phone.name); asked = true; }
   if (told.type === 'ended') say(told.reason === 'different' ? 'leave' : 'newCode');
   if (told.type === 'paired') say('leave');
   if (told.type === 'bye') process.exit(0);

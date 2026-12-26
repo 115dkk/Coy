@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
+serde_json.workspace = true
 coy-phone-core.workspace = true
 mixdog-app-server-client.workspace = true
 mixdog-protocol.workspace = true

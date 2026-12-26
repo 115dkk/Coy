@@ -25,7 +25,7 @@ use crate::connection::Core;
 use crate::context_size::{ContextSize, SizePicked, context_ink};
 use crate::goal_strip::GoalStrip;
 use crate::mentions::{self, Kind, Mentions};
-use crate::model_picker::{ModelPicker, Parameters, parameters};
+use crate::model_picker::ModelPicker;
 use crate::palette::{Line, Listing, Palette, Pick};
 use crate::plan_line::PlanLine;
 use crate::project::{self, Place};
@@ -116,32 +116,7 @@ impl Running {
     }
 }
 
-/// The route a turn runs on, as the footer shows it: the model, then its effort.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RouteLabel {
-    pub provider: Option<String>,
-    pub model: String,
-    pub effort: Option<String>,
-    /// `None` when the route does not say: then those last chosen for the model hold.
-    pub parameters: Option<Parameters>,
-}
-
-impl RouteLabel {
-    /// From a route value (`agent/getLeadHomeRoute`, a `ModelSelection`): `provider`, `model`, `effort`, `modelParameters`.
-    pub fn from_value(value: &serde_json::Value) -> Option<RouteLabel> {
-        let text = |key: &str| value[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-        Some(RouteLabel { provider: text("provider"), model: text("model")?, effort: text("effort"), parameters: parameters(&value["modelParameters"]) })
-    }
-
-    /// The provider as a person reads it: a custom provider's id is not a name.
-    pub fn provider_name(&self) -> Option<String> {
-        let provider = self.provider.as_deref()?;
-        if provider.starts_with("custom-") {
-            return None;
-        }
-        Some(provider.trim_end_matches("-oauth").to_owned())
-    }
-}
+pub use coy_presentation::settings::routes::RouteLabel;
 
 pub enum ComposerEvent {
     Send(Prompt),
@@ -904,9 +879,10 @@ impl Composer {
         }
     }
 
-    /// The prompts that wait for the running turn, a line each, above the field they can be taken back into.
+    /// The prompts that the agent gets at its next step, a line each, above the field they can be taken back into. One whose provider takes none
+    /// while it works gets them when it has finished.
     fn queue(&self, app: &AppTheme, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let (title, edit) = (t(cx, "Queued"), t(cx, "Edit"));
+        let (title, edit) = (t(cx, "Delivered next"), t(cx, "Edit"));
         let rows = self.queued.iter().enumerate().map(|(index, queued)| {
             let (id, edit) = (queued.id.clone(), edit.clone());
             let line = queued.text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().trim().to_owned();

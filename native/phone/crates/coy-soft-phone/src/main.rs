@@ -30,6 +30,8 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
 
   archive <session>
   unarchive <session>
+  setting <page>          the computer's settings; an empty page name opens the list
+  set <page> <setting> <json>   one change, for example {\"On\":true}
   models                  the picker and the model for new tasks
   set-model <session> --model <provider>/<id> [--effort <effort>]
   list                    the sessions, the most recent first
@@ -54,6 +56,7 @@ For new: [--ultracode on|off] [--model <provider>/<id> [--effort <effort>]]
 --file <mime>=<path>: attach a file to say or new. Repeat for each file.
 --transfer <id>: goes on with the file that was sent under this id. Files need --host.
 --submission <uuid>: the saved name for say or new. A retry uses the same one.
+--own <address>/<prefix>: this device's address in a network that it makes, where the host is looked for. With --host.
 --store: the folder for hosts and the software key (default .coy-soft-phone in your home folder).
 --core: the discovery file of the core, the one of this machine's core when it is not named.";
 
@@ -63,6 +66,7 @@ enum Command {
     Archive(String, bool),
     Say(String, Message),
     New(NewTask),
+    Settings(String, Option<(String, coy_phone_core::SettingChange)>),
     Models,
     SetModel(String, coy_phone_core::ModelChoice),
     Switch(String, bool),
@@ -84,6 +88,7 @@ struct Options {
     host: Option<String>,
     core: Option<String>,
     device: String,
+    own: Vec<coy_phone_core::reach::OwnNetwork>,
     store: Option<PathBuf>,
     action: Action,
 }
@@ -96,6 +101,13 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         Some(value)
     };
     let (core, device) = (option("--core"), option("--device"));
+    let own = match option("--own") {
+        Some(network) => {
+            let (address, prefix) = network.split_once('/')?;
+            vec![coy_phone_core::reach::OwnNetwork { address: address.parse().ok()?, prefix: prefix.parse().ok()?, cable: true }]
+        }
+        None => Vec::new(),
+    };
     let (host, store, name) = (option("--host"), option("--store"), option("--name"));
     if host.is_some() && core.is_some() {
         return None;
@@ -145,6 +157,8 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         _ if name.is_some() => return None,
         _ => Action::Use(match args[..] {
             [action @ ("archive" | "unarchive"), session] => Command::Archive(session.into(), action == "archive"),
+            ["setting", page] => Command::Settings(page.into(), None),
+            ["set", page, setting, change] => Command::Settings(page.into(), Some((setting.into(), serde_json::from_str(change).ok()?))),
             ["models"] => Command::Models,
             ["set-model", session] => Command::SetModel(session.into(), model?),
             ["list"] => Command::List,
@@ -178,7 +192,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             _ => return None,
         }),
     };
-    Some(Options { core, host, action, store: store.map(PathBuf::from), device: name.or(device).unwrap_or_else(|| "Soft phone".into()) })
+    Some(Options { core, host, own, action, store: store.map(PathBuf::from), device: name.or(device).unwrap_or_else(|| "Soft phone".into()) })
 }
 
 #[tokio::main]
@@ -197,7 +211,7 @@ async fn main() -> ExitCode {
 }
 
 async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
-    let Options { core, host, device, store, action } = options;
+    let Options { core, host, device, own, store, action } = options;
     let store = || store.clone().or_else(|| std::env::home_dir().map(|home| home.join(".coy-soft-phone"))).ok_or("name a folder with --store");
     let command = match action {
         Action::Hosts => return direct::list(&store()?),
@@ -206,6 +220,7 @@ async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     };
     let (phone, updates) = if let Some(id) = host {
         let (phone, updates) = direct::connect(&store()?, &id, device)?;
+        phone.set_own_networks(own);
         if let Command::Files(command) = command {
             return files::run(command, phone, updates, store()?).await;
         }
@@ -254,6 +269,27 @@ struct Screen {
 impl Screen {
     async fn run(&mut self, command: Command) -> Result<(), PhoneError> {
         match command {
+            Command::Settings(id, change) => {
+                use coy_phone_core::SettingsRefused;
+                let answer = match change {
+                    Some((key, change)) => self.phone.change_setting(&id, &key, change).await,
+                    None => self.phone.settings_page(&id).await,
+                };
+                let page = answer.map_err(|e| match e {
+                    SettingsRefused::Client(error) => PhoneError::from(error),
+                    other => PhoneError::Refused { code: None, message: format!("{other:?}") },
+                })?;
+                println!("{}\t{}", page.id, page.title.text);
+                for group in page.groups {
+                    if let Some(title) = group.title {
+                        println!("[{}]", title.text);
+                    }
+                    for setting in group.items {
+                        println!("{}\t{}\t{}", setting.id, setting.title.text, serde_json::json!(setting));
+                    }
+                }
+                Ok(())
+            }
             Command::Models => {
                 for provider in self.phone.models().await? {
                     println!("{provider:?}");

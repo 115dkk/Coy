@@ -8,15 +8,31 @@ You need the Android app, for Android 12 and newer, and a desktop build with **S
 
 ## Connect for the first time
 
-1. Put the phone and PC on the same trusted home network. A wired PC is fine. Guest Wi-Fi often keeps devices apart.
+1. Put the phone and PC on the same trusted home network. A wired PC is fine. Guest Wi-Fi often keeps devices apart. If the two have no network in common, use [a USB cable](#over-a-usb-cable).
 2. On the PC, open **Settings → Phone** and choose to connect a phone. On Windows the page opens Coy's port first, before the QR code. If Windows asks about the firewall, allow Coy on your private network, then press **Continue** on the page. You do not need to allow public networks. If Windows does not ask, just continue.
 3. Coy covers all monitors. On Windows it switches to a separate desktop. If you did not ask to connect a phone, press **Esc** to return. Otherwise continue to the QR code. Do not send anyone a picture of it or share your screen while pairing.
 4. Scan the code with Coy on the phone. It lasts two minutes. If the PC changes addresses before a phone uses the code, Coy shows a new one. Scan the new code. If it expires, ask for a new one on the PC.
-5. Compare all six digits on the phone with those on the PC. Confirm **on the PC** only if both numbers match and it is your phone. If they differ, say so and start over. A phone name alone proves nothing.
+5. The phone shows six digits. Type them **on the PC**, with the keyboard or the keypad on the screen, and press **Connect**. The PC does not show them, and after three wrong tries the pairing ends. If your phone shows no digits, somebody else's may have used the code: press **Cancel**. A phone name alone proves nothing.
 
 If Windows locks during pairing, unlock it as usual. If pairing has ended, the running core returns you to your usual desktop.
 
 Pairing turns on phone access. Return to your usual desktop. You can close the desktop window: while access is on and a phone is paired, the core stays up. If you quit the core or restart the PC, start Coy again. Turning access off disconnects all phones but keeps the list for next time.
+
+## Over a USB cable
+
+For a phone and a PC that share no network: a PC in a network that keeps its devices apart, a phone on mobile data, no Wi-Fi at all. The phone makes a network of its own over the cable, and the whole connection goes through it.
+
+1. Plug the phone into the PC with a cable that carries data. Some only charge.
+2. Turn on **USB tethering** on the phone. **Connect with a USB cable** in the app opens the page for it. The switch can be used only while the cable is in.
+3. On the PC, start connecting a phone as above. If the PC is in no network, the QR code appears as soon as the phone is connected. Otherwise a code that is shown is made anew with the new address. Scan it.
+
+Where the PC can tell that it is the phone at the cable that answers, it lets it in without the six digits. Otherwise it asks for them.
+
+Afterwards the phone finds the PC over the cable by itself each time tethering is on, whatever address the PC gets. The same works the other way round without a cable: turn on the phone's hotspot and connect the PC to it.
+
+While tethering is on, Windows may use the phone for the internet as well, and so its mobile data. Turn tethering off when you no longer need it. Windows 10 has no driver for the newer kind of tethering (NCM), which Pixel phones use since the Pixel 6. A VPN on the phone that takes all traffic can keep the app from reaching the PC.
+
+This has yet to be tried with real phones. Tell us if yours does not get through.
 
 ## From another network
 
@@ -41,6 +57,14 @@ Ask for a file in a conversation, for example "send me the APK when it is built"
 An agent cannot send a file that it may not read. Before a file goes that can hold passwords or keys, such as `.env` or a private key, Coy asks you each time. A folder has to be packed into an archive first, and Coy does not look into archives.
 
 The conversation has a card for the files. On the phone they are for, it shows how far each one is, asks before using mobile data and opens a file once it is there. On another phone it only names them.
+
+## Change the PC's settings
+
+Open the app's settings, choose the PC and tap **Settings of this computer**. You can change most of what the PC's own window offers: auto mode, allowed and forbidden commands, ultracode, instructions, agents and their models, MCP servers, skills, plugins, notifications and the general page. A change is saved on the PC at once and counts there as if you had made it in the window.
+
+If something was edited on the PC while you had it open on the phone, Coy keeps the PC's version and says so. Lists such as the allowed commands keep entries that were added on the PC meanwhile.
+
+These stay on the PC: which phones may connect, signing in to a provider, adding a plugin from a folder, and the look of the window. The PC needs the same version of Coy as the app or a newer one.
 
 ## See what is left of your plan
 

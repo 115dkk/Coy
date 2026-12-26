@@ -502,7 +502,7 @@ private fun WorkLine(talk: Talk) {
     }
 }
 
-/** The messages that the agent gets once the running turn is over. */
+/** The messages that the agent gets at its next step. */
 @Composable
 private fun Later(waiting: List<Waiting>) {
     val colors = Coy.colors

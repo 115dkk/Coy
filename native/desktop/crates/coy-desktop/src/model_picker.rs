@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use coy_i18n::Arg;
-pub use coy_presentation::models::{Answers, ModelChoice, Models, Parameters, parameters};
+pub use coy_presentation::models::{Answers, ModelChoice, Models, Parameters};
 use coy_presentation::models::{Card, DAYBREAK, Line, cards, daybreak_name, lines, provider_name, step};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -18,7 +18,6 @@ use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Disableable, Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::{Value, json};
 
 use crate::composer::RouteLabel;
 use crate::fonts;
@@ -28,50 +27,7 @@ use crate::working_mark::WorkingMark;
 
 const DAYBREAK_OFF: &str = "off";
 
-pub fn matches_route(model: &ModelChoice, route: &RouteLabel) -> bool {
-    model.id == route.model && route.provider.as_deref() == Some(model.provider.as_str())
-}
-
-/// What the person chose for a task to run on.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RoutePick {
-    pub provider: String,
-    pub model: String,
-    pub effort: Option<String>,
-    /// `None` leaves them to the core, which takes those last chosen for the model.
-    pub parameters: Option<Parameters>,
-}
-
-impl RoutePick {
-    /// `model`, on the effort in use when it offers that one, else on its own, with the parameters last chosen for it.
-    pub fn of(model: &ModelChoice, in_use: Option<&str>) -> RoutePick {
-        let kept = in_use.filter(|effort| model.efforts.iter().any(|offered| offered == effort)).map(str::to_owned);
-        let effort = kept.or_else(|| model.effort.clone());
-        RoutePick { provider: model.provider.clone(), model: model.id.clone(), effort, parameters: Some(model.parameters.clone()) }
-    }
-
-    /// The route in use, for a call that has to name it; `None` while its provider is not known.
-    pub fn in_use(route: &RouteLabel) -> Option<RoutePick> {
-        Some(RoutePick { provider: route.provider.clone()?, model: route.model.clone(), effort: route.effort.clone(), parameters: route.parameters.clone() })
-    }
-
-    pub fn label(&self) -> RouteLabel {
-        RouteLabel { provider: Some(self.provider.clone()), model: self.model.clone(), effort: self.effort.clone(), parameters: self.parameters.clone() }
-    }
-
-    /// The core's `ModelSelection`.
-    pub fn value(&self) -> Value {
-        let mut route = json!({ "provider": self.provider, "model": self.model });
-        if let Some(effort) = &self.effort {
-            route["effort"] = json!(effort);
-        }
-        // An empty set too: without one the core would take those that another session chose for the model.
-        if let Some(parameters) = &self.parameters {
-            route["modelParameters"] = json!(parameters);
-        }
-        route
-    }
-}
+pub use coy_presentation::settings::routes::{RoutePick, matches_route};
 
 /// The providers' names by their ids.
 pub type Names = Rc<HashMap<String, String>>;

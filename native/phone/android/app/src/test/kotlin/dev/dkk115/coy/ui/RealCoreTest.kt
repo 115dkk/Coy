@@ -103,7 +103,7 @@ class RealCoreTest {
         System.getProperty("coy.pictures")?.let { captureScreenRoboImage(File(it, "real-${++taken}-$name.png").path) }
     }
 
-    /** Where the script and this test meet: the code, the digits, the verdict and the end lie there as files. */
+    /** Where the script and this test meet: the code, the digits and the end lie there as files. */
     private val meeting by lazy { File(System.getProperty("coy.pairing").orEmpty()) }
 
     private fun word(name: String) = File(meeting, name).takeIf { it.exists() }?.readText()?.trim().orEmpty()
@@ -117,10 +117,11 @@ class RealCoreTest {
         settle()
         until("the code") { word("invitation").isNotEmpty() }
         rule.runOnUiThread { app.pairer.read(word("invitation")) }
-        until("the digits") { app.pairer.state.value is Pairing.Comparing && word("digits").isNotEmpty() }
+        until("the digits") { app.pairer.state.value is Pairing.Comparing && word("asked").isNotEmpty() }
         picture("digits")
-        assertEquals("both show the same", word("digits"), (app.pairer.state.value as Pairing.Comparing).code)
-        File(meeting, "verdict").writeText("matches")
+        // Written whole at once: the other side looks for it all the time.
+        val typed = File(meeting, "typed.new").also { it.writeText((app.pairer.state.value as Pairing.Comparing).code) }
+        check(typed.renameTo(File(meeting, "typed")))
         until("the connection") { app.pairer.state.value is Pairing.Done }
         picture("paired")
         rule.onNodeWithText("시작하기").performClick()

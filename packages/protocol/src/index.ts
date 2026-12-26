@@ -10763,7 +10763,9 @@ export const methodTable = {
         "kind": "none"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "Option<AutoModeModelsParams>",
       "result": "JsonValue",
@@ -10781,7 +10783,9 @@ export const methodTable = {
         "kind": "none"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "CommandRulesCheckParams",
       "result": "mixdog_protocol::command_rules::CommandCheck",
@@ -14892,7 +14896,9 @@ export const methodTable = {
         "kind": "none"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "ConfigGetPromptCacheSettingsParams",
       "result": "v2::cache::PromptCacheSettings",
@@ -14912,7 +14918,9 @@ export const methodTable = {
         "kind": "none"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "ConfigGetWhenStoppedParams",
       "result": "v2::stopped::WhenStoppedSettings",
@@ -15425,7 +15433,9 @@ export const methodTable = {
         "kind": "threadOrDomain"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "ConfigSetPromptCacheSettingsParams",
       "result": "v2::cache::PromptCacheSettings",
@@ -15448,7 +15458,9 @@ export const methodTable = {
         "kind": "threadOrDomain"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "ConfigSetWhenStoppedParams",
       "result": "v2::stopped::WhenStoppedSettings",
@@ -16194,7 +16206,8 @@ export const methodTable = {
       },
       "origins": [
         "local",
-        "ssh"
+        "ssh",
+        "relay"
       ],
       "params": "v2::config::ConfigReadParams",
       "result": "v2::config::ConfigReadResponse",

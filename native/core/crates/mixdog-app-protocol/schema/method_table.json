@@ -192,7 +192,9 @@
         "kind": "none"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "Option<AutoModeModelsParams>",
       "result": "JsonValue",
@@ -210,7 +212,9 @@
         "kind": "none"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "CommandRulesCheckParams",
       "result": "mixdog_protocol::command_rules::CommandCheck",
@@ -4321,7 +4325,9 @@
         "kind": "none"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "ConfigGetPromptCacheSettingsParams",
       "result": "v2::cache::PromptCacheSettings",
@@ -4341,7 +4347,9 @@
         "kind": "none"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "ConfigGetWhenStoppedParams",
       "result": "v2::stopped::WhenStoppedSettings",
@@ -4854,7 +4862,9 @@
         "kind": "threadOrDomain"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "ConfigSetPromptCacheSettingsParams",
       "result": "v2::cache::PromptCacheSettings",
@@ -4877,7 +4887,9 @@
         "kind": "threadOrDomain"
       },
       "origins": [
-        "local"
+        "local",
+        "ssh",
+        "relay"
       ],
       "params": "ConfigSetWhenStoppedParams",
       "result": "v2::stopped::WhenStoppedSettings",
@@ -5623,7 +5635,8 @@
       },
       "origins": [
         "local",
-        "ssh"
+        "ssh",
+        "relay"
       ],
       "params": "v2::config::ConfigReadParams",
       "result": "v2::config::ConfigReadResponse",

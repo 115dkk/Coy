@@ -47,6 +47,9 @@ import dev.dkk115.coy.ui.theme.Type
 /** Every button is at least this high, whatever the text. */
 val TouchSize = 48.dp
 
+/** How much is seen of what cannot be pressed now, beside what can. */
+internal const val NOT_NOW = 0.55f
+
 enum class Look { Filled, Tinted, Plain, Bare, Danger }
 
 /** A button gives way a little under the finger. */
@@ -85,7 +88,7 @@ fun Act(
     Row(
         modifier
             .gives(source)
-            .alpha(if (enabled) 1f else 0.55f)
+            .alpha(if (enabled) 1f else NOT_NOW)
             .clip(RoundedCornerShape(12.dp))
             .background(plate)
             .clickable(source, ripple(color = ink), enabled, role = Role.Button, onClick = onClick)

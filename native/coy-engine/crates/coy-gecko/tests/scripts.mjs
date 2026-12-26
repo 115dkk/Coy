@@ -306,7 +306,10 @@ async function start(t, { setup } = {}) {
     const facts = await take('facts', m => !m.loading && m.url === site + path);
     send('visible', { on: true });
     send('focus', { on: true });
-    await wait(200); // Let the compositor build its hit test tree before sending input.
+    // Let the compositor build its hit test tree before sending input. On a busy computer that takes longer than any fixed time, and there is
+    // no tree before there is a picture.
+    for (const until = Date.now() + 4000; Date.now() < until && !messages.some(m => m.type === 'frame');) await wait(10);
+    await wait(200);
     return facts;
   };
   async function end(disconnect = false) {
