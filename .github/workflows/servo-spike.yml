@@ -144,11 +144,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  before-and-after:
+  packed-core:
     if: inputs.core_run != ''
-    name: Gecko before and after a run without the fence (windows)
+    name: Gecko by the packed core (windows)
     runs-on: windows-2022
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # The parts of the bundle come from another run.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -156,48 +162,24 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
-      - name: Download Gecko and build
-        shell: bash
-        run: |
-          node scripts/gecko.mjs unpack "$RUNNER_TEMP/gecko"
-          curl -sSfL -o procmon.zip https://download.sysinternals.com/files/ProcessMonitor.zip
-          mkdir procmon evidence && cd procmon && 7z x -y ../procmon.zip > /dev/null
-          cd ../native/coy-engine
-          cargo build --locked -p coy-gecko --features the-web,trace --target-dir "$RUNNER_TEMP/ct"
-      - name: Before, without the fence, and after
-        shell: pwsh
-        run: |
-          $monitor = Resolve-Path procmon\Procmon64.exe
-          $env:COY_GECKO_DIR = "$env:RUNNER_TEMP\gecko"
-          $exe = "$env:RUNNER_TEMP\ct\debug\coy-gecko.exe"
-          function Record($name, [scriptblock]$work) {
-            Write-Host "== $name"
-            Start-Process $monitor -ArgumentList '/AcceptEula', '/Quiet', '/Minimized', '/BackingFile', "$env:RUNNER_TEMP\$name.pml"
-            Start-Process -Wait $monitor -ArgumentList '/AcceptEula', '/WaitForIdle'
-            & $work 2>&1 | ForEach-Object { "$_" } | Tee-Object "evidence\$name.txt" | Select-String 'coy-probe|did not|could not|passed in|failed in|^. (pass|fail)' | ForEach-Object { Write-Host $_ }
-            Write-Host "ended with $LASTEXITCODE"
-            Start-Process -Wait $monitor -ArgumentList '/AcceptEula', '/Terminate'
-            foreach ($place in "$env:APPDATA\Coy", "$env:LOCALAPPDATA\Coy", "$env:LOCALAPPDATA\Mozilla", "$env:APPDATA\Mozilla", "$env:USERPROFILE\AppData\LocalLow\Mozilla") {
-              Write-Host "$place"; Get-ChildItem -Recurse -Force $place -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
-            }
-            reg query HKCU\Software\Mozilla /s 2>$null | Write-Host
-          }
-          $steps = '[["go","https://example.com/"],["wait",6000],["shot","page"]]'
-          Record 'before' { & $exe --trial "$env:LOCALAPPDATA\Temp\one\engine" $steps }
-          Record 'without' { node --test --test-name-pattern='An empty profile at rest' native/coy-engine/crates/coy-gecko/tests/scripts.mjs }
-          Record 'after' { & $exe --trial "$env:LOCALAPPDATA\Temp\two\engine" $steps }
-          $env:COY_SELF_TEST_STEPS = 'reach'
-          Record 'self' { & $exe --self-test "$env:RUNNER_TEMP\self" }
-          foreach ($name in 'before', 'without', 'after') {
-            Start-Process -Wait $monitor -ArgumentList '/AcceptEula', '/Quiet', '/OpenLog', "$env:RUNNER_TEMP\$name.pml", '/SaveAs', "$env:RUNNER_TEMP\$name.csv"
-            Select-String -Path "$env:RUNNER_TEMP\$name.csv" -Pattern '"(firefox|coy-gecko)\.exe"' -Raw | Set-Content "evidence\$name.csv"
-          }
-          Compress-Archive evidence\* evidence.zip
-          exit 0
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: gecko-before-and-after
-          path: evidence.zip
-          if-no-files-found: ignore
-          retention-days: 7
+          name: pre-release-win32-x64
+          path: core-archive
+          run-id: ${{ inputs.core_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: engine-win32-x64
+          path: engine
+          run-id: ${{ inputs.core_run }}
+          github-token: ${{ github.token }}
+      - name: Build coy-gecko anew
+        run: cd native/coy-engine && cargo build --locked -p coy-gecko --target-dir "$RUNNER_TEMP/ct"
+      - name: Open a page of the web with it
+        run: |
+          mkdir -p dist/core
+          tar -xzf core-archive/coy-core-*-win32-x64.tar.gz -C dist/core
+          cp -r engine dist/core/native-tools/engine
+          cp "$RUNNER_TEMP/ct/debug/coy-gecko.exe" dist/core/native-tools/engine/
+          node scripts/check-bundle-gecko.mjs --bundle dist

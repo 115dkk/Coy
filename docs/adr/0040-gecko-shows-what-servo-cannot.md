@@ -34,6 +34,12 @@ A trial has settled what was open: Mozilla's build of Gecko, unchanged, does all
     (`scripts/gecko.mjs`), and the pull request with them tries it on both systems. It does not open that pull request by itself: one that a workflow
     has opened with GitHub's own token starts no checks.
 
+## Found on the way
+
+- **On Windows Gecko needs two empty folders** (2026-12-26). It makes `Coy\Gecko engine` below both kinds of the person's application data before anything else. Behind the fence it may not, and then it neither ends nor opens a window. The self test did not notice, because the tests of the scripts had run on the same computer before, without the fence. Now `coy-gecko` makes both, the setup takes them away, and the self test goes first.
+- **Gecko may not look into the folders above its own there,** since Coy's data are closed to it. It asks for their names a few times, is refused, and starts all the same.
+- **A link that a page may not follow does not cost the page.** Gecko sometimes took the proxy's empty answer for a fault of the page, and the page gave way to an empty one. The scripts keep the page now.
+
 ## Considered
 
 - _A build of our own with a patch for the pipes._ It would let Gecko behind the whole fence of ADR 0029 on Windows. It costs the upkeep of decision 1. If what decision 7 leaves open turns out to be too much, this is the way, and the scripts stay as they are.

@@ -164,7 +164,7 @@ impl Setup {
             work.take_away().map_err(not_taken_away).map_err(|failure| self.who_runs(failure))?;
         }
         step("the versions are gone");
-        self.places.leftovers.iter().try_for_each(|path| remove(path).map_err(deleting(path)))?;
+        self.take_leftovers()?;
         let mut left = self.forget_the_data(with_data)?;
         step("the data are gone");
         for key in [&self.places.notifications, &self.places.entry].into_iter().flatten() {
@@ -180,6 +180,13 @@ impl Setup {
         }
         left.folder = what_is_left(home.root());
         Ok(left)
+    }
+
+    /// What Coy has put elsewhere while it ran. Some of it lies in the folder that is this person's part of a shared Coy, which goes if it is empty then.
+    fn take_leftovers(&self) -> Result<(), Failure> {
+        self.places.leftovers.iter().try_for_each(|path| remove(path).map_err(deleting(path)))?;
+        self.places.part.iter().for_each(|part| drop(fs::remove_dir(part)));
+        Ok(())
     }
 
     /// This Coy does not start any more when the person signs in.
@@ -207,7 +214,7 @@ impl Setup {
         self.starts_no_more(&home.join(STARTER))?;
         // A Coy that this person has for themselves alone goes on with these.
         if !self.has_its_own() {
-            self.places.leftovers.iter().try_for_each(|path| remove(path).map_err(deleting(path)))?;
+            self.take_leftovers()?;
             self.places.notifications.iter().try_for_each(|key| self.system.remove_key(key).map_err(deleting(Path::new(key))))?;
         }
         Ok(Left { folder: what_is_left(home), ..self.forget_the_data(with_data)? })

@@ -262,6 +262,10 @@ fn removing_takes_the_persons_part_and_leaves_that_of_the_others() {
     let person = Home::at(both.all().places.home.root()).with_part(both.trial.root.join("part"));
     person.arrived(&v("0.1.0-pre.2")).unwrap();
     person.window_lock().unwrap();
+    // On Windows Gecko has an empty folder in there.
+    let for_gecko = both.trial.root.join("part").join("Gecko engine");
+    std::fs::create_dir(&for_gecko).unwrap();
+    both.trial.setup.places.leftovers.push(for_gecko);
     let other = Home::at(person.root()).with_part(both.trial.root.join("part of another"));
     other.arrived(&v("0.1.0-pre.2")).unwrap();
     both.agrees();

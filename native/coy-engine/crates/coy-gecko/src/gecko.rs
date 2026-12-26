@@ -106,17 +106,26 @@ fn install(gecko: &Path) -> io::Result<(PathBuf, fs::File)> {
 #[cfg(any(windows, test))]
 const NAMED: [&str; 2] = ["Coy", "Gecko engine"];
 
-/// On Windows Gecko makes a folder with these names below the person's application data before anything else, and behind the fence it may not. It does
-/// not end then, and does not open our window either: it stands still. An empty folder is enough, because what it keeps goes into the profile. The
-/// setup takes it away with Coy.
+/// On Windows Gecko makes folders with these names below both kinds of the person's application data before anything else, and behind the fence it may
+/// not. It does not end then, and does not open our window either: it stands still. Empty ones are enough, because what it keeps goes into the profile.
+/// The setup takes them away with Coy.
 #[cfg(windows)]
 fn application_data() -> io::Result<()> {
+    use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_RoamingAppData};
+    [FOLDERID_RoamingAppData, FOLDERID_LocalAppData]
+        .iter()
+        .try_for_each(|id| fs::create_dir_all(NAMED.iter().fold(known_folder(id)?, |folder, name| folder.join(name))))
+}
+
+/// Gecko asks Windows for them as well, and not the environment.
+#[cfg(windows)]
+fn known_folder(id: &windows_sys::core::GUID) -> io::Result<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::System::Com::CoTaskMemFree;
-    use windows_sys::Win32::UI::Shell::{FOLDERID_RoamingAppData, SHGetKnownFolderPath};
+    use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
     let mut found = std::ptr::null_mut();
-    // SAFETY: the id is a constant, no token means this process's own person, and the output is a writable pointer.
-    let answer = unsafe { SHGetKnownFolderPath(&FOLDERID_RoamingAppData, 0, std::ptr::null_mut(), &raw mut found) };
+    // SAFETY: the id is borrowed, no token means this process's own person, and the output is a writable pointer.
+    let answer = unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &raw mut found) };
     let folder = (answer == 0).then(|| {
         // SAFETY: on success this is a text that ends with a zero.
         let text = unsafe { std::slice::from_raw_parts(found, (0..).take_while(|&at| *found.add(at) != 0).count()) };
@@ -124,8 +133,7 @@ fn application_data() -> io::Result<()> {
     });
     // SAFETY: the caller gives the memory back whatever the answer is, and null is nothing to give back.
     unsafe { CoTaskMemFree(found.cast()) };
-    let folder = folder.ok_or_else(|| io::Error::other(format!("the person's application data are nowhere: {answer:#x}")))?;
-    fs::create_dir_all(NAMED.iter().fold(folder, |folder, name| folder.join(name)))
+    folder.ok_or_else(|| io::Error::other(format!("the person's application data are nowhere: {answer:#x}")))
 }
 
 fn frames(profile: &Path) -> io::Result<PathBuf> {
