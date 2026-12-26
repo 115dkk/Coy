@@ -6,6 +6,7 @@
 //! not an AppContainer, which Windows would cut off from `localhost`.
 #[cfg(feature = "around")]
 mod around;
+pub mod child;
 mod entries;
 mod grounds;
 mod lure;

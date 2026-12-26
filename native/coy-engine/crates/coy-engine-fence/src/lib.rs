@@ -117,3 +117,9 @@ pub fn enter_around(grounds: &Grounds, program: &std::path::Path) -> Result<(), 
 /// `program` behind the fence, or behind a part of it, until it ends: gives the code that it ends with. It may start others.
 #[cfg(all(windows, feature = "around"))]
 pub use system::{How, around, held};
+
+#[cfg(windows)]
+pub use system::child::{Child, start_child};
+/// A second engine starts processes of its own. The one on Linux enters just before it becomes the program.
+#[cfg(target_os = "linux")]
+pub use system::enter_child;
