@@ -219,7 +219,7 @@ impl Proxy {
             remote.write_all(&out)?;
             upload = length.unwrap_or(Upload::Bytes(0));
         }
-        relay(client, remote, upload, idle)
+        relay(client, remote, upload, &Progress::new(idle, Duration::from_secs(60)))
     }
 }
 
@@ -306,43 +306,102 @@ fn chunks(input: &mut impl BufRead, out: &mut impl Write) -> io::Result<()> {
 
 /// A download can keep the connection busy without the client sending another byte, and conversely for an upload.
 struct Progress {
-    last: Mutex<Instant>,
+    times: Mutex<Times>,
     idle: Duration,
+    grace: Duration,
+}
+
+struct Times {
+    last: Instant,
+    fin: Option<Instant>,
+    #[cfg(test)]
+    bytes: usize,
 }
 
 impl Progress {
-    fn transfer(&self, mut attempt: impl FnMut() -> io::Result<usize>) -> io::Result<usize> {
+    fn new(idle: Duration, grace: Duration) -> Self {
+        Self {
+            times: Mutex::new(Times {
+                last: Instant::now(),
+                fin: None,
+                #[cfg(test)]
+                bytes: 0,
+            }),
+            idle,
+            grace,
+        }
+    }
+
+    fn left(&self) -> io::Result<Duration> {
+        let times = self.times.lock().map_err(|_| io::ErrorKind::Other)?;
+        let idle = self.idle.saturating_sub(times.last.elapsed());
+        // A FIN can arrive while the other thread is already waiting. Never sleep through its entire grace period.
+        let grace = times.fin.map_or(self.grace, |at| self.grace.saturating_sub(at.elapsed()));
+        let left = idle.min(grace);
+        if left.is_zero() { Err(io::ErrorKind::TimedOut.into()) } else { Ok(left) }
+    }
+
+    fn transfer(&self, mut attempt: impl FnMut() -> io::Result<usize>, mut wait: impl FnMut(Duration) -> io::Result<()>) -> io::Result<usize> {
         loop {
+            let left = self.left()?;
             match attempt() {
                 Ok(0) => return Ok(0),
                 Ok(n) => {
-                    let mut last = self.last.lock().map_err(|_| io::ErrorKind::Other)?;
-                    *last = Instant::now();
+                    let mut times = self.times.lock().map_err(|_| io::ErrorKind::Other)?;
+                    times.last = Instant::now();
+                    #[cfg(test)]
+                    {
+                        times.bytes += n;
+                    }
                     return Ok(n);
                 }
-                Err(error) => {
-                    if !matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
-                        || self.last.lock().map_err(|_| io::ErrorKind::Other)?.elapsed() >= self.idle
-                    {
-                        return Err(error);
-                    }
-                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => wait(left)?,
+                Err(error) => return Err(error),
             }
         }
     }
 }
 
-struct Flow<'a, S>(&'a Progress, S);
+// Winsock considers a socket indeterminate after an I/O timeout. Time out the wait, never the transfer.
+fn wait(stream: &TcpStream, read: bool, left: Duration) -> io::Result<()> {
+    let ms = left.as_millis().clamp(1, i32::MAX as u128) as i32;
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Networking::WinSock::{POLLRDNORM, POLLWRNORM, WSAGetLastError, WSAPOLLFD, WSAPoll};
+        let mut fd = WSAPOLLFD { fd: stream.as_raw_socket() as _, events: if read { POLLRDNORM } else { POLLWRNORM }, revents: 0 };
+        // SAFETY: fd is one writable entry and stream owns its socket throughout the wait.
+        unsafe {
+            if WSAPoll(&raw mut fd, 1, ms) < 0 {
+                return Err(io::Error::from_raw_os_error(WSAGetLastError()));
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        let mut fd = libc::pollfd { fd: stream.as_raw_fd(), events: if read { libc::POLLIN } else { libc::POLLOUT }, revents: 0 };
+        // SAFETY: fd is one writable entry and stream owns its descriptor throughout the wait.
+        if unsafe { libc::poll(&raw mut fd, 1, ms) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
 
-impl<S: Read> Read for Flow<'_, S> {
+struct Flow<'a>(&'a Progress, &'a TcpStream);
+
+impl Read for Flow<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.0.transfer(|| self.1.read(bytes))
+        let stream = self.1;
+        self.0.transfer(|| self.1.read(bytes), |left| wait(stream, true, left))
     }
 }
 
-impl<S: Write> Write for Flow<'_, S> {
+impl Write for Flow<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.transfer(|| self.1.write(bytes))
+        let stream = self.1;
+        self.0.transfer(|| self.1.write(bytes), |left| wait(stream, false, left))
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -356,6 +415,7 @@ impl Upload {
         match self {
             Self::Tunnel => {
                 io::copy(&mut input, &mut out)?;
+                progress.times.lock().map_err(|_| io::ErrorKind::Other)?.fin = Some(Instant::now());
                 remote.shutdown(Shutdown::Write)
             }
             // The length or the last chunk ends a request. A FIN here would tell some servers the client has gone away.
@@ -371,19 +431,20 @@ impl Upload {
 }
 
 /// Keep the bytes that arrived with the headers. A server may answer before the upload is done.
-fn relay(client: BufReader<TcpStream>, remote: TcpStream, upload: Upload, idle: Duration) -> io::Result<()> {
-    let progress = Progress { last: Mutex::new(Instant::now()), idle };
+fn relay(client: BufReader<TcpStream>, remote: TcpStream, upload: Upload, progress: &Progress) -> io::Result<()> {
+    client.get_ref().set_nonblocking(true)?;
+    remote.set_nonblocking(true)?;
     let to_client = client.get_ref();
     std::thread::scope(|scope| {
         if !matches!(upload, Upload::Bytes(0)) {
             std::thread::Builder::new().spawn_scoped(scope, || {
-                let input = client.buffer().chain(Flow(&progress, to_client));
-                if upload.send(input, &remote, &progress).is_err() {
+                let input = client.buffer().chain(Flow(progress, to_client));
+                if upload.send(input, &remote, progress).is_err() {
                     let _ = remote.shutdown(Shutdown::Both);
                 }
             })?;
         }
-        let result = io::copy(&mut Flow(&progress, &remote), &mut Flow(&progress, to_client));
+        let result = io::copy(&mut Flow(progress, &remote), &mut Flow(progress, to_client));
         let _ = to_client.shutdown(Shutdown::Both);
         let _ = remote.shutdown(Shutdown::Both);
         result.map(drop)
@@ -508,36 +569,46 @@ mod tests {
             }
         }
 
-        let progress = Progress { last: Mutex::new(Instant::now() - WAIT), idle: WAIT };
+        let progress = Progress::new(WAIT, WAIT);
         let mut writer = Pausing::default();
-        Flow(&progress, &mut writer).write_all(b"abc").unwrap();
+        let mut bytes = &b"abc"[..];
+        while !bytes.is_empty() {
+            let n = progress.transfer(|| writer.write(bytes), |_| Ok(())).unwrap();
+            bytes = &bytes[n..];
+        }
         assert_eq!(writer.bytes, b"abc");
     }
 
     #[test]
-    fn a_timeout_in_one_direction_checks_the_last_byte_in_the_other() {
-        let past = Instant::now() - WAIT;
-        let progress = Progress { last: Mutex::new(past), idle: WAIT };
-        let mut incoming = Flow(&progress, &b"response"[..]);
-        let mut calls = 0;
-        let read = progress.transfer(|| {
-            calls += 1;
-            if calls == 1 {
-                incoming.read_exact(&mut [0; 8])?;
-                Err(io::ErrorKind::TimedOut.into())
-            } else {
-                Ok(1)
-            }
-        });
-        assert_eq!(read.unwrap(), 1);
-        assert_eq!(calls, 2);
-        *progress.last.lock().unwrap() = past;
-        assert_eq!(progress.transfer(|| Err(io::ErrorKind::WouldBlock.into())).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    fn a_wait_rechecks_the_shared_deadline_before_retrying() {
+        let progress = Progress::new(WAIT, WAIT);
+        let mut ready = false;
+        let result = progress.transfer(
+            || {
+                if ready {
+                    return Ok(1);
+                }
+                ready = true;
+                Err(io::ErrorKind::WouldBlock.into())
+            },
+            |_| {
+                progress.times.lock().unwrap().last = Instant::now() - WAIT;
+                Ok(())
+            },
+        );
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn a_socket_timeout_is_final_even_when_the_other_direction_is_busy() {
+        let progress = Progress::new(WAIT, WAIT);
+        let result = progress.transfer(|| Err(io::ErrorKind::TimedOut.into()), |_| panic!("retried a socket timeout"));
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
     }
 
     #[test]
     fn only_a_tunnel_sends_a_fin_after_the_upload() {
-        let progress = Progress { last: Mutex::new(Instant::now()), idle: WAIT };
+        let progress = Progress::new(WAIT, WAIT);
         for (upload, body) in [(Upload::Bytes(3), &b"abc"[..]), (Upload::Chunks, &b"3\r\nabc\r\n0\r\n\r\n"[..]), (Upload::Tunnel, &b"abc"[..])] {
             let (remote, mut server) = pair();
             let tunnel = matches!(upload, Upload::Tunnel);
@@ -556,6 +627,38 @@ mod tests {
     }
 
     #[test]
+    fn relay_counts_the_read_and_write_of_each_byte_in_both_directions() {
+        let (socket, mut client) = pair();
+        let (remote, mut server) = pair();
+        let progress = Progress::new(WAIT, WAIT);
+        std::thread::scope(|scope| {
+            let handle = scope.spawn(|| relay(BufReader::new(socket), remote, Upload::Tunnel, &progress));
+            client.write_all(b"up").unwrap();
+            server.read_exact(&mut [0; 2]).unwrap();
+            server.write_all(b"down").unwrap();
+            client.read_exact(&mut [0; 4]).unwrap();
+            server.shutdown(Shutdown::Write).unwrap();
+            handle.join().unwrap().unwrap();
+        });
+        assert_eq!(progress.times.lock().unwrap().bytes, 12);
+    }
+
+    #[test]
+    fn a_server_that_ignores_fin_cannot_keep_a_tunnel() {
+        let (socket, client) = pair();
+        let (remote, mut server) = pair();
+        client.shutdown(Shutdown::Write).unwrap();
+        std::thread::scope(|scope| {
+            let handle = scope.spawn(move || relay(BufReader::new(socket), remote, Upload::Tunnel, &Progress::new(WAIT, Duration::from_millis(100))));
+            assert_eq!(server.read(&mut [0]).unwrap(), 0);
+            // Keep the server open. A short grace period stands in for the minute in production.
+            let mut reply = Vec::new();
+            (&client).read_to_end(&mut reply).unwrap();
+            assert_eq!(handle.join().unwrap().unwrap_err().kind(), io::ErrorKind::TimedOut);
+        });
+    }
+
+    #[test]
     fn the_tunnel_keeps_the_bytes_read_ahead_and_the_reply_after_a_fin() {
         let (socket, mut client) = pair();
         let (remote, mut server) = pair();
@@ -565,7 +668,7 @@ mod tests {
         client.write_all(b"bc").unwrap();
         client.shutdown(Shutdown::Write).unwrap();
         std::thread::scope(|scope| {
-            let handle = scope.spawn(move || relay(reader, remote, Upload::Tunnel, WAIT));
+            let handle = scope.spawn(move || relay(reader, remote, Upload::Tunnel, &Progress::new(WAIT, WAIT)));
             let mut received = Vec::new();
             server.read_to_end(&mut received).unwrap();
             assert_eq!(received, b"abc");
