@@ -495,6 +495,7 @@ tree-sitter-javascript = "0.25"
 unicode-ident = "1"
 aes = "0.8.4"
 md-5 = "0.10.6"
+lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "xz"] }
 tar = { version = "0.4.45", default-features = false } # the Open XML validator tarball reader
 portable-pty = "0.9.0"
 vte = "0.14.1"
