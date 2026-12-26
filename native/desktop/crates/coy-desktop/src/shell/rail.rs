@@ -99,12 +99,13 @@ impl Shell {
         });
         // It follows the tab that is shown, whatever has changed that.
         let told = cx.observe_self(move |this, cx| {
+            let field = this.tabs.get(this.active).map(|tab| tab.composer.entity_id());
             let (folder, visible) = (this.folder_shown(), this.page == Page::Sessions && this.gate.is_none() && this.wizard.is_none());
             let bench = this.bench.clone();
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, cx| {
                     bench.update(cx, |bench, cx| {
-                        bench.set_folder(folder, window, cx);
+                        bench.set_folder(folder, field, window, cx);
                         bench.set_visible(visible, window, cx);
                     });
                 });
