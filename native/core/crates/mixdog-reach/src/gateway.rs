@@ -82,12 +82,21 @@ use crate::talk;
 use crate::talk::Heard as Hears;
 use crate::talk::Said;
 use crate::talk::Talks;
+use mixdog_app_protocol::v2::reach::{ReachOutside, ReachOutsideSettings, ReachOutsideState, ReachWays};
+use mixdog_reach_way::Way;
+
+mod outside;
 
 /// The gateway's bounds and times. The defaults are the product's; a test shortens what it would have to wait for.
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// Bounded Linux routing table reads. Without a lane, no router is selected on Linux.
+    pub route_io: Option<mixdog_rt::InteractiveIo>,
     /// The addresses the port is opened at: all of the machine, IPv4 and IPv6.
     pub bind: Vec<IpAddr>,
+    /// Exercise the outside policy with a real loopback socket.
+    #[cfg(feature = "test-support")]
+    pub outside_loopback: bool,
     /// Sockets that have not proved a key, in all and from one address.
     pub strangers: usize,
     pub strangers_of_one: usize,
@@ -116,7 +125,10 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            route_io: None,
             bind: vec![std::net::Ipv4Addr::UNSPECIFIED.into(), std::net::Ipv6Addr::UNSPECIFIED.into()],
+            #[cfg(feature = "test-support")]
+            outside_loopback: false,
             strangers: 32,
             strangers_of_one: 4,
             enter_within: Duration::from_secs(10),
@@ -198,6 +210,8 @@ pub enum ReachError {
     Name,
     #[error("a port is a number from {LOWEST_PORT} to 65535")]
     Port,
+    #[error("expected auto, forward <port> or fixed <address>:<port>")]
+    Way,
     #[error("the theme or the locale is not a name")]
     Look,
     #[error("the port cannot change while a phone is being paired")]
@@ -242,6 +256,7 @@ const MOST_SOCKETS: usize = 4;
 
 /// One phone's connection, from its entry until its socket is cut.
 struct Connection {
+    outside: bool,
     generation: u64,
     id: ConnectionId,
     peer_id: String,
@@ -252,6 +267,7 @@ struct Connection {
 
 /// One phone's connection for a file, until its stream is dropped.
 struct Filing {
+    outside: bool,
     generation: u64,
     association: AssociationId,
     end: CancellationToken,
@@ -280,6 +296,7 @@ struct UnderWay {
 
 struct Live {
     settings: Settings,
+    opening: outside::Status,
     settings_problem: Option<Problem>,
     phones: Vec<Phone>,
     standing: Standing,
@@ -317,6 +334,8 @@ pub(crate) struct Inner {
     want: watch::Sender<Want>,
     heard: watch::Sender<Heard>,
     state: watch::Sender<ReachState>,
+    ways: watch::Sender<ReachWays>,
+    route: watch::Sender<Option<outside::Route>>,
     interfaces: watch::Sender<Vec<(IpAddr, u8)>>,
     strangers: Strangers,
     seen: Notify,
@@ -327,6 +346,7 @@ pub(crate) struct Inner {
 pub struct Gateway {
     inner: Arc<Inner>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    routing: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Drop for Gateway {
@@ -353,6 +373,7 @@ impl Gateway {
         let want = Want { port: settings.enabled.then_some(settings.port), again: 0 };
         let live = Live {
             settings,
+            opening: outside::Status::default(),
             settings_problem,
             host: host.filter(|_| !phones.is_empty()),
             phones,
@@ -388,12 +409,15 @@ impl Gateway {
             want: watch::Sender::new(want),
             heard: watch::Sender::new(Heard::default()),
             state: watch::Sender::new(state),
+            ways: watch::Sender::new(ReachWays { ways: Vec::new() }),
+            route: watch::Sender::new(None),
             seen: Notify::new(),
             stop: CancellationToken::new(),
         });
         let listening = mixdog_rt::spawn("reach.listen", TaskClass::Control, keep_listening(Arc::clone(&inner)));
         let noting = mixdog_rt::spawn("reach.seen", TaskClass::Work, keep_noting(Arc::clone(&inner)));
-        Self { inner, tasks: Mutex::new(vec![listening, noting]) }
+        let routing = mixdog_rt::spawn("reach.outside", TaskClass::Work, outside::keep(Arc::clone(&inner)));
+        Self { inner, tasks: Mutex::new(vec![listening, noting]), routing: Mutex::new(Some(routing)) }
     }
 
     /// `reach/read`.
@@ -408,24 +432,40 @@ impl Gateway {
 
     /// `reach/write`.
     pub async fn write(&self, enabled: Option<bool>, port: Option<u16>) -> Result<ReachState, ReachError> {
+        self.configure(enabled, port, None).await
+    }
+
+    pub async fn configure(&self, enabled: Option<bool>, port: Option<u16>, outside: Option<ReachOutsideSettings>) -> Result<ReachState, ReachError> {
+        if outside.as_ref().is_some_and(|o| Way::parse(&o.way).is_none()) {
+            return Err(ReachError::Way);
+        }
         if port.is_some_and(|port| port < LOWEST_PORT) {
             return Err(ReachError::Port);
         }
         let _turn = self.inner.settings_turn().await?;
         let (settings, previous) = {
             let live = self.inner.live();
-            let settings = Settings { enabled: enabled.unwrap_or(live.settings.enabled), port: port.unwrap_or(live.settings.port) };
+            let settings = Settings {
+                enabled: enabled.unwrap_or(live.settings.enabled),
+                port: port.unwrap_or(live.settings.port),
+                outside: outside.or_else(|| live.settings.outside.clone()),
+            };
             if live.pairing.is_some() && settings.port != live.settings.port {
                 return Err(ReachError::PairingUnderWay);
             }
-            (settings, live.settings)
+            (settings, live.settings.clone())
         };
-        let disabling = previous.enabled && !settings.enabled;
+        let disabling = previous.enabled && !settings.enabled || previous.outside_on() && !settings.outside_on();
         if disabling {
             // A simultaneous port change still needs a successful write.
-            self.inner.apply(Settings { enabled: false, ..previous });
+            let mut safe = previous;
+            safe.enabled &= settings.enabled;
+            if settings.outside.as_ref().is_some_and(|o| !o.on) {
+                safe.outside.clone_from(&settings.outside);
+            }
+            self.inner.apply(safe);
         }
-        if let Err(detail) = self.inner.core.store_settings(settings).await {
+        if let Err(detail) = self.inner.core.store_settings(settings.clone()).await {
             if disabling {
                 let mut live = self.inner.live();
                 live.settings_problem = Some(Problem { reason: PhonesProblem::SettingsUnwritten, detail: detail.clone() });
@@ -572,6 +612,10 @@ impl Gateway {
         }
         self.inner.flush().await;
         self.inner.publish();
+        let routing = self.routing.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(task) = routing {
+            let _ = task.await;
+        }
     }
 }
 
@@ -655,6 +699,7 @@ fn state_of(live: &Live, listener: &Listener) -> ReachState {
     ReachState {
         enabled: live.settings.enabled,
         port: live.settings.port,
+        outside: outside::state(live, listener),
         listener: listener.clone(),
         phones: phones.collect(),
         // A removal not yet on disk can be undone by a restart. Never hide it behind a settings error.
@@ -688,7 +733,12 @@ impl Inner {
     }
 
     fn publish_of(&self, live: &Live) {
-        let state = state_of(live, &self.heard.borrow().listener);
+        let heard = self.heard.borrow();
+        let route = outside::route(live, &heard);
+        self.route.send_if_modified(|prev| std::mem::replace(prev, route) != *prev);
+        let state = state_of(live, &heard.listener);
+        let ways = outside::ways(&state, &self.interfaces.borrow());
+        self.ways.send_if_modified(|prev| std::mem::replace(prev, ways) != *prev);
         self.state.send_if_modified(|last| {
             let holds = |s: &ReachState| s.enabled && !s.phones.is_empty();
             if holds(last) != holds(&state) {
@@ -729,10 +779,18 @@ impl Inner {
         if live.settings_problem.take().is_none() && live.settings == settings {
             return;
         }
+        if live.settings.port != settings.port || live.settings.outside != settings.outside || live.settings.enabled != settings.enabled {
+            live.opening = outside::Status::default();
+        }
         live.settings = settings;
-        if !settings.enabled {
+        if !live.settings.enabled {
             live.close(|_| true, CloseCode::GoingAway);
             live.cut_files(|_| true);
+        } else if !live.settings.outside_on() {
+            live.close(|connection| connection.outside, CloseCode::GoingAway);
+            for file in live.files.iter().filter(|f| f.outside) {
+                file.end.cancel();
+            }
         }
         self.steer(&mut live, false);
         self.publish_of(&live);
@@ -877,7 +935,15 @@ impl Inner {
     /// before with the same key takes its old place.
     pub(crate) async fn add(&self, key: &PublicKey, name: &str, model: &str) -> Result<AssociationId, ReachError> {
         let id = AssociationId::random().map_err(|error| ReachError::Storage(error.to_string()))?;
-        let phone = Phone { id: id.clone(), key: key.clone(), name: name.to_owned(), model: model.to_owned(), paired_at: now_ms(), last_seen_at: None };
+        let phone = Phone {
+            id: id.clone(),
+            key: key.clone(),
+            name: name.to_owned(),
+            model: model.to_owned(),
+            paired_at: now_ms(),
+            last_seen_at: None,
+            last_came_at: None,
+        };
         let _turn = self.turn().await?;
         let (phones, set_aside, removals) = {
             let live = self.live();
@@ -901,8 +967,8 @@ impl Inner {
     /// A phone was paired, so access goes on. When the setting cannot be stored it is on until the core ends.
     pub(crate) async fn enable(&self) {
         let Ok(_turn) = self.settings_turn().await else { return };
-        let settings = Settings { enabled: true, ..self.live().settings };
-        let failed = self.core.store_settings(settings).await.err();
+        let settings = Settings { enabled: true, ..self.live().settings.clone() };
+        let failed = self.core.store_settings(settings.clone()).await.err();
         self.apply(settings);
         if let Some(detail) = failed {
             let mut live = self.live();
@@ -912,8 +978,11 @@ impl Inner {
     }
 
     /// The configuration for a client that dials for `alpn`, while that is open.
-    fn open_for(&self, alpn: Alpn, tls: &Tls) -> Option<Arc<mixdog_reach_wire::rustls::ServerConfig>> {
+    fn open_for(&self, alpn: Alpn, tls: &Tls, outside: bool) -> Option<Arc<mixdog_reach_wire::rustls::ServerConfig>> {
         let live = self.live();
+        if outside && (alpn == Alpn::Pairing || !live.settings.outside_on()) {
+            return None;
+        }
         match alpn {
             Alpn::Phone => live.is_open_to_phones().then(|| Arc::clone(&tls.phones)),
             Alpn::Files => live.is_open_to_phones().then(|| Arc::clone(&tls.files)),
@@ -923,12 +992,16 @@ impl Inner {
 
     /// A phone whose key the handshake proved goes to the hub, if it is still wanted. From the question to the entry in
     /// `connections` nobody else has the lock.
-    fn let_in(self: &Arc<Self>, key: &PublicKey, read: WsRead<PhoneStream>, write: WsWrite<PhoneStream>, cut: CancellationToken) {
+    fn let_in(self: &Arc<Self>, outside: bool, key: &PublicKey, read: WsRead<PhoneStream>, write: WsWrite<PhoneStream>, cut: CancellationToken) {
         let accepted = {
             let mut live = self.live();
             let live = &mut *live;
             let digest = key.digest();
-            let known = if live.is_open_to_phones() { live.phones.iter_mut().find(|phone| phone.has_key(&digest)) } else { None };
+            let known = if live.is_open_to_phones() && (!outside || live.settings.outside_on()) {
+                live.phones.iter_mut().find(|phone| phone.has_key(&digest))
+            } else {
+                None
+            };
             let Some(phone) = known else {
                 tracing::info!("a phone that was removed or shut out while it connected is not let in");
                 return;
@@ -962,7 +1035,7 @@ impl Inner {
             let last = live.connections.iter().filter(|other| other.association == association && !other.sink.is_closed()).map(|other| other.generation).max();
             live.close(|other| other.association == association && Some(other.generation) != last, CloseCode::Normal);
             let connection =
-                Connection { generation, id: accepted.id, peer_id, association, sink: accepted.sink.clone(), initialized: Arc::new(Notify::new()) };
+                Connection { outside, generation, id: accepted.id, peer_id, association, sink: accepted.sink.clone(), initialized: Arc::new(Notify::new()) };
             let watching = watch_over(Arc::clone(self), generation, connection.sink.clone(), Arc::clone(&connection.initialized), last, cut);
             live.connections.push(connection);
             mixdog_rt::spawn("reach.connection", TaskClass::Control, watching);
@@ -974,11 +1047,15 @@ impl Inner {
     }
 
     /// [`let_in`](Self::let_in) for a connection for a file. From the question to the entry in `files` nobody else has the lock.
-    fn let_file_in(self: &Arc<Self>, key: &PublicKey, stream: Box<PhoneStream>, end: CancellationToken) {
+    fn let_file_in(self: &Arc<Self>, outside: bool, key: &PublicKey, stream: Box<PhoneStream>, end: CancellationToken) {
         let (association, stream) = {
             let mut live = self.live();
             let digest = key.digest();
-            let known = if live.is_open_to_phones() { live.phones.iter().find(|phone| phone.has_key(&digest)) } else { None };
+            let known = if live.is_open_to_phones() && (!outside || live.settings.outside_on()) {
+                live.phones.iter().find(|phone| phone.has_key(&digest))
+            } else {
+                None
+            };
             let Some(association) = known.map(|phone| phone.id.clone()) else {
                 tracing::info!("a phone that was removed or shut out while it connected for a file is not let in");
                 return;
@@ -996,7 +1073,7 @@ impl Inner {
             let generation = live.generations;
             let talked = talk::of(&mut live.talks, &association).subscribe();
             let heard = LastHeard::now();
-            live.files.push(Filing { generation, association: association.clone(), end: end.clone(), heard: heard.clone() });
+            live.files.push(Filing { outside, generation, association: association.clone(), end: end.clone(), heard: heard.clone() });
             let place = Place { inner: Arc::downgrade(self), generation };
             (association, FilesStream { stream, end, heard, talked, _place: place })
         };
@@ -1022,12 +1099,12 @@ impl Inner {
         let Ok(_turn) = self.settings_turn().await else { return };
         let settings = {
             let live = self.live();
-            if live.settings.enabled || !matches!(live.settings_problem.as_ref().map(|p| p.reason), Some(PhonesProblem::SettingsUnwritten)) {
+            if !matches!(live.settings_problem.as_ref().map(|p| p.reason), Some(PhonesProblem::SettingsUnwritten)) {
                 return;
             }
-            live.settings
+            live.settings.clone()
         };
-        if self.core.store_settings(settings).await.is_ok() {
+        if self.core.store_settings(settings.clone()).await.is_ok() {
             self.apply(settings);
         } else {
             self.seen.notify_one();
@@ -1121,10 +1198,13 @@ async fn keep_listening(inner: Arc<Inner>) {
                     listen::accept_all(
                         || listener.accept(),
                         |stream, from: SocketAddr| {
-                            if !crate::addresses::local_source(from.ip(), &inner.interfaces.borrow()) {
+                            let outside = !crate::addresses::local_source(from.ip(), &inner.interfaces.borrow());
+                            #[cfg(feature = "test-support")]
+                            let outside = outside || (from.ip().is_loopback() && inner.options.outside_loopback);
+                            if outside && !inner.live().settings.outside_on() {
                                 return;
                             }
-                            let Some(stranger) = inner.strangers.admit(from.ip()) else { return };
+                            let Some(stranger) = inner.strangers.admit_from(from.ip(), outside) else { return };
                             let entering = receive(Arc::clone(&inner), stream, stranger, Arc::clone(&tls), Instant::now());
                             // A stranger can make TLS sign a handshake. Keep that off the desktop's two threads.
                             mixdog_rt::spawn("reach.enter", TaskClass::Work, entering);
@@ -1216,7 +1296,27 @@ async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: 
     let cut = (*stranger.cut).clone();
     let deadline = accepted + inner.options.enter_within;
     let hello_by = accepted + Duration::from_secs(2);
-    let entering = door::enter(Cut::new(stream, cut.clone()), &stranger, hello_by, |alpn| inner.open_for(alpn, &tls), inner.hub.limits(), &inner.core_version);
+    let outside = stranger.outside;
+    let proved = |key: &PublicKey| {
+        if outside {
+            let mut live = inner.live();
+            if let Some(phone) = live.phones.iter_mut().find(|p| p.key == *key) {
+                phone.last_came_at = Some(now_ms());
+                live.seen = true;
+                inner.publish_of(&live);
+                inner.seen.notify_one();
+            }
+        }
+    };
+    let entering = door::enter(
+        Cut::new(stream, cut.clone()),
+        &stranger,
+        hello_by,
+        |alpn| inner.open_for(alpn, &tls, outside),
+        proved,
+        inner.hub.limits(),
+        &inner.core_version,
+    );
     let entered = tokio::select! {
         biased;
         () = inner.stop.cancelled() => return,
@@ -1227,13 +1327,13 @@ async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: 
         Ok(Ok(Entered::Phone { key, read, write })) => {
             drop(stranger);
             if !cut.is_cancelled() {
-                mixdog_rt::spawn("reach.attach", TaskClass::Control, async move { inner.let_in(&key, read, write, cut) });
+                mixdog_rt::spawn("reach.attach", TaskClass::Control, async move { inner.let_in(outside, &key, read, write, cut) });
             }
         }
         Ok(Ok(Entered::Files { key, stream })) => {
             drop(stranger);
             if !cut.is_cancelled() {
-                inner.let_file_in(&key, stream, cut);
+                inner.let_file_in(outside, &key, stream, cut);
             }
         }
         Ok(Ok(Entered::Pairing { key, socket })) => ceremony::greet(&inner, socket, key, deadline, stranger).await,

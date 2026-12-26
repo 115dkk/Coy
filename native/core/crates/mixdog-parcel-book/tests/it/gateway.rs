@@ -94,7 +94,7 @@ struct Host {
 async fn gateway(core: &Core, port: u16, secrets: Arc<MemoryStore>) -> Gateway {
     let gateway = Gateway::open(GatewayIn {
         data: core.path("data"),
-        settings: Ok(Settings { enabled: true, port }),
+        settings: Ok(Settings { enabled: true, port, outside: None }),
         core_version: "1".to_owned(),
         core: Arc::new(Files(core.book.clone())),
         hub: ConnectionHub::new(Limits::default()).unwrap(),

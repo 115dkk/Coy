@@ -59,7 +59,9 @@ enum class Refusal {
     Refused,
 }
 
-class RefusedException(val why: Refusal, message: String?) : Exception(message)
+data class RefusedFile(val name: String, val why: FileRefusal)
+
+class RefusedException(val why: Refusal, message: String?, val file: RefusedFile? = null) : Exception(message)
 
 /** What a person does to a file. */
 enum class FileAct { Accept, Refuse, Pause, Resume, Cancel }
@@ -628,8 +630,8 @@ class Cores(
      * Sends a message under a [name] that the app has made for it. The computer runs one name once: a message that may have arrived can be
      * sent again under the same.
      */
-    suspend fun send(ref: SessionRef, name: String, text: String) {
-        asking { connection(ref.computer).send(ref.session, Message(files = emptyList(), name = name, text = text)) }
+    suspend fun send(ref: SessionRef, name: String, text: String, files: List<PromptFile> = emptyList()) {
+        asking { connection(ref.computer).send(ref.session, Message(files = files, name = name, text = text)) }
     }
 
     /** Stops the running turn. The answer is a message that nothing had come of yet. */
@@ -669,10 +671,18 @@ class Cores(
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
 
     /** Starts a task with its first message, whose [name] says the same as in [send]. */
-    suspend fun startTask(computer: String, folder: String?, name: String, text: String): SessionRef = asking {
-        val task = NewTask(model = null, files = emptyList(), name = name, folder = folder, text = text, ultracode = null)
+    suspend fun startTask(computer: String, folder: String?, name: String, text: String, files: List<PromptFile> = emptyList()): SessionRef = asking {
+        val task = NewTask(model = null, files = files, name = name, folder = folder, text = text, ultracode = null)
         SessionRef(computer, connection(computer).startTask(task).id)
     }
+
+    suspend fun openTask(computer: String, folder: String?, name: String): SessionRef = asking {
+        SessionRef(computer, connection(computer).openTask(OpenTask(folder, null, null, name)).id)
+    }
+
+    suspend fun archive(ref: SessionRef) = asking { connection(ref.computer).archive(ref.session) }
+
+    suspend fun thumbnail(computer: String, reference: String): ByteArray? = asking { connection(computer).thumbnail(reference) }
 
     suspend fun refresh(computer: String) = asking { connection(computer).refreshSessions() }
 
@@ -694,6 +704,7 @@ class Cores(
                 -> Refusal.Refused
             },
             failure.message,
+            (failure as? PhoneFailure.File)?.let { RefusedFile(it.file, it.why) },
         )
     }
 

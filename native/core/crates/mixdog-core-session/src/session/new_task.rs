@@ -657,7 +657,14 @@ impl SessionDirectory {
     /// `submitNewTask` at `thread/start`: the request runs once for its submission id (see [`NewTaskReceipts::run`]).
     pub(super) async fn start_new_task(&self, req: CoreRequest, params: ThreadStartParams) -> Result<Reply, CoreError> {
         let params = normalised(params);
-        let (submission, input) = signed_request(&req.params, &params);
+        let (submission, input) = if params.initial_input.is_some() {
+            signed_request(&req.params, &params)
+        } else {
+            // Creation records its op in the new thread. A retry does not yet know which thread to ask.
+            let audience = mixdog_core_base::ops::replay_audience(&req.ctx);
+            let name = format!("open:{}:{}", audience.as_str(), params.op_id.as_str());
+            (name, serde_json::json!({ "open": params }))
+        };
         let ctx = req.ctx.clone();
         // The attempt runs without its caller (Node's promise does): a connection that ends while it runs, which loses the reply,
         // must not cancel it, or a retry that joins it would get the cancellation instead of the task.
@@ -773,7 +780,10 @@ impl SessionDirectory {
         go_on()?;
         step.set(Step::Sending);
         let summary = serde_json::to_value(&*handle.cell.view.load_full().summary).unwrap_or(Value::Null);
-        let mut input = params.initial_input.take().expect("a new task carries its first prompt");
+        let Some(mut input) = params.initial_input.take() else {
+            request.commit(Phase::Accepted).await?;
+            return Ok(Started { thread: id.clone(), summary, turn: None });
+        };
         input.options.get_or_insert_with(Default::default).client_submission_id = Some(submission.to_owned());
         // A prompt already in the thread was accepted by an earlier attempt that ended before it was recorded: what Node's
         // resend gets from the daemon's memory of the submission, the stored thread gives here. The submission is looked for in the

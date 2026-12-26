@@ -4,7 +4,8 @@
 // of the screen (the QR code, the six digits), and what a person would press is pressed.
 //   1. The core opens the pairing screen, the phone reads the code from it, both show the same digits, and the phone is in.
 //   2. A task starts from the phone, and its answer grows there and is whole.
-//   3. A command waits for leave. The phone gives it, and the command runs once.
+//   3. A command waits for leave. The phone gives it, and the command runs once. With the app the message that asks for it has a picture,
+//      pasted from the phone's clipboard, and the model gets that.
 //   4. The core stops and starts again, with a file on its way in each direction: the phone finds it, has the conversation, and both files
 //      arrive whole. The app has one shared by another app of the phone, is asked about one on mobile data, and says something about them.
 //      Then the agent sends one with its own tool, and the conversation has a card for it.
@@ -399,8 +400,13 @@ async function lab(options) {
     await phone.answered(FIRST_HALF + SECOND_HALF);
 
     say('3. leave from the phone');
-    await phone.sayAndAllow(BUILD, BUILT);
+    await phone.sayAndAllow(BUILD, BUILT, before);
     assert.equal(readFileSync(join(folder, 'made.txt'), 'utf8').trim(), 'made', 'the command ran once');
+    if (!phone.files) {
+      const { last } = model.asked.find((one) => one.last.includes(BUILD));
+      assert.match(last, /data:image\//, 'the model sees the picture that was pasted into the message');
+      say('   and the picture in the message reached the model');
+    }
 
     say('4. the core stops and starts again');
     const hold = phone.files ? holdOneEachWay : holdWithTheApp;

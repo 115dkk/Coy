@@ -32,6 +32,8 @@
     <string name="book_damaged">無法讀取電腦清單</string>
     <string name="book_damaged_why">清單檔案已損毀，因此已建立新清單。請重新連接電腦。</string>
     <string name="book_newer_why">電腦清單是由較新版本的應用程式儲存的，目前的版本無法讀取。</string>
+    <string name="camera">相機</string>
+    <string name="camera_settings">請在手機設定中允許 Coy 使用相機</string>
     <string name="cancel">取消</string>
     <string name="change_cut">變更內容過長，僅顯示一部分。其餘內容請在電腦上查看。</string>
     <string name="channel_came">已接收的檔案</string>
@@ -57,6 +59,8 @@
     <string name="connect_again">重新連線</string>
     <string name="connect_computer">連接電腦</string>
     <string name="connected">已連線</string>
+    <string name="connected_outside">已從其他網路連線</string>
+    <string name="connected_vpn">已透過 VPN 連線</string>
     <string name="connecting">正在連線…</string>
     <string name="connection_failed">無法連線至 %1$s</string>
     <string name="connection_failed_why">請確認電腦上的 Coy 正在執行，然後重新連線。</string>
@@ -502,6 +506,8 @@
     <string name="file_install">安裝</string>
     <string name="file_into_folder">傳送至此對話的資料夾</string>
     <string name="file_into_folder_metered">使用行動數據傳送至此對話的資料夾</string>
+    <string name="file_into_task_folder">傳送至新任務的資料夾</string>
+    <string name="file_into_task_folder_metered">使用行動數據傳送至新任務的資料夾</string>
     <string name="file_later_wifi">連上 Wi-Fi 後接收</string>
     <string name="file_left">還剩 %1$s</string>
     <string name="file_no">拒絕</string>
@@ -657,8 +663,8 @@
     <string name="pair_camera">請允許使用相機</string>
     <string name="pair_camera_failed">無法使用相機</string>
     <string name="pair_camera_failed_why">請關閉其他正在使用相機的應用程式，然後再試一次。</string>
-    <string name="pair_camera_settings">請在手機設定中允許 Coy 使用相機。相機只用來掃描電腦螢幕上的 QR 碼。</string>
-    <string name="pair_camera_why">相機只用來掃描電腦螢幕上的 QR 碼。</string>
+    <string name="pair_camera_settings">請在手機設定中允許 Coy 使用相機。相機用來掃描電腦螢幕上的 QR 碼。</string>
+    <string name="pair_camera_why">相機用來掃描電腦螢幕上的 QR 碼。</string>
     <string name="pair_cancelled">已在電腦上取消連線</string>
     <string name="pair_compare">請核對兩個螢幕上的數字是否相同</string>
     <string name="pair_compare_how">如果兩邊的 6 位數字完全相同，請在電腦上按一下「相同」。只要有一位不同，就按一下「不同」。</string>
@@ -690,6 +696,10 @@
     <string name="phone_key">無法使用這支手機的連線金鑰</string>
     <string name="phone_key_why">請解鎖手機後再試一次。</string>
     <string name="phone_settings">開啟手機設定</string>
+    <string name="photo">相片 %1$s</string>
+    <string name="photo_too_large">過大的相片和第 8 張之後的相片不會傳送</string>
+    <string name="photo_unreadable">無法讀取的相片不會傳送</string>
+    <string name="photos">相片</string>
     <string name="pick_several">可複選</string>
     <string name="plan_balance">餘額</string>
     <string name="plan_credits">額度</string>
@@ -704,6 +714,7 @@
     <string name="plan_unread">無法載入用量。</string>
     <string name="plan_updated">%1$s 前更新</string>
     <string name="plan_warning">即將用盡：%1$s</string>
+    <string name="preparing">準備中</string>
     <plurals name="questions">
         <item quantity="other">%1$d 個問題</item>
     </plurals>
@@ -741,6 +752,7 @@
     <string name="send_again">重新傳送</string>
     <string name="send_answers">傳送回答</string>
     <string name="send_refused">未傳送</string>
+    <string name="send_refused_file">檔案「%1$s」導致訊息無法傳送</string>
     <string name="send_secret">其中可能含有密碼、金鑰或其他憑證。要傳送到手機嗎？</string>
     <string name="send_to_phone">傳送到手機</string>
     <string name="send_unsure">無法確認訊息是否已送達</string>
@@ -765,6 +777,7 @@
     <string name="start">開始</string>
     <string name="start_again">重新開始</string>
     <string name="start_refused">任務未能啟動</string>
+    <string name="start_refused_file">檔案「%1$s」導致任務無法啟動</string>
     <string name="start_unsure">無法確認任務是否已開始</string>
     <string name="starting">正在啟動</string>
     <string name="starts_later">連線後開始</string>
@@ -805,7 +818,7 @@
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
     <string name="unlock">解鎖</string>
-    <string name="unreachable_why">請確認電腦已開機，並和手機連上同一個網路。</string>
+    <string name="unreachable_why">請確認電腦已開機。若要從其他網路連線，請在電腦上的 Coy 中開啟「設定」›「手機」，然後啟用「允許從其他網路連線」。接著讓手機和電腦連上同一個 Wi-Fi 網路，再開啟一次這個應用程式。</string>
     <string name="use_of_computer">使用螢幕、滑鼠和鍵盤</string>
     <string name="version">版本</string>
     <string name="version_there">Coy 版本</string>

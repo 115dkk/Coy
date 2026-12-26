@@ -2814,6 +2814,7 @@
     "request mcp/probeMcpServerAuth /cfg/url",
     "request mcp/saveMcpServer /input/url",
     "request modelProxy/run /call/request/messages/*/content/*/source/url",
+    "request reach/write /outside/way",
     "request remoteAccess/registerPushSubscription /input/endpoint",
     "request remoteAccess/removePushSubscription /endpoint",
     "request transfer/authorizeRead /source/href",

@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+// From `crates/direct-network` of https://github.com/115dkk/Windows_UAC_Remote_Controller, relicensed for Coy (ADR 0004).
+//! One owned router mapping as the obligation owner sees it. Each protocol
+//! keeps its own ownership proof and cleanup rule behind this dispatch.
+use mixdog_rt::time::Instant;
+use std::{io, net::SocketAddr};
+
+use super::{CancellationToken, CandidateSource, Network, igd, pcp};
+
+pub(super) trait RouterAdapter {
+    fn now(&self) -> Instant;
+
+    async fn map(&mut self, network: &Network, stop: &CancellationToken, nonce: [u8; 12]) -> io::Result<Lease>;
+
+    async fn renew(&mut self, lease: &mut Lease, network: &Network, stop: &CancellationToken) -> io::Result<()>;
+
+    async fn cleanup(&mut self, lease: &mut Lease, network: &Network) -> bool;
+}
+
+pub(super) struct ProductionRouter;
+
+impl RouterAdapter for ProductionRouter {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    async fn map(&mut self, network: &Network, stop: &CancellationToken, nonce: [u8; 12]) -> io::Result<Lease> {
+        // PCP first; consumer routers that ignore it usually speak UPnP IGD.
+        match pcp::map(network, stop, nonce).await {
+            Ok(lease) => Ok(Lease::Pcp(lease)),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+            Err(pcp) => match igd::map(network, stop).await {
+                Err(error) if pcp.kind() == io::ErrorKind::PermissionDenied && !igd::private_external(&error) => Err(pcp),
+                other => other.map(Lease::Igd),
+            },
+        }
+    }
+
+    async fn renew(&mut self, lease: &mut Lease, network: &Network, stop: &CancellationToken) -> io::Result<()> {
+        lease.renew(network, stop).await
+    }
+
+    async fn cleanup(&mut self, lease: &mut Lease, network: &Network) -> bool {
+        lease.cleanup(network).await
+    }
+}
+
+pub(super) enum Lease {
+    Pcp(pcp::Lease),
+    Igd(igd::Lease),
+}
+
+impl Lease {
+    pub(super) fn external(&self) -> SocketAddr {
+        match self {
+            Self::Pcp(lease) => lease.external,
+            Self::Igd(lease) => lease.external,
+        }
+    }
+
+    pub(super) fn source(&self) -> CandidateSource {
+        match self {
+            Self::Pcp(_) => CandidateSource::Pcp,
+            Self::Igd(_) => CandidateSource::Upnp,
+        }
+    }
+
+    pub(super) fn expires(&self) -> Instant {
+        match self {
+            Self::Pcp(lease) => lease.expires,
+            Self::Igd(lease) => lease.expires,
+        }
+    }
+
+    pub(super) fn renew_at(&self) -> Instant {
+        let seconds = match self {
+            Self::Pcp(lease) => lease.lifetime,
+            Self::Igd(_) => super::LEASE_SECONDS,
+        };
+        self.expires() - std::time::Duration::from_secs(seconds.into()) / 2
+    }
+
+    pub(super) fn is_candidate(&self) -> bool {
+        self.is_candidate_at(Instant::now())
+    }
+
+    pub(super) fn is_candidate_at(&self, now: Instant) -> bool {
+        match self {
+            Self::Pcp(lease) => lease.is_candidate_at(now),
+            Self::Igd(lease) => lease.is_candidate_at(now),
+        }
+    }
+
+    pub(super) fn require_cleanup(&mut self) {
+        match self {
+            Self::Pcp(lease) => lease.require_cleanup(),
+            Self::Igd(lease) => lease.require_cleanup(),
+        }
+    }
+
+    pub(super) fn remaining(&self) -> u32 {
+        let now = Instant::now();
+        u32::try_from(self.expires().saturating_duration_since(now).as_secs()).unwrap_or(0)
+    }
+
+    pub(super) async fn renew(&mut self, network: &Network, stop: &CancellationToken) -> io::Result<()> {
+        match self {
+            Self::Pcp(lease) => lease.renew(network, stop).await,
+            Self::Igd(lease) => lease.renew(network, stop).await,
+        }
+    }
+
+    pub(super) async fn cleanup(&mut self, network: &Network) -> bool {
+        match self {
+            Self::Pcp(lease) => lease.cleanup(network).await,
+            Self::Igd(lease) => lease.cleanup(network).await,
+        }
+    }
+}

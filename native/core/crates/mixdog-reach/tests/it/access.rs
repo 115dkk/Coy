@@ -358,6 +358,7 @@ async fn a_request_that_waited_is_dropped_when_its_phone_is_removed() {
         seen.lock().unwrap().push(op.clone());
         if op == "op-1" {
             // The worker's other tasks move to another thread meanwhile. The one that reads the second request can be next in line here.
+            #[allow(clippy::disallowed_methods, reason = "this synchronous mock must hold one request while the test runtime queues the next")]
             tokio::task::block_in_place(|| {
                 let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(5));
             });

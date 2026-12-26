@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.ui.theme.Coy
@@ -37,6 +38,15 @@ data class LinkWords(
 
 /** From this many failed tries on nobody is to wait for the next one: the person is told what to look at. */
 private const val TRIES_ENOUGH = 2
+
+/** Where the phone is while a computer is there: whoever has let it in from elsewhere sees that this works. */
+val From.words: Int
+    get() =
+        when (this) {
+            From.Home -> R.string.connected
+            From.Outside -> R.string.connected_outside
+            From.Vpn -> R.string.connected_vpn
+        }
 
 /** The words for how [computer] stands; null while it is there. */
 fun Resources.linkWords(computer: Computer, now: Long): LinkWords? {

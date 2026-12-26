@@ -92,6 +92,7 @@ pub(crate) async fn enter(
     stranger: &Stranger,
     hello_by: mixdog_rt::time::Instant,
     open: impl FnOnce(Alpn) -> Option<Arc<ServerConfig>>,
+    proved: impl FnOnce(&PublicKey),
     limits: &Limits,
     core_version: &str,
 ) -> Result<Entered, Refused> {
@@ -109,17 +110,17 @@ pub(crate) async fn enter(
     };
     stranger.reached(Progress::Handshake);
     let key = tls::peer(stream.get_ref().1, alpn)?.into_key();
+    if alpn != Alpn::Pairing {
+        stranger.proved();
+        proved(&key);
+    }
     match alpn {
         Alpn::Phone => {
-            stranger.proved();
             let screen = Screen { core_version: Some(core_version) };
             let (read, write) = accept_stream(stream, screen, bounded(limits.max_inbound_frame_bytes as usize)).await.map_err(Box::new)?;
             Ok(Entered::Phone { key, read, write })
         }
-        Alpn::Files => {
-            stranger.proved();
-            Ok(Entered::Files { key, stream: Box::new(stream) })
-        }
+        Alpn::Files => Ok(Entered::Files { key, stream: Box::new(stream) }),
         Alpn::Pairing => {
             let screen = Screen { core_version: None };
             let config = Some(bounded(MAX_MESSAGE_BYTES));

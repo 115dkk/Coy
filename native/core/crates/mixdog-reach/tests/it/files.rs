@@ -64,6 +64,25 @@ async fn a_known_phone_gets_a_connection_for_a_file_that_is_no_conversation() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_outside_file_proves_a_key_and_is_cut_even_if_saving_the_switch_fails() {
+    use mixdog_app_protocol::v2::reach::ReachOutsideSettings;
+    let phone = Known::new("phone");
+    let mut given = Given::knowing(&[&phone]);
+    given.options.outside_loopback = true;
+    let bench = Bench::new(given).await;
+    bench.listening().await;
+    let setting = |on| Some(ReachOutsideSettings { on, way: "fixed home.iptime.org:22690".into() });
+    bench.gateway.configure(None, None, setting(true)).await.unwrap();
+    let (_near, far) = joined(&bench, &phone).await;
+    assert!(bench.gateway.read().outside.last_came_at.is_some());
+    *bench.around.refuses_settings.lock().unwrap() = Some("disk full".into());
+    assert!(bench.gateway.configure(None, None, setting(false)).await.is_err());
+    assert!(far.end().is_cancelled());
+    assert!(bench.gateway.read().enabled && !bench.gateway.read().outside.on);
+    assert!(secure(bench.address(), config(&phone.key, bench.host, Alpn::Files)).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stranger_and_a_removed_phone_get_none() {
     let (known, stranger) = (Known::new("a"), Known::new("b"));
     let bench = Bench::new(Given::knowing(&[&known])).await;

@@ -3,12 +3,14 @@ package dev.dkk115.coy.ui.home
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,9 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -86,7 +87,6 @@ import dev.dkk115.coy.ui.parts.Notice
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.StepRing
 import dev.dkk115.coy.ui.parts.Target
-import dev.dkk115.coy.ui.parts.TouchSize
 import dev.dkk115.coy.ui.parts.TroubleCard
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.about
@@ -97,8 +97,11 @@ import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.linkWords
 import dev.dkk115.coy.ui.parts.name
 import dev.dkk115.coy.ui.parts.rememberNow
+import dev.dkk115.coy.ui.parts.roomOverKeyboard
 import dev.dkk115.coy.ui.parts.why
 import dev.dkk115.coy.ui.parts.withText
+import dev.dkk115.coy.ui.task.NewTask
+import dev.dkk115.coy.ui.task.TaskField
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.ui.theme.Type
@@ -118,7 +121,6 @@ data class HomeActions(
     val open: (SessionRef) -> Unit = {},
     val request: (RequestRef) -> Unit = {},
     val decide: (RequestRef, Decision) -> Unit = { _, _ -> },
-    val newTask: () -> Unit = {},
     val openStarting: (String) -> Unit = {},
     val older: () -> Unit = {},
     val connectAgain: (String) -> Unit = {},
@@ -135,13 +137,15 @@ data class HomeActions(
 
 /**
  * The first screen answers three questions without a tap: does anything wait for me, how far is it, and what shall it do next? The groups
- * stand in that order and are there only when they have something. [chosen]: the session that is open beside this list on a tablet.
+ * stand in that order and are there only when they have something. [task]: the field for a new one, which stays where it is while the person
+ * writes; null while there is no computer to work. [chosen]: the session that is open beside this list on a tablet.
  * [trouble]: what was wrong with the file of the computers. [networkRefused]: the phone does not ask for the local network any more.
  * [files]: what is on its way, one line for each computer, and [questions]: what the person is asked about files.
  */
 @Composable
 fun HomeScreen(
     home: Home,
+    task: TaskField?,
     actions: HomeActions,
     modifier: Modifier = Modifier,
     chosen: SessionRef? = null,
@@ -152,12 +156,19 @@ fun HomeScreen(
     list: LazyListState = rememberLazyListState(),
 ) {
     val colors = Coy.colors
+    val focus = LocalFocusManager.current
+    val keys = task?.keys
     Column(
         modifier.fillMaxSize().background(colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Head(home, actions)
-        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
+        // Large text leaves the list no line under the name of the computer and what is wrong with it.
+        if (roomOverKeyboard(if (largeText) 460.dp else 300.dp)) {
+            Head(home, actions)
+        } else {
+            Spacer(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)))
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().touched { keys?.leave(focus) }, Alignment.TopCenter) {
             when {
                 !home.empty || trouble != null || questions.isNotEmpty() || files.isNotEmpty() || home.computers.any { it.isOver() || it.isHindered() } -> {
                     Entries(home, actions, chosen, trouble, networkRefused, questions, files, list)
@@ -172,7 +183,28 @@ fun HomeScreen(
                 }
             }
         }
-        if (home.computers.any { it.link !is Link.Ended }) NewTask(actions.newTask)
+        if (task != null) {
+            Hairline()
+            NewTask(
+                task,
+                Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .widthIn(max = LIST)
+                    .padding(horizontal = 12.dp, vertical = if (roomOverKeyboard()) 10.dp else 4.dp),
+            )
+        }
+    }
+}
+
+/** Tells of each touch on this, once the finger is up or draws it along. What lies under the finger has the touch all the same. */
+private fun Modifier.touched(on: () -> Unit): Modifier = pointerInput(on) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Final)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Final)
+            val drawn = event.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop }
+        } while (!drawn && event.changes.any { it.pressed })
+        on()
     }
 }
 
@@ -467,7 +499,7 @@ private fun Starting(task: Outgoing, computer: Computer?, onClick: () -> Unit, m
             Outgoing.State.Unsure -> R.string.start_unsure
         }
     val under = facts(text(state), task.folder?.let(::folderName), computer?.name.takeIf { task.stuck })
-    Entry(task.text.lineSequence().first(), under, onClick, modifier, lines = 2) {
+    Entry(task.title(), under, onClick, modifier, lines = 2) {
         when (task.state) {
             Outgoing.State.Waiting -> Glyph(Icons.Clock, size = 17.dp, tint = colors.muted)
             Outgoing.State.Going, Outgoing.State.Arrived -> WorkingMark(size = 16.dp)
@@ -475,6 +507,10 @@ private fun Starting(task: Outgoing, computer: Computer?, onClick: () -> Unit, m
         }
     }
 }
+
+/** What was asked, until the session has a title. One that was started with a picture alone has no words. */
+@Composable
+internal fun Outgoing.title(): String = text.lineSequence().first().ifEmpty { text(R.string.new_task) }
 
 /** A computer that is not tried any more, with what the person can do. */
 @Composable
@@ -510,36 +546,6 @@ private fun Nothing(home: Home) {
         Text(text(R.string.home_empty), style = Type.title, textAlign = TextAlign.Center)
         home.computers.firstOrNull()?.let {
             Text(text(R.string.home_empty_how, it.name), color = Coy.colors.muted, style = Type.body, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-/** The way to a new task, where the thumb is. It looks like the field that it opens. */
-@Composable
-private fun NewTask(onClick: () -> Unit) {
-    val colors = Coy.colors
-    val hint = text(R.string.what_to_do)
-    val name = text(R.string.new_task)
-    Column(Modifier.fillMaxWidth().background(colors.sheet), horizontalAlignment = Alignment.CenterHorizontally) {
-        Hairline()
-        Pressable(
-            onClick,
-            Modifier
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                .widthIn(max = LIST)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .fillMaxWidth()
-                .border(1.dp, colors.border, RoundedCornerShape(26.dp))
-                .semantics { contentDescription = name },
-            shape = RoundedCornerShape(26.dp),
-            plate = colors.composer,
-        ) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Text(hint, Modifier.weight(1f).padding(vertical = 12.dp), color = colors.muted, style = Type.reading.copy(lineHeight = Type.body.lineHeight))
-                Box(Modifier.size(TouchSize - 8.dp).clip(CircleShape).background(colors.fill), Alignment.Center) {
-                    Glyph(Icons.Up, size = 20.dp, tint = colors.onFill)
-                }
-            }
         }
     }
 }

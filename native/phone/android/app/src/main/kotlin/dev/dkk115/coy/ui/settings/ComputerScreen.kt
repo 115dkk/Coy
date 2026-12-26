@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.model.From
 import dev.dkk115.coy.ui.conversation.Field
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Choices
@@ -36,6 +37,7 @@ import dev.dkk115.coy.ui.parts.LinkWords
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Notice
 import dev.dkk115.coy.ui.parts.breaking
+import dev.dkk115.coy.ui.parts.words
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
@@ -49,6 +51,7 @@ data class ComputerFacts(
     val firstConnected: String?,
     /** Another code has to be read before it is there again. */
     val mustPair: Boolean = false,
+    val from: From = From.Home,
 )
 
 data class ComputerActions(
@@ -94,7 +97,7 @@ fun ComputerScreen(facts: ComputerFacts, name: TextFieldState, actions: Computer
             }
         }
         // While it is tried, that is how it stands. What is wrong stands above.
-        val state = if (facts.words == null) text(R.string.connected) else facts.words.what.takeIf { facts.words.trying }
+        val state = if (facts.words == null) text(facts.from.words) else facts.words.what.takeIf { facts.words.trying }
         val lines =
             listOf(
                 state to null,

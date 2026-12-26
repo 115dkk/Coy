@@ -521,12 +521,11 @@ class AppTest {
     @Test
     fun `a task starts and its screen goes on as its conversation`() {
         tell { sessions() }
-        rule.onNodeWithContentDescription("New task").performClick()
-        settle()
-        rule.onNode(hasSetTextAction()).performTextInput("Build it")
+        rule.onNodeWithContentDescription("Start").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("New task").performTextInput("Build it")
         settle()
         core.onStart = { _, _ -> FakeCore.forever() }
-        rule.onNodeWithText("Start").performClick()
+        rule.onNodeWithContentDescription("Start").performClick()
         until("the task") { core.asked.contains("start null Build it") }
         settle()
         assertTrue(shows("Starting"))

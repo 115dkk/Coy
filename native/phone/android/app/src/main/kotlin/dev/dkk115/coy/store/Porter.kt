@@ -48,7 +48,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** 16 random bytes: whoever knows them could ask for the file. */
-private fun randomId() = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+internal fun randomId() = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
 
 /** What the person says to a [FileQuestion]. */
 enum class Reply {
@@ -131,6 +131,36 @@ class Porter(
 
     /** Those of them that can be read only for as long as the service holds the share. */
     private val lent = MutableStateFlow(kept.getStringSet(LENT, null).orEmpty().toSet())
+
+    // A task draft may need the picker grant long before there is a session or a transfer.
+    @Volatile private var reserved = emptySet<String>()
+
+    internal fun reserve(uris: Set<String>) {
+        if (uris == reserved) return
+        val before = reserved
+        reserved = uris
+        scope.launch(disk) {
+            (uris - before).forEach { sources.keep(Uri.parse(it)) }
+            if (!uris.containsAll(before)) release()
+        }
+    }
+
+    private fun release() = sources.release(read.value.values.toSet() + reserved)
+
+    internal suspend fun nameOf(at: Uri) = looked(at, HashSet()).name
+
+    internal fun picked(at: Uri, metered: Boolean) = Piece(newId(), Sources.unasked(at).name, source = at.toString(), metered = metered)
+
+    internal suspend fun offer(ref: SessionRef, pieces: List<Piece>) {
+        cores.filesOpen(ref.computer)
+        val known = cores.files.value[ref.computer]?.all.orEmpty().mapTo(HashSet()) { it.ref.id }
+        pieces
+            .filter { !it.landed && it.source != null && it.id !in known && it.id !in readying.value }
+            .groupBy { it.metered }
+            .forEach { (metered, batch) ->
+                send(Destination(ref.computer, ref), batch.map { Uri.parse(it.source) }, share = false, metered = metered, ids = batch.map { it.id })
+            }
+    }
 
     private val readying = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -242,7 +272,7 @@ class Porter(
                 val over = goneNow()
                 sources.copied().filter(over).forEach(sources::drop)
                 copies = sources.copied().size
-                if (read.isNotEmpty()) sources.release(this@Porter.read.value.values.toSet())
+                if (read.isNotEmpty()) release()
             }
             tidies = false
         }
@@ -373,7 +403,7 @@ class Porter(
         keepRead()
         scope.launch(disk) {
             sources.copied().filter(::goes).forEach(sources::drop)
-            sources.release(read.value.values.toSet())
+            release()
         }
     }
 
@@ -391,9 +421,15 @@ class Porter(
      *
      * [metered]: the person was told that they go over mobile data, and they do when there is nothing else now. Without that they ask first.
      */
-    fun send(to: Destination, files: List<Uri>, names: Map<Uri, Handed> = emptyMap(), share: Boolean, metered: Boolean): List<Piece> {
-        val each = files.map { it to newId() }
-        val ids = each.map { it.second }
+    fun send(
+        to: Destination,
+        files: List<Uri>,
+        names: Map<Uri, Handed> = emptyMap(),
+        share: Boolean,
+        metered: Boolean,
+        ids: List<String> = files.map { newId() },
+    ): List<Piece> {
+        val each = files.zip(ids)
         readying.update { all -> all + ids.associateWith { to.computer } }
         said[to.computer] = now()
         if (metered && net.value != Net.Free) {

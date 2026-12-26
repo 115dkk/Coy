@@ -360,7 +360,7 @@ impl Bench {
         let (stand_in, screens) = StandIn::new();
         let gateway = Gateway::open(GatewayIn {
             data: data.path().to_owned(),
-            settings: Ok(Settings { enabled: given.enabled, port }),
+            settings: Ok(Settings { enabled: given.enabled, port, outside: None }),
             core_version: VERSION.to_owned(),
             core: around.clone(),
             hub: hub.clone(),
@@ -507,7 +507,7 @@ pub async fn without_phones(data: PathBuf, port: u16, io: mixdog_rt::DurabilityI
     secrets.set(mixdog_reach::ACCOUNT, &base64::engine::general_purpose::STANDARD.encode(key.to_pkcs8())).await.unwrap();
     let gateway = Gateway::open(GatewayIn {
         data,
-        settings: Ok(Settings { enabled: true, port }),
+        settings: Ok(Settings { enabled: true, port, outside: None }),
         core_version: VERSION.to_owned(),
         core: Arc::new(NoServer),
         hub: ConnectionHub::new(Limits::default()).unwrap(),

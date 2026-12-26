@@ -17813,6 +17813,87 @@
       ],
       "type": "object"
     },
+    "ReachOutside": {
+      "properties": {
+        "address": {
+          "description": "A candidate, not proof that a phone gets through.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastCameAt": {
+          "description": "Last proof of a paired key from another network, in milliseconds since 1970.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachOutsideReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/definitions/ReachOutsideState"
+        },
+        "way": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "on",
+        "state",
+        "way"
+      ],
+      "type": "object"
+    },
+    "ReachOutsideReason": {
+      "enum": [
+        "noRouter",
+        "refused",
+        "behindAnother",
+        "noNetwork",
+        "publicAddressUnavailable"
+      ],
+      "type": "string"
+    },
+    "ReachOutsideSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "way": {
+          "description": "`auto`, `forward <port>` or `fixed <address>:<port>`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "on",
+        "way"
+      ],
+      "type": "object"
+    },
+    "ReachOutsideState": {
+      "enum": [
+        "off",
+        "opening",
+        "open",
+        "closed"
+      ],
+      "type": "string"
+    },
     "ReachPairingCancelParams": {
       "additionalProperties": false,
       "properties": {
@@ -17993,6 +18074,14 @@
         "listener": {
           "$ref": "#/definitions/ReachListener"
         },
+        "outside": {
+          "$ref": "#/definitions/ReachOutside",
+          "default": {
+            "on": false,
+            "state": "off",
+            "way": "auto"
+          }
+        },
         "phones": {
           "items": {
             "$ref": "#/definitions/ReachPhoneState"
@@ -18024,6 +18113,43 @@
       ],
       "type": "object"
     },
+    "ReachWay": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/ReachWayKind"
+        }
+      },
+      "required": [
+        "address",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ReachWayKind": {
+      "enum": [
+        "home",
+        "outside",
+        "vpn"
+      ],
+      "type": "string"
+    },
+    "ReachWays": {
+      "properties": {
+        "ways": {
+          "items": {
+            "$ref": "#/definitions/ReachWay"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ways"
+      ],
+      "type": "object"
+    },
     "ReachWriteParams": {
       "additionalProperties": false,
       "properties": {
@@ -18035,6 +18161,16 @@
         },
         "opId": {
           "type": "string"
+        },
+        "outside": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachOutsideSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "port": {
           "format": "uint16",
@@ -32663,6 +32799,21 @@
       },
       "result": {
         "$ref": "#/definitions/ReachState"
+      }
+    },
+    "reach/ways": {
+      "params": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/ReachReadParams"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "result": {
+        "$ref": "#/definitions/ReachWays"
       }
     },
     "reach/write": {

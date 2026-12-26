@@ -76,6 +76,15 @@ mod tests {
     }
 
     #[test]
+    fn a_forward_that_hides_the_source_counts_as_home() {
+        let interfaces = [("192.168.1.8".parse().unwrap(), 24)];
+        let phone = "203.0.113.19".parse().unwrap();
+        let router = "192.168.1.1".parse().unwrap();
+        assert!(!local_source(phone, &interfaces));
+        assert!(local_source(router, &interfaces));
+    }
+
+    #[test]
     fn public_sources_need_a_local_interface_network() {
         let interfaces = [("203.0.113.132".parse().unwrap(), 25), ("2001:db8:1:2::5".parse().unwrap(), 48), ("2001:db8:2::1".parse().unwrap(), 96)];
         for source in [

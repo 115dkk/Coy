@@ -220,6 +220,24 @@
     },
     {
       "class": "C1",
+      "method": "reach/ways",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "relay"
+      ],
+      "params": "Option<ReachReadParams>",
+      "result": "ReachWays",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
       "method": "reach/read",
       "mutation": {
         "kind": "none"
@@ -14423,6 +14441,11 @@
       "delivery": "connection",
       "method": "browser/gecko/updated",
       "params": "crate::v2::browser_surface::GeckoStatus"
+    },
+    {
+      "delivery": "connection",
+      "method": "reach/ways/updated",
+      "params": "crate::v2::reach::ReachWays"
     },
     {
       "delivery": "connection",

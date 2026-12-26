@@ -66,13 +66,15 @@ class Sources(private val context: Context, private val copies: File, private va
     data class Source(val reference: String, val borrowed: Boolean)
 
     /** Asks for the right to read it from now on, which only the phone's own picker gives. */
-    private fun keep(at: Uri): Boolean = DocumentsContract.isDocumentUri(context, at) &&
-        try {
-            resolver.takePersistableUriPermission(at, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            true
-        } catch (_: SecurityException) {
-            false
-        }
+    internal fun keep(at: Uri): Boolean = try {
+        DocumentsContract.isDocumentUri(context, at) &&
+            run {
+                resolver.takePersistableUriPermission(at, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                true
+            }
+    } catch (_: RuntimeException) {
+        false
+    }
 
     private fun isOnDisk(at: Uri): Boolean = try {
         read(at).use { OsConstants.S_ISREG(Os.fstat(it.fileDescriptor).st_mode) && Os.fstat(it.fileDescriptor).st_mtime > 0 }

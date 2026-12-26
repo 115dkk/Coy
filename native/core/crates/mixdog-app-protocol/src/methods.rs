@@ -117,6 +117,15 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
+    /// The ways to this PC, for a paired phone. Its pinned key, not an address, identifies it.
+    ReachWays => "reach/ways" {
+        params: Option<ReachReadParams>,
+        result: ReachWays,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Relay],
+    },
     ReachRead => "reach/read" {
         params: Option<ReachReadParams>,
         result: ReachState,

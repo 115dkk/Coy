@@ -1,5 +1,6 @@
 package dev.dkk115.coy.model
 
+import dev.dkk115.coy.store.Inside
 import dev.dkk115.coy.store.Piece
 
 data class FileRef(val computer: String, val id: String)
@@ -224,6 +225,12 @@ sealed interface PieceState {
 
 /** [ready]: the ids of the files that the app is still getting ready. */
 fun Piece.state(files: Parcels?, ready: Set<String>): PieceState {
+    when (inside?.state) {
+        Inside.State.Ready -> return PieceState.There
+        Inside.State.Preparing -> return PieceState.Going(null)
+        Inside.State.TooLarge, Inside.State.Unreadable -> return PieceState.Lost(null)
+        null -> Unit
+    }
     val file = files?.all?.find { it.ref.id == id }
     return when {
         landed || file?.stage == Stage.Done -> PieceState.There

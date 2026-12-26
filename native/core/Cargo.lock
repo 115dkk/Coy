@@ -4033,6 +4033,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4275b20e6057cd7733fd8df8a5a31701e4fe44497dad0f3fa0e1c4fb971506be"
 
 [[package]]
+name = "ipconfig"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d40460c0ce33d6ce4b0630ad68ff63d6661961c48b6dba35e5a4d81cfb48222"
+dependencies = [
+ "socket2",
+ "widestring",
+ "windows-registry",
+ "windows-result",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6822,7 +6835,7 @@ dependencies = [
  "mixdog-fsio",
  "mixdog-rt",
  "mixdog-workspace-hack",
- "quick-xml",
+ "quick-xml 0.41.0",
  "serde_json",
  "sha1",
  "sha2 0.10.9",
@@ -7121,6 +7134,7 @@ dependencies = [
  "mixdog-js",
  "mixdog-protocol",
  "mixdog-reach",
+ "mixdog-reach-way",
  "mixdog-reach-wire",
  "mixdog-rt",
  "mixdog-secrets",
@@ -7140,6 +7154,22 @@ dependencies = [
  "uuid",
  "windows",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mixdog-reach-way"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "ipconfig",
+ "mixdog-rt",
+ "mixdog-workspace-hack",
+ "nix 0.31.3",
+ "quick-xml 0.42.0",
+ "sha2 0.10.9",
+ "socket2",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -9178,6 +9208,15 @@ name = "quick-xml"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
 dependencies = [
  "memchr",
 ]
@@ -12217,6 +12256,12 @@ dependencies = [
  "wasite",
  "web-sys",
 ]
+
+[[package]]
+name = "widestring"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
 
 [[package]]
 name = "winapi"

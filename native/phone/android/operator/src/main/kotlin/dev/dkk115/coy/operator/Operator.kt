@@ -3,11 +3,14 @@ package dev.dkk115.coy.operator
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Instrumentation
 import android.app.UiAutomation
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Rect
 import android.net.LocalServerSocket
 import android.net.LocalSocket
+import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -81,16 +84,18 @@ class Operator : Instrumentation() {
             JSONObject()
         }
 
+        "paste" -> {
+            copy(eyes, asked.getString("file"), asked.getString("name"), asked.getString("type"))
+            JSONObject().put("done", at(eyes, asked.getString("node")).performAction(AccessibilityNodeInfo.ACTION_PASTE))
+        }
+
         else -> {
             throw IllegalArgumentException("nobody knows how to $what")
         }
     }
 
-    /**
-     * Shares a file as any other app does: one of its own, over the phone's sheet, with the leave to read it for whoever is chosen there.
-     * [file]: where the shell has it, which may read what an app may not.
-     */
-    private fun share(eyes: UiAutomation, file: String, name: String, type: String) {
+    /** Makes a file of its own. [file]: where the shell has it, which may read what an app may not. */
+    private fun owned(eyes: UiAutomation, file: String, name: String, type: String): Uri {
         val resolver = targetContext.contentResolver
         val own =
             ContentValues().apply {
@@ -101,6 +106,18 @@ class Operator : Instrumentation() {
         ParcelFileDescriptor.AutoCloseInputStream(eyes.executeShellCommand("cat $file")).use { from ->
             checkNotNull(resolver.openOutputStream(at)).use { from.copyTo(it, bufferSize = 1 shl 20) }
         }
+        return at
+    }
+
+    /** Has a file on the phone's clipboard, which gives whoever pastes it the leave to read it. */
+    private fun copy(eyes: UiAutomation, file: String, name: String, type: String) {
+        val clip = ClipData.newUri(targetContext.contentResolver, name, owned(eyes, file, name, type))
+        targetContext.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    }
+
+    /** Shares a file as any other app does: one of its own, over the phone's sheet, with the leave to read it for whoever is chosen there. */
+    private fun share(eyes: UiAutomation, file: String, name: String, type: String) {
+        val at = owned(eyes, file, name, type)
         val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, at).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         targetContext.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }

@@ -14,6 +14,7 @@ import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
@@ -52,6 +53,17 @@ class CoresTest {
     private fun Cores.texts(ref: SessionRef) = conversation(ref).value.rows.map { (it.content as Content.Reply).text }
 
     private val a = SessionRef("home", "a")
+
+    @Test
+    fun `a computer says from where the phone has reached it`() = runTest {
+        val cores = home()
+        for ((told, from) in listOf(ConnectedFrom.OUTSIDE to From.Outside, ConnectedFrom.VPN to From.Vpn, ConnectedFrom.HOME to From.Home)) {
+            core.online(told)
+            assertEquals(from, cores.computers.value.single().from)
+        }
+        core.away()
+        assertEquals(From.Home, cores.computers.value.single().from)
+    }
 
     @Test
     fun `edits of the list are made in their order`() = runTest {

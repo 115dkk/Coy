@@ -225,7 +225,7 @@ async fn a_phone_is_paired_and_connects() {
     assert_eq!(serde_json::to_value(update).unwrap(), json!({ "pairingId": id, "state": "paired", "phone": named }));
 
     // A pairing turns access on, and the phone gets in with the key it was paired with.
-    assert_eq!(*bench.around.stored.lock().unwrap(), [Settings { enabled: true, port: bench.port }]);
+    assert_eq!(*bench.around.stored.lock().unwrap(), [Settings { enabled: true, port: bench.port, outside: None }]);
     let known = Known { id: paired.association_id.to_string(), key: phone.key.clone(), name: "내 휴대폰".to_owned() };
     let mut rpc = connect(&bench, &known).await;
     assert!(rpc.works().await);
@@ -508,7 +508,7 @@ async fn a_code_names_the_port_that_is_open() {
     drop(Dialled::new(&bench, &invitation).await);
 
     let later = crate::bench::free_port();
-    bench.gateway.apply(Settings { enabled: true, port: later });
+    bench.gateway.apply(Settings { enabled: true, port: later, outside: None });
     let invitation = code(&mut screen, FromScreen::NewCode).await;
     drop(Dialled::new(&bench, &invitation).await);
     bench.gateway.cancel_pairing(&id).unwrap();
@@ -742,4 +742,34 @@ async fn stop_shortens_a_farewell_that_began_during_the_drain() {
     assert_eq!(next(&mut screen).await, ToScreen::Bye);
     mixdog_rt::time::timeout(Duration::from_secs(1), bench.gateway.stop()).await.unwrap();
     assert!(screen.is_gone());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn from_outside_only_a_paired_key_gets_through_while_both_switches_are_on() {
+    use mixdog_app_protocol::v2::reach::{ReachOutsideSettings, ReachOutsideState};
+    let phone = Known::new("Phone");
+    let mut given = Given::knowing(&[&phone]);
+    given.options.outside_loopback = true;
+    let mut bench = Bench::new(given).await;
+    bench.listening().await;
+    let tls = |alpn| config(&phone.key, bench.host, alpn);
+    assert!(secure(bench.address(), tls(Alpn::Phone)).await.is_err());
+    let outside = |on| Some(ReachOutsideSettings { on, way: "fixed home.iptime.org:22690".into() });
+    bench.gateway.configure(None, None, outside(true)).await.unwrap();
+    let open = bench.state(|s| s.outside.state == ReachOutsideState::Open).await;
+    assert_eq!(open.outside.address.as_deref(), Some("home.iptime.org:22690"));
+    assert_eq!(open.outside.last_came_at, None);
+    let (_, mut screen) = start(&mut bench).await;
+    let _invitation = code(&mut screen, FromScreen::Start).await;
+    assert!(secure(bench.address(), config(&phone.key, bench.host, Alpn::Pairing)).await.is_err());
+    let mut rpc = connect(&bench, &phone).await;
+    assert!(rpc.works().await);
+    let came = bench.gateway.read().outside.last_came_at.unwrap();
+    let off = bench.gateway.configure(None, None, outside(false)).await.unwrap();
+    assert_eq!(off.outside.state, ReachOutsideState::Off);
+    assert!(secure(bench.address(), config(&phone.key, bench.host, Alpn::Phone)).await.is_err());
+    assert!(soon("the outside phone is disconnected", rpc.next()).await.is_err());
+    screen.press(FromScreen::Leave).await;
+    bench.gateway.stop().await;
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&read(&bench.file()).unwrap()).unwrap()["phones"][0]["lastCameAt"], came);
 }

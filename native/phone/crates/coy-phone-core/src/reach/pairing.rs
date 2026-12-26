@@ -121,7 +121,8 @@ impl Pairing {
 
     async fn exchange(&self, signer: Arc<dyn Signer>, description: PhoneDescription) -> Result<Waiting, PairingError> {
         let invitation = &self.invitation;
-        let race = dial::race(invitation.endpoints().collect(), invitation.host(), signer, Alpn::Pairing, |_| {});
+        let race =
+            dial::race(dial::Addresses { numeric: invitation.endpoints().collect(), ways: Vec::new() }, invitation.host(), signer, Alpn::Pairing, |_| {});
         let mut opened = timeout(dial::ALL, race).await.map_err(|_| PairingError::Unreachable)?.map_err(|why| match why {
             DialFailure::Signer(reason) => PairingError::Signer(reason),
             _ => PairingError::Unreachable,
@@ -165,6 +166,7 @@ impl Pairing {
             host_name: paired.host_name,
             name: None,
             addresses: self.invitation.endpoints().map(|endpoint| Address { endpoint, last_worked: None }).collect(),
+            ways: Vec::new(),
             paired_at: hosts::now(),
             last_online: None,
         };

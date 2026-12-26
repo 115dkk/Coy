@@ -384,7 +384,7 @@ impl Screen {
             }
         };
         match update {
-            Update::Link(LinkState::Online(core)) => eprintln!("online: Coy {} on {}", core.version, core.system),
+            Update::Link(LinkState::Online(core)) => eprintln!("online: Coy {} on {} via {:?}", core.version, core.system, core.connected_from),
             Update::Link(LinkState::Connecting { problem: None, .. }) => {}
             Update::Link(LinkState::Connecting { attempt, problem: Some(problem) }) => eprintln!("not connected ({attempt}): {problem}"),
             Update::Link(LinkState::Reconnecting { attempt, problem }) => eprintln!("the connection was lost, connecting again ({attempt}): {problem:?}"),

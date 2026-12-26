@@ -45,6 +45,7 @@ members = [
     "crates/mixdog-workspace",
     "crates/mixdog-scm",
     "crates/mixdog-remote",
+    "crates/mixdog-reach-way",
     "crates/mixdog-reach-wire",
     "crates/mixdog-reach",
     "crates/mixdog-parcel",
@@ -290,6 +291,7 @@ mixdog-services = { path = "crates/mixdog-services" }
 mixdog-workspace = { path = "crates/mixdog-workspace" }
 mixdog-scm = { path = "crates/mixdog-scm" }
 mixdog-remote = { path = "crates/mixdog-remote" }
+mixdog-reach-way = { path = "crates/mixdog-reach-way" }
 mixdog-reach-wire = { path = "crates/mixdog-reach-wire" }
 mixdog-parcel = { path = "crates/mixdog-parcel" }
 mixdog-parcel-folder = { path = "crates/mixdog-parcel-folder" }

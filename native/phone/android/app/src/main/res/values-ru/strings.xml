@@ -32,6 +32,8 @@
     <string name="book_damaged">Не удалось прочитать список компьютеров</string>
     <string name="book_damaged_why">Файл был повреждён, поэтому создан новый список. Подключите компьютеры заново.</string>
     <string name="book_newer_why">Список компьютеров сохранён в более новой версии приложения. Эта версия не может его прочитать.</string>
+    <string name="camera">Камера</string>
+    <string name="camera_settings">В настройках телефона разрешите Coy доступ к камере</string>
     <string name="cancel">Отмена</string>
     <string name="change_cut">Изменение слишком большое, поэтому показана только часть. Остальное смотрите на компьютере.</string>
     <string name="channel_came">Полученные файлы</string>
@@ -60,6 +62,8 @@
     <string name="connect_again">Подключиться снова</string>
     <string name="connect_computer">Подключить компьютер</string>
     <string name="connected">Подключено</string>
+    <string name="connected_outside">Подключено из другой сети</string>
+    <string name="connected_vpn">Подключено через VPN</string>
     <string name="connecting">Подключение…</string>
     <string name="connection_failed">Не удаётся подключиться к «%1$s»</string>
     <string name="connection_failed_why">Убедитесь, что на компьютере запущен Coy, и подключитесь снова.</string>
@@ -586,6 +590,8 @@
     <string name="file_install">Установить</string>
     <string name="file_into_folder">Попадёт в папку этой беседы</string>
     <string name="file_into_folder_metered">Попадёт в папку этой беседы по мобильной сети</string>
+    <string name="file_into_task_folder">Попадёт в папку новой задачи</string>
+    <string name="file_into_task_folder_metered">Попадёт в папку новой задачи по мобильной сети</string>
     <string name="file_later_wifi">Будет получен по Wi-Fi</string>
     <string name="file_left">осталось %1$s</string>
     <string name="file_no">Отклонить</string>
@@ -756,8 +762,8 @@
     <string name="pair_camera">Разрешите доступ к камере</string>
     <string name="pair_camera_failed">Камера недоступна</string>
     <string name="pair_camera_failed_why">Закройте другие приложения, которые используют камеру, и повторите попытку.</string>
-    <string name="pair_camera_settings">В настройках телефона разрешите Coy доступ к камере. Она нужна только для сканирования кода на экране компьютера.</string>
-    <string name="pair_camera_why">Камера нужна только для сканирования кода на экране компьютера.</string>
+    <string name="pair_camera_settings">В настройках телефона разрешите Coy доступ к камере. Она нужна для сканирования кода на экране компьютера.</string>
+    <string name="pair_camera_why">Камера нужна для сканирования кода на экране компьютера.</string>
     <string name="pair_cancelled">Подключение отменено на компьютере</string>
     <string name="pair_compare">Сравните цифры с теми, что на компьютере</string>
     <string name="pair_compare_how">Если все шесть цифр совпадают, нажмите «Совпадают» на компьютере. Если отличается хотя бы одна цифра, нажмите «Не совпадают».</string>
@@ -789,6 +795,10 @@
     <string name="phone_key">Не удаётся использовать ключ подключения телефона</string>
     <string name="phone_key_why">Разблокируйте телефон и повторите попытку.</string>
     <string name="phone_settings">Открыть настройки телефона</string>
+    <string name="photo">Фото %1$s</string>
+    <string name="photo_too_large">Слишком большие фото и фото после восьмого не отправляются</string>
+    <string name="photo_unreadable">Фото, которые не удалось прочитать, не отправляются</string>
+    <string name="photos">Фото</string>
     <string name="pick_several">Можно выбрать несколько вариантов</string>
     <string name="plan_balance">Баланс</string>
     <string name="plan_credits">Кредиты</string>
@@ -803,6 +813,7 @@
     <string name="plan_unread">Не удалось загрузить использование.</string>
     <string name="plan_updated">обновлено %1$s назад</string>
     <string name="plan_warning">Лимиты почти исчерпаны: %1$s</string>
+    <string name="preparing">Подготовка</string>
     <plurals name="questions">
         <item quantity="one">%1$d вопрос</item>
         <item quantity="few">%1$d вопроса</item>
@@ -846,6 +857,7 @@
     <string name="send_again">Отправить снова</string>
     <string name="send_answers">Отправить ответы</string>
     <string name="send_refused">Не отправлено</string>
+    <string name="send_refused_file">Не отправлено из-за файла «%1$s»</string>
     <string name="send_secret">Здесь могут быть пароли, ключи или другие учётные данные. Отправить на ваш телефон?</string>
     <string name="send_to_phone">Отправить на телефон</string>
     <string name="send_unsure">Неизвестно, доставлено ли сообщение</string>
@@ -873,6 +885,7 @@
     <string name="start">Начать</string>
     <string name="start_again">Начать заново</string>
     <string name="start_refused">Задача не запущена</string>
+    <string name="start_refused_file">Задача не запущена из-за файла «%1$s»</string>
     <string name="start_unsure">Неизвестно, запущена ли задача</string>
     <string name="starting">Запуск</string>
     <string name="starts_later">Запустится при подключении</string>
@@ -925,7 +938,7 @@
     <string name="turn_complete">Завершить</string>
     <string name="turn_worked">Работа заняла %1$s</string>
     <string name="unlock">Разблокировать</string>
-    <string name="unreachable_why">Убедитесь, что компьютер включён и подключён к той же сети, что и телефон.</string>
+    <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей». Затем один раз откройте это приложение, когда телефон и компьютер подключены к одной сети Wi-Fi.</string>
     <string name="use_of_computer">Использование экрана, мыши и клавиатуры</string>
     <string name="version">Версия</string>
     <string name="version_there">Версия Coy</string>

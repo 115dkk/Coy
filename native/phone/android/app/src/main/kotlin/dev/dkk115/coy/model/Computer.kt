@@ -22,6 +22,8 @@ data class Computer(
 ) {
     val there: Boolean get() = link is Link.Online
 
+    val from: From get() = (link as? Link.Online)?.from ?: From.Home
+
     /** The requests that an answer can still reach: nothing gets to a computer that is not tried any more. */
     val answerable: List<Request> get() = if (link is Link.Ended) emptyList() else requests
 }
@@ -31,14 +33,16 @@ sealed interface Link {
     /** The first connection is being made; [tries] have failed. */
     data class Connecting(val tries: Int = 0, val trouble: Trouble? = null) : Link
 
-    /** [version]: Coy's, on the computer. */
-    data class Online(val version: String) : Link
+    /** [version]: Coy's, on the computer. [from]: where the phone is, as seen from there. */
+    data class Online(val version: String, val from: From = From.Home) : Link
 
     data class Reconnecting(val tries: Int = 0, val trouble: Trouble? = null) : Link
 
     /** It does not try any more. */
     data class Ended(val why: End) : Link
 }
+
+enum class From { Home, Outside, Vpn }
 
 /** Why the last try failed, as far as the person can do something about it. */
 enum class Trouble {

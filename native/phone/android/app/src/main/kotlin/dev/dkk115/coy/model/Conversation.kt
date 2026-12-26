@@ -45,7 +45,12 @@ data class Row(
 
 sealed interface Content {
     /** [sentAs]: the names that its senders gave it. [attached]: the names of what came with it. */
-    data class Person(val text: String, val sentAs: List<String> = emptyList(), val attached: List<String> = emptyList()) : Content
+    data class Person(
+        val text: String,
+        val sentAs: List<String> = emptyList(),
+        val attached: List<String> = emptyList(),
+        val thumbnails: List<String?> = emptyList(),
+    ) : Content
 
     /** A part of the reply, in Markdown. It grows while the turn runs. */
     data class Reply(val text: String) : Content
