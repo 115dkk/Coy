@@ -12,8 +12,8 @@ use tokio_util::sync::CancellationToken;
 use crate::engine::Scm;
 use crate::error::ScmFailure;
 
-const LIST_FIELDS: &str = "number,title,author,headRefName,baseRefName,isDraft,state,url,updatedAt,reviewDecision,statusCheckRollup";
-const DETAIL_FIELDS: &str = "number,title,author,headRefName,baseRefName,isDraft,state,url,updatedAt,reviewDecision,statusCheckRollup,body,additions,deletions,changedFiles,files,mergeable,mergeStateStatus,createdAt,labels,comments,reviews,reviewRequests";
+const LIST_FIELDS: &str = "number,title,author,headRefName,baseRefName,isDraft,state,url,updatedAt,reviewDecision,statusCheckRollup,isCrossRepository";
+const DETAIL_FIELDS: &str = "number,title,author,headRefName,baseRefName,isDraft,state,url,updatedAt,reviewDecision,statusCheckRollup,body,additions,deletions,changedFiles,files,mergeable,mergeStateStatus,createdAt,labels,comments,reviews,reviewRequests,isCrossRepository,headRefOid";
 
 /// The default PR tree categories; "Local Pull Request Branches" is assembled renderer-side
 /// from "All Open".
@@ -65,6 +65,8 @@ fn to_entry(record: &Value) -> Map<String, Value> {
         "headRefName": text(record, "headRefName"),
         "baseRefName": text(record, "baseRefName"),
         "isDraft": record.get("isDraft") == Some(&Value::Bool(true)),
+        // Coy: a branch of a fork may have the name of one here.
+        "isCrossRepository": record.get("isCrossRepository") == Some(&Value::Bool(true)),
         "state": text(record, "state"),
         "url": text(record, "url"),
         "updatedAt": text(record, "updatedAt"),
@@ -220,6 +222,16 @@ mod tests {
     }
 
     #[test]
+    fn a_request_says_whether_its_branch_is_a_forks_and_which_commit_it_is_about() {
+        assert_eq!(to_entry(&json!({"number": 1, "isCrossRepository": true}))["isCrossRepository"], true);
+        assert_eq!(to_entry(&json!({"number": 1}))["isCrossRepository"], false);
+        for fields in [LIST_FIELDS, DETAIL_FIELDS] {
+            assert!(fields.split(',').any(|field| field == "isCrossRepository"));
+        }
+        assert!(DETAIL_FIELDS.split(',').any(|field| field == "headRefOid"));
+    }
+
+    #[test]
     fn a_later_review_supersedes_an_earlier_one() {
         let record = json!({"reviews": [
             {"author": {"login": "a"}, "state": "CHANGES_REQUESTED"},
@@ -305,6 +317,8 @@ impl Scm {
             ("mergeable", json!(text(&record, "mergeable"))),
             ("mergeStateStatus", json!(text(&record, "mergeStateStatus"))),
             ("createdAt", json!(text(&record, "createdAt"))),
+            // Coy: the commit that all of this is about, for whoever merges what they have seen.
+            ("headRefOid", json!(text(&record, "headRefOid"))),
             ("labels", Value::Array(labels)),
             ("timeline", Value::Array(timeline(&record))),
             ("reviewers", Value::Array(reviewers(&record))),
