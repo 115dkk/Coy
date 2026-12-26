@@ -1,10 +1,11 @@
 // Run with COY_GECKO_DIR pointing at an unpacked ESR. Nothing here needs a network outside this computer.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as http } from 'node:http';
+import { createServer as https } from 'node:https';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -42,7 +43,7 @@ async function start(t, { setup } = {}) {
   const profile = join(home, 'profile');
   const frames = join(home, 'frames');
   const parent = join(resolve(gecko), 'coy-gecko-app');
-  let own, app;
+  let own, app, secure;
   const key = randomBytes(32).toString('hex');
   const hosts = [];
   const requests = [];
@@ -55,6 +56,7 @@ async function start(t, { setup } = {}) {
     hosts.push(request.headers.host);
     const url = new URL(request.url);
     requests.push({ url, headers: request.headers });
+    if (url.pathname === '/insecure.js') return response.writeHead(200, { 'Content-Type': 'text/javascript' }).end('window.insecure = true');
     if (url.pathname === '/badge.png') {
       const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
       return response.writeHead(200, { 'Content-Type': 'image/png' }).end(Buffer.from(png, 'base64'));
@@ -146,6 +148,11 @@ async function start(t, { setup } = {}) {
   });
   proxy.on('connect', (request, socket) => {
     hosts.push(request.url);
+    if (secure && request.url === 'secure.test:443') {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      secure.emit('connection', socket);
+      return;
+    }
     if (request.url === '192.168.0.1:443') return socket.end('HTTP/1.1 421 Misdirected Request\r\nCoy-Why: home\r\nCoy-Elsewhere: 1\r\n\r\n');
     if (request.url === '127.0.0.1:8831') {
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
@@ -212,7 +219,7 @@ async function start(t, { setup } = {}) {
   app = mkdtempSync(join(parent, 'test-'));
   cpSync(new URL('../app/', import.meta.url), app, { recursive: true });
   mkdirSync(profile);
-  setup?.({ app, profile });
+  secure = setup?.({ app, profile });
   writeFileSync(frames, Buffer.alloc(16 * 1024 * 1024));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -303,6 +310,30 @@ test('The browser identifies as ESR, speaks the requested languages and withhold
   assert.doesNotMatch(ua, /coy/i);
   send('navigate', { url: site + '/policy' });
   await title('false,false,false,false,false');
+  await end();
+});
+
+test('A trusted HTTPS document cannot run an HTTP script', options, async t => {
+  const { send, take, frames, requests, end } = await start(t, { setup({ app, profile }) {
+    const key = join(profile, 'key.pem'), cert = join(profile, 'cert.pem');
+    const issuer = join(profile, 'issuer.pem'), signing = join(profile, 'issuer-key.pem');
+    const openssl = (...args) => execFileSync('openssl', args, { stdio: 'pipe', timeout: 5000 });
+    const fresh = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1'];
+    openssl('req', '-x509', ...fresh, '-subj', '/CN=Test issuer', '-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', signing, '-out', issuer);
+    openssl('req', '-x509', ...fresh, '-subj', '/CN=secure.test', '-addext', 'subjectAltName=DNS:secure.test', '-addext', 'basicConstraints=CA:FALSE',
+      '-CA', issuer, '-CAkey', signing, '-keyout', key, '-out', cert);
+    const body = readFileSync(issuer, 'utf8').split('-----')[2].replace(/\s/g, '');
+    chromeScript(app, `Cc['@mozilla.org/security/x509certdb;1'].getService(Ci.nsIX509CertDB).addCertFromBase64('${body}', 'C,,');`);
+    return https({ key: readFileSync(key), cert: readFileSync(cert) }, (request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><script src="http://insecure.test/insecure.js"></script>
+        <script>document.title = window.insecure ? 'ran' : 'blocked'</script>`);
+    });
+  } });
+  send('open', { url: 'https://secure.test/', frames, ...size });
+  const result = await take('facts', m => !m.loading && (m.title || m.missing));
+  assert.equal(result.missing, null);
+  assert.equal(result.title, 'blocked');
+  assert(!requests.some(r => r.url.pathname === '/insecure.js'));
   await end();
 });
 
