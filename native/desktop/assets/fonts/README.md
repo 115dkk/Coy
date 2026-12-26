@@ -3,6 +3,8 @@
 `crates/coy-desktop/src/fonts.rs` embeds these files, so the app looks the same on every computer. Why these, and why the
 code font is one family of two, is in [ADR 0019](../../../../docs/adr/0019-the-desktop-carries-its-fonts.md). All of them are
 under the SIL Open Font License 1.1 (`LICENSES/desktop-fonts-OFL-1.1.txt`).
+On Linux the browser engines have Pretendard Medium and Bold beside them as files, for Korean pages on a system without a
+Korean font (`.github/actions/build-engine`).
 
 | File                | Family          | From                                                                                                                |
 | ------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |

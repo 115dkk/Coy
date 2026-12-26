@@ -87,7 +87,12 @@ export function start(win) {
         if (ended || encoder.encode(line).length > limit) return end();
         const message = JSON.parse(line);
         if (message.type === 'end') return end();
-        if (message.type === 'connect') {
+        if (message.type === 'fonts' && Services.appinfo.OS === 'Linux') {
+          // Fontconfig lists faces in the parent, but each content process opens the files itself.
+          // The broker takes comma-separated paths, with a trailing slash for a directory tree.
+          const paths = message.directories.filter(path => !path.includes(',')).map(path => `${path}/`);
+          defaults.setStringPref('security.sandbox.content.read_path_whitelist', paths.join(','));
+        } else if (message.type === 'connect') {
           connect(win, message.url).then(ok => send({ type: 'connected', id: message.id, ok }));
         } else {
           try {

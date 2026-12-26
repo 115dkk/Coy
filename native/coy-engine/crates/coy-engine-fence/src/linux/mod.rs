@@ -133,7 +133,7 @@ fn rules(own: &Grounds, around: Option<&Path>, port: Option<u16>, scoped_kill: b
         }
         Ok(())
     };
-    for path in grounds::to_read() {
+    for path in grounds::to_read(port.is_none()) {
         allow(path, READ, false)?;
     }
     if port.is_some() {

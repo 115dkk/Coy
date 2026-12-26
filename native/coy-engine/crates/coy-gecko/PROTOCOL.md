@@ -21,6 +21,9 @@ When the connection ends, Gecko ends itself. The program tells its pages that it
 
 ## The program says
 
+On Linux, after `ready` and before opening a page, the program sends `fonts` with `directories`, the list of font folders for Gecko's content processes.
+The parent already has read access through Coy's fence; Gecko's own broker needs the folders too. Its comma-separated list cannot represent a comma in a path.
+
 | `type`                              | with                                                                             |                                                                                                |
 | :---------------------------------- | :------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
 | `open`                              | `page`, `url`, `frames`, `width`, `height`, `scale`                              | Hidden. `frames` is the picture path. Size in device pixels.                                   |

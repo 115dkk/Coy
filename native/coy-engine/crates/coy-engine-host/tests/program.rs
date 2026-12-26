@@ -77,6 +77,8 @@ fn it_shows_a_page_rests_and_goes_with_its_core() {
     let mut core = accept(&listener);
     core.take_on();
     assert!(!left.exists());
+    #[cfg(target_os = "linux")]
+    assert!(folders.profile().join("own-cache/fonts.conf").is_file());
     let answer = core.attach(json!({"url": "http://localhost:3000/"}));
     assert_eq!(core.next_count(), 1);
     let (client, incoming) = PageClient::connect(answer["address"].as_str().unwrap(), answer["token"].as_str().unwrap());
