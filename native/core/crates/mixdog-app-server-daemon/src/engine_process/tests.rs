@@ -1131,11 +1131,11 @@ async fn a_gecko_page_uses_the_web_rule_but_its_own_host_token_and_profile() {
     assert_eq!(locked(&rig.world.asked)[1].1["engine"], "web");
     rig.closes("gecko", ANOTHER).await;
     pass(21 * SECOND).await;
-    assert_eq!(rig.let_in(), [web.line.host_id.clone()]);
+    assert_eq!(rig.let_in(), std::slice::from_ref(&web.line.host_id));
     rig.gives("again", gecko_page(), ANOTHER).await;
     rig.engine.connection_closed(ANOTHER);
     pass(21 * SECOND).await;
-    assert_eq!(rig.let_in(), [web.line.host_id.clone()]);
+    assert_eq!(rig.let_in(), std::slice::from_ref(&web.line.host_id));
     rig.gives("third", gecko_page(), DESKTOP).await;
     rig.engine.clear().await.unwrap();
     assert!(rig.let_in().is_empty());

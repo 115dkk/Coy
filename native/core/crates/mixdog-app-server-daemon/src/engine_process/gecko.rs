@@ -77,7 +77,7 @@ pub(super) struct Installer {
     stop: CancellationToken,
     protection: Result<(), String>,
     // Serialize changes of mind, not the transfer itself. A reader never waits for the network or for an engine to end.
-    change: tokio::sync::Mutex<()>,
+    change: tokio::sync::Semaphore,
     progress: Mutex<Progress>,
 }
 
@@ -128,7 +128,7 @@ impl Installer {
             bulk,
             stop: stop.child_token(),
             protection,
-            change: tokio::sync::Mutex::new(()),
+            change: tokio::sync::Semaphore::new(1),
             progress: Mutex::new(Progress { status, transfer: None }),
         });
         if let Err(error) = &this.protection {
@@ -184,6 +184,7 @@ impl Installer {
     }
 
     pub(super) fn stop(&self) {
+        self.change.close();
         self.stop.cancel();
     }
 
@@ -209,7 +210,7 @@ impl Installer {
                 return Ok(progress.status.clone());
             }
         }
-        let _change = self.change.lock().await;
+        let _change = self.change.acquire().await.map_err(|_| NoPage::NotServing)?;
         // A person may have removed the program outside Coy. Let the next install repair it without restarting the core.
         let was_ready = locked(&self.progress).status.state == GeckoState::Ready;
         if matches!(method, READ | INSTALL) && was_ready && !self.ready().await {
