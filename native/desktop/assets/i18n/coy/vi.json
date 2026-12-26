@@ -936,7 +936,7 @@
   "Download ({{size}})": "Tải xuống ({{size}})",
   "Sites that open with it": "Các trang web mở bằng công cụ này",
   "Open {{address}} with the standard engine": "Mở {{address}} bằng công cụ mặc định",
-  "The Gecko engine is made by Mozilla. Coy is not associated with Mozilla.": "Công cụ Gecko do Mozilla phát triển. Coy không liên kết với Mozilla.",
+  "The Gecko engine is made by Mozilla.": "Công cụ Gecko do Mozilla phát triển.",
   "Source code": "Mã nguồn",
   "Open in a tab": "Mở trong tab",
   "Only tell me": "Chỉ thông báo",

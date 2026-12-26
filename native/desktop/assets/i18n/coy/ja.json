@@ -936,7 +936,7 @@
   "Download ({{size}})": "ダウンロード（{{size}}）",
   "Sites that open with it": "このエンジンで開くサイト",
   "Open {{address}} with the standard engine": "{{address}} を標準エンジンで開く",
-  "The Gecko engine is made by Mozilla. Coy is not associated with Mozilla.": "Gecko エンジンは Mozilla が開発したものです。Coy は Mozilla とは関係ありません。",
+  "The Gecko engine is made by Mozilla.": "Gecko エンジンは Mozilla が開発したものです。",
   "Source code": "ソースコード",
   "Open in a tab": "タブで開く",
   "Only tell me": "通知のみ",

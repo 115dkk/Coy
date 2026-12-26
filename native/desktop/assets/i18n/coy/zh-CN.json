@@ -936,7 +936,7 @@
   "Download ({{size}})": "下载（{{size}}）",
   "Sites that open with it": "用此引擎打开的网站",
   "Open {{address}} with the standard engine": "用标准引擎打开 {{address}}",
-  "The Gecko engine is made by Mozilla. Coy is not associated with Mozilla.": "Gecko 引擎由 Mozilla 开发。Coy 与 Mozilla 没有关联。",
+  "The Gecko engine is made by Mozilla.": "Gecko 引擎由 Mozilla 开发。",
   "Source code": "源代码",
   "Open in a tab": "在标签页中打开",
   "Only tell me": "仅提醒",

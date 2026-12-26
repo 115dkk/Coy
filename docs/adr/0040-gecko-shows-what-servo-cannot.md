@@ -29,7 +29,7 @@ A trial has settled what was open: Mozilla's build of Gecko, unchanged, does all
    - So on Windows Coy's own folder is closed for reading to everything at the low level. The keys and the conversations are in there.
 8. **What the web asks for and does not get stays as it is** (ADR 0030, decision 6), but for video and sound. On Linux there is no sound yet: the sound
    server is reached over a socket with a name. No content protection (Widevine): sites that need it open in the person's browser.
-9. **Coy says what it is.** In Settings, About, beside the licence: the engine is Gecko, made by Mozilla, and Coy is not associated with Mozilla.
+9. **Coy says what it is.** In Settings, About, beside the licence: the engine is Gecko, made by Mozilla. That is all it says of the two (the owner's words of 2026-12-26: no sentence tells what Coy has nothing to do with).
 10. **A workflow looks for a new ESR every day** and fails when there is one (`dependency-audit.yml`). A script writes its version and checksums
     (`scripts/gecko.mjs`), and the pull request with them tries it on both systems. It does not open that pull request by itself: one that a workflow
     has opened with GitHub's own token starts no checks.

@@ -936,7 +936,7 @@
   "Download ({{size}})": "Скачать ({{size}})",
   "Sites that open with it": "Сайты, которые открываются на этом движке",
   "Open {{address}} with the standard engine": "Открыть {{address}} на стандартном движке",
-  "The Gecko engine is made by Mozilla. Coy is not associated with Mozilla.": "Движок Gecko создан Mozilla. Coy не связан с Mozilla.",
+  "The Gecko engine is made by Mozilla.": "Движок Gecko создан Mozilla.",
   "Source code": "Исходный код",
   "Open in a tab": "Открыть во вкладке",
   "Only tell me": "Только уведомлять",

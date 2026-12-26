@@ -936,7 +936,7 @@
   "Download ({{size}})": "Scarica ({{size}})",
   "Sites that open with it": "Siti che si aprono con questo motore",
   "Open {{address}} with the standard engine": "Apri {{address}} con il motore standard",
-  "The Gecko engine is made by Mozilla. Coy is not associated with Mozilla.": "Il motore Gecko è sviluppato da Mozilla. Coy non è affiliato a Mozilla.",
+  "The Gecko engine is made by Mozilla.": "Il motore Gecko è sviluppato da Mozilla.",
   "Source code": "Codice sorgente",
   "Open in a tab": "Apri in una scheda",
   "Only tell me": "Avvisa soltanto",

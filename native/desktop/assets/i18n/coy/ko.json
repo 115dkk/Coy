@@ -924,7 +924,7 @@
   "Download ({{size}})": "다운로드 ({{size}})",
   "Sites that open with it": "이 엔진으로 여는 사이트",
   "Open {{address}} with the standard engine": "{{address}} 사이트를 기본 엔진으로 열기",
-  "The Gecko engine is made by Mozilla. Coy is not associated with Mozilla.": "게코 엔진은 모질라에서 만들었습니다. Coy는 모질라와 관련이 없습니다.",
+  "The Gecko engine is made by Mozilla.": "게코 엔진은 모질라에서 만들었습니다.",
   "Source code": "소스 코드",
   "Open in a tab": "탭에서 열기",
   "Only tell me": "새 버전이 나오면 알리기만",
