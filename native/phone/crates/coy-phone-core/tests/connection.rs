@@ -1362,6 +1362,23 @@ async fn a_limit_offers_another_model_and_to_wait_and_the_core_is_told_which() {
     assert_eq!(phone.sessions().items[0].goes_on_at, None);
 }
 
+/// Nobody has opened these, and what is known of them is what the list says.
+#[tokio::test]
+async fn the_list_says_when_each_goes_on() {
+    let (net, phone, mut app) = phone();
+    let mut core = Core::greet(&net).await;
+    let call = core.page().await;
+    // An agent of the first works on beside it.
+    let waits = summary("a", 9, json!({ "quotaResumeAt": 1_798_254_215_000_i64, "working": true }));
+    core.answer(&call, json!({ "data": [waits, summary("b", 8, json!({}))] }));
+    core.serve(app.until("the list", |app| app.sessions.len() == 2)).await;
+    let told = |phone: &Connection| phone.sessions().items.iter().map(|it| (it.goes_on_at, it.working)).collect::<Vec<_>>();
+    assert_eq!(told(&phone), [(Some(1_798_254_215_000), false), (None, false)]);
+    core.tell("app", 1, "thread/summary/updated", json!({ "thread": summary("a", 10, json!({ "title": "later", "working": true })) }));
+    app.until("the news", |app| app.sessions[0] == "later").await;
+    assert_eq!(told(&phone), [(None, true), (None, false)], "it goes on");
+}
+
 #[tokio::test]
 async fn a_picked_model_is_changed_by_the_call_for_it_and_the_turn_goes_on() {
     let (_net, phone, mut app, mut core) = stopped(now() + 3_600_000).await;

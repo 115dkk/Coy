@@ -128,12 +128,7 @@ impl Plan {
 
     /// As the row of a session in the list says it (`quotaResumeAt`). An older core tells it of open threads alone.
     pub fn of(summary: &ThreadSummary) -> Option<Plan> {
-        // By its name on the wire, so that this reads a summary with and without it.
-        Self::in_row(&serde_json::to_value(summary).ok()?)
-    }
-
-    fn in_row(row: &Json) -> Option<Plan> {
-        moment(&row["quotaResumeAt"]).map(|at| Plan { at })
+        summary.quota_resume_at.map(|at| Plan { at })
     }
 }
 
@@ -439,8 +434,6 @@ mod tests {
         let plan = json!({ "state": "waiting", "turnKey": "attempt:a", "provider": "p", "model": "m", "resetAt": 1_798_254_215_000.5, "attempts": 0 });
         assert_eq!(Plan::read(&plan), Some(Plan { at: 1_798_254_215_000 }));
         assert_eq!(Plan::read(&Json::Null), None);
-        let row = json!({ "id": "a", "quotaResumeAt": 1_798_254_215_000_i64 });
-        assert_eq!([Plan::in_row(&row), Plan::in_row(&json!({ "id": "a" }))], [Some(Plan { at: 1_798_254_215_000 }), None], "in the list");
     }
 
     #[test]
