@@ -480,42 +480,106 @@ async fn a_long_answer_of_a_tool_is_read_whole() {
     hub.close_all().await;
 }
 
-/// `plugin:<plugin>:<server>` is the server that was connected for that plugin, whatever name it was given, and never another one that has
-/// the name it would usually get.
+/// `plugin:<plugin>:<server>` is the server that the plugin of that name declares, whatever name it was given here, and never another one:
+/// not one that has the name it would usually get, and not one of another plugin that is called the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plugins_server_is_found_by_what_it_was_connected_for() {
     use mixdog_mcp::hook_runner::run_mcp_tool_handler;
+    use mixdog_mcp::plugin_servers::Declared;
+
     let dir = tempfile::tempdir().unwrap();
-    let hub = super::lifecycle_suite::hub_of(
-        dir.path(),
-        &[
-            ("plugin-guard", json!({}), "the person's"),
-            ("plugin-guard-0a1b2c", json!({"_mixdogPlugin": {"id": "guard-1234abcd", "key": "guard", "root": "/plugins/guard"}}), "the plugin's"),
-            ("plugin-other", json!({"_mixdogPlugin": {"id": "other-1234abcd", "key": "guard", "root": "/plugins/other"}}), "another plugin's"),
-            ("twin-a", json!({"_mixdogPlugin": {"id": "twin-aaaaaaaa", "key": "rules", "root": "/plugins/twin-a"}}), "twin a"),
-            ("twin-b", json!({"_mixdogPlugin": {"id": "twin-bbbbbbbb", "key": "rules", "root": "/plugins/twin-b"}}), "twin b"),
-        ],
-    )
-    .await;
-    let ask = |server: &str, root: Option<&str>| {
+    let root = |id: &str| dir.path().join(id).to_string_lossy().into_owned();
+    let answering = super::lifecycle_suite::answering;
+    let declared = |id: &str, name: &str, key: &str, answer: &str| Declared {
+        plugin: json!({"id": id, "name": name, "root": root(id), "enabled": answer != "off"}),
+        missing: false,
+        format: "claude",
+        servers: vec![mixdog_mcp::plugins::DeclaredServer { key: key.to_owned(), config: answering(answer), source: "/plugins/.mcp.json".into() }],
+        errors: Vec::new(),
+    };
+    // An id is made from the folder that a plugin was added from, and its name stands in its manifest.
+    let plugins = |twin_a| {
+        [
+            declared("my-checkout-1234abcd", "guard", "guard", "the plugin's"),
+            declared("other-1234abcd", "other", "guard", "another plugin's"),
+            declared("twin-aaaaaaaa", "twin", "rules", twin_a),
+            declared("twin-bbbbbbbb", "twin", "rules", "twin b"),
+        ]
+    };
+    // What an earlier version copied into the person's settings goes on under its plugin, with what the person changed in it.
+    let mut copy = answering("the old copy");
+    copy["cwd"] = json!(dir.path());
+    copy["env"]["COY_PLUGIN_ROOT"] = json!(root("my-checkout-1234abcd"));
+    let config = json!({"mcpServers": {"plugin-guard": copy, "plugin-my-checkout-guard": answering("the person's")}});
+    let (cwd, data) = (dir.path().to_string_lossy(), root("data"));
+    let catalog = |twin_a| mixdog_mcp::plugin_servers::resolve_mcp_server_catalog(&config, &plugins(twin_a), &cwd, &data);
+    let known = catalog("twin a");
+    assert_eq!((&known.sources["plugin-guard"], &known.entries["plugin-guard"]["owner"]["key"]), (&json!("config"), &json!("guard")), "the copy stays");
+    let all = super::lifecycle_suite::hub_of(dir.path(), &catalog("twin a").servers).await;
+    let without_a = super::lifecycle_suite::hub_of(dir.path(), &catalog("off").servers).await;
+    let ask = |hub: &Arc<mixdog_mcp::McpHub>, server: &str, from: Option<&str>| {
         let raw = json!({"type": "mcp_tool", "server": server, "tool": "fixture_0"});
-        let handler =
-            mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: root.map(Into::into), plugin_data: None, untrusted: false };
+        let plugin_root = from.map(|id| root(id).into());
+        let handler = mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root, plugin_data: None, untrusted: false };
         let hub = hub.clone();
         async move {
             let ran = run_mcp_tool_handler(&hub, None, &handler, json!({}), "PreToolUse", &tokio_util::sync::CancellationToken::new()).await;
             if ran.exit_code == 0 { ran.stdout } else { ran.stderr }
         }
     };
-    assert_eq!(ask("plugin:guard:guard", None).await, "the plugin's");
-    assert_eq!(ask("plugin:guard-1234abcd:guard", None).await, "the plugin's");
-    assert_eq!(ask("plugin-guard", None).await, "the person's", "a name that is written out is that name");
-    // Two plugins of one name: a hook means the one that it came with, and from outside only the whole id says which.
-    assert_eq!(ask("plugin:twin:rules", Some("/plugins/twin-b")).await, "twin b");
-    assert_eq!(ask("plugin:twin-aaaaaaaa:rules", None).await, "twin a");
-    assert_eq!(ask("plugin:twin:rules", None).await, "MCP server \"plugin:twin:rules\" not connected");
-    hub.server("plugin-guard-0a1b2c").unwrap().close().await;
-    assert_ne!(ask("plugin:guard:guard", None).await, "the person's");
-    assert_eq!(ask("plugin:guard:other", None).await, "MCP server \"plugin:guard:other\" not connected");
+    let none = |server: &str| format!("MCP server \"{server}\" not connected");
+    let guard = "plugin:guard:guard";
+    for (from, answer) in [(Some("my-checkout-1234abcd"), "the plugin's".to_owned()), (None, "the plugin's".to_owned()), (Some("other-1234abcd"), none(guard))]
+    {
+        assert_eq!(ask(&all, guard, from).await, answer, "from {from:?}");
+    }
+    assert_eq!(ask(&all, "plugin:my-checkout-1234abcd:guard", Some("other-1234abcd")).await, "the plugin's", "a whole id says which");
+    assert_eq!(ask(&all, "plugin:my-checkout:guard", None).await, none("plugin:my-checkout:guard"), "an id is no name");
+    assert_eq!(ask(&all, "plugin:guard:other", None).await, none("plugin:guard:other"));
+    assert_eq!(ask(&all, "plugin-my-checkout-guard", None).await, "the person's", "a name that is written out is that name");
+
+    let twin = "plugin:twin:rules";
+    assert_eq!(ask(&all, twin, Some("twin-bbbbbbbb")).await, "twin b");
+    assert_eq!(ask(&all, "plugin:twin-aaaaaaaa:rules", None).await, "twin a");
+    assert_eq!(ask(&all, twin, None).await, none(twin), "nobody can say which");
+    assert_eq!(ask(&without_a, twin, Some("twin-aaaaaaaa")).await, none(twin), "the other one of that name is no stand-in");
+    assert_eq!(ask(&without_a, "plugin:twin-aaaaaaaa:rules", None).await, none("plugin:twin-aaaaaaaa:rules"));
+    all.close_all().await;
+    without_a.close_all().await;
+}
+
+/// Two plugins that are called the same and say the same mean a server each.
+#[test]
+fn the_same_words_in_two_plugins_are_two_hooks() {
+    let key = |root: &str| {
+        let raw = json!({"type": "mcp_tool", "server": "plugin:twin:rules", "tool": "check"});
+        let handler = mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: Some(root.into()), plugin_data: None, untrusted: false };
+        mixdog_mcp::hook_bus::rules::dedupe_key(&handler)
+    };
+    assert_ne!(key("/plugins/twin-a"), key("/plugins/twin-b"));
+}
+
+/// Of an error as of an answer no more is kept than of a program's output.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_more_is_kept_of_a_tools_error_than_of_its_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let scenario = dir.path().join("scenario.json");
+    let long = "ß".repeat(mixdog_mcp::hook_bus::MAX_BUFFER_BYTES / 2 + 1);
+    let said = |failed: bool| json!({"isError": failed, "content": [{"type": "text", "text": format!("x{long}")}]});
+    let tool = json!({"name": "check", "inputSchema": {"type": "object"}});
+    std::fs::write(&scenario, json!({"tools": [tool], "results": {"check": [said(false), said(true)]}}).to_string()).unwrap();
+    let mut entry = super::lifecycle_suite::answering("");
+    entry["env"] = json!({"MOCK_SCENARIO_FILE": scenario});
+    let hub = super::lifecycle_suite::hub_of(dir.path(), json!({"guard": entry}).as_object().unwrap()).await;
+    for (i, failed) in [(0, false), (1, true)] {
+        let raw = json!({"type": "mcp_tool", "server": "guard", "tool": "check", "input": {"i": i}});
+        let handler = mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: None, plugin_data: None, untrusted: false };
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let ran = mixdog_mcp::hook_runner::run_mcp_tool_handler(&hub, None, &handler, json!({}), "PreToolUse", &cancel).await;
+        assert_eq!((ran.tool_error, ran.cut), (failed, true), "{}", ran.stderr);
+        // One less where the letter of two bytes would not fit whole.
+        let kept = mixdog_mcp::hook_bus::MAX_BUFFER_BYTES;
+        assert!((kept - 1..=kept).contains(&ran.stdout.len()), "{}", ran.stdout.len());
+    }
     hub.close_all().await;
 }

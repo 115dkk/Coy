@@ -97,20 +97,23 @@ pub(super) async fn wired(dir: &Path, event: &str, matcher: Option<&str>, output
     (bus, hub)
 }
 
-/// A hub of connected servers: the name of each, what its entry has beside the program, and what its tool `fixture_0` answers.
-pub(super) async fn hub_of(dir: &Path, servers: &[(&str, Value, &str)]) -> Arc<McpHub> {
+/// The entry of a server whose tool `fixture_0` answers `answer`.
+pub(super) fn answering(answer: &str) -> Value {
+    json!({"command": mock_bin(), "env": {"MOCK_FIXTURES": json!([answer]).to_string()}})
+}
+
+/// A hub of connected servers, by the name of each.
+pub(super) async fn hub_of(dir: &Path, servers: &serde_json::Map<String, Value>) -> Arc<McpHub> {
     let tokens = mixdog_rt::testing::tokens();
     let io = McpIo { spawn: tokens.spawn_io, durability: tokens.durability_io, cpu: tokens.cpu_bulk };
     let hub = McpHub::new(io, dir.join("artifacts"), OutputPolicy::default());
     let env = std::env::vars().collect();
-    let configs = servers.iter().map(|(name, more, answer)| {
-        let mut entry = json!({"command": mock_bin(), "env": {"MOCK_FIXTURES": json!([answer]).to_string()}});
-        entry.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-        McpServerConfig::from_entry(name, &entry, &env).unwrap()
-    });
-    hub.apply(configs.collect());
-    for (name, ..) in servers {
-        hub.server(name).unwrap().connect().await.unwrap();
+    let mut configs: Vec<_> = servers.iter().map(|(name, entry)| McpServerConfig::from_entry(name, entry, &env).unwrap()).collect();
+    configs.retain(|config| config.enabled);
+    let names: Vec<String> = configs.iter().map(|config| config.name.clone()).collect();
+    hub.apply(configs);
+    for name in names {
+        hub.server(&name).unwrap().connect().await.unwrap();
     }
     hub
 }
