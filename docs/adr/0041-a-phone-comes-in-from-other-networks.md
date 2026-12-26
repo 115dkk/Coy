@@ -16,13 +16,14 @@ Until now a phone reaches the computer in the same network only: the door turns 
 3. **The door stays the same, and what it lets in depends on the way.** While the switch is on, connections of paired phones (`coy/1`, `coy-files/1`) are taken from everywhere. A pairing (`coy-pair/1`) is taken from the home network alone, whatever the switch says. Of the 32 places for sockets that have not proved a key yet, at most 16 go to addresses from outside, so that somebody who knocks from the Internet cannot keep the phone at home out. All other limits of ADR 0023 hold for them as well.
 4. **The phone learns its ways from the computer, over the connection whose keys are pinned.** After each connection it asks `reach/ways`, and it hears `reach/ways/updated` while it is connected. An address is a hint; the key decides, as before. The phone keeps the addresses of the last answer beside the last one that worked, and dials them side by side.
 5. **The page says what is known, and no more.** `opening`, `open` with the address, and `closed` with the reason: no router that answers, the router refuses, the provider or a second router stands before it (the router's own address is private or in 100.64.0.0/10), no network. That a mapping stands does not prove that a phone gets through. So the page also says when a phone has last come in from outside, or that none has yet.
-6. **IPv6** goes along where the computer has a global address: it is among the ways, and `auto` asks the router by PCP to let the port through.
+6. **IPv6** goes along where the computer has a global address: it is among the ways. Nobody asks the router's firewall to let the port through, since `direct-network` speaks PCP over IPv4 alone. Where the firewall lets nothing in, as most do, the way over IPv4 is the one that works.
 
 ## What does not work yet
 
 - If the public address changes while the phone is away, it does not find the computer until it was home once. A name (`fixed`) helps.
 - Behind a provider that shares one address among its customers (CGNAT) no way leads in. A VPN such as Tailscale does: its addresses are let in and stand among the ways already. A relay that the person runs themselves stays the plan of ADR 0003.
 - The computer has to be awake.
+- To ask the router by PCP to let IPv6 through.
 
 ## Considered
 

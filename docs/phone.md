@@ -18,6 +18,20 @@ If Windows locks during pairing, unlock it as usual. If pairing has ended, the r
 
 Pairing turns on phone access. Return to your usual desktop. You can close the desktop window: while access is on and a phone is paired, the core stays up. If you quit the core or restart the PC, start Coy again. Turning access off disconnects all phones but keeps the list for next time.
 
+## From another network
+
+Pair at home first. To use mobile data or another Wi-Fi network, leave the phone connected to Coy and turn on access from other networks in **Settings → Phone** on the PC. This lets the Internet reach Coy's port. Only a phone that has already paired can get in. A new phone still has to pair at home.
+
+- **Automatic** asks the router to forward a TCP port. Coy renews the mapping while it is in use and asks the router to remove it when you turn access off.
+- **Forward a port** is for a port you have already forwarded to Coy's port on the PC. Enter the outside port. Coy asks a public STUN server for your public IPv4 address. You remove the forwarding rule yourself.
+- **Fixed address** is for an address you know, such as `home.iptime.org:22690`. Include the outside port. A name that follows your router's address helps when the address changes. The phone looks it up each time it connects. You still need a way through the router.
+
+Wait for the address to appear. Then turn off Wi-Fi on the phone and try over mobile data. An open port alone does not tell you that the phone can get through. The time of the last connection from outside tells you when a paired phone actually got in.
+
+If another router stands in front of yours, you may need to forward a port on both. If your provider shares a public address among customers, try a VPN such as Tailscale on both devices instead. With that VPN you can leave access from other networks off. A global IPv6 address can also work if the firewall lets the phone through.
+
+The phone learns new addresses while connected. If the PC's address changes while you are away, you may have to connect at home again. Turning off access from other networks leaves home connections alone.
+
 ## Files from an agent
 
 Ask for a file in a conversation, for example "send me the APK when it is built". The agent offers it to your phone with the tool `send_to_phone`, and the phone fetches it as it fetches a file you send from the PC. If the phone is off, the file waits. If you paired several phones, say which one you mean.
@@ -42,8 +56,8 @@ If Coy cannot save a removal, it tries to move the old list aside. In that case 
 
 ## If the phone cannot connect
 
-- Check that the PC is awake, access is on and both devices are on the same network. If the PC's address or port changed, try pairing again.
-- Coy listens on **TCP 22690** unless you change the port in **Settings → Phone**. If another program uses it, choose a free port from 1024 through 65535. The listener opens for pairing even when access is off. You do not need a router port forward.
+- Check that the PC is awake and access is on. Try the same home network first. If none of the addresses the phone remembers still works, pair again.
+- Coy listens on **TCP 22690** unless you change the port in **Settings → Phone**. If another program uses it, choose a free port from 1024 through 65535. The listener opens for pairing even when access is off. You do not need a router port forward at home.
 - On Windows, **Settings → Phone** says when the firewall keeps phones out, and has buttons that open the right settings. Allow `core\coyd.exe` from the folder you actually use on your private network, then try again. Windows can ask again when you unpack a new version in a different folder. An allowed port does not guarantee a route from your phone. On Linux, check the firewall for the same TCP port on your home network.
 - If Coy cannot open its secret store, unlock it. If the PC's key is missing or has changed, restore the original key or remove all the old pairings and pair again.
 
@@ -51,6 +65,6 @@ If Coy cannot save a removal, it tries to move the old list aside. In that case 
 
 Your projects, session history and model settings stay on the PC. The phone receives what it asks to see, including conversation text and tool output. Coy does not pass the connection through a server run by its developers. The PC still sends requests to the model providers you configured.
 
-The PC keeps its private key in its secret store. It saves a digest of the PC's public key and the phones' public keys, names, models and pairing and last-seen times in `reach/phones.json` under its data folder, and the access switch and port in `reach/settings.json`. The phone keeps its own key and remembers how to reach the PC. The QR code and comparison digits do not go into your conversation.
+The PC keeps its private key in its secret store. Under its data folder, `reach/phones.json` holds a digest of the PC's public key and the phones' public keys, names and models. It records when each phone paired, when it was last seen and when it last came in from outside. The switches, port and choice of how to connect are in `reach/settings.json`. The phone keeps its own key and remembers how to reach the PC. The QR code and comparison digits do not go into your conversation.
 
-This first connection is for a local network. Coy accepts loopback, private, shared (100.64.0.0/10), link-local and IPv6 unique-local addresses, plus addresses on a network of the PC itself (IPv4 by its mask, IPv6 by its prefix with at least 64 matching bits). Automatic access from outside your home and background approval notifications are not part of it.
+For pairing and while access from other networks is off, Coy accepts loopback, private, shared (100.64.0.0/10), link-local and IPv6 unique-local addresses, plus addresses on a network of the PC itself (IPv4 by its mask, IPv6 by its prefix with at least 64 matching bits).
