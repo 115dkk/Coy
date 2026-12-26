@@ -52,7 +52,7 @@ class ConfigsTest {
 
     private fun Configs.there(page: String = "auto") = state("home", page).value as ConfigState.There
 
-    private fun Configs.turn(to: Boolean) = change("home", "auto", "enabled", SettingChange.On(to), moves::add)
+    private fun Configs.switchTo(to: Boolean) = change("home", "auto", "enabled", SettingChange.On(to), moves::add)
 
     @Test
     fun `a switch that is turned three times ends as it was left`() = runTest {
@@ -66,7 +66,7 @@ class ConfigsTest {
             on = (change as CoreChange.On).on
             switched()
         }
-        listOf(true, false, true).forEach(configs::turn)
+        listOf(true, false, true).forEach { configs.switchTo(it) }
         runCurrent()
         assertEquals("one after the other", 1, core.asked.count { it == "set auto enabled" })
         assertEquals(mapOf("enabled" to SettingChange.On(true)), configs.there().going)
@@ -90,7 +90,7 @@ class ConfigsTest {
             on = true
             switched()
         }
-        configs.turn(true)
+        configs.switchTo(true)
         configs.read("home", "auto")
         runCurrent()
         assertEquals("the read waits", 1, core.asked.count { it == "settings auto" })
@@ -106,12 +106,12 @@ class ConfigsTest {
         configs.read("home", "auto")
         runCurrent()
         core.onSetting = { _, _, _ -> throw SettingsRefused.Said(Say("The setting could not be saved.", emptyMap(), false)) }
-        configs.turn(true)
+        configs.switchTo(true)
         runCurrent()
         val refused = configs.there().refused.getValue("enabled")
         assertEquals(SettingChange.On(true) to ModelSay("The setting could not be saved."), refused.change to refused.why)
         assertEquals(2, core.asked.count { it == "settings auto" })
-        configs.turn(true)
+        configs.switchTo(true)
         assertTrue("until it is tried again", configs.there().refused.isEmpty())
     }
 
@@ -121,7 +121,7 @@ class ConfigsTest {
         configs.read("home", "auto")
         runCurrent()
         core.onSetting = { _, _, _ -> throw SettingsRefused.Client(PhoneFailure.Lost()) }
-        configs.turn(true)
+        configs.switchTo(true)
         runCurrent()
         assertEquals(ModelSay("Not connected"), configs.there().refused.getValue("enabled").why)
         assertEquals("nobody is there to be asked", 1, core.asked.count { it == "settings auto" })
