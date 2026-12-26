@@ -922,6 +922,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "coy-gecko"
+version = "0.0.0"
+dependencies = [
+ "coy-engine-fence",
+ "coy-engine-host",
+ "coy-engine-reach",
+ "coy-frame-channel",
+ "coy-page-link",
+ "futures-core",
+ "getrandom 0.4.4",
+ "httparse",
+ "libc",
+ "memmap2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tungstenite",
+ "url",
+]
+
+[[package]]
 name = "coy-page-link"
 version = "0.0.0"
 dependencies = [
