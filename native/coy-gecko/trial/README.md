@@ -20,4 +20,6 @@ Without a fence all of it works on both systems: Naver, GitHub's sign-in and DCi
 - the call `seccomp`, with which Gecko puts its page processes behind a filter of its own;
 - the calls that change the rights and times of files. This was needed to take up an authority for certificates; whether a plain profile needs it was not tried.
 
-**On Windows the engine's token stops Gecko before its window is there.** At the low level alone all of it works. That is less than the fence: the process reads what the person may read.
+**On Windows the engine's token stops Gecko before its window is there, because the person's own name counts for nothing in it.** With that name in both of its lists and all the rest of the fence as it is (`--how named`), everything works, as it does at the low level alone (`low`). Leaving out the mark of other browsers' fences (`unmarked`) changes nothing. It fits what was read in Gecko's source: its processes find each other over pipes that are made with the system's own rights, which let in whoever has made them, by name. A process with the person's name reads what the person may read, and at the low level it changes nothing.
+
+Gecko's sandbox works in there. The process for pages is at the low level with a list of names that alone count, and those for media at the level below.
