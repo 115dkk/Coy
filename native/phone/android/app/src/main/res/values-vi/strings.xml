@@ -32,6 +32,8 @@
     <string name="book_damaged">Không thể đọc danh sách máy tính</string>
     <string name="book_damaged_why">Tệp đã bị hỏng nên ứng dụng đã tạo danh sách mới. Hãy kết nối lại các máy tính của bạn.</string>
     <string name="book_newer_why">Danh sách máy tính được lưu bằng phiên bản ứng dụng mới hơn nên phiên bản này không đọc được.</string>
+    <string name="camera">Máy ảnh</string>
+    <string name="camera_settings">Trong phần cài đặt của điện thoại, hãy cho phép Coy dùng camera</string>
     <string name="cancel">Hủy</string>
     <string name="change_cut">Thay đổi quá dài nên chỉ hiển thị một phần. Xem phần còn lại trên máy tính.</string>
     <string name="channel_came">Tệp đã nhận</string>
@@ -502,6 +504,8 @@
     <string name="file_install">Cài đặt</string>
     <string name="file_into_folder">Gửi vào thư mục của cuộc trò chuyện này</string>
     <string name="file_into_folder_metered">Gửi vào thư mục của cuộc trò chuyện này bằng dữ liệu di động</string>
+    <string name="file_into_task_folder">Gửi vào thư mục của tác vụ mới</string>
+    <string name="file_into_task_folder_metered">Gửi vào thư mục của tác vụ mới bằng dữ liệu di động</string>
     <string name="file_later_wifi">Sẽ nhận khi có Wi-Fi</string>
     <string name="file_left">còn %1$s</string>
     <string name="file_no">Từ chối</string>
@@ -657,8 +661,8 @@
     <string name="pair_camera">Cho phép dùng camera</string>
     <string name="pair_camera_failed">Không thể dùng camera</string>
     <string name="pair_camera_failed_why">Đóng các ứng dụng khác đang dùng camera rồi thử lại.</string>
-    <string name="pair_camera_settings">Trong phần cài đặt của điện thoại, hãy cho phép Coy dùng camera. Camera chỉ dùng để quét mã trên màn hình máy tính.</string>
-    <string name="pair_camera_why">Camera chỉ dùng để quét mã trên màn hình máy tính.</string>
+    <string name="pair_camera_settings">Trong phần cài đặt của điện thoại, hãy cho phép Coy dùng camera. Camera dùng để quét mã trên màn hình máy tính.</string>
+    <string name="pair_camera_why">Camera dùng để quét mã trên màn hình máy tính.</string>
     <string name="pair_cancelled">Đã hủy kết nối từ máy tính</string>
     <string name="pair_compare">Đối chiếu với số trên máy tính</string>
     <string name="pair_compare_how">Nếu cả 6 chữ số đều trùng khớp, hãy nhấn “Trùng nhau” trên máy tính. Nếu có bất kỳ chữ số nào khác nhau, hãy nhấn “Khác nhau”.</string>
@@ -690,6 +694,10 @@
     <string name="phone_key">Không thể dùng khóa kết nối của điện thoại này</string>
     <string name="phone_key_why">Mở khóa điện thoại rồi thử lại.</string>
     <string name="phone_settings">Mở cài đặt điện thoại</string>
+    <string name="photo">Ảnh %1$s</string>
+    <string name="photo_too_large">Ảnh quá lớn và ảnh từ tấm thứ chín trở đi sẽ được bỏ ra</string>
+    <string name="photo_unreadable">Ảnh không đọc được sẽ được bỏ ra</string>
+    <string name="photos">Ảnh</string>
     <string name="pick_several">Bạn có thể chọn nhiều mục</string>
     <string name="plan_balance">Số dư</string>
     <string name="plan_credits">Tín dụng</string>
@@ -704,6 +712,7 @@
     <string name="plan_unread">Không thể tải mức dùng.</string>
     <string name="plan_updated">cập nhật %1$s trước</string>
     <string name="plan_warning">Giới hạn sắp hết: %1$s</string>
+    <string name="preparing">Đang chuẩn bị</string>
     <plurals name="questions">
         <item quantity="other">%1$d câu hỏi</item>
     </plurals>
@@ -741,6 +750,7 @@
     <string name="send_again">Gửi lại</string>
     <string name="send_answers">Gửi câu trả lời</string>
     <string name="send_refused">Chưa gửi được</string>
+    <string name="send_refused_file">Chưa gửi được vì tệp “%1$s”</string>
     <string name="send_secret">Nội dung này có thể chứa mật khẩu, khóa hoặc thông tin đăng nhập khác. Gửi đến điện thoại của bạn?</string>
     <string name="send_to_phone">Gửi đến điện thoại</string>
     <string name="send_unsure">Không thể xác nhận tin nhắn đã đến nơi hay chưa</string>
@@ -765,6 +775,7 @@
     <string name="start">Bắt đầu</string>
     <string name="start_again">Bắt đầu lại</string>
     <string name="start_refused">Không thể bắt đầu tác vụ</string>
+    <string name="start_refused_file">Không thể bắt đầu tác vụ vì tệp “%1$s”</string>
     <string name="start_unsure">Không thể xác nhận tác vụ đã bắt đầu hay chưa</string>
     <string name="starting">Đang bắt đầu</string>
     <string name="starts_later">Sẽ bắt đầu khi kết nối lại</string>

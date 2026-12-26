@@ -32,6 +32,8 @@
     <string name="book_damaged">Computerliste nicht lesbar</string>
     <string name="book_damaged_why">Die Datei war beschädigt. Die Liste wurde neu angelegt. Verbinden Sie Ihre Computer erneut.</string>
     <string name="book_newer_why">Die Computerliste wurde mit einer neueren Version der App gespeichert. Diese Version kann sie nicht lesen.</string>
+    <string name="camera">Kamera</string>
+    <string name="camera_settings">Erlauben Sie Coy in den Einstellungen des Smartphones den Kamerazugriff</string>
     <string name="cancel">Abbrechen</string>
     <string name="change_cut">Die Änderung ist zu lang, um sie ganz anzuzeigen. Den Rest sehen Sie am Computer.</string>
     <string name="channel_came">Empfangene Dateien</string>
@@ -530,6 +532,8 @@
     <string name="file_install">Installieren</string>
     <string name="file_into_folder">Kommt in den Ordner dieser Unterhaltung</string>
     <string name="file_into_folder_metered">Kommt über mobile Daten in den Ordner dieser Unterhaltung</string>
+    <string name="file_into_task_folder">Kommt in den Ordner der neuen Aufgabe</string>
+    <string name="file_into_task_folder_metered">Kommt über mobile Daten in den Ordner der neuen Aufgabe</string>
     <string name="file_later_wifi">Wird im WLAN empfangen</string>
     <string name="file_left">noch %1$s</string>
     <string name="file_no">Ablehnen</string>
@@ -690,8 +694,8 @@
     <string name="pair_camera">Kamerazugriff erlauben</string>
     <string name="pair_camera_failed">Kamera nicht verfügbar</string>
     <string name="pair_camera_failed_why">Schließen Sie andere Apps, die die Kamera verwenden, und versuchen Sie es erneut.</string>
-    <string name="pair_camera_settings">Erlauben Sie Coy in den Einstellungen des Smartphones den Kamerazugriff. Die Kamera wird nur zum Scannen des Codes auf dem Computerbildschirm verwendet.</string>
-    <string name="pair_camera_why">Die Kamera wird nur zum Scannen des Codes auf dem Computerbildschirm verwendet.</string>
+    <string name="pair_camera_settings">Erlauben Sie Coy in den Einstellungen des Smartphones den Kamerazugriff. Die Kamera wird zum Scannen des Codes auf dem Computerbildschirm verwendet.</string>
+    <string name="pair_camera_why">Die Kamera wird zum Scannen des Codes auf dem Computerbildschirm verwendet.</string>
     <string name="pair_cancelled">Verbindungsaufbau am Computer abgebrochen</string>
     <string name="pair_compare">Vergleichen Sie die Zahl mit der auf dem Computer</string>
     <string name="pair_compare_how">Stimmen alle sechs Ziffern überein, klicken Sie am Computer auf „Gleich“. Weicht auch nur eine Ziffer ab, klicken Sie auf „Verschieden“.</string>
@@ -723,6 +727,10 @@
     <string name="phone_key">Der Verbindungsschlüssel dieses Smartphones ist nicht verfügbar</string>
     <string name="phone_key_why">Entsperren Sie das Smartphone und versuchen Sie es erneut.</string>
     <string name="phone_settings">Smartphone-Einstellungen öffnen</string>
+    <string name="photo">Foto %1$s</string>
+    <string name="photo_too_large">Zu große Fotos und solche nach dem achten werden weggelassen</string>
+    <string name="photo_unreadable">Nicht lesbare Fotos werden weggelassen</string>
+    <string name="photos">Fotos</string>
     <string name="pick_several">Mehrfachauswahl möglich</string>
     <string name="plan_balance">Guthaben</string>
     <string name="plan_credits">Guthaben</string>
@@ -737,6 +745,7 @@
     <string name="plan_unread">Die Nutzung konnte nicht geladen werden.</string>
     <string name="plan_updated">vor %1$s aktualisiert</string>
     <string name="plan_warning">Fast aufgebraucht: %1$s</string>
+    <string name="preparing">Wird vorbereitet</string>
     <plurals name="questions">
         <item quantity="one">%1$d Frage</item>
         <item quantity="other">%1$d Fragen</item>
@@ -776,6 +785,7 @@
     <string name="send_again">Erneut senden</string>
     <string name="send_answers">Antworten senden</string>
     <string name="send_refused">Nicht gesendet</string>
+    <string name="send_refused_file">Wegen „%1$s“ nicht gesendet</string>
     <string name="send_secret">Das kann Passwörter, Schlüssel oder andere Zugangsdaten enthalten. An Ihr Smartphone senden?</string>
     <string name="send_to_phone">An Smartphone senden</string>
     <string name="send_unsure">Zustellung nicht bestätigt</string>
@@ -801,6 +811,7 @@
     <string name="start">Starten</string>
     <string name="start_again">Erneut starten</string>
     <string name="start_refused">Aufgabe nicht gestartet</string>
+    <string name="start_refused_file">Aufgabe wegen „%1$s“ nicht gestartet</string>
     <string name="start_unsure">Es ist unklar, ob die Aufgabe gestartet wurde</string>
     <string name="starting">Wird gestartet</string>
     <string name="starts_later">Startet, sobald die Verbindung steht</string>

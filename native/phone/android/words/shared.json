@@ -98,6 +98,7 @@
   "plan_unread": "Couldn't load usage.",
   "plan_updated": "updated {{time}} ago",
   "plan_warning": "Nearly used up: {{limits}}",
+  "preparing": "Preparing",
   "recent": "Recent",
   "recommended": "Recommended",
   "reconnecting": "Reconnecting…",

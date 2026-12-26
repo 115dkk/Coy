@@ -32,6 +32,8 @@
     <string name="book_damaged">コンピューターの一覧を読み込めませんでした</string>
     <string name="book_damaged_why">ファイルが破損していたため、一覧を作り直しました。コンピューターをもう一度接続してください。</string>
     <string name="book_newer_why">コンピューターの一覧は、このアプリより新しいバージョンで保存されたため読み込めません。</string>
+    <string name="camera">カメラ</string>
+    <string name="camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください</string>
     <string name="cancel">キャンセル</string>
     <string name="change_cut">変更が長いため、一部だけを表示しています。残りはコンピューターで確認してください。</string>
     <string name="channel_came">受信したファイル</string>
@@ -502,6 +504,8 @@
     <string name="file_install">インストール</string>
     <string name="file_into_folder">この会話のフォルダーに送信します</string>
     <string name="file_into_folder_metered">モバイルデータを使ってこの会話のフォルダーに送信します</string>
+    <string name="file_into_task_folder">新しいタスクのフォルダーに送信します</string>
+    <string name="file_into_task_folder_metered">モバイルデータを使って新しいタスクのフォルダーに送信します</string>
     <string name="file_later_wifi">Wi-Fi接続時に受信します</string>
     <string name="file_left">残り%1$s</string>
     <string name="file_no">拒否</string>
@@ -657,8 +661,8 @@
     <string name="pair_camera">カメラの使用を許可してください</string>
     <string name="pair_camera_failed">カメラを使用できません</string>
     <string name="pair_camera_failed_why">カメラを使用している他のアプリを閉じて、もう一度お試しください。</string>
-    <string name="pair_camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください。カメラはコンピューターの画面に表示されたコードの読み取りにのみ使用します。</string>
-    <string name="pair_camera_why">カメラはコンピューターの画面に表示されたコードの読み取りにのみ使用します。</string>
+    <string name="pair_camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください。カメラはコンピューターの画面に表示されたコードの読み取りに使用します。</string>
+    <string name="pair_camera_why">カメラはコンピューターの画面に表示されたコードの読み取りに使用します。</string>
     <string name="pair_cancelled">コンピューターで接続がキャンセルされました</string>
     <string name="pair_compare">コンピューターと同じ数字か確認してください</string>
     <string name="pair_compare_how">6桁すべてが一致したら、コンピューターで「同じです」を押してください。1桁でも違う場合は「違います」を押してください。</string>
@@ -690,6 +694,10 @@
     <string name="phone_key">このスマートフォンの接続キーを使用できません</string>
     <string name="phone_key_why">スマートフォンのロックを解除して、もう一度お試しください。</string>
     <string name="phone_settings">スマートフォンの設定を開く</string>
+    <string name="photo">写真 %1$s</string>
+    <string name="photo_too_large">大きすぎる写真と 9 枚目以降の写真は除いて送信します</string>
+    <string name="photo_unreadable">読み取れない写真は除いて送信します</string>
+    <string name="photos">写真</string>
     <string name="pick_several">複数選択できます</string>
     <string name="plan_balance">残高</string>
     <string name="plan_credits">クレジット</string>
@@ -704,6 +712,7 @@
     <string name="plan_unread">使用量を読み込めませんでした。</string>
     <string name="plan_updated">%1$s 前に更新</string>
     <string name="plan_warning">上限まであとわずか: %1$s</string>
+    <string name="preparing">準備中</string>
     <plurals name="questions">
         <item quantity="other">質問%1$d件</item>
     </plurals>
@@ -741,6 +750,7 @@
     <string name="send_again">再送信</string>
     <string name="send_answers">回答を送信</string>
     <string name="send_refused">送信できませんでした</string>
+    <string name="send_refused_file">「%1$s」が原因で送信できませんでした</string>
     <string name="send_secret">パスワードやキーなどの認証情報が含まれている可能性があります。スマートフォンに送信しますか？</string>
     <string name="send_to_phone">スマートフォンに送信</string>
     <string name="send_unsure">メッセージが届いたか確認できません</string>
@@ -765,6 +775,7 @@
     <string name="start">開始</string>
     <string name="start_again">もう一度開始</string>
     <string name="start_refused">タスクを開始できませんでした</string>
+    <string name="start_refused_file">「%1$s」が原因でタスクを開始できませんでした</string>
     <string name="start_unsure">タスクが始まったか確認できません</string>
     <string name="starting">開始中</string>
     <string name="starts_later">接続時に開始します</string>
