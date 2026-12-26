@@ -56,6 +56,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+use super::seams::AddedRows;
 use super::seams::AppendPosition;
 use super::seams::BarrierError;
 use super::seams::CommitRecord;
@@ -589,9 +590,6 @@ impl LogShape {
         Arc::new(Self { logs: Vec::new(), versions: Vec::new(), shapes: Vec::new(), lineage: Arc::default(), base_cut: None, history_rev: 0 })
     }
 }
-
-/// Rows with their ids, and the context as it stands with them.
-type AddedRows = (Vec<(ItemId, Value)>, ContextStands);
 
 /// The most rows one record's ids are searched back over (`Ids::next` numbers a record's rows).
 const ROWS_PER_RECORD: u128 = 64;

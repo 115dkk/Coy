@@ -590,6 +590,9 @@ pub struct ContextStands {
     pub(super) added: u64,
 }
 
+/// The rows that a context has gained, and the context as it stands with them.
+pub type AddedRows = (Vec<(mixdog_core_api::ids::ItemId, Value)>, ContextStands);
+
 /// The thread store's open and create paths (FORMAT.md §6.3, SPEC R28).
 pub trait ThreadStore: Send + Sync + 'static {
     /// J1. `threadNotFound` for an unknown id.
@@ -866,12 +869,7 @@ pub trait ThreadStore: Send + Sync + 'static {
     /// are read from the thread's own log: the index gathers a turn's writes for up to
     /// [`COALESCE`](mixdog_store::sqlite::COALESCE), and every read through it waits for that. `None`: a compaction, a rewind,
     /// a message that was changed or a log written anew came in between, or the thread was unloaded; the context is read whole.
-    fn context_added(
-        &self,
-        _lane: &InLane<InteractiveIo>,
-        _id: &ThreadId,
-        _seen: &ContextStands,
-    ) -> Result<Option<(Vec<(mixdog_core_api::ids::ItemId, Value)>, ContextStands)>, CoreError> {
+    fn context_added(&self, _lane: &InLane<InteractiveIo>, _id: &ThreadId, _seen: &ContextStands) -> Result<Option<AddedRows>, CoreError> {
         Ok(None)
     }
 
