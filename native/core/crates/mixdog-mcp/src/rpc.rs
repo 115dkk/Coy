@@ -1,6 +1,7 @@
 //! JSON-RPC 2.0 client over a [`Transport`]. One reader task per connection resolves pending
 //! requests by id; a request is bounded by an idle timeout that every progress notification
-//! resets, a total ceiling, and a cancel token (which sends `notifications/cancelled`).
+//! resets, a total ceiling, and a cancel token (which sends `notifications/cancelled`). One whose
+//! future is dropped is taken back the same way ([`Waiting`]).
 //! Server-initiated requests are answered here: `ping` succeeds, everything else (sampling,
 //! roots, elicitation) is answered with the typed `unsupported` error.
 
@@ -109,6 +110,25 @@ pub struct RpcClient {
 
 /// What a `roots/list` request is answered with: its result object.
 pub type RootsList = Arc<dyn Fn() -> Value + Send + Sync>;
+
+/// The place of a request in the waiting list. Whoever waits for the answer may leave: the place goes with the request's future, and
+/// a server that has the request is told that nobody waits for it.
+struct Waiting<'a> {
+    client: &'a RpcClient,
+    id: u64,
+    /// The server may have the request, and may be told that it is taken back.
+    sent: bool,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        // Not there any more: it was answered, or the connection ended.
+        let unanswered = self.client.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
+        if self.sent && unanswered.is_some() {
+            self.client.take_back(self.id, "cancelled");
+        }
+    }
+}
 
 async fn cancelled(token: Option<&CancellationToken>) {
     match token {
@@ -299,16 +319,23 @@ impl RpcClient {
         }
         let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
 
-        let outcome = self.drive(message, &mut rx, &progress, options).await;
-        self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+        let mut waiting = Waiting { client: self, id, sent: false };
+        let outcome = self.drive(message, &mut rx, &progress, options, &mut waiting.sent).await;
+        // It ended by itself: what the server is told of that is said here.
+        waiting.sent = false;
+        drop(waiting);
         if matches!(outcome, Err(RpcError::IdleTimeout | RpcError::TotalTimeout | RpcError::Cancelled)) {
             let reason = match &outcome {
                 Err(RpcError::Cancelled) => "cancelled",
                 _ => "timed out",
             };
-            let _ = self.notify("notifications/cancelled", json!({"requestId": id, "reason": reason}));
+            self.take_back(id, reason);
         }
         outcome
+    }
+
+    fn take_back(&self, id: u64, reason: &str) {
+        let _ = self.notify("notifications/cancelled", json!({"requestId": id, "reason": reason}));
     }
 
     async fn drive(
@@ -317,6 +344,7 @@ impl RpcClient {
         rx: &mut oneshot::Receiver<Result<Value, RpcError>>,
         progress: &Notify,
         options: RequestOptions<'_>,
+        sent_at_all: &mut bool,
     ) -> Result<Value, RpcError> {
         let idle_for = options.idle_timeout.unwrap_or(FOREVER);
         let idle = mixdog_rt::time::sleep(idle_for);
@@ -344,6 +372,8 @@ impl RpcClient {
             }
         }
 
+        // `initialize` is the one request that a client must not cancel (MCP, Cancellation).
+        *sent_at_all = message["method"] != "initialize";
         let send = self.transport.send(message, CALL);
         tokio::pin!(send);
         let mut sent = false;
@@ -513,5 +543,179 @@ mod tests {
         let cancel_at = sent.iter().position(|m| m == "notifications/cancelled").expect("cancel reached the wire");
         let second_at = sent.iter().rposition(|m| m == "tools/call").expect("second request reached the wire");
         assert!(cancel_at < second_at, "later request overtook cancel on the wire: {sent:?}");
+    }
+
+    /// Keeps what it is sent and answers nothing.
+    struct Keeping {
+        sent: Mutex<Vec<Value>>,
+        /// A request is taken at once. Otherwise its sending does not end, as a POST whose answer does not begin.
+        takes_requests: bool,
+        /// One for each notification that may go out.
+        notifications: tokio::sync::Semaphore,
+    }
+
+    #[async_trait]
+    impl Transport for Keeping {
+        async fn send(&self, message: Value, _liveness: Liveness) -> Result<(), TransportError> {
+            let request = message.get("id").is_some();
+            if !request {
+                self.notifications.acquire().await.expect("never closed").forget();
+            }
+            self.sent.lock().unwrap().push(message);
+            if request && !self.takes_requests {
+                std::future::pending::<()>().await;
+            }
+            Ok(())
+        }
+
+        async fn close(&self) {}
+    }
+
+    /// A client over a [`Keeping`] wire.
+    struct Kept {
+        wire: Arc<Keeping>,
+        client: Arc<RpcClient>,
+        incoming: crate::transport::IncomingTx,
+    }
+
+    impl Kept {
+        fn new(takes_requests: bool, notifications: usize) -> Self {
+            let (incoming, received) = tokio::sync::mpsc::unbounded_channel();
+            let wire = Arc::new(Keeping { sent: Mutex::new(Vec::new()), takes_requests, notifications: tokio::sync::Semaphore::new(notifications) });
+            let client = RpcClient::start(wire.clone(), received);
+            Self { wire, client, incoming }
+        }
+
+        /// A request that was looked at once, and so was sent unless something holds it.
+        fn asked(&self, method: &'static str) -> std::pin::Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>> {
+            let client = self.client.clone();
+            let mut call: std::pin::Pin<Box<dyn Future<Output = _> + Send>> =
+                Box::pin(async move { client.request(method, json!({}), RequestOptions::default()).await });
+            assert!(futures::FutureExt::now_or_never(&mut call).is_none());
+            call
+        }
+
+        fn answer(&self, reply: Value) {
+            self.incoming.send(Incoming::Message(reply)).unwrap();
+        }
+
+        fn waiting(&self) -> usize {
+            self.client.pending.lock().unwrap().len()
+        }
+
+        /// What was sent until now: the methods, a cancel as the number of its request. Notifications go one after the other, so one more
+        /// that has arrived says that there is none left.
+        async fn sent(&self) -> Vec<Value> {
+            self.client.notify("last", json!({})).unwrap();
+            loop {
+                let mut sent = self.wire.sent.lock().unwrap().clone();
+                if sent.last().is_some_and(|message| message["method"] == "last") {
+                    self.wire.sent.lock().unwrap().pop();
+                    sent.pop();
+                    let named = |message: Value| {
+                        if message["method"] == "notifications/cancelled" { message["params"]["requestId"].clone() } else { message["method"].clone() }
+                    };
+                    return sent.into_iter().map(named).collect();
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        }
+    }
+
+    /// Whoever waits for a call may leave: a hook that is given up, a turn that is stopped, a limit from outside. The call is off the list
+    /// at once, and the server is told once, also while the request is still being sent.
+    #[tokio::test]
+    async fn a_call_whose_caller_leaves_is_taken_back() {
+        let _runtime = mixdog_rt::testing::tokens();
+        for takes_requests in [true, false] {
+            let kept = Kept::new(takes_requests, 9);
+            let call = kept.asked("tools/call");
+            assert_eq!(kept.waiting(), 1);
+            drop(call);
+            assert_eq!(kept.waiting(), 0, "the list holds a call that nobody waits for");
+            assert_eq!(kept.sent().await, [json!("tools/call"), json!(1)]);
+            // An answer that comes all the same is nobody's.
+            kept.answer(json!({"jsonrpc": "2.0", "id": 1, "result": "late"}));
+            assert_eq!(kept.sent().await.len(), 2, "told once");
+        }
+    }
+
+    /// A server is not told of a call that it never got, and `initialize` is the one request that a client may not take back.
+    #[tokio::test]
+    async fn a_server_is_told_only_of_what_it_got_and_may_be_told_of() {
+        let _runtime = mixdog_rt::testing::tokens();
+        // An earlier notification stands in the way.
+        let kept = Kept::new(true, 0);
+        kept.client.notify("earlier", json!({})).unwrap();
+        drop(kept.asked("tools/call"));
+        assert_eq!(kept.waiting(), 0);
+        kept.wire.notifications.add_permits(9);
+        assert_eq!(kept.sent().await, ["earlier"]);
+
+        let kept = Kept::new(true, 9);
+        drop(kept.asked("initialize"));
+        assert_eq!((kept.waiting(), kept.sent().await), (0, vec![json!("initialize")]));
+    }
+
+    /// Calls that end by themselves: one cancel for a limit or the token, none for an answer, read or not, and none where the
+    /// connection ended.
+    #[tokio::test]
+    async fn a_call_that_ends_by_itself_is_taken_back_only_where_it_was() {
+        let _runtime = mixdog_rt::testing::tokens();
+        let short = Some(Duration::from_millis(5));
+        let token = CancellationToken::new();
+        token.cancel();
+        for (options, error) in [
+            (RequestOptions { idle_timeout: short, ..RequestOptions::default() }, RpcError::IdleTimeout),
+            (RequestOptions { max_total: short, ..RequestOptions::default() }, RpcError::TotalTimeout),
+            (RequestOptions { cancel: Some(&token), ..RequestOptions::default() }, RpcError::Cancelled),
+        ] {
+            let kept = Kept::new(true, 9);
+            assert_eq!(kept.client.request("tools/call", json!({}), options).await, Err(error.clone()));
+            let sent = kept.sent().await;
+            assert_eq!((kept.waiting(), sent.iter().filter(|one| **one == json!(1)).count()), (0, 1), "{error}: {sent:?}");
+        }
+
+        let kept = Kept::new(true, 9);
+        let (read, unread, refused) = (kept.asked("tools/call"), kept.asked("tools/call"), kept.asked("tools/call"));
+        kept.answer(json!({"jsonrpc": "2.0", "id": 1, "result": "done"}));
+        kept.answer(json!({"jsonrpc": "2.0", "id": 2, "result": "done"}));
+        kept.answer(json!({"jsonrpc": "2.0", "id": 3, "error": {"code": 7, "message": "no"}}));
+        assert_eq!(read.await, Ok(json!("done")));
+        assert_eq!(refused.await, Err(RpcError::Server { code: 7, message: "no".into(), data: None }));
+        drop(unread);
+        let cut = kept.asked("tools/call");
+        kept.incoming.send(Incoming::Closed(CloseCause { reason: "gone".into(), stderr_tail: "why".into() })).unwrap();
+        assert_eq!(cut.await, Err(RpcError::Closed("why".into())));
+        assert_eq!((kept.waiting(), kept.sent().await), (0, vec![json!("tools/call"); 4]));
+    }
+
+    /// At the end of the core a call may be dropped where no task runs any more, and when nobody is there to send.
+    #[tokio::test]
+    async fn a_call_can_be_dropped_when_nobody_sends_any_more() {
+        let _runtime = mixdog_rt::testing::tokens();
+        let kept = Kept::new(true, 9);
+        let call = kept.asked("tools/call");
+        std::thread::spawn(move || drop(call)).join().expect("dropped outside the runtime");
+        assert_eq!((kept.waiting(), kept.sent().await), (0, vec![json!("tools/call"), json!(1)]));
+
+        let (notices, gone) = mpsc::channel(1);
+        drop(gone);
+        let (incoming, received) = tokio::sync::mpsc::unbounded_channel();
+        let mut kept = Kept { incoming, ..kept };
+        drop(received);
+        kept.client = Arc::new(RpcClient {
+            transport: kept.wire.clone(),
+            next_id: AtomicU64::new(1),
+            pending: Mutex::new(HashMap::new()),
+            closed: watch::channel(None).0,
+            tools_changed: Notify::new(),
+            notices,
+            notice_queued: Mutex::new(0),
+            notice_done: watch::channel(0).0,
+            roots: std::sync::OnceLock::new(),
+        });
+        drop(kept.asked("tools/call"));
+        assert_eq!(kept.waiting(), 0);
     }
 }

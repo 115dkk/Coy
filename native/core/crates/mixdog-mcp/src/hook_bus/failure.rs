@@ -15,6 +15,7 @@ use super::platforms;
 use super::rules;
 use crate::hooks::HookGroup;
 use crate::hooks::HookHandler;
+use crate::hooks::SUPPORTED_HANDLER_TYPES;
 
 /// Events on which a refusal sends the model back to work: it cannot repair a hook, so a failed one never refuses there.
 const NEVER_REFUSED: [&str; 4] = ["Stop", "SubagentStop", "TaskCompleted", "TeammateIdle"];
@@ -62,6 +63,8 @@ pub enum NotStarted {
     NotFound,
     /// Nobody here can ask a handler of its type.
     NotSupported,
+    /// The handler does not have this field, which says what to ask.
+    Incomplete(&'static str),
 }
 
 /// A hook that did not do its work.
@@ -69,11 +72,11 @@ pub enum NotStarted {
 pub struct Failure {
     /// The hook as the person knows it: its program, address or tool.
     pub program: String,
-    /// `otherSystem`, `notExecutable`, `notFound`, `notSupported`, `timedOut`, `ended`, `unreadable` or `failed`.
+    /// `otherSystem`, `notExecutable`, `notFound`, `notSupported`, `incomplete`, `timedOut`, `ended`, `unreadable` or `failed`.
     pub why: &'static str,
     /// What is wrong, after the program's name.
     pub words: String,
-    /// The numbers and names in `words`, for a client that says it in another language: `system`, `type`, `seconds`, `number`.
+    /// The numbers and names in `words`, for a client that says it in another language: `system`, `type`, `field`, `seconds`, `number`.
     pub names: Vec<(&'static str, String)>,
     /// What the hook itself said of it.
     pub said: Option<String>,
@@ -130,9 +133,18 @@ fn clip(text: &str) -> String {
     }
 }
 
+fn type_of(handler: &HookHandler) -> String {
+    clip(&handler.raw.get("type").map(mixdog_js::value_to_string).unwrap_or_default())
+}
+
 fn program_of(handler: &HookHandler) -> String {
     let text = |key: &str| handler.raw.get(key).and_then(Value::as_str).unwrap_or_default();
-    match text("type") {
+    // An unknown type may be a known one with a typing mistake.
+    let kind = match js_trim(text("type")) {
+        kind if SUPPORTED_HANDLER_TYPES.contains(&kind) => kind,
+        _ => "command",
+    };
+    let named = match kind {
         "command" if handler.raw.get("args").is_some_and(Value::is_array) => {
             let command = text("command");
             command.rsplit(['/', '\\']).next().filter(|name| !name.is_empty()).unwrap_or(command).to_owned()
@@ -142,8 +154,9 @@ fn program_of(handler: &HookHandler) -> String {
         }
         "http" => clip(text("url").split('?').next().unwrap_or_default()),
         "mcp_tool" => format!("{} {}", text("server"), text("tool")).trim().to_owned(),
-        kind => kind.to_owned(),
-    }
+        _ => String::new(),
+    };
+    if named.is_empty() { type_of(handler) } else { named }
 }
 
 /// A shell's own exit codes for a program that it could not start.
@@ -189,9 +202,15 @@ pub(super) fn of(run: &HandlerRun, handler: &HookHandler, event: &str, on_failur
             NotStarted::NotExecutable => Some(failure("notExecutable", "may not be executed".to_owned())),
             NotStarted::NotFound => Some(failure("notFound", "was not found".to_owned())),
             NotStarted::NotSupported => {
-                let kind = js_trim(handler.raw["type"].as_str().unwrap_or_default());
-                named("type", kind.to_owned(), failure("notSupported", format!("cannot be asked, for Coy does not run hooks of the type {kind} yet")))
+                let kind = type_of(handler);
+                let words = if SUPPORTED_HANDLER_TYPES.contains(&kind.as_str()) {
+                    format!("cannot be asked, for Coy does not run hooks of the type {kind} yet")
+                } else {
+                    format!("is of the type {kind}, which Coy does not know")
+                };
+                named("type", kind, failure("notSupported", words))
             }
+            NotStarted::Incomplete(field) => named("field", field.to_owned(), failure("incomplete", format!("names no {field}"))),
         };
     }
     if run.spawn_error.is_some() || run.exit_code < 0 {

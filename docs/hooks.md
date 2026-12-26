@@ -234,7 +234,7 @@ A program that several handlers name with the same arguments runs once for a cal
 
 ## When a hook fails
 
-A hook fails when its program is not there, may not be executed, is for another system, takes too long or ends with a number other than 0 and 2. It fails as well when Coy cannot ask it: a `prompt` hook for now, or a tool of a server that is not connected.
+A hook fails when its program is not there, may not be executed, is for another system, takes too long or ends with a number other than 0 and 2. It fails as well when Coy cannot ask it: a `prompt` hook for now, a tool of a server that is not connected, a `type` that Coy does not know, or a handler without its `command` or `url`. A handler that has no `type` at all is left out.
 
 |                                                          | Without `onFailure`                   | `"continue"` | `"block"` |
 | :------------------------------------------------------- | :------------------------------------ | :----------- | :-------- |

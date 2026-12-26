@@ -52,7 +52,6 @@ use self::runners::CommandRunner;
 use crate::hook_runner::run_mcp_tool_handler;
 use crate::hooks::HookHandler;
 use crate::hooks::NO_MATCHER_EVENTS;
-use crate::hooks::SUPPORTED_HANDLER_TYPES;
 use crate::hub::McpHub;
 
 /// Receives the hook bus's observer events (`tool:before`, `tool:deny`, `hook:error`, …).
@@ -470,14 +469,9 @@ impl HookBus {
             return None;
         }
         let kind = js_trim(handler.raw.get("type").and_then(Value::as_str).unwrap_or_default());
-        if !SUPPORTED_HANDLER_TYPES.contains(&kind) {
-            let shown = if kind.is_empty() { "(missing)" } else { kind };
-            self.emit("hook:error", json!({"name": error_name, "error": format!("unsupported hook type: {shown}")}));
-            return None;
-        }
         // Executable and network handlers from an untrusted project's hooks file are an RCE and
-        // exfiltration vector without a user-level trust opt-in. A question that nobody can put would only refuse every call.
-        if handler.untrusted && (matches!(kind, "command" | "http" | "mcp_tool") || self.prompt.is_none()) {
+        // exfiltration vector without a user-level trust opt-in. One that nobody can ask would only refuse every call.
+        if handler.untrusted && (kind != "prompt" || self.prompt.is_none()) {
             self.emit(
                 "hook:error",
                 json!({"name": error_name, "error": format!("blocked {kind} hook from untrusted project (add project to trustedProjects to enable)")}),
@@ -492,13 +486,14 @@ impl HookBus {
     async fn run_one(&self, handler: &HookHandler, kind: &str, event: &str, payload: &Value, loaded: &SharedLoaded) -> Option<HandlerRun> {
         let tool_name = payload.get("tool_name").and_then(Value::as_str).unwrap_or_default();
         let error_name = if tool_name.is_empty() { event } else { tool_name };
-        let text = |key: &str| handler.raw.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
+        let without = |key: &str| handler.raw.get(key).and_then(Value::as_str).is_none_or(str::is_empty);
         // Dropping this future (the call was cancelled) cancels whatever the handler started.
         let cancel = CancellationToken::new();
         let _cancel_on_drop = cancel.clone().drop_guard();
         match kind {
+            "command" if without("command") => Some(HandlerRun::incomplete("command")),
+            "http" if without("url") => Some(HandlerRun::incomplete("url")),
             "command" => {
-                text("command")?;
                 let cwd = Path::new(payload.get("cwd").and_then(Value::as_str).unwrap_or_default());
                 let plugin_data = handler.plugin_data.clone().unwrap_or_else(|| self.data_dir.clone());
                 let report_detached = self.observer.clone().map(|observer| {
@@ -510,10 +505,7 @@ impl HookBus {
                     CommandContext { project_dir: cwd, project_exists: loaded.project_exists, plugin_data_dir: &plugin_data, payload, event, report_detached };
                 Some(self.commands.run(handler, &ctx).await)
             }
-            "http" => {
-                text("url")?;
-                Some(runners::run_http(handler, payload, event).await)
-            }
+            "http" => Some(runners::run_http(handler, payload, event).await),
             "mcp_tool" => match &self.hub {
                 Some(hub) => {
                     // The hook runs in its session's runtime (`scopeId: rt.mcpScopeId`, `boot/infrastructure.mjs:98`);
@@ -527,10 +519,11 @@ impl HookBus {
                 }
                 None => Some(HandlerRun::not_supported(kind)),
             },
-            _ => match &self.prompt {
+            "prompt" => match &self.prompt {
                 Some(runner) => Some(run_prompt(runner.as_ref(), handler, payload, event, &cancel).await),
                 None => Some(HandlerRun::not_supported(kind)),
             },
+            _ => Some(HandlerRun::not_supported(kind)),
         }
     }
 

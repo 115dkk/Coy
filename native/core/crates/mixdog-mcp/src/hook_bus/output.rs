@@ -79,6 +79,11 @@ impl HandlerRun {
     pub fn not_supported(kind: &str) -> Self {
         Self { not_started: Some(super::failure::NotStarted::NotSupported), ..Self::spawn_failed(format!("handler type {kind} not configured")) }
     }
+
+    /// The handler has no `field`, without which there is nothing to ask.
+    pub fn incomplete(field: &'static str) -> Self {
+        Self { not_started: Some(super::failure::NotStarted::Incomplete(field)), ..Self::spawn_failed(format!("the handler has no {field}")) }
+    }
 }
 
 /// The text cut at 10000 UTF-16 units, with the original length noted.
