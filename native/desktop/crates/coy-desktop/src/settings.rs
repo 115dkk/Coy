@@ -11,6 +11,7 @@ use mixdog_app_server_client::{ProtocolClient, RpcNotification};
 
 use crate::agents::AgentsPanel;
 use crate::auto_mode::AutoModePanel;
+use crate::checkup::Checkup;
 use crate::command_rules::CommandRulesPanel;
 use crate::connection::Core;
 use crate::extensions::{Extensions, ExtensionsPage};
@@ -187,6 +188,8 @@ pub struct SettingsView {
     fonts: Option<Entity<FontsPanel>>,
     /// Made when About is first shown.
     updates: Option<Entity<UpdatesPanel>>,
+    /// Made when About is first shown.
+    checkup: Option<Entity<Checkup>>,
     /// What the panels' model pickers list.
     models: (Models, Names),
 }
@@ -220,6 +223,7 @@ impl SettingsView {
             notifications,
             fonts: None,
             updates: None,
+            checkup: None,
             models: Default::default(),
         }
     }
@@ -252,6 +256,9 @@ impl SettingsView {
         }
         if let Some(panel) = &self.mcp {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+        }
+        if let Some(checkup) = &self.checkup {
+            checkup.update(cx, |checkup, cx| checkup.set_core(core.clone(), cx));
         }
         self.lists.update(cx, |lists, cx| lists.set_core(core.clone(), cx));
         self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
@@ -395,6 +402,17 @@ impl SettingsView {
         self.general.insert(panel).clone()
     }
 
+    fn checkup(&mut self, cx: &mut Context<Self>) -> Entity<Checkup> {
+        if let Some(checkup) = &self.checkup {
+            return checkup.clone();
+        }
+        let core = self.core.clone();
+        let checkup = cx.new(|cx| Checkup::new(core, cx));
+        // A problem leads to the page where something can be done about it.
+        cx.subscribe(&checkup, |this, _, page: &Category, cx| this.show(*page, cx)).detach();
+        self.checkup.insert(checkup).clone()
+    }
+
     fn phone(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<PhonePanel> {
         let core = self.core.clone();
         self.phone.get_or_insert_with(|| cx.new(|cx| PhonePanel::new(core, window, cx))).clone()
@@ -507,8 +525,10 @@ impl SettingsView {
             .into_any_element(),
         );
         let updates = self.updates.get_or_insert_with(|| cx.new(|cx| UpdatesPanel::new(window, cx))).clone();
+        let checkup = self.checkup(cx);
         // The page title already says About: the rows sit on their card alone.
-        v_flex().w_full().gap(px(24.)).child(updates).children(own_folders::group(app, cx)).child(widgets::card(rows, app)).into_any_element()
+        let page = v_flex().w_full().gap(px(24.)).child(updates).child(checkup);
+        page.children(own_folders::group(app, cx)).child(widgets::card(rows, app)).into_any_element()
     }
 }
 
