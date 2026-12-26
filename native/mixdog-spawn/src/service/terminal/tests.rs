@@ -423,6 +423,25 @@ impl ShellRig {
         .unwrap();
     }
 
+    /// The clock goes on until the shell's exit is in the feed. A chunk may still come after [`Self::ended_quietly`] has looked, and starts the
+    /// exit wait again: the clock then has to go on once more.
+    async fn exit_fed(&self) {
+        let mut wait = self.manager.exit_wait(&self.handle).unwrap();
+        let feed = self.manager.feed_of(&self.handle).unwrap();
+        within("the shell's exit entered the feed", async {
+            let mut ended = std::pin::pin!(feed.ended());
+            loop {
+                wait.borrow_and_update();
+                tokio::time::advance(crate::manager::NODE_PTY_FLUSH).await;
+                tokio::select! {
+                    () = &mut ended => return,
+                    Ok(()) = wait.changed() => {}
+                }
+            }
+        })
+        .await;
+    }
+
     /// The pump has taken every byte the shell wrote.
     async fn all_taken(&self) {
         let pushed = self.manager.output_pushed(&self.handle).unwrap() as usize;
@@ -462,7 +481,7 @@ fn the_exit_line_waits_until_the_tabs_end_has_reached_the_clients() {
         let held = Arc::new(Mutex::new(held.1));
         let mut orderings = rig.feeds.orderings_of(&rig.id);
         let ordered = *orderings.borrow_and_update();
-        tokio::time::advance(crate::manager::NODE_PTY_FLUSH).await;
+        rig.exit_fed().await;
         received(&held, "the tab's end reached the publisher").await;
         // The raw feed carries the pump's output at once (the relay feed may buffer it for its 16 ms).
         let exit_line = |frames: &[Value]| sent(frames, "[process exited").is_some();
@@ -523,8 +542,7 @@ fn the_owner_goes_before_the_exit_of_a_shell_that_ends_during_a_claim(paused: bo
         }
         // Paused: the shell's end lets the parked echo in, after the end, which starts the exit wait again.
         rig.ended_quietly().await;
-        tokio::time::advance(crate::manager::NODE_PTY_FLUSH).await;
-        within("the shell's exit entered the feed", rig.manager.feed_of(&rig.handle).unwrap().ended()).await;
+        rig.exit_fed().await;
         let before = rig.relay.position().seq;
         drop(gate);
         received(&Arc::new(Mutex::new(claimed_rx)), "the claim's resize returned once its gate was let go").await;
