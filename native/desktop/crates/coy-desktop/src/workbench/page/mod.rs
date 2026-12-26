@@ -23,6 +23,7 @@ mod address;
 mod bars;
 mod choice;
 mod dialog;
+pub mod engines;
 mod field;
 mod files;
 mod input;
