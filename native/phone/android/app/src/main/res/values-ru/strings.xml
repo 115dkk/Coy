@@ -366,6 +366,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">Цель</string>
     <string name="core_hand_off">Передать пользователю</string>
+    <string name="core_hook_passed_over">Coy продолжил работу без этого хука.</string>
+    <string name="core_hook_refuses">Пока хук не заработает, все вызовы, которые он должен проверять, будут заблокированы.</string>
+    <string name="core_hook_said">Вывод хука: %1$s</string>
     <string name="core_image_viewing">Просмотр изображений</string>
     <string name="core_in_files">%1$s (%2$s)</string>
     <string name="core_interrupted">Прервано</string>
@@ -477,6 +480,16 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">Не удалось сохранить запрос продолжения, так как сессия закрылась.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">Запрос продолжения был отменён до сохранения.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Беседа слишком длинная для этой модели.</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">Хук %2$s для %1$s: программа завершилась с кодом %3$s.</string>
+    <string name="core_the_event_hook_program_failed">Хук %2$s для %1$s: не удалось выполнить хук.</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">Хук %2$s для %1$s: ответ не в формате JSON.</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">Хук %2$s для %1$s: в настройках нет поля «%3$s».</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">Хук %2$s для %1$s: программа не предназначена для этой системы (%3$s).</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">Хук %2$s для %1$s: Coy не распознаёт тип хука «%3$s».</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">Хук %2$s для %1$s: нет прав на выполнение файла.</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">Хук %2$s для %1$s: выполнение заняло больше %3$s с.</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">Хук %2$s для %1$s: Coy пока не запускает хуки типа %3$s.</string>
+    <string name="core_the_event_hook_program_was_not_found">Хук %2$s для %1$s: программа не найдена.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">Первый судья не вынес решения по %1$s, поэтому решает второй. %2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">Судья не вынес решения по %1$s, поэтому действуют обычные подтверждения. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Модель отказалась отвечать (политика безопасности) — повторите попытку или перефразируйте запрос.</string>

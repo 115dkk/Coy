@@ -312,6 +312,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">Goal</string>
     <string name="core_hand_off">Hand off to user</string>
+    <string name="core_hook_passed_over">Coy went on without it.</string>
+    <string name="core_hook_refuses">What it was asked about is refused until it works.</string>
+    <string name="core_hook_said">The hook said: %1$s</string>
     <string name="core_image_viewing">Image viewing</string>
     <string name="core_in_files">%1$s in %2$s</string>
     <string name="core_interrupted">Interrupted</string>
@@ -421,6 +424,16 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">The continuation prompt could not be saved because the session closed.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">The continuation prompt was cancelled before it could be saved.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">The conversation is too long for this model.</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">The %1$s hook %2$s ended with the exit code %3$s.</string>
+    <string name="core_the_event_hook_program_failed">The %1$s hook %2$s failed.</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">The %1$s hook %2$s gave an answer that is not JSON.</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">The %1$s hook %2$s has no \"%3$s\" in its settings.</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">The %1$s hook %2$s is not a program for this system (%3$s).</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">The %1$s hook %2$s is of the type %3$s, which Coy does not know.</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">The %1$s hook %2$s may not be executed.</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">The %1$s hook %2$s took longer than %3$s s.</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">The %1$s hook %2$s was not asked, for Coy does not run hooks of the type %3$s yet.</string>
+    <string name="core_the_event_hook_program_was_not_found">The %1$s hook %2$s was not found.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">The first judge gave no verdict on %1$s, so the second one decides. %2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">The judge gave no verdict on %1$s, so the usual approvals apply. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">The model refused to respond (safety refusal) — retry or rephrase your prompt.</string>

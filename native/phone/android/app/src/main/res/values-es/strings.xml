@@ -339,6 +339,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">Objetivo</string>
     <string name="core_hand_off">Pasar al usuario</string>
+    <string name="core_hook_passed_over">Coy continuó sin este hook.</string>
+    <string name="core_hook_refuses">Hasta que el hook vuelva a funcionar, se bloquearán todas las llamadas que deba comprobar.</string>
+    <string name="core_hook_said">Salida del hook: %1$s</string>
     <string name="core_image_viewing">Ver imágenes</string>
     <string name="core_in_files">%1$s en %2$s</string>
     <string name="core_interrupted">Interrumpido</string>
@@ -449,6 +452,16 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">No se pudo guardar el mensaje de continuación porque la sesión se cerró.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">El mensaje de continuación se canceló antes de poder guardarse.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">La conversación es demasiado larga para este modelo.</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">Hook %2$s para %1$s: el programa terminó con el código %3$s.</string>
+    <string name="core_the_event_hook_program_failed">Hook %2$s para %1$s: falló la ejecución.</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">Hook %2$s para %1$s: la respuesta no está en formato JSON.</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">Hook %2$s para %1$s: falta el campo «%3$s» en la configuración.</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">Hook %2$s para %1$s: el programa no es compatible con este sistema (%3$s).</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">Hook %2$s para %1$s: Coy no reconoce el tipo de hook «%3$s».</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">Hook %2$s para %1$s: el archivo no tiene permiso de ejecución.</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">Hook %2$s para %1$s: la ejecución tardó más de %3$s s.</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">Hook %2$s para %1$s: Coy aún no ejecuta hooks de tipo %3$s.</string>
+    <string name="core_the_event_hook_program_was_not_found">Hook %2$s para %1$s: no se encontró el programa.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">El primer juez no emitió un veredicto sobre %1$s, así que decide el segundo. %2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">El juez no emitió un veredicto sobre %1$s, así que se aplican las aprobaciones habituales. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">El modelo se negó a responder (política de seguridad) — reintenta o reformula tu mensaje.</string>

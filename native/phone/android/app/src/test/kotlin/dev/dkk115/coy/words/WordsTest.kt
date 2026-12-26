@@ -193,6 +193,21 @@ class WordsTest {
     }
 
     @Test
+    fun `a hook that failed is told with what follows and what it said`() {
+        fun said(phone: String, vararg more: Pair<String, String>): String {
+            val names = mapOf("event" to "PreToolUse", "program" to "guard", "why" to "ended", "number" to "3", "refused" to "no") + more
+            return CoreText(words(phone)).notice(Content.Notice(Tone.Warning, "in English", "hook-failed", names))
+        }
+        assertEquals("The PreToolUse hook guard ended with the exit code 3. Coy went on without it.", said("en-rUS"))
+        assertEquals(
+            "The PreToolUse hook guard (secrets) ended with the exit code 3. What it was asked about is refused until it works. The hook said: no rules",
+            said("en-rUS", "plugin" to "secrets", "refused" to "yes", "said" to "no rules"),
+        )
+        val ko = said("ko-rKR", "said" to "no rules")
+        assertTrue(ko, ko.startsWith("PreToolUse 훅 guard: ") && ko.endsWith(": no rules"))
+    }
+
+    @Test
     fun `a size has a space before its unit in every language`() {
         val sizes = listOf(0L, 35L, 999L, 33_600L, 999_500L, 340_200_000L, 1_240_000_000L)
         assertEquals("0 B, 35 B, 999 B, 34 KB, 1 MB, 340 MB, 1.2 GB", sizes.joinToString { words("en-rUS").bytes(it) }.replace('\u00a0', ' '))

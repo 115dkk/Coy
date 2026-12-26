@@ -285,6 +285,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">目標</string>
     <string name="core_hand_off">交給使用者</string>
+    <string name="core_hook_passed_over">Coy 已略過此掛鉤，繼續執行。</string>
+    <string name="core_hook_refuses">在此掛鉤恢復正常之前，所有需要它檢查的呼叫都會遭到封鎖。</string>
+    <string name="core_hook_said">掛鉤輸出：%1$s</string>
     <string name="core_image_viewing">檢視圖片</string>
     <string name="core_in_files">在 %2$s 中找到 %1$s</string>
     <string name="core_interrupted">已中斷</string>
@@ -393,6 +396,16 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">工作階段已關閉，無法儲存續行提示。</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">續行提示在儲存前已取消。</string>
     <string name="core_the_conversation_is_too_long_for_this_model">對話對此模型來說太長了。</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">%1$s 掛鉤「%2$s」：程式已結束，結束代碼為 %3$s。</string>
+    <string name="core_the_event_hook_program_failed">%1$s 掛鉤「%2$s」：執行失敗。</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">%1$s 掛鉤「%2$s」：回傳的內容不是 JSON 格式。</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">%1$s 掛鉤「%2$s」：設定中缺少「%3$s」欄位。</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">%1$s 掛鉤「%2$s」：此程式不適用於目前的系統（%3$s）。</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">%1$s 掛鉤「%2$s」：Coy 無法辨識掛鉤類型「%3$s」。</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">%1$s 掛鉤「%2$s」：沒有執行權限。</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">%1$s 掛鉤「%2$s」：未能在 %3$s 秒內完成。</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">%1$s 掛鉤「%2$s」：Coy 目前還無法執行 %3$s 類型的掛鉤。</string>
+    <string name="core_the_event_hook_program_was_not_found">%1$s 掛鉤「%2$s」：找不到程式。</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">第一評判未能判定 %1$s 呼叫，改由第二評判決定。%2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">評判未能判定 %1$s 呼叫，依平常的核准方式處理。%2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">模型拒絕回應（安全拒絕），請重試或調整提示詞。</string>

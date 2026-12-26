@@ -285,6 +285,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">目標</string>
     <string name="core_hand_off">ユーザーに引き継ぐ</string>
+    <string name="core_hook_passed_over">Coy はこのフックを使わずに処理を続けました。</string>
+    <string name="core_hook_refuses">このフックが正常に動作するまで、対象の呼び出しはすべてブロックされます。</string>
+    <string name="core_hook_said">フックの出力: %1$s</string>
     <string name="core_image_viewing">画像の確認</string>
     <string name="core_in_files">%2$sで%1$s</string>
     <string name="core_interrupted">中断</string>
@@ -393,6 +396,16 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">セッションが閉じられたため、続行プロンプトを保存できませんでした。</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">保存される前に続行プロンプトがキャンセルされました。</string>
     <string name="core_the_conversation_is_too_long_for_this_model">会話がこのモデルには長すぎます。</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">%1$s フック「%2$s」: コード %3$s で終了しました。</string>
+    <string name="core_the_event_hook_program_failed">%1$s フック「%2$s」: 実行に失敗しました。</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">%1$s フック「%2$s」: 応答が JSON 形式ではありません。</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">%1$s フック「%2$s」: 設定に「%3$s」がありません。</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">%1$s フック「%2$s」: このシステム（%3$s）用のプログラムではありません。</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">%1$s フック「%2$s」: Coy はフックの種類「%3$s」を認識できません。</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">%1$s フック「%2$s」: 実行権限がありません。</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">%1$s フック「%2$s」: %3$s 秒以内に終了しませんでした。</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">%1$s フック「%2$s」: Coy はこの種類のフックをまだ実行できません（%3$s）。</string>
+    <string name="core_the_event_hook_program_was_not_found">%1$s フック「%2$s」: プログラムが見つかりません。</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">第1判定者が %1$s の呼び出しを判定できなかったため、第2判定者が判定します。%2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">判定者が %1$s の呼び出しを判定できなかったため、通常の承認に従います。%2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">モデルが安全上の理由で応答を拒否しました。再試行するか、プロンプトの表現を変えてください。</string>

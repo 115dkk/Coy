@@ -216,6 +216,9 @@ const CORE = {
   core_in_files: '{{matches}} in {{files}}',
   core_provider_wait: 'The provider asked to wait {{wait}} before retrying.',
   core_route_unavailable: 'unavailable',
+  core_hook_refuses: 'What it was asked about is refused until it works.',
+  core_hook_passed_over: 'Coy went on without it.',
+  core_hook_said: 'The hook said: {{said}}',
 };
 
 /** All strings: the app's name, the key in the desktop's catalogs or the text of the phone's own, and what they are given. */

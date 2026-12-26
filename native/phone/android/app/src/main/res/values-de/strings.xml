@@ -312,6 +312,9 @@
     <string name="core_github">GitHub</string>
     <string name="core_goal">Ziel</string>
     <string name="core_hand_off">An Benutzer übergeben</string>
+    <string name="core_hook_passed_over">Coy hat die Arbeit ohne diesen Hook fortgesetzt.</string>
+    <string name="core_hook_refuses">Bis der Hook wieder funktioniert, werden alle Aufrufe blockiert, die er prüfen soll.</string>
+    <string name="core_hook_said">Ausgabe des Hooks: %1$s</string>
     <string name="core_image_viewing">Bilder ansehen</string>
     <string name="core_in_files">%1$s in %2$s</string>
     <string name="core_interrupted">Unterbrochen</string>
@@ -421,6 +424,16 @@
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">Die Fortsetzungsaufforderung konnte nicht gespeichert werden, da die Sitzung geschlossen wurde.</string>
     <string name="core_the_continuation_prompt_was_cancelled_before_it_could_be">Die Fortsetzungsaufforderung wurde abgebrochen, bevor sie gespeichert werden konnte.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Die Unterhaltung ist für dieses Modell zu lang.</string>
+    <string name="core_the_event_hook_program_ended_with_the_exit_code">Hook %2$s für %1$s: Das Programm endete mit Exitcode %3$s.</string>
+    <string name="core_the_event_hook_program_failed">Hook %2$s für %1$s: Die Ausführung ist fehlgeschlagen.</string>
+    <string name="core_the_event_hook_program_gave_an_answer_that_is">Hook %2$s für %1$s: Die Antwort ist nicht im JSON-Format.</string>
+    <string name="core_the_event_hook_program_has_no_field_in_its">Hook %2$s für %1$s: In den Einstellungen fehlt der Eintrag „%3$s“.</string>
+    <string name="core_the_event_hook_program_is_not_a_program_for">Hook %2$s für %1$s: Das Programm ist nicht für dieses System (%3$s) ausgelegt.</string>
+    <string name="core_the_event_hook_program_is_of_the_type_type">Hook %2$s für %1$s: Coy kennt den Hook-Typ „%3$s“ nicht.</string>
+    <string name="core_the_event_hook_program_may_not_be_executed">Hook %2$s für %1$s: Die Berechtigung zum Ausführen fehlt.</string>
+    <string name="core_the_event_hook_program_took_longer_than_seconds_s">Hook %2$s für %1$s: Die Ausführung dauerte länger als %3$s s.</string>
+    <string name="core_the_event_hook_program_was_not_asked_for_coy">Hook %2$s für %1$s: Coy führt Hooks vom Typ %3$s noch nicht aus.</string>
+    <string name="core_the_event_hook_program_was_not_found">Hook %2$s für %1$s: Das Programm wurde nicht gefunden.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">Die erste Instanz hat %1$s nicht beurteilt, deshalb entscheidet die zweite. %2$s</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">Die Prüfinstanz hat %1$s nicht beurteilt, deshalb gelten die üblichen Genehmigungen. %2$s</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Das Modell hat die Antwort verweigert (Sicherheitsrichtlinie) – versuchen Sie es erneut oder formulieren Sie Ihren Prompt um.</string>

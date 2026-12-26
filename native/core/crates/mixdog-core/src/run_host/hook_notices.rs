@@ -23,10 +23,11 @@ fn notice(told: &Told) -> Value {
     let then = if *refused { "What it was asked about is refused until it works." } else { "Coy went on without it." };
     let text = format!("The {event} hook {}{from} {}. {then}", failure.program, failure.words);
     let mut params = json!({ "event": event, "program": failure.program, "why": failure.why, "refused": if *refused { "yes" } else { "no" } });
-    for (name, value) in failure.names.iter().cloned().chain(plugin.map(|name| ("plugin", name))) {
+    let said = failure.said.clone().map(|said| ("said", said));
+    for (name, value) in failure.names.iter().cloned().chain(plugin.map(|name| ("plugin", name))).chain(said) {
         params[name] = json!(value);
     }
-    json!({ "text": text, "tone": "warn", "code": "hook-failed", "params": params, "detail": failure.said })
+    json!({ "text": text, "tone": "warn", "code": "hook-failed", "params": params })
 }
 
 #[async_trait]
@@ -50,8 +51,10 @@ mod tests {
         let shown = notice(&told);
         assert_eq!(shown["text"], "The PreToolUse hook guard of the plugin secrets was not found. Coy went on without it.");
         let params = json!({ "event": "PreToolUse", "program": "guard", "why": "notFound", "refused": "no", "plugin": "secrets" });
-        assert_eq!((&shown["code"], &shown["params"], &shown["detail"]), (&json!("hook-failed"), &params, &Value::Null));
-        let own = notice(&Told { plugin: None, refused: true, ..told });
+        assert_eq!((&shown["code"], &shown["params"]), (&json!("hook-failed"), &params));
+        let own = notice(&Told { plugin: None, refused: true, ..told.clone() });
         assert_eq!(own["text"], "The PreToolUse hook guard was not found. What it was asked about is refused until it works.");
+        let words = Failure { why: "ended", words: "ended with 3: no rules".into(), said: Some("no rules".into()), ..told.failure.clone() };
+        assert_eq!(notice(&Told { failure: words, ..told })["params"]["said"], "no rules");
     }
 }

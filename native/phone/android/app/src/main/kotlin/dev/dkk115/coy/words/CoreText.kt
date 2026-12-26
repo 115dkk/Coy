@@ -267,6 +267,7 @@ class CoreText(private val resources: Resources) {
         val reason = names.remove("reason").orEmpty()
         val why = if (code == "route-switched") ROUTE_REASONS[reason] ?: R.string.core_route_unavailable else FAILURE_REASONS[reason]
         if (why != null) names["reason"] = word(why)
+        names["plugin"]?.let { names["program"] = "${names["program"]} ($it)" }
         val phrase =
             PHRASES.find { phrase ->
                 phrase.code == code &&
@@ -274,8 +275,15 @@ class CoreText(private val resources: Resources) {
                     phrase.names.all { !names[it].isNullOrEmpty() }
             } ?: return inSentence(notice.text)
         val given: List<Any> = phrase.names.map { name -> names.getValue(name).let { if (name == "count") it.toIntOrNull() ?: 0 else it } }
-        return word(phrase.text, *given.toTypedArray())
+        val said = word(phrase.text, *given.toTypedArray())
+        return if (code == "hook-failed") (listOf(said) + afterAHook(names)).joinToString(" ") else said
     }
+
+    /** What becomes of the call that a failed hook was asked about, and what the hook itself said of it. */
+    private fun afterAHook(names: Map<String, String>) = listOfNotNull(
+        word(if (names["refused"] == "yes") R.string.core_hook_refuses else R.string.core_hook_passed_over),
+        names["said"]?.takeIf { it.isNotEmpty() }?.let { word(R.string.core_hook_said, it) },
+    )
 
     /** What the agent does now, and for how long it has once that is a second. */
     fun doing(doing: Doing, waitsFor: WaitsFor?, now: Long): List<String> =
