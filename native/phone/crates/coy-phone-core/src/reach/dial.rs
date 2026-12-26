@@ -28,8 +28,11 @@ use tokio_tungstenite::tungstenite::{
 use tokio_tungstenite::{WebSocketStream, client_async_with_config};
 use tokio_util::sync::CancellationToken;
 
-// Keep a head start for a previous success, but don't spend seconds walking a home network from mobile data.
-const STAGGER: Duration = Duration::from_millis(50);
+// Between two addresses. Don't spend seconds walking a home network from mobile data.
+const STAGGER: Duration = Duration::from_millis(25);
+/// How long the ways from outside wait while one at home may answer. Many routers answer at their outside address from inside as well, and a
+/// phone that came home would go round by it for good, since that way has worked last.
+const HOME_FIRST: Duration = Duration::from_millis(200);
 const ONE: Duration = Duration::from_secs(10);
 pub(super) const ALL: Duration = Duration::from_secs(15);
 
@@ -97,17 +100,23 @@ async fn race_by<T, F: Future<Output = Result<T, Failed>>>(
     one: impl Fn(SocketAddr) -> F,
     discard: impl Fn(SocketAddr),
 ) -> Result<(T, Kind), DialFailure> {
-    let mut queue = VecDeque::new();
+    // Home before a VPN, and in each what has worked last.
+    let (mut home, mut vpn, mut outside) = (VecDeque::new(), VecDeque::new(), VecDeque::new());
+    let mut queue = |endpoint, kind| match kind {
+        Kind::Home => home.push_back((endpoint, kind)),
+        Kind::Vpn => vpn.push_back((endpoint, kind)),
+        Kind::Outside => outside.push_back((endpoint, kind)),
+    };
     let mut resolving = FuturesUnordered::new();
     let mut tried = HashSet::new();
     let mut hints = addresses.numeric.into_iter();
     if let Some(last) = hints.next() {
         let known = addresses.ways.iter().find(|w| w.address.parse() == Ok(last));
-        queue.push_back((last, known.map_or_else(|| kind(last), |w| w.kind)));
+        queue(last, known.map_or_else(|| kind(last), |w| w.kind));
     }
     for way in addresses.ways {
         if let Ok(endpoint) = way.address.parse::<SocketAddr>() {
-            queue.push_back((endpoint, way.kind));
+            queue(endpoint, way.kind);
         } else {
             resolving.push(async move {
                 let lookup = tokio::net::lookup_host(way.address);
@@ -115,19 +124,27 @@ async fn race_by<T, F: Future<Output = Result<T, Failed>>>(
             });
         }
     }
-    queue.extend(hints.map(|addr| (addr, kind(addr))));
+    hints.for_each(|addr| queue(addr, kind(addr)));
+    home.append(&mut vpn);
+    let mut near = home;
     let mut running = FuturesUnordered::new();
     let mut next = Instant::now();
+    let outside_from = next + HOME_FIRST;
+    // How many near ones are asked and have not answered.
+    let mut asked = 0;
     let mut failure = DialFailure::NoNetwork;
     loop {
+        let due = if near.is_empty() && asked > 0 { next.max(outside_from) } else { next };
         tokio::select! {
             Some((kind, resolved)) = resolving.next(), if !resolving.is_empty() => {
                 if let Ok(Ok(addresses)) = resolved {
-                    for endpoint in addresses { queue.push_front((endpoint, kind)); }
+                    let to = if kind == Kind::Outside { &mut outside } else { &mut near };
+                    for endpoint in addresses { to.push_front((endpoint, kind)); }
                     next = Instant::now();
                 }
             }
             Some((endpoint, kind, result)) = running.next(), if !running.is_empty() => {
+                asked -= usize::from(kind != Kind::Outside);
                 match result {
                     Ok(opened) => return Ok((opened, kind)),
                     Err(Failed::Tls) => {
@@ -140,9 +157,11 @@ async fn race_by<T, F: Future<Output = Result<T, Failed>>>(
                 }
                 next = Instant::now();
             }
-            () = sleep_until(next), if !queue.is_empty() => {
-                let (endpoint, kind) = queue.pop_front().expect("an address remains");
+            () = sleep_until(due), if !near.is_empty() || !outside.is_empty() => {
+                let first = if Instant::now() >= outside_from { outside.pop_front() } else { None };
+                let (endpoint, kind) = first.or_else(|| near.pop_front()).or_else(|| outside.pop_front()).expect("an address remains");
                 if !tried.insert(endpoint) { continue; }
+                asked += usize::from(kind != Kind::Outside);
                 let dialling = timeout(ONE, one(endpoint));
                 running.push(async move { (endpoint, kind, dialling.await.unwrap_or(Err(Failed::Tls))) });
                 next = Instant::now() + STAGGER;
@@ -239,4 +258,50 @@ async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, al
     };
     let socket = WebSocketStream::from_raw_socket(stream, Role::Client, Some(config)).await;
     Ok(Opened { socket, endpoint, version, phone, kind: kind(endpoint) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOME: &str = "192.168.0.7:22690";
+    const VPN: &str = "100.64.1.5:22690";
+    const OUT: &str = "5.5.5.5:22690";
+
+    /// What wins and after how long. Each address answers after its time, with success or without; one that is not named never does.
+    async fn wins(last: &[&str], ways: &[&str], answers: &[(&str, u64, bool)]) -> Option<(Kind, u64)> {
+        let numeric = last.iter().map(|one| one.parse().unwrap()).collect();
+        let ways = ways.iter().map(|one| ReachWay { address: (*one).to_owned(), kind: kind(one.parse().unwrap()) }).collect();
+        let one = |endpoint: SocketAddr| {
+            let answer = answers.iter().find(|(address, ..)| address.parse() == Ok(endpoint)).copied();
+            async move {
+                let Some((_, ms, good)) = answer else { std::future::pending().await };
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+                if good { Ok(()) } else { Err(UNREACHABLE) }
+            }
+        };
+        let began = Instant::now();
+        let won = race_by(Addresses { numeric, ways }, one, |_| {}).await;
+        won.ok().map(|((), kind)| (kind, began.elapsed().as_millis() as u64))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn at_home_the_way_at_home_wins_although_the_one_from_outside_worked_last() {
+        let answers = [(OUT, 5, true), (HOME, 90, true), (VPN, 5, true)];
+        assert_eq!(wins(&[OUT, HOME], &[OUT, HOME], &answers).await, Some((Kind::Home, 90)), "the router answers from inside as well");
+        assert_eq!(wins(&[OUT], &[OUT, VPN], &answers).await.unwrap().0, Kind::Vpn);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn elsewhere_the_way_from_outside_is_not_held_up_for_long() {
+        let answers = [(OUT, 40, true)];
+        assert_eq!(wins(&[HOME, OUT], &[OUT, HOME], &answers).await, Some((Kind::Outside, 240)));
+        let many: Vec<String> = (1..30).map(|n| format!("192.168.7.{n}:22690")).chain([OUT.to_owned()]).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let (kind, ms) = wins(&[HOME], &many, &answers).await.unwrap();
+        assert!(kind == Kind::Outside && ms <= 265, "{ms} ms, however many addresses the home has");
+        // Nobody is at home: refused, or no way there.
+        assert_eq!(wins(&[HOME], &[OUT, HOME], &[(OUT, 40, true), (HOME, 3, false)]).await, Some((Kind::Outside, 43)));
+        assert_eq!(wins(&[OUT], &[OUT], &answers).await, Some((Kind::Outside, 40)), "there is nothing to wait for");
+    }
 }
