@@ -1,0 +1,315 @@
+import { Frames } from 'resource://coy/modules/Frames.sys.mjs';
+import { Input } from 'resource://coy/modules/Input.sys.mjs';
+import { installQuestions, Questions } from 'resource://coy/modules/Questions.sys.mjs';
+import { installPolicy, register } from 'resource://coy/actors/CoyPageParent.sys.mjs';
+
+const progress = Ci.nsIWebProgressListener;
+const byBrowser = new WeakMap();
+const lookup = browser => byBrowser.get(browser);
+const allowed = url => /^https?:\/\//i.test(url) || url === 'about:blank';
+
+// Setting SANDBOXED_DOWNLOADS on the browsing context itself would also
+// disallow a page with Cross-Origin-Opener-Policy, including Google's home.
+function attachment(channel) {
+  try {
+    return channel.contentDisposition === Ci.nsIChannel.DISPOSITION_ATTACHMENT;
+  } catch {
+    return false;
+  }
+}
+
+export class Pages {
+  pages = new Map();
+
+  constructor(win, send) {
+    this.win = win;
+    this.send = send;
+    installQuestions(lookup);
+    register(lookup);
+    installPolicy();
+    Services.obs.addObserver(this, 'http-on-modify-request');
+    Services.obs.addObserver(this, 'http-on-examine-response');
+  }
+
+  // Progress notifications can skip a redirect. Observe the requests themselves,
+  // and only those for a top level document, never its frames or subresources.
+  observe(channel, topic) {
+    channel.QueryInterface(Ci.nsIHttpChannel);
+    if (channel.loadInfo.externalContentPolicyType !== Ci.nsIContentPolicy.TYPE_DOCUMENT) return;
+    const context = channel.loadInfo.targetBrowsingContext;
+    const page = lookup(context?.embedderElement);
+    if (!page) return;
+    if (topic === 'http-on-modify-request') {
+      page.leads(channel.URI.spec);
+    } else if (attachment(channel)) {
+      channel.cancel(Cr.NS_BINDING_ABORTED);
+    } else if (channel.responseStatus === 403) {
+      let why;
+      try { why = channel.getResponseHeader('Coy-Why'); } catch { return; }
+      if (!['home', 'name', 'refused', 'silent', 'noWay'].includes(why)) return;
+      channel.cancel(Cr.NS_BINDING_ABORTED);
+      page.missing(channel.URI, why);
+    }
+  }
+
+  handle(message) {
+    const id = message.page;
+    const page = this.pages.get(id);
+    if (message.type === 'open') {
+      this.pages.set(id, new Page(this, message));
+    } else if (message.type === 'close') {
+      this.pages.delete(id);
+      page?.close();
+    } else {
+      page?.handle(message);
+    }
+  }
+
+  close() {
+    Services.obs.removeObserver(this, 'http-on-modify-request');
+    Services.obs.removeObserver(this, 'http-on-examine-response');
+    for (const page of this.pages.values()) page.close();
+    this.pages.clear();
+  }
+}
+
+// Remote progress requests expose the URI but not nsIRequest.status or
+// nsIChannel.securityInfo. The stop notification carries the original nsresult.
+function why(status) {
+  const nss = Cc['@mozilla.org/nss_errors_service;1'].getService(Ci.nsINSSErrorsService);
+  try {
+    const code = nss.getErrorName(status);
+    if (code.includes('EXPIRED')) return 'expired';
+    if (code.includes('NOT_YET_VALID')) return 'notYetValid';
+    if (code.includes('BAD_CERT_DOMAIN')) return 'otherName';
+    if (/UNKNOWN_ISSUER|SELF_SIGNED/.test(code)) return 'unknownIssuer';
+    return nss.getErrorClass(status) === nss.ERROR_CLASS_BAD_CERT ? 'certificate' : 'unencrypted';
+  } catch {
+    // Not an NSS error.
+  }
+  switch (status) {
+    case Cr.NS_ERROR_UNKNOWN_HOST: return 'name';
+    case Cr.NS_ERROR_CONNECTION_REFUSED: return 'refused';
+    case Cr.NS_ERROR_NET_TIMEOUT: return 'silent';
+    case Cr.NS_ERROR_OFFLINE:
+    case Cr.NS_ERROR_NET_INTERRUPT: return 'noWay';
+    case Cr.NS_ERROR_PROXY_FORBIDDEN:
+    case Cr.NS_ERROR_UNKNOWN_PROXY_HOST:
+    case Cr.NS_ERROR_PROXY_CONNECTION_REFUSED: return 'proxy';
+    case Cr.NS_ERROR_NET_RESET: return 'broken';
+    case Cr.NS_ERROR_REDIRECT_LOOP: return 'redirects';
+    default: return 'other';
+  }
+}
+
+function address(value) {
+  if (typeof value !== 'string' || value.length > 65536) return null;
+  const parsed = URL.parse(value);
+  return parsed && new TextEncoder().encode(parsed.href).length <= 65536 ? parsed.href : null;
+}
+
+class Page {
+  visible = false;
+  pending = [];
+  zoom = 100;
+  facts = { title: '', loading: true, icon: null, missing: null };
+
+  constructor(owner, open) {
+    this.owner = owner;
+    this.id = open.page;
+    this.facts.url = open.url;
+    this.win = Services.ww.openWindow(owner.win, 'chrome://coy/content/page.xhtml', '_blank', 'chrome,dialog=no,resizable', null);
+    this.win.addEventListener('load', () => {
+      if (this.closed) return;
+      this.win.browserDOMWindow = new Windows(this);
+      this.attach(this.win.document.getElementById('page'));
+      this.frames = new Frames(this);
+      this.resize(open);
+      this.navigate(open.url);
+      for (const message of this.pending) this.handle(message);
+      this.pending = null;
+    }, { once: true });
+  }
+
+  send(type, fields = {}) {
+    if (this.closed) return;
+    // Keep a document's strings within the receiving side's limits, even for
+    // addresses assembled by script and malformed links in SVG documents.
+    if (type === 'opens' || type === 'leads') {
+      const url = address(fields.url);
+      if (!url) return;
+      fields = { url };
+    } else if (type === 'menu') {
+      fields = { ...fields, link: address(fields.link), picture: address(fields.picture) };
+    } else if (type === 'facts' && !address(fields.url)) {
+      fields = { ...fields, url: address(URL.parse(fields.url)?.origin) || 'about:blank' };
+    }
+    this.owner.send({ ...fields, type, page: this.id });
+  }
+
+  attach(browser) {
+    this.browser = browser;
+    byBrowser.set(browser, this);
+    browser.addEventListener('pagetitlechanged', () => this.update());
+    browser.addEventListener('DOMWindowClose', event => event.preventDefault());
+    browser.addEventListener('oop-browser-crashed', event => {
+      if (event.isTopFrame === false || this.dead) return;
+      this.dead = true;
+      this.questions.close();
+      this.input.close();
+      this.frames.blank(true);
+      this.send('failed', { why: 'The page process ended.' });
+    });
+    browser.docShellIsActive = this.visible;
+    browser.fullZoom = this.zoom / 100;
+    browser.addProgressListener(this);
+    this.questions = new Questions(this);
+    this.input = new Input(this);
+  }
+
+  close() {
+    this.questions?.close();
+    this.closed = true;
+    this.frames?.close();
+    if (this.browser) {
+      byBrowser.delete(this.browser);
+      if (!this.dead) {
+        this.input.close();
+        this.browser.removeProgressListener(this);
+      }
+    }
+    this.win.browserDOMWindow = null;
+    this.win.close();
+  }
+
+  resize(size) {
+    const { width, height, scale } = size;
+    Services.prefs.setCharPref('layout.css.devPixelsPerPx', String(scale));
+    this.win.resizeTo(Math.ceil(width / scale), Math.ceil(height / scale));
+    this.frames.resize(size);
+  }
+
+  navigate(url, replacement = false) {
+    if (!replacement) this.replacing = false;
+    if (!allowed(url)) return this.send('leads', { url });
+    if (this.dead) {
+      byBrowser.delete(this.browser);
+      const next = this.browser.cloneNode(false);
+      this.browser.replaceWith(next);
+      this.dead = false;
+      this.attach(next);
+      this.frames.blank(false);
+    }
+    this.browser.loadURI(Services.io.newURI(url), {
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
+      loadFlags: replacement ? Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY : 0,
+    });
+  }
+
+  handle(message) {
+    if (!this.frames) return this.pending.push(message);
+    switch (message.type) {
+      case 'navigate': return this.navigate(message.url);
+      case 'resize': return this.resize(message);
+      case 'visible':
+        this.visible = message.on;
+        this.browser.docShellIsActive = this.visible;
+        return this.frames.visible(this.visible);
+      case 'seen': return this.frames.seen(message.number);
+    }
+    if (this.dead) return;
+    switch (message.type) {
+      case 'back': return this.browser.goBack(false);
+      case 'forward': return this.browser.goForward();
+      case 'reload': return this.facts.missing ? this.navigate(this.facts.url) : this.browser.reload();
+      case 'stop': return this.browser.stop();
+      case 'zoom':
+        this.zoom = message.percent;
+        this.browser.fullZoom = message.percent / 100;
+        return;
+      case 'scrollTo': return this.browser.browsingContext.currentWindowGlobal?.getActor('CoyPage').sendAsyncMessage('scrollTo', message);
+      case 'answer': case 'choose': case 'picked': case 'edit': case 'leave': return this.questions.handle(message);
+      default: return this.input.handle(message);
+    }
+  }
+
+  leads(url) {
+    if (url !== this.wanted) this.send('leads', { url });
+    this.wanted = url;
+  }
+
+  update(changes = {}) {
+    if (this.closed || this.dead) return;
+    const browser = this.browser;
+    Object.assign(this.facts, { back: browser.canGoBackIgnoringUserInteraction, forward: browser.canGoForward }, changes);
+    this.facts.title = this.facts.missing ? '' : (browser.contentTitle || '').slice(0, 1024).toWellFormed();
+    const now = JSON.stringify(this.facts);
+    if (now !== this.last) this.send('facts', this.facts);
+    this.last = now;
+  }
+
+  missing(uri, reason) {
+    if (!uri || !['http', 'https'].includes(uri.scheme) || (this.facts.missing && !this.facts.loading)) return;
+    this.frames.blank(true);
+    this.update({ url: uri.spec, loading: false, icon: null, missing: { at: new URL(uri.spec).origin, why: reason } });
+    this.replacing = true;
+    this.win.setTimeout(() => {
+      if (!this.closed && this.replacing && this.facts.missing) this.navigate('about:blank', true);
+    }, 0);
+  }
+
+  QueryInterface = ChromeUtils.generateQI(['nsIWebProgressListener', 'nsISupportsWeakReference']);
+  onProgressChange() {}
+  onStatusChange() {}
+  onSecurityChange() {}
+  onContentBlockingEvent() {}
+
+  onLocationChange(web, request, uri, flags) {
+    if (!web.isTopLevel || this.closed || this.dead) return;
+    if (flags & progress.LOCATION_CHANGE_ERROR_PAGE) {
+      this.missing(uri, 'other');
+      return;
+    }
+    if (this.replacing && uri.spec === 'about:blank') return;
+    this.replacing = false;
+    if (!allowed(uri.spec)) {
+      this.leads(uri.spec);
+      this.browser.stop();
+      return;
+    }
+    this.frames.blank(false);
+    this.update({ url: uri.spec, missing: null, ...(flags & progress.LOCATION_CHANGE_SAME_DOCUMENT ? {} : { icon: null }) });
+  }
+
+  onStateChange(web, request, flags, status) {
+    if (!web.isTopLevel || !(flags & progress.STATE_IS_WINDOW) || this.closed || this.dead) return;
+    const uri = request?.QueryInterface(Ci.nsIChannel).URI;
+    if (this.replacing && uri?.spec === 'about:blank') return;
+    if (flags & progress.STATE_START) {
+      if (uri && uri.spec !== 'about:blank') this.leads(uri.spec);
+      this.update({ loading: true });
+    }
+    if (flags & progress.STATE_STOP) {
+      this.wanted = null;
+      if (!Components.isSuccessCode(status) && ![Cr.NS_BINDING_ABORTED, Cr.NS_BINDING_REDIRECTED, Cr.NS_BINDING_RETARGETED].includes(status)) {
+        this.missing(uri, why(status));
+      }
+      this.update({ loading: false });
+    }
+  }
+}
+
+// Never give an opener a reference to a chrome window.
+class Windows {
+  constructor(page) { this.page = page; }
+  QueryInterface = ChromeUtils.generateQI(['nsIBrowserDOMWindow']);
+  get tabCount() { return 1; }
+  canClose() { return true; }
+  createContentWindow(uri) { return this.openURI(uri); }
+  createContentWindowInFrame(uri) { return this.openURI(uri); }
+  openURIInFrame(uri) { return this.openURI(uri); }
+  openURI(uri) {
+    if (uri) this.page.send('opens', { url: uri.spec });
+    return null;
+  }
+}
