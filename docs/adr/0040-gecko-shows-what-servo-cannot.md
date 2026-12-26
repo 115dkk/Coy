@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-26). Tried on both systems (native/coy-gecko/trial), not built yet
+status: accepted (2026-12-26)
 ---
 
 # Gecko shows what Servo cannot
@@ -14,7 +14,7 @@ A trial has settled what was open: Mozilla's build of Gecko, unchanged, does all
 2. **It comes from Mozilla's server when it is first wanted**, about 85 MB. Coy's archives do not grow, and Coy passes nothing on that is Mozilla's. Each version of Coy knows one version of Gecko by its checksum. The person is asked before the download, once.
 3. **`coy-gecko` is an engine program like `coy-engine`.** It stands behind the same seam (`Engine` and `Page` of `coy-engine-host`), so the core and the desktop speak to it as they do now. It starts Gecko and speaks with its scripts over a connection on this computer that only this Gecko can open. No page of the web runs in this program itself.
 4. **It is a third kind of engine**, beside the two of ADR 0030, with a profile, a host id, a token and a count of failed starts of its own. Whoever is signed in somewhere in Servo signs in once more.
-5. **The person decides, and Coy remembers it for the site.** The menu of a tab opens the page with the other engine. Sites that are known not to work in Servo open with Gecko from the start, where it is there.
+5. **The person decides, and Coy remembers it for the site.** A button in the bar of a tab opens the page with the other engine. A site that is known to lack only video in Servo opens with Gecko from the start, where it is there. A page that is with Gecko stays with it when it goes to another site by itself: somebody who signs in by way of another site would come back as a stranger.
 6. **Gecko connects to nothing but `coy-gecko`.** All that a page asks for goes through a proxy there, which looks up the names and asks `coy-engine-reach`
    about every address before it connects. That is the rule of ADR 0030, decision 3, at the same point: where the connection is made. Gecko looks up no
    name itself. HTTP/3 and WebRTC, which would go beside a proxy, are off. On Windows and on Linux with Landlock before version 4, the fence does not limit
@@ -30,7 +30,9 @@ A trial has settled what was open: Mozilla's build of Gecko, unchanged, does all
 8. **What the web asks for and does not get stays as it is** (ADR 0030, decision 6), but for video and sound. On Linux there is no sound yet: the sound
    server is reached over a socket with a name. No content protection (Widevine): sites that need it open in the person's browser.
 9. **Coy says what it is.** In Settings, About, beside the licence: the engine is Gecko, made by Mozilla, and Coy is not associated with Mozilla.
-10. **A workflow looks for a new ESR**, tries it on both systems with the steps of the trial, and opens a pull request that changes the version and its checksums.
+10. **A workflow looks for a new ESR every day** and fails when there is one (`dependency-audit.yml`). A script writes its version and checksums
+    (`scripts/gecko.mjs`), and the pull request with them tries it on both systems. It does not open that pull request by itself: one that a workflow
+    has opened with GitHub's own token starts no checks.
 
 ## Considered
 
@@ -39,14 +41,9 @@ A trial has settled what was open: Mozilla's build of Gecko, unchanged, does all
 - _Playwright's Firefox._ It gives 25 pictures a second as JPEG, and is behind Mozilla's by a version.
 - _To pass Gecko on in Coy's archives._ They would grow by a half for everybody, and whatever of Mozilla's names and pictures is in it would have to go first.
 
-## In which order
+## Later
 
-1. `coy-gecko`: the scripts, the connection, the proxy, the fence. It passes the host's own tests with real pages.
-2. The core: the third kind, the download, the closed folder on Windows.
-3. The desktop: the menu, the choice for a site, the question before the download, the words.
-4. The workflow for new versions, and the trial of the owner's list of sites.
-
-Later: passkeys. Gecko offers them, but the system's dialog needs a window to belong to, and Coy's is in another process.
+Passkeys. Gecko offers them, but the system's dialog needs a window to belong to, and Coy's is in another process.
 
 ## Not known yet
 

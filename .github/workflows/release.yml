@@ -23,7 +23,9 @@ name: Release
 #                Both are built from checkouts stamped with one version, and each build proves it on the packed folder:
 #                the app starts its core and the core accepts the app's initialize (scripts/check-desktop-bundle.mjs).
 #                core/native-tools/engine/ holds the browser engine (coy-engine, ADR 0002) that the core starts for a page of
-#                this computer, and the packed one has to load such a page (scripts/check-bundle-page.mjs).
+#                this computer, and the packed one has to load such a page (scripts/check-bundle-page.mjs). Beside it is
+#                coy-gecko (ADR 0040), which starts the Gecko that the core downloads from Mozilla when somebody wants it; here
+#                the packed core does so (scripts/check-bundle-gecko.mjs). No archive holds anything of Mozilla's Gecko.
 #   coy-core     the core's three programs (coyd, coy, coy-askpass), the native helpers the core runs from native-tools/
 #                beside coyd (mixdog-graph, mixdog-computer), the Office templates the core reads beside coyd
 #                and, for Linux, the GNOME Shell extension that Computer Use installs on Wayland
@@ -76,7 +78,10 @@ on:
       - scripts/check-archive-turn.mjs
       - scripts/check-archive-egress.mjs
       - scripts/check-desktop-bundle.mjs
+      - scripts/bundle-core.mjs
       - scripts/check-bundle-page.mjs
+      - scripts/check-bundle-gecko.mjs
+      - native/coy-gecko/version.json
       - scripts/rust-core/lib/core-session.mjs
       - scripts/phone/lab.mjs
       - scripts/phone/lib/**
@@ -822,7 +827,7 @@ jobs:
           chmod +x "dist/$dir/coy-setup${EXE}"
           # Where the core looks for the engine (mixdog-app-server-daemon, engine_process/program.rs).
           cp -r engine "dist/$dir/core/native-tools/engine"
-          chmod +x "dist/$dir/core/native-tools/engine/coy-engine${EXE}"
+          chmod +x "dist/$dir/core/native-tools/engine/coy-engine${EXE}" "dist/$dir/core/native-tools/engine/coy-gecko${EXE}"
           cp native/desktop/bundle-readme.txt "dist/$dir/README.txt"
           cp LICENSE NOTICE.md "dist/$dir/"
           cp LICENSES/rust-crates-desktop-NOTICE.txt "dist/$dir/licenses/rust-crates-NOTICE.txt"
@@ -846,6 +851,12 @@ jobs:
           KEY: ${{ matrix.key }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/check-bundle-page.mjs --bundle "dist/coy-${VERSION}-${KEY}"
+      # As somebody has it who wants it for the first time: from Mozilla's server to a page of the web (docs/adr/0040).
+      - name: Download the Gecko engine with the packed core and open a page of the web with it
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/check-bundle-gecko.mjs --bundle "dist/coy-${VERSION}-${KEY}"
       - name: Pack the bundle
         env:
           KEY: ${{ matrix.key }}
@@ -1080,7 +1091,7 @@ jobs:
             if [[ -n "$SIGNER" ]]; then
               echo '- `coy-phone-'"${TAG#v}"'.apk` is the app for Android 12 and newer. Open this page on the phone, download it, and allow your browser to install apps when Android asks. Then connect it in Coy on the computer: Settings, Phone. It does not update itself yet: a newer one goes over it. The SHA-256 of its signer is `'"$SIGNER"'`.'
             fi
-            echo '- `coy-'"${TAG#v}"'-*` is what the setup installs, one archive per platform, for those who would rather unpack it themselves: the desktop app (`coy-desktop`) and, under `core/`, the core it starts and the browser engine for pages of this computer (`coy-engine`, with Servo). `README.txt` inside says how to run it.'
+            echo '- `coy-'"${TAG#v}"'-*` is what the setup installs, one archive per platform, for those who would rather unpack it themselves: the desktop app (`coy-desktop`) and, under `core/`, the core it starts and the browser engine (`coy-engine`, with Servo). The Gecko engine is not in it: Coy downloads that from Mozilla when you first want it. `README.txt` inside says how to run it.'
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the files the core reads beside `coyd` (the Office templates and, on Linux, the GNOME Shell extension that finds windows on Wayland), one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
             echo '- The programs have their own names, data folder (`~/.coy`), daemon and keychain entries, so they run beside an installed Mixdog without reading or changing its data (docs/adr/0007).'

@@ -181,7 +181,7 @@ jobs:
           flag phone "$PHONE_RE"
           flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/install/(Cargo\.toml$|crates/coy-(home|release)/|icon/)|native/coy-engine/(Cargo\.toml$|crates/coy-engine-reach/)|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})|${PHONE_RE}"
           # The engine host builds two crates of the desktop by path. Servo is not built here (servo-spike.yml, release.yml).
-          flag engine "^(native/coy-engine/|native/desktop/crates/coy-(frame-channel|page-link)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-engine-NOTICE\.txt$|${WORKFLOW})"
+          flag engine "^(native/coy-engine/|native/coy-gecko/version\.json$|scripts/gecko\.mjs$|native/desktop/crates/coy-(frame-channel|page-link)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-engine-NOTICE\.txt$|${WORKFLOW})"
           flag graph "^(native/mixdog-graph/|${ICON}|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-graph-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
           # The setup carries the licences and its crate notice, and is built as the version that the root manifest names.
           flag install "^(native/install/|native/rustfmt\.toml$|package\.json$|scripts/rust-crates-notice\.mjs$|LICENSE$|LICENSES/(MIT|Apache-2\.0|rust-crates-install-NOTICE)\.txt$|${WORKFLOW})"
@@ -1095,9 +1095,9 @@ jobs:
           toolchain: ${{ steps.rust-pin.outputs.version }}
           components: clippy
       - name: Clippy
-        run: cargo clippy -p coy-engine-host -p coy-engine-fence -p coy-engine-reach --all-targets --locked -- -D warnings
+        run: cargo clippy -p coy-engine-host -p coy-engine-fence -p coy-engine-reach -p coy-gecko --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo test -p coy-engine-host -p coy-engine-fence -p coy-engine-reach --locked --no-fail-fast
+        run: cargo test -p coy-engine-host -p coy-engine-fence -p coy-engine-reach -p coy-gecko --locked --no-fail-fast
       # Servo's network part, as Coy has changed it (vendor/README.md): that a page of the web connects to nothing in the house. Three minutes.
       # What it does is the same on Windows, where the release's self test tries it with Servo.
       - name: Tests of the changed servo-net
@@ -1111,11 +1111,34 @@ jobs:
       - name: Show what is left behind the engine's fence
         if: ${{ !cancelled() }}
         run: cargo run -p coy-engine-fence --example fenced --locked
-      # The notice names every crate that Servo brings along. They are downloaded for it (1.4 GB), and nothing of them is built.
+      # Gecko as Mozilla has it, with the scripts that Coy starts it with (docs/adr/0040): what they do, and then the program as the core
+      # starts it, with its fence, its proxy and pages of its own to paint.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() }}
         with:
           node-version: "22"
+      - name: Download Gecko
+        id: gecko
+        if: ${{ !cancelled() }}
+        run: |
+          node ../../scripts/gecko.mjs unpack "$RUNNER_TEMP/gecko"
+          echo "COY_GECKO_DIR=$RUNNER_TEMP/gecko" >> "$GITHUB_ENV"
+      - name: Tests of the scripts in Gecko
+        if: ${{ !cancelled() && steps.gecko.outcome == 'success' }}
+        run: node --test crates/coy-gecko/tests/scripts.mjs
+      - name: Self test of coy-gecko
+        if: ${{ !cancelled() && steps.gecko.outcome == 'success' }}
+        run: |
+          mkdir "$RUNNER_TEMP/gecko-evidence"
+          cargo run -p coy-gecko --locked -- --self-test "$RUNNER_TEMP/gecko-evidence"
+      - if: ${{ !cancelled() && steps.gecko.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gecko-evidence-${{ matrix.os }}
+          path: ${{ runner.temp }}/gecko-evidence
+          if-no-files-found: ignore
+          retention-days: 14
+      # The notice names every crate that Servo brings along. They are downloaded for it (1.4 GB), and nothing of them is built.
       - name: Check the engine crates notice against the lockfile
         if: runner.os == 'Linux'
         run: |

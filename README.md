@@ -14,7 +14,8 @@ What a pre-release holds:
 
 - **A native desktop app** on GPUI and GPUI Kit ([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): the session list, the transcript, the composer, approval cards, settings for providers and appearance, and a first-run setup. It replaces Mixdog's Electron app.
 - **The core and the terminal program**: `coyd`, the core the desktop and the terminal both connect to, and `coy`, the terminal program. `coyd` carries the files it reads and needs no JavaScript runtime ([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
-- **A page tab** that shows pages of your own computer, such as the site you are working on, beside the conversation.
+- **A page tab** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0040](docs/adr/0040-gecko-shows-what-servo-cannot.md)) that shows the site you are working on, or any website, beside the conversation. Servo shows it, in a fenced process of its own, and the Gecko engine opens what Servo cannot show. Coy downloads that one from Mozilla when you first want it. Coy uses no WebKit or Blink.
+- **An Android app** ([docs/phone.md](docs/phone.md)) that goes on with your conversations over the same network and passes files both ways.
 - **Installing and updating** ([ADR 0028](docs/adr/0028-coy-installs-beside-its-older-version.md)) without an administrator, or for all accounts of a computer with one, and a way back to the version before.
 - **Its own identity** ([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy keeps its data in `~/.coy` and never reads or changes an installed Mixdog's data. When Coy first starts and finds a Mixdog folder, it offers to copy that folder's settings, sessions and keys into its own ([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
 - **Prompt layers** per model family and per model ([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
@@ -22,8 +23,8 @@ What a pre-release holds:
 
 What is not there yet:
 
-- **The web in the page tab** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). The tab shows pages of your own computer, with Servo in a fenced process of its own ([ADR 0029](docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). Coy uses no WebKit or Blink. The web is on trial: a switch in Settings, General opens websites in the tab, and some do not work yet. A Gecko engine for the sites that Servo cannot handle follows. Until then `web_fetch` cannot read pages that only a browser can render, and Office documents cannot be authored from HTML.
-- **The Android app in a release** ([docs/phone.md](docs/phone.md)). It goes on with your conversations over the same network and passes files both ways, but no release has it yet.
+- **A browser for agents** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). The engine of the page tab is for people only so far, so `web_fetch` cannot read pages that only a browser can render, and Office documents cannot be authored from HTML.
+- **The phone away from home.** The app connects only while it is in the same network as the computer.
 - **Harness profiles per model** ([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)), chosen by measuring on Terminal-Bench.
 - macOS and iOS are not planned.
 
@@ -55,6 +56,7 @@ Coy contacts a model provider only after you set it up: for your work, for its l
 - **Coy's releases on GitHub**, for a newer version. The desktop app asks `api.github.com` for the list of releases a minute after it has reached its core, and then about every four hours. An installed Coy also downloads the new version (`github.com`, which has its files under `githubusercontent.com`), by itself one a day at most. A Coy that you unpacked yourself only shows that there is one. GitHub sees the address of your network, as with every page you open, and that the program is called `Coy`; nothing else about you or the computer is sent. **Settings → About → New versions** turns all of this off.
 - **The same list of releases, asked by the core**, once when it is started without the desktop app, as by `coy` in the terminal. This request also names the version that runs. Setting `"agent": {"update": {"auto": false}}` in `~/.coy/data/mixdog-config.json` turns it off.
 - **The memory runtime**, a PostgreSQL build with pgvector (about 23 MB), downloaded once from Coy's releases on GitHub the first time Coy's memory is used, and checked against its SHA-256. The core does not download it at start.
+- **The Gecko engine** (about 85 MB), downloaded once from Mozilla (`ftp.mozilla.org`) when you first want it in the page tab, and checked against its SHA-256.
 
 ## Documentation
 

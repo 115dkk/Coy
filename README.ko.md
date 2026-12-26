@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어**
 
-Coy는 오픈소스 코딩 에이전트 [Mixdog 1.5.7](https://github.com/tribgames/mixdog)을 바탕으로 다시 만들고 있는 코딩 에이전트입니다. 윈도와 리눅스용 네이티브 데스크톱 앱이 있고, 이름과 데이터 폴더가 따로 있어 Mixdog와 함께 설치해 쓸 수 있으며, 프롬프트와 하네스를 모델마다 따로 정합니다. 개발자가 운영하는 서버 없이 안드로이드 휴대폰으로 원격 조종하는 기능도 계획에 있습니다.
+Coy는 오픈소스 코딩 에이전트 [Mixdog 1.5.7](https://github.com/tribgames/mixdog)을 바탕으로 다시 만들고 있는 코딩 에이전트입니다. 윈도와 리눅스용 네이티브 데스크톱 앱이 있고, 이름과 데이터 폴더가 따로 있어 Mixdog와 함께 설치해 쓸 수 있으며, 프롬프트와 하네스를 모델마다 따로 정합니다. 안드로이드 휴대폰을 연결하면 개발자가 운영하는 서버를 거치지 않고 원격으로 조종할 수 있습니다.
 
 다시 만드는 이유와 결정은 [docs/adr/](docs/adr/)에, 프로젝트에서 쓰는 용어는 [CONTEXT.md](CONTEXT.md)에 정리했습니다.
 
@@ -14,7 +14,8 @@ Coy는 프리릴리스만 배포합니다. 1.0.0보다 낮은 버전은 모두 �
 
 - **네이티브 데스크톱 앱**([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): GPUI와 GPUI Kit로 만든 앱으로, 세션 목록, 대화 기록, 입력창, 승인 카드, 모델 제공자와 화면 설정, 처음 실행할 때의 설정 과정이 있습니다. Mixdog의 Electron 앱을 대신합니다.
 - **코어와 터미널 프로그램**: 데스크톱과 터미널이 함께 연결하는 코어 `coyd`와 터미널 프로그램 `coy`입니다. `coyd`는 필요한 파일을 실행 파일 안에 담고 있어 자바스크립트 런타임 없이 동작합니다([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
-- **페이지 탭**: 작업 중인 사이트처럼 내 컴퓨터에서 도는 페이지를 대화 옆에서 볼 수 있습니다.
+- **페이지 탭**([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0040](docs/adr/0040-gecko-shows-what-servo-cannot.md)): 작업 중인 사이트나 웹사이트를 대화 옆에서 볼 수 있습니다. 엔진은 격리된 별도 프로세스에서 실행되는 Servo이고, Servo로 볼 수 없는 사이트는 게코 엔진으로 열 수 있습니다. 게코 엔진은 처음 쓸 때 한 번 내려받습니다. Coy는 WebKit과 Blink를 쓰지 않습니다.
+- **안드로이드 앱**([docs/phone.md](docs/phone.md)): 같은 네트워크에서 휴대폰으로 대화를 이어 가고 파일을 주고받을 수 있습니다.
 - **설치와 업데이트**([ADR 0028](docs/adr/0028-coy-installs-beside-its-older-version.md)): 관리자 권한 없이 설치하고 업데이트하거나, 관리자 권한으로 컴퓨터의 모든 계정에 설치할 수 있습니다. 이전 버전으로 되돌릴 수도 있습니다.
 - **별개의 신원**([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy는 데이터를 `~/.coy`에 저장하고, 설치된 Mixdog의 데이터는 읽거나 바꾸지 않습니다. Coy를 처음 실행할 때 Mixdog 폴더가 있으면 그 폴더의 설정, 세션, 키를 Coy로 복사할지 고르는 화면이 나옵니다([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
 - **프롬프트 레이어**: 모델 계열별, 모델별로 직접 쓴 텍스트를 기본 규칙에 덧붙일 수 있습니다([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
@@ -22,8 +23,8 @@ Coy는 프리릴리스만 배포합니다. 1.0.0보다 낮은 버전은 모두 �
 
 아직 없는 것은 다음과 같습니다.
 
-- **페이지 탭에서 웹 열기**([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). 지금은 격리된 별도 프로세스의 Servo로 내 컴퓨터의 페이지만 엽니다([ADR 0029](docs/adr/0029-the-engine-can-do-no-more-than-show-pages.md)). Coy는 WebKit과 Blink를 쓰지 않습니다. 웹은 시험 중입니다. 설정의 일반 페이지에서 스위치를 켜면 웹사이트가 탭에서 열리고, 아직 제대로 표시되지 않는 사이트도 있습니다. Servo가 처리하지 못하는 사이트는 겍코 엔진으로 열 예정입니다. 그때까지 `web_fetch`는 브라우저로 렌더링해야 읽을 수 있는 페이지를 읽지 못하고, HTML로 Office 문서를 만들 수 없습니다.
-- **안드로이드 앱 배포**([docs/phone.md](docs/phone.md)). 같은 네트워크에서 휴대폰으로 대화를 이어 가고 파일을 주고받는 앱은 만들어져 있지만, 릴리스에는 아직 없습니다.
+- **에이전트가 쓰는 브라우저**([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). 페이지 탭의 엔진은 아직 사람만 쓸 수 있습니다. 그래서 `web_fetch`로는 브라우저로 렌더링해야 하는 페이지를 읽을 수 없고, HTML로 Office 문서를 만들 수 없습니다.
+- **집 밖에서 쓰는 휴대폰 연결**. 휴대폰 앱은 컴퓨터와 같은 네트워크에 있을 때만 연결됩니다.
 - **모델별 하네스 프로필**([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)). Terminal-Bench로 측정해 정할 예정입니다.
 - macOS와 iOS는 지원할 계획이 없습니다.
 
@@ -55,6 +56,7 @@ Coy는 설정해 둔 모델 제공자에만 접속합니다. 작업을 맡길 �
 - **GitHub의 Coy 릴리스**: 새 버전이 있는지 확인합니다. 데스크톱 앱은 코어에 연결되고 1분 뒤에, 그 뒤로는 약 4시간마다 `api.github.com`에서 릴리스 목록을 받아 옵니다. 설치한 Coy는 새 버전도 내려받습니다(`github.com`, 파일은 `githubusercontent.com`에 있습니다). 자동으로 받는 것은 하루에 한 번까지입니다. 직접 압축을 푼 Coy는 새 버전이 있다고 표시만 합니다. 다른 웹 페이지를 열 때처럼 GitHub은 사용 중인 네트워크의 주소와 프로그램 이름이 `Coy`라는 것을 알게 되며, 사용자나 컴퓨터에 관한 다른 정보는 보내지 않습니다. **설정 → 정보 → 새 버전**에서 모두 끌 수 있습니다.
 - **코어가 받아 오는 같은 릴리스 목록**: 터미널의 `coy`처럼 데스크톱 앱 없이 코어를 시작하면 코어가 시작할 때 한 번 받아 옵니다. 이 요청에는 실행 중인 버전도 들어갑니다. `~/.coy/data/mixdog-config.json`에 `"agent": {"update": {"auto": false}}`를 넣으면 받아 오지 않습니다.
 - **메모리 런타임**: pgvector를 넣은 PostgreSQL 빌드(약 23 MB)를 Coy의 메모리를 처음 쓸 때 GitHub의 Coy 릴리스에서 한 번 내려받고, SHA-256으로 확인합니다. 코어를 시작할 때는 내려받지 않습니다.
+- **게코 엔진**(약 85 MB): 페이지 탭에서 처음 쓰겠다고 하면 모질라 서버(`ftp.mozilla.org`)에서 한 번 내려받고, SHA-256으로 확인합니다.
 
 ## 문서
 

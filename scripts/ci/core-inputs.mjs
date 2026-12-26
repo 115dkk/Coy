@@ -20,6 +20,8 @@ export const CORE_INPUTS = [
   // native/gnome-extension above the executable, which in a test run is the checkout's.
   /^native\/mixdog-computer\/src\//,
   /^native\/gnome-extension\//,
+  // The Gecko that the core downloads (docs/adr/0040).
+  /^native\/coy-gecko\/version\.json$/,
   // Shared native configuration and formatting inputs.
   /^native\/\.config\//,
   /^native\/rustfmt\.toml$/,
@@ -78,6 +80,7 @@ export const INPUT_READERS = [
   },
   { inputs: /^src\/runtime\//, tests: ['mixdog-daemon-lifecycle', 'mixdog-statefile'] },
   { inputs: /^src\/runtime\/shared\/google-oauth-client\.generated\.json$/, product: ['mixdog-mcp'] },
+  { inputs: /^native\/coy-gecko\/version\.json$/, product: ['mixdog-app-server-daemon'] },
   { inputs: /^src\/runtime\/shared\/pc-access\.json$/, product: ['mixdog-tools'] },
   {
     inputs:
