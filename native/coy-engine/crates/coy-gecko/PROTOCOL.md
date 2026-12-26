@@ -122,4 +122,5 @@ If the core goes by a proxy (`HTTPS_PROXY`, `HTTP_PROXY`), the program goes by i
 Where a page itself goes, the scripts say with `leads` and go on. The program judges with `Tell::may_load`. An address that is not of the web gets nowhere
 in any case, because the proxy refuses it. So for such a one the program tells the desktop, sends `stop`, and says nothing of a page that is missing. A
 scheme that Gecko would hand to another program (`mailto:`, `vscode:`) is handed to nobody: the scripts tell it with `leads` as well, and the desktop asks
-the person. `file:`, `chrome:`, `resource:`, `moz-extension:` and `about:` but for `about:blank` are not loaded for a page at all.
+the person. `file:`, `chrome:`, `resource:`, `moz-extension:` and `about:` but for `about:blank` are not loaded for a page at all. Nor does `leads`
+tell of an `about:` address: it is Gecko's own page for one that failed, and `missing` says what failed.

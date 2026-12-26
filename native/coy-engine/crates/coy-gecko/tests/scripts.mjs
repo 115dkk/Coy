@@ -337,6 +337,29 @@ test('A trusted HTTPS document cannot run an HTTP script', options, async t => {
   await end();
 });
 
+test('A page whose certificate does not hold is told with what is wrong, and the next page loads', options, async t => {
+  const { send, take, title, messages, end, frames } = await start(t, { setup: ({ profile }) => {
+    const key = join(profile, 'key.pem'), cert = join(profile, 'cert.pem');
+    const issuer = join(profile, 'issuer.pem'), signing = join(profile, 'signing.pem');
+    const openssl = (...rest) => execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', ...rest], { stdio: 'pipe', timeout: 4000 });
+    openssl('-subj', '/CN=nobody', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-keyout', signing, '-out', issuer);
+    openssl('-subj', '/CN=secure.test', '-addext', 'subjectAltName=DNS:secure.test', '-addext', 'basicConstraints=CA:FALSE',
+      '-CA', issuer, '-CAkey', signing, '-keyout', key, '-out', cert);
+    return https({ key: readFileSync(key), cert: readFileSync(cert) }, (_, response) => response.end('<title>never</title>'));
+  } });
+  send('open', { url: 'https://secure.test/', frames, ...size });
+  const facts = await take('facts', m => !m.loading);
+  assert.deepEqual(facts.missing, { at: 'https://secure.test', why: 'unknownIssuer' });
+  assert.equal(facts.url, 'https://secure.test/');
+  send('navigate', { url: `${site}/reset` });
+  await take('facts', m => m.missing?.why === 'broken' && !m.loading);
+  // The program stops a page that leads to such an address, and drops what is told of it.
+  assert.deepEqual(messages.filter(m => m.type === 'leads' && m.url.startsWith('about:')), [], 'Gecko\'s own page for an error is no place a page goes to');
+  send('navigate', { url: `${site}/next` });
+  await title('next');
+  await end();
+});
+
 test('BGRA, damage, back pressure, hidden pages, scale and resize', options, async t => {
   const { send, take, seen, frames, messages, keypress, end } = await start(t);
   const pixel = (x, y, width = 640) => readFileSync(frames).readUInt32BE(4 * (y * width + x));

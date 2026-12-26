@@ -127,6 +127,8 @@ class Page {
   pending = [];
   zoom = 100;
   scale = 1;
+  emptying = 0;
+  next = null;
   facts = { title: '', loading: true, icon: null, missing: null };
 
   constructor(owner, open) {
@@ -260,6 +262,10 @@ class Page {
 
   handle(message) {
     if (!this.frames) return this.pending?.push(message);
+    if (this.emptying && ['navigate', 'reload', 'back', 'forward'].includes(message.type)) {
+      this.next = message;
+      return this.update({ loading: true });
+    }
     switch (message.type) {
       case 'navigate': return this.navigate(message.url);
       case 'reload': return this.dead || this.facts.missing ? this.navigate(this.facts.url) : this.browser.reload();
@@ -307,8 +313,20 @@ class Page {
     this.update({ url: uri.spec, loading: false, icon: null, missing: { at: new URL(uri.spec).origin, why: reason } });
     this.replacing = true;
     this.win.setTimeout(() => {
-      if (!this.closed && !this.dead && this.replacing && this.facts.missing) this.navigate('about:blank', true);
+      if (this.closed || this.dead || !this.replacing || !this.facts.missing) return;
+      this.emptying = this.win.setTimeout(() => this.emptied(), 1000);
+      this.navigate('about:blank', true);
     }, 0);
+  }
+
+  // The empty page would still take the place of an address that is loaded before it is there. So what comes meanwhile waits.
+  emptied() {
+    if (!this.emptying) return;
+    this.win.clearTimeout(this.emptying);
+    this.emptying = 0;
+    const next = this.next;
+    this.next = null;
+    if (next && !this.closed) this.handle(next);
   }
 
   QueryInterface = ChromeUtils.generateQI(['nsIWebProgressListener', 'nsISupportsWeakReference']);
@@ -337,9 +355,13 @@ class Page {
   onStateChange(web, request, flags, status) {
     if (!web.isTopLevel || !(flags & progress.STATE_IS_WINDOW) || this.closed || this.dead) return;
     const uri = request?.QueryInterface(Ci.nsIChannel).URI;
-    if (this.replacing && uri?.spec === 'about:blank') return;
+    if (this.replacing && uri?.spec === 'about:blank') {
+      if (flags & progress.STATE_STOP) this.win.setTimeout(() => this.emptied(), 0);
+      return;
+    }
     if (flags & progress.STATE_START) {
-      if (uri && uri.spec !== 'about:blank') this.leads(uri.spec);
+      // Gecko shows its own page (about:neterror, about:certerror) for one that fails. What failed is told at stop.
+      if (uri && uri.scheme !== 'about') this.leads(uri.spec);
       this.update({ loading: true });
     }
     if (flags & progress.STATE_STOP) {

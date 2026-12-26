@@ -15,6 +15,8 @@ export function installPolicy() {
       if (info.externalContentPolicyType !== policy.TYPE_DOCUMENT) return policy.ACCEPT;
       const bc = info.targetBrowsingContext;
       if (!bc?.isContent || bc.parent || ['http', 'https'].includes(uri.scheme) || uri.spec === 'about:blank') return policy.ACCEPT;
+      // Gecko's own page for one that fails (about:neterror, about:certerror) is refused as well, but it is no place the page goes to.
+      if (uri.scheme === 'about') return policy.REJECT_REQUEST;
       if (lookup) lookup(bc.embedderElement)?.leads(uri.spec);
       else bc.currentWindowGlobal?.getActor('CoyPage').sendAsyncMessage('leads', { url: uri.spec });
       return policy.REJECT_REQUEST;
