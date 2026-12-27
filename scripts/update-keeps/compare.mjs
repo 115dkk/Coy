@@ -30,11 +30,11 @@ const byId = (value) => {
 };
 
 /**
- * What `was` has and `is` has not, or has another way: `{ path, was, is }` for each. What `is` has besides is no loss, and a `null` that
- * is not told any more is none either.
+ * What `was` has and `is` has not, or has another way: `{ path, was, is }` for each. What `is` has besides is no loss, also where it is
+ * counted, and a `null` that is not told any more is none either.
  */
 export function lost(was, is, path = '') {
-  if (MOVES.test(path)) return [];
+  if (MOVES.test(path) || (path.endsWith('/count') && is > was)) return [];
   if (was === null || typeof was !== 'object')
     return place(was) === place(is) || (was === null && is === undefined) ? [] : [{ path, was, is }];
   if (is === null || typeof is !== 'object' || Array.isArray(was) !== Array.isArray(is)) return [{ path, was, is }];
