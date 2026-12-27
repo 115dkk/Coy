@@ -5,6 +5,7 @@ use super::*;
 use crate::run_host::session_plugins::OPENED;
 use crate::run_host::session_plugins::PluginHolders;
 use crate::run_host::session_plugins::WITHHELD;
+use mixdog_core_session::session::reminders::TOLD_REMOVED;
 
 /// The settings: the plugins that the conductor (`.0`) and an agent (`.1`) go without now.
 #[derive(Default)]
@@ -231,6 +232,9 @@ async fn a_models_plugins_follow_its_own_route_even_in_solo_and_on_a_full_fold()
     let agent = host.seed_agent(&ThreadId::from("worker"), &worker).await.unwrap();
     assert_eq!(World::servers(&agent), ALL);
     assert!(common_of_header(&agent).other_models_plugins.is_empty());
+    // As after a switch away from the models of the plugin: the conversation says that its server's tools are gone.
+    let mut seeded = seeded;
+    seeded.insert(TOLD_REMOVED.into(), json!([ALL[2]]));
     *world.store.0.lock().unwrap() = seeded;
     std::fs::remove_file(&file).unwrap();
     host.refresh_mcp(&thread).await.unwrap();
@@ -239,4 +243,6 @@ async fn a_models_plugins_follow_its_own_route_even_in_solo_and_on_a_full_fold()
     assert!(!folded.contains_key(OTHER_MODELS));
     assert_eq!(World::servers(&folded), ALL);
     assert!(folded["promptStable"].as_str().unwrap().contains("Fill forms."));
+    let told: Vec<&str> = folded["pendingDeferredToolDelta"]["added"].as_array().unwrap().iter().filter_map(|tool| tool["name"].as_str()).collect();
+    assert_eq!(told, [ALL[2]], "the prompt lists it, and the last word on it says that it was removed");
 }

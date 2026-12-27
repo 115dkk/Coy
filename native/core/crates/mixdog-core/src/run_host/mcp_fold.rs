@@ -15,6 +15,7 @@
 use std::collections::{HashMap, HashSet};
 
 use mixdog_agent::env::Clock;
+use mixdog_core_session::session::reminders::TOLD_REMOVED;
 use mixdog_core_session::session::thread_switches::merge_deferred_delta_with_servers;
 use mixdog_js::{js_trim, js_words};
 use mixdog_mcp::permissions::parse_mcp_tool_name;
@@ -272,7 +273,8 @@ impl ToolSurface<'_> {
             session["deferredAnnouncedTools"] = names_value(&announced);
         }
         // `dropPendingDeferredToolAdds`: what the manifest lists is no longer announced.
-        let listed: HashSet<String> = clean_list(session, "deferredAnnouncedTools").into_iter().collect();
+        let told_removed = clean_list(session, TOLD_REMOVED);
+        let listed: HashSet<String> = clean_list(session, "deferredAnnouncedTools").into_iter().filter(|name| !told_removed.contains(name)).collect();
         if let Some(pending) = session.get("pendingDeferredToolDelta").filter(|pending| pending.is_object()).cloned() {
             let added: Vec<Value> = list(&pending, "added").iter().filter(|entry| !listed.contains(&clean(entry.get("name")))).cloned().collect();
             if added.len() != list(&pending, "added").len() {

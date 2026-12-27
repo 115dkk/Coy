@@ -203,6 +203,28 @@ pub fn setup_notice(header: &Header) -> Option<Notice> {
 
 // ---- acknowledgement ----------------------------------------------------------------------------
 
+/// Coy: header key of the tools that the last word of the conversation on them calls removed. One that comes back is told as added,
+/// also where the prompt lists it: the word would stand against the list.
+pub const TOLD_REMOVED: &str = "toldRemovedTools";
+
+fn note_told(header: &mut Header) {
+    let Some(delta) = header.get("pendingDeferredToolDelta") else { return };
+    let names = |key: &str| -> Vec<String> {
+        let entries = delta.get(key).and_then(Value::as_array).into_iter().flatten();
+        entries.filter_map(|entry| entry.as_str().or_else(|| entry.get("name")?.as_str()).map(str::to_owned)).collect()
+    };
+    let (added, removed) = (names("added"), names("removed"));
+    let mut told: std::collections::BTreeSet<String> =
+        header.get(TOLD_REMOVED).and_then(Value::as_array).into_iter().flatten().filter_map(|name| name.as_str().map(str::to_owned)).collect();
+    told.extend(removed);
+    told.retain(|name| !added.contains(name));
+    if told.is_empty() {
+        header.shift_remove(TOLD_REMOVED);
+    } else {
+        header.insert(TOLD_REMOVED.to_owned(), json!(told));
+    }
+}
+
 /// `acknowledgePendingDeferredToolDelta(session, revision)`.
 fn acknowledge_deferred(header: &mut Header, revision: i64, now: i64) -> bool {
     let current = match header.get("pendingDeferredToolDelta").filter(|delta| delta.is_object()) {
@@ -215,6 +237,7 @@ fn acknowledge_deferred(header: &mut Header, revision: i64, now: i64) -> bool {
     if current == 0.0 || current != revision as f64 {
         return false;
     }
+    note_told(header);
     header.shift_remove("pendingDeferredToolDelta");
     header.insert("updatedAt".into(), json!(now));
     true
@@ -290,4 +313,29 @@ pub fn acknowledge(header: &Header, revisions: &Revisions, now: i64) -> Option<H
     let set: Header = after.iter().filter(|(key, value)| header.get(*key) != Some(*value)).map(|(key, value)| (key.clone(), value.clone())).collect();
     let unset: Vec<String> = header.keys().filter(|key| !after.contains_key(*key)).cloned().collect();
     Some(HeaderChange { set, unset, patch: Default::default() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_word_on_a_tool_is_known() {
+        let mut header = Header::new();
+        for (revision, (added, removed, left)) in [
+            (json!([{ "name": "a" }]), json!([]), None),
+            (json!([]), json!(["a", "b"]), Some(json!(["a", "b"]))),
+            (json!([{ "name": "a" }]), json!([]), Some(json!(["b"]))),
+            (json!([{ "name": "b" }]), json!(["c"]), Some(json!(["c"]))),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let revision = revision as i64 + 1;
+            header.insert("pendingDeferredToolDelta".into(), json!({ "revision": revision, "added": added, "removed": removed }));
+            assert!(!acknowledge_deferred(&mut header, revision + 1, 0), "another note was told");
+            assert!(acknowledge_deferred(&mut header, revision, 0));
+            assert_eq!(header.get(TOLD_REMOVED), left.as_ref());
+        }
+    }
 }
