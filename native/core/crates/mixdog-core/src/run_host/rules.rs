@@ -571,17 +571,40 @@ pub fn build_base_rules(
     owner_is_agent: bool,
     bot_mode: bool,
 ) -> String {
-    let base = base_before_layers(files, plugin_root, data_dir, provider, model, omit_tools, allow_tools, owner_is_agent, bot_mode);
-    let layers: Vec<_> = match resolved {
-        Some(layers) => layers.iter().map(|layer| omit_tool_routes(&layer.body, omit_tools, allow_tools, false)).collect(),
-        None => data_dir
-            .map(|data| applied_prompt_layers(files, data, provider, model, omit_tools, allow_tools))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|layer| layer.body)
-            .collect(),
+    base_rules_with_layers(files, resolved, plugin_root, data_dir, provider, model, omit_tools, allow_tools, owner_is_agent, bot_mode).0
+}
+
+#[allow(clippy::too_many_arguments, reason = "the composition's inputs as its callers hold them")]
+pub(super) fn base_rules_with_layers(
+    files: &dyn PromptFiles,
+    resolved: Option<&[AppliedLayer]>,
+    plugin_root: &Path,
+    data_dir: Option<&Path>,
+    provider: &str,
+    model: &str,
+    omit_tools: &[String],
+    allow_tools: Option<&[String]>,
+    owner_is_agent: bool,
+    bot_mode: bool,
+) -> (String, Vec<(String, std::ops::Range<usize>)>) {
+    let mut base = base_before_layers(files, plugin_root, data_dir, provider, model, omit_tools, allow_tools, owner_is_agent, bot_mode);
+    let mut layers: Vec<_> = match resolved {
+        Some(layers) => {
+            layers.iter().map(|layer| AppliedLayer { file: layer.file.clone(), body: omit_tool_routes(&layer.body, omit_tools, allow_tools, false) }).collect()
+        }
+        None => data_dir.map(|data| applied_prompt_layers(files, data, provider, model, omit_tools, allow_tools)).unwrap_or_default(),
     };
-    std::iter::once(base).chain(layers).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(PART_SEPARATOR)
+    layers.retain(|layer| !layer.body.is_empty());
+    let mut ranges = Vec::new();
+    for layer in layers {
+        if !base.is_empty() {
+            base.push_str(PART_SEPARATOR);
+        }
+        let start = base.len();
+        base.push_str(&layer.body);
+        ranges.push((layer.file, start..base.len()));
+    }
+    (base, ranges)
 }
 
 /// The stable prefix used to recognize BP1 even if a layer changed since composition. Includes harness overrides.

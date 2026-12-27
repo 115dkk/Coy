@@ -26,6 +26,10 @@ pub trait PromptSources {
     /// `loadInstructionFilesContext({ mode, cwd })` with the mode the prompt config states
     /// (`config.instructionFiles`), else the stored setting.
     fn instruction_files(&self, config_mode: Option<&Value>, cwd: Option<&str>) -> String;
+    /// Rendered files with their real names and byte lengths, never names taken from the user's text.
+    fn named_instruction_files(&self, config_mode: Option<&Value>, cwd: Option<&str>) -> (String, Vec<(String, usize)>) {
+        (self.instruction_files(config_mode, cwd), Vec::new())
+    }
     /// `normalizeInstructionFilesMode(config.instructionFiles)`, else `configuredInstructionFilesMode()`.
     fn instruction_files_mode(&self, config_mode: Option<&Value>) -> String;
 

@@ -142,6 +142,8 @@ use mixdog_core_prompt::prompt::notice::OwnedSections;
 use mixdog_core_prompt::prompt::notice::note_presented;
 use mixdog_core_prompt::prompt::notice::stage_prompt_settings_notice;
 
+pub mod starting_context;
+
 type HiddenAgentLookup = dyn Fn(Option<&str>) -> bool + Send + Sync;
 /// A tool as the session layer holds it (Node's tool object): its definition, with `name`, `title`,
 /// `trigger`, `public` (only `false`), `description`, `inputSchema` and `annotations`, each only where
@@ -741,12 +743,7 @@ impl LeadSurfaceHost {
             apply_change(&mut seeded, change);
             seeded
         } else {
-            let SeededSurface { mut session, composed, .. } =
-                self.seeded_surface(&thread, &header, Some(runtime_scope.as_str()), (provider, model.clone()), preview).await?;
-            land_prompt(&mut session, composed, &model)?;
-            let mut seeded = session.as_object().cloned().ok_or_else(|| "the previewed session is not an object".to_owned())?;
-            seeded.shift_remove("messages");
-            seeded
+            self.preview_lead(&thread, &header, &runtime_scope, (provider, model), project).await?.0
         };
         let tools = self.request_tools(&session).await?;
         Ok(HarnessPreviewSession { header: Some(session), tools })

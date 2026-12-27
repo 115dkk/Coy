@@ -18,8 +18,8 @@ use serde_json::Map;
 use serde_json::Value;
 
 use crate::run_host::rules::LeadPart;
+use crate::run_host::rules::base_rules_with_layers;
 use crate::run_host::rules::build_agent_role_content;
-use crate::run_host::rules::build_base_rules;
 use crate::run_host::rules::build_lead_role_content;
 use crate::run_host::rules::build_mixy_role_content;
 use crate::run_host::rules::build_project_instruction_parts;
@@ -268,6 +268,8 @@ pub struct SessionPromptInput<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionPrompt {
     pub blocks: SystemBlocks,
+    /// Only a starting-context preview consumes these. `write` never puts them in the header.
+    pub origins: PromptParts,
     /// `bp3EnvironmentContext`: the environment tail the refreshes rebuild the `env` block from.
     pub environment_tail: String,
     pub prompt_identity: Value,
@@ -282,6 +284,14 @@ pub struct SessionPrompt {
     pub profile_revision: String,
     /// `bp3HasProjectInstructions`: whether BP3 `core` contains a harness-appended `# Project Instructions` slice.
     pub has_project_instructions: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PromptParts {
+    pub stable: mixdog_agent::compact::pressure::PromptOrigins,
+    pub core: mixdog_agent::compact::pressure::PromptOrigins,
+    pub layers: Vec<(String, std::ops::Range<usize>)>,
+    pub files: Vec<(String, usize)>,
 }
 
 impl SessionPrompt {
@@ -507,10 +517,10 @@ pub fn compose_session_prompt_sections(input: &SessionPromptInput, paths: &Promp
 /// are conversation rows): the four blocks and the prompt's header fields.
 pub fn compose_session_prompt(input: &SessionPromptInput, paths: &PromptPaths, sources: &dyn PromptSources) -> SessionPrompt {
     let plan = Plan::of(input);
-    let injected_rules = if plan.skip_rules {
-        String::new()
+    let (injected_rules, layers) = if plan.skip_rules {
+        Default::default()
     } else {
-        build_base_rules(
+        base_rules_with_layers(
             paths.files,
             input.layers,
             paths.plugin_root,
@@ -524,7 +534,10 @@ pub fn compose_session_prompt(input: &SessionPromptInput, paths: &PromptPaths, s
         )
     };
     let role = role_fields(input, &plan, paths, sources);
-    let instruction_files = instruction_files(input, &plan, sources);
+    let (instruction_files, files) = match plan.instructions {
+        Instructions::Load => sources.named_instruction_files(plan.config_mode, input.cwd),
+        _ => (instruction_files(input, &plan, sources), Vec::new()),
+    };
     let project_instructions = if plan.include_project_instructions {
         let meta = read_harness_meta_files(paths.files, paths.data_dir);
         format_project_instructions(&build_project_instruction_parts(paths.files, paths.data_dir, input.project_id, input.cwd, &meta))
@@ -578,6 +591,7 @@ pub fn compose_session_prompt(input: &SessionPromptInput, paths: &PromptPaths, s
     let composed = compose_system_prompt(&slices, sources);
     let some = |text: String| (!text.is_empty()).then_some(text);
     SessionPrompt {
+        origins: PromptParts { stable: composed.stable_origins, core: composed.core_origins, layers, files },
         blocks: SystemBlocks {
             base: some(composed.base_rules),
             stable: some(composed.stable_system_context),

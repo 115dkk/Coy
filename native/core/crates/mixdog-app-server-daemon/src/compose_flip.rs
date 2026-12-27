@@ -4441,7 +4441,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let late_room_members = Arc::new(mixdog_core::run_host::room_approvals::LateRoomMembers::default()); // `SessionDeps.room_members`: bound to the rooms below
     let late_list_rooms = Arc::new(crate::late_session::LateListRooms::default()); // `SessionDeps.rooms`: bound to the room rows of the thread list below
     let late_live_rooms: Arc<std::sync::OnceLock<std::sync::Weak<mixdog_core_rooms::rooms::live::LiveRooms>>> = Arc::default();
-    let route_change = Arc::new(mixdog_core::run_host::route_change::RunHostRouteChange::new(route_facts, clock_agent.clone()));
+    let route_change = Arc::new(mixdog_core::run_host::route_change::RunHostRouteChange::new(route_facts.clone(), clock_agent.clone()));
     // The manual compaction and the inheritance fit (composition values, built before the path: they need the compaction world and the hook bus).
     let host_compaction = Arc::new(
         mixdog_core::run_host::manual_compaction::HostManualCompaction::new(mixdog_core::run_host::manual_compaction::ManualParts {
@@ -6516,6 +6516,16 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // A new task's draft workflow and mode are these methods of the new thread (`configureDraft` → `invokeSession`).
     late_draft_settings.bind(thread_settings.clone()).map_err(|_| ComposeError::AlreadyBound("draft settings"))?;
     builder.register(thread_settings)?;
+    builder.register(Arc::new(crate::starting_context::StartingContextService {
+        host: surface_host.clone(),
+        agents: agents.clone(),
+        config: config.clone(),
+        workspace: task_workspace.clone(),
+        windows: mixdog_core::run_host::agent_world::RouteFactsWindows(provider_facts.clone()),
+        facts: route_facts,
+        io: b.tokens.interactive_io,
+        cpu: b.tokens.cpu_bulk,
+    }))?;
     // `thread/contextStatus` (`ThreadContextService`) over the same world; `thread/backgroundTerminals/*`, `thread/listShellJobs`, `thread/listStoppableShellJobs`
     // (`ShellJobsService`) over the one `SessionThreads`, the shell control and a git sight on the maintenance lane; both share the one `thread` op scope (in `OP_SCOPES`).
     let (count_registry, count_sessions) = (registry.clone(), directory.clone());

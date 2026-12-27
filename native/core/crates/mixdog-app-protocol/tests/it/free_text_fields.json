@@ -3605,7 +3605,9 @@
     "request thread/start /draft/route/effort",
     "request thread/start /draft/route/model",
     "request thread/start /draft/route/modelParameters/*",
-    "request thread/start /draft/route/provider"
+    "request thread/start /draft/route/provider",
+    "request thread/startingContext /model",
+    "request thread/startingContext /provider"
    ]
   },
   {
@@ -3854,6 +3856,7 @@
     "request thread/start /initialInput/options/pastedTexts/*/sourcePath",
     "request thread/start /initialInput/prompt/*/sourcePath",
     "request thread/start /projectPath",
+    "request thread/startingContext /cwd",
     "request thread/switchContext /input/cwd",
     "request thread/undo /forcePaths/*",
     "request transfer/authorizeRead /source/path",

@@ -289,12 +289,22 @@ fn bound_to_model(tool: Arc<dyn Tool>, model: &str, held: bool) -> Arc<dyn Tool>
     Arc::new(EditDialect { spec: spec.unwrap_or_else(|| tool.spec().clone()), agent: agent.or_else(|| tool.agent_spec().cloned()), inner: tool })
 }
 
+/// Read alongside the preview's tools, without opening a scope for the requested folder.
+#[derive(Default)]
+pub struct StartingServers {
+    pub plugins: std::collections::HashMap<String, String>,
+    pub waiting: Vec<String>,
+}
+
 /// The connected MCP servers' tools a session of MCP scope `scope` at `cwd` may see
 /// (`getMcpTools(scopeId)` and `filterMcpToolsForSession`). `scope` is the header's `mcpScopeId`;
 /// none is the default scope. `withheld` are the plugins the session goes without
 /// ([`session_plugins::withheld`](super::session_plugins::withheld)).
 pub trait SessionMcp: Send + Sync + 'static {
     fn tools(&self, scope: Option<&str>, cwd: &Path, withheld: &[String]) -> Tools;
+    fn starting_servers(&self, _scope: &str, _cwd: &Path, _withheld: &[String]) -> StartingServers {
+        StartingServers::default()
+    }
     /// One reading of what the servers have published, as the judgement `(name, owner)` of whether `owner` (the server recorded
     /// with the stored definition of the MCP tool `name`) has withdrawn it (published a catalog without it). A server that is
     /// down or a scope that moved withdraws nothing.
@@ -350,6 +360,29 @@ pub struct HubMcp {
 impl SessionMcp for HubMcp {
     fn tools(&self, scope: Option<&str>, cwd: &Path, withheld: &[String]) -> Tools {
         self.hub.tools_for_cwd(&normalize_scope(scope), &(self.scopes)(), cwd, withheld)
+    }
+
+    fn starting_servers(&self, scope: &str, cwd: &Path, withheld: &[String]) -> StartingServers {
+        let scopes = (self.scopes)();
+        let mut servers = StartingServers::default();
+        for server in self.hub.servers_in(scope) {
+            let name = server.name();
+            let plugin = server.config().plugin_id.as_deref();
+            if !server.config().enabled
+                || !scopes.mcp_server_allowed_for_cwd(name, plugin, cwd)
+                || plugin.is_some_and(|id| withheld.iter().any(|held| held == id))
+            {
+                continue;
+            }
+            if let Some(id) = plugin {
+                servers.plugins.insert(name.to_owned(), id.to_owned());
+            }
+            if server.catalog().is_none() && server.scheduled_start().is_some_and(|done| !done.is_cancelled()) {
+                servers.waiting.push(name.to_owned());
+            }
+        }
+        servers.waiting.sort();
+        servers
     }
 
     fn withdrawal(&self) -> Withdrawal {

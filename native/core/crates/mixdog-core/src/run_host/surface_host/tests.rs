@@ -874,6 +874,7 @@ mod unloading {
                 response_language: Value::Null,
                 profile_revision: String::new(),
                 has_project_instructions: false,
+                origins: Default::default(),
             })
         }
     }
@@ -1082,6 +1083,7 @@ mod unloading {
                 response_language: Value::Null,
                 profile_revision: String::new(),
                 has_project_instructions: false,
+                origins: Default::default(),
             })
         }
 
@@ -1639,6 +1641,7 @@ mod unloading {
                 response_language: Value::Null,
                 profile_revision: String::new(),
                 has_project_instructions: false,
+                origins: Default::default(),
             })
         }
     }
@@ -1753,6 +1756,7 @@ mod unloading {
                     response_language: Value::Null,
                     profile_revision: String::new(),
                     has_project_instructions: false,
+                    origins: Default::default(),
                 })
             }
         }
@@ -2319,6 +2323,7 @@ mod unloading {
 }
 
 mod mcp_startup {
+    mod starting_context;
     use std::sync::OnceLock;
     use std::sync::atomic::AtomicBool;
     use std::sync::atomic::Ordering;
@@ -2695,6 +2700,7 @@ mod mcp_startup {
                 response_language: Value::Null,
                 profile_revision: String::new(),
                 has_project_instructions: false,
+                origins: Default::default(),
             })
         }
     }
@@ -2779,6 +2785,14 @@ mod mcp_startup {
     }
 
     fn harness_with_grace_hook(configs: Vec<McpServerConfig>, on_await_within: Option<Arc<Notify>>) -> Harness {
+        configured_harness(configs, on_await_within, |_| None)
+    }
+
+    fn configured_harness(
+        configs: Vec<McpServerConfig>,
+        on_await_within: Option<Arc<Notify>>,
+        configure: impl FnOnce(&mut SurfaceSources) -> Option<Arc<dyn mixdog_core_session::session::NewThreadRoute>>,
+    ) -> Harness {
         let artifacts = tempfile::tempdir().expect("tempdir");
         let tokens = mixdog_rt::testing::tokens();
         let io = McpIo { spawn: tokens.spawn_io, durability: tokens.durability_io, cpu: tokens.cpu_bulk };
@@ -2812,10 +2826,15 @@ mod mcp_startup {
             config_revision: Arc::new(|| 1),
             surface_generation: SurfaceGeneration::default(),
         };
+        let mut sources = sources;
+        let route = configure(&mut sources);
         let host = Arc::new(LeadSurfaceHost::new(sources).expect("host"));
         let rig = Rig::new();
         let mut deps = rig.deps_parts(rig.store.clone());
         deps.new_tools = host.clone();
+        if let Some(route) = route {
+            deps.new_route = route;
+        }
         let directory = Arc::new(SessionDirectory::new(Arc::new(deps)));
         assert!(late_threads.0.set(Arc::new(SessionThreads::new(directory.clone()))).is_ok());
         Harness { _artifacts: artifacts, hub, runtime, host, directory }

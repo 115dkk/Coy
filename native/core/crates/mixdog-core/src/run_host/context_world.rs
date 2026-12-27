@@ -179,7 +179,7 @@ pub(super) fn snapshot_tools(
     }
     out
 }
-fn tool_annotations(docs: &[Value]) -> HashMap<String, ToolAnnotations> {
+pub(super) fn tool_annotations(docs: &[Value]) -> HashMap<String, ToolAnnotations> {
     docs.iter()
         .filter_map(|doc| {
             let name = doc.get("name").and_then(Value::as_str)?;
@@ -508,6 +508,30 @@ pub(crate) mod tests {
         fn images(&self, _: &mixdog_agent::message::AgentMessage) -> Vec<mixdog_agent::compact::pressure::ImageDescriptor> {
             Vec::new()
         }
+    }
+
+    /// Read a new thread's stored header through the real gauge, with an empty transcript and no provider.
+    pub(crate) async fn new_thread_status(thread: ThreadId, header: serde_json::Map<String, Value>) -> Value {
+        use mixdog_ai::input_count::{CountWatch, PartCounter};
+        use mixdog_ai::tokenizer::TextCounts;
+        use mixdog_core_session::session::thread_context::{ContextStatusHost, LiveContextStatus};
+        let running = Arc::new(Running { header, committed: vec![], live: vec![] });
+        let world = LiveContextWorld {
+            threads: running.clone(),
+            messages: running.clone(),
+            routes: running.clone(),
+            session: running.clone(),
+            host: running,
+            lowering: Arc::new(|_, _| (Arc::new(TextOnly), Arc::new(TextOnly))),
+            model_window: Arc::new(|_, _| None),
+        };
+        let watch = CountWatch::new();
+        let gauge = LiveContextStatus::new(Arc::new(world)).with_counts(
+            PartCounter::new(|_| panic!("a first reading sends nothing"), |_| true, watch.clone()),
+            TextCounts::new(mixdog_rt::testing::tokens().cpu_bulk, watch.clone()),
+            watch,
+        );
+        gauge.context_status(Some(thread), None).await.unwrap()
     }
 
     /// During a turn the status counts the conversation the next request carries: what came before the turn (here a

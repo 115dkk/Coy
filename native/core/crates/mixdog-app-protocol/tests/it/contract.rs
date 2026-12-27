@@ -1247,6 +1247,27 @@ fn decision_models_are_listed_without_params() {
     assert!(decode(Some(json!({"provider": "openrouter"}))).is_err());
 }
 
+#[test]
+fn starting_context_is_a_read_for_the_same_clients_as_context_status() {
+    use mixdog_app_protocol::common::Origin;
+    let row = |method: &str| CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
+    let method = "thread/startingContext";
+    assert_eq!(row(method).origins, row("thread/contextStatus").origins);
+    assert!(row(method).origins.contains(&Origin::Relay));
+    let decode = |params| {
+        ClientRequest::from_jsonrpc(JsonRpcRequest {
+            id: RequestId::Integer(1),
+            method: method.into(),
+            params: Some(params),
+            trace: None,
+            lone_surrogates: Vec::new(),
+        })
+    };
+    assert!(decode(json!({})).unwrap().op().is_none());
+    assert!(decode(json!({"cwd":"/work", "provider":"p", "model":"m"})).unwrap().op().is_none());
+    assert!(decode(json!({"threadId":"other"})).is_err());
+}
+
 /// `commandRules/check` answers the Settings page, a phone's too (ADR 0042), and it changes nothing.
 #[test]
 fn command_rules_are_checked_with_the_unsaved_section() {

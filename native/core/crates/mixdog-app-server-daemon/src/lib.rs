@@ -128,6 +128,7 @@ pub mod shell_name;
 mod shipped;
 #[cfg(test)]
 mod ssh_origin_tests;
+mod starting_context;
 pub mod statusline_port;
 pub mod storage;
 pub mod sweep_store;

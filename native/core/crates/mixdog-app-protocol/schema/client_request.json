@@ -15623,6 +15623,37 @@
       ],
       "type": "object"
     },
+    "ThreadStartingContextParams": {
+      "additionalProperties": false,
+      "description": "What a new conversation in this folder on this route would start with.",
+      "properties": {
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ultracode": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ThreadSwitchContextParams": {
       "description": "Params of `thread/switchContext`.",
       "properties": {
@@ -19542,6 +19573,29 @@
         },
         "params": {
           "$ref": "#/definitions/ThreadContextStatusParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Sizes and names of the parts a new conversation starts with.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "thread/startingContext"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadStartingContextParams"
         }
       },
       "required": [

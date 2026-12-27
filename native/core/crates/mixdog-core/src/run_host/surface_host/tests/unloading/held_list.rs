@@ -134,6 +134,7 @@ impl PromptRebuild for Memory {
             response_language: Value::Null,
             profile_revision: String::new(),
             has_project_instructions: false,
+            origins: Default::default(),
         })
     }
     async fn sections(&self, _: &RebuildRequest) -> Result<Option<OwnedSections>, String> {

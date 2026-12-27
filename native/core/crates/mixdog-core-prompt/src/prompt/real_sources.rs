@@ -840,17 +840,24 @@ impl PromptSources for RealSources<'_> {
     }
 
     fn instruction_files(&self, config_mode: Option<&Value>, cwd: Option<&str>) -> String {
+        self.named_instruction_files(config_mode, cwd).0
+    }
+
+    fn named_instruction_files(&self, config_mode: Option<&Value>, cwd: Option<&str>) -> (String, Vec<(String, usize)>) {
         let mut seen = HashSet::new();
+        let mut names = Vec::new();
         let mut sections = Vec::new();
         for (path, root) in self.instruction_candidates(self.instruction_kinds(config_mode), cwd) {
             let content = read_instruction_file(self.files, &path, root.as_deref());
             if content.is_empty() || !seen.insert(content.clone()) {
                 continue;
             }
-            sections.push(format!("## {}\n\n{content}", path.to_string_lossy()));
+            let section = format!("## {}\n\n{content}", path.to_string_lossy());
+            names.push((path.to_string_lossy().into_owned(), section.len()));
+            sections.push(section);
         }
         if sections.is_empty() {
-            return String::new();
+            return (String::new(), names);
         }
         let mut parts = vec![
             "# Instruction Files".to_owned(),
@@ -858,7 +865,7 @@ impl PromptSources for RealSources<'_> {
                 .to_owned(),
         ];
         parts.extend(sections);
-        parts.join("\n\n")
+        (parts.join("\n\n"), names)
     }
 
     fn instruction_files_mode(&self, config_mode: Option<&Value>) -> String {
